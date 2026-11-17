@@ -1571,6 +1571,30 @@
       "name": "activity_check_ins",
       "tbl_name": "activity_check_ins",
       "sql": "CREATE TABLE activity_check_ins (user_key TEXT PRIMARY KEY, seen_at TEXT NOT NULL, seen_sequence INTEGER NOT NULL)"
+    },
+    {
+      "type": "table",
+      "name": "notion_outbox",
+      "tbl_name": "notion_outbox",
+      "sql": "CREATE TABLE notion_outbox (event_sequence INTEGER PRIMARY KEY, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, page_id TEXT, block_id TEXT, last_error TEXT)"
+    },
+    {
+      "type": "table",
+      "name": "notion_sync_cursor",
+      "tbl_name": "notion_sync_cursor",
+      "sql": "CREATE TABLE notion_sync_cursor (name TEXT PRIMARY KEY NOT NULL, sequence INTEGER NOT NULL)"
+    },
+    {
+      "type": "index",
+      "name": "notion_outbox_due",
+      "tbl_name": "notion_outbox",
+      "sql": "CREATE INDEX notion_outbox_due ON notion_outbox(status, next_at, event_sequence)"
+    },
+    {
+      "type": "table",
+      "name": "notion_sync_pages",
+      "tbl_name": "notion_sync_pages",
+      "sql": "CREATE TABLE notion_sync_pages (target TEXT NOT NULL, page_key TEXT NOT NULL, page_id TEXT NOT NULL, PRIMARY KEY (target, page_key))"
     }
   ],
   "histories": {
@@ -2230,6 +2254,7 @@
     "custom80": [242],
     "custom82": [243, 244, 245, 246, 247, 248],
     "custom83": [249, 250, 251, 252, 253],
+    "custom85": [262, 263, 264, 265],
     "custom84": [257, 258, 259, 260, 261],
     "nofts69": [
       45, 46, 5, 6, 0, 1, 2, 3, 85, 86, 87, 14, 43, 58, 79, 55, 17, 42, 44, 59, 60, 53, 10, 11, 180,
