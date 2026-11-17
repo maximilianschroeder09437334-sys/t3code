@@ -1595,6 +1595,24 @@
       "name": "notion_sync_pages",
       "tbl_name": "notion_sync_pages",
       "sql": "CREATE TABLE notion_sync_pages (target TEXT NOT NULL, page_key TEXT NOT NULL, page_id TEXT NOT NULL, PRIMARY KEY (target, page_key))"
+    },
+    {
+      "type": "table",
+      "name": "notion_rollups",
+      "tbl_name": "notion_rollups",
+      "sql": "CREATE TABLE notion_rollups (project_id TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', page_id TEXT, through_sequence INTEGER NOT NULL, synced_sequence INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (project_id, day))"
+    },
+    {
+      "type": "table",
+      "name": "notion_rollup_members",
+      "tbl_name": "notion_rollup_members",
+      "sql": "CREATE TABLE notion_rollup_members (event_sequence INTEGER PRIMARY KEY, project_id TEXT NOT NULL, day TEXT NOT NULL)"
+    },
+    {
+      "type": "index",
+      "name": "notion_rollup_members_day",
+      "tbl_name": "notion_rollup_members",
+      "sql": "CREATE INDEX notion_rollup_members_day ON notion_rollup_members(project_id, day, event_sequence)"
     }
   ],
   "histories": {
@@ -2254,6 +2272,7 @@
     "custom80": [242],
     "custom82": [243, 244, 245, 246, 247, 248],
     "custom83": [249, 250, 251, 252, 253],
+    "custom86": [266, 267, 268],
     "custom85": [262, 263, 264, 265],
     "custom84": [257, 258, 259, 260, 261],
     "nofts69": [
