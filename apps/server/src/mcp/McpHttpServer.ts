@@ -66,6 +66,8 @@ import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadNotesHandlers from "./toolkits/thread/notesHandlers.ts";
 import { ActivityToolkit } from "./toolkits/activity/tools.ts";
 import * as ActivityHandlers from "./toolkits/activity/handlers.ts";
+import { NotionOutboxToolkit } from "./toolkits/notion/tools.ts";
+import * as NotionOutboxHandlers from "./toolkits/notion/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
@@ -1273,6 +1275,10 @@ export const layerThreadNotesToolkit = toolkitRegistration(
 );
 
 export const layerActivityToolkit = toolkitRegistration(ActivityToolkit, ActivityHandlers.layer);
+const layerNotionOutboxToolkit = toolkitRegistration(
+  NotionOutboxToolkit,
+  NotionOutboxHandlers.layer,
+);
 
 const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
@@ -1362,6 +1368,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerThreadNotesToolkit,
   layerActivityToolkit,
+  layerNotionOutboxToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
   layerEnvironmentToolkit,
