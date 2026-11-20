@@ -359,7 +359,8 @@ it.effect("steers a hook-blocked report with the hook rule and correction", () =
       assert.include(command.text, "Correct it to follow the hook's rule");
       assert.include(command.text, "What went wrong:");
       assert.include(command.text, "Read the applicable AGENTS.md and fix the output");
-      assert.include(command.text, "Agent steps start with Codex:");
+      assert.include(command.text, "Agent steps start with T3:");
+      assert.notInclude(command.text, "Codex:");
       assert.notInclude(command.text, "Your first next step is assigned to you");
       assert.equal(command.hookContinuationOfRunId, sourceRunId);
     }

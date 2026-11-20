@@ -9,6 +9,7 @@ import {
 describe("handoffFirstStepOwner", () => {
   it.each([
     ["**Next steps in order**\n1. Codex: Continue working.", "codex"],
+    ["**Next steps in order**\n1. T3: Continue working.", "codex"],
     ["## Next steps in order\n\n1. Maxi: Review this.\n2. Codex: Continue.", "maxi"],
     ["Next steps in order:\n- **Codex:** Continue.", "codex"],
     ["Next steps in order:\n1. **Codex**: Continue.", "codex"],

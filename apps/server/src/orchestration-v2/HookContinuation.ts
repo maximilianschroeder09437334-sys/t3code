@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
-import { userRequestedPauseOrWait } from "../hooks/HandoffNextStep.ts";
+import { AGENT_STEP_PREFIX, userRequestedPauseOrWait } from "../hooks/HandoffNextStep.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
 const MAX_HOOK_CONTINUATIONS = 2;
@@ -88,7 +88,7 @@ export const continueHookRun = Effect.fn("HookContinuation.continueHookRun")(
       text:
         hookFailure === undefined
           ? `${input.messages?.filter(Boolean).length ? `Hook feedback:\n${input.messages.filter(Boolean).join("\n")}\n\n` : ""}${CONTINUE_PROMPT}`
-          : `A turn-end hook blocked the previous output. Correct it to follow the hook's rule below.\n\nWhat went wrong:\n${input.messages?.filter(Boolean).join("\n") || (hookFailure.type === "error" ? hookFailure.failure.message : "")}\n\nRead the applicable AGENTS.md and fix the output. Agent steps start with Codex:. Route another chat as Codex: followed by its exact thread reference and task; use Codex: WAIT on for a real wait. Do not perform another thread's task, bypass approvals or resume stopped work.`,
+          : `A turn-end hook blocked the previous output. Correct it to follow the hook's rule below.\n\nWhat went wrong:\n${input.messages?.filter(Boolean).join("\n") || (hookFailure.type === "error" ? hookFailure.failure.message : "")}\n\nRead the applicable AGENTS.md and fix the output. Agent steps start with ${AGENT_STEP_PREFIX}:. Route another chat as ${AGENT_STEP_PREFIX}: followed by its exact thread reference and task; use ${AGENT_STEP_PREFIX}: WAIT on for a real wait. Do not perform another thread's task, bypass approvals or resume stopped work.`,
       notification: {
         source: { kind: "system" },
         outcome: "updated",

@@ -47,6 +47,7 @@ import {
 } from "../hooks/HandoffThreadRouting.ts";
 import * as HookStagingManager from "../hooks/HookStagingManager.ts";
 import {
+  AGENT_STEP_PREFIX,
   handoffFirstStepOwner,
   handoffNeedsUser,
   userRequestedFullStopHold,
@@ -1023,7 +1024,9 @@ export const layer: Layer.Layer<
           HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
           return rememberTurnHookResult(key, {
             allowed: false,
-            messages: ["Continuation requires an explicit first next step assigned to Codex."],
+            messages: [
+              `Continuation requires an explicit first next step assigned to ${AGENT_STEP_PREFIX}.`,
+            ],
           });
         }
         if (decision.continueWork && handoffNeedsUser(finalText)) {

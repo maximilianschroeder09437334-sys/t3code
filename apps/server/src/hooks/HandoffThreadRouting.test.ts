@@ -49,6 +49,7 @@ describe("thread handoff parsing", () => {
     [`Codex: WAIT on ${hosted}.`, true],
     [`Codex: WAIT on ${hosted} to finish.`, true],
     [`Codex: WAIT on ${marker}.`, true],
+    [`T3: WAIT on ${marker}.`, true],
     [`Codex: WAIT on ${marker} to finish the check.`, true],
     [`Codex: WAIT on [fixture](<${link}>).`, true],
     [`${marker}: finish the check.`, false],
