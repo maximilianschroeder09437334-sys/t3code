@@ -1,3 +1,7 @@
+/** Prefix that marks a handoff step as the agent's own. `Codex` is still accepted as a legacy alias. */
+export const AGENT_STEP_PREFIX = "T3";
+const AGENT_STEP_OWNERS = new Set([AGENT_STEP_PREFIX.toLowerCase(), "codex"]);
+
 /** Extract the owner of the first explicit handoff step without interpreting its meaning. */
 export function handoffFirstStepOwner(text: string): "codex" | "maxi" | "other" | null {
   let inFence = false;
@@ -19,7 +23,8 @@ export function handoffFirstStepOwner(text: string): "codex" | "maxi" | "other" 
     const step = /^(?:1[.)]|[-*])\s+(?:\*\*)?([^:\n*]+?)(?:\*\*)?:(?:\*\*)?(?:\s|$)/.exec(line);
     if (!step) return null;
     const owner = step[1]!.trim().toLowerCase();
-    return owner === "codex" || owner === "maxi" ? owner : "other";
+    if (AGENT_STEP_OWNERS.has(owner)) return "codex";
+    return owner === "maxi" ? owner : "other";
   }
   return null;
 }

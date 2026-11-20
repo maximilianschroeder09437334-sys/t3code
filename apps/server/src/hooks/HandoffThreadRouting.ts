@@ -80,7 +80,7 @@ export function handoffThreadReferences(text: string): HandoffThreadReference[] 
 export function handoffIsThreadWait(text: string): boolean {
   const first = handoffNextStepLines(text)[0] ?? "";
   return (
-    /^1\.\s+Codex:\s+WAIT on\s+(?:\[Thread:|\[[^\]\n]+\]\((?:<?t3-thread:|https:\/\/app\.t3\.codes\/threads\/)|<?t3-thread:)/i.test(
+    /^1\.\s+(?:T3|Codex):\s+WAIT on\s+(?:\[Thread:|\[[^\]\n]+\]\((?:<?t3-thread:|https:\/\/app\.t3\.codes\/threads\/)|<?t3-thread:)/i.test(
       first,
     ) && handoffThreadReferences(text).length > 0
   );
