@@ -13,6 +13,7 @@ import {
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2ProviderThreadNativeMetadata,
   type OrchestrationV2ThreadLaunchedBy,
+  type OrchestrationV2ThreadSucceeds,
   type OrchestrationV2ThreadProjection,
   type ProviderDriverKind,
   type ProviderInteractionMode,
@@ -112,6 +113,8 @@ export interface ThreadLaunchInput {
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
   /** The bound agent thread that launched this one. A reuse launch never changes the thread's value. */
   readonly launchedBy?: OrchestrationV2ThreadLaunchedBy;
+  /** The predecessor an admitted `successorOf` names; the launch folds it under this thread. */
+  readonly succeeds?: OrchestrationV2ThreadSucceeds;
 }
 
 type PreparationInput = Pick<
@@ -1339,6 +1342,7 @@ const make = Effect.gen(function* () {
                   ? {}
                   : { delegatedFrom: input.delegatedFrom }),
                 ...(input.launchedBy === undefined ? {} : { launchedBy: input.launchedBy }),
+                ...(input.succeeds === undefined ? {} : { succeeds: input.succeeds }),
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
                 ...(initialMessage === undefined

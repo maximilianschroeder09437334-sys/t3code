@@ -39,6 +39,7 @@ type ThreadRelations = Pick<
   | "archivedAt"
   | "deletedAt"
   | "launchedBy"
+  | "succeeds"
   | "continuedBy"
   | "continues"
 >;
@@ -60,10 +61,11 @@ export const admitTakeover = (input: {
   readonly predecessorUpstream: ReadonlyArray<ThreadId>;
 }): TakeoverAdmission => {
   const { predecessor, successor, now } = input;
-  if (successor.launchedBy === undefined || successor.launchedBy.threadId !== predecessor.id)
+  const proof = successorProof(successor, predecessor.id);
+  if (proof === undefined)
     return rejected(
       "takeover_unproven",
-      "This thread was not launched by that thread with t3_thread_launch, so it cannot take over its work.",
+      "This thread was neither launched by that thread nor launched as its successor (successorOf), so it cannot take over its work.",
     );
   if (successor.id === predecessor.id)
     return rejected("takeover_invalid", "A thread cannot take over itself.");
@@ -104,8 +106,52 @@ export const admitTakeover = (input: {
     return rejected("takeover_invalid", "That thread continues this one; takeovers cannot cycle.");
   return {
     ok: true,
-    transferId: takeoverTransferId(predecessor.id, successor.id, successor.launchedBy.commandId),
+    transferId: takeoverTransferId(predecessor.id, successor.id, proof.commandId),
   };
+};
+
+/** The successor's proof that it may take over: `succeeds` (preferred) or the launcher's link. */
+export const successorProof = (
+  successor: Pick<OrchestrationV2AppThread, "succeeds" | "launchedBy">,
+  predecessorThreadId: ThreadId,
+) =>
+  successor.succeeds?.threadId === predecessorThreadId
+    ? successor.succeeds
+    : successor.launchedBy?.threadId === predecessorThreadId
+      ? successor.launchedBy
+      : undefined;
+
+/** The predecessor a successor replaces: the one it `succeeds`, else the thread that launched it. */
+export const successorPredecessorId = (
+  successor: Pick<OrchestrationV2AppThread, "succeeds" | "launchedBy">,
+) => successor.succeeds?.threadId ?? successor.launchedBy?.threadId;
+
+/**
+ * `successorOf` on a launch: the caller names itself, a thread it launched, or a thread it owns or
+ * created. Null admits; otherwise the refusal message.
+ */
+export const successorOfRejection = (input: {
+  readonly callerThreadId: ThreadId | undefined;
+  readonly successorThreadId: ThreadId;
+  readonly predecessor: Pick<
+    OrchestrationV2AppThread,
+    "id" | "lineage" | "ownership" | "launchedBy" | "archivedAt" | "deletedAt"
+  > | null;
+}): string | null => {
+  const { callerThreadId, predecessor } = input;
+  if (callerThreadId === undefined) return "successorOf needs a calling thread.";
+  if (predecessor === null) return "The successorOf thread was not found.";
+  if (predecessor.id === input.successorThreadId) return "A thread cannot be its own successor.";
+  if (predecessor.archivedAt !== null || predecessor.deletedAt !== null)
+    return `Thread ${predecessor.id} is archived or deleted; it needs no successor.`;
+  const related =
+    predecessor.id === callerThreadId ||
+    predecessor.launchedBy?.threadId === callerThreadId ||
+    predecessor.lineage.parentThreadId === callerThreadId ||
+    displayParentThreadId(predecessor) === callerThreadId;
+  return related
+    ? null
+    : `successorOf must name you, a thread you launched, or a thread you own; ${predecessor.id} is none of these. No thread was created.`;
 };
 
 /** Bounds of one synchronous takeover attempt. The deadline stays below the MCP call timeout. */
@@ -129,6 +175,8 @@ export interface AutoTakeoverSettingsValue {
   readonly attempts: number;
   /** Pause between those tries, holding no lock. */
   readonly retrySpacingMs: number;
+  /** After those tries: how many times a successor retries when the predecessor's run ends. */
+  readonly predecessorRunRetries?: number;
   /** Maximum active threads read per startup recovery page. */
   readonly seedBatchSize?: number;
 }
@@ -140,6 +188,7 @@ export const AutoTakeoverSettings = Context.Reference<AutoTakeoverSettingsValue>
       enabled: true,
       attempts: 5,
       retrySpacingMs: 15_000,
+      predecessorRunRetries: 20,
       seedBatchSize: 100,
     }),
   },

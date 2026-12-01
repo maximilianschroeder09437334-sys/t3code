@@ -26,6 +26,7 @@ import * as HookStagingManager from "../../../hooks/HookStagingManager.ts";
 import { makeIsManagedWorktreePath } from "../../../worktreesDirectory.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadTakeover from "../../../orchestration-v2/ThreadTakeover.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
@@ -274,6 +275,26 @@ const launchThread = McpToolAccess.startsThreads(
           request.workspaceStrategy !== undefined);
       const threadId = ThreadId.make(commandId);
       const messageId = MessageId.make(commandId);
+      // A delegated child's handoff already continues its task under its parent; nothing folds.
+      const successorOf = handoff === undefined ? request.successorOf : undefined;
+      if (successorOf !== undefined) {
+        const shell = yield* context.threads
+          .getThreadShell(successorOf)
+          .pipe(Effect.mapError(unavailable));
+        const predecessor =
+          shell === null
+            ? null
+            : (yield* context.threads
+                .getThreadRecords(successorOf, [])
+                .pipe(Effect.mapError(unavailable))).thread;
+        const rejection = ThreadTakeover.successorOfRejection({
+          callerThreadId: caller?.id,
+          successorThreadId: threadId,
+          predecessor,
+        });
+        if (rejection !== null)
+          return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: rejection });
+      }
       const attachments = input.attachments ?? [];
       if (attachments.some((attachment) => !Claims.attachmentIsPendingUpload(attachment)))
         return yield* new OrchestratorMcpFailure({
@@ -460,8 +481,13 @@ const launchThread = McpToolAccess.startsThreads(
           modelSelection: successor.modelSelection,
           runId: null,
           status: null,
-          ...(workspaceIgnored
-            ? { workspace: "same as caller; projectId/scratch/workspaceStrategy ignored" }
+          ...(workspaceIgnored || request.successorOf !== undefined
+            ? {
+                workspace: `same as caller; ${[
+                  ...(workspaceIgnored ? ["projectId/scratch/workspaceStrategy"] : []),
+                  ...(request.successorOf === undefined ? [] : ["successorOf"]),
+                ].join(", ")} ignored`,
+              }
             : {}),
         };
       }
@@ -494,6 +520,9 @@ const launchThread = McpToolAccess.startsThreads(
         ...(caller === undefined
           ? {}
           : { launchedBy: { threadId: caller.id, commandId, at: yield* DateTime.now } }),
+        ...(successorOf === undefined
+          ? {}
+          : { succeeds: { threadId: successorOf, commandId, at: yield* DateTime.now } }),
       }).pipe(
         Effect.mapError((error) => {
           if (error._tag === "AttachmentClaimError") {

@@ -63,6 +63,61 @@ it("refuses a successor the predecessor did not launch as unproven", () => {
     });
 });
 
+it("admits a coordinator-launched successor by its successorOf link, keyed by that launch", () => {
+  const succeedsCommandId = CommandId.make("mcp:launch:by-coordinator");
+  const coordinated = thread(successorId, {
+    launchedBy: {
+      threadId: ThreadId.make("thread:coordinator"),
+      commandId: succeedsCommandId,
+      at: now,
+    },
+    succeeds: { threadId: predecessorId, commandId: succeedsCommandId, at: now },
+  });
+  assert.deepEqual(admit({ successor: coordinated }), {
+    ok: true,
+    transferId: ThreadTakeover.takeoverTransferId(predecessorId, successorId, succeedsCommandId),
+  });
+  assert.equal(ThreadTakeover.successorPredecessorId(coordinated), predecessorId);
+});
+
+it("admits successorOf only for the caller, a thread it launched, or a thread it owns", () => {
+  const caller = ThreadId.make("thread:caller");
+  const reject = (
+    candidate: Parameters<typeof ThreadTakeover.successorOfRejection>[0]["predecessor"],
+    callerThreadId: ThreadId | null = caller,
+  ) =>
+    ThreadTakeover.successorOfRejection({
+      callerThreadId: callerThreadId ?? undefined,
+      successorThreadId: successorId,
+      predecessor: candidate,
+    });
+  assert.isNull(reject(thread(caller)));
+  assert.isNull(
+    reject(
+      thread(predecessorId, {
+        launchedBy: { threadId: caller, commandId: launchCommandId, at: now },
+      }),
+    ),
+  );
+  assert.isNull(reject(thread(predecessorId, { ownership: { ownerThreadId: caller } as never })));
+  assert.isNull(
+    reject(
+      thread(predecessorId, {
+        lineage: { rootThreadId: caller, parentThreadId: caller, relationshipToParent: "subagent" },
+      }),
+    ),
+  );
+  for (const refused of [
+    reject(predecessor),
+    reject(thread(caller), null),
+    reject(null),
+    reject(thread(successorId)),
+    reject(thread(caller, { archivedAt: now })),
+    reject(thread(caller, { deletedAt: now })),
+  ])
+    assert.isString(refused);
+});
+
 it.each([
   [
     "a subagent successor",

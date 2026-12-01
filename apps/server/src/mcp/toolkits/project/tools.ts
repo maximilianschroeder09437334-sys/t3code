@@ -246,7 +246,7 @@ const HookWriteStagedFileTool = Tool.make("t3_hook_write_staged_file", {
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
   description:
-    "Create one new top-level thread, bound to its workspace before the agent starts. Task in `message`. Select provider, model and reasoning effort explicitly in `modelSelection`. Omit `projectId` to inherit yours (outside a thread, pass `projectId` or `scratch`); modes cannot exceed yours. After an error or lost reply, retry with the same `clientRequestId`. Follow it with `t3_thread_read` or `t3_thread_wait`. Mention it with its `link`. Called by a delegated child with an open task, it instead starts the successor as a child of the same parent, in your project and checkout (projectId, scratch and workspaceStrategy are ignored); the parent receives its result. That launch needs `message` and takes no attachments.",
+    "Create one new top-level thread, bound to its workspace before the agent starts. Task in `message`. Select provider, model and reasoning effort explicitly in `modelSelection`. Omit `projectId` to inherit yours (outside a thread, pass `projectId` or `scratch`); modes cannot exceed yours. After an error or lost reply, retry with the same `clientRequestId`. Follow it with `t3_thread_read` or `t3_thread_wait`. Mention it with its `link`. Called by a delegated child with an open task, it instead starts the successor as a child of the same parent, in your project and checkout (projectId, scratch and workspaceStrategy are ignored); the parent receives its result. That launch needs `message` and takes no attachments. Pass `successorOf` (yourself, or a thread you launched or own) when the new thread replaces that one: it folds under the new thread and its children move there.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
@@ -276,6 +276,9 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ),
     attachments: Schema.optional(Schema.Array(McpAttachmentInput).check(Schema.isMaxLength(8))),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+    successorOf: Schema.optional(
+      ThreadId.annotate({ description: "The thread this one replaces; omit for a worker." }),
+    ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   }),
