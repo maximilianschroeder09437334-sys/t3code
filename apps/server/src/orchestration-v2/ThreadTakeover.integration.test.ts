@@ -605,6 +605,7 @@ it.layer(layerTest)("thread takeover attempt and commit", (it) => {
     Effect.gen(function* () {
       const { predecessor, successor, child } = yield* setup("t1");
       const outcome = yield* takeover(predecessor, successor);
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor, "manual folds");
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       // S's turn ends after the call; it then waits on the moved child.
       const sink = yield* EventSink.EventSinkV2;
@@ -3452,11 +3453,15 @@ it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (
       const { predecessor, successor, child } = yield* setupAuto("auto1");
       assert.isTrue(Option.isSome(yield* effective), "the takeover became effective by itself");
       assert.equal(ownerOf(yield* thread(child)), successor);
-      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor, "folded");
+      assert.isUndefined(
+        (yield* thread(predecessor)).supersededBy,
+        "moving children folds nothing",
+      );
       const transferId = (yield* thread(predecessor)).continuedBy!.transferId;
       // A later manual call returns the same effective transfer and moves nothing twice.
       const manual = yield* takeover(predecessor, successor);
       assert.isTrue(manual.ok);
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor, "manual folds");
       if (manual.ok) {
         assert.equal(manual.result.transferId, transferId);
         assert.deepEqual(
@@ -3480,6 +3485,23 @@ it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (
       assert.isTrue(yield* skipped);
       assert.isUndefined((yield* thread(predecessor)).continuedBy);
       assert.isUndefined((yield* thread(predecessor)).supersededBy, "a plain launch folds nothing");
+    }),
+  );
+
+  it.effect("a launcher with children is neither folded nor settled by a plain launch", () =>
+    Effect.gen(function* () {
+      const effective = yield* takeoverEffective(
+        ThreadId.make("auto5-p"),
+        ThreadId.make("auto5-s"),
+      );
+      const { predecessor } = yield* setupAuto("auto5");
+      assert.isTrue(Option.isSome(yield* effective));
+      const checked = yield* supersededChecked(predecessor);
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* checked);
+      const launcher = yield* thread(predecessor);
+      assert.isUndefined(launcher.supersededBy);
+      assert.isNull(launcher.settledAt);
     }),
   );
 
@@ -3539,9 +3561,13 @@ it.layer(layerAutoTest)("automatic takeover keeps only in-flight successors in m
   it.effect("is empty after a success and after each skip", () =>
     Effect.gen(function* () {
       const succeeded = yield* autoTakeoverEnded(ThreadId.make("mem1-s"));
-      const { predecessor, successor } = yield* setupAuto("mem1");
-      // The moved child's rebound run may start its own (skipped) check meanwhile; S has left.
-      assert.notInclude(yield* succeeded, successor, "after success");
+      const { predecessor, successor, child } = yield* setupAuto("mem1");
+      // Only the moved child's rebound run may still run its own (skipped) check.
+      const inFlight = yield* succeeded;
+      assert.isTrue(
+        inFlight.every((threadId) => threadId === child),
+        `after success: ${inFlight.join(", ")}`,
+      );
       assert.equal((yield* thread(predecessor)).continuedBy?.threadId, successor);
       const noChildren = yield* autoTakeoverEnded(ThreadId.make("mem2-s"));
       yield* setupAuto("mem2", { child: false });
@@ -3742,6 +3768,181 @@ it.layer(layerAutoTest)(
     );
   },
 );
+
+/** A message on `threadId`, sent by the user or by an agent. */
+const messageTo = (threadId: ThreadId, name: string, createdBy: "user" | "agent") =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy,
+      creationSource: createdBy === "user" ? "web" : "mcp",
+      commandId: CommandId.make(`${name}-message`),
+      threadId,
+      messageId: MessageId.make(`${name}-message`),
+      text: "Still here?",
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "queue_after_active" },
+    } as never);
+  });
+
+it.layer(layerAutoTest)("a superseded predecessor keeps what it must", (it) => {
+  it.effect("a stale whole-row write neither drops nor revives the fold", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("sup7-p");
+      const { successor } = yield* setupAuto("sup7", { child: false, successorOf: true });
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const { supersededBy: _supersededBy, ...stale } = yield* thread(predecessor);
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("sup7-stale"),
+            type: "thread.metadata-updated",
+            threadId: predecessor,
+            occurredAt: now,
+            payload: { ...stale, title: "Renamed", supersededBy: null },
+          },
+        ],
+      });
+      const written = yield* thread(predecessor);
+      assert.equal(written.title, "Renamed");
+      assert.equal(written.supersededBy?.threadId, successor);
+    }),
+  );
+
+  it.effect("refuses a second successor while the first is live and writes nothing", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("sup8-p");
+      yield* setupAuto("sup8", { child: false, successorOf: true });
+      const unclaimed = ThreadId.make("sup8-q");
+      yield* seedThread({ threadId: unclaimed, projectId: ProjectId.make("sup8-project") });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const before = yield* sink.latestSequence();
+      const at = yield* DateTime.now;
+      const create = (name: string, extra: object, succeeds = predecessor) =>
+        orchestrator
+          .dispatch({
+            type: "thread.create",
+            createdBy: "agent",
+            creationSource: "mcp",
+            commandId: CommandId.make(name),
+            threadId: ThreadId.make(name),
+            projectId: ProjectId.make("sup8-project"),
+            title: "Second",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            succeeds: { threadId: succeeds, commandId: CommandId.make(name), at },
+            ...extra,
+          } as never)
+          .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(yield* create("sup8-second", {})), "a live successor exists");
+      assert.isTrue(
+        Exit.isFailure(
+          yield* create(
+            "sup8-delegated",
+            {
+              delegatedFrom: {
+                environmentId: "environment:elsewhere",
+                threadId: "thread:elsewhere",
+                title: "Elsewhere",
+              },
+            },
+            unclaimed,
+          ),
+        ),
+        "a delegated thread succeeds nothing",
+      );
+      assert.equal(yield* sink.latestSequence(), before, "nothing written");
+    }),
+  );
+
+  it.effect("a Stop hook's continuation runs before the settle", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("sup11-p");
+      yield* setupAuto("sup11", { child: false, successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const run = (yield* orchestrator.getThreadProjection(predecessor)).runs[0]!;
+      yield* outbox.enqueue([
+        {
+          id: `effect:hook.continue:${run.id}`,
+          commandId: CommandId.make("sup11-hook"),
+          threadId: predecessor,
+          request: { type: "hook.continue", sourceRunId: run.id },
+        },
+      ]);
+      const waits = yield* autoLogged("Superseded thread waits on a hook continuation");
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* waits);
+      assert.isNull((yield* thread(predecessor)).settledAt, "the continuation goes first");
+      const settled = yield* awaitStoredEvent(
+        (event) => event.type === "thread.settled" && event.threadId === predecessor,
+      );
+      yield* outbox.cancelUnsettled({
+        threadId: predecessor,
+        effectTypes: ["hook.continue"],
+        reason: "The hook chose not to continue.",
+      });
+      assert.isTrue(Option.isSome(yield* settled), "settled once the continuation ended");
+    }),
+  );
+
+  it.effect("the user's message brings it back for good; an agent's does not", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("sup9-p");
+      const { successor } = yield* setupAuto("sup9", { child: false, successorOf: true });
+      yield* messageTo(predecessor, "sup9-agent", "agent");
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor, "agent");
+      yield* messageTo(predecessor, "sup9-user", "user");
+      assert.isNull((yield* thread(predecessor)).supersededBy, "user");
+    }),
+  );
+});
+
+/** Auto takeover off, so the predecessor keeps its children. */
+const layerSupersedeNoAuto = makeLayerTest(SqlitePersistence.layerMemory).pipe(
+  Layer.provideMerge(Logger.layer([autoLogger], { mergeWithExisting: false })),
+  Layer.provideMerge(Layer.succeed(References.MinimumLogLevel, "Debug")),
+);
+
+it.layer(layerSupersedeNoAuto)("a superseded predecessor with work left", (it) => {
+  it.effect("settles only after its running child ends", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("sup10-p");
+      yield* setupAuto("sup10", { successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const waits = yield* autoLogged("Superseded thread waits on its background work");
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* waits);
+      assert.isNull((yield* thread(predecessor)).settledAt, "its child still runs");
+      const task = (yield* orchestrator.getThreadProjection(predecessor)).subagents[0]!;
+      const settled = yield* awaitStoredEvent(
+        (event) => event.type === "thread.settled" && event.threadId === predecessor,
+      );
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("sup10-child-done"),
+            type: "subagent.updated",
+            threadId: predecessor,
+            ...(task.runId === null ? {} : { runId: task.runId }),
+            occurredAt: now,
+            payload: { ...task, status: "completed", completedAt: now, updatedAt: now },
+          },
+        ],
+      });
+      assert.isTrue(Option.isSome(yield* settled), "settled once the child ended");
+    }),
+  );
+});
 
 /** Every auto-takeover server process over one database file; the probe stays the test's. */
 const layerAutoFile = (dbPath: string, autoTakeover: AutoTakeover) =>

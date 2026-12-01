@@ -768,6 +768,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.takeover.commit":
     case "thread.takeover.timeout":
     case "thread.takeover.forward":
+    case "thread.supersede":
     case "thread.create":
     case "thread.archive":
     case "thread.unarchive":
@@ -4015,6 +4016,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: "The thread this one succeeds is missing, archived, deleted or itself.",
+      });
+    if (
+      predecessor !== undefined &&
+      (command.delegatedFrom !== undefined || command.linkOrigin !== undefined)
+    )
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Only a top-level thread can succeed another thread.",
+      });
+    const supersededBy =
+      predecessor?.supersededBy == null
+        ? null
+        : yield* projectionStore
+            .getThread(predecessor.supersededBy.threadId)
+            .pipe(
+              Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
+              mapDispatchError(command),
+            );
+    if (
+      supersededBy !== null &&
+      supersededBy.archivedAt === null &&
+      supersededBy.deletedAt === null
+    )
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `The thread this one succeeds already has the successor ${supersededBy.id}.`,
       });
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
@@ -7564,6 +7593,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
         payload: thread,
+      });
+      projection = applyToProjection(projection, event);
+    }
+    // The user writing to a superseded thread brings it back for good, as unsettle does.
+    if (
+      projection.thread.supersededBy != null &&
+      command.createdBy === "user" &&
+      command.scheduledTaskId === undefined &&
+      command.notification === undefined
+    ) {
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...projection.thread, supersededBy: null },
       });
       projection = applyToProjection(projection, event);
     }
@@ -16572,8 +16619,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* metadata({
       ...predecessor,
       continuedBy: { ...attempting, state: "effective", effectiveAt: now },
+      // Only a successor launched to replace it, or a manual call, folds it; automatic moves don't.
       // Null means the user brought it back; a takeover does not fold it again.
-      ...(predecessor.supersededBy === undefined
+      ...(predecessor.supersededBy === undefined &&
+      (successor.succeeds?.threadId === predecessor.id || !(yield* AutomaticTakeover))
         ? { supersededBy: { threadId: successor.id, at: now } }
         : {}),
     });
@@ -16593,6 +16642,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    * or a later one. It fails, writing nothing, when the owner moved, the anchor is missing, or a
    * newer attempt bound to the anchor is still settling (that attempt then closes the obligation).
    */
+  const dispatchThreadSupersede = Effect.fn("orchestrationV2.dispatch.threadSupersede")(function* (
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.supersede" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const predecessor = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(mapDispatchError(command));
+    if (
+      predecessor.supersededBy !== undefined ||
+      predecessor.continuedBy?.threadId !== command.successorThreadId ||
+      predecessor.continuedBy.state !== "effective"
+    )
+      return;
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: predecessor.id,
+      occurredAt: now,
+      payload: { ...predecessor, supersededBy: { threadId: command.successorThreadId, at: now } },
+    });
+  });
+
   const dispatchThreadTakeoverForward = Effect.fn("orchestrationV2.dispatch.threadTakeoverForward")(
     function* (
       command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.takeover.forward" }>,
@@ -17708,6 +17782,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         rebindDelegatedTaskOnlyRunIds = takeover.rebindDelegatedTaskOnlyRunIds;
         break;
       }
+      case "thread.supersede":
+        yield* dispatchThreadSupersede(command, events);
+        break;
       case "thread.takeover.forward": {
         const forwarded = yield* dispatchThreadTakeoverForward(command, events);
         updateDelegatedCompletionOnlyRunId = forwarded.updateDelegatedCompletionOnlyRunId;
@@ -19118,9 +19195,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
   });
 
-  const takeoverThread: OrchestratorV2Shape["takeoverThread"] = Effect.fn(
-    "Orchestrator.takeoverThread",
-  )(function* (input) {
+  const admitAndRunTakeover = Effect.fn("Orchestrator.admitAndRunTakeover")(function* (
+    input: Parameters<OrchestratorV2Shape["takeoverThread"]>[0],
+  ) {
     const { predecessorThreadId, successorThreadId } = input;
     const settings = yield* ThreadTakeoverSettings;
     const deadlineMs = (yield* nowMillis) + settings.deadlineMs;
@@ -19268,6 +19345,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       ),
     );
+  });
+
+  const takeoverThread: OrchestratorV2Shape["takeoverThread"] = Effect.fn(
+    "Orchestrator.takeoverThread",
+  )(function* (input) {
+    const outcome = yield* admitAndRunTakeover(input);
+    // A manual call is the intent to replace, so it folds the predecessor even when an earlier or
+    // automatic attempt moved the children. Automatic takeovers only move children.
+    if (
+      outcome.ok &&
+      !(yield* AutomaticTakeover) &&
+      (yield* projectionStore.getThread(input.predecessorThreadId).pipe(
+        Effect.map((predecessor) => predecessor.supersededBy === undefined),
+        Effect.orElseSucceed(() => false),
+      ))
+    )
+      yield* dispatchWithReceipt({
+        type: "thread.supersede",
+        commandId: CommandId.make(`supersede:${outcome.result.transferId}`),
+        threadId: input.predecessorThreadId,
+        successorThreadId: input.successorThreadId,
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Manual takeover could not fold the predecessor", { ...input, cause }),
+        ),
+      );
+    return outcome;
   });
 
   const forwardTakeoverResult: OrchestratorV2Shape["forwardTakeoverResult"] = Effect.fn(
@@ -19487,6 +19591,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // A superseded thread settles once its own work is done; it may finish its run first.
   // thread.settle re-checks everything under the lock, so this read only avoids doomed dispatches.
   const supersededSettleInFlight = new Set<ThreadId>();
+  // A trigger during a running check asks for one more check, so a run ending mid-check counts.
+  const supersededSettleRecheck = new Set<ThreadId>();
+  // Held by children or background work; their updates re-check only these. A restart re-seeds.
+  const supersededHeldByWork = new Set<ThreadId>();
+  const supersededHasWork = Effect.fnUntraced(function* (
+    projection: Pick<
+      OrchestrationV2ThreadProjection,
+      "subagents" | "providerThreads" | "providerSessions"
+    >,
+  ) {
+    if (
+      projection.subagents.some(
+        (task) => task.transferredTo === undefined && isOrchestrationV2WorkActive(task.status),
+      ) ||
+      projection.providerThreads.some((providerThread) =>
+        backgroundWorkHoldsCompletion(providerThread.pendingBackgroundTasks ?? []),
+      )
+    )
+      return true;
+    for (const session of projection.providerSessions) {
+      if (session.status === "stopped" || session.status === "error") continue;
+      if (yield* sessionHasBackgroundWork(session, projection.providerThreads)) return true;
+    }
+    return false;
+  });
   const settleSuperseded = Effect.fn("Orchestrator.settleSuperseded")(function* (
     threadId: ThreadId,
   ) {
@@ -19499,18 +19628,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       thread.deletedAt !== null
     )
       return;
-    const projection = yield* projectionStore.getThreadRecords(threadId, [
-      "runs",
-      "runtimeRequests",
-    ]);
+    const projection = yield* projectionStore.getThreadRecords(
+      threadId,
+      ["runs", "runtimeRequests", "subagents", "providerThreads", "providerSessions"],
+      { omitSettledSubagentRecords: true },
+    );
     // P1b hook: a pending approval or question stays with this thread until it is answered.
     if (projection.runtimeRequests.some((request) => request.status === "pending"))
       return yield* Effect.logDebug("Superseded thread waits on a pending request", { threadId });
     if (projection.runs.some((run) => run.status === "queued" || isActiveRun(run))) return;
+    // Settling detaches sessions and stops this thread's tasks, so its remaining work goes first.
+    supersededHeldByWork.delete(threadId);
+    if (yield* supersededHasWork(projection)) {
+      supersededHeldByWork.add(threadId);
+      return yield* Effect.logDebug("Superseded thread waits on its background work", { threadId });
+    }
     const latestRun = projection.runs.reduce<OrchestrationV2Run | undefined>(
       (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
       undefined,
     );
+    // A Stop hook's continuation commits with the run's end; settling first would refuse it.
+    const hookContinuationId = `effect:hook.continue:${latestRun?.id}`;
+    const hookContinuation =
+      latestRun === undefined ? Option.none() : yield* effectOutbox.get(hookContinuationId);
+    if (
+      Option.isSome(hookContinuation) &&
+      (hookContinuation.value.status === "pending" || hookContinuation.value.status === "running")
+    ) {
+      yield* Effect.logDebug("Superseded thread waits on a hook continuation", { threadId });
+      yield* effectOutbox.awaitSettled(hookContinuationId);
+      supersededSettleRecheck.add(threadId);
+      return;
+    }
     yield* dispatchWithReceipt({
       type: "thread.settle",
       commandId: CommandId.make(
@@ -19524,8 +19673,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       successorThreadId: thread.supersededBy.threadId,
     });
   });
-  // A trigger during a running check asks for one more check, so a run ending mid-check counts.
-  const supersededSettleRecheck = new Set<ThreadId>();
   const startSupersededSettle = Effect.fn("Orchestrator.startSupersededSettle")(function* (
     threadId: ThreadId,
   ) {
@@ -19586,6 +19733,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.forkScoped,
     );
+  // A held superseded thread's child or background work ended: check it again.
+  yield* Stream.merge(
+    eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "subagent.updated" }),
+    eventSink.stream({
+      afterSequence: terminalEventsAfterSequence,
+      eventType: "provider-thread.updated",
+    }),
+  ).pipe(
+    Stream.filter((stored) => supersededHeldByWork.has(stored.event.threadId)),
+    Stream.runForEach((stored) => startSupersededSettle(stored.event.threadId)),
+    Effect.forkScoped,
+  );
   const recoverSupersededSettles = Effect.gen(function* () {
     for (const threadId of yield* projectionStore.getRecoveryThreadIds("superseded-unsettled"))
       yield* startSupersededSettle(threadId);

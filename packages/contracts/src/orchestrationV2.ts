@@ -3931,6 +3931,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     /** `timeout` only: why the attempt ended without moving anything. */
     reason: Schema.optional(Schema.String),
   }),
+  /** Folds `threadId` under the successor a manual takeover made effective, unless brought back. */
+  Schema.Struct({
+    type: Schema.Literal("thread.supersede"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    successorThreadId: ThreadId,
+  }),
   /**
    * Records a migrated child's result attempt that reached a moved task (`sourceTaskId` on
    * `sourceThreadId`) on the child's current owner, `threadId`, under that owner's lock.

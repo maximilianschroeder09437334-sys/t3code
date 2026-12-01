@@ -137,6 +137,8 @@ export const successorOfRejection = (input: {
     OrchestrationV2AppThread,
     "id" | "lineage" | "ownership" | "launchedBy" | "archivedAt" | "deletedAt"
   > | null;
+  /** The live thread that already supersedes the predecessor, if any. */
+  readonly liveSuccessorThreadId?: ThreadId | undefined;
 }): string | null => {
   const { callerThreadId, predecessor } = input;
   if (callerThreadId === undefined) return "successorOf needs a calling thread.";
@@ -144,6 +146,8 @@ export const successorOfRejection = (input: {
   if (predecessor.id === input.successorThreadId) return "A thread cannot be its own successor.";
   if (predecessor.archivedAt !== null || predecessor.deletedAt !== null)
     return `Thread ${predecessor.id} is archived or deleted; it needs no successor.`;
+  if (input.liveSuccessorThreadId !== undefined)
+    return `Thread ${predecessor.id} already has the successor ${input.liveSuccessorThreadId}; no thread was created.`;
   const related =
     predecessor.id === callerThreadId ||
     predecessor.launchedBy?.threadId === callerThreadId ||

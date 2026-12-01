@@ -114,6 +114,12 @@ it("admits successorOf only for the caller, a thread it launched, or a thread it
     reject(thread(successorId)),
     reject(thread(caller, { archivedAt: now })),
     reject(thread(caller, { deletedAt: now })),
+    ThreadTakeover.successorOfRejection({
+      callerThreadId: caller,
+      successorThreadId: successorId,
+      predecessor: thread(caller),
+      liveSuccessorThreadId: ThreadId.make("thread:earlier-successor"),
+    }),
   ])
     assert.isString(refused);
 });

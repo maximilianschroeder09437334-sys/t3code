@@ -74,6 +74,12 @@ it("stamps authoritative provenance on commands that create threads or messages"
       commandId: CommandId.make("command:forged-launch"),
       at: DateTime.makeUnsafe(0),
     },
+    // Nor the thread it replaces, which would fold that thread.
+    succeeds: {
+      threadId: ThreadId.make("thread:forged-predecessor"),
+      commandId: CommandId.make("command:forged-launch"),
+      at: DateTime.makeUnsafe(0),
+    },
     // A client's message goes through intake; only the server folds one into the creation.
     initialMessage: {
       messageId: MessageId.make("message:thread-management:forged"),
@@ -93,6 +99,7 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("linkOrigin");
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("launchedBy");
+  expect(stamped).not.toHaveProperty("succeeds");
   expect(stamped).not.toHaveProperty("initialMessage");
 });
 

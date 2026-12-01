@@ -287,10 +287,17 @@ const launchThread = McpToolAccess.startsThreads(
             : (yield* context.threads
                 .getThreadRecords(successorOf, [])
                 .pipe(Effect.mapError(unavailable))).thread;
+        const current =
+          predecessor?.supersededBy == null
+            ? null
+            : yield* context.threads
+                .getThreadShell(predecessor.supersededBy.threadId)
+                .pipe(Effect.mapError(unavailable));
         const rejection = ThreadTakeover.successorOfRejection({
           callerThreadId: caller?.id,
           successorThreadId: threadId,
           predecessor,
+          liveSuccessorThreadId: current?.archivedAt === null ? current.id : undefined,
         });
         if (rejection !== null)
           return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: rejection });
