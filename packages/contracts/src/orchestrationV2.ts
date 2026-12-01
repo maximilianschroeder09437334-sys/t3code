@@ -552,6 +552,27 @@ export const OrchestrationV2ThreadContinues = Schema.Struct({
 });
 export type OrchestrationV2ThreadContinues = typeof OrchestrationV2ThreadContinues.Type;
 
+/**
+ * On a successor launched with `successorOf`: the predecessor it replaces. Set at launch, so it
+ * holds even when the launcher is not the predecessor (a coordinator launching a successor).
+ */
+export const OrchestrationV2ThreadSucceeds = Schema.Struct({
+  threadId: ThreadId,
+  commandId: CommandId,
+  at: Schema.DateTimeUtc,
+});
+export type OrchestrationV2ThreadSucceeds = typeof OrchestrationV2ThreadSucceeds.Type;
+
+/**
+ * On a predecessor: the successor that replaced it. Display only: clients fold the thread under
+ * the successor at once, even while its own run is still finishing. Never blocks the predecessor.
+ */
+export const OrchestrationV2ThreadSupersededBy = Schema.Struct({
+  threadId: ThreadId,
+  at: Schema.DateTimeUtc,
+});
+export type OrchestrationV2ThreadSupersededBy = typeof OrchestrationV2ThreadSupersededBy.Type;
+
 /** On a migrated child: its current owner. `lineage` keeps the thread that created it. */
 export const OrchestrationV2ThreadOwnership = Schema.Struct({
   ownerThreadId: ThreadId,
@@ -568,6 +589,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   launchedBy: Schema.optional(OrchestrationV2ThreadLaunchedBy),
   continuedBy: Schema.optional(OrchestrationV2ThreadContinuedBy),
   continues: Schema.optional(OrchestrationV2ThreadContinues),
+  succeeds: Schema.optional(OrchestrationV2ThreadSucceeds),
+  supersededBy: Schema.optional(OrchestrationV2ThreadSupersededBy),
   ownership: Schema.optional(OrchestrationV2ThreadOwnership),
   handoffTransfer: Schema.optional(HandoffTransfer),
   handoffSourceThreadId: Schema.optional(ThreadId),
@@ -2468,6 +2491,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   settledOverride: Schema.NullOr(Schema.Literals(["settled", "active"])),
   settledAt: Schema.NullOr(Schema.DateTimeUtc),
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** The successor that replaced this thread; clients fold it under that successor. Absent from older servers. */
+  supersededBy: Schema.optional(Schema.NullOr(OrchestrationV2ThreadSupersededBy)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
@@ -2688,6 +2713,18 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   ),
   continues: Schema.optional(
     OrchestrationV2ThreadContinues.mapFields((fields) => ({
+      ...fields,
+      at: Schema.DateTimeUtcFromString,
+    })),
+  ),
+  succeeds: Schema.optional(
+    OrchestrationV2ThreadSucceeds.mapFields((fields) => ({
+      ...fields,
+      at: Schema.DateTimeUtcFromString,
+    })),
+  ),
+  supersededBy: Schema.optional(
+    OrchestrationV2ThreadSupersededBy.mapFields((fields) => ({
       ...fields,
       at: Schema.DateTimeUtcFromString,
     })),

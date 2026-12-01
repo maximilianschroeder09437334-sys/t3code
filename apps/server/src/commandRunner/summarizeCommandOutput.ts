@@ -23,7 +23,7 @@ export const DEFAULT_OUTPUT_SUMMARY_LIMITS: OutputSummaryLimits = {
 };
 
 /** Case-insensitive regex sources. Callers may add literal text, never remove them. */
-export const DEFAULT_MATCH_PATTERNS: ReadonlyArray<string> = [
+const DEFAULT_MATCH_PATTERNS: ReadonlyArray<string> = [
   "error",
   "warn",
   "fail",
@@ -51,7 +51,6 @@ export interface CommandOutputSummary {
   readonly tail?: ReadonlyArray<string>;
 }
 
-// oxlint-disable-next-line no-control-regex -- ANSI escapes are control characters by definition.
 const ANSI_ESCAPE = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
 const LINE_BREAK = /\r\n|\r|\n/;
 

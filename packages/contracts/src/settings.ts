@@ -101,8 +101,8 @@ const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 7;
 export const AgentThreadAutoSettleMode = Schema.Literals(["off", "dry-run", "on"]);
 export type AgentThreadAutoSettleMode = typeof AgentThreadAutoSettleMode.Type;
 const DEFAULT_AGENT_THREAD_AUTO_SETTLE_MODE: AgentThreadAutoSettleMode = "dry-run";
-export const MIN_AGENT_THREAD_AUTO_SETTLE_GRACE_MINUTES = 1;
-export const MAX_AGENT_THREAD_AUTO_SETTLE_GRACE_MINUTES = 7 * 24 * 60;
+const MIN_AGENT_THREAD_AUTO_SETTLE_GRACE_MINUTES = 1;
+const MAX_AGENT_THREAD_AUTO_SETTLE_GRACE_MINUTES = 7 * 24 * 60;
 export const AgentThreadAutoSettleGraceMinutes = Schema.Number.check(
   Schema.isBetween({
     minimum: MIN_AGENT_THREAD_AUTO_SETTLE_GRACE_MINUTES,
