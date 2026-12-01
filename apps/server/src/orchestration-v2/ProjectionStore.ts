@@ -193,7 +193,9 @@ export type ProjectionRecoveryKind =
   | "subagent-results"
   /** `subagent-results` restricted to children a takeover moved: the live reconciler's scan. */
   | "owned-subagent-results"
-  | "delegated-completions";
+  | "delegated-completions"
+  /** Folded under a successor but not settled yet: the server settles each once it is idle. */
+  | "superseded-unsettled";
 
 /** A migrated child's result attempt owed to its current owner (plan-b-r6 §5a). */
 export interface ProjectionTakeoverObligation {
@@ -2141,6 +2143,7 @@ export function threadShellFromProjection(
     settledOverride: projection.thread.settledOverride,
     settledAt: projection.thread.settledAt,
     unsettledAt: projection.thread.unsettledAt ?? null,
+    supersededBy: projection.thread.supersededBy ?? null,
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
@@ -2570,6 +2573,7 @@ function shellFromState(input: {
     settledOverride: input.state.thread.settledOverride,
     settledAt: input.state.thread.settledAt,
     unsettledAt: input.state.thread.unsettledAt ?? null,
+    supersededBy: input.state.thread.supersededBy ?? null,
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
@@ -5214,7 +5218,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           )
           SELECT active.thread_id, COALESCE(CASE WHEN json_valid(launched.payload_json) THEN
             launched.deleted_at IS NULL AND launched.archived_at IS NULL
-            AND json_extract(launched.payload_json, '$.launchedBy.threadId') IS NOT NULL
+            AND COALESCE(json_extract(launched.payload_json, '$.succeeds.threadId'),
+              json_extract(launched.payload_json, '$.launchedBy.threadId')) IS NOT NULL
             AND json_extract(launched.payload_json, '$.settledAt') IS NULL
             AND json_extract(launched.payload_json, '$.settledOverride') IS NOT 'settled'
             AND EXISTS (SELECT 1 FROM orchestration_v2_projection_runs AS run
@@ -5302,6 +5307,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                       )
                       AND type = 'subagent_result'
                   )))
+              `;
+            case "superseded-unsettled":
+              return sql`
+                SELECT thread_id FROM orchestration_v2_projection_threads
+                WHERE archived_at IS NULL
+                  AND CASE WHEN json_valid(payload_json) THEN
+                    json_extract(payload_json, '$.supersededBy.threadId') IS NOT NULL
+                    AND json_extract(payload_json, '$.settledOverride') IS NOT 'settled'
+                    ELSE 0 END
               `;
             case "restart-continuations":
               return sql`

@@ -590,7 +590,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   continuedBy: Schema.optional(OrchestrationV2ThreadContinuedBy),
   continues: Schema.optional(OrchestrationV2ThreadContinues),
   succeeds: Schema.optional(OrchestrationV2ThreadSucceeds),
-  supersededBy: Schema.optional(OrchestrationV2ThreadSupersededBy),
+  /** Null once the user brings the thread back (unsettle); absent when never superseded. */
+  supersededBy: Schema.optional(Schema.NullOr(OrchestrationV2ThreadSupersededBy)),
   ownership: Schema.optional(OrchestrationV2ThreadOwnership),
   handoffTransfer: Schema.optional(HandoffTransfer),
   handoffSourceThreadId: Schema.optional(ThreadId),
@@ -2724,10 +2725,12 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
     })),
   ),
   supersededBy: Schema.optional(
-    OrchestrationV2ThreadSupersededBy.mapFields((fields) => ({
-      ...fields,
-      at: Schema.DateTimeUtcFromString,
-    })),
+    Schema.NullOr(
+      OrchestrationV2ThreadSupersededBy.mapFields((fields) => ({
+        ...fields,
+        at: Schema.DateTimeUtcFromString,
+      })),
+    ),
   ),
   ownership: Schema.optional(
     OrchestrationV2ThreadOwnership.mapFields((fields) => ({
@@ -3399,6 +3402,8 @@ export const OrchestrationV2Command = Schema.Union([
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, from the bound MCP caller that launched the thread. */
     launchedBy: Schema.optional(OrchestrationV2ThreadLaunchedBy),
+    /** Only the server sets this, from an admitted `successorOf`; it also folds that thread. */
+    succeeds: Schema.optional(OrchestrationV2ThreadSucceeds),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
@@ -3925,6 +3930,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     childThreadIds: Schema.optional(Schema.Array(ThreadId)),
     /** `timeout` only: why the attempt ended without moving anything. */
     reason: Schema.optional(Schema.String),
+  }),
+  /** Folds `threadId` under the successor a manual takeover made effective, unless brought back. */
+  Schema.Struct({
+    type: Schema.Literal("thread.supersede"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    successorThreadId: ThreadId,
   }),
   /**
    * Records a migrated child's result attempt that reached a moved task (`sourceTaskId` on

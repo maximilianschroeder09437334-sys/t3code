@@ -1,6 +1,7 @@
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  CommandId,
   EnvironmentId,
   GitCommandError,
   ProjectId,
@@ -13,11 +14,13 @@ import {
   type Project as ProjectRecord,
   type ModelSelection,
   type RuntimeMode,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -122,6 +125,10 @@ const clientLaunchHarness = (input: {
   readonly prepared?: Array<ThreadLaunch.ThreadLaunchPreparationInput>;
   /** The task ends between the launch's lookup and its handoff, so the orchestrator refuses it. */
   readonly taskEndsBeforeHandoff?: true;
+  /** Other existing threads, by their relation fields, as `successorOf` reads them. */
+  readonly existingThreads?: ReadonlyArray<
+    Pick<OrchestrationV2AppThread, "id" | "lineage" | "launchedBy" | "archivedAt" | "deletedAt">
+  >;
 }) => {
   const successors = new Map<ThreadId, OrchestrationV2ThreadShell>();
   /** A successor started with a workspace strategy waits in "preparing", as the orchestrator's does. */
@@ -187,6 +194,9 @@ const clientLaunchHarness = (input: {
             } as OrchestrationV2ThreadShell);
           const successor = successors.get(threadId);
           if (successor !== undefined) return Effect.succeed(successor);
+          const existing = input.existingThreads?.find((thread) => thread.id === threadId);
+          if (existing !== undefined)
+            return Effect.succeed({ id: existing.id } as unknown as OrchestrationV2ThreadShell);
           const launch = input.launched.find((candidate) => candidate.threadId === threadId);
           return Effect.succeed(
             launch === undefined
@@ -199,8 +209,9 @@ const clientLaunchHarness = (input: {
                 } as unknown as OrchestrationV2ThreadShell),
           );
         }),
-      getThreadRecords: () =>
+      getThreadRecords: (threadId) =>
         Effect.succeed({
+          thread: input.existingThreads?.find((thread) => thread.id === threadId),
           subagents: input.tasks ?? [],
         } as never),
       // The orchestrator's handoff, reduced: an open task bound to the caller moves to the successor.
@@ -431,6 +442,66 @@ it.effect("an agent's launch records the bound calling thread as the launcher", 
       threadId: callerThreadId,
       commandId: launched[0]?.commandId,
     });
+  }),
+);
+
+it.effect("successorOf admits the caller's own threads only and records the link", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const callerThreadId = ThreadId.make("thread:coordinator");
+    const topLevel = (id: string, launcher: string) => ({
+      id: ThreadId.make(id),
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make(id),
+      },
+      launchedBy: {
+        threadId: ThreadId.make(launcher),
+        commandId: CommandId.make(`launch:${id}`),
+        at: DateTime.makeUnsafe(0),
+      },
+      archivedAt: null,
+      deletedAt: null,
+    });
+    const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched,
+      callerThreadId,
+      existingThreads: [
+        topLevel("thread:unrelated", "thread:someone-else"),
+        topLevel("thread:worker", callerThreadId),
+        topLevel(callerThreadId, "thread:user"),
+      ],
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = (successorOf: string | undefined) =>
+      toolkit
+        .handle("t3_thread_launch", {
+          projectId,
+          title: "Successor",
+          modelSelection,
+          ...(successorOf === undefined ? {} : { successorOf: ThreadId.make(successorOf) }),
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    for (const refused of ["thread:unrelated", "thread:missing"]) {
+      const result = yield* launch(refused);
+      expect(result.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+    }
+    expect(launched).toHaveLength(0);
+    yield* launch("thread:worker");
+    yield* launch(callerThreadId);
+    yield* launch(undefined);
+    expect(launched.map((input) => input.succeeds?.threadId)).toEqual([
+      "thread:worker",
+      callerThreadId,
+      undefined,
+    ]);
+    expect(launched[0]?.succeeds?.commandId).toBe(launched[0]?.commandId);
   }),
 );
 

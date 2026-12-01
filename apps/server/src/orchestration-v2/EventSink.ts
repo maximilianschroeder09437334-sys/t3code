@@ -78,6 +78,16 @@ interface AppliedEvents {
   readonly outcomes: ReadonlyArray<RunOutcome>;
   readonly readyHandoffs: number;
 }
+/** Commands that may write a thread's `supersededBy`: folds, and the user bringing it back. */
+const SUPERSEDE_MUTATIONS = new Set([
+  "thread.create",
+  "thread.takeover.commit",
+  "thread.supersede",
+  "thread.unsettle",
+  "thread.pin",
+  "message.dispatch",
+]);
+
 const nothingApplied: AppliedEvents = { outcomes: [], readyHandoffs: 0 };
 
 interface ProviderBatchPublication {
@@ -422,6 +432,7 @@ const layerBase: Layer.Layer<
       event: OrchestrationV2DomainEvent,
       handoffMutation: boolean,
       takeoverMutation: boolean,
+      supersedeMutation: boolean,
     ): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
       const runnable =
         ((event.type === "run.created" || event.type === "run.updated") &&
@@ -554,6 +565,9 @@ const layerBase: Layer.Layer<
               ...(!handoffMutation ? { handoffStopCommandId: thread.handoffStopCommandId } : {}),
               // Whole-row writes from a stale read never drop or rewrite a takeover's records.
               launchedBy: thread.launchedBy,
+              succeeds: thread.succeeds,
+              // Only folds and the user's bring-back write it; a stale row neither drops nor revives it.
+              ...(!supersedeMutation ? { supersededBy: thread.supersededBy } : {}),
               ...(!takeoverMutation
                 ? {
                     continuedBy: thread.continuedBy,
@@ -572,6 +586,7 @@ const layerBase: Layer.Layer<
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
       handoffMutation = false,
       takeoverMutation = false,
+      supersedeMutation = false,
     ) => {
       const runOrdinals = new Map(
         events.flatMap((event) =>
@@ -584,7 +599,12 @@ const layerBase: Layer.Layer<
         events,
         (incoming) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
-            const event = yield* guardHandoffEvent(incoming, handoffMutation, takeoverMutation);
+            const event = yield* guardHandoffEvent(
+              incoming,
+              handoffMutation,
+              takeoverMutation,
+              supersedeMutation,
+            );
             if (event.type !== "turn-item.updated") return event;
             const payload = yield* turnItemPositions.normalize(
               event.payload,
@@ -1142,6 +1162,7 @@ const layerBase: Layer.Layer<
               input.commandType === "prepared-run.release" ||
               input.commandType === "thread.stop",
             input.commandType.startsWith("thread.takeover."),
+            SUPERSEDE_MUTATIONS.has(input.commandType),
           );
           const storedEvents = yield* eventStore.append({
             commandId: input.commandId,
