@@ -4104,6 +4104,32 @@ it.layer(layerAutoTest)("a superseded predecessor's handover reaches someone", (
     }),
   );
 
+  it.effect("a chain P -> S1 (archived) -> S2 delivers the question to S2", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req11-p");
+      const { successor } = yield* setupAuto("req11", { child: false, successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const last = ThreadId.make("req11-s2");
+      yield* seedThread({
+        threadId: last,
+        projectId: ProjectId.make("req11-project"),
+        launchedBy: successor,
+        succeeds: successor,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("req11-archive"),
+        threadId: successor,
+      } as never);
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "req11-question", "user_input");
+      assert.isTrue(yield* moved);
+      const { notices, request } = yield* handedOver(predecessor, last, "req11-question");
+      assert.equal(notices.length, 1);
+      assert.include(String(request.answers?.target), `thread ${last}`);
+    }),
+  );
+
   it.effect("starting a held notice on a settled thread brings the thread back", () =>
     Effect.gen(function* () {
       const target = ThreadId.make("urg1-t");
@@ -4304,6 +4330,46 @@ it.layer(layerSupersedeNoAuto)("a superseded predecessor with work left", (it) =
         ],
       });
       assert.isTrue(Option.isSome(yield* settled), "settled once the child ended");
+    }),
+  );
+
+  it.effect("a held notice with no live successor stays held and the check ends", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("sup11-p");
+      const { successor } = yield* setupAuto("sup11", { successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const waits = yield* autoLogged("Superseded thread waits on its background work");
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* waits);
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("sup11-archive"),
+        threadId: successor,
+      } as never);
+      const held = yield* heldNoticeTo(predecessor, "sup11", ThreadId.make("sup11-peer"));
+      assert.equal(held.queueHeld, true);
+      const task = (yield* orchestrator.getThreadProjection(predecessor)).subagents[0]!;
+      const checked = yield* supersededChecked(predecessor);
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("sup11-child-done"),
+            type: "subagent.updated",
+            threadId: predecessor,
+            ...(task.runId === null ? {} : { runId: task.runId }),
+            occurredAt: now,
+            payload: { ...task, status: "completed", completedAt: now, updatedAt: now },
+          },
+        ],
+      });
+      assert.isTrue(yield* checked, "no retry loop without a live successor");
+      const kept = (yield* orchestrator.getThreadProjection(predecessor)).runs.find(
+        (run) => run.id === held.id,
+      )!;
+      assert.equal(kept.status, "queued");
+      assert.equal(kept.queueHeld, true);
     }),
   );
 });

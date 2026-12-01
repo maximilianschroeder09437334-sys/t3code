@@ -19625,15 +19625,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   /** The thread's successor chain up to its live end, skipping archived or deleted successors. */
   const successorChain = Effect.fnUntraced(function* (threadId: ThreadId) {
     const chain: Array<ThreadId> = [threadId];
-    let live: OrchestrationV2AppThread | null = yield* projectionStore.getThread(threadId);
-    if (live.archivedAt !== null || live.deletedAt !== null) live = null;
-    while (live?.supersededBy != null && !chain.includes(live.supersededBy.threadId)) {
+    const gone = (thread: OrchestrationV2AppThread) =>
+      thread.archivedAt !== null || thread.deletedAt !== null;
+    let cursor: OrchestrationV2AppThread = yield* projectionStore.getThread(threadId);
+    let live: OrchestrationV2AppThread | null = gone(cursor) ? null : cursor;
+    while (cursor.supersededBy != null && !chain.includes(cursor.supersededBy.threadId)) {
       const next = yield* projectionStore
-        .getThread(live.supersededBy.threadId)
+        .getThread(cursor.supersededBy.threadId)
         .pipe(Effect.orElseSucceed(() => null));
-      if (next === null || next.archivedAt !== null || next.deletedAt !== null) break;
+      if (next === null) break;
       chain.push(next.id);
-      live = next;
+      cursor = next;
+      if (!gone(next)) live = next;
     }
     return { chain, live };
   });
@@ -19733,13 +19736,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return closed;
     },
   );
-  /** Moves held notices to the successor chain's live end, still held, then drops this copy. */
+  /**
+   * Moves held notices to the successor chain's live end, still held, then drops this copy.
+   * Returns whether any copy was dropped, so a failed or refused pass does not loop.
+   */
   const forwardSupersededNotices = Effect.fn("Orchestrator.forwardSupersededNotices")(function* (
     predecessor: OrchestrationV2AppThread,
     successorThreadId: ThreadId,
     runs: ReadonlyArray<OrchestrationV2Run>,
     messages: ReadonlyMap<MessageId, OrchestrationV2ConversationMessage>,
   ) {
+    let dropped = false;
     for (const run of runs) {
       const message = messages.get(run.userMessageId)!;
       const key = `superseded-notice:${predecessor.id}:${message.id}`;
@@ -19765,12 +19772,14 @@ ${message.text}`,
         threadId: predecessor.id,
         runId: run.id,
       }).pipe(
+        Effect.andThen(Effect.sync(() => (dropped = true))),
         Effect.andThen(Effect.logInfo("Superseded notice forwarded to the successor", log)),
         Effect.catchCause((cause) =>
           Effect.logWarning("Superseded notice forwarded but not dropped", { ...log, cause }),
         ),
       );
     }
+    return dropped;
   });
   const supersededHasWork = Effect.fnUntraced(function* (
     projection: Pick<
@@ -19828,9 +19837,10 @@ ${message.text}`,
       threadId,
       heldRuns.map((run) => run.userMessageId),
     );
-    const heldNotices = heldRuns.filter(
-      (run) => heldMessages.get(run.userMessageId)?.createdBy === "agent",
-    );
+    const heldNotices = heldRuns.filter((run) => {
+      const message = heldMessages.get(run.userMessageId);
+      return message?.createdBy === "agent" && message.creationSource === "mcp";
+    });
     if (
       settled ||
       projection.runs.some(
@@ -19870,13 +19880,15 @@ ${message.text}`,
       return;
     }
     if (heldNotices.length > 0) {
-      yield* forwardSupersededNotices(
-        thread,
-        thread.supersededBy.threadId,
-        heldNotices,
-        heldMessages,
-      );
-      supersededSettleRecheck.add(threadId);
+      if (
+        yield* forwardSupersededNotices(
+          thread,
+          thread.supersededBy.threadId,
+          heldNotices,
+          heldMessages,
+        )
+      )
+        supersededSettleRecheck.add(threadId);
       return;
     }
     yield* dispatchWithReceipt({
