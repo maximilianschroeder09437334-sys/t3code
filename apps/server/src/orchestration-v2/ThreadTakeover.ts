@@ -5,6 +5,8 @@ import {
   displayParentThreadId,
   isListedThreadLineage,
   type OrchestrationV2AppThread,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2TurnItem,
   type OrchestratorMcpThreadTakeoverResult,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -156,6 +158,42 @@ export const successorOfRejection = (input: {
   return related
     ? null
     : `successorOf must name you, a thread you launched, or a thread you own; ${predecessor.id} is none of these. No thread was created.`;
+};
+
+/** Questions and approvals a superseded thread hands to its successor; others keep waiting. */
+export const movesToSuccessor = (
+  request: Pick<OrchestrationV2RuntimeRequest, "kind" | "status" | "responseCapability">,
+) =>
+  request.status === "pending" &&
+  request.responseCapability.type !== "handoff" &&
+  request.responseCapability.type !== "not_resumable" &&
+  request.kind !== "dynamic_tool_call" &&
+  request.kind !== "auth_refresh";
+
+/** The successor's copy of a request its predecessor had open, with enough detail to act on. */
+export const supersededRequestNotice = (input: {
+  readonly predecessor: Pick<OrchestrationV2AppThread, "id" | "title">;
+  readonly request: Pick<OrchestrationV2RuntimeRequest, "id" | "kind">;
+  readonly item: OrchestrationV2TurnItem | undefined;
+}) => {
+  const { predecessor, request, item } = input;
+  const detail =
+    item?.type === "user_input_request"
+      ? item.questions
+          .map((question) => {
+            const options = question.options.map((option) => option.label).join(" | ");
+            return `- ${question.question}${options === "" ? "" : ` (options: ${options})`}`;
+          })
+          .join("\n")
+      : item?.type === "approval_request"
+        ? [
+            `- Approval for ${item.requestKind}${item.appName === undefined ? "" : ` in ${item.appName}`}`,
+            ...(item.prompt === undefined ? [] : [`  ${item.prompt}`]),
+            ...(item.reason === undefined ? [] : [`  Reason: ${item.reason}`]),
+          ].join("\n")
+        : `- A ${request.kind} request (${request.id}) whose details were not recorded.`;
+  const kind = request.kind === "user_input" ? "question" : "approval";
+  return `Your predecessor "${predecessor.title}" (thread ${predecessor.id}) had this ${kind} open:\n${detail}\nAnswer it here; the predecessor was told the answer comes from this thread.`;
 };
 
 /** Bounds of one synchronous takeover attempt. The deadline stays below the MCP call timeout. */

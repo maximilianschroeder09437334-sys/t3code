@@ -62,6 +62,7 @@ import {
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2ModelSwitch,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadShellSnapshot,
@@ -90,8 +91,10 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import {
   admitTakeover,
+  movesToSuccessor,
   successorPredecessorId,
   successorProof,
+  supersededRequestNotice,
   AutomaticTakeover,
   AutoTakeoverSettings,
   SendOwnerFence,
@@ -19595,6 +19598,79 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const supersededSettleRecheck = new Set<ThreadId>();
   // Held by children or background work; their updates re-check only these. A restart re-seeds.
   const supersededHeldByWork = new Set<ThreadId>();
+  // Delivery replays its receipt, so a retry never re-delivers; a close retries only while the
+  // request is still pending. Returns whether any request closed.
+  const handOverSupersededRequests = Effect.fn("Orchestrator.handOverSupersededRequests")(
+    function* (
+      predecessor: OrchestrationV2AppThread,
+      successorThreadId: ThreadId,
+      requests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+    ) {
+      const successor = yield* projectionStore.getThread(successorThreadId);
+      if (successor.archivedAt !== null || successor.deletedAt !== null) return false;
+      const hold = yield* serverSettings.getSettings.pipe(
+        Effect.map((settings) => settings.holdAgentNoticesForIdleThreads),
+        Effect.orElseSucceed(() => false),
+      );
+      const reason = `Moved to successor "${successor.title}" (thread ${successor.id}); answer there.`;
+      let closed = false;
+      for (const request of requests) {
+        const { item } = yield* projectionStore.getRuntimeResponseContext(
+          predecessor.id,
+          request.id,
+        );
+        const key = `superseded-request:${predecessor.id}:${request.id}`;
+        const log = { threadId: predecessor.id, successorThreadId, requestId: request.id };
+        const delivered = yield* dispatchWithReceipt({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${key}:deliver`),
+          threadId: successorThreadId,
+          messageId: MessageId.make(`message:${key}`),
+          text: supersededRequestNotice({ predecessor, request, item }),
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          ...(hold ? { holdWhileIdle: true } : {}),
+          createdBy: "agent",
+          creationSource: "server",
+        }).pipe(
+          Effect.as(true),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Superseded request not delivered", { ...log, cause }).pipe(
+              Effect.as(false),
+            ),
+          ),
+        );
+        if (!delivered) continue;
+        const feedback =
+          request.responseCapability.type === "live" &&
+          request.responseCapability.supportsFeedback === true;
+        yield* dispatchWithReceipt({
+          type: "runtime-request.respond",
+          // A refused close leaves a receipt, so each retry needs its own command.
+          commandId: CommandId.make(`${key}:close:${yield* nowMillis}`),
+          threadId: predecessor.id,
+          requestId: request.id,
+          ...(request.kind === "user_input"
+            ? {
+                answers: Object.fromEntries(
+                  (item?.type === "user_input_request" ? item.questions : []).map((question) => [
+                    question.id,
+                    reason,
+                  ]),
+                ),
+              }
+            : { decision: "decline" as const, ...(feedback ? { feedback: reason } : {}) }),
+        }).pipe(
+          Effect.andThen(Effect.sync(() => (closed = true))),
+          Effect.andThen(Effect.logInfo("Superseded request moved to the successor", log)),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Superseded request delivered but not closed", { ...log, cause }),
+          ),
+        );
+      }
+      return closed;
+    },
+  );
   const supersededHasWork = Effect.fnUntraced(function* (
     projection: Pick<
       OrchestrationV2ThreadProjection,
@@ -19633,9 +19709,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ["runs", "runtimeRequests", "subagents", "providerThreads", "providerSessions"],
       { omitSettledSubagentRecords: true },
     );
-    // P1b hook: a pending approval or question stays with this thread until it is answered.
-    if (projection.runtimeRequests.some((request) => request.status === "pending"))
+    // Open questions and approvals move to the successor; this thread's copy is closed once.
+    const pending = projection.runtimeRequests.filter((request) => request.status === "pending");
+    if (pending.length > 0) {
+      const movable = pending.filter(movesToSuccessor);
+      if (
+        movable.length > 0 &&
+        (yield* handOverSupersededRequests(thread, thread.supersededBy.threadId, movable))
+      ) {
+        supersededSettleRecheck.add(threadId);
+        return;
+      }
       return yield* Effect.logDebug("Superseded thread waits on a pending request", { threadId });
+    }
     if (projection.runs.some((run) => run.status === "queued" || isActiveRun(run))) return;
     // Settling detaches sessions and stops this thread's tasks, so its remaining work goes first.
     supersededHeldByWork.delete(threadId);
@@ -19731,6 +19817,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           yield* startSupersededSettle(threadId);
         }),
       ),
+      Effect.forkScoped,
+    );
+  // A superseded thread that asks a question mid-run hands it over at once.
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "runtime-request.updated" })
+    .pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "runtime-request.updated" &&
+          stored.event.payload.status === "pending",
+      ),
+      Stream.runForEach((stored) => startSupersededSettle(stored.event.threadId)),
       Effect.forkScoped,
     );
   // A held superseded thread's child or background work ended: check it again.

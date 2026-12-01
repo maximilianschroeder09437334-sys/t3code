@@ -3769,6 +3769,188 @@ it.layer(layerAutoTest)(
   },
 );
 
+/** A question or command approval open on the thread's latest run, with the item that shows it. */
+const openRequestOn = (threadId: ThreadId, requestId: string, kind: "user_input" | "command") =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const nodeId = run.rootNodeId!;
+    const base = {
+      id: TurnItemId.make(`${requestId}-item`),
+      threadId,
+      runId: run.id,
+      nodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 900,
+      status: "waiting",
+      title: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+      requestId: RuntimeRequestId.make(requestId),
+    } as const;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${requestId}:pending`),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            id: RuntimeRequestId.make(requestId),
+            nodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind,
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: now,
+            resolvedAt: null,
+          },
+        },
+        {
+          id: EventId.make(`${requestId}:item`),
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          nodeId,
+          occurredAt: now,
+          payload:
+            kind === "user_input"
+              ? {
+                  ...base,
+                  type: "user_input_request",
+                  questions: [
+                    {
+                      id: "target",
+                      header: "Target",
+                      question: "Deploy to staging or production?",
+                      options: [
+                        { label: "Staging", description: "Safe" },
+                        { label: "Production", description: "Live" },
+                      ],
+                    },
+                  ],
+                }
+              : {
+                  ...base,
+                  type: "approval_request",
+                  requestKind: "command",
+                  prompt: "rm -rf build",
+                  reason: "Clean the build output",
+                },
+        } as OrchestrationV2DomainEvent,
+      ],
+    });
+  });
+
+/** The successor's notices about `requestId`, and the predecessor's copy of the request. */
+const handedOver = (predecessor: ThreadId, successor: ThreadId, requestId: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const notices = (yield* orchestrator.getThreadProjection(successor)).messages.filter(
+      (message) => message.id === `message:superseded-request:${predecessor}:${requestId}`,
+    );
+    const request = (yield* orchestrator.getThreadProjection(predecessor)).runtimeRequests.find(
+      (candidate) => candidate.id === requestId,
+    )!;
+    return { notices, request };
+  });
+
+it.layer(layerAutoTest)("a superseded predecessor's open requests move to its successor", (it) => {
+  it.effect("a question is delivered to the successor once and answered once on P", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req1-p");
+      const { successor } = yield* setupAuto("req1", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "req1-question", "user_input");
+      assert.isTrue(yield* moved);
+      const first = yield* handedOver(predecessor, successor, "req1-question");
+      assert.equal(first.notices.length, 1);
+      assert.include(first.notices[0]!.text, "Deploy to staging or production?");
+      assert.include(first.notices[0]!.text, "Staging | Production");
+      assert.equal(first.request.status, "resolved");
+      assert.include(String(first.request.answers?.target), "Moved to successor");
+      // Another trigger neither re-delivers nor re-closes.
+      const checked = yield* supersededChecked(predecessor);
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* checked);
+      const second = yield* handedOver(predecessor, successor, "req1-question");
+      assert.equal(second.notices.length, 1);
+      assert.deepEqual(second.request.resolvedAt, first.request.resolvedAt);
+    }),
+  );
+
+  it.effect("an approval is declined once with the reason and shown with its command", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req2-p");
+      const { successor } = yield* setupAuto("req2", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "req2-approval", "command");
+      assert.isTrue(yield* moved);
+      const { notices, request } = yield* handedOver(predecessor, successor, "req2-approval");
+      assert.equal(notices.length, 1);
+      assert.include(notices[0]!.text, "rm -rf build");
+      assert.equal(request.decision, "decline");
+    }),
+  );
+
+  it.effect("a close that fails is retried by the next trigger without a second delivery", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req5-p");
+      const { successor } = yield* setupAuto("req5", { child: false, successorOf: true });
+      // No question item: the answer cannot be built, so the close fails after the delivery.
+      const failed = yield* autoLogged("Superseded request delivered but not closed");
+      yield* pendingRequestOn(predecessor, "req5-question");
+      assert.isTrue(yield* failed);
+      const retried = yield* autoLogged("Superseded request delivered but not closed");
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* retried);
+      const { notices, request } = yield* handedOver(predecessor, successor, "req5-question");
+      assert.equal(notices.length, 1, "delivered once");
+      assert.equal(request.status, "pending");
+    }),
+  );
+
+  it.effect("a thread nobody superseded keeps its request", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req3-p");
+      const { successor } = yield* setupAuto("req3", { child: false, launched: false });
+      const checked = yield* supersededChecked(predecessor);
+      yield* openRequestOn(predecessor, "req3-question", "user_input");
+      assert.isTrue(yield* checked);
+      const { notices, request } = yield* handedOver(predecessor, successor, "req3-question");
+      assert.equal(notices.length, 0);
+      assert.equal(request.status, "pending");
+    }),
+  );
+
+  it.effect("a predecessor the user brought back keeps its request", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req4-p");
+      const { successor } = yield* setupAuto("req4", { child: false, successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("req4-unsettle"),
+        threadId: predecessor,
+      } as never);
+      const checked = yield* supersededChecked(predecessor);
+      yield* openRequestOn(predecessor, "req4-question", "user_input");
+      assert.isTrue(yield* checked);
+      const { notices, request } = yield* handedOver(predecessor, successor, "req4-question");
+      assert.equal(notices.length, 0);
+      assert.equal(request.status, "pending");
+    }),
+  );
+});
+
 /** A message on `threadId`, sent by the user or by an agent. */
 const messageTo = (threadId: ThreadId, name: string, createdBy: "user" | "agent") =>
   Effect.gen(function* () {
