@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ThreadId } from "@t3tools/contracts";
+import { threadWaitKey, type ResolvedThreadWait } from "@t3tools/client-runtime/state/thread-wait";
 import { makeThreadFixture } from "../../test-fixtures";
 import {
   countHomeRows,
@@ -37,7 +38,31 @@ describe("deriveHomeRows", () => {
       ["done", "done"],
       ["run", "running"],
     ]);
-    expect(countHomeRows(rows)).toEqual({ needs: 1, waiting: 0, done: 1, running: 1 });
+    expect(countHomeRows(rows)).toEqual({ needs: 1, waiting: 0, done: 1, wrapped: 0, running: 1 });
+  });
+
+  it("keeps a nothing-needed thread wrapped up unless a resolved wait still runs", () => {
+    const thread = makeThreadFixture({
+      id: ThreadId.make("wrapped"),
+      runtime: null,
+      homeFirstNextStep: "Maxi: nothing needed right now.",
+    });
+    const sectionWith = (waiting: boolean) =>
+      deriveHomeRows({
+        threads: [thread],
+        projects: [project],
+        now: "2026-11-21T12:00:00Z",
+        lastVisitedAt: null,
+        waits: new Map([
+          [threadWaitKey(thread.environmentId, thread.id), { waiting } as ResolvedThreadWait],
+        ]),
+      })[0]?.section;
+    expect(derive([thread])[0]?.section).toBe("wrapped");
+    expect(sectionWith(false)).toBe("wrapped");
+    expect(sectionWith(true)).toBe("waiting");
+    expect(formatHomeCounts({ needs: 0, waiting: 0, done: 1, wrapped: 2, running: 0 })).toBe(
+      "1 done · 2 wrapped up",
+    );
   });
 
   it("excludes archived, subagent, snoozed and settled threads as rows", () => {
@@ -91,7 +116,7 @@ describe("deriveHomeRows", () => {
       delegatedUnderParent: new Set(["environment-test\u0000deleg"]),
     });
     expect(rows.map((row) => row.thread.id).sort()).toEqual(["fork", "top"]);
-    expect(countHomeRows(rows)).toEqual({ needs: 0, waiting: 0, done: 2, running: 0 });
+    expect(countHomeRows(rows)).toEqual({ needs: 0, waiting: 0, done: 2, wrapped: 0, running: 0 });
   });
 
   it("attaches older settled workstream threads to their unsettled successor", () => {
@@ -139,10 +164,10 @@ describe("deriveHomeRows", () => {
 
 describe("Home display helpers", () => {
   it("hides zero count categories", () => {
-    expect(formatHomeCounts({ needs: 0, waiting: 0, done: 14, running: 1 })).toBe(
+    expect(formatHomeCounts({ needs: 0, waiting: 0, done: 14, wrapped: 0, running: 1 })).toBe(
       "14 done · 1 running",
     );
-    expect(formatHomeCounts({ needs: 0, waiting: 0, done: 0, running: 0 })).toBe("");
+    expect(formatHomeCounts({ needs: 0, waiting: 0, done: 0, wrapped: 0, running: 0 })).toBe("");
   });
 
   it("formats waiting, running, completed, and stopped timestamps", () => {

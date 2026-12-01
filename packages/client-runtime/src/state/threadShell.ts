@@ -18,6 +18,7 @@ import { Atom } from "effect/reactivity";
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { presentThreadShell, threadRuntimeIsActive } from "./models.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
+import { resolveLiveSuccessor } from "./threadSupersession.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import {
   arrayElementsEqual,
@@ -73,17 +74,32 @@ export function isShownUnderParent(
 // Subagents, side chats and tasks delegated from a listed parent have no list row,
 // so an open one is represented by its nearest listed ancestor. A broken chain
 // (missing or archived parent, cycle) resolves to the thread itself, which then matches no row.
+// A superseded ancestor is represented by its live successor's row.
 export function resolveListedAncestorThreadRef(
   ref: ScopedThreadRef,
-  threads: readonly Pick<
+  threads: readonly (Pick<
     EnvironmentThreadShell,
     "id" | "environmentId" | "lineage" | "ownerThreadId" | "delegatedFrom" | "archivedAt"
-  >[],
+  > &
+    Partial<Pick<EnvironmentThreadShell, "supersededBy" | "deletedAt">>)[],
 ): ScopedThreadRef {
   const findThread = (target: ScopedThreadRef) =>
     threads.find(
       (thread) => thread.id === target.threadId && thread.environmentId === target.environmentId,
     );
+  const listed = (target: ScopedThreadRef): ScopedThreadRef => {
+    const found = findThread(target);
+    // The opened thread keeps its own row; only an ancestor reached by the walk is remapped.
+    const successor =
+      found === undefined || target === ref
+        ? undefined
+        : resolveLiveSuccessor(found, (threadId) =>
+            findThread({ environmentId: target.environmentId, threadId }),
+          );
+    return successor === undefined
+      ? target
+      : { environmentId: target.environmentId, threadId: successor.id };
+  };
   const visited = new Set<string>();
   let current = ref;
   let thread = findThread(current);
@@ -99,9 +115,9 @@ export function resolveListedAncestorThreadRef(
         threadId: thread.delegatedFrom.threadId,
       };
       // Mirrors delegatedUnderParent: a task whose parent is not listed keeps its own row.
-      if (findThread(parent)?.archivedAt !== null) return current;
+      if (findThread(parent)?.archivedAt !== null) return listed(current);
     } else {
-      return current;
+      return listed(current);
     }
     if (visited.has(threadKey(current))) return ref;
     visited.add(threadKey(current));
@@ -191,7 +207,19 @@ function pendingSubagentRequestsByThread(
     if (request !== null) flag(parentId, request, new Set([child.id]));
   }
   for (const task of delegated) flag(task.parentThreadId, task.request, new Set());
-  return requests.size === 0 ? EMPTY_SUBAGENT_REQUESTS : requests;
+  if (requests.size === 0) return EMPTY_SUBAGENT_REQUESTS;
+  // A superseded parent's children show under its successor, so their asks do too.
+  byId ??= new Map(threads.map((thread) => [thread.id, thread] as const));
+  const lookup = byId;
+  for (const [threadId, request] of Array.from(requests)) {
+    const parent = lookup.get(threadId);
+    const successor =
+      parent === undefined ? undefined : resolveLiveSuccessor(parent, (id) => lookup.get(id));
+    if (successor !== undefined && requests.get(successor.id) !== "approval") {
+      requests.set(successor.id, request);
+    }
+  }
+  return requests;
 }
 
 const sameRequests = (
@@ -504,6 +532,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         else children.set(threadKey(parent), [{ environmentId, thread }]);
       };
       for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+        const index = get(environmentThreadIndexAtom(environmentId));
         for (const thread of get(environmentThreadsAtom(environmentId))) {
           const parent = displayParentThreadId(thread);
           if (
@@ -511,8 +540,25 @@ export function createEnvironmentThreadShellAtoms(input: {
             (thread.lineage.relationshipToParent === "subagent" || thread.lineage.sideChat === true)
           ) {
             addChild({ environmentId, threadId: parent }, environmentId, thread);
+            // A superseded parent's children also show under its successor.
+            const parentThread = index.get(parent);
+            const successor =
+              parentThread === undefined
+                ? undefined
+                : resolveLiveSuccessor(parentThread, (id) => index.get(id));
+            if (successor !== undefined) {
+              addChild({ environmentId, threadId: successor.id }, environmentId, thread);
+            }
           } else if (thread.delegatedFrom !== undefined) {
             addChild(thread.delegatedFrom, environmentId, thread);
+            const delegator = index.get(thread.delegatedFrom.threadId);
+            const successor =
+              delegator === undefined || thread.delegatedFrom.environmentId !== environmentId
+                ? undefined
+                : resolveLiveSuccessor(delegator, (id) => index.get(id));
+            if (successor !== undefined) {
+              addChild({ environmentId, threadId: successor.id }, environmentId, thread);
+            }
           }
         }
       }

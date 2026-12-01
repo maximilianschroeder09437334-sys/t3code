@@ -207,6 +207,8 @@ export interface EnvironmentThreadShell {
   readonly settledOverride: "settled" | "active" | null;
   readonly settledAt: string | null;
   readonly unsettledAt: string | null;
+  /** The successor that replaced this thread; lists fold it under that successor. */
+  readonly supersededBy?: OrchestrationV2ThreadShell["supersededBy"];
   readonly snoozedUntil: string | null;
   readonly snoozedAt: string | null;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecovery | null;
@@ -344,6 +346,9 @@ export function presentThreadShell(
     ...(thread.latestRunSenderThreadId === undefined
       ? {}
       : { latestRunSenderThreadId: thread.latestRunSenderThreadId }),
+    ...(thread.homeFirstNextStep === undefined
+      ? {}
+      : { homeFirstNextStep: thread.homeFirstNextStep }),
     latestUserMessageAt: nullableIso(thread.latestUserMessageAt),
     ...(thread.latestUserAuthoredMessageAt === undefined
       ? {}
@@ -372,6 +377,7 @@ export function presentThreadShell(
     settledOverride: thread.settledOverride,
     settledAt: nullableIso(thread.settledAt),
     unsettledAt: nullableIso(thread.unsettledAt ?? null),
+    ...(thread.supersededBy === undefined ? {} : { supersededBy: thread.supersededBy }),
     snoozedUntil: nullableIso(thread.snoozedUntil ?? null),
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
     limitRecovery: thread.limitRecovery ?? null,

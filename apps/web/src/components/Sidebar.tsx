@@ -177,6 +177,7 @@ import {
   buildThreadActionMenuItems,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
+import { resolveLiveSuccessorsByThreadKey } from "@t3tools/client-runtime/state/thread-supersession";
 import {
   applySidebarThreadDrop,
   filterSidebarV2VisibleThreads,
@@ -635,6 +636,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   } = input;
   const preciseNow = new Date().toISOString();
   const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent);
+  const successorByThreadKey = resolveLiveSuccessorsByThreadKey(threads);
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
@@ -674,7 +676,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     } else {
       const section = resolveSidebarThreadSection({
         snoozed: configLoaded && effectiveSnoozed(thread, { now: preciseNow }),
-        settled: configLoaded && thread.settledOverride === "settled",
+        settled:
+          configLoaded &&
+          (thread.settledOverride === "settled" || successorByThreadKey.has(threadKey)),
         pinned: thread.pinnedAt != null,
       });
       (section === "snoozed"
@@ -722,6 +726,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     settledThreads: sortSettledThreads(settled),
     visibleThreads: visible,
     snoozeNow: preciseNow,
+    successorByThreadKey,
   };
 }
 
@@ -1315,6 +1320,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedThreads,
     settledThreads,
     snoozeNow,
+    successorByThreadKey,
     searchableThreads,
     settledVisibleCount,
     settledCount,
@@ -2991,6 +2997,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
+        // oxlint-disable-next-line shadcn/require-static-classes -- shared with the layout browser test
         className={THREAD_SIDEBAR_CONTENT_CLASS}
         fixedHeader={
           <SidebarGroup className="z-[1]">
@@ -3234,6 +3241,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }}
           />
         </div>
+        {/* oxlint-disable-next-line shadcn/require-static-classes -- shared with the layout browser test */}
         <SidebarGroup className={THREAD_SIDEBAR_LIST_GROUP_CLASS} role="presentation">
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
@@ -3459,6 +3467,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 : null
                             }
                             wokeAt={threadWokeAt(thread, { now: snoozeNow })}
+                            supersededByTitle={successorByThreadKey.get(threadKey)?.title ?? null}
                             isActive={routeRowThreadKey === threadKey}
                             revealRef={
                               routeRowThreadKey === threadKey ? revealActiveRow : undefined

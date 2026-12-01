@@ -2,13 +2,16 @@ import { scopedProjectKey, scopeProjectRef } from "../environment/index.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { isShownUnderParent } from "./threadShell.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
+import { resolveLiveSuccessor } from "./threadSupersession.ts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
 
-export type HomeDashboardSection = "needs" | "waiting" | "done" | "running";
+/** `wrapped`: done, nothing asked of Maxi and nothing pending; only Maxi settles it. */
+export type HomeDashboardSection = "needs" | "waiting" | "done" | "wrapped" | "running";
 
 export interface HomeDashboardCounts {
   readonly needs: number;
   readonly done: number;
+  readonly wrapped: number;
   readonly running: number;
   readonly waiting: number;
 }
@@ -21,6 +24,7 @@ export interface HomeDashboardRowLike {
 export interface HomeDashboardRow extends HomeDashboardRowLike {
   readonly thread: EnvironmentThreadShell;
   readonly projectName: string;
+  /** Threads this one superseded (newest first), then settled same-workstream ones. */
   readonly predecessors: ReadonlyArray<EnvironmentThreadShell>;
   readonly waitingOn?: {
     readonly title: string;
@@ -91,6 +95,27 @@ function sectionFor(thread: EnvironmentThreadShell): HomeDashboardSection {
     : "done";
 }
 
+export function homeWrappedUpSection(
+  thread: Pick<
+    EnvironmentThreadShell,
+    "homeFirstNextStep" | "pendingBackgroundTasks" | "supersededBy" | "blockedOnThreadWait"
+  >,
+  section: HomeDashboardSection,
+): HomeDashboardSection {
+  return section === "done" &&
+    parseHomeNextStep(thread.homeFirstNextStep ?? "")?.kind === "none" &&
+    thread.pendingBackgroundTasks.length === 0 &&
+    thread.supersededBy == null &&
+    thread.blockedOnThreadWait !== true
+    ? "wrapped"
+    : section;
+}
+
+/** A thread that would sit in Home's Wrapped up section, ignoring cross-thread waits. */
+export function isHomeWrappedUp(thread: EnvironmentThreadShell): boolean {
+  return homeWrappedUpSection(thread, sectionFor(thread)) === "wrapped";
+}
+
 function workstream(thread: EnvironmentThreadShell): string {
   const prefix = thread.title.split(": ", 1)[0]?.trim();
   return prefix ? prefix.toLocaleLowerCase() : thread.id;
@@ -129,7 +154,28 @@ export function deriveHomeDashboardRows(input: {
       ) &&
       !effectiveSnoozed(thread, { now: input.now }),
   );
-  const active = usable.filter((thread) => thread.settledOverride !== "settled");
+  const threadByRef = new Map(
+    input.threads.map((candidate) => [
+      `${candidate.environmentId}\u0001${candidate.id}`,
+      candidate,
+    ]),
+  );
+  // A thread only folds under a successor that gets a row of its own; otherwise it shows normally.
+  const rowCandidates = new Set(usable.filter((thread) => thread.settledOverride !== "settled"));
+  const foldedBySuccessor = new Map<string, EnvironmentThreadShell[]>();
+  for (const thread of input.threads) {
+    if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
+    const successor = resolveLiveSuccessor(thread, (threadId) =>
+      threadByRef.get(`${thread.environmentId}\u0001${threadId}`),
+    );
+    if (successor === undefined || !rowCandidates.has(successor)) continue;
+    const key = `${successor.environmentId}\u0001${successor.id}`;
+    foldedBySuccessor.set(key, [...(foldedBySuccessor.get(key) ?? []), thread]);
+  }
+  const folded = new Set([...foldedBySuccessor.values()].flat());
+  const active = usable.filter(
+    (thread) => thread.settledOverride !== "settled" && !folded.has(thread),
+  );
   const newestByWorkstream = new Map<string, EnvironmentThreadShell>();
   for (const thread of active) {
     const key = workstreamKey(thread);
@@ -137,12 +183,6 @@ export function deriveHomeDashboardRows(input: {
     if (previous === undefined || activity(thread) > activity(previous))
       newestByWorkstream.set(key, thread);
   }
-  const threadByRef = new Map(
-    input.threads.map((candidate) => [
-      `${candidate.environmentId}\u0001${candidate.id}`,
-      candidate,
-    ]),
-  );
   const parsedWait = (thread: EnvironmentThreadShell) => {
     const parsed = parseHomeNextStep(thread.homeFirstNextStep ?? "");
     if (parsed?.kind === "wait") return parsed;
@@ -174,13 +214,17 @@ export function deriveHomeDashboardRows(input: {
   const rows = active.map((thread): HomeDashboardRow => {
     const projectKey = scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId));
     const project = projects.get(projectKey);
-    const predecessors =
+    const chain = [
+      ...(foldedBySuccessor.get(`${thread.environmentId}\u0001${thread.id}`) ?? []),
+    ].sort((a, b) => activity(b) - activity(a));
+    const settledByTitle =
       newestByWorkstream.get(workstreamKey(thread))?.id !== thread.id
         ? []
         : usable
             .filter(
               (candidate) =>
                 candidate.settledOverride === "settled" &&
+                !folded.has(candidate) &&
                 workstreamKey(candidate) === workstreamKey(thread) &&
                 activity(candidate) < activity(thread),
             )
@@ -192,10 +236,10 @@ export function deriveHomeDashboardRows(input: {
       : undefined;
     return {
       thread,
-      section: sectionFor(thread),
+      section: homeWrappedUpSection(thread, sectionFor(thread)),
       projectName: project?.title ?? "Unknown project",
       projectKey,
-      predecessors,
+      predecessors: [...chain, ...settledByTitle],
       ...(waitingOn ? { waitingOn } : {}),
       ...(waitingThread
         ? {
@@ -213,7 +257,8 @@ export function deriveHomeDashboardRows(input: {
     needs: 0,
     waiting: 1,
     done: 2,
-    running: 3,
+    wrapped: 3,
+    running: 4,
   };
   const projectOrder = new Map(
     input.projects.map((project, index) => [
@@ -232,7 +277,7 @@ export function deriveHomeDashboardRows(input: {
 export function countHomeDashboardRows(
   rows: ReadonlyArray<HomeDashboardRowLike>,
 ): HomeDashboardCounts {
-  const counts = { needs: 0, waiting: 0, done: 0, running: 0 };
+  const counts = { needs: 0, waiting: 0, done: 0, wrapped: 0, running: 0 };
   for (const row of rows) counts[row.section] += 1;
   return counts;
 }
@@ -246,6 +291,9 @@ export function homeCountSegments(
       ? [{ section: "waiting" as const, text: `${counts.waiting} waiting` }]
       : []),
     ...(counts.done > 0 ? [{ section: "done" as const, text: `${counts.done} done` }] : []),
+    ...(counts.wrapped > 0
+      ? [{ section: "wrapped" as const, text: `${counts.wrapped} wrapped up` }]
+      : []),
     ...(counts.running > 0
       ? [{ section: "running" as const, text: `${counts.running} running` }]
       : []),

@@ -36,6 +36,7 @@ import {
   groupSidebarThreadsByProject,
   resolveSidebarFolderDot,
   sidebarFolderExpansionKeys,
+  isSidebarThreadWrappedUp,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -1710,5 +1711,30 @@ describe("shouldCreateNewThreadInCurrentProject", () => {
     expect(shouldCreateNewThreadInCurrentProject(false, 1, 3)).toBe(true);
     expect(shouldCreateNewThreadInCurrentProject(false, 0, 0)).toBe(true);
     expect(shouldCreateNewThreadInCurrentProject(true, 2, 2)).toBe(true);
+  });
+});
+
+describe("wrapped-up sidebar threads", () => {
+  it("labels a settled-looking thread Wrapped up only when nothing is needed or pending", () => {
+    const done = makeThreadFixture({
+      homeFirstNextStep: "Maxi: nothing needed right now.",
+    } as never);
+    expect(isSidebarThreadWrappedUp(done, "ready")).toBe(true);
+    expect(isSidebarThreadWrappedUp(done, "working")).toBe(false);
+    expect(
+      isSidebarThreadWrappedUp({ ...done, homeFirstNextStep: "T3: push the branch" }, "ready"),
+    ).toBe(false);
+    expect(
+      isSidebarThreadWrappedUp(
+        {
+          ...done,
+          pendingBackgroundTasks: [
+            { taskId: "t", kind: "subagent", childThreadId: ThreadId.make("child") },
+          ],
+        } as never,
+        "ready",
+      ),
+    ).toBe(false);
+    expect(isSidebarThreadWrappedUp(makeThreadFixture(), "ready")).toBe(false);
   });
 });

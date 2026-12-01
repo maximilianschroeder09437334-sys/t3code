@@ -303,6 +303,7 @@ describe("v2 thread shell lists", () => {
       id: ThreadId.make("review-helper"),
       lineage: { ...child.lineage, parentThreadId: child.id },
     };
+    const successor = { ...v2ThreadShell, id: ThreadId.make("successor") };
     const root = {
       ...v2ThreadShell,
       latestRunId: RunId.make("root-run"),
@@ -310,6 +311,7 @@ describe("v2 thread shell lists", () => {
       pendingBackgroundTasks: [
         { taskId: "review", kind: "subagent" as const, childThreadId: child.id },
       ],
+      supersededBy: { threadId: successor.id, at: v2Now },
     };
     const approval = {
       id: RuntimeRequestId.make("cat-file"),
@@ -318,19 +320,26 @@ describe("v2 thread shell lists", () => {
     };
     const parent = threads.threadShellAtom({ environmentId, threadId: root.id });
     const inputs = threads.childThreadInputsAtom({ environmentId, threadId: root.id });
+    // The root is superseded: its children also show, and ask, under the successor.
+    const next = threads.threadShellAtom({ environmentId, threadId: successor.id });
+    const nextInputs = threads.childThreadInputsAtom({ environmentId, threadId: successor.id });
     const disposeParent = registry.mount(parent);
     const disposeInputs = registry.mount(inputs);
+    const disposeNext = registry.mount(next);
+    const disposeNextInputs = registry.mount(nextInputs);
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
-      threads: [root, child, grandchild],
+      threads: [root, child, grandchild, successor],
     });
     expect(isThreadWorking(registry.get(parent)!)).toBe(true);
 
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
-      threads: [root, child, { ...grandchild, pendingRuntimeRequest: approval }],
+      threads: [root, child, { ...grandchild, pendingRuntimeRequest: approval }, successor],
     });
     expect(registry.get(parent)?.pendingSubagentRequest).toBe("approval");
+    expect(registry.get(next)?.pendingSubagentRequest).toBe("approval");
+    expect(registry.get(nextInputs).map((thread) => thread.id)).toEqual([grandchild.id]);
     expect(isThreadWorking(registry.get(parent)!)).toBe(false);
     const asking = registry.get(inputs);
     expect(asking.map((thread) => thread.id)).toEqual([grandchild.id]);
@@ -338,10 +347,13 @@ describe("v2 thread shell lists", () => {
 
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
-      threads: [root, child, grandchild],
+      threads: [root, child, grandchild, successor],
     });
     expect(registry.get(parent)?.pendingSubagentRequest).toBeNull();
+    expect(registry.get(next)?.pendingSubagentRequest).toBeNull();
     expect(isThreadWorking(registry.get(parent)!)).toBe(true);
+    disposeNextInputs();
+    disposeNext();
     disposeInputs();
     disposeParent();
     registry.dispose();
@@ -736,6 +748,26 @@ describe("resolveListedAncestorThreadRef", () => {
     const loopA = subagentOf("thread-loop-a", ThreadId.make("thread-loop-b"));
     const loopB = subagentOf("thread-loop-b", loopA.id);
     expect(rowOf(loopA.id, environmentId, [loopA, loopB])).toEqual(ref(environmentId, loopA.id));
+  });
+
+  it("maps a superseded ancestor and its children to the live successor's row", () => {
+    const successor = listed("thread-successor");
+    const root = listed("thread-root", environmentId, {
+      supersededBy: { threadId: successor.id, at: v2Now },
+    });
+    const child = subagentOf("thread-child", root.id);
+
+    expect(rowOf(child.id, environmentId, [root, child, successor])).toEqual(
+      ref(environmentId, successor.id),
+    );
+    // The superseded thread keeps its own row in the settled group, so opening it highlights it.
+    expect(rowOf(root.id, environmentId, [root, child, successor])).toEqual(
+      ref(environmentId, root.id),
+    );
+    const archived = { ...successor, archivedAt: "2026-11-21T00:00:00.000Z" };
+    expect(rowOf(child.id, environmentId, [root, child, archived])).toEqual(
+      ref(environmentId, root.id),
+    );
   });
 
   it("maps an open task a linked environment delegated to its listed parent", () => {

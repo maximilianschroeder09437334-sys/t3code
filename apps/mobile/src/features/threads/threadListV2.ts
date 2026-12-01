@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
+import { resolveLiveSuccessorsByThreadKey } from "@t3tools/client-runtime/state/thread-supersession";
 import {
   threadSearchMatchKey,
   threadSearchSubject,
@@ -368,11 +369,13 @@ export function getThreadListV2OrderedSection(input: {
   readonly queuedThreadKeys?: ReadonlySet<string>;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
+  const successors = resolveLiveSuccessorsByThreadKey(input.threads);
   const threads = input.threads.filter((thread) => {
     if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return false;
     if (
       (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
-      thread.settledOverride === "settled" &&
+      (thread.settledOverride === "settled" ||
+        successors.has(`${thread.environmentId}:${thread.id}`)) &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true
     ) {
       return false;
@@ -747,6 +750,8 @@ export function buildThreadListV2Items(input: {
   const snoozed: EnvironmentThreadShell[] = [];
   let nextSnoozeWakeAt: string | null = null;
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
+  // A superseded thread leaves the active list like a settled one.
+  const successors = resolveLiveSuccessorsByThreadKey(input.threads);
   const listedThreads = input.threads.filter(
     (thread) =>
       thread.archivedAt === null &&
@@ -793,7 +798,12 @@ export function buildThreadListV2Items(input: {
     }
     const hasQueuedMessages =
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) === true;
-    if (supportsSettlement && thread.settledOverride === "settled" && !hasQueuedMessages) {
+    if (
+      supportsSettlement &&
+      (thread.settledOverride === "settled" ||
+        successors.has(`${thread.environmentId}:${thread.id}`)) &&
+      !hasQueuedMessages
+    ) {
       settled.push(thread);
     } else if (thread.pinnedAt != null) {
       pinned.push(thread);

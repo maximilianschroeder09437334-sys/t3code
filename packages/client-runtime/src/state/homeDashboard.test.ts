@@ -53,16 +53,30 @@ const thread = (id: string, overrides: Record<string, unknown> = {}) =>
 
 describe("Home dashboard helpers", () => {
   it("counts each section and naturally leaves empty sections at zero", () => {
-    expect(countHomeDashboardRows(rows)).toEqual({ needs: 1, waiting: 0, done: 1, running: 1 });
-    expect(countHomeDashboardRows([])).toEqual({ needs: 0, waiting: 0, done: 0, running: 0 });
+    expect(countHomeDashboardRows(rows)).toEqual({
+      needs: 1,
+      waiting: 0,
+      done: 1,
+      wrapped: 0,
+      running: 1,
+    });
+    expect(countHomeDashboardRows([])).toEqual({
+      needs: 0,
+      waiting: 0,
+      done: 0,
+      wrapped: 0,
+      running: 0,
+    });
   });
 
   it("hides zero counts from the pinned Home row", () => {
-    expect(homeCountSegments({ needs: 0, waiting: 0, done: 14, running: 1 })).toEqual([
+    expect(homeCountSegments({ needs: 0, waiting: 0, done: 14, wrapped: 0, running: 1 })).toEqual([
       { section: "done", text: "14 done" },
       { section: "running", text: "1 running" },
     ]);
-    expect(homeCountSegments({ needs: 0, waiting: 0, done: 0, running: 0 })).toEqual([]);
+    expect(homeCountSegments({ needs: 0, waiting: 0, done: 0, wrapped: 0, running: 0 })).toEqual(
+      [],
+    );
   });
 
   it("filters by section and project together", () => {
@@ -140,12 +154,100 @@ describe("Home dashboard helpers", () => {
     });
   });
 
-  it("keeps a completed nothing-needed report in Done", () => {
+  it.each([
+    ["a nothing-needed report", {}, "wrapped"],
+    ["a T3 first step", { homeFirstNextStep: "T3: push the branch" }, "done"],
+    ["a Maxi ask", { homeFirstNextStep: "Maxi: do X" }, "needs"],
+    [
+      "a pending subagent",
+      {
+        pendingBackgroundTasks: [{ kind: "subagent", awaited: false, childThreadId: "child" }],
+      },
+      "done",
+    ],
+    ["a superseded thread", { supersededBy: { threadId: "gone", at: "x" } }, "done"],
+    ["an old shell without the field", { homeFirstNextStep: undefined }, "done"],
+  ])("wraps up a done thread only with nothing left: %s", (_name, overrides, section) => {
     const rows = deriveHomeDashboardRows({
       projects: [project],
       now: "2026-11-21T12:00:00.000Z",
-      threads: [thread("done", { homeFirstNextStep: "Maxi: nothing needed right now." })],
+      threads: [
+        thread("done", { homeFirstNextStep: "Maxi: nothing needed right now.", ...overrides }),
+      ],
     });
-    expect(rows[0]?.section).toBe("done");
+    expect(rows[0]?.section).toBe(section);
+  });
+
+  it("counts wrapped-up rows apart from done", () => {
+    const counts = countHomeDashboardRows([
+      { section: "wrapped", projectKey: "a" },
+      { section: "done", projectKey: "a" },
+    ]);
+    expect(counts).toMatchObject({ done: 1, wrapped: 1 });
+    expect(homeCountSegments(counts).map((segment) => segment.text)).toEqual([
+      "1 done",
+      "1 wrapped up",
+    ]);
+  });
+
+  const superseded = (successor: string) => ({
+    supersededBy: { threadId: ThreadId.make(successor), at: "2026-11-21T11:00:00.000Z" },
+  });
+
+  it("folds a running superseded thread under its successor and leaves it uncounted", () => {
+    const rows = deriveHomeDashboardRows({
+      projects: [project],
+      now: "2026-11-21T12:00:00.000Z",
+      threads: [
+        thread("p", { runtime: { status: "running" }, ...superseded("s") }),
+        thread("s", { runtime: { status: "running" } }),
+      ],
+    });
+    expect(rows.map((row) => row.thread.id)).toEqual(["s"]);
+    expect(rows[0]?.predecessors.map((p) => [p.id, p.runtime?.status])).toEqual([["p", "running"]]);
+    expect(countHomeDashboardRows(rows)).toMatchObject({ running: 1 });
+  });
+
+  it("puts a chain of supersessions under the newest thread, deduped with settled ones", () => {
+    const rows = deriveHomeDashboardRows({
+      projects: [project],
+      now: "2026-11-21T12:00:00.000Z",
+      threads: [
+        thread("ws: p0", {
+          settledOverride: "settled",
+          updatedAt: "2026-11-21T08:00:00.000Z",
+          ...superseded("ws: p1"),
+        }),
+        thread("ws: p1", { updatedAt: "2026-11-21T09:00:00.000Z", ...superseded("ws: s") }),
+        thread("ws: s", { updatedAt: "2026-11-21T10:00:00.000Z" }),
+      ],
+    });
+    expect(rows.map((row) => row.thread.id)).toEqual(["ws: s"]);
+    expect(rows[0]?.predecessors.map((p) => p.id)).toEqual(["ws: p1", "ws: p0"]);
+  });
+
+  it.each([
+    ["missing", []],
+    ["archived", [thread("s", { archivedAt: "2026-11-21T11:00:00.000Z" })]],
+    ["deleted", [thread("s", { deletedAt: "2026-11-21T11:00:00.000Z" })]],
+    ["settled", [thread("s", { settledOverride: "settled" })]],
+    ["snoozed", [thread("s", { snoozedUntil: "2026-11-22T00:00:00.000Z" })]],
+  ])("shows a superseded thread normally when its successor is %s", (_name, others) => {
+    const rows = deriveHomeDashboardRows({
+      projects: [project],
+      now: "2026-11-21T12:00:00.000Z",
+      threads: [thread("p", superseded("s")), ...others],
+    });
+    expect(rows.map((row) => row.thread.id)).toEqual(["p"]);
+  });
+
+  it("gives an unsettled predecessor (supersededBy null again) a normal row", () => {
+    const rows = deriveHomeDashboardRows({
+      projects: [project],
+      now: "2026-11-21T12:00:00.000Z",
+      threads: [thread("p", { supersededBy: null }), thread("s")],
+    });
+    expect(rows.map((row) => row.thread.id).sort()).toEqual(["p", "s"]);
+    expect(rows.every((row) => row.predecessors.length === 0)).toBe(true);
   });
 });
