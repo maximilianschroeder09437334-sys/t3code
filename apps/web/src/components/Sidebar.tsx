@@ -177,10 +177,10 @@ import {
   buildThreadActionMenuItems,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
+import { resolveLiveSuccessorsByThreadKey } from "@t3tools/client-runtime/state/thread-supersession";
 import {
   applySidebarThreadDrop,
   filterSidebarV2VisibleThreads,
-  resolveSidebarSuccessors,
   groupSidebarThreadsByProject,
   sidebarFolderExpansionKeys,
   buildBulkTitleRegenerationContextMenuItem,
@@ -636,7 +636,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   } = input;
   const preciseNow = new Date().toISOString();
   const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent);
-  const successorByThreadKey = resolveSidebarSuccessors(threads);
+  const successorByThreadKey = resolveLiveSuccessorsByThreadKey(threads);
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];

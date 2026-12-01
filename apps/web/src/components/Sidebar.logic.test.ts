@@ -36,7 +36,6 @@ import {
   groupSidebarThreadsByProject,
   resolveSidebarFolderDot,
   sidebarFolderExpansionKeys,
-  resolveSidebarSuccessors,
   isSidebarThreadWrappedUp,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -1715,25 +1714,7 @@ describe("shouldCreateNewThreadInCurrentProject", () => {
   });
 });
 
-describe("superseded and wrapped-up sidebar threads", () => {
-  const supersededBy = (threadId: string) => ({
-    supersededBy: { threadId: ThreadId.make(threadId), at: "2026-11-21T00:00:00.000Z" },
-  });
-
-  it("maps a superseded thread, through a chain, to its live successor only", () => {
-    const p0 = makeThreadFixture({ id: ThreadId.make("p0"), ...supersededBy("p1") } as never);
-    const p1 = makeThreadFixture({ id: ThreadId.make("p1"), ...supersededBy("s") } as never);
-    const s = makeThreadFixture({ id: ThreadId.make("s"), title: "Successor" });
-    const successors = resolveSidebarSuccessors([p0, p1, s]);
-    expect(successors.get("environment-test:p0")?.title).toBe("Successor");
-    expect(successors.get("environment-test:p1")?.title).toBe("Successor");
-    expect(successors.has("environment-test:s")).toBe(false);
-
-    const archived = { ...s, archivedAt: "2026-11-21T00:00:00.000Z" };
-    expect(resolveSidebarSuccessors([p1, archived]).size).toBe(0);
-    expect(resolveSidebarSuccessors([{ ...p1, supersededBy: null }, s]).size).toBe(0);
-  });
-
+describe("wrapped-up sidebar threads", () => {
   it("labels a settled-looking thread Wrapped up only when nothing is needed or pending", () => {
     const done = makeThreadFixture({
       homeFirstNextStep: "Maxi: nothing needed right now.",

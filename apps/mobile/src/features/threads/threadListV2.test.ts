@@ -434,6 +434,28 @@ describe("buildThreadListV2Items", () => {
     expect(layout.settledCount).toBe(1);
   });
 
+  it("moves a superseded thread into the settled shelf while its successor is live", () => {
+    const superseded = makeThread({
+      id: ThreadId.make("superseded"),
+      title: "Superseded",
+      supersededBy: { threadId: ThreadId.make("successor"), at: DateTime.makeUnsafe(NOW) },
+    });
+    const successor = makeThread({ id: ThreadId.make("successor"), title: "Successor" });
+    const build = (threads: EnvironmentThreadShell[]) =>
+      buildThreadListV2Items({ threads, environmentId: null, searchQuery: "", now: NOW });
+
+    expect(build([superseded, successor]).settledCount).toBe(1);
+    expect(
+      getThreadListV2OrderedSection({
+        threads: [superseded, successor],
+        section: "active",
+        now: NOW,
+      }).map((thread) => thread.id),
+    ).toEqual(["successor"]);
+    expect(build([superseded]).settledCount).toBe(0);
+    expect(build([{ ...superseded, supersededBy: null }, successor]).settledCount).toBe(0);
+  });
+
   it("snooze hides a pinned thread and wake restores it to the pinned block", () => {
     const snoozedInput = {
       threads: [

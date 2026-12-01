@@ -2,7 +2,6 @@ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
-import { resolveLiveSuccessor } from "@t3tools/client-runtime/state/thread-supersession";
 import { isHomeWrappedUp } from "@t3tools/client-runtime/state/homeDashboard";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
@@ -607,36 +606,6 @@ export function filterSidebarV2VisibleThreads<
       (scopedProjectKeys === null ||
         scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
   );
-}
-
-/**
- * Live successors of superseded threads, by thread key. A superseded thread leaves the active
- * list like a settled one; with its successor missing, archived or deleted it stays put.
- */
-export function resolveSidebarSuccessors<
-  T extends Pick<
-    SidebarThreadSummary,
-    "archivedAt" | "deletedAt" | "environmentId" | "id" | "supersededBy"
-  >,
->(threads: readonly T[]): ReadonlyMap<string, T> {
-  const successors = new Map<string, T>();
-  if (!threads.some((thread) => thread.supersededBy != null)) return successors;
-  const byKey = new Map(
-    threads.map((thread) => [
-      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-      thread,
-    ]),
-  );
-  for (const thread of threads) {
-    if (thread.supersededBy == null) continue;
-    const successor = resolveLiveSuccessor(thread, (threadId) =>
-      byKey.get(scopedThreadKey(scopeThreadRef(thread.environmentId, threadId))),
-    );
-    if (successor !== undefined) {
-      successors.set(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)), successor);
-    }
-  }
-  return successors;
 }
 
 /** "Wrapped up" outranks the unseen Done label; Home derives the same state. */

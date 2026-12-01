@@ -50,6 +50,7 @@ const sectionColor: Record<HomeDashboardSection, string> = {
   needs: "text-warning-foreground",
   waiting: "text-foreground-muted",
   done: "text-adaptive-emerald-600-400",
+  wrapped: "text-foreground-muted",
   running: "text-adaptive-sky-600-400",
 };
 
@@ -57,6 +58,7 @@ const sectionTitle: Record<HomeDashboardSection, string> = {
   needs: "Needs you",
   waiting: "Waiting",
   done: "Done since you looked",
+  wrapped: "Wrapped up",
   running: "Running",
 };
 
@@ -165,7 +167,7 @@ export function HomeDashboardScreen(props: {
 
   const summary = (
     <View className="flex-row flex-wrap gap-x-1">
-      {(["needs", "waiting", "done", "running"] as const)
+      {(["needs", "waiting", "done", "wrapped", "running"] as const)
         .filter((key) => counts[key] > 0)
         .map((key, index) => (
           <Pressable key={key} onPress={() => setSection(section === key ? "all" : key)}>
@@ -260,7 +262,7 @@ export function HomeDashboardScreen(props: {
             Nothing needs you right now.
           </Text>
         ) : null}
-        {(["needs", "waiting", "done", "running"] as const).map((group) => {
+        {(["needs", "waiting", "done", "wrapped", "running"] as const).map((group) => {
           const groupRows = visible.filter((row) => row.section === group);
           if (groupRows.length === 0) return null;
           return (

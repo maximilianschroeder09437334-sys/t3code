@@ -1,4 +1,6 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+
+import { scopedThreadKey } from "../environment/scoped.ts";
 
 export interface SupersessionShell {
   readonly id: ThreadId;
@@ -27,4 +29,34 @@ export function resolveLiveSuccessor<T extends SupersessionShell>(
     current = next;
   }
   return found;
+}
+
+/**
+ * Live successors of superseded threads, by scoped thread key. Thread lists move such a thread
+ * out of the active list the way a settled one leaves it.
+ */
+export function resolveLiveSuccessorsByThreadKey<
+  T extends SupersessionShell & { readonly environmentId: EnvironmentId },
+>(threads: ReadonlyArray<T>): ReadonlyMap<string, T> {
+  const successors = new Map<string, T>();
+  if (!threads.some((thread) => thread.supersededBy != null)) return successors;
+  const byKey = new Map(
+    threads.map((thread) => [
+      scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+      thread,
+    ]),
+  );
+  for (const thread of threads) {
+    if (thread.supersededBy == null) continue;
+    const successor = resolveLiveSuccessor(thread, (threadId) =>
+      byKey.get(scopedThreadKey({ environmentId: thread.environmentId, threadId })),
+    );
+    if (successor !== undefined) {
+      successors.set(
+        scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+        successor,
+      );
+    }
+  }
+  return successors;
 }
