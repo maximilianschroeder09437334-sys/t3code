@@ -90,6 +90,8 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import {
   admitTakeover,
+  successorPredecessorId,
+  successorProof,
   AutomaticTakeover,
   AutoTakeoverSettings,
   SendOwnerFence,
@@ -3992,6 +3994,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: "Restricted tool project binding does not match the thread project.",
       });
     }
+    // Dispatch holds the predecessor's lock too, so this read and the fold below are one step.
+    const predecessor =
+      command.succeeds === undefined
+        ? undefined
+        : yield* projectionStore
+            .getThread(command.succeeds.threadId)
+            .pipe(
+              Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
+              mapDispatchError(command),
+            );
+    if (
+      predecessor === null ||
+      (predecessor !== undefined &&
+        (predecessor.id === command.threadId ||
+          predecessor.archivedAt !== null ||
+          predecessor.deletedAt !== null))
+    )
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The thread this one succeeds is missing, archived, deleted or itself.",
+      });
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     const thread: OrchestrationV2AppThread = {
@@ -4017,6 +4041,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { delegatedFrom: command.delegatedFrom }),
       ...(command.launchedBy === undefined ? {} : { launchedBy: command.launchedBy }),
+      ...(command.succeeds === undefined ? {} : { succeeds: command.succeeds }),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,
@@ -4041,6 +4066,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: thread,
     });
+    if (predecessor !== undefined)
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: predecessor.id,
+        occurredAt: now,
+        payload: { ...predecessor, supersededBy: { threadId: command.threadId, at: now } },
+      });
     if (command.importedNativeThread !== undefined) {
       yield* emitEvent({
         type: "provider-thread.updated",
@@ -4957,6 +4989,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             settledOverride: "active",
             settledAt: null,
+            // Brought back by the user: shown again, and never auto-settled as superseded.
+            ...(thread.supersededBy == null ? {} : { supersededBy: null }),
             unsettledAt: alreadyPinnedActive
               ? (thread.unsettledAt ?? null)
               : restoredUnsettledAt === undefined
@@ -5005,6 +5039,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             settledOverride:
               thread.settledOverride === "settled" ? "active" : thread.settledOverride,
             settledAt: thread.settledOverride === "settled" ? null : thread.settledAt,
+            ...(thread.supersededBy == null ? {} : { supersededBy: null }),
             ...(thread.settledOverride === "settled" ? { unsettledAt: now } : {}),
             snoozedUntil: null,
             snoozedAt: null,
@@ -16537,6 +16572,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* metadata({
       ...predecessor,
       continuedBy: { ...attempting, state: "effective", effectiveAt: now },
+      // Null means the user brought it back; a takeover does not fold it again.
+      ...(predecessor.supersededBy === undefined
+        ? { supersededBy: { threadId: successor.id, at: now } }
+        : {}),
     });
     yield* metadata({
       ...successor,
@@ -18188,6 +18227,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandThreadId(command),
       checkSendOwnerFence(command).pipe(Effect.andThen(dispatchWithReceiptEffect(command))),
     );
+    // The new thread is unseen by anyone else, so taking its predecessor's lock first cannot invert.
+    if (
+      command.type === "thread.create" &&
+      command.succeeds !== undefined &&
+      command.succeeds.threadId !== command.threadId
+    )
+      return yield* threadDispatch.withLock(command.succeeds.threadId, dispatch);
     // A fork holds its source's lock, so a source deletion and its fork never interleave. A
     // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
     // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
@@ -19106,7 +19152,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             })
             .pipe(Effect.mapError(projectionError));
           if (
-            successor.launchedBy?.threadId !== predecessorThreadId ||
+            successorProof(successor, predecessorThreadId) === undefined ||
             successor.settledAt !== null ||
             successor.settledOverride === "settled" ||
             successor.archivedAt !== null ||
@@ -19345,12 +19391,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // Memory holds only in-flight successors: `continuedBy` and the task list dedupe later runs.
   const autoTakeoverScope = yield* Effect.scope;
   const autoTakeoverInFlight = new Set<ThreadId>();
+  // In memory only: a restart re-seeds running successors through recoverAutoTakeovers.
+  const autoTakeoverAwaitingPredecessor = new Map<ThreadId, Set<ThreadId>>();
+  const autoTakeoverPredecessorWaits = new Map<ThreadId, number>();
   const autoTakeover = Effect.fn("Orchestrator.autoTakeover")(function* (
     successorThreadId: ThreadId,
   ) {
     const settings = yield* AutoTakeoverSettings;
     const successor = yield* projectionStore.getThread(successorThreadId);
-    const predecessorThreadId = successor.launchedBy?.threadId;
+    const predecessorThreadId = successorPredecessorId(successor);
     if (predecessorThreadId === undefined)
       return yield* Effect.logDebug("Auto takeover skipped: not launched by a thread", {
         successorThreadId,
@@ -19372,6 +19421,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const outcome = yield* takeoverThread({ predecessorThreadId, successorThreadId }).pipe(
         Effect.provideService(AutomaticTakeover, true),
       );
+      if (outcome.ok) autoTakeoverPredecessorWaits.delete(successorThreadId);
       if (outcome.ok)
         return yield* Effect.logInfo("Auto takeover moved the predecessor's children", {
           ...log,
@@ -19389,10 +19439,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       yield* Effect.sleep(settings.retrySpacingMs);
     }
-    yield* Effect.logWarning("Auto takeover gave up while the predecessor stayed busy", {
-      ...log,
-      attempts: settings.attempts,
-    });
+    // Instead of giving up, retry when the predecessor's run ends, up to a cap per successor.
+    const waits = autoTakeoverPredecessorWaits.get(successorThreadId) ?? 0;
+    if (waits >= (settings.predecessorRunRetries ?? 20))
+      return yield* Effect.logWarning("Auto takeover gave up while the predecessor stayed busy", {
+        ...log,
+        attempts: settings.attempts,
+        predecessorRunRetries: waits,
+      });
+    autoTakeoverPredecessorWaits.set(successorThreadId, waits + 1);
+    const waiting = autoTakeoverAwaitingPredecessor.get(predecessorThreadId) ?? new Set();
+    autoTakeoverAwaitingPredecessor.set(predecessorThreadId, waiting.add(successorThreadId));
+    yield* Effect.logInfo("Auto takeover retries when the predecessor's run ends", log);
   });
   /** Starts one auto takeover per successor at a time; the entry leaves when the fiber ends. */
   const startAutoTakeover = Effect.fn("Orchestrator.startAutoTakeover")(function* (
@@ -19425,6 +19483,117 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Stream.runForEach((stored) => startAutoTakeover(stored.event.threadId)),
       Effect.forkScoped,
     );
+
+  // A superseded thread settles once its own work is done; it may finish its run first.
+  // thread.settle re-checks everything under the lock, so this read only avoids doomed dispatches.
+  const supersededSettleInFlight = new Set<ThreadId>();
+  const settleSuperseded = Effect.fn("Orchestrator.settleSuperseded")(function* (
+    threadId: ThreadId,
+  ) {
+    // Every ended run lands here, so the cheap thread read filters before the records read.
+    const thread = yield* projectionStore.getThread(threadId);
+    if (
+      thread.supersededBy == null ||
+      thread.settledOverride === "settled" ||
+      thread.archivedAt !== null ||
+      thread.deletedAt !== null
+    )
+      return;
+    const projection = yield* projectionStore.getThreadRecords(threadId, [
+      "runs",
+      "runtimeRequests",
+    ]);
+    // P1b hook: a pending approval or question stays with this thread until it is answered.
+    if (projection.runtimeRequests.some((request) => request.status === "pending"))
+      return yield* Effect.logDebug("Superseded thread waits on a pending request", { threadId });
+    if (projection.runs.some((run) => run.status === "queued" || isActiveRun(run))) return;
+    const latestRun = projection.runs.reduce<OrchestrationV2Run | undefined>(
+      (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+      undefined,
+    );
+    yield* dispatchWithReceipt({
+      type: "thread.settle",
+      commandId: CommandId.make(
+        `superseded-settle:${threadId}:${thread.supersededBy.threadId}:${latestRun?.id ?? "none"}`,
+      ),
+      threadId,
+      ...(latestRun === undefined ? {} : { expectedLatestRunId: latestRun.id }),
+    });
+    yield* Effect.logInfo("Settled a superseded thread", {
+      threadId,
+      successorThreadId: thread.supersededBy.threadId,
+    });
+  });
+  // A trigger during a running check asks for one more check, so a run ending mid-check counts.
+  const supersededSettleRecheck = new Set<ThreadId>();
+  const startSupersededSettle = Effect.fn("Orchestrator.startSupersededSettle")(function* (
+    threadId: ThreadId,
+  ) {
+    if (supersededSettleInFlight.has(threadId)) {
+      supersededSettleRecheck.add(threadId);
+      return;
+    }
+    supersededSettleInFlight.add(threadId);
+    yield* Effect.gen(function* () {
+      do {
+        supersededSettleRecheck.delete(threadId);
+        yield* settleSuperseded(threadId).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logDebug("Superseded thread not settled yet", { threadId, cause }),
+          ),
+        );
+      } while (supersededSettleRecheck.has(threadId));
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => supersededSettleInFlight.delete(threadId)).pipe(
+          Effect.andThen(Effect.logDebug("Superseded settle check ended", { threadId })),
+        ),
+      ),
+      Effect.forkIn(autoTakeoverScope),
+    );
+  });
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "thread.metadata-updated" })
+    .pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "thread.metadata-updated" &&
+          stored.event.payload.supersededBy != null &&
+          stored.event.payload.settledOverride !== "settled",
+      ),
+      Stream.runForEach((stored) => startSupersededSettle(stored.event.threadId)),
+      Effect.forkScoped,
+    );
+  // A run ended: settle its thread if superseded, and retry the takeovers it kept busy.
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.updated" })
+    .pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "run.updated" &&
+          !isActiveRun(stored.event.payload) &&
+          stored.event.payload.status !== "queued",
+      ),
+      Stream.runForEach((stored) =>
+        Effect.gen(function* () {
+          const threadId = stored.event.threadId;
+          const waiting = autoTakeoverAwaitingPredecessor.get(threadId);
+          autoTakeoverAwaitingPredecessor.delete(threadId);
+          for (const successorThreadId of waiting ?? [])
+            yield* startAutoTakeover(successorThreadId);
+          yield* startSupersededSettle(threadId);
+        }),
+      ),
+      Effect.forkScoped,
+    );
+  const recoverSupersededSettles = Effect.gen(function* () {
+    for (const threadId of yield* projectionStore.getRecoveryThreadIds("superseded-unsettled"))
+      yield* startSupersededSettle(threadId);
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Failed to recover superseded settles", { cause }),
+    ),
+  );
   // A restart drops the retry fibers, and the stream above starts after the current sequence, so a
   // successor already running before the restart gets no new trigger. Startup recovery seeds each
   // launched thread with an active run; each starts with a fresh budget from AutoTakeoverSettings.
@@ -19457,6 +19626,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     resumeQueuedRuns,
     recoverDelegatedTasks: recoverDelegatedTasks.pipe(
       Effect.andThen(recoverAutoTakeovers.pipe(Effect.forkIn(autoTakeoverScope), Effect.asVoid)),
+      Effect.andThen(
+        recoverSupersededSettles.pipe(Effect.forkIn(autoTakeoverScope), Effect.asVoid),
+      ),
     ),
     autoTakeoversInFlight,
     recoverDelegatedTask,

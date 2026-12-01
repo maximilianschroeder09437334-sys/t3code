@@ -37,6 +37,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -240,6 +241,8 @@ const seedThread = (input: {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly launchedBy?: ThreadId;
+  /** Launched with `successorOf` this thread. */
+  readonly succeeds?: ThreadId;
   readonly createProject?: boolean;
 }) =>
   Effect.gen(function* () {
@@ -273,6 +276,15 @@ const seedThread = (input: {
         : {
             launchedBy: {
               threadId: input.launchedBy,
+              commandId: CommandId.make(`launch:${input.threadId}`),
+              at: now,
+            },
+          }),
+      ...(input.succeeds === undefined
+        ? {}
+        : {
+            succeeds: {
+              threadId: input.succeeds,
               commandId: CommandId.make(`launch:${input.threadId}`),
               at: now,
             },
@@ -3339,7 +3351,7 @@ const autoLogListeners = new Set<(message: string, fields: unknown) => void>();
 const autoLogger = Logger.make(({ message }) => {
   const parts = Array.isArray(message) ? message : [message];
   const first = String(parts[0]);
-  if (first.startsWith("Auto takeover"))
+  if (first.startsWith("Auto takeover") || first.startsWith("Superseded"))
     for (const listener of autoLogListeners) listener(first, parts[1]);
 });
 const layerAutoTest = makeLayerTest(SqlitePersistence.layerMemory, {
@@ -3382,6 +3394,10 @@ const setupAuto = (
     readonly child?: boolean;
     readonly launched?: boolean;
     readonly holdPredecessor?: boolean;
+    /** S is launched with `successorOf` P. */
+    readonly successorOf?: boolean;
+    /** P and S were both launched by this coordinator instead of S by P. */
+    readonly coordinator?: ThreadId;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -3389,7 +3405,12 @@ const setupAuto = (
     const projectId = ProjectId.make(`${name}-project`);
     const predecessor = ThreadId.make(`${name}-p`);
     const successor = ThreadId.make(`${name}-s`);
-    const parent = yield* seedThread({ threadId: predecessor, projectId, createProject: true });
+    const parent = yield* seedThread({
+      threadId: predecessor,
+      projectId,
+      createProject: true,
+      ...(options.coordinator === undefined ? {} : { launchedBy: options.coordinator }),
+    });
     let child: ThreadId | undefined;
     if (options.child !== false) {
       yield* orchestrator.dispatch({
@@ -3415,7 +3436,8 @@ const setupAuto = (
     yield* seedThread({
       threadId: successor,
       projectId,
-      ...(options.launched === false ? {} : { launchedBy: predecessor }),
+      ...(options.launched === false ? {} : { launchedBy: options.coordinator ?? predecessor }),
+      ...(options.successorOf === true ? { succeeds: predecessor } : {}),
     });
     return { predecessor, successor, child: child!, release };
   });
@@ -3430,6 +3452,7 @@ it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (
       const { predecessor, successor, child } = yield* setupAuto("auto1");
       assert.isTrue(Option.isSome(yield* effective), "the takeover became effective by itself");
       assert.equal(ownerOf(yield* thread(child)), successor);
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor, "folded");
       const transferId = (yield* thread(predecessor)).continuedBy!.transferId;
       // A later manual call returns the same effective transfer and moves nothing twice.
       const manual = yield* takeover(predecessor, successor);
@@ -3456,6 +3479,7 @@ it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (
       const { predecessor } = yield* setupAuto("auto2", { child: false });
       assert.isTrue(yield* skipped);
       assert.isUndefined((yield* thread(predecessor)).continuedBy);
+      assert.isUndefined((yield* thread(predecessor)).supersededBy, "a plain launch folds nothing");
     }),
   );
 
@@ -3516,7 +3540,8 @@ it.layer(layerAutoTest)("automatic takeover keeps only in-flight successors in m
     Effect.gen(function* () {
       const succeeded = yield* autoTakeoverEnded(ThreadId.make("mem1-s"));
       const { predecessor, successor } = yield* setupAuto("mem1");
-      assert.deepEqual(yield* succeeded, [], "after success");
+      // The moved child's rebound run may start its own (skipped) check meanwhile; S has left.
+      assert.notInclude(yield* succeeded, successor, "after success");
       assert.equal((yield* thread(predecessor)).continuedBy?.threadId, successor);
       const noChildren = yield* autoTakeoverEnded(ThreadId.make("mem2-s"));
       yield* setupAuto("mem2", { child: false });
@@ -3527,9 +3552,9 @@ it.layer(layerAutoTest)("automatic takeover keeps only in-flight successors in m
     }),
   );
 
-  it.effect("is empty after the retries are exhausted", () =>
+  it.effect("is empty after the retries, then retries once the predecessor's run ends", () =>
     Effect.gen(function* () {
-      const gaveUp = yield* autoLogged("Auto takeover gave up while the predecessor stayed busy");
+      const gaveUp = yield* autoLogged("Auto takeover retries when the predecessor's run ends");
       const ended = yield* autoTakeoverEnded(ThreadId.make("mem4-s"));
       const trying = yield* autoLogged("Auto takeover trying");
       const { predecessor, child, release } = yield* setupAuto("mem4", {
@@ -3545,9 +3570,178 @@ it.layer(layerAutoTest)("automatic takeover keeps only in-flight successors in m
       assert.deepEqual(yield* ended, [], "after exhaustion");
       assert.equal(ownerOf(yield* thread(child)), predecessor);
       yield* release;
+      const effective = yield* takeoverEffective(predecessor, ThreadId.make("mem4-s"));
+      yield* endChildRun(predecessor);
+      assert.isTrue(Option.isSome(yield* effective), "the predecessor's ended run retried it");
+      assert.equal(ownerOf(yield* thread(child)), ThreadId.make("mem4-s"));
     }),
   );
 });
+
+/** Started before an action: completes once a superseded-settle check of `threadId` ended. */
+const supersededChecked = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const seen = yield* Deferred.make<void>();
+    const listener = (message: string, fields: unknown) => {
+      if (
+        message === "Superseded settle check ended" &&
+        (fields as { readonly threadId?: unknown } | undefined)?.threadId === threadId
+      )
+        Deferred.doneUnsafe(seen, Effect.void);
+    };
+    autoLogListeners.add(listener);
+    return TestClock.withLive(Deferred.await(seen).pipe(Effect.timeoutOption("5 seconds"))).pipe(
+      Effect.map(Option.isSome),
+      Effect.ensuring(Effect.sync(() => autoLogListeners.delete(listener))),
+    );
+  });
+
+/** A pending question on P's latest run, as a provider records one. */
+const pendingRequestOn = (threadId: ThreadId, requestId: string, status = "pending" as const) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${requestId}:${status}`),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            id: RuntimeRequestId.make(requestId),
+            nodeId: run.rootNodeId!,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status,
+            responseCapability: { type: "message" },
+            createdAt: now,
+            resolvedAt: null,
+          },
+        },
+      ],
+    });
+  });
+
+it.layer(layerAutoTest)(
+  "a successor launched with successorOf supersedes its predecessor",
+  (it) => {
+    it.effect("folds a running predecessor at once and settles it once its run ends", () =>
+      Effect.gen(function* () {
+        const predecessor = ThreadId.make("sup1-p");
+        const { successor } = yield* setupAuto("sup1", { child: false, successorOf: true });
+        const folded = yield* thread(predecessor);
+        assert.equal(folded.supersededBy?.threadId, successor, "folded at launch");
+        assert.isNull(folded.settledAt, "still running, so not settled");
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        assert.equal(
+          (yield* orchestrator.getThreadShell(predecessor))?.supersededBy?.threadId,
+          successor,
+        );
+        const settled = yield* awaitStoredEvent(
+          (event) => event.type === "thread.settled" && event.threadId === predecessor,
+        );
+        yield* endChildRun(predecessor);
+        assert.isTrue(Option.isSome(yield* settled), "settled once its run ended");
+        const settledAt = (yield* thread(predecessor)).settledAt;
+        assert.isNotNull(settledAt);
+        // Another ended run changes nothing: the settle is one command per run.
+        const checked = yield* supersededChecked(predecessor);
+        yield* endChildRun(predecessor, "failed");
+        assert.isTrue(yield* checked);
+        assert.deepEqual((yield* thread(predecessor)).settledAt, settledAt);
+      }),
+    );
+
+    it.effect("refuses a thread that succeeds itself and creates nothing", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make("sup-self");
+        yield* seedThread({
+          threadId: ThreadId.make("sup-self-project-p"),
+          projectId: ProjectId.make("sup-self-project"),
+          createProject: true,
+        });
+        const before = yield* sink.latestSequence();
+        const exit = yield* orchestrator
+          .dispatch({
+            type: "thread.create",
+            createdBy: "agent",
+            creationSource: "mcp",
+            commandId: CommandId.make("sup-self-create"),
+            threadId,
+            projectId: ProjectId.make("sup-self-project"),
+            title: "Self",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            succeeds: {
+              threadId,
+              commandId: CommandId.make("sup-self-create"),
+              at: yield* DateTime.now,
+            },
+          } as never)
+          .pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(exit));
+        assert.equal(yield* sink.latestSequence(), before, "nothing written");
+      }),
+    );
+
+    it.effect("leaves a predecessor with a pending request unsettled", () =>
+      Effect.gen(function* () {
+        const predecessor = ThreadId.make("sup2-p");
+        yield* setupAuto("sup2", { child: false, successorOf: true });
+        yield* pendingRequestOn(predecessor, "sup2-request");
+        const waits = yield* autoLogged("Superseded thread waits on a pending request");
+        yield* endChildRun(predecessor);
+        assert.isTrue(yield* waits);
+        assert.isNull((yield* thread(predecessor)).settledAt);
+      }),
+    );
+
+    it.effect("an unsettled predecessor is shown again and not settled by its successor", () =>
+      Effect.gen(function* () {
+        const predecessor = ThreadId.make("sup3-p");
+        yield* setupAuto("sup3", { child: false, successorOf: true });
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* orchestrator.dispatch({
+          type: "thread.unsettle",
+          commandId: CommandId.make("sup3-unsettle"),
+          threadId: predecessor,
+        } as never);
+        assert.isNull((yield* thread(predecessor)).supersededBy);
+        assert.isNull((yield* orchestrator.getThreadShell(predecessor))?.supersededBy);
+        const checked = yield* supersededChecked(predecessor);
+        yield* endChildRun(predecessor);
+        assert.isTrue(yield* checked);
+        assert.isNull((yield* thread(predecessor)).settledAt);
+      }),
+    );
+
+    it.effect("a coordinator's successorOf moves the predecessor's children to the successor", () =>
+      Effect.gen(function* () {
+        const effective = yield* takeoverEffective(
+          ThreadId.make("sup4-p"),
+          ThreadId.make("sup4-s"),
+        );
+        const { predecessor, successor, child } = yield* setupAuto("sup4", {
+          successorOf: true,
+          coordinator: ThreadId.make("sup4-c"),
+        });
+        assert.isTrue(Option.isSome(yield* effective), "S took over P, not the coordinator");
+        assert.equal(ownerOf(yield* thread(child)), successor);
+        assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor);
+      }),
+    );
+  },
+);
 
 /** Every auto-takeover server process over one database file; the probe stays the test's. */
 const layerAutoFile = (dbPath: string, autoTakeover: AutoTakeover) =>
@@ -3586,6 +3780,46 @@ it.layer(NodeServices.layer)("automatic takeover after a restart", (it) => {
           Layer.fresh(layerAutoFile(dbPath, { enabled: true, attempts: 5, retrySpacingMs: 1_000 })),
         ),
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("startup recovery settles a superseded predecessor that became idle", () =>
+    Effect.gen(function* () {
+      const dbPath = yield* databaseFile;
+      const predecessor = ThreadId.make("restart-sup-p");
+      // Process 1: P's run ended while a request was pending, so it stayed unsettled.
+      yield* Effect.gen(function* () {
+        yield* setupAuto("restart-sup", { child: false, successorOf: true });
+        yield* pendingRequestOn(predecessor, "restart-sup-request");
+        const checked = yield* supersededChecked(predecessor);
+        yield* endChildRun(predecessor);
+        assert.isTrue(yield* checked);
+      }).pipe(Effect.provide(Layer.fresh(layerAutoFile(dbPath, autoTakeoverOff))));
+      // Process 2: the request was answered while the server was down; recovery settles P.
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const now = yield* DateTime.now;
+        const pending = (yield* orchestrator.getThreadProjection(predecessor)).runtimeRequests[0]!;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("restart-sup-resolved"),
+              type: "runtime-request.updated",
+              threadId: predecessor,
+              runId: (yield* orchestrator.getThreadProjection(predecessor)).runs[0]!.id,
+              occurredAt: now,
+              payload: { ...pending, status: "resolved", resolvedAt: now },
+            } as OrchestrationV2DomainEvent,
+          ],
+        });
+        assert.isNull((yield* thread(predecessor)).settledAt);
+        const settled = yield* awaitStoredEvent(
+          (event) => event.type === "thread.settled" && event.threadId === predecessor,
+        );
+        yield* orchestrator.recoverDelegatedTasks;
+        assert.isTrue(Option.isSome(yield* settled), "startup recovery settled it");
+      }).pipe(Effect.provide(Layer.fresh(layerAutoFile(dbPath, autoTakeoverOff))));
     }).pipe(Effect.scoped),
   );
 
