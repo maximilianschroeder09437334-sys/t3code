@@ -12,7 +12,7 @@ export type HomeNextStep =
 const WAIT_LINK =
   /^T3:\s*WAIT on \[([^\]]+)\]\(https:\/\/app\.t3\.codes\/threads\/([^/]+)\/([^/)]+)\)(?:\s|$)/iu;
 const NEXT_STEPS_HEADING =
-  /^#{0,6}\s*(?:\*\*|__)?\s*next steps in order\s*:?\s*(?:\*\*|__)?\s*:?$/iu;
+  /^#{0,6}\s*(?:\*\*|__)?\s*next steps in order\s*:?\s*(?:\*\*|__)?\s*:?(?:\s*\([^)]*\)\s*:?)?$/iu;
 const LIST_ITEM = /^(?:\d+[.)]|[-*+])\s+(\S.*)$/u;
 const OWNER_LINE = /^(?:\*\*|__)?(?:Maxi|T3)(?:\*\*|__)?:/iu;
 const MARKDOWN_HEADING = /^(#{1,6})\s/u;
@@ -111,8 +111,11 @@ export function firstHomeNextStepText(report: string): string | null {
   const steps = parseNextSteps(report);
   if (steps !== null) return steps[0] ?? null;
   const bare = report.trim();
-  if (!bare || /[\r\n]/u.test(bare)) return null;
-  return normalizeStep(bare.replace(/^(?:\d+[.)]|[-*+])\s+/u, "")) || null;
+  if (!bare) return null;
+  const step = normalizeStep(bare.split(/\r?\n/u, 1)[0]!.replace(/^(?:\d+[.)]|[-*+])\s+/u, ""));
+  // A multi-line message without the section counts only when it opens with a WAIT line.
+  if (/[\r\n]/u.test(bare) && !/^T3:\s*WAIT on /iu.test(step)) return null;
+  return step || null;
 }
 
 /** First actionable Maxi step anywhere in the ordered list, used for attention notifications. */

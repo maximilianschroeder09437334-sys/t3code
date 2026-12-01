@@ -141,6 +141,18 @@ describe("parseHomeNextStep", () => {
     expect(firstHomeNextStepText("Maxi: here is what I did\n\nMore detail.")).toBeNull();
     expect(parseHomeNextStep("Maxi: here is what I did\n\nMore detail.")).toBeNull();
   });
+  it("reads a WAIT line that opens a multi-line message without the section", () => {
+    expect(
+      parseHomeNextStep(
+        "T3: WAIT on [Phone](https://app.t3.codes/threads/env-1/thread%3Aid) for the build\nDetails follow.",
+      ),
+    ).toEqual({ kind: "wait", title: "Phone", environmentId: "env-1", threadId: "thread:id" });
+  });
+  it("reads a heading with a trailing note such as (max 3)", () => {
+    expect(
+      parseHomeNextStep("**Next steps in order** (max 3)\n1. Maxi: approve it\n2. T3: continue"),
+    ).toEqual({ kind: "needs", text: "approve it" });
+  });
   it("finds an actionable Maxi step after earlier T3 work", () => {
     expect(
       parseHomeActionableMaxiStep(

@@ -8304,12 +8304,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     };
     /**
      * A report payload, lowercased, with bold markers and every "Maxi: nothing needed" wording
-     * removed, so `**Maxi**: x` reads as `maxi: x` and, like the parser, a nothing-needed step
+     * removed, so `**Maxi**: x` and `**Maxi** : x` read as `maxi: x` and, like the parser, a nothing-needed step
      * never counts as an ask whatever follows it.
      */
     const actionableMaxiPayload = (column: string) =>
       sql.literal(
-        `replace(replace(replace(lower(${column}), '*', ''), '__', ''), 'maxi: nothing needed', '')`,
+        `replace(replace(replace(replace(lower(${column}), '*', ''), '__', ''), 'maxi :', 'maxi:'), 'maxi: nothing needed', '')`,
       );
     // Mirrors isSilentRunForShell.
 

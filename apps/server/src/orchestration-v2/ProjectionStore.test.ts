@@ -2216,7 +2216,7 @@ it.effect(
       yield* assertShellIndexCoversShells();
 
       // Needs-you children hold their waiting parent: a report whose next step is for Maxi, a
-      // later bold `**Maxi**:` step, and a guest message with no report step. A quiet child, whose
+      // later bold `**Maxi** :` step, and a guest message with no report step. A quiet child, whose
       // only Maxi step is a "nothing needed" wording with extra text, is the control the trim drops.
       const needsReport = (steps: ReadonlyArray<string>) =>
         ["**What happened**", "- Built it.", "", "**Next steps in order**", ...steps].join("\n");
@@ -2224,7 +2224,7 @@ it.effect(
         "needs-report": needsReport(["1. Maxi: approve the result."]),
         "needs-tail": needsReport([
           "1. T3: nothing left to run.",
-          "2. **Maxi**: glance at the diff.",
+          "2. **Maxi** : glance at the diff.",
         ]),
         "needs-guest": "Done.",
         quiet: needsReport([
