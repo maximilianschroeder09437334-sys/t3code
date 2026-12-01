@@ -403,6 +403,10 @@
       "types": "./src/state/threadUndo.ts",
       "default": "./src/state/threadUndo.ts"
     },
+    "./state/thread-supersession": {
+      "types": "./src/state/threadSupersession.ts",
+      "default": "./src/state/threadSupersession.ts"
+    },
     "./state/thread-settled": {
       "types": "./src/state/threadSettled.ts",
       "default": "./src/state/threadSettled.ts"
