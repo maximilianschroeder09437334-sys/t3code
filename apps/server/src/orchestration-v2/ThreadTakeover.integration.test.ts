@@ -3951,6 +3951,188 @@ it.layer(layerAutoTest)("a superseded predecessor's open requests move to its su
   );
 });
 
+/** Another agent's notice to `threadId`, held while the thread is idle. */
+const heldNoticeTo = (threadId: ThreadId, name: string, sender: ThreadId) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId: sender,
+      commandId: CommandId.make(`${name}-notice`),
+      threadId,
+      messageId: MessageId.make(`${name}-notice`),
+      text: "FYI: the build is green.",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      holdWhileIdle: true,
+    } as never);
+    return (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+      (candidate) => candidate.userMessageId === `${name}-notice`,
+    )!;
+  });
+
+/** A merge-back into `threadId`; while pending it refuses messages queued behind its turn. */
+const mergeBackInto = (threadId: ThreadId, name: string, status: "pending" | "consumed") =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const side = ThreadId.make(`${name}-side`);
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${name}:merge-back:${status}`),
+          type: status === "pending" ? "context-transfer.created" : "context-transfer.updated",
+          threadId,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: {
+            id: `${name}:merge-back`,
+            type: "merge_back",
+            sourceThreadId: side,
+            targetThreadId: threadId,
+            sourcePoint: { threadId: side },
+            basePoint: null,
+            sourceProviderInstanceId: modelSelection.instanceId,
+            targetProviderInstanceId: modelSelection.instanceId,
+            targetRunId: null,
+            status,
+            resolution: null,
+            createdBy: "agent",
+            error: null,
+            createdAt: now,
+            updatedAt: now,
+            consumedAt: status === "consumed" ? now : null,
+          },
+        } as OrchestrationV2DomainEvent,
+      ],
+    });
+  });
+
+it.layer(layerAutoTest)("a superseded predecessor's handover reaches someone", (it) => {
+  it.effect("settling an idle successor does not drop a moved question", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req6-p");
+      const { successor } = yield* setupAuto("req6", { child: false, successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* endChildRun(successor);
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "req6-question", "user_input");
+      assert.isTrue(yield* moved);
+      yield* orchestrator
+        .dispatch({
+          type: "thread.settle",
+          commandId: CommandId.make("req6-settle"),
+          threadId: successor,
+        } as never)
+        .pipe(Effect.exit);
+      const { notices, request } = yield* handedOver(predecessor, successor, "req6-question");
+      assert.equal(notices.length, 1);
+      assert.equal(request.status, "resolved");
+      const run = (yield* orchestrator.getThreadProjection(successor)).runs.find(
+        (candidate) => candidate.userMessageId === notices[0]!.id,
+      )!;
+      assert.notEqual(run.status, "cancelled");
+      assert.notEqual(run.queueHeld, true);
+    }),
+  );
+
+  it.effect("a chain P -> S1 -> S2 delivers the question to S2", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req7-p");
+      const { successor } = yield* setupAuto("req7", { child: false, successorOf: true });
+      const last = ThreadId.make("req7-s2");
+      yield* seedThread({
+        threadId: last,
+        projectId: ProjectId.make("req7-project"),
+        launchedBy: successor,
+        succeeds: successor,
+      });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "req7-question", "user_input");
+      assert.isTrue(yield* moved);
+      assert.equal((yield* handedOver(predecessor, successor, "req7-question")).notices.length, 0);
+      const { notices, request } = yield* handedOver(predecessor, last, "req7-question");
+      assert.equal(notices.length, 1);
+      assert.include(String(request.answers?.target), `thread ${last}`);
+    }),
+  );
+
+  it.effect("a refused delivery is retried with one delivery and one close", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req8-p");
+      const { successor } = yield* setupAuto("req8", { child: false, successorOf: true });
+      yield* mergeBackInto(successor, "req8", "pending");
+      const refused = yield* autoLogged("Superseded request not delivered");
+      yield* openRequestOn(predecessor, "req8-question", "user_input");
+      assert.isTrue(yield* refused);
+      yield* mergeBackInto(successor, "req8", "consumed");
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* moved);
+      const { notices, request } = yield* handedOver(predecessor, successor, "req8-question");
+      assert.equal(notices.length, 1);
+      assert.equal(request.status, "resolved");
+    }),
+  );
+
+  it.effect("a notice held for a settled superseded thread moves on to its successor once", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("req9-p");
+      const { successor } = yield* setupAuto("req9", { child: false, successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const settled = yield* awaitStoredEvent(
+        (event) => event.type === "thread.settled" && event.threadId === predecessor,
+      );
+      yield* endChildRun(predecessor);
+      assert.isTrue(Option.isSome(yield* settled));
+      const forwarded = yield* autoLogged("Superseded notice forwarded to the successor");
+      const held = yield* heldNoticeTo(predecessor, "req9", ThreadId.make("req9-peer"));
+      assert.isTrue(yield* forwarded);
+      const notices = (yield* orchestrator.getThreadProjection(successor)).messages.filter(
+        (message) =>
+          message.id === `message:superseded-notice:${predecessor}:${held.userMessageId}`,
+      );
+      assert.equal(notices.length, 1);
+      assert.include(notices[0]!.text, "FYI: the build is green.");
+      assert.equal(notices[0]!.senderThreadId, ThreadId.make("req9-peer"));
+      const dropped = (yield* orchestrator.getThreadProjection(predecessor)).runs.find(
+        (run) => run.id === held.id,
+      )!;
+      assert.equal(dropped.status, "cancelled");
+    }),
+  );
+
+  it.effect("starting a held notice on a settled thread brings the thread back", () =>
+    Effect.gen(function* () {
+      const target = ThreadId.make("urg1-t");
+      yield* seedThread({
+        threadId: target,
+        projectId: ProjectId.make("urg1-project"),
+        createProject: true,
+      });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* endChildRun(target);
+      const held = yield* heldNoticeTo(target, "urg1", ThreadId.make("urg1-peer"));
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("urg1-settle"),
+        threadId: target,
+      } as never);
+      assert.equal((yield* thread(target)).settledOverride, "settled");
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make("urg1-urgent"),
+        threadId: target,
+        runId: held.id,
+        onlyThisRun: true,
+      } as never);
+      assert.isNull((yield* thread(target)).settledOverride);
+    }),
+  );
+});
+
 /** A message on `threadId`, sent by the user or by an agent. */
 const messageTo = (threadId: ThreadId, name: string, createdBy: "user" | "agent") =>
   Effect.gen(function* () {

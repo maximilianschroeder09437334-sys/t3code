@@ -17709,6 +17709,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: now,
             payload: projection.thread,
           });
+        } else if (projection.thread.settledOverride !== null) {
+          // A released message runs, so the thread comes back as a new message brings it back.
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "thread.unsettled",
+            threadId: command.threadId,
+            providerInstanceId: projection.thread.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...projection.thread,
+              settledOverride: null,
+              settledAt: null,
+              unsettledAt:
+                projection.thread.settledOverride === "active"
+                  ? (projection.thread.unsettledAt ?? null)
+                  : now,
+              updatedAt: now,
+            },
+          });
         }
         break;
       }
@@ -19598,21 +19619,68 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const supersededSettleRecheck = new Set<ThreadId>();
   // Held by children or background work; their updates re-check only these. A restart re-seeds.
   const supersededHeldByWork = new Set<ThreadId>();
-  // Delivery replays its receipt, so a retry never re-delivers; a close retries only while the
-  // request is still pending. Returns whether any request closed.
+  // A refused receipt replays forever, so each attempt gets its own command id.
+  let supersededAttempt = 0;
+  const supersededAttemptId = Effect.map(nowMillis, (millis) => `${millis}:${++supersededAttempt}`);
+  /** The thread's successor chain up to its live end, skipping archived or deleted successors. */
+  const successorChain = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const chain: Array<ThreadId> = [threadId];
+    let live: OrchestrationV2AppThread | null = yield* projectionStore.getThread(threadId);
+    if (live.archivedAt !== null || live.deletedAt !== null) live = null;
+    while (live?.supersededBy != null && !chain.includes(live.supersededBy.threadId)) {
+      const next = yield* projectionStore
+        .getThread(live.supersededBy.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (next === null || next.archivedAt !== null || next.deletedAt !== null) break;
+      chain.push(next.id);
+      live = next;
+    }
+    return { chain, live };
+  });
+  /**
+   * Delivers a message moved off a superseded thread to the live end of its successor chain, once
+   * per message id: a retry finds the earlier copy anywhere on the chain. Returns its thread.
+   */
+  const deliverToSuccessor = Effect.fnUntraced(function* (
+    successorThreadId: ThreadId,
+    key: string,
+    message: {
+      readonly text: string;
+      readonly attachments: ReadonlyArray<ChatAttachment>;
+      readonly senderThreadId?: ThreadId | undefined;
+      readonly hold: boolean;
+    },
+  ) {
+    const messageId = MessageId.make(`message:${key}`);
+    const { chain, live } = yield* successorChain(successorThreadId);
+    for (const threadId of chain) {
+      if ((yield* projectionStore.getMessagesById(threadId, [messageId])).size > 0)
+        return yield* projectionStore.getThread(threadId);
+    }
+    if (live === null) return null;
+    const { hold, senderThreadId, ...content } = message;
+    yield* dispatchWithReceipt({
+      type: "message.dispatch",
+      commandId: CommandId.make(`${key}:deliver:${yield* supersededAttemptId}`),
+      threadId: live.id,
+      messageId,
+      ...content,
+      attachments: [...content.attachments],
+      dispatchMode: { type: "queue_after_active" },
+      ...(hold ? { holdWhileIdle: true } : {}),
+      ...(senderThreadId === undefined ? {} : { senderThreadId }),
+      createdBy: "agent",
+      creationSource: hold ? "mcp" : "server",
+    });
+    return live;
+  });
+  // A close retries only while the request is still pending. Returns whether any request closed.
   const handOverSupersededRequests = Effect.fn("Orchestrator.handOverSupersededRequests")(
     function* (
       predecessor: OrchestrationV2AppThread,
       successorThreadId: ThreadId,
       requests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
     ) {
-      const successor = yield* projectionStore.getThread(successorThreadId);
-      if (successor.archivedAt !== null || successor.deletedAt !== null) return false;
-      const hold = yield* serverSettings.getSettings.pipe(
-        Effect.map((settings) => settings.holdAgentNoticesForIdleThreads),
-        Effect.orElseSucceed(() => false),
-      );
-      const reason = `Moved to successor "${successor.title}" (thread ${successor.id}); answer there.`;
       let closed = false;
       for (const request of requests) {
         const { item } = yield* projectionStore.getRuntimeResponseContext(
@@ -19621,33 +19689,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
         const key = `superseded-request:${predecessor.id}:${request.id}`;
         const log = { threadId: predecessor.id, successorThreadId, requestId: request.id };
-        const delivered = yield* dispatchWithReceipt({
-          type: "message.dispatch",
-          commandId: CommandId.make(`${key}:deliver`),
-          threadId: successorThreadId,
-          messageId: MessageId.make(`message:${key}`),
+        // It must reach someone, so it starts the successor and brings it back if settled.
+        const successor = yield* deliverToSuccessor(successorThreadId, key, {
           text: supersededRequestNotice({ predecessor, request, item }),
           attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          ...(hold ? { holdWhileIdle: true } : {}),
-          createdBy: "agent",
-          creationSource: "server",
+          hold: false,
         }).pipe(
-          Effect.as(true),
           Effect.catchCause((cause) =>
             Effect.logWarning("Superseded request not delivered", { ...log, cause }).pipe(
-              Effect.as(false),
+              Effect.as(null),
             ),
           ),
         );
-        if (!delivered) continue;
+        if (successor === null) continue;
+        const reason = `Moved to successor "${successor.title}" (thread ${successor.id}); answer there.`;
         const feedback =
           request.responseCapability.type === "live" &&
           request.responseCapability.supportsFeedback === true;
         yield* dispatchWithReceipt({
           type: "runtime-request.respond",
           // A refused close leaves a receipt, so each retry needs its own command.
-          commandId: CommandId.make(`${key}:close:${yield* nowMillis}`),
+          commandId: CommandId.make(`${key}:close:${yield* supersededAttemptId}`),
           threadId: predecessor.id,
           requestId: request.id,
           ...(request.kind === "user_input"
@@ -19671,6 +19733,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return closed;
     },
   );
+  /** Moves held notices to the successor chain's live end, still held, then drops this copy. */
+  const forwardSupersededNotices = Effect.fn("Orchestrator.forwardSupersededNotices")(function* (
+    predecessor: OrchestrationV2AppThread,
+    successorThreadId: ThreadId,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+    messages: ReadonlyMap<MessageId, OrchestrationV2ConversationMessage>,
+  ) {
+    for (const run of runs) {
+      const message = messages.get(run.userMessageId)!;
+      const key = `superseded-notice:${predecessor.id}:${message.id}`;
+      const log = { threadId: predecessor.id, successorThreadId, messageId: message.id };
+      const successor = yield* deliverToSuccessor(successorThreadId, key, {
+        text: `Forwarded from superseded thread "${predecessor.title}" (thread ${predecessor.id}):
+
+${message.text}`,
+        attachments: message.attachments,
+        senderThreadId: message.senderThreadId,
+        hold: true,
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Superseded notice not forwarded", { ...log, cause }).pipe(
+            Effect.as(null),
+          ),
+        ),
+      );
+      if (successor === null) continue;
+      yield* dispatchWithReceipt({
+        type: "queued-run.cancel",
+        commandId: CommandId.make(`${key}:cancel:${yield* supersededAttemptId}`),
+        threadId: predecessor.id,
+        runId: run.id,
+      }).pipe(
+        Effect.andThen(Effect.logInfo("Superseded notice forwarded to the successor", log)),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Superseded notice forwarded but not dropped", { ...log, cause }),
+        ),
+      );
+    }
+  });
   const supersededHasWork = Effect.fnUntraced(function* (
     projection: Pick<
       OrchestrationV2ThreadProjection,
@@ -19697,13 +19798,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     // Every ended run lands here, so the cheap thread read filters before the records read.
     const thread = yield* projectionStore.getThread(threadId);
-    if (
-      thread.supersededBy == null ||
-      thread.settledOverride === "settled" ||
-      thread.archivedAt !== null ||
-      thread.deletedAt !== null
-    )
+    if (thread.supersededBy == null || thread.archivedAt !== null || thread.deletedAt !== null)
       return;
+    // A settled thread only passes on notices held for it after it settled.
+    const settled = thread.settledOverride === "settled";
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
       ["runs", "runtimeRequests", "subagents", "providerThreads", "providerSessions"],
@@ -19711,7 +19809,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     // Open questions and approvals move to the successor; this thread's copy is closed once.
     const pending = projection.runtimeRequests.filter((request) => request.status === "pending");
-    if (pending.length > 0) {
+    if (!settled && pending.length > 0) {
       const movable = pending.filter(movesToSuccessor);
       if (
         movable.length > 0 &&
@@ -19722,7 +19820,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       return yield* Effect.logDebug("Superseded thread waits on a pending request", { threadId });
     }
-    if (projection.runs.some((run) => run.status === "queued" || isActiveRun(run))) return;
+    // Another agent's held notices wait for a run this thread will not get; they move on instead.
+    const heldRuns = projection.runs.filter(
+      (run) => run.status === "queued" && run.queueHeld === true,
+    );
+    const heldMessages = yield* projectionStore.getMessagesById(
+      threadId,
+      heldRuns.map((run) => run.userMessageId),
+    );
+    const heldNotices = heldRuns.filter(
+      (run) => heldMessages.get(run.userMessageId)?.createdBy === "agent",
+    );
+    if (
+      settled ||
+      projection.runs.some(
+        (run) => (run.status === "queued" && !heldNotices.includes(run)) || isActiveRun(run),
+      )
+    ) {
+      if (settled && heldNotices.length > 0)
+        yield* forwardSupersededNotices(
+          thread,
+          thread.supersededBy.threadId,
+          heldNotices,
+          heldMessages,
+        );
+      return;
+    }
     // Settling detaches sessions and stops this thread's tasks, so its remaining work goes first.
     supersededHeldByWork.delete(threadId);
     if (yield* supersededHasWork(projection)) {
@@ -19746,10 +19869,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       supersededSettleRecheck.add(threadId);
       return;
     }
+    if (heldNotices.length > 0) {
+      yield* forwardSupersededNotices(
+        thread,
+        thread.supersededBy.threadId,
+        heldNotices,
+        heldMessages,
+      );
+      supersededSettleRecheck.add(threadId);
+      return;
+    }
     yield* dispatchWithReceipt({
       type: "thread.settle",
       commandId: CommandId.make(
-        `superseded-settle:${threadId}:${thread.supersededBy.threadId}:${latestRun?.id ?? "none"}`,
+        `superseded-settle:${threadId}:${latestRun?.id ?? "none"}:${yield* supersededAttemptId}`,
       ),
       threadId,
       ...(latestRun === undefined ? {} : { expectedLatestRunId: latestRun.id }),
@@ -19793,6 +19926,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           stored.event.type === "thread.metadata-updated" &&
           stored.event.payload.supersededBy != null &&
           stored.event.payload.settledOverride !== "settled",
+      ),
+      Stream.runForEach((stored) => startSupersededSettle(stored.event.threadId)),
+      Effect.forkScoped,
+    );
+  // A notice held for a superseded thread moves on to its successor.
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.created" })
+    .pipe(
+      Stream.filter(
+        (stored) => stored.event.type === "run.created" && stored.event.payload.queueHeld === true,
       ),
       Stream.runForEach((stored) => startSupersededSettle(stored.event.threadId)),
       Effect.forkScoped,
