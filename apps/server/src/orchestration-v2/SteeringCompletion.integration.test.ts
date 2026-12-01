@@ -1116,6 +1116,139 @@ it.effect.each(
   }),
 );
 
+it.effect("holds an agent notice on an idle thread and delivers it after its next run", () =>
+  Effect.gen(function* () {
+    const { events, started, layer, startFirstTurn } =
+      yield* nextTurnSelectionHarness("idle-notice-hold");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      const finishTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+        Effect.gen(function* () {
+          const providerTurn = (yield* orchestrator.getThreadProjection(
+            threadId,
+          )).providerTurns.find((candidate) => candidate.runAttemptId === turn.attemptId)!;
+          const settled = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "run.updated" &&
+                event.payload.id === turn.runId &&
+                event.payload.status === "completed",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
+          );
+          const now = yield* DateTime.now;
+          yield* Queue.offer(events, {
+            type: "provider_turn.updated",
+            driver,
+            providerTurn: { ...providerTurn, status: "completed", completedAt: now },
+          });
+          yield* Queue.offer(events, {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: providerTurn.providerThreadId,
+            providerTurnId: providerTurn.id,
+            runOrdinal: turn.runOrdinal,
+            status: "completed",
+            failure: null,
+            threadDisposition: "reusable",
+          });
+          yield* Fiber.join(settled);
+          yield* worker.drain();
+        });
+      const hold = (text: string) =>
+        orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(text),
+            threadId,
+            messageId: MessageId.make(`message:${text}`),
+            text,
+            attachments: [],
+            modelSelection: runSelection,
+            dispatchMode: { type: "queue_after_active" },
+            holdWhileIdle: true,
+            createdBy: "agent",
+            creationSource: "mcp",
+          })
+          .pipe(Effect.andThen(worker.drain()));
+      yield* finishTurn(started[0]!);
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle"),
+        threadId,
+      });
+
+      yield* orchestrator.dispatch({
+        type: "thread.snooze",
+        commandId: CommandId.make("snooze"),
+        threadId,
+        snoozedUntil: "2099-07-25T09:00:00.000Z",
+      });
+      yield* hold("notice");
+      yield* hold("other");
+      yield* hold("third");
+      const idle = yield* orchestrator.getThreadProjection(threadId);
+      const runFor = (projection: typeof idle, text: string) =>
+        projection.runs.find((run) => run.userMessageId === MessageId.make(`message:${text}`));
+      assert.isNotNull(idle.thread.snoozedUntil);
+      assert.deepInclude(runFor(idle, "notice"), { status: "queued", queueHeld: true });
+      assert.equal(idle.thread.settledOverride, "settled");
+      assert.deepEqual(
+        started.map((turn) => turn.message.text),
+        ["first"],
+      );
+
+      const nextTurnRunning = orchestrator.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+      const noticeRunning = yield* nextTurnRunning;
+      // An urgent send releases only its own held notice, and still does once the thread is busy.
+      const startOnly = (text: string) =>
+        orchestrator
+          .dispatch({
+            type: "queued-run.start",
+            commandId: CommandId.make(`urgent:${text}`),
+            threadId,
+            runId: runFor(idle, text)!.id,
+            onlyThisRun: true,
+          })
+          .pipe(Effect.andThen(worker.drain()));
+      yield* startOnly("notice");
+      yield* Fiber.join(noticeRunning);
+      yield* startOnly("other");
+      const busy = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepInclude(runFor(busy, "other"), { status: "queued", queueHeld: false });
+      assert.deepInclude(runFor(busy, "third"), { status: "queued", queueHeld: true });
+      assert.deepEqual(
+        started.map((turn) => turn.message.text),
+        ["first", "notice"],
+      );
+      const otherRunning = yield* nextTurnRunning;
+      yield* finishTurn(started[1]!);
+      yield* Fiber.join(otherRunning);
+      assert.deepEqual(
+        started.map((turn) => turn.message.text),
+        ["first", "notice", "other"],
+      );
+      // The completed run released the remaining held notice behind it.
+      yield* finishTurn(started[2]!);
+      assert.deepEqual(
+        started.map((turn) => turn.message.text),
+        ["first", "notice", "other", "third"],
+      );
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 it.effect("force sends multiple queued messages and can force send a requeued message again", () =>
   Effect.gen(function* () {
     const { started, steered, layer, startFirstTurn } = yield* nextTurnSelectionHarness(

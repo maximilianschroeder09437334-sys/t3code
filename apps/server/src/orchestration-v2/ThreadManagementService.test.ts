@@ -399,6 +399,17 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
       timedOut: false,
       run: { id: continuationId, status: "completed" },
     });
+
+    // A held notice's run starts only with the thread's next turn, so a wait on it ends now.
+    runs = [{ id: runId, status: "queued", queueHeld: true } as (typeof runs)[number]];
+    const held = yield* service
+      .waitForThread({ projectId, threadId, runId, timeoutMs: 60 * 60 * 1_000 })
+      .pipe(Effect.forkChild);
+    yield* TestClock.adjust(Duration.hours(2));
+    expect(yield* Fiber.join(held)).toMatchObject({
+      timedOut: false,
+      run: { id: runId, status: "queued" },
+    });
   }),
 );
 
@@ -1108,53 +1119,112 @@ it.effect(
 );
 
 it.effect(
-  "delivers another agent's queued send like an automatic one, keeping a person's queued",
+  "holds another agent's send to an idle thread and delivers everything else as asked",
   () => {
-    const threadId = ThreadId.make("thread:agent-queued-send");
     const projectId = ProjectId.make("project:agent-queued-send");
     const selection = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
+    const parentId = ThreadId.make("thread:parent");
+    const idle = ThreadId.make("thread:idle");
+    const settled = ThreadId.make("thread:settled");
+    const running = ThreadId.make("thread:running");
+    const peer = ThreadId.make("thread:peer");
+    const answering = ThreadId.make("thread:answering");
+    const successor = ThreadId.make("thread:successor");
+    const child = ThreadId.make("thread:child");
+    const holding = ThreadId.make("thread:holding");
+    const heldRun = {
+      id: RunId.make("run:held"),
+      ordinal: 2,
+      status: "queued",
+      queueHeld: true,
+      userMessageId: MessageId.make("message:held"),
+    };
+    const active = (threadId: ThreadId) => ({
+      id: RunId.make(`run:${threadId}`),
+      ordinal: 2,
+      status: "running",
+      activeAttemptId: `attempt:${threadId}`,
+    });
+    // Senders are mid-turn; the answering one's turn took a message from the idle target.
+    const records = (threadId: ThreadId) =>
+      threadId === peer || threadId === answering || threadId === child
+        ? {
+            thread: {
+              id: threadId,
+              lineage: { parentThreadId: parentId },
+              ...(threadId === child ? { ownership: { ownerThreadId: idle } } : {}),
+            },
+            runs: [active(threadId)],
+            messages: [{ senderThreadId: threadId === answering ? idle : parentId }],
+          }
+        : {
+            thread: {
+              id: threadId,
+              projectId,
+              archivedAt: null,
+              deletedAt: null,
+              modelSelection: selection,
+              lineage: { parentThreadId: parentId },
+              settledOverride: threadId === settled ? "settled" : null,
+              ...(threadId === successor ? { launchedBy: { threadId: peer } } : {}),
+            },
+            runs: [
+              { id: RunId.make(`run:${threadId}:1`), ordinal: 1, status: "completed" },
+              ...(threadId === running ? [active(threadId)] : []),
+              ...(threadId === holding ? [heldRun] : []),
+            ],
+            messages: [{ id: heldRun.userMessageId, senderThreadId: peer, text: "held notice" }],
+            providerTurns:
+              threadId === running
+                ? [{ runAttemptId: `attempt:${threadId}`, status: "running" }]
+                : [],
+          };
     const commands: Array<Extract<OrchestrationV2Command, { type: "message.dispatch" }>> = [];
-    const layer = ThreadManagementService.layer.pipe(
-      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
-      Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: {
-                id: threadId,
-                projectId,
-                archivedAt: null,
-                deletedAt: null,
-                modelSelection: selection,
-              },
-              // Finished: an agent's message starts the next turn instead of joining a queue.
-              runs: [{ id: RunId.make("run:agent-queued-send"), ordinal: 1, status: "completed" }],
-              providerTurns: [],
-            } as never),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              if (command.type === "message.dispatch") commands.push(command);
-            }).pipe(Effect.andThen(Effect.die("Fixture stops after observing the dispatch"))),
-        }),
-      ),
-      Layer.provide(
-        ServerSettings.layerTest({
-          providerInstances: { [selection.instanceId]: { driver: "codex", enabled: true } },
-        }),
-      ),
-      Layer.provideMerge(layerReceiptsTest),
-    );
-    return Effect.gen(function* () {
-      const threads = yield* ThreadManagementService.ThreadManagementService;
-      const send = (
-        id: string,
-        input: Partial<Parameters<typeof threads.sendToThread>[0]> & {
-          readonly createdBy: "agent" | "user";
-        },
-      ) =>
-        threads
+    const promotions: Array<unknown> = [];
+    const layer = (holdAgentNoticesForIdleThreads: boolean) =>
+      ThreadManagementService.layer.pipe(
+        Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+        Layer.provide(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            getThreadRecords: (threadId) => Effect.succeed(records(threadId) as never),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                if (command.type === "message.dispatch") commands.push(command);
+                else promotions.push(command);
+              }).pipe(
+                Effect.andThen(
+                  // The held copy's start is refused as if it had already left the queue.
+                  command.type === "queued-run.start" ||
+                    (command.type === "message.dispatch" &&
+                      command.holdWhileIdle === true &&
+                      command.text === "refused hold")
+                    ? Effect.fail("refused" as never)
+                    : command.type === "message.dispatch" && command.text === "urgent reworded"
+                      ? Effect.succeed({} as never)
+                      : Effect.die("Fixture stops after observing the dispatch"),
+                ),
+              ),
+          }),
+        ),
+        Layer.provide(
+          ServerSettings.layerTest({
+            holdAgentNoticesForIdleThreads,
+            providerInstances: { [selection.instanceId]: { driver: "codex", enabled: true } },
+          }),
+        ),
+        Layer.provideMerge(layerReceiptsTest),
+      );
+    const send = (
+      id: string,
+      input: Partial<ThreadManagementService.ThreadManagementSendInput> & {
+        readonly createdBy: "agent" | "user";
+      },
+    ) =>
+      Effect.gen(function* () {
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        return yield* threads
           .sendToThread({
-            threadId,
+            threadId: idle,
             projectId,
             commandId: CommandId.make(`command:agent-queued-send:${id}`),
             messageId: MessageId.make(`message:agent-queued-send:${id}`),
@@ -1162,22 +1232,98 @@ it.effect(
             attachments: [],
             mode: "queue",
             creationSource: input.createdBy === "user" ? "web" : "mcp",
+            ...(input.createdBy === "agent" ? { senderThreadId: peer } : {}),
             ...input,
           })
           .pipe(Effect.exit);
-      yield* send("agent", { createdBy: "agent" });
-      yield* send("person", { createdBy: "user" });
-      yield* send("scheduled", { createdBy: "agent", scheduledTaskId: "scheduled:1" as never });
-      yield* send("fresh", { createdBy: "agent", freshContext: true });
+      });
+    return Effect.gen(function* () {
+      yield* Effect.gen(function* () {
+        yield* send("idle notice", { createdBy: "agent" });
+        yield* send("settled notice", { createdBy: "agent", threadId: settled });
+        yield* send("answer", { createdBy: "agent", senderThreadId: answering });
+        yield* send("person", { createdBy: "user" });
+        yield* send("running", { createdBy: "agent", threadId: running });
+        yield* send("urgent", { createdBy: "agent", urgentReason: "blocking question" });
+        yield* send("parent order", { createdBy: "agent", senderThreadId: parentId });
+        yield* send("scheduled", { createdBy: "agent", scheduledTaskId: "scheduled:1" as never });
+        yield* send("fresh", { createdBy: "agent", freshContext: true });
+        yield* send("launcher order", { createdBy: "agent", threadId: successor });
+        yield* send("child report", { createdBy: "agent", senderThreadId: child });
+        yield* send("refused hold", { createdBy: "agent" });
+        yield* send("urgent retry", {
+          createdBy: "agent",
+          threadId: holding,
+          messageId: heldRun.userMessageId,
+          urgentReason: "blocking question",
+        });
+        yield* send("urgent reworded", {
+          createdBy: "agent",
+          threadId: holding,
+          urgentReason: "blocking question",
+        });
+      }).pipe(Effect.provide(layer(true)));
+      yield* send("setting off", { createdBy: "agent" }).pipe(Effect.provide(layer(false)));
+      const held = { type: "queue_after_active" };
+      const starts = { type: "start_immediately" };
       expect(
-        commands.map((command) => [command.text, command.dispatchMode, command.deliveryIntent]),
+        commands.map((command) => [
+          command.text,
+          command.dispatchMode,
+          command.deliveryIntent,
+          command.holdWhileIdle,
+        ]),
       ).toEqual([
-        ["agent", { type: "start_immediately" }, "auto"],
-        ["person", { type: "queue_after_active" }, undefined],
-        ["scheduled", { type: "queue_after_active" }, undefined],
-        ["fresh", { type: "queue_after_active" }, undefined],
+        ["idle notice", held, undefined, true],
+        ["settled notice", held, undefined, true],
+        ["answer", starts, "auto", undefined],
+        ["person", { type: "queue_after_active" }, undefined, undefined],
+        [
+          "running",
+          { type: "steer_active", targetRunId: RunId.make(`run:${running}`) },
+          "auto",
+          undefined,
+        ],
+        ["urgent", starts, "auto", undefined],
+        ["parent order", starts, "auto", undefined],
+        ["scheduled", { type: "queue_after_active" }, undefined, undefined],
+        ["fresh", { type: "queue_after_active" }, undefined, undefined],
+        ["launcher order", starts, "auto", undefined],
+        ["child report", starts, "auto", undefined],
+        ["refused hold", held, undefined, true],
+        ["refused hold", starts, "auto", undefined],
+        ["urgent retry", starts, "auto", undefined],
+        ["urgent reworded", starts, "auto", undefined],
+        ["setting off", starts, "auto", undefined],
       ]);
-    }).pipe(Effect.provide(layer));
+      // A refused hold delivers under a new command, since the refused one has a receipt. A
+      // refused urgent start resends under the send's own command, which replays the held copy.
+      expect(
+        commands
+          .filter((command) => ["refused hold", "urgent retry"].includes(command.text))
+          .map((c) => c.commandId),
+      ).toEqual([
+        "command:agent-queued-send:refused hold",
+        "command:agent-queued-send:refused hold:deliver-now",
+        "command:agent-queued-send:urgent retry",
+      ]);
+      // An urgent retry starts only its held copy; reworded, the urgent send replaces it.
+      expect(promotions).toEqual([
+        {
+          type: "queued-run.start",
+          commandId: "command:agent-queued-send:urgent retry:urgent",
+          threadId: holding,
+          runId: heldRun.id,
+          onlyThisRun: true,
+        },
+        {
+          type: "queued-run.cancel",
+          commandId: "command:agent-queued-send:urgent reworded:replaces",
+          threadId: holding,
+          runId: heldRun.id,
+        },
+      ]);
+    });
   },
 );
 

@@ -4650,7 +4650,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           effects,
         );
       }
-      for (const run of automaticQueuedRuns) {
+      // Another agent's held message outlives the settle and reaches the thread's next turn.
+      const keepsHeldNotice = (run: OrchestrationV2Run) => {
+        const message = queuedMessages.get(run.userMessageId);
+        return (
+          run.queueHeld === true &&
+          message?.createdBy === "agent" &&
+          message.creationSource === "mcp"
+        );
+      };
+      for (const run of automaticQueuedRuns.filter((queued) => !keepsHeldNotice(queued))) {
         yield* dispatchQueuedRunCancel(
           {
             type: "queued-run.cancel",
@@ -7498,7 +7507,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : run.id === continuedFromRunId,
     )?.delegatedTaskId;
 
-    if (projection.thread.settledOverride !== null) {
+    // A held notice waits for the thread's next run and leaves it settled until then.
+    if (projection.thread.settledOverride !== null && command.holdWhileIdle !== true) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
@@ -7522,10 +7532,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
-    // Background wakes and delegated completions continue work the user already snoozed, so
-    // only a message someone actually sent ends the snooze.
+    // Background wakes, delegated completions and held notices continue work the user already
+    // snoozed, so only a message someone actually sent ends the snooze.
     const automaticWake =
-      command.notification !== undefined || command.delegatedCompletion !== undefined;
+      command.notification !== undefined ||
+      command.delegatedCompletion !== undefined ||
+      command.holdWhileIdle === true;
     if (projection.thread.snoozedUntil != null && !automaticWake) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
@@ -7980,7 +7992,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection.thread.worktreePath === null
         ? latestRun
         : undefined;
-    const queueBehindRun = activeRun ?? worktreeMissingRun;
+    // An agent notice to an idle thread waits, held, behind its last run. Like other unattended
+    // holds, the thread's next completed run releases it.
+    const idleHoldRun =
+      command.holdWhileIdle === true &&
+      activeRun === undefined &&
+      worktreeMissingRun === undefined &&
+      dispatchMode.type === "queue_after_active"
+        ? (latestRun ?? undefined)
+        : undefined;
+    const queueBehindRun = activeRun ?? worktreeMissingRun ?? idleHoldRun;
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
     const startsOrQueuesRun =
       dispatchMode.type === "defer_start" ||
@@ -8180,6 +8201,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         status: "queued",
         ...(steerWhenReadyRunId === undefined ? {} : { steerWhenReadyRunId }),
         ...(worktreeMissingRun !== undefined ||
+        idleHoldRun !== undefined ||
         (heldRunsToRelease.length === 0 &&
           queueIsHeld &&
           !wakeSkipsHold &&
@@ -17498,6 +17520,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
         const selectedRunId = command.type === "queued-run.start" ? command.runId : undefined;
+        const onlyThisRun = command.type === "queued-run.start" && command.onlyThisRun === true;
         const selectedRun =
           selectedRunId === undefined
             ? undefined
@@ -17511,7 +17534,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             selectedMessage === undefined ||
             selectedMessage.delegatedCompletion !== undefined ||
             selectedMessage.notification !== undefined ||
-            projection.runs.some(isActiveRun)
+            (!onlyThisRun && projection.runs.some(isActiveRun))
           ) {
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
@@ -17543,7 +17566,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
         const now = yield* DateTime.now;
-        const queued = projection.runs.filter((run) => run.status === "queued");
+        const queued =
+          onlyThisRun && selectedRun !== undefined
+            ? [selectedRun]
+            : projection.runs.filter((run) => run.status === "queued");
         for (const run of queued) {
           yield* emit(
             events,
