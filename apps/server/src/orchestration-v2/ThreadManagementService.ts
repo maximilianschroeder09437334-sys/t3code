@@ -967,20 +967,34 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => true),
     );
 
-  /** The held notice an urgent send supersedes: its own retry, else the sender's latest one. */
+  /**
+   * The held notice an urgent send supersedes: its own retry, else the sender's latest one sent
+   * during the sender's current turn, which a reworded resend comes from.
+   */
   const sendersHeldNotice = Effect.fn("ThreadManagementService.sendersHeldNotice")(function* (
     input: ThreadManagementSendInput,
     target: Pick<OrchestrationV2ThreadProjection, "runs">,
   ) {
     const held = target.runs.filter((run) => run.status === "queued" && run.queueHeld === true);
     const retried = held.find((run) => run.userMessageId === input.messageId);
-    if (retried !== undefined || held.length === 0) return retried;
+    if (retried !== undefined || held.length === 0 || input.senderThreadId === undefined)
+      return retried;
+    const senderTurn = yield* orchestrator.getThreadRecords(input.senderThreadId, ["runs"]).pipe(
+      Effect.map(latestActiveRun),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (senderTurn === undefined) return undefined;
     const { messages } = yield* getProjectThreadRecords(input, ["messages"], {
       messageIds: held.map((run) => run.userMessageId),
     });
     const sent = new Set(
       messages
-        .filter((message) => message.senderThreadId === input.senderThreadId)
+        .filter(
+          (message) =>
+            message.senderThreadId === input.senderThreadId &&
+            DateTime.toEpochMillis(message.createdAt) >=
+              DateTime.toEpochMillis(senderTurn.requestedAt),
+        )
         .map((message) => message.id),
     );
     return held

@@ -1139,6 +1139,8 @@ it.effect(
     const successor = ThreadId.make("thread:successor");
     const child = ThreadId.make("thread:child");
     const holding = ThreadId.make("thread:holding");
+    // Holds the peer's notice from an earlier turn, which an urgent send leaves alone.
+    const holdingOld = ThreadId.make("thread:holding-old");
     const heldRun = {
       id: RunId.make("run:held"),
       ordinal: 2,
@@ -1151,6 +1153,7 @@ it.effect(
       ordinal: 2,
       status: "running",
       activeAttemptId: `attempt:${threadId}`,
+      requestedAt: DateTime.makeUnsafe(2_000),
     });
     // Senders are mid-turn; the answering one's turn took a message from the idle target.
     const records = (threadId: ThreadId) =>
@@ -1178,9 +1181,16 @@ it.effect(
             runs: [
               { id: RunId.make(`run:${threadId}:1`), ordinal: 1, status: "completed" },
               ...(threadId === running ? [active(threadId)] : []),
-              ...(threadId === holding ? [heldRun] : []),
+              ...(threadId === holding || threadId === holdingOld ? [heldRun] : []),
             ],
-            messages: [{ id: heldRun.userMessageId, senderThreadId: peer, text: "held notice" }],
+            messages: [
+              {
+                id: heldRun.userMessageId,
+                senderThreadId: peer,
+                text: "held notice",
+                createdAt: DateTime.makeUnsafe(threadId === holdingOld ? 1_000 : 3_000),
+              },
+            ],
             providerTurns:
               threadId === running
                 ? [{ runAttemptId: `attempt:${threadId}`, status: "running" }]
@@ -1206,7 +1216,7 @@ it.effect(
                       command.holdWhileIdle === true &&
                       command.text === "refused hold")
                     ? Effect.fail("refused" as never)
-                    : command.type === "message.dispatch" && command.text === "urgent reworded"
+                    : command.type === "message.dispatch" && command.text.startsWith("urgent re")
                       ? Effect.succeed({} as never)
                       : Effect.die("Fixture stops after observing the dispatch"),
                 ),
@@ -1269,6 +1279,11 @@ it.effect(
           threadId: holding,
           urgentReason: "blocking question",
         });
+        yield* send("urgent resend, new topic", {
+          createdBy: "agent",
+          threadId: holdingOld,
+          urgentReason: "blocking question",
+        });
       }).pipe(Effect.provide(layer(true)));
       yield* send("setting off", { createdBy: "agent" }).pipe(Effect.provide(layer(false)));
       const held = { type: "queue_after_active" };
@@ -1301,6 +1316,7 @@ it.effect(
         ["refused hold", starts, "auto", undefined],
         ["urgent retry", starts, "auto", undefined],
         ["urgent reworded", starts, "auto", undefined],
+        ["urgent resend, new topic", starts, "auto", undefined],
         ["setting off", starts, "auto", undefined],
       ]);
       // A refused hold delivers under a new command, since the refused one has a receipt. A
@@ -1314,7 +1330,8 @@ it.effect(
         "command:agent-queued-send:refused hold:deliver-now",
         "command:agent-queued-send:urgent retry",
       ]);
-      // An urgent retry starts only its held copy; reworded, the urgent send replaces it.
+      // An urgent retry starts only its held copy; reworded, the urgent send replaces it. A
+      // notice from the sender's earlier turn is unrelated and stays held.
       expect(promotions).toEqual([
         {
           type: "queued-run.start",
