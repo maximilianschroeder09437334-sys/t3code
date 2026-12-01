@@ -160,13 +160,15 @@ export function deriveHomeDashboardRows(input: {
       candidate,
     ]),
   );
+  // A thread only folds under a successor that gets a row of its own; otherwise it shows normally.
+  const rowCandidates = new Set(usable.filter((thread) => thread.settledOverride !== "settled"));
   const foldedBySuccessor = new Map<string, EnvironmentThreadShell[]>();
   for (const thread of input.threads) {
     if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
     const successor = resolveLiveSuccessor(thread, (threadId) =>
       threadByRef.get(`${thread.environmentId}\u0001${threadId}`),
     );
-    if (successor === undefined) continue;
+    if (successor === undefined || !rowCandidates.has(successor)) continue;
     const key = `${successor.environmentId}\u0001${successor.id}`;
     foldedBySuccessor.set(key, [...(foldedBySuccessor.get(key) ?? []), thread]);
   }

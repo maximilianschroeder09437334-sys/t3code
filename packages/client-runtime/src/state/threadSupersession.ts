@@ -12,7 +12,8 @@ export interface SupersessionShell {
 /**
  * The newest live thread in a `supersededBy` chain (P0 -> P1 -> S gives S), or undefined when
  * the thread is not superseded or its successor is missing, archived or deleted, so it shows
- * normally. A missing link mid-chain stops at the last live successor.
+ * normally. A missing link mid-chain stops at the last live successor. A cycle (A -> B -> A)
+ * resolves to undefined, so every thread in it shows normally.
  */
 export function resolveLiveSuccessor<T extends SupersessionShell>(
   thread: T,
@@ -28,6 +29,7 @@ export function resolveLiveSuccessor<T extends SupersessionShell>(
     found = next;
     current = next;
   }
+  if (current.supersededBy != null && seen.has(current.supersededBy.threadId)) return undefined;
   return found;
 }
 

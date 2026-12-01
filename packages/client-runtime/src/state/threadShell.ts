@@ -89,8 +89,9 @@ export function resolveListedAncestorThreadRef(
     );
   const listed = (target: ScopedThreadRef): ScopedThreadRef => {
     const found = findThread(target);
+    // The opened thread keeps its own row; only an ancestor reached by the walk is remapped.
     const successor =
-      found === undefined
+      found === undefined || target === ref
         ? undefined
         : resolveLiveSuccessor(found, (threadId) =>
             findThread({ environmentId: target.environmentId, threadId }),
@@ -550,6 +551,14 @@ export function createEnvironmentThreadShellAtoms(input: {
             }
           } else if (thread.delegatedFrom !== undefined) {
             addChild(thread.delegatedFrom, environmentId, thread);
+            const delegator = index.get(thread.delegatedFrom.threadId);
+            const successor =
+              delegator === undefined || thread.delegatedFrom.environmentId !== environmentId
+                ? undefined
+                : resolveLiveSuccessor(delegator, (id) => index.get(id));
+            if (successor !== undefined) {
+              addChild({ environmentId, threadId: successor.id }, environmentId, thread);
+            }
           }
         }
       }

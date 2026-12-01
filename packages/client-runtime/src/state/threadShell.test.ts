@@ -760,8 +760,9 @@ describe("resolveListedAncestorThreadRef", () => {
     expect(rowOf(child.id, environmentId, [root, child, successor])).toEqual(
       ref(environmentId, successor.id),
     );
+    // The superseded thread keeps its own row in the settled group, so opening it highlights it.
     expect(rowOf(root.id, environmentId, [root, child, successor])).toEqual(
-      ref(environmentId, successor.id),
+      ref(environmentId, root.id),
     );
     const archived = { ...successor, archivedAt: "2026-11-21T00:00:00.000Z" };
     expect(rowOf(child.id, environmentId, [root, child, archived])).toEqual(

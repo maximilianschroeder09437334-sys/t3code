@@ -38,6 +38,13 @@ describe("resolveLiveSuccessorsByThreadKey", () => {
     );
   });
 
+  it("leaves every thread of a supersession cycle in place", () => {
+    const a = shell("a", supersededBy("b"));
+    const b = shell("b", supersededBy("a"));
+    const c = shell("c", supersededBy("a"));
+    expect(resolveLiveSuccessorsByThreadKey([a, b, c]).size).toBe(0);
+  });
+
   it("ignores an unsettled predecessor and old shells without the field", () => {
     const { supersededBy: _omitted, ...old } = shell("old");
     expect(resolveLiveSuccessorsByThreadKey([shell("p"), old, shell("s")]).size).toBe(0);

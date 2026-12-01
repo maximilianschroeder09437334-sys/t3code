@@ -230,6 +230,8 @@ describe("Home dashboard helpers", () => {
     ["missing", []],
     ["archived", [thread("s", { archivedAt: "2026-11-21T11:00:00.000Z" })]],
     ["deleted", [thread("s", { deletedAt: "2026-11-21T11:00:00.000Z" })]],
+    ["settled", [thread("s", { settledOverride: "settled" })]],
+    ["snoozed", [thread("s", { snoozedUntil: "2026-11-22T00:00:00.000Z" })]],
   ])("shows a superseded thread normally when its successor is %s", (_name, others) => {
     const rows = deriveHomeDashboardRows({
       projects: [project],
