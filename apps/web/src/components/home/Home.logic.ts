@@ -12,10 +12,12 @@ import { resolveSidebarThreadStatus, type SidebarThreadWait } from "../Sidebar.l
 import {
   countHomeDashboardRows,
   deriveHomeDashboardRows,
+  homeWrappedUpSection,
   type HomeDashboardRow,
+  type HomeDashboardSection,
 } from "@t3tools/client-runtime/state/homeDashboard";
 
-export type HomeSection = "needs" | "waiting" | "done" | "running";
+export type HomeSection = HomeDashboardSection;
 export type HomeRow = HomeDashboardRow & {
   /** The resolved cross-thread wait; absent on servers without wait fields. */
   readonly wait?: ResolvedThreadWait;
@@ -24,6 +26,7 @@ export interface HomeCounts {
   readonly needs: number;
   readonly waiting: number;
   readonly done: number;
+  readonly wrapped: number;
   readonly running: number;
 }
 
@@ -47,6 +50,9 @@ export function homeCountSegments(
       : []),
     ...(counts.done > 0
       ? [{ section: "done" as const, text: `${counts.done} ${labels.done ?? "done"}` }]
+      : []),
+    ...(counts.wrapped > 0
+      ? [{ section: "wrapped" as const, text: `${counts.wrapped} wrapped up` }]
       : []),
     ...(counts.running > 0
       ? [{ section: "running" as const, text: `${counts.running} running` }]
@@ -236,7 +242,13 @@ export function deriveHomeRows(input: {
   if (waits === undefined || waits.size === 0) return rows;
   return rows.map((row) => {
     const wait = waits.get(threadWaitKey(row.thread.environmentId, row.thread.id));
-    return wait === undefined ? row : { ...row, wait, section: homeWaitSection(row, wait) };
+    if (wait === undefined) return row;
+    // Wrapped up is re-derived from the wait-resolved section, as it builds on "done".
+    const section = homeWaitSection(
+      row.section === "wrapped" ? { ...row, section: "done" } : row,
+      wait,
+    );
+    return { ...row, wait, section: homeWrappedUpSection(row.thread, section) };
   });
 }
 

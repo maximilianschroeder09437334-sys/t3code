@@ -92,6 +92,7 @@ import {
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
   resolveSidebarRowStatus,
+  isSidebarThreadWrappedUp,
   resolveThreadLastVisitedAt,
   shouldRecedeSidebarThread,
   resolveWorkingStartedAt,
@@ -607,6 +608,8 @@ type SidebarThreadRowProps = {
   sweepAction: SidebarSweepAction | null;
   snoozeWakeLabelText: string | null;
   wokeAt: string | null;
+  /** The live successor's title when this thread is superseded. */
+  supersededByTitle?: string | null;
   isActive: boolean;
   // Set on the active row only; scrolls it into view when a reveal is owed.
   revealRef?: ((row: HTMLElement, threadKey: string) => (() => void) | undefined) | undefined;
@@ -813,8 +816,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     isActive: props.isActive,
     isSelected,
   });
-  const topStatus =
-    status === "preparing" || status === "working"
+  const topStatus = props.supersededByTitle
+    ? {
+        label: `Superseded by ${props.supersededByTitle}`,
+        icon: "done" as const,
+        className: "text-muted-foreground",
+      }
+    : status === "preparing" || status === "working"
       ? {
           label:
             status === "preparing"
@@ -867,13 +875,19 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         icon: "woke" as const,
                         className: "text-warning-foreground",
                       }
-                    : isUnread
+                    : isSidebarThreadWrappedUp(thread, status)
                       ? {
-                          label: "Done",
+                          label: "Wrapped up",
                           icon: "done" as const,
-                          className: "text-success-foreground",
+                          className: "text-muted-foreground",
                         }
-                      : null;
+                      : isUnread
+                        ? {
+                            label: "Done",
+                            icon: "done" as const,
+                            className: "text-success-foreground",
+                          }
+                        : null;
   const isWokeStatus = topStatus?.icon === "woke";
   // Waiting from a resolved wait opens what it waits on, so it stays clickable like Woke.
   const isWaitingOnStatus = status === "waiting" && wait?.waiting === true;

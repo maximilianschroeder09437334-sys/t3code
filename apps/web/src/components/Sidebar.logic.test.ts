@@ -36,6 +36,8 @@ import {
   groupSidebarThreadsByProject,
   resolveSidebarFolderDot,
   sidebarFolderExpansionKeys,
+  resolveSidebarSuccessors,
+  isSidebarThreadWrappedUp,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -1710,5 +1712,48 @@ describe("shouldCreateNewThreadInCurrentProject", () => {
     expect(shouldCreateNewThreadInCurrentProject(false, 1, 3)).toBe(true);
     expect(shouldCreateNewThreadInCurrentProject(false, 0, 0)).toBe(true);
     expect(shouldCreateNewThreadInCurrentProject(true, 2, 2)).toBe(true);
+  });
+});
+
+describe("superseded and wrapped-up sidebar threads", () => {
+  const supersededBy = (threadId: string) => ({
+    supersededBy: { threadId: ThreadId.make(threadId), at: "2026-11-21T00:00:00.000Z" },
+  });
+
+  it("maps a superseded thread, through a chain, to its live successor only", () => {
+    const p0 = makeThreadFixture({ id: ThreadId.make("p0"), ...supersededBy("p1") } as never);
+    const p1 = makeThreadFixture({ id: ThreadId.make("p1"), ...supersededBy("s") } as never);
+    const s = makeThreadFixture({ id: ThreadId.make("s"), title: "Successor" });
+    const successors = resolveSidebarSuccessors([p0, p1, s]);
+    expect(successors.get("environment-test:p0")?.title).toBe("Successor");
+    expect(successors.get("environment-test:p1")?.title).toBe("Successor");
+    expect(successors.has("environment-test:s")).toBe(false);
+
+    const archived = { ...s, archivedAt: "2026-11-21T00:00:00.000Z" };
+    expect(resolveSidebarSuccessors([p1, archived]).size).toBe(0);
+    expect(resolveSidebarSuccessors([{ ...p1, supersededBy: null }, s]).size).toBe(0);
+  });
+
+  it("labels a settled-looking thread Wrapped up only when nothing is needed or pending", () => {
+    const done = makeThreadFixture({
+      homeFirstNextStep: "Maxi: nothing needed right now.",
+    } as never);
+    expect(isSidebarThreadWrappedUp(done, "ready")).toBe(true);
+    expect(isSidebarThreadWrappedUp(done, "working")).toBe(false);
+    expect(
+      isSidebarThreadWrappedUp({ ...done, homeFirstNextStep: "T3: push the branch" }, "ready"),
+    ).toBe(false);
+    expect(
+      isSidebarThreadWrappedUp(
+        {
+          ...done,
+          pendingBackgroundTasks: [
+            { taskId: "t", kind: "subagent", childThreadId: ThreadId.make("child") },
+          ],
+        } as never,
+        "ready",
+      ),
+    ).toBe(false);
+    expect(isSidebarThreadWrappedUp(makeThreadFixture(), "ready")).toBe(false);
   });
 });

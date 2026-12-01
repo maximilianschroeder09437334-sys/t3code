@@ -95,7 +95,7 @@ function sectionFor(thread: EnvironmentThreadShell): HomeDashboardSection {
     : "done";
 }
 
-function homeWrappedUpSection(
+export function homeWrappedUpSection(
   thread: Pick<
     EnvironmentThreadShell,
     "homeFirstNextStep" | "pendingBackgroundTasks" | "supersededBy" | "blockedOnThreadWait"
@@ -109,6 +109,11 @@ function homeWrappedUpSection(
     thread.blockedOnThreadWait !== true
     ? "wrapped"
     : section;
+}
+
+/** A thread that would sit in Home's Wrapped up section, ignoring cross-thread waits. */
+export function isHomeWrappedUp(thread: EnvironmentThreadShell): boolean {
+  return homeWrappedUpSection(thread, sectionFor(thread)) === "wrapped";
 }
 
 function workstream(thread: EnvironmentThreadShell): string {

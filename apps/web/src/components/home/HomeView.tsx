@@ -1,5 +1,8 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -83,12 +86,14 @@ const labels: Record<HomeSection, string> = {
   needs: "Needs you",
   waiting: "Waiting",
   done: "Done since you looked",
+  wrapped: "Wrapped up",
   running: "Running",
 };
 const sectionColors: Record<HomeSection, string> = {
   needs: "text-warning-foreground",
   waiting: "text-muted-foreground",
   done: "text-success",
+  wrapped: "text-muted-foreground",
   running: "text-info-foreground",
 };
 /** Rows whose project is no longer listed (archived or still loading). */
@@ -246,7 +251,7 @@ export function HomeView() {
     </Button>
   );
   const otherRowsCount = rows.filter((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY).length;
-  const sections = (["needs", "waiting", "done", "running"] as const)
+  const sections = (["needs", "waiting", "done", "wrapped", "running"] as const)
     .map((section) => ({ section, items: sectionRows(section) }))
     .filter(({ items }) => items.length > 0);
 
@@ -524,6 +529,7 @@ function HomeRowCard({
           : row.section === "running"
             ? "text-info-foreground"
             : stopped ||
+                row.section === "wrapped" ||
                 (row.section === "done" &&
                   thread.lastVisitedAt != null &&
                   Date.parse(thread.lastVisitedAt) >=
@@ -536,7 +542,7 @@ function HomeRowCard({
       ? Clock3Icon
       : stopped || status === "failed"
         ? CircleStopIcon
-        : row.section === "done"
+        : row.section === "done" || row.section === "wrapped"
           ? CircleCheckIcon
           : LoaderCircleIcon;
   const title = thread.title || "New thread";
@@ -641,7 +647,7 @@ function HomeRowCard({
               <Button size="xs" variant="ghost" onClick={() => onOpen(thread)}>
                 Open
               </Button>
-              {row.section === "done" ? (
+              {row.section === "done" || row.section === "wrapped" ? (
                 <>
                   <Button size="xs" variant="ghost" onClick={onSettle}>
                     <CheckIcon /> Settle
@@ -662,7 +668,14 @@ function HomeRowCard({
                 className="py-0.5 text-left hover:text-foreground"
                 onClick={() => onOpen(previous)}
               >
-                {previous.title} · settled by successor
+                {previous.supersededBy != null && threadRuntimeIsActive(previous.runtime) ? (
+                  <span className="inline-flex items-center gap-1">
+                    <LoaderCircleIcon className="size-3" aria-hidden="true" />
+                    {previous.title} · finishing
+                  </span>
+                ) : (
+                  <>{previous.title} · settled by successor</>
+                )}
               </button>
             </li>
           ))}
@@ -1217,7 +1230,7 @@ export function HomeSidebarLink({
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold">Home</span>
         <span className="mt-1 block truncate text-xs text-muted-foreground">
-          {counts.needs + counts.done + counts.running > 0 ? (
+          {counts.needs + counts.done + counts.wrapped + counts.running > 0 ? (
             <HomeCountSummary counts={{ ...counts, waiting: 0 }} doneLabel="done" />
           ) : (
             "All clear"
