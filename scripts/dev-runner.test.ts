@@ -501,6 +501,34 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         }),
     );
 
+    it.effect.each(["linux", "win32"] as const)(
+      "detaches the Vite+ child only off Windows: platform=%s",
+      (platform) =>
+        Effect.gen(function* () {
+          const detached: Array<boolean | undefined> = [];
+          const spawnerLayer = Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) => {
+              const spawn = command as unknown as {
+                readonly command: string;
+                readonly options: { readonly detached?: boolean };
+              };
+              if (spawn.command !== "cargo") detached.push(spawn.options.detached);
+              return Effect.succeed(mockProcess(0));
+            }),
+          );
+
+          yield* runDevRunnerWithInput({ ...devServerInput, mode: "dev:web" }).pipe(
+            Effect.provide([emptyConfigLayer, netServiceLayer, spawnerLayer]),
+            Effect.provideService(HostProcess.Platform, platform),
+          );
+
+          // A detached child on Windows has no console, so the shell under it
+          // opens a visible console window.
+          assert.deepEqual(detached.slice(-1), [platform !== "win32"]);
+        }),
+    );
+
     it.effect("ignores an ambient T3CODE_HOME when no home is resolved", () =>
       Effect.gen(function* () {
         const env = yield* createDevRunnerEnv({
