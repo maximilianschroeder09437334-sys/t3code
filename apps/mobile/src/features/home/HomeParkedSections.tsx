@@ -9,6 +9,7 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
 
 type ParkedKind = "snoozed" | "settled";
 
@@ -20,6 +21,7 @@ function ParkedGroup(props: {
   readonly now: string;
   readonly projectNames: ReadonlyMap<string, string>;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
+  readonly actions: HomeThreadActions;
 }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(HOME_SETTLED_PAGE_SIZE);
@@ -44,24 +46,33 @@ function ParkedGroup(props: {
       </Pressable>
       {open
         ? visible.map((thread) => (
-            <Pressable
+            <HomeThreadActionMenu
               key={`${thread.environmentId}:${thread.id}`}
-              accessibilityRole="button"
-              onPress={() => props.onOpen(thread)}
-              className="gap-0.5 rounded-xl px-3 py-2 active:opacity-70"
+              thread={thread}
+              variant={props.kind === "settled" ? "slim" : "card"}
+              snoozed={props.kind === "snoozed"}
+              now={props.now}
+              actions={props.actions}
             >
-              <Text numberOfLines={1} className="text-sm text-foreground">
-                {thread.title}
-              </Text>
-              <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                {[
-                  props.projectNames.get(`${thread.environmentId}:${thread.projectId}`),
-                  formatHomeParkedTime(thread, props.kind, props.now),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint="Opens the thread. Long press for more actions."
+                onPress={() => props.onOpen(thread)}
+                className="gap-0.5 rounded-xl px-3 py-2 active:opacity-70"
+              >
+                <Text numberOfLines={1} className="text-sm text-foreground">
+                  {thread.title}
+                </Text>
+                <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                  {[
+                    props.projectNames.get(`${thread.environmentId}:${thread.projectId}`),
+                    formatHomeParkedTime(thread, props.kind, props.now),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              </Pressable>
+            </HomeThreadActionMenu>
           ))
         : null}
       {open && visible.length < props.threads.length ? (
@@ -85,6 +96,7 @@ export function HomeParkedSections(props: {
   readonly now: string;
   readonly projectNames: ReadonlyMap<string, string>;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
+  readonly actions: HomeThreadActions;
 }) {
   if (props.parked.snoozed.length === 0 && props.parked.settled.length === 0) return null;
   return (
@@ -96,6 +108,7 @@ export function HomeParkedSections(props: {
           now={props.now}
           projectNames={props.projectNames}
           onOpen={props.onOpen}
+          actions={props.actions}
         />
       ) : null}
       {props.parked.settled.length > 0 ? (
@@ -105,6 +118,7 @@ export function HomeParkedSections(props: {
           now={props.now}
           projectNames={props.projectNames}
           onOpen={props.onOpen}
+          actions={props.actions}
         />
       ) : null}
     </View>

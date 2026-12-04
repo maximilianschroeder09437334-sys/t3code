@@ -45,6 +45,7 @@ import { useThreadListNow } from "../threads/use-thread-list-now";
 import { HomeComposer } from "./HomeComposer";
 import { HomeParkedSections } from "./HomeParkedSections";
 import { SidebarUsage } from "../usage/SidebarUsage";
+import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
 import { deriveMobileHomeRows } from "./homeDashboardRows";
 import { ThreadSwipeable } from "./thread-swipe-actions";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
@@ -126,6 +127,8 @@ export function HomeDashboardScreen(props: {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
   }) => void;
+  /** The Chats list's thread actions, offered on long press. */
+  readonly threadActions: HomeThreadActions;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onSnoozeThread: (thread: EnvironmentThreadShell, until: string) => Promise<boolean>;
 }) {
@@ -334,6 +337,7 @@ export function HomeDashboardScreen(props: {
                             : undefined
                         }
                         now={now}
+                        actions={props.threadActions}
                         snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
                         onOpen={() => props.onOpenThread(row.thread)}
                         onSettle={() => props.onSettleThread(row.thread)}
@@ -351,6 +355,7 @@ export function HomeDashboardScreen(props: {
           now={now}
           projectNames={projectNames}
           onOpen={props.onOpenThread}
+          actions={props.threadActions}
         />
       </ScrollView>
       <HomeComposer
@@ -376,6 +381,7 @@ function HomeDashboardRow(props: {
   readonly waitingCount?: number;
   readonly onOpenWaitingThread?: () => void;
   readonly now: string;
+  readonly actions: HomeThreadActions;
   readonly snoozePresets: Parameters<typeof resolveThreadListV2SnoozePresets>[0]["presets"];
   readonly onOpen: () => void;
   readonly onSettle: () => Promise<boolean>;
@@ -466,65 +472,74 @@ function HomeDashboardRow(props: {
         resetKey={`${thread.settledAt}:${thread.snoozedUntil}`}
       >
         {(close) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityHint="Opens the thread. Swipe left for settle and snooze actions."
-            onPress={() => {
-              close();
-              props.onOpen();
-            }}
-            className="gap-2 rounded-xl border border-border bg-card px-3 py-3"
+          <HomeThreadActionMenu
+            thread={thread}
+            variant="card"
+            now={props.now}
+            actions={props.actions}
           >
-            <View className="flex-row items-center gap-2">
-              <Text numberOfLines={1} className="flex-1 text-sm font-semibold text-foreground">
-                {title}
-              </Text>
-              {hasUnsentDraft ? <ThreadDraftTag /> : null}
-              {props.waitingCount ? (
-                <Text className="rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">
-                  {props.waitingCount}{" "}
-                  {props.waitingCount === 1 ? "thread waiting on this" : "threads waiting on this"}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint="Opens the thread. Swipe left for settle and snooze actions, long press for more."
+              onPress={() => {
+                close();
+                props.onOpen();
+              }}
+              className="gap-2 rounded-xl border border-border bg-card px-3 py-3"
+            >
+              <View className="flex-row items-center gap-2">
+                <Text numberOfLines={1} className="flex-1 text-sm font-semibold text-foreground">
+                  {title}
+                </Text>
+                {hasUnsentDraft ? <ThreadDraftTag /> : null}
+                {props.waitingCount ? (
+                  <Text className="rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">
+                    {props.waitingCount}{" "}
+                    {props.waitingCount === 1
+                      ? "thread waiting on this"
+                      : "threads waiting on this"}
+                  </Text>
+                ) : null}
+                <Text
+                  className={`${hasSeenDone ? "text-foreground-muted" : sectionColor[props.section]} text-xs`}
+                >
+                  {ageLabel(thread, props.section, props.now)}
+                </Text>
+              </View>
+              {/* Only rows that need you read the thread's requests; that subscribes to the thread. */}
+              {props.section === "needs" ? <HomeDashboardRequest thread={thread} /> : null}
+              {props.section === "needs" && thread.homeAskText ? (
+                <Text numberOfLines={2} className="text-sm font-medium text-foreground">
+                  {thread.homeAskText}
                 </Text>
               ) : null}
-              <Text
-                className={`${hasSeenDone ? "text-foreground-muted" : sectionColor[props.section]} text-xs`}
-              >
-                {ageLabel(thread, props.section, props.now)}
-              </Text>
-            </View>
-            {/* Only rows that need you read the thread's requests; that subscribes to the thread. */}
-            {props.section === "needs" ? <HomeDashboardRequest thread={thread} /> : null}
-            {props.section === "needs" && thread.homeAskText ? (
-              <Text numberOfLines={2} className="text-sm font-medium text-foreground">
-                {thread.homeAskText}
-              </Text>
-            ) : null}
-            {props.section === "waiting" && props.waitingOn ? (
-              <View className="flex-row items-center gap-1">
-                <Text className="text-xs text-foreground-muted">Waiting on</Text>
-                <Pressable
-                  accessibilityRole="link"
-                  onPress={(event) => {
-                    event.stopPropagation();
-                    if (props.waitingThread && props.onOpenWaitingThread) {
-                      close();
-                      props.onOpenWaitingThread();
-                    }
-                  }}
-                >
-                  <Text className="text-xs text-primary-text underline">
-                    {props.waitingOn.title}
-                  </Text>
-                </Pressable>
-                {props.waitingOnNeedsYou ? (
-                  <Text className="text-xs text-warning-foreground">→ needs you</Text>
-                ) : null}
-                {thread.homeAutoWaitActive ? (
-                  <Text className="text-2xs text-foreground-muted">auto</Text>
-                ) : null}
-              </View>
-            ) : null}
-          </Pressable>
+              {props.section === "waiting" && props.waitingOn ? (
+                <View className="flex-row items-center gap-1">
+                  <Text className="text-xs text-foreground-muted">Waiting on</Text>
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={(event) => {
+                      event.stopPropagation();
+                      if (props.waitingThread && props.onOpenWaitingThread) {
+                        close();
+                        props.onOpenWaitingThread();
+                      }
+                    }}
+                  >
+                    <Text className="text-xs text-primary-text underline">
+                      {props.waitingOn.title}
+                    </Text>
+                  </Pressable>
+                  {props.waitingOnNeedsYou ? (
+                    <Text className="text-xs text-warning-foreground">→ needs you</Text>
+                  ) : null}
+                  {thread.homeAutoWaitActive ? (
+                    <Text className="text-2xs text-foreground-muted">auto</Text>
+                  ) : null}
+                </View>
+              ) : null}
+            </Pressable>
+          </HomeThreadActionMenu>
         )}
       </ThreadSwipeable>
     </View>

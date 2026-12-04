@@ -168,6 +168,20 @@ export function HomeRouteScreen() {
         }
         onSettleThread={settleThread}
         onSnoozeThread={snoozeThread}
+        threadActions={{
+          onArchiveThread: archiveThread,
+          onDeleteThread: confirmDeleteThread,
+          onSettleThread: settleThread,
+          onSnoozeThread: snoozeThread,
+          onUnsnoozeThread: unsnoozeThread,
+          onUnsettleThread: unsettleThread,
+          onPinThread: pinThread,
+          onUnpinThread: unpinThread,
+          onSetThreadAutoSettle: setThreadAutoSettle,
+          onRenameThread: renameThread,
+          onRegenerateThreadTitle: regenerateThreadTitle,
+          onNewThreadOnBranch: handleNewThreadOnBranch,
+        }}
       />
     );
   }
