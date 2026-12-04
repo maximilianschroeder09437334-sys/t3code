@@ -57,6 +57,35 @@ export function normalizeSelectedOptionValues(
   );
 }
 
+/** Separates the selected option labels from the free note in a combined answer. */
+export const PENDING_USER_INPUT_NOTE_SEPARATOR = ". Note: ";
+
+/**
+ * A suggested answer (`initialAnswer`) is an editable text that replaces the options, so such a
+ * question keeps option and text exclusive. Every other question lets a free note ride along
+ * with the selected options.
+ */
+function questionCombinesOptionsWithNote(question: PendingUserInputQuestion): boolean {
+  return question.initialAnswer === undefined;
+}
+
+function optionLabelForValue(question: PendingUserInputQuestion, value: string): string {
+  const option = question.options.find((entry) =>
+    entry.value === undefined ? entry.label.trim() === value : entry.value === value,
+  );
+  return option?.label.trim() || value;
+}
+
+/** The text sent for selected options plus a free note: "Option A, Option B. Note: ...". */
+export function combinePendingUserInputOptionsWithNote(
+  question: PendingUserInputQuestion,
+  selectedOptionValues: ReadonlyArray<string>,
+  note: string,
+): string {
+  const labels = selectedOptionValues.map((value) => optionLabelForValue(question, value));
+  return `${labels.join(", ")}${PENDING_USER_INPUT_NOTE_SEPARATOR}${note.trim()}`;
+}
+
 /** The answer to submit for one question, or null while it is unanswered. */
 export function resolvePendingUserInputAnswer(
   question: PendingUserInputQuestion,
@@ -69,14 +98,16 @@ export function resolvePendingUserInputAnswer(
       : question.initialAnswer !== undefined
         ? (draft?.customAnswer ?? null)
         : normalizeDraftAnswer(draft?.customAnswer);
+  const selectedOptionValues = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
   if (customAnswer !== null && customAnswer.length > 0) {
-    return customAnswer;
+    return selectedOptionValues.length > 0 && questionCombinesOptionsWithNote(question)
+      ? combinePendingUserInputOptionsWithNote(question, selectedOptionValues, customAnswer)
+      : customAnswer;
   }
   if (question.required === false && question.options.length === 0) {
     return "";
   }
 
-  const selectedOptionValues = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
   if (question.multiSelect) {
     return selectedOptionValues.length > 0
       ? selectedOptionValues
@@ -99,10 +130,9 @@ export function setPendingUserInputCustomAnswer(
     return draft ?? {};
   }
 
-  const selectedOptionValues =
-    question.initialAnswer !== undefined || customAnswer.trim().length > 0
-      ? undefined
-      : normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
+  const selectedOptionValues = !questionCombinesOptionsWithNote(question)
+    ? undefined
+    : normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
   return {
     customAnswer,
     ...(selectedOptionValues && selectedOptionValues.length > 0 ? { selectedOptionValues } : {}),
@@ -114,7 +144,11 @@ export function isPendingUserInputOptionSelected(
   draft: PendingUserInputDraftAnswer | undefined,
   optionValue: string,
 ): boolean {
-  if (question.allowCustomAnswer !== false && normalizeDraftAnswer(draft?.customAnswer)) {
+  if (
+    !questionCombinesOptionsWithNote(question) &&
+    question.allowCustomAnswer !== false &&
+    normalizeDraftAnswer(draft?.customAnswer)
+  ) {
     return false;
   }
 
@@ -138,6 +172,10 @@ export function togglePendingUserInputOptionSelection(
     return draft ?? {};
   }
 
+  // A note stays when an option is picked; an exclusive suggested answer is replaced.
+  const keptCustomAnswer = questionCombinesOptionsWithNote(question)
+    ? (draft?.customAnswer ?? "")
+    : "";
   if (question.multiSelect) {
     const selectedOptionValues = normalizeSelectedOptionValues(
       question,
@@ -148,7 +186,7 @@ export function togglePendingUserInputOptionSelection(
       : [...selectedOptionValues, resolvedOptionValue];
 
     return {
-      customAnswer: "",
+      customAnswer: keptCustomAnswer,
       ...(nextSelectedOptionValues.length > 0
         ? { selectedOptionValues: nextSelectedOptionValues }
         : {}),
@@ -156,7 +194,7 @@ export function togglePendingUserInputOptionSelection(
   }
 
   return {
-    customAnswer: "",
+    customAnswer: keptCustomAnswer,
     selectedOptionValues: [resolvedOptionValue],
   };
 }

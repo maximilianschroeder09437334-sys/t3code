@@ -51,13 +51,13 @@ describe("resolvePendingUserInputAnswer", () => {
     ).toEqual({ customAnswer: "" });
   });
 
-  it("prefers a custom answer over selected options", () => {
+  it("appends a custom answer to the selected options", () => {
     expect(
       resolvePendingUserInputAnswer(singleSelectQuestion, {
         selectedOptionValues: ["Orchestration-first"],
         customAnswer: "Keep the existing envelope for one release",
       }),
-    ).toBe("Keep the existing envelope for one release");
+    ).toBe("Orchestration-first. Note: Keep the existing envelope for one release");
   });
 
   it("does not replace a required choice with a custom answer", () => {
@@ -166,6 +166,77 @@ describe("setPendingUserInputCustomAnswer", () => {
         result: { selectedOptionValues: ["second"], customAnswer: "stale draft" },
       }),
     ).toEqual({ result: "second" });
+  });
+});
+
+describe("option selection combined with a free note", () => {
+  const multiQuestion = { ...singleSelectQuestion, multiSelect: true };
+
+  it("sends the selected labels followed by the note", () => {
+    const selected = togglePendingUserInputOptionSelection(multiQuestion, undefined, "Node.js");
+    const both = togglePendingUserInputOptionSelection(
+      multiQuestion,
+      selected,
+      "Orchestration-first",
+    );
+    const withNote = setPendingUserInputCustomAnswer(multiQuestion, both, "  keep it small  ");
+
+    expect(resolvePendingUserInputAnswer(multiQuestion, withNote)).toBe(
+      "Node.js, Orchestration-first. Note: keep it small",
+    );
+    expect(isPendingUserInputOptionSelected(multiQuestion, withNote, "Node.js")).toBe(true);
+    expect(
+      resolvePendingUserInputAnswer(singleSelectQuestion, {
+        selectedOptionValues: ["Node.js"],
+        customAnswer: "but no Express",
+      }),
+    ).toBe("Node.js. Note: but no Express");
+  });
+
+  it("keeps the note when an option is picked and the option when a note is typed", () => {
+    const noted = setPendingUserInputCustomAnswer(singleSelectQuestion, undefined, "my note");
+    const picked = togglePendingUserInputOptionSelection(singleSelectQuestion, noted, "Node.js");
+    expect(picked).toEqual({ customAnswer: "my note", selectedOptionValues: ["Node.js"] });
+    expect(setPendingUserInputCustomAnswer(singleSelectQuestion, picked, "longer note")).toEqual({
+      customAnswer: "longer note",
+      selectedOptionValues: ["Node.js"],
+    });
+    expect(setPendingUserInputCustomAnswer(singleSelectQuestion, picked, "")).toEqual({
+      customAnswer: "",
+      selectedOptionValues: ["Node.js"],
+    });
+  });
+
+  it("uses the option label for options that carry a separate value", () => {
+    const question = { ...nativeChoiceQuestion, allowCustomAnswer: true };
+    expect(
+      resolvePendingUserInputAnswer(question, {
+        selectedOptionValues: ["second"],
+        customAnswer: "why",
+      }),
+    ).toBe("Result. Note: why");
+  });
+
+  it("still sends the note alone, or the options alone", () => {
+    expect(resolvePendingUserInputAnswer(singleSelectQuestion, { customAnswer: "just text" })).toBe(
+      "just text",
+    );
+    expect(
+      resolvePendingUserInputAnswer(multiQuestion, { selectedOptionValues: ["Node.js"] }),
+    ).toEqual(["Node.js"]);
+  });
+
+  it("keeps a suggested answer exclusive with the options", () => {
+    const question = { ...singleSelectQuestion, initialAnswer: "Suggested" };
+    const picked = togglePendingUserInputOptionSelection(
+      question,
+      { customAnswer: "Suggested" },
+      "Node.js",
+    );
+    expect(picked).toEqual({ customAnswer: "", selectedOptionValues: ["Node.js"] });
+    expect(
+      isPendingUserInputOptionSelected(question, { ...picked, customAnswer: "Edited" }, "Node.js"),
+    ).toBe(false);
   });
 });
 
