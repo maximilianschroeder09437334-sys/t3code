@@ -7,6 +7,7 @@ import {
   countHomeDashboardRows,
   deriveHomeDashboardRows,
   deriveHomeParkedThreads,
+  formatHomeParkedTime,
   HOME_SETTLED_PAGE_SIZE,
   filterHomeDashboardRows,
   homeCountSegments,
@@ -317,5 +318,24 @@ describe("deriveHomeParkedThreads", () => {
     const { settled } = deriveHomeParkedThreads({ now, threads });
     expect(settled).toHaveLength(HOME_SETTLED_PAGE_SIZE + 5);
     expect(settled[0]?.id).toBe(`s${HOME_SETTLED_PAGE_SIZE + 4}`);
+  });
+});
+
+describe("formatHomeParkedTime", () => {
+  const now = "2026-11-21T12:00:00.000Z";
+  it("labels a snooze by clock today and weekday + clock later", () => {
+    const label = (snoozedUntil: string) =>
+      formatHomeParkedTime({ snoozedUntil, settledAt: null }, "snoozed", now, "UTC");
+    expect(label("2026-11-21T15:30:00.000Z")).toBe("until 15:30");
+    expect(label("2026-11-23T09:05:00.000Z")).toBe("until Mon 09:05");
+  });
+
+  it("labels settled threads by age", () => {
+    const label = (settledAt: string | null) =>
+      formatHomeParkedTime({ snoozedUntil: null, settledAt }, "settled", now);
+    expect(label("2026-11-21T11:15:00.000Z")).toBe("settled 45m ago");
+    expect(label("2026-11-21T07:00:00.000Z")).toBe("settled 5h ago");
+    expect(label("2026-11-11T12:00:00.000Z")).toBe("settled 10d ago");
+    expect(label(null)).toBe("settled");
   });
 });

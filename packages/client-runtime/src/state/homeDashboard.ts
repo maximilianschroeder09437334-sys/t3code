@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Home labels use local calendar days and Intl formatting.
 import { scopedProjectKey, scopeProjectRef } from "../environment/index.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { isShownUnderParent } from "./threadShell.ts";
@@ -349,4 +350,43 @@ export function deriveHomeParkedThreads(input: {
     snoozed: snoozed.sort((a, b) => at(a.snoozedUntil) - at(b.snoozedUntil)),
     settled: settled.sort((a, b) => at(b.settledAt) - at(a.settledAt)),
   };
+}
+
+function relativeAge(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+/** "until 14:30" (or "until Sat 14:30" on another day) for snoozed, "settled 3d ago" for settled. */
+export function formatHomeParkedTime(
+  thread: Pick<EnvironmentThreadShell, "snoozedUntil" | "settledAt">,
+  kind: "snoozed" | "settled",
+  now: string,
+  timeZone?: string,
+): string {
+  const nowMs = Date.parse(now);
+  if (kind === "settled") {
+    const settledMs = Date.parse(thread.settledAt ?? "");
+    return Number.isFinite(settledMs) && Number.isFinite(nowMs)
+      ? `settled ${relativeAge(nowMs - settledMs)} ago`
+      : "settled";
+  }
+  const untilMs = Date.parse(thread.snoozedUntil ?? "");
+  if (!Number.isFinite(untilMs)) return "snoozed";
+  const zone = timeZone ? { timeZone } : {};
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    ...zone,
+  }).format(new Date(untilMs));
+  const day = (ms: number) => new Intl.DateTimeFormat("en-CA", zone).format(new Date(ms));
+  if (day(untilMs) === day(nowMs)) return `until ${clock}`;
+  const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", ...zone }).format(
+    new Date(untilMs),
+  );
+  return `until ${weekday} ${clock}`;
 }

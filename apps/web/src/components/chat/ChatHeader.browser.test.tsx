@@ -103,3 +103,10 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).toEqual([true]);
 });
+
+it("leads the breadcrumb with a Home button that opens Home", async () => {
+  await using screen = await render(header("Some thread"), { router: "/env/thread" });
+  expect(screen.router?.state.location.pathname).toBe("/env/thread");
+  await screen.getByRole("button", { name: "Home" }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/"));
+});

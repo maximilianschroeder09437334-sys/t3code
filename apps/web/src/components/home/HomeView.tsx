@@ -64,6 +64,9 @@ import { useEnvironmentProviders, useEnvironments } from "../../state/environmen
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { HomeSnoozeMenu } from "./HomeSnoozeMenu";
+import { HomeParkedSections } from "./HomeParkedSections";
+import { SidebarUsage } from "../sidebar/SidebarUsage";
+import { deriveHomeParkedThreads } from "@t3tools/client-runtime/state/homeDashboard";
 import {
   countHomeRows,
   deriveHomeRows,
@@ -132,6 +135,10 @@ export function HomeView() {
     waits,
   });
   const counts = countHomeRows(rows);
+  const parked = deriveHomeParkedThreads({ threads, now, delegatedUnderParent });
+  const parkedProjectNames = new Map(
+    projects.map((project) => [`${project.environmentId}:${project.id}`, project.title]),
+  );
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [questionTextByThread, setQuestionTextByThread] = useState<Record<string, string>>({});
@@ -433,6 +440,18 @@ export function HomeView() {
               </section>
             );
           })}
+          <HomeParkedSections
+            parked={parked}
+            now={now}
+            projectNames={parkedProjectNames}
+            onOpen={(thread) =>
+              void router.navigate({
+                to: "/$environmentId/$threadId",
+                params: { environmentId: thread.environmentId, threadId: thread.id },
+              })
+            }
+          />
+          <SidebarUsage tone="page" />
         </div>
       </div>
       <div
