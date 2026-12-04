@@ -1,4 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
 import { SidebarUsage } from "../usage/SidebarUsage";
+import { homeDashboardOpenAtom, setHomeDashboardOpen } from "./home-dashboard-open";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { uuidv4 } from "../../lib/uuid";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
@@ -63,7 +65,7 @@ export function HomeRouteScreen() {
   const selectTab = useSelectWorkspaceTab();
   const workspace = useWorkspaceTabs();
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const [showHomeDashboard, setShowHomeDashboard] = useState(false);
+  const showHomeDashboard = useAtomValue(homeDashboardOpenAtom);
   const searchQuery =
     Platform.OS === "android"
       ? primarySidebarSearchQuery
@@ -156,7 +158,7 @@ export function HomeRouteScreen() {
         projects={projects}
         threads={threads}
         delegatedUnderParent={delegatedUnderParent}
-        onBack={() => setShowHomeDashboard(false)}
+        onBack={() => setHomeDashboardOpen(false)}
         onOpenThread={handleSelectThread}
         onOpenStartedThread={(thread) =>
           selectThreadRoute({
@@ -243,7 +245,7 @@ export function HomeRouteScreen() {
             });
           }}
           onStartNewTask={startNewTask}
-          onOpenHome={() => setShowHomeDashboard(true)}
+          onOpenHome={() => setHomeDashboardOpen(true)}
           delegatedUnderParent={delegatedUnderParent}
           pendingTasks={pendingTasks}
           projectGroupingMode={listOptions.projectGroupingMode}

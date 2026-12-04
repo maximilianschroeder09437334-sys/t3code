@@ -312,7 +312,7 @@ describe("deriveHomeParkedThreads", () => {
     const threads = Array.from({ length: HOME_SETTLED_PAGE_SIZE + 5 }, (_, index) =>
       thread(`s${index}`, {
         settledOverride: "settled",
-        settledAt: new Date(Date.UTC(2026, 10, 1, index)).toISOString(),
+        settledAt: `2026-11-01T00:${String(index).padStart(2, "0")}:00.000Z`,
       }),
     );
     const { settled } = deriveHomeParkedThreads({ now, threads });

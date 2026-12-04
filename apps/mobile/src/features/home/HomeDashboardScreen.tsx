@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useResolveClassNames } from "uniwind";
 import {
   countHomeDashboardRows,
+  deriveHomeParkedThreads,
   filterHomeDashboardRows,
   type HomeDashboardSection,
 } from "@t3tools/client-runtime/state/homeDashboard";
@@ -42,6 +43,8 @@ import {
 } from "../threads/threadListV2";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { HomeComposer } from "./HomeComposer";
+import { HomeParkedSections } from "./HomeParkedSections";
+import { SidebarUsage } from "../usage/SidebarUsage";
 import { deriveMobileHomeRows } from "./homeDashboardRows";
 import { ThreadSwipeable } from "./thread-swipe-actions";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
@@ -143,6 +146,22 @@ export function HomeDashboardScreen(props: {
         delegatedUnderParent: props.delegatedUnderParent,
       }),
     [now, props.delegatedUnderParent, props.projects, props.threads],
+  );
+  const parked = useMemo(
+    () =>
+      deriveHomeParkedThreads({
+        threads: props.threads,
+        now,
+        delegatedUnderParent: props.delegatedUnderParent,
+      }),
+    [now, props.delegatedUnderParent, props.threads],
+  );
+  const projectNames = useMemo(
+    () =>
+      new Map(
+        props.projects.map((project) => [`${project.environmentId}:${project.id}`, project.title]),
+      ),
+    [props.projects],
   );
   const counts = countHomeDashboardRows(rows);
   const visible = filterHomeDashboardRows(rows, section, projectKey);
@@ -327,6 +346,13 @@ export function HomeDashboardScreen(props: {
             </View>
           );
         })}
+        <HomeParkedSections
+          parked={parked}
+          now={now}
+          projectNames={projectNames}
+          onOpen={props.onOpenThread}
+        />
+        <SidebarUsage />
       </ScrollView>
       <HomeComposer
         projects={props.projects}

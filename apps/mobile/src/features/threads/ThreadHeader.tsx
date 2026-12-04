@@ -31,6 +31,7 @@ import {
 } from "./mobileSidePanelStore";
 import type { MobileSidePanelTabId, MobileSurfaceTabId } from "./mobileSidePanelStore";
 import { InlineSidePanelNavigator } from "./InlineSidePanelNavigator";
+import { useOpenHomeDashboard } from "../home/home-dashboard-open";
 
 export function ThreadHeader(props: {
   readonly title: string;
@@ -54,6 +55,7 @@ export function ThreadHeader(props: {
 }) {
   const goBack = useWorkspaceBackNavigation();
   const { startNewTask } = useAdaptiveWorkspaceLayout();
+  const openHome = useOpenHomeDashboard();
   const insets = useSafeAreaInsets();
   const isAndroid = Platform.OS === "android";
   const [sheet, setSheet] = useState<"details" | "surfaces" | "surface-list" | null>(null);
@@ -104,9 +106,16 @@ export function ThreadHeader(props: {
     icon: "square.split.2x1",
     onPress: () => setSheet("surfaces"),
   };
+  // Leads the actions, the nearest the bar has to the left of the project label.
+  const homeAction: AppBarAction = {
+    accessibilityLabel: "Home",
+    icon: "house",
+    onPress: openHome,
+  };
   const actions: AppBarAction[] = isAndroid
-    ? [sideViewAction]
+    ? [homeAction, sideViewAction]
     : [
+        homeAction,
         {
           accessibilityLabel: "Thread details",
           icon: "list.number",
