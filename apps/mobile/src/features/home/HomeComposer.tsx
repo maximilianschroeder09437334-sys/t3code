@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -12,15 +13,13 @@ import {
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Dimensions, Platform, Pressable, View, type ViewInstance } from "react-native";
+import { Dimensions, Platform, View, type ViewInstance } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 
 import type { ComposerEditorHandle } from "../../components/ComposerEditor";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
-import { Menu } from "../../components/ui/Menu";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { composerContextSendBlockReason } from "../../lib/composerContext";
 import {
@@ -28,8 +27,6 @@ import {
   isModelSelectionUnavailable,
   resolveSelectableModelSelection,
 } from "../../lib/modelOptions";
-import { scopedProjectKey } from "../../lib/scopedEntities";
-import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
   composerAttachmentUploadBlockReason,
@@ -53,6 +50,7 @@ import { draftThreadShell } from "../threads/draft-thread-shell";
 import { useNewTaskFlow } from "../threads/new-task-flow-provider";
 import { HOME_COMPOSER_FLOW_KEY, updateNewTaskFlowState } from "../threads/new-task-flow-state";
 import { ThreadComposer } from "../threads/ThreadComposer";
+import { HomeProjectPicker } from "./HomeProjectPicker";
 
 /**
  * Home's bottom bar: a project picker above the thread screen's own composer. It edits a
@@ -74,6 +72,7 @@ export function HomeComposer(props: {
   readonly topAccessory?: ReactNode;
 }) {
   const flow = useNewTaskFlow();
+  const navigation = useNavigation();
   const selectedProject = flow.selectedProject;
   const environmentId = selectedProject?.environmentId ?? null;
   const [creationMetadata, setCreationMetadata] = useState(makeTurnCommandMetadata);
@@ -231,58 +230,13 @@ export function HomeComposer(props: {
   }
 
   const projectPicker = (
-    <Menu
-      actions={pickableProjects.map((project) => ({
-        id: scopedProjectKey(project.environmentId, project.id),
-        title: project.title,
-        state:
-          selectedProject?.environmentId === project.environmentId &&
-          selectedProject.id === project.id
-            ? ("on" as const)
-            : ("off" as const),
-      }))}
-      onPressAction={({ nativeEvent }) => {
-        const project = pickableProjects.find(
-          (candidate) =>
-            scopedProjectKey(candidate.environmentId, candidate.id) === nativeEvent.event,
-        );
-        if (project && !interactionLocked) flow.setProject(project);
-      }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Project: ${selectedProject?.title ?? "none"}`}
-        accessibilityHint="Chooses the project the new thread starts in"
-        className="flex-row items-center gap-1.5 self-start rounded-full px-2 py-1.5 active:opacity-65"
-      >
-        {selectedProject ? (
-          <ProjectFavicon
-            environmentId={selectedProject.environmentId}
-            projectTitle={selectedProject.title}
-            workspaceRoot={selectedProject.workspaceRoot}
-            faviconPath={selectedProject.faviconPath}
-            projectIcon={selectedProject.projectIcon}
-            size={18}
-          />
-        ) : (
-          <SymbolView
-            name="folder"
-            size={13}
-            tintColorClassName="accent-icon-muted"
-            type="monochrome"
-          />
-        )}
-        <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
-          {selectedProject?.title ?? "Choose project"}
-        </Text>
-        <SymbolView
-          name="chevron.down"
-          size={11}
-          tintColorClassName="accent-icon-muted"
-          type="monochrome"
-        />
-      </Pressable>
-    </Menu>
+    <HomeProjectPicker
+      projects={pickableProjects}
+      selected={selectedProject}
+      disabled={interactionLocked}
+      onSelect={flow.setProject}
+      onAddProject={() => navigation.dispatch(StackActions.push("AddProject"))}
+    />
   );
 
   const thread =

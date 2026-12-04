@@ -63,10 +63,11 @@ vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: harness.alert }));
-vi.mock("../../components/ui/Menu", () => ({
-  Menu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+vi.mock("@react-navigation/native", () => ({
+  StackActions: { push: (name: string) => ({ type: "PUSH", name }) },
+  useNavigation: () => ({ dispatch: () => undefined }),
 }));
-vi.mock("../../components/ProjectFavicon", () => ({ ProjectFavicon: () => null }));
+vi.mock("./HomeProjectPicker", () => ({ HomeProjectPicker: () => null }));
 vi.mock("../../lib/commandMetadata", () => ({
   makeTurnCommandMetadata: () => ({
     commandId: "command-1",
