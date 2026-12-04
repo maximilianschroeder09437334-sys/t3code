@@ -52,6 +52,12 @@ import { HomeParkedSections } from "./HomeParkedSections";
 import { SidebarUsage } from "../usage/SidebarUsage";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
 import { deriveMobileHomeRows } from "./homeDashboardRows";
+import {
+  homeAgeLabel,
+  homeRecentLabel,
+  sortHomeRowsByRecency,
+  type HomeLayout,
+} from "./homeRowAge";
 import { ThreadSwipeable } from "./thread-swipe-actions";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 
@@ -70,38 +76,6 @@ const sectionTitle: Record<HomeDashboardSection, string> = {
   wrapped: "Wrapped up",
   running: "Running",
 };
-
-function ageLabel(thread: EnvironmentThreadShell, section: HomeDashboardSection, now: string) {
-  const timestamp =
-    section === "needs"
-      ? (thread.pendingUserInputAt ?? thread.latestRun?.completedAt ?? thread.updatedAt)
-      : section === "running"
-        ? (thread.latestRun?.startedAt ?? thread.latestRun?.requestedAt ?? thread.updatedAt)
-        : (thread.latestRun?.completedAt ?? thread.updatedAt);
-  const from = Date.parse(timestamp);
-  const to = Date.parse(now);
-  const minutes =
-    Number.isFinite(from) && Number.isFinite(to)
-      ? Math.max(0, Math.floor((to - from) / 60_000))
-      : 0;
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(minutes / 1440);
-  const age =
-    minutes < 60
-      ? `${minutes} min`
-      : hours < 24
-        ? `${hours} h`
-        : days < 7
-          ? `${days} ${days === 1 ? "day" : "days"}`
-          : `${Math.floor(days / 7)} ${Math.floor(days / 7) === 1 ? "week" : "weeks"}`;
-  return section === "needs"
-    ? `waiting ${age}`
-    : section === "waiting"
-      ? `waiting ${age}`
-      : section === "running"
-        ? `running ${age}`
-        : `done ${age} ago`;
-}
 
 function HomeBackButton(props: { readonly onBack: () => void }) {
   return (
@@ -134,6 +108,9 @@ export function HomeDashboardScreen(props: {
     readonly projectId: ProjectId;
   }> | null;
   readonly searchQuery: string;
+  /** Grouped by section and project, or one list with the newest first. */
+  readonly layout: HomeLayout;
+  readonly onLayoutChange: (layout: HomeLayout) => void;
   /** The workspace list header: brand, search and filter menu (Android's app bar). */
   readonly header: ReactNode;
   /** iOS: the environment and project filter pills, which the native toolbar does not hold. */
@@ -208,6 +185,29 @@ export function HomeDashboardScreen(props: {
     return () => setHomeComposerOpen(false);
   }, []);
 
+  const layoutToggle = (
+    <View className="flex-row gap-1">
+      {(
+        [
+          { value: "grouped", label: "By project", icon: "folder" },
+          { value: "recent", label: "By time", icon: "clock" },
+        ] as const
+      ).map((option) => (
+        <Pressable
+          key={option.value}
+          accessibilityRole="button"
+          accessibilityLabel={`List ${option.label.toLowerCase()}`}
+          accessibilityState={{ selected: props.layout === option.value }}
+          onPress={() => props.onLayoutChange(option.value)}
+          className={`flex-row items-center gap-1 rounded-full border px-2.5 py-1 ${props.layout === option.value ? "border-foreground" : "border-border"}`}
+        >
+          <SymbolView name={option.icon} size={12} tintColorClassName="accent-icon-muted" />
+          <Text className="text-xs text-foreground">{option.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+
   const summary = (
     <View className="flex-row flex-wrap gap-x-1">
       {(["needs", "waiting", "done", "wrapped", "running"] as const)
@@ -223,6 +223,46 @@ export function HomeDashboardScreen(props: {
           </Pressable>
         ))}
     </View>
+  );
+
+  const projectIcon = (key: string, size: number) => {
+    const project = props.projects.find(
+      (item) => scopedProjectKey(item.environmentId, item.id) === key,
+    );
+    return project ? (
+      <ProjectFavicon
+        environmentId={project.environmentId}
+        projectTitle={project.title}
+        workspaceRoot={project.workspaceRoot}
+        faviconPath={project.faviconPath}
+        projectIcon={project.projectIcon}
+        size={size}
+      />
+    ) : (
+      <SymbolView name="folder" size={size - 1} tintColorClassName="accent-icon-muted" />
+    );
+  };
+  const renderRow = (row: (typeof visible)[number], group: HomeDashboardSection, flat: boolean) => (
+    <HomeDashboardRow
+      key={row.thread.id}
+      thread={row.thread}
+      section={group}
+      projectName={flat ? row.projectName : undefined}
+      timeLabel={flat ? homeRecentLabel : homeAgeLabel}
+      waitingOn={row.waitingOn}
+      waitingThread={row.waitingThread}
+      waitingOnNeedsYou={row.waitingOnNeedsYou === true}
+      waitingCount={row.waitingCount}
+      onOpenWaitingThread={
+        row.waitingThread ? () => props.onOpenThread(row.waitingThread!) : undefined
+      }
+      now={now}
+      actions={props.threadActions}
+      snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
+      onOpen={() => props.onOpenThread(row.thread)}
+      onSettle={() => props.onSettleThread(row.thread)}
+      onSnooze={(until) => props.onSnoozeThread(row.thread, until)}
+    />
   );
 
   return (
@@ -249,6 +289,7 @@ export function HomeDashboardScreen(props: {
           </View>
         )}
         {props.filters}
+        {layoutToggle}
         {visible.length === 0 ? (
           <Text className="py-8 text-center text-sm text-foreground-muted">
             {searching
@@ -256,72 +297,39 @@ export function HomeDashboardScreen(props: {
               : "Nothing needs you right now."}
           </Text>
         ) : null}
-        {(["needs", "waiting", "done", "wrapped", "running"] as const).map((group) => {
-          const groupRows = visible.filter((row) => row.section === group);
-          if (groupRows.length === 0) return null;
-          return (
-            <View key={group} className="gap-2">
-              <Text className={`${sectionColor[group]} text-sm font-semibold`}>
-                {sectionTitle[group]} {groupRows.length}
-              </Text>
-              {[...new Set(groupRows.map((row) => row.projectKey))].map((key) => {
-                const projectRows = groupRows.filter((row) => row.projectKey === key);
-                return (
-                  <View key={key} className="gap-2">
-                    <View className="flex-row items-center gap-1.5">
-                      {(() => {
-                        const project = props.projects.find(
-                          (item) => scopedProjectKey(item.environmentId, item.id) === key,
-                        );
-                        return project ? (
-                          <ProjectFavicon
-                            environmentId={project.environmentId}
-                            projectTitle={project.title}
-                            workspaceRoot={project.workspaceRoot}
-                            faviconPath={project.faviconPath}
-                            projectIcon={project.projectIcon}
-                            size={15}
-                          />
-                        ) : (
-                          <SymbolView
-                            name="folder"
-                            size={14}
-                            tintColorClassName="accent-icon-muted"
-                          />
-                        );
-                      })()}
-                      <Text className="text-xs text-foreground-secondary">
-                        {projectRows[0]?.projectName}
-                      </Text>
-                    </View>
-                    {projectRows.map((row) => (
-                      <HomeDashboardRow
-                        key={row.thread.id}
-                        thread={row.thread}
-                        section={group}
-                        waitingOn={row.waitingOn}
-                        waitingThread={row.waitingThread}
-                        waitingOnNeedsYou={row.waitingOnNeedsYou === true}
-                        waitingCount={row.waitingCount}
-                        onOpenWaitingThread={
-                          row.waitingThread
-                            ? () => props.onOpenThread(row.waitingThread!)
-                            : undefined
-                        }
-                        now={now}
-                        actions={props.threadActions}
-                        snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
-                        onOpen={() => props.onOpenThread(row.thread)}
-                        onSettle={() => props.onSettleThread(row.thread)}
-                        onSnooze={(until) => props.onSnoozeThread(row.thread, until)}
-                      />
-                    ))}
-                  </View>
-                );
-              })}
-            </View>
-          );
-        })}
+        {props.layout === "recent" ? (
+          <View className="gap-2">
+            {sortHomeRowsByRecency(visible).map((row) => renderRow(row, row.section, true))}
+          </View>
+        ) : (
+          <>
+            {(["needs", "waiting", "done", "wrapped", "running"] as const).map((group) => {
+              const groupRows = visible.filter((row) => row.section === group);
+              if (groupRows.length === 0) return null;
+              return (
+                <View key={group} className="gap-2">
+                  <Text className={`${sectionColor[group]} text-sm font-semibold`}>
+                    {sectionTitle[group]} {groupRows.length}
+                  </Text>
+                  {[...new Set(groupRows.map((row) => row.projectKey))].map((key) => {
+                    const projectRows = groupRows.filter((row) => row.projectKey === key);
+                    return (
+                      <View key={key} className="gap-2">
+                        <View className="flex-row items-center gap-1.5">
+                          {projectIcon(key, 15)}
+                          <Text className="text-xs text-foreground-secondary">
+                            {projectRows[0]?.projectName}
+                          </Text>
+                        </View>
+                        {projectRows.map((row) => renderRow(row, group, false))}
+                      </View>
+                    );
+                  })}
+                </View>
+              );
+            })}
+          </>
+        )}
         <HomeParkedSections
           parked={parked}
           threads={props.threads}
@@ -346,6 +354,9 @@ export function HomeDashboardScreen(props: {
 function HomeDashboardRow(props: {
   readonly thread: EnvironmentThreadShell;
   readonly section: HomeDashboardSection;
+  /** Shown above the title when rows from several projects share one list. */
+  readonly projectName: string | undefined;
+  readonly timeLabel: typeof homeAgeLabel;
   readonly waitingOn?: {
     readonly title: string;
     readonly environmentId: string;
@@ -462,6 +473,11 @@ function HomeDashboardRow(props: {
               }}
               className="gap-2 rounded-xl border border-border bg-card px-3 py-3"
             >
+              {props.projectName ? (
+                <Text numberOfLines={1} className="text-2xs text-foreground-muted">
+                  {props.projectName}
+                </Text>
+              ) : null}
               <View className="flex-row items-center gap-2">
                 <Text numberOfLines={1} className="flex-1 text-sm font-semibold text-foreground">
                   {title}
@@ -478,7 +494,7 @@ function HomeDashboardRow(props: {
                 <Text
                   className={`${hasSeenDone ? "text-foreground-muted" : sectionColor[props.section]} text-xs`}
                 >
-                  {ageLabel(thread, props.section, props.now)}
+                  {props.timeLabel(thread, props.section, props.now)}
                 </Text>
               </View>
               {/* Only rows that need you read the thread's requests; that subscribes to the thread. */}

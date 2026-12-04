@@ -41,9 +41,43 @@ it("saves the scope from every update made in one event", async () => {
   });
 
   expect(harness.saved.at(-1)).toEqual({
-    threadListFilters: { environmentId: ENVIRONMENT, projectKey: "env-1:project-1" },
+    threadListFilters: {
+      environmentId: ENVIRONMENT,
+      projectKey: "env-1:project-1",
+      homeLayout: "grouped",
+    },
   });
   expect(controls!.options.selectedEnvironmentId).toBe(ENVIRONMENT);
   expect(controls!.options.selectedProjectKey).toBe("env-1:project-1");
+  act(() => root.unmount());
+});
+
+it("saves Home's layout next to the scope and restores it", async () => {
+  harness.saved = [];
+  let controls: ReturnType<typeof useHomeListOptions> | undefined;
+  function Probe() {
+    const result = useHomeListOptions(AVAILABLE);
+    useLayoutEffect(() => {
+      controls = result;
+    });
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root.render(
+      <HomeListOptionsProvider
+        projectGroupingMode="repository"
+        savedFilters={{ environmentId: ENVIRONMENT, projectKey: null, homeLayout: "recent" }}
+      >
+        <Probe />
+      </HomeListOptionsProvider>,
+    ),
+  );
+  expect(controls!.options.homeLayout).toBe("recent");
+  act(() => controls!.setHomeLayout("grouped"));
+  expect(harness.saved.at(-1)).toEqual({
+    threadListFilters: { environmentId: ENVIRONMENT, projectKey: null, homeLayout: "grouped" },
+  });
   act(() => root.unmount());
 });

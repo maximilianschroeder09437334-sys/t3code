@@ -128,6 +128,7 @@ export function HomeRouteScreen() {
     options: listOptions,
     setSelectedEnvironmentId,
     setSelectedProjectKey,
+    setHomeLayout,
   } = useHomeListOptions(availableEnvironmentIds);
   const selectedEnvironmentId = listOptions.selectedEnvironmentId;
   const projectScopes = useMemo(
@@ -213,6 +214,8 @@ export function HomeRouteScreen() {
         environmentId={selectedEnvironmentId}
         projectRefs={projectRefs}
         searchQuery={searchQuery}
+        layout={listOptions.homeLayout}
+        onLayoutChange={setHomeLayout}
         header={listHeader}
         filters={
           Platform.OS === "ios" && workspace ? (

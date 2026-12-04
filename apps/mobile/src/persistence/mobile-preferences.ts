@@ -41,6 +41,8 @@ export type PullRequestListControls = typeof PullRequestListControls.Type;
 const ThreadListFilters = Schema.Struct({
   environmentId: Schema.NullOr(EnvironmentId),
   projectKey: Schema.NullOr(Schema.String),
+  /** How Home lists its rows; absent reads as grouped by project. */
+  homeLayout: Schema.optional(Schema.Literals(["grouped", "recent"])),
 });
 export type ThreadListFilters = typeof ThreadListFilters.Type;
 
