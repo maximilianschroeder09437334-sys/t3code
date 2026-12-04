@@ -10,9 +10,14 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ProviderApprovalDecision, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ProviderApprovalDecision,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import {
   BackHandler,
   Platform,
@@ -24,7 +29,6 @@ import {
   useWindowDimensions,
 } from "react-native";
 
-import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
@@ -41,6 +45,7 @@ import {
   resolveThreadListV2SnoozeMenuSelection,
   resolveThreadListV2SnoozePresets,
 } from "../threads/threadListV2";
+import { olderSettledScopes } from "../threads/useThreadListV2";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { HomeComposer } from "./HomeComposer";
 import { HomeParkedSections } from "./HomeParkedSections";
@@ -119,8 +124,20 @@ function HomeBackButton(props: { readonly onBack: () => void }) {
 
 export function HomeDashboardScreen(props: {
   readonly projects: ReadonlyArray<EnvironmentProject>;
+  /** The threads Home shows: already narrowed by the list's environment and project filter and its search. */
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly delegatedUnderParent: ReadonlySet<string>;
+  /** The filter that narrowed `threads`; the settled shelf pages older threads in the same scope. */
+  readonly environmentId: EnvironmentId | null;
+  readonly projectRefs: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+  }> | null;
+  readonly searchQuery: string;
+  /** The workspace list header: brand, search and filter menu (Android's app bar). */
+  readonly header: ReactNode;
+  /** iOS: the environment and project filter pills, which the native toolbar does not hold. */
+  readonly filters: ReactNode;
   readonly onBack: () => void;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   readonly onOpenStartedThread: (thread: {
@@ -137,9 +154,16 @@ export function HomeDashboardScreen(props: {
   // iOS keeps it in the content, below the transparent native header.
   const contentTopInset = useContentTopInset();
   const [section, setSection] = useState<HomeDashboardSection | "all">("all");
-  const [projectKey, setProjectKey] = useState("all");
   const [composerHeight, setComposerHeight] = useState(0);
-  const { snoozePresetsByEnvironmentId } = useAtomValue(threadListEnvironmentsAtom);
+  const { snoozePresetsByEnvironmentId, settlementEnvironmentIds } = useAtomValue(
+    threadListEnvironmentsAtom,
+  );
+  const { environmentId, projectRefs } = props;
+  const shelfScopes = useMemo(
+    () => olderSettledScopes({ environmentId, projectRefs, settlementEnvironmentIds }),
+    [environmentId, projectRefs, settlementEnvironmentIds],
+  );
+  const searching = props.searchQuery.trim().length > 0;
   const rows = useMemo(
     () =>
       deriveMobileHomeRows({
@@ -167,10 +191,7 @@ export function HomeDashboardScreen(props: {
     [props.projects],
   );
   const counts = countHomeDashboardRows(rows);
-  const visible = filterHomeDashboardRows(rows, section, projectKey);
-  const projectsWithRows = props.projects.filter((project) =>
-    rows.some((row) => row.projectKey === scopedProjectKey(project.environmentId, project.id)),
-  );
+  const visible = filterHomeDashboardRows(rows, section, "all");
   const { onBack } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the Android hardware Back listener while Home is mounted, so Back closes Home
   useEffect(() => {
@@ -206,19 +227,7 @@ export function HomeDashboardScreen(props: {
 
   return (
     <View className="flex-1 bg-screen">
-      {Platform.OS === "android" ? (
-        <AppBar
-          title="Home"
-          titleContent={
-            <View className="flex-row items-center gap-4">
-              <HomeBackButton onBack={props.onBack} />
-              <Text textRole="title" numberOfLines={1} className="text-header-foreground">
-                Home
-              </Text>
-            </View>
-          }
-        />
-      ) : null}
+      {props.header}
       <ScrollView
         className="flex-1"
         contentContainerClassName="gap-4 px-4"
@@ -239,49 +248,12 @@ export function HomeDashboardScreen(props: {
             </View>
           </View>
         )}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="max-h-10">
-          <View className="flex-row gap-2">
-            {[
-              {
-                key: "all",
-                title: `All ${rows.length}`,
-                project: null as EnvironmentProject | null,
-              },
-              ...projectsWithRows.map((project) => ({
-                key: scopedProjectKey(project.environmentId, project.id),
-                title: project.title,
-                project: project as EnvironmentProject | null,
-              })),
-            ].map((project) => (
-              <Pressable
-                key={project.key}
-                onPress={() => setProjectKey(project.key)}
-                className={`flex-row items-center gap-1.5 rounded-full border px-3 py-2 ${projectKey === project.key ? "border-foreground" : "border-border"}`}
-              >
-                {project.project ? (
-                  <ProjectFavicon
-                    environmentId={project.project.environmentId}
-                    projectTitle={project.project.title}
-                    workspaceRoot={project.project.workspaceRoot}
-                    faviconPath={project.project.faviconPath}
-                    projectIcon={project.project.projectIcon}
-                    size={16}
-                  />
-                ) : (
-                  <SymbolView
-                    name="square.grid.2x2"
-                    size={14}
-                    tintColorClassName="accent-icon-muted"
-                  />
-                )}
-                <Text className="text-xs text-foreground">{project.title}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
+        {props.filters}
         {visible.length === 0 ? (
           <Text className="py-8 text-center text-sm text-foreground-muted">
-            Nothing needs you right now.
+            {searching
+              ? `No threads matching "${props.searchQuery.trim()}".`
+              : "Nothing needs you right now."}
           </Text>
         ) : null}
         {(["needs", "waiting", "done", "wrapped", "running"] as const).map((group) => {
@@ -353,6 +325,8 @@ export function HomeDashboardScreen(props: {
         <HomeParkedSections
           parked={parked}
           threads={props.threads}
+          scopes={shelfScopes}
+          searching={searching}
           now={now}
           projectNames={projectNames}
           onOpen={props.onOpenThread}

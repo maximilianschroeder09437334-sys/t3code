@@ -246,7 +246,7 @@ export function useThreadListV2(input: {
 }
 
 /** The list's scope per environment: its projects there, or every project. */
-function olderSettledScopes(input: {
+export function olderSettledScopes(input: {
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs: LayoutInput["projectRefs"];
   readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;

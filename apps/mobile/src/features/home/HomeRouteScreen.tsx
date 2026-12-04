@@ -14,6 +14,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 
 import { useDelegatedUnderParent, useProjects } from "../../state/entities";
+import { useThreadSearch } from "../../state/queries";
 import { steadyNavigationThreadShellsAtom } from "../../state/threads";
 import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
 import { useWorkspaceState } from "../../state/workspace";
@@ -30,11 +31,15 @@ import {
   useAtomValueWhileVisible,
   useHomeRouteVisible,
 } from "./home-route-visibility";
+import { filterHomeThreads } from "./filterHomeThreads";
 import {
   buildHomeProjectScopes,
   resolveHomeProjectFilterScope,
   sortHomeProjectScopes,
 } from "./homeThreadList";
+import { ThreadListFilters } from "./ThreadListFilters";
+import { useThreadListNow } from "../threads/use-thread-list-now";
+import { useThreadListSearchMatches } from "../threads/useThreadListSearchMatches";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
 import { useThreadListActions } from "./useThreadListActions";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
@@ -149,15 +154,90 @@ export function HomeRouteScreen() {
       })),
     [projectScopes, threads],
   );
-  const selectedProjectKey =
-    resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;
+  const selectedProjectScope = resolveHomeProjectFilterScope(projectScopes, projects, listOptions);
+  const selectedProjectKey = selectedProjectScope?.key ?? null;
+  const projectRefs = selectedProjectScope?.projectRefs ?? null;
+  // Message matches come from the connected environments in scope, as in the Chats list.
+  const searchEnvironmentIds = environments
+    .filter(
+      (environment) =>
+        environment.connectionState === "connected" &&
+        (selectedEnvironmentId === null || environment.environmentId === selectedEnvironmentId),
+    )
+    .map((environment) => environment.environmentId);
+  const threadSearch = useThreadSearch(
+    searchEnvironmentIds,
+    searchQuery,
+    projectRefs === null ? {} : { projectIds: projectRefs.map((ref) => ref.projectId) },
+  );
+  const threadSearchMatchByKey = useThreadListSearchMatches(threads, threadSearch);
+  const listNow = useThreadListNow(threads);
+  const homeThreads = filterHomeThreads({
+    threads,
+    environmentId: selectedEnvironmentId,
+    projectRefs,
+    searchQuery,
+    contentMatchKeys: new Set(threadSearchMatchByKey.keys()),
+    nowMs: Date.parse(listNow),
+  });
+  const listHeader = (
+    <WorkspaceListHeader
+      accessibilityLabel="T3 Code, Threads"
+      onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
+      search={{
+        value: searchQuery,
+        onChangeText: setSearchQuery,
+        placeholder: "Search",
+        accessibilityLabel: "Search threads",
+      }}
+      filter={{
+        customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
+        items: buildHomeListFilterMenuItems({
+          environments,
+          projects: projectFilterOptions,
+          selectedEnvironmentId,
+          selectedProjectKey,
+          onEnvironmentChange: setSelectedEnvironmentId,
+          onProjectChange: setSelectedProjectKey,
+        }),
+      }}
+    />
+  );
 
   if (showHomeDashboard) {
     return (
       <HomeDashboardScreen
         projects={projects}
-        threads={threads}
+        threads={homeThreads}
         delegatedUnderParent={delegatedUnderParent}
+        environmentId={selectedEnvironmentId}
+        projectRefs={projectRefs}
+        searchQuery={searchQuery}
+        header={listHeader}
+        filters={
+          Platform.OS === "ios" && workspace ? (
+            <ThreadListFilters
+              gutter={0}
+              environments={environments}
+              projects={pickableProjectGroups(
+                sortHomeProjectScopes({
+                  scopes: projectScopes,
+                  threads,
+                  pendingTasks: [],
+                  projectSortOrder: "updated_at",
+                }),
+              ).map((scope) => ({
+                key: scope.key,
+                label: scope.title,
+                project: scope.representative,
+              }))}
+              selectedEnvironmentId={selectedEnvironmentId}
+              selectedProjectKey={selectedProjectKey}
+              onEnvironmentChange={setSelectedEnvironmentId}
+              onProjectChange={setSelectedProjectKey}
+            />
+          ) : null
+        }
         onBack={() => setHomeDashboardOpen(false)}
         onOpenThread={handleSelectThread}
         onOpenStartedThread={(thread) =>
@@ -202,27 +282,7 @@ export function HomeRouteScreen() {
       footer={Platform.OS === "android" ? <SidebarUsage /> : undefined}
     >
       <>
-        <WorkspaceListHeader
-          accessibilityLabel="T3 Code, Threads"
-          onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
-          search={{
-            value: searchQuery,
-            onChangeText: setSearchQuery,
-            placeholder: "Search",
-            accessibilityLabel: "Search threads",
-          }}
-          filter={{
-            customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
-            items: buildHomeListFilterMenuItems({
-              environments,
-              projects: projectFilterOptions,
-              selectedEnvironmentId,
-              selectedProjectKey,
-              onEnvironmentChange: setSelectedEnvironmentId,
-              onProjectChange: setSelectedProjectKey,
-            }),
-          }}
-        />
+        {listHeader}
 
         <HomeScreen
           catalogState={catalogState}

@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   homeSettledTotal,
   formatHomeParkedTime,
@@ -6,13 +5,13 @@ import {
   type HomeParkedThreads,
 } from "@t3tools/client-runtime/state/homeDashboard";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
-import { environmentServerConfigsAtom } from "../../state/server";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
 
 type ParkedKind = "snoozed" | "settled";
@@ -116,21 +115,25 @@ function ParkedGroup(props: {
 /** Home's bottom shelf: snoozed and settled threads, collapsed until asked for. */
 export function HomeParkedSections(props: {
   readonly parked: HomeParkedThreads;
-  /** Every thread the client holds; older settled threads it does not hold are counted and paged in. */
+  /** Every thread in scope the client holds; older settled threads it does not hold are counted and paged in. */
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  /** The environments and projects the shelf counts and pages older settled threads for. */
+  readonly scopes: ReadonlyArray<OlderSettledScope>;
+  /** A search lists only matches, so the shelf neither counts nor pages threads it does not hold. */
+  readonly searching: boolean;
   readonly now: string;
   readonly projectNames: ReadonlyMap<string, string>;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
   readonly actions: HomeThreadActions;
 }) {
-  const configs = useAtomValue(environmentServerConfigsAtom);
   const [open, setOpen] = useState({ snoozed: false, settled: false });
   const [settledShown, setSettledShown] = useState(HOME_SETTLED_PAGE_SIZE);
   // Older settled threads load in pages, as in the Chats list.
   const shelf = useOlderSettledShelf({
-    scopes: [...configs.keys()].map((environmentId) => ({ environmentId, projectIds: null })),
+    scopes: props.scopes,
     expanded: open.settled,
-    visibleCount: settledShown,
+    // A search lists only matches, so the shelf would page forever; loaded pages stay.
+    visibleCount: props.searching ? 0 : settledShown,
   });
   const listedSettled = props.parked.settled.filter(shelf.isListed);
   useOlderSettledShelfGrowth(shelf, listedSettled);
@@ -138,9 +141,11 @@ export function HomeParkedSections(props: {
   // page has been read, after which anything uncounted locally is not Home's to list.
   const settledTotal = homeSettledTotal({
     listed: props.parked.settled.length,
-    unloaded: shelf.unloadedCount(
-      props.threads.filter((thread) => thread.archivedAt === null && thread.deletedAt === null),
-    ),
+    unloaded: props.searching
+      ? 0
+      : shelf.unloadedCount(
+          props.threads.filter((thread) => thread.archivedAt === null && thread.deletedAt === null),
+        ),
     exhausted: shelf.exhausted,
   });
   if (props.parked.snoozed.length === 0 && settledTotal === 0) return null;

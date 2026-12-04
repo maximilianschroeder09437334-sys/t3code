@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 type Children = { children?: ReactNode };
 
 const harness = vi.hoisted(() => ({
-  shelfInput: null as null | { expanded: boolean; visibleCount: number },
+  shelfInput: null as null | { expanded: boolean; visibleCount: number; scopes: unknown },
   unloaded: 0,
   exhausted: false,
   loading: false,
@@ -14,7 +14,6 @@ const harness = vi.hoisted(() => ({
   retry: vi.fn(),
 }));
 
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => new Map([["env-1", {}]]) }));
 vi.mock("react-native", () => ({
   View: ({ children }: Children) => <div>{children}</div>,
   Pressable: ({
@@ -31,9 +30,8 @@ vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Children) => <span>{children}</span>,
 }));
-vi.mock("../../state/server", () => ({ environmentServerConfigsAtom: {} }));
 vi.mock("../../state/olderSettledShelf", () => ({
-  useOlderSettledShelf: (input: { expanded: boolean; visibleCount: number }) => {
+  useOlderSettledShelf: (input: { expanded: boolean; visibleCount: number; scopes: unknown }) => {
     harness.shelfInput = input;
     return {
       isListed: () => true,
@@ -69,7 +67,9 @@ const settled = (count: number) =>
     snoozedUntil: null,
   }));
 
-function mount(localSettled: number) {
+const SCOPES = [{ environmentId: "env-1", projectIds: null }] as never;
+
+function mount(localSettled: number, searching = false) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   document.body.append(container);
@@ -80,6 +80,8 @@ function mount(localSettled: number) {
       <HomeParkedSections
         parked={{ snoozed: [], settled: threads } as never}
         threads={threads as never}
+        scopes={SCOPES}
+        searching={searching}
         now="2026-12-05T10:00:00.000Z"
         projectNames={new Map()}
         onOpen={() => undefined}
@@ -137,5 +139,21 @@ it("offers a retry when an older page fails to load", () => {
   )!;
   act(() => (retry as HTMLElement).click());
   expect(harness.retry).toHaveBeenCalledTimes(1);
+  unmount();
+});
+
+it("neither counts nor pages threads it does not hold while searching", () => {
+  harness.unloaded = 30;
+  const { container, click, unmount } = mount(2, true);
+  expect(container.textContent).toContain("Settled 2");
+  expect(container.textContent).not.toContain("Settled 32");
+  click("Settled");
+  expect(harness.shelfInput).toMatchObject({ expanded: true, visibleCount: 0 });
+  unmount();
+});
+
+it("scopes the shelf to the filter it is given", () => {
+  const { unmount } = mount(2);
+  expect(harness.shelfInput).toMatchObject({ scopes: SCOPES });
   unmount();
 });

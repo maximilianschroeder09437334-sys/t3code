@@ -697,6 +697,24 @@ function sortSettledThreadsReusingLast(
   return lastSettledOutput;
 }
 
+/**
+ * The threads matching a folded search query, best first: the command palette's matches, typo
+ * fallback included. Callers pass only the threads they list, so a hidden exact match cannot turn
+ * typos off.
+ */
+export function rankThreadsBySearch(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  foldedQuery: string,
+  nowMs: number,
+): ReadonlyArray<EnvironmentThreadShell> {
+  return rankSearchItems(threads, (thread, options) =>
+    scoreThreadSearch(foldedQuery, threadSearchSubject(thread, null), nowMs, {
+      ...options,
+      picks: false,
+    }),
+  ).map(({ item }) => item);
+}
+
 export function buildThreadListV2Items(input: {
   readonly pendingOrder?: PendingThreadOrder | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -761,15 +779,7 @@ export function buildThreadListV2Items(input: {
   );
   // The same matches as the command palette, typo fallback included. Only
   // listed threads are ranked: a hidden exact match must not turn typos off.
-  const rankedMatches =
-    query.length > 0
-      ? rankSearchItems(listedThreads, (thread, options) =>
-          scoreThreadSearch(query, threadSearchSubject(thread, null), nowMs, {
-            ...options,
-            picks: false,
-          }),
-        ).map(({ item }) => item)
-      : null;
+  const rankedMatches = query.length > 0 ? rankThreadsBySearch(listedThreads, query, nowMs) : null;
   const matchingThreads = rankedMatches === null ? null : new Set(rankedMatches);
   // Threads listed only because their messages match; only their rows show
   // the message and open at it.
