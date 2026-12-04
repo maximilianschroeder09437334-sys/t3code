@@ -1,0 +1,93 @@
+<#
+.SYNOPSIS
+  Keeps the T3 Code desktop app running: starts it at logon and relaunches it after a crash.
+  Idempotent. Re-running -Install replaces the task; -Uninstall removes it.
+
+.EXAMPLE
+  ./keepalive.ps1 -Install
+  ./keepalive.ps1 -Uninstall
+  ./keepalive.ps1 -Status
+
+  To leave T3 closed on purpose, create <T3 home>\runtime\safe-update\keepalive.paused.
+  While t3_safe_update is installing (updating.lock exists, < 1 h old) it never relaunches.
+#>
+[CmdletBinding(DefaultParameterSetName = 'Status')]
+param(
+  [Parameter(ParameterSetName = 'Install')] [switch] $Install,
+  [Parameter(ParameterSetName = 'Uninstall')] [switch] $Uninstall,
+  [Parameter(ParameterSetName = 'Status')] [switch] $Status,
+  [Parameter(ParameterSetName = 'Run')] [switch] $Run,
+  [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\t3code'),
+  [string] $T3Home = $(if ($env:T3CODE_HOME) { $env:T3CODE_HOME } else { Join-Path $HOME '.t3' }),
+  [int] $IntervalSeconds = 30
+)
+$ErrorActionPreference = 'Stop'
+$taskName = 'T3 Code Keepalive'
+$stateDir = Join-Path $T3Home 'runtime\safe-update'
+
+function Get-T3Exe {
+  Get-ChildItem -LiteralPath $InstallDir -Filter 'T3 Code*.exe' |
+    Where-Object { $_.Name -notlike 'Uninstall*' } | Select-Object -First 1
+}
+
+function Test-T3Running([string] $exePath) {
+  [bool](Get-CimInstance Win32_Process -Filter "Name = '$([IO.Path]::GetFileName($exePath).Replace("'", "''"))'" |
+      Where-Object { $_.ExecutablePath -eq $exePath })
+}
+
+function Test-Held {
+  if (Test-Path -LiteralPath (Join-Path $stateDir 'keepalive.paused')) { return $true }
+  $lock = Get-Item -LiteralPath (Join-Path $stateDir 'updating.lock') -ErrorAction SilentlyContinue
+  return $lock -and $lock.LastWriteTime -gt (Get-Date).AddHours(-1)
+}
+
+switch ($PSCmdlet.ParameterSetName) {
+  'Install' {
+    $self = $PSCommandPath
+    $arg = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$self`" -Run -InstallDir `"$InstallDir`" -T3Home `"$T3Home`" -IntervalSeconds $IntervalSeconds"
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    # One loop process; the restart policy brings the loop itself back if it dies.
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+      -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
+      -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+    Start-ScheduledTask -TaskName $taskName
+    Write-Output "Installed '$taskName' for $InstallDir."
+  }
+  'Uninstall' {
+    if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
+      Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+      Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+      Write-Output "Removed '$taskName'."
+    } else {
+      Write-Output "'$taskName' is not installed."
+    }
+  }
+  'Status' {
+    $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    $exe = Get-T3Exe
+    [pscustomobject]@{
+      Task = if ($task) { $task.State } else { 'not installed' }
+      Exe = if ($exe) { $exe.FullName } else { 'missing' }
+      Running = if ($exe) { Test-T3Running $exe.FullName } else { $false }
+      Held = Test-Held
+    }
+  }
+  'Run' {
+    $mutex = [Threading.Mutex]::new($false, 'Local\T3CodeKeepalive')
+    if (-not $mutex.WaitOne(0)) { return }
+    try {
+      while ($true) {
+        $exe = Get-T3Exe
+        if ($exe -and -not (Test-Held) -and -not (Test-T3Running $exe.FullName)) {
+          Start-Process -FilePath $exe.FullName -WorkingDirectory $InstallDir
+        }
+        Start-Sleep -Seconds $IntervalSeconds
+      }
+    } finally {
+      $mutex.ReleaseMutex()
+      $mutex.Dispose()
+    }
+  }
+}

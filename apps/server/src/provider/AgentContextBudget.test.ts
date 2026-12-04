@@ -4,6 +4,7 @@ import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { TerminalManager } from "../terminal/Manager.ts";
 import * as HookAutomation from "../hooks/HookAutomation.ts";
 import * as ActivityLedger from "../activity/ActivityLedger.ts";
+import * as SafeUpdateService from "../safeUpdate/SafeUpdateService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -61,6 +62,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ProviderSessionManagerV2)({}),
   Layer.mock(ProjectStoreV2)({}),
   Layer.mock(TerminalManager)({}),
+  Layer.mock(SafeUpdateService.SafeUpdateService)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),
