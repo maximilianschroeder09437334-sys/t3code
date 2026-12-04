@@ -90,7 +90,6 @@ export const SafeUpdateIntent = Schema.Struct({
       /** Every thread paused; the arm timeout counts from here. */
       handedAt: Schema.optionalKey(Schema.String),
       goAt: Schema.optionalKey(Schema.String),
-      stallReportedAt: Schema.optionalKey(Schema.String),
       /** First look at the verdict after a restart. */
       verdictWaitFrom: Schema.optionalKey(Schema.String),
       acknowledgedAt: Schema.optionalKey(Schema.String),
@@ -192,6 +191,8 @@ export const paths = Effect.fn("SafeUpdateIntent.paths")(function* (intentId?: s
     plan: path.join(dir, "plan.json"),
     status: path.join(dir, "status.json"),
     go: path.join(dir, "go.json"),
+    /** Created once, exclusively: by the watchdog before it closes T3, or by the server to call it off. */
+    closeClaim: path.join(dir, "close.claim"),
     ack: path.join(dir, "ack.json"),
     log: path.join(dir, "watchdog.log"),
     script: path.join(dir, "watchdog.ps1"),
@@ -368,6 +369,35 @@ export const writeGo = Effect.fn("SafeUpdateIntent.writeGo")(function* (
   const fs = yield* FileSystem.FileSystem;
   const files = yield* paths(intentId);
   yield* fs.writeFileString(files.go, yield* encodeStamp({ id: intentId, at }), { flag: "wx" });
+});
+
+const CloseClaim = Schema.fromJsonString(
+  Schema.Struct({ id: Schema.String, by: Schema.Literals(["server", "watchdog"]) }),
+);
+const encodeClaim = Schema.encodeEffect(CloseClaim);
+const decodeClaim = Schema.decodeUnknownEffect(CloseClaim);
+
+/**
+ * Calls off a released watchdog that has not closed T3: whoever creates the claim first owns the
+ * close. Returns who holds it; an unreadable claim counts as the watchdog's.
+ */
+export const claimClose = Effect.fn("SafeUpdateIntent.claimClose")(function* (
+  intentId: string,
+  lease: WriterLease,
+) {
+  yield* checkLease(lease);
+  const fs = yield* FileSystem.FileSystem;
+  const files = yield* paths(intentId);
+  yield* fs
+    .writeFileString(files.closeClaim, yield* encodeClaim({ id: intentId, by: "server" }), {
+      flag: "wx",
+    })
+    .pipe(Effect.ignore);
+  return yield* fs.readFileString(files.closeClaim).pipe(
+    Effect.flatMap(decodeClaim),
+    Effect.map((claim) => (claim.id === intentId ? claim.by : "watchdog")),
+    Effect.orElseSucceed(() => "watchdog" as const),
+  );
 });
 
 export const writeAck = Effect.fn("SafeUpdateIntent.writeAck")(function* (

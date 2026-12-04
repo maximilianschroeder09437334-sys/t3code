@@ -223,6 +223,12 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     );
   const exists = (file: "go" | "ack", id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.exists(files[file])));
+  const read = (file: "closeClaim", id: string) =>
+    inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.readFileString(files[file])));
+  const write = (file: "closeClaim", id: string, text: string) =>
+    inServer(Intent.paths(id)).pipe(
+      Effect.flatMap((files) => fs.writeFileString(files[file], text)),
+    );
 
   return {
     shells,
@@ -242,6 +248,8 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     pending,
     archived,
     exists,
+    read,
+    write,
   };
 });
 
@@ -507,6 +515,53 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* server.service.step).toEqual(Option.some("resuming"));
         expect(yield* server.hold.isHeld).toBe(false);
         expect((yield* h.pending).outcome?.detail).toContain("verified rollback");
+      }),
+    );
+
+    it.effect("gives up on a released watchdog that never closes T3 and alerts the issuer", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const server = yield* h.boot(FROM);
+        const intentId = yield* handOver(h, server);
+        yield* h.writeStatus(intentId, {});
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(yield* h.exists("go", intentId)).toBe(true);
+        yield* TestClock.adjust(Duration.minutes(limits.closeStallMinutes - 1));
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(yield* server.hold.isHeld).toBe(true);
+        yield* TestClock.adjust(Duration.minutes(1));
+        expect(yield* server.service.step).toEqual(Option.some("resuming"));
+        // The claim keeps a late watchdog from closing T3 after the held runs restart.
+        expect(JSON.parse(yield* h.read("closeClaim", intentId)).by).toBe("server");
+        expect(yield* server.hold.isHeld).toBe(false);
+        expect(h.resumedQueues()).toBe(1);
+        const alert = h.sent.find((m) => m.threadId === ISSUER && kindOf(m) === "continue")!;
+        expect(alert.notification?.outcome).toBe("failed");
+        expect(alert.text).toContain("did not close T3 Code");
+        expect(alert.text).toContain("t3_user_ping");
+        expect(h.sent.some((m) => m.threadId === A && kindOf(m) === "continue")).toBe(true);
+      }),
+    );
+
+    it.effect("waits on a watchdog that claimed the close while its status moves", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const server = yield* h.boot(FROM);
+        const intentId = yield* handOver(h, server);
+        yield* h.writeStatus(intentId, {});
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        yield* h.write("closeClaim", intentId, JSON.stringify({ id: intentId, by: "watchdog" }));
+        yield* TestClock.adjust(Duration.minutes(limits.closeStallMinutes - 1));
+        yield* h.writeStatus(intentId, {
+          phase: "waiting_for_exit",
+          updatedAt: DateTime.formatIso(yield* DateTime.now),
+        });
+        yield* TestClock.adjust(Duration.minutes(1));
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        yield* TestClock.adjust(Duration.minutes(limits.closeStallMinutes - 1));
+        expect(yield* server.service.step).toEqual(Option.some("resuming"));
+        expect(yield* server.hold.isHeld).toBe(false);
+        expect((yield* h.pending).outcome?.detail).toContain("claimed the close");
       }),
     );
   });

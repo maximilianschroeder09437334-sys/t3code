@@ -3062,6 +3062,98 @@ it.effect("queues sends while new runs are held and starts them when the hold is
   }),
 );
 
+it.effect("queues a thread's first send while new runs are held", () =>
+  Effect.gen(function* () {
+    const { cwd, started, layer } = yield* nextTurnSelectionHarness("update-hold-first-run");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const hold = yield* DispatchHold.DispatchHold;
+      const threadId = ThreadId.make("thread:update-hold-first-run");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId,
+        projectId: ProjectId.make("project:update-hold-first-run"),
+        title: "First send while held",
+        modelSelection: runSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* hold.hold;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("first"),
+        threadId,
+        messageId: MessageId.make("message:first"),
+        text: "first",
+        attachments: [],
+        modelSelection: runSelection,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      const held = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.userMessageId === MessageId.make("message:first"),
+      );
+      assert.equal(held?.status, "queued");
+      assert.notEqual(held?.queueHeld, true);
+      assert.deepEqual(started, []);
+      // Workspace preparation goes ahead while held; its release queues the run.
+      const preparedThreadId = ThreadId.make("thread:update-hold-prepared-run");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-prepared"),
+        threadId: preparedThreadId,
+        projectId: ProjectId.make("project:update-hold-first-run"),
+        title: "Prepared while held",
+        modelSelection: runSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("prepared"),
+        threadId: preparedThreadId,
+        messageId: MessageId.make("message:prepared"),
+        text: "prepared",
+        attachments: [],
+        modelSelection: runSelection,
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const preparing = (yield* orchestrator.getThreadProjection(preparedThreadId)).runs[0]!;
+      assert.equal(preparing.status, "preparing");
+      yield* orchestrator.dispatch({
+        type: "prepared-run.release",
+        commandId: CommandId.make("release-prepared"),
+        threadId: preparedThreadId,
+        runId: preparing.id,
+      });
+      yield* worker.drain();
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(preparedThreadId)).runs[0]?.status,
+        "queued",
+      );
+      assert.deepEqual(started, []);
+      yield* hold.release;
+      yield* orchestrator.resumeQueuedRuns;
+      yield* worker.drain();
+      assert.deepEqual(started.map((turn) => turn.message.text).toSorted(), ["first", "prepared"]);
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(DispatchHold.layer))));
+  }),
+);
+
 it.effect(
   "completes a turn without waiting for a slow checkpoint, which holds only the next turn's start",
   () =>

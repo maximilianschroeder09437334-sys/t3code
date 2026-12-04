@@ -24,7 +24,11 @@ export interface SafeUpdateLimits {
    * watchdog gives up when the server has not released it by then.
    */
   readonly goTimeoutMinutes: number;
-  /** After release, how long until an unclosed T3 is reported. */
+  /**
+   * After release (or the watchdog's last status), how long a still-running T3 waits before it
+   * calls the update off, releases held runs and alerts the issuer. Must exceed the watchdog's
+   * own close wait (about 75 s).
+   */
   readonly closeStallMinutes: number;
   /** After restart, how long to wait for the watchdog's verdict. */
   readonly verdictWaitMinutes: number;

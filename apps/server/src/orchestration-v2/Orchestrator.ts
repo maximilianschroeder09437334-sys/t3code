@@ -618,6 +618,18 @@ function nextRunOrdinal(projection: Pick<OrchestrationV2ThreadProjection, "runs"
   return projection.runs.reduce((max, run) => Math.max(max, run.ordinal), 0) + 1;
 }
 
+/** The tail of the thread's queue. */
+function nextQueuePosition(runs: ReadonlyArray<OrchestrationV2Run>): number {
+  return (
+    Math.max(
+      0,
+      ...runs
+        .filter((candidate) => candidate.status === "queued")
+        .map((candidate) => candidate.queuePosition ?? candidate.ordinal),
+    ) + 1
+  );
+}
+
 /**
  * Stamp at wake start; queued prompts lack start times and delegated results jump the queue.
  * Auto-drained agent messages continue active work; explicit queue starts reset it.
@@ -1754,6 +1766,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const handoffAdmission = yield* Effect.serviceOption(HandoffAdmission.HandoffTransferAdmission);
   const dispatchHold = yield* Effect.serviceOption(DispatchHold.DispatchHold);
   const dispatchHeld = Option.isSome(dispatchHold) ? dispatchHold.value.isHeld : Effect.succeed(false);
+  /** A start a queued run cannot reproduce (it carries a context transfer) waits for the sender. */
+  const heldForUpdate = (command: { readonly commandId: CommandId; readonly type: string }) =>
+    new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause:
+        "New runs are held while T3 Code reaches a safe point for an update. Send again once the update finishes.",
+    });
   const commandReceipts = yield* CommandReceiptStoreV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -8309,13 +8329,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuePosition:
           queuedRunStop !== undefined
             ? 1
-            : (steerFollowUpQueuePosition ??
-              Math.max(
-                0,
-                ...projection.runs
-                  .filter((candidate) => candidate.status === "queued")
-                  .map((candidate) => candidate.queuePosition ?? candidate.ordinal),
-              ) + 1),
+            : (steerFollowUpQueuePosition ?? nextQueuePosition(projection.runs)),
         requestedAt: now,
         startedAt: null,
         completedAt: null,
@@ -8676,6 +8690,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             })
             .pipe(mapDispatchError(command))
         : null;
+      // While new runs are held (an update reaching its safe point), a first run waits queued;
+      // resumeQueuedRuns starts it on release. Workspace preparation goes ahead and its release queues.
+      const heldStart = dispatchMode.type !== "defer_start" && (yield* dispatchHeld);
+      if (heldStart && legacyImportHandoff !== null) return yield* heldForUpdate(command);
       const providerThread: OrchestrationV2ProviderThread =
         reusableProviderThread === undefined
           ? {
@@ -8740,8 +8758,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         userMessageId: command.messageId,
         rootNodeId,
         activeAttemptId: attemptId,
-        status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
-        queuePosition: null,
+        status:
+          dispatchMode.type === "defer_start" ? "preparing" : heldStart ? "queued" : "starting",
+        queuePosition: heldStart ? nextQueuePosition(projection.runs) : null,
         requestedAt: now,
         startedAt: null,
         completedAt: null,
@@ -9012,11 +9031,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         request: { type: "provider-turn.start", runId },
       } satisfies PendingOrchestrationEffectV2;
-      if (dispatchMode.type !== "defer_start") {
+      if (dispatchMode.type !== "defer_start" && !heldStart) {
         yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
       }
       return;
     }
+    if (yield* dispatchHeld) return yield* heldForUpdate(command);
     const sourceProjection =
       pendingForkTransfer === undefined
         ? null
@@ -12917,6 +12937,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Run ${command.runId} is not awaiting workspace preparation.`,
         });
       }
+      // While new runs are held, a prepared run waits queued; resumeQueuedRuns starts it on release.
+      const held = yield* dispatchHeld;
+      if (held && state.run.contextHandoffId !== null) return yield* heldForUpdate(command);
       const now = yield* DateTime.now;
       const resolvedRuntimePolicy = yield* runtimePolicy
         .resolve({ thread: projection.thread, modelSelection: state.run.modelSelection })
@@ -12974,8 +12997,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: state.rootNode.id,
         providerInstanceId: state.run.providerInstanceId,
         occurredAt: now,
-        payload: { ...state.run, status: "starting" },
+        payload: held
+          ? { ...state.run, status: "queued", queuePosition: nextQueuePosition(projection.runs) }
+          : { ...state.run, status: "starting" },
       });
+      if (held) return;
       yield* Ref.update(effects, (existing) => [
         ...existing,
         {

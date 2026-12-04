@@ -9,7 +9,8 @@
   ./keepalive.ps1 -Status
 
   To leave T3 closed on purpose, create <T3 home>\runtime\safe-update\keepalive.paused.
-  While t3_safe_update is installing (updating.lock exists, < 1 h old) it never relaunches.
+  While t3_safe_update is installing (updating.lock exists, < 1 h old) it never relaunches,
+  nor while rollback-failed.json exists (a failed update rollback; remove it after recovering).
 #>
 [CmdletBinding(DefaultParameterSetName = 'Status')]
 param(
@@ -37,6 +38,8 @@ function Test-T3Running([string] $exePath) {
 
 function Test-Held {
   if (Test-Path -LiteralPath (Join-Path $stateDir 'keepalive.paused')) { return $true }
+  # A failed update rollback leaves T3 half-installed; only a person clears this marker.
+  if (Test-Path -LiteralPath (Join-Path $stateDir 'rollback-failed.json')) { return $true }
   $lock = Get-Item -LiteralPath (Join-Path $stateDir 'updating.lock') -ErrorAction SilentlyContinue
   return $lock -and $lock.LastWriteTime -gt (Get-Date).AddHours(-1)
 }

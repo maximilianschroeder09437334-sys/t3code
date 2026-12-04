@@ -554,26 +554,38 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       return next;
     }
     if (watchdog.goAt !== undefined) {
-      // Released: the watchdog closes T3 next. Held runs stay held unless it gives up.
+      // Released: the watchdog closes T3 next. Held runs stay held until it gives up or goes silent.
       if (final)
         return yield* startResuming(
           intent,
           Intent.resolveOutcome(intent, status, runningVersion),
           now,
         );
-      if (
-        watchdog.stallReportedAt === undefined &&
-        now >= (toMillis(watchdog.goAt) ?? now) + limits.closeStallMinutes * MINUTE
-      ) {
-        yield* Effect.logWarning("safe update: the watchdog has not closed T3 Code", {
-          intentId: intent.id,
-        });
-        return yield* persist(
-          { ...intent, watchdog: { ...watchdog, stallReportedAt: iso(now) } },
-          now,
-        );
-      }
-      return intent;
+      const statusAt = Option.isSome(status) && status.value.id === intent.id
+        ? toMillis(status.value.updatedAt)
+        : undefined;
+      const progressAt = Math.max(toMillis(watchdog.goAt) ?? now, statusAt ?? 0);
+      if (now < progressAt + limits.closeStallMinutes * MINUTE) return intent;
+      // This server still runs, so T3 was not closed. The claim stops a late watchdog from
+      // closing T3 once the held runs restart.
+      const claim = yield* provide(
+        Intent.withWriter((lease) => Intent.claimClose(intent.id, lease)),
+      );
+      yield* Effect.logWarning("safe update: the released watchdog did not close T3 Code", {
+        intentId: intent.id,
+        claim,
+      });
+      return yield* startResuming(
+        intent,
+        {
+          result: "failed",
+          detail:
+            claim === "server"
+              ? `The watchdog did not close T3 Code within ${limits.closeStallMinutes} min of its release; nothing was installed and held runs are released.`
+              : `The watchdog claimed the close but did not close T3 Code or report progress for ${limits.closeStallMinutes} min; nothing was installed and held runs are released. Check that no watchdog is still running.`,
+        },
+        now,
+      );
     }
     if (final)
       return yield* startResuming(
