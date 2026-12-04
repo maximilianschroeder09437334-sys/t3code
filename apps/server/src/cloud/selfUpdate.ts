@@ -35,6 +35,7 @@ import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as SafeUpdateIntent from "../safeUpdate/SafeUpdateIntent.ts";
 import {
   ensurePinnedRuntimeInstalled,
   isUnpublishedRelease,
@@ -167,6 +168,13 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     cause === undefined
       ? new ServerSelfUpdateError({ reason })
       : new ServerSelfUpdateError({ reason, cause });
+
+  const requireResumeIntent = SafeUpdateIntent.requireResumeIntent().pipe(
+    Effect.provideService(ServerConfig.ServerConfig, serverConfig),
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(Path.Path, path),
+    Effect.mapError((error) => failWith(error.reason)),
+  );
 
   const crossesTrackUnsafely = (input: ServerSelfUpdateInput) =>
     trackSwitchBlockReason({
@@ -329,6 +337,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         yield* Ref.set(inFlight, false);
         return { targetVersion, method: "boot-service" as const };
       }
+      yield* requireResumeIntent;
       yield* reportProgress("installing");
       const updateId = yield* Effect.uninterruptible(
         launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
@@ -364,7 +373,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     update,
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
-        return desktopAppUpdate.commit(requestId, onHandoffAccepted);
+        return requireResumeIntent.pipe(
+          Effect.andThen(desktopAppUpdate.commit(requestId, onHandoffAccepted)),
+        );
       },
     ),
   });

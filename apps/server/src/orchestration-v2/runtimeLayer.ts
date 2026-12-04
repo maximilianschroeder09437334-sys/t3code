@@ -1,3 +1,4 @@
+import * as SafeUpdateService from "../safeUpdate/SafeUpdateService.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -396,6 +397,9 @@ export const layerProduction = Layer.mergeAll(
   layerScheduledTaskProvided,
   layerScratchThreadPromotionProvided,
   layerSecretRequestsProvided,
+  SafeUpdateService.layer.pipe(
+    Layer.provide(Layer.merge(layerThreadManagementProvided, SafeUpdateService.hostLayer)),
+  ),
   GuestShareService.layer.pipe(
     Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),
   ),

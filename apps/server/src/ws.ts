@@ -121,6 +121,8 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
+import packageJson from "../package.json" with { type: "json" };
+import * as SafeUpdateIntent from "./safeUpdate/SafeUpdateIntent.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -1546,6 +1548,26 @@ export const layerWsRpc = (
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
       const npmRelease = yield* NpmRelease.NpmRelease;
       const config = yield* ServerConfig.ServerConfig;
+      const intentFileSystem = yield* FileSystem.FileSystem;
+      const intentPath = yield* Path.Path;
+      // A person started this update from a client; the restart guard needs it on record.
+      const recordClientUpdate = (input: {
+        readonly method: "desktop-app" | "service";
+        readonly targetVersion: string;
+        readonly stageOnly?: boolean | undefined;
+      }) =>
+        input.stageOnly === true || (input.method === "service" && config.mode === "desktop")
+          ? Effect.void
+          : SafeUpdateIntent.recordClient({
+              method: input.method,
+              targetVersion: input.targetVersion,
+              fromVersion: packageJson.version,
+            }).pipe(
+              Effect.provideService(ServerConfig.ServerConfig, config),
+              Effect.provideService(FileSystem.FileSystem, intentFileSystem),
+              Effect.provideService(Path.Path, intentPath),
+              Effect.ignoreCause({ log: true }),
+            );
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
@@ -2651,12 +2673,21 @@ export const layerWsRpc = (
         [WS_METHODS.providerInstallCancel]: (input) => providerInstallation.cancel(input),
         [WS_METHODS.providerInstallSubscribe]: (input) => providerInstallation.subscribe(input),
         [WS_METHODS.providerInstallRemove]: (input) => providerInstallation.remove(input),
-        [WS_METHODS.serverUpdateServer]: (input) => serverSelfUpdate.update(input),
+        [WS_METHODS.serverUpdateServer]: (input) =>
+          recordClientUpdate({ method: "service", ...input }).pipe(
+            Effect.andThen(serverSelfUpdate.update(input)),
+          ),
         [WS_METHODS.serverGetNpmRelease]: (input) => npmRelease.get(input),
         [WS_METHODS.serverUpdateServerWithProgress]: (input) =>
-          ServerSelfUpdate.updateProgressStream(serverSelfUpdate, input),
+          Stream.unwrap(
+            recordClientUpdate({ method: "service", ...input }).pipe(
+              Effect.as(ServerSelfUpdate.updateProgressStream(serverSelfUpdate, input)),
+            ),
+          ),
         [WS_METHODS.serverCommitDesktopUpdate]: (input) =>
-          serverSelfUpdate.commitDesktopUpdate(input.requestId),
+          recordClientUpdate({ method: "desktop-app", targetVersion: "" }).pipe(
+            Effect.andThen(serverSelfUpdate.commitDesktopUpdate(input.requestId)),
+          ),
         [WS_METHODS.serverUpsertKeybinding]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (rule) {

@@ -19,6 +19,7 @@ import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as SafeUpdateIntent from "../safeUpdate/SafeUpdateIntent.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
@@ -35,6 +36,8 @@ interface HarnessOptions {
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
   readonly policy?: ManagedPolicyDocument;
+  /** Whether a resume intent is on record, as t3_safe_update or a client would leave one. */
+  readonly resumeIntent?: boolean;
 }
 
 const archiveBytes = new TextEncoder().encode("not really a tarball");
@@ -150,6 +153,13 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   const config = yield* ServerConfig.ServerConfig.pipe(
     Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
   );
+  if (options.resumeIntent !== false) {
+    yield* SafeUpdateIntent.recordClient({
+      method: "service",
+      fromVersion: "1.0.0",
+      targetVersion: "1.1.0",
+    }).pipe(Effect.provideService(ServerConfig.ServerConfig, config));
+  }
   const selfUpdate = yield* ServerSelfUpdate.make().pipe(
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
     Effect.provideService(ServiceLauncherClient.ServiceLauncherClient, launcher),
@@ -354,6 +364,27 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       );
       yield* Deferred.succeed(accepted, "launcher-id");
       expect((yield* Fiber.join(first)).updateId).toBe("launcher-id");
+    }),
+  );
+
+  it.effect("refuses to restart for an update without a recorded resume intent", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness({
+        resumeIntent: false,
+        desktopAppUpdate: {
+          available: true,
+          run: () => Effect.die("unexpected desktop app update run"),
+          commit: () => Effect.die("the desktop app must not be asked to install"),
+        },
+      });
+      const refusal = "Refusing to restart T3 Code for an update without a recorded resume intent. Use t3_safe_update.";
+      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
+        refusal,
+      );
+      expect(order).toEqual(["download", "extract", "preflight"]);
+      expect((yield* selfUpdate.commitDesktopUpdate("request").pipe(Effect.flip)).reason).toBe(
+        refusal,
+      );
     }),
   );
 
