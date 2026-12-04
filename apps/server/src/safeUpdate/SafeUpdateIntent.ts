@@ -85,7 +85,10 @@ export const SafeUpdateIntent = Schema.Struct({
   threads: Schema.Array(InvolvedThread),
   watchdog: Schema.optionalKey(
     Schema.Struct({
+      /** Launched at queue time; it arms while threads still work. */
       launchedAt: Schema.String,
+      /** Every thread paused; the arm timeout counts from here. */
+      handedAt: Schema.optionalKey(Schema.String),
       goAt: Schema.optionalKey(Schema.String),
       stallReportedAt: Schema.optionalKey(Schema.String),
       /** First look at the verdict after a restart. */
@@ -123,7 +126,11 @@ export const WatchdogStatus = Schema.Struct({
   message: Schema.String,
   updatedAt: Schema.String,
   rollback: Schema.optionalKey(
-    Schema.Struct({ installerPath: Schema.String, sha256: Schema.String, verified: Schema.Boolean }),
+    Schema.Struct({
+      installerPath: Schema.String,
+      sha256: Schema.String,
+      verified: Schema.Boolean,
+    }),
   ),
 });
 export type WatchdogStatus = typeof WatchdogStatus.Type;
@@ -141,6 +148,14 @@ export const WatchdogPlan = Schema.Struct({
   ackFile: Schema.String,
   logFile: Schema.String,
   rollbackDir: Schema.String,
+  /** The live database; the watchdog saves it after T3 exits and restores it on rollback. */
+  databaseFile: Schema.String,
+  /** Rollback installers by version (`<version>.exe` + `.sha256`); a verified install joins it. */
+  installerStoreDir: Schema.String,
+  /** Where the database save point for this update goes. */
+  savePointDir: Schema.String,
+  /** Preflight on a database copy during the wait; `none` skips it, empty refuses. */
+  preflightScript: Schema.String,
   goTimeoutSeconds: Schema.Number,
   ackTimeoutSeconds: Schema.Number,
 });
@@ -379,14 +394,14 @@ export const rollbackProven = (intent: SafeUpdateIntent, status: Option.Option<W
   status.value.rollback.installerPath.trim() !== "" &&
   SHA256.test(status.value.rollback.sha256);
 
-export const requireRollbackSafety = Effect.fn("SafeUpdateIntent.requireRollbackSafety")(
-  function* (intent: SafeUpdateIntent) {
-    if (!rollbackProven(intent, yield* readStatus(intent.id)))
-      return yield* new SafeUpdateError({
-        reason: "Update denied: the watchdog has not reported a verified rollback installer.",
-      });
-  },
-);
+export const requireRollbackSafety = Effect.fn("SafeUpdateIntent.requireRollbackSafety")(function* (
+  intent: SafeUpdateIntent,
+) {
+  if (!rollbackProven(intent, yield* readStatus(intent.id)))
+    return yield* new SafeUpdateError({
+      reason: "Update denied: the watchdog has not reported a verified rollback installer.",
+    });
+});
 
 /**
  * The gate for every restart path outside the watchdog: only an update the server quiesced,

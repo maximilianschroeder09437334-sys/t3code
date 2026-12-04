@@ -2,6 +2,7 @@ import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 export interface SafeUpdateLimits {
   /** How long threads have to answer the ETA round. */
@@ -12,9 +13,16 @@ export interface SafeUpdateLimits {
   readonly graceMinutes: number;
   /** After a continuation, how long a thread has to start a run. */
   readonly pickupMinutes: number;
-  /** How long the watchdog has to report a verified rollback after launch. */
+  /**
+   * After the handoff, how long the watchdog may still take to report a verified rollback. It is
+   * launched at queue time, so it usually armed during the wait; this covers a preflight that is
+   * still running when every thread was idle early.
+   */
   readonly armTimeoutMinutes: number;
-  /** The watchdog gives up when the server has not released it by then. */
+  /**
+   * Margin on top of the longest wait before release (ETA round, cap, grace, arming): the
+   * watchdog gives up when the server has not released it by then.
+   */
   readonly goTimeoutMinutes: number;
   /** After release, how long until an unclosed T3 is reported. */
   readonly closeStallMinutes: number;
@@ -23,6 +31,15 @@ export interface SafeUpdateLimits {
   /** The watchdog's own health-check window for the new build. */
   readonly ackTimeoutSeconds: number;
   readonly pollSeconds: number;
+  /**
+   * The install logic the embedded launcher runs. It lives outside the app install dir (the
+   * t3-safe-update skill) so it survives the install; without it no update is queued.
+   */
+  readonly watchdogScript: Option.Option<string>;
+  /** Verified installers kept as rollbacks (`<version>.exe` + `.sha256`); default `<baseDir>/safe-update/installers`. */
+  readonly installerStoreDir: Option.Option<string>;
+  /** Run by the watchdog on a database copy while threads work; `none` skips it explicitly, unset refuses. */
+  readonly preflightScript: Option.Option<string>;
 }
 
 export const defaults: SafeUpdateLimits = {
@@ -30,12 +47,15 @@ export const defaults: SafeUpdateLimits = {
   alignedCapMinutes: 90,
   graceMinutes: 15,
   pickupMinutes: 3,
-  armTimeoutMinutes: 5,
+  armTimeoutMinutes: 20,
   goTimeoutMinutes: 10,
   closeStallMinutes: 5,
   verdictWaitMinutes: 4,
   ackTimeoutSeconds: 180,
   pollSeconds: 5,
+  watchdogScript: Option.none(),
+  installerStoreDir: Option.none(),
+  preflightScript: Option.none(),
 };
 
 export class SafeUpdateConfig extends Context.Service<SafeUpdateConfig, SafeUpdateLimits>()(
@@ -44,6 +64,11 @@ export class SafeUpdateConfig extends Context.Service<SafeUpdateConfig, SafeUpda
 
 const limit = (name: string, fallback: number) =>
   Config.Int(`T3CODE_SAFE_UPDATE_${name}`).pipe(Config.withDefault(fallback));
+const setting = (name: string) =>
+  Config.String(`T3CODE_SAFE_UPDATE_${name}`).pipe(
+    Config.option,
+    Config.map(Option.filter((value) => value.trim() !== "")),
+  );
 
 export const layer = Layer.effect(
   SafeUpdateConfig,
@@ -60,6 +85,9 @@ export const layer = Layer.effect(
         verdictWaitMinutes: limit("VERDICT_WAIT_MINUTES", defaults.verdictWaitMinutes),
         ackTimeoutSeconds: limit("ACK_TIMEOUT_SECONDS", defaults.ackTimeoutSeconds),
         pollSeconds: limit("POLL_SECONDS", defaults.pollSeconds),
+        watchdogScript: setting("WATCHDOG_SCRIPT"),
+        installerStoreDir: setting("INSTALLER_STORE"),
+        preflightScript: setting("PREFLIGHT_SCRIPT"),
       }),
     );
   }),

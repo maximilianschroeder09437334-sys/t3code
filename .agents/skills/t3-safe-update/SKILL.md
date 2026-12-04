@@ -34,9 +34,23 @@ while another update is active, then queues the update:
 3. From the save point on, new runs are held (messages queue, nothing is lost).
    Nothing is ever interrupted. If threads are still busy after the grace
    period, the update is cancelled, held runs are released and you are told why.
-4. Once everything is idle, the paused threads are recorded and a detached
-   Scheduled Task arms a verified rollback, closes T3, installs and relaunches,
-   rolling back if the new server does not come up.
+4. At queue time a detached, hidden Scheduled Task starts the watchdog. While
+   threads still work it arms: target and rollback installers verified, disk
+   room for the database save point, preflight on a database copy. If it
+   refuses, the update is cancelled at once. Once everything is idle, the
+   paused threads are recorded and the armed watchdog is released: it closes
+   only the exact install, saves the database, installs and relaunches, and
+   rolls back (previous installer plus database restore) if the new server
+   does not acknowledge itself.
+
+The watchdog's install logic lives outside the app, in the t3-safe-update
+skill (`scripts/t3-update-watchdog.ps1`). Without
+`T3CODE_SAFE_UPDATE_WATCHDOG_SCRIPT` pointing at it nothing is queued. It also
+needs `T3CODE_SAFE_UPDATE_PREFLIGHT_SCRIPT` (a script, or `none` to skip the
+preflight explicitly) and the running version's installer in the rollback
+store (`T3CODE_SAFE_UPDATE_INSTALLER_STORE`, default
+`<T3 home>\safe-update\installers\<version>.exe` plus `<version>.exe.sha256`).
+Each verified install adds itself there as the next rollback.
 
 End your turn when you reach the save point. After the restart every paused
 thread, yours included, gets a continuation with the result
@@ -45,8 +59,9 @@ do not start a run within a few minutes get one retry; then you are alerted.
 
 Limits (minutes unless noted) come from the server's environment:
 `T3CODE_SAFE_UPDATE_ETA_REPLY_MINUTES` (5), `_ALIGNED_CAP_MINUTES` (90),
-`_GRACE_MINUTES` (15), `_PICKUP_MINUTES` (3), `_ARM_TIMEOUT_MINUTES` (5),
-`_GO_TIMEOUT_MINUTES` (10), `_CLOSE_STALL_MINUTES` (5),
+`_GRACE_MINUTES` (15), `_PICKUP_MINUTES` (3), `_ARM_TIMEOUT_MINUTES` (20, after
+the handoff), `_GO_TIMEOUT_MINUTES` (10, margin on top of the whole wait),
+`_CLOSE_STALL_MINUTES` (5),
 `_VERDICT_WAIT_MINUTES` (4), `_ACK_TIMEOUT_SECONDS` (180), `_POLL_SECONDS` (5).
 
 ## Remotely

@@ -59,13 +59,20 @@ export class SafeUpdateHost extends Context.Service<
     readonly platform: NodeJS.Platform;
     readonly defaultInstallDir: Option.Option<string>;
     readonly fileVersion: (file: string) => Effect.Effect<Option.Option<string>>;
-    readonly launchWatchdog: (input: {
-      readonly taskName: string;
-      readonly scriptFile: string;
-      readonly planFile: string;
-    }) => Effect.Effect<void, Intent.SafeUpdateError>;
+    readonly launchWatchdog: (input: WatchdogLaunch) => Effect.Effect<void, Intent.SafeUpdateError>;
   }
 >()("t3/safeUpdate/SafeUpdateService/SafeUpdateHost") {}
+
+export interface WatchdogLaunch {
+  readonly taskName: string;
+  /** The embedded launcher. */
+  readonly scriptFile: string;
+  readonly planFile: string;
+  /** The install logic the launcher runs (outside the app install dir). */
+  readonly watchdogScript: string;
+  /** The task is stopped after this; it covers the wait for go plus the install. */
+  readonly timeLimitMinutes: number;
+}
 
 export class SafeUpdateService extends Context.Service<
   SafeUpdateService,
@@ -112,6 +119,8 @@ const toMillis = (value: DateTime.DateTime | string | null | undefined) =>
     ? undefined
     : DateTime.toEpochMillis(typeof value === "string" ? DateTime.makeUnsafe(value) : value);
 const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
+/** Also names the save point directory; the watchdog checks the same pattern. */
+const PLAIN_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
 
 export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   readonly runningVersion?: string;
@@ -124,6 +133,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const hold = yield* DispatchHold.DispatchHold;
   const limits = yield* SafeUpdateConfig.SafeUpdateConfig;
+  const serverConfig = yield* ServerConfig.ServerConfig;
+  const path = yield* Path.Path;
   const scope = yield* Scope.Scope;
   const runningVersion = options?.runningVersion ?? packageJson.version;
   const boot = NodeCrypto.randomUUID();
@@ -221,11 +232,9 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     threadId: shell.id,
     title: shell.title,
     lastRunId: shell.latestRunId ?? shell.activeRunId,
-    lastActivityAt:
-      Option.fromNullishOr(toMillis(shell.latestRunCompletedAt ?? shell.latestRunStartedAt)).pipe(
-        Option.map(iso),
-        Option.getOrNull,
-      ),
+    lastActivityAt: Option.fromNullishOr(
+      toMillis(shell.latestRunCompletedAt ?? shell.latestRunStartedAt),
+    ).pipe(Option.map(iso), Option.getOrNull),
     phase: "involved",
   });
 
@@ -248,7 +257,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         shell.activeRunId !== null &&
         (thread.notice === undefined || NOTICE_ORDER[thread.notice] < NOTICE_ORDER[kind]);
       const delivered =
-        due && (yield* send(intent, thread.threadId, kind, text, { steerRunId: shell.activeRunId }));
+        due &&
+        (yield* send(intent, thread.threadId, kind, text, { steerRunId: shell.activeRunId }));
       next.push(delivered ? { ...thread, notice: kind } : thread);
     }
     return { ...intent, threads: next };
@@ -265,7 +275,9 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         ...intent,
         phase: "quiescing",
         targetAt: iso(targetAt),
-        graceUntil: iso(Math.max(toMillis(intent.targetAt) ?? now, now) + limits.graceMinutes * MINUTE),
+        graceUntil: iso(
+          Math.max(toMillis(intent.targetAt) ?? now, now) + limits.graceMinutes * MINUTE,
+        ),
       },
       now,
     );
@@ -321,10 +333,18 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     );
   });
 
+  /** Launched at queue time: it arms (rollback, disk, preflight) while threads still work. */
   const launchWatchdog = Effect.fn("SafeUpdateService.launchWatchdog")(function* (
     intent: Intent.SafeUpdateIntent,
+    watchdogScript: string,
   ) {
     const paths = yield* files(intent.id);
+    const goTimeoutMinutes =
+      limits.etaReplyMinutes +
+      limits.alignedCapMinutes +
+      limits.graceMinutes +
+      limits.armTimeoutMinutes +
+      limits.goTimeoutMinutes;
     yield* provide(
       Intent.withWriter((lease) =>
         Intent.writePlan(
@@ -340,7 +360,17 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
             ackFile: paths.ack,
             logFile: paths.log,
             rollbackDir: paths.rollback,
-            goTimeoutSeconds: limits.goTimeoutMinutes * 60,
+            databaseFile: serverConfig.dbPath,
+            installerStoreDir: Option.getOrElse(limits.installerStoreDir, () =>
+              path.join(serverConfig.baseDir, "safe-update", "installers"),
+            ),
+            savePointDir: path.join(
+              serverConfig.baseDir,
+              "backups",
+              `before-${intent.targetVersion}-${intent.id}`,
+            ),
+            preflightScript: Option.getOrElse(limits.preflightScript, () => ""),
+            goTimeoutSeconds: goTimeoutMinutes * 60,
             ackTimeoutSeconds: limits.ackTimeoutSeconds,
           },
           lease,
@@ -352,6 +382,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       taskName: `T3CodeSafeUpdate-${intent.id}`,
       scriptFile: paths.script,
       planFile: paths.plan,
+      watchdogScript,
+      timeLimitMinutes: goTimeoutMinutes + 60,
     });
   });
 
@@ -462,8 +494,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       Intent.savePointText(intent, targetAt, now),
     );
     if (!quiescent(observation)) {
-      if (now < (toMillis(next.graceUntil) ?? now))
-        return yield* persist(next, now);
+      if (now < (toMillis(next.graceUntil) ?? now)) return yield* persist(next, now);
       return yield* cancel(
         next,
         observation,
@@ -471,7 +502,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         now,
       );
     }
-    const paused = yield* persist(
+    // The watchdog was launched at queue time; it is released once it reports a verified rollback.
+    return yield* persist(
       {
         ...next,
         phase: "handed_to_watchdog",
@@ -485,18 +517,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
             phase: "paused" as const,
           };
         }),
-        watchdog: { launchedAt: iso(now) },
+        watchdog: { ...(next.watchdog ?? { launchedAt: iso(now) }), handedAt: iso(now) },
       },
       now,
     );
-    const launched = yield* launchWatchdog(paused).pipe(Effect.result);
-    if (launched._tag === "Failure")
-      return yield* startResuming(
-        paused,
-        { result: "failed", detail: `The update watchdog could not start: ${launched.failure.message}` },
-        now,
-      );
-    return paused;
   });
 
   const watch = Effect.fn("SafeUpdateService.watch")(function* (
@@ -506,7 +530,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   ) {
     const watchdog = intent.watchdog ?? { launchedAt: iso(now) };
     const status = yield* provide(Intent.readStatus(intent.id));
-    const final = Option.isSome(status) && status.value.id === intent.id && status.value.outcome !== "pending";
+    const final =
+      Option.isSome(status) && status.value.id === intent.id && status.value.outcome !== "pending";
     if (watchdog.verdictWaitFrom !== undefined) {
       let next = intent;
       if (
@@ -516,7 +541,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         yield* provide(
           Intent.withWriter((lease) => Intent.writeAck(intent.id, runningVersion, lease)),
         );
-        next = yield* persist({ ...next, watchdog: { ...watchdog, acknowledgedAt: iso(now) } }, now);
+        next = yield* persist(
+          { ...next, watchdog: { ...watchdog, acknowledgedAt: iso(now) } },
+          now,
+        );
       }
       if (
         final ||
@@ -528,7 +556,11 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (watchdog.goAt !== undefined) {
       // Released: the watchdog closes T3 next. Held runs stay held unless it gives up.
       if (final)
-        return yield* startResuming(intent, Intent.resolveOutcome(intent, status, runningVersion), now);
+        return yield* startResuming(
+          intent,
+          Intent.resolveOutcome(intent, status, runningVersion),
+          now,
+        );
       if (
         watchdog.stallReportedAt === undefined &&
         now >= (toMillis(watchdog.goAt) ?? now) + limits.closeStallMinutes * MINUTE
@@ -536,14 +568,20 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         yield* Effect.logWarning("safe update: the watchdog has not closed T3 Code", {
           intentId: intent.id,
         });
-        return yield* persist({ ...intent, watchdog: { ...watchdog, stallReportedAt: iso(now) } }, now);
+        return yield* persist(
+          { ...intent, watchdog: { ...watchdog, stallReportedAt: iso(now) } },
+          now,
+        );
       }
       return intent;
     }
     if (final)
       return yield* startResuming(
         intent,
-        { result: "failed", detail: `The watchdog stopped before installing: ${status.value.message}` },
+        {
+          result: "failed",
+          detail: `The watchdog stopped before installing: ${status.value.message}`,
+        },
         now,
       );
     if (Intent.rollbackProven(intent, status) && quiescent(observation)) {
@@ -556,7 +594,11 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       if (released._tag === "Success")
         return yield* persist({ ...intent, watchdog: { ...watchdog, goAt: iso(now) } }, now);
     }
-    if (now >= (toMillis(watchdog.launchedAt) ?? now) + limits.armTimeoutMinutes * MINUTE)
+    if (
+      now >=
+      (toMillis(watchdog.handedAt ?? watchdog.launchedAt) ?? now) +
+        limits.armTimeoutMinutes * MINUTE
+    )
       return yield* startResuming(
         intent,
         {
@@ -619,8 +661,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       }
     }
     let resumed: Intent.SafeUpdateIntent = { ...intent, threads: next };
-    if (next.some((thread) => thread.phase === "continued"))
-      return yield* persist(resumed, now);
+    if (next.some((thread) => thread.phase === "continued")) return yield* persist(resumed, now);
     const missing = next.filter((thread) => thread.phase === "not_picked_up");
     if (missing.length > 0)
       yield* send(
@@ -633,10 +674,13 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       );
     resumed = {
       ...resumed,
-      phase: outcome === "installed" ? "done" : outcome === "rolled_back" ? "rolled_back" : "failed",
+      phase:
+        outcome === "installed" ? "done" : outcome === "rolled_back" ? "rolled_back" : "failed",
       pickup: {
         checkedAt: iso(now),
-        pickedUp: next.filter((thread) => thread.phase === "picked_up").map((thread) => thread.threadId),
+        pickedUp: next
+          .filter((thread) => thread.phase === "picked_up")
+          .map((thread) => thread.threadId),
         missing: missing.map((thread) => thread.threadId),
       },
     };
@@ -653,6 +697,21 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         const observation = yield* observe;
         if (!Intent.isTerminal(intent.phase) && intent.ownerBoot !== boot)
           intent = yield* adopt(intent, observation, now);
+        // The watchdog arms while threads work; when it refuses, nobody waits for the save point.
+        if (Intent.isPreHandoff(intent.phase)) {
+          const status = yield* provide(Intent.readStatus(intent.id));
+          if (
+            Option.isSome(status) &&
+            status.value.id === intent.id &&
+            status.value.outcome !== "pending"
+          )
+            intent = yield* cancel(
+              intent,
+              observation,
+              `The update watchdog stopped: ${status.value.message}`,
+              now,
+            );
+        }
         const before = intent.phase;
         switch (intent.phase) {
           case "queued":
@@ -719,11 +778,14 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     }
   }).pipe(Effect.ensuring(Ref.set(driving, false)));
 
-  const ensureDriving = options?.drive === false
-    ? Effect.void
-    : Ref.getAndSet(driving, true).pipe(
-        Effect.flatMap((already) => (already ? Effect.void : Effect.asVoid(Effect.forkIn(drive, scope)))),
-      );
+  const ensureDriving =
+    options?.drive === false
+      ? Effect.void
+      : Ref.getAndSet(driving, true).pipe(
+          Effect.flatMap((already) =>
+            already ? Effect.void : Effect.asVoid(Effect.forkIn(drive, scope)),
+          ),
+        );
 
   const enqueue: SafeUpdateService["Service"]["enqueue"] = Effect.fn("SafeUpdateService.enqueue")(
     function* (input) {
@@ -737,6 +799,17 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       if (Option.isSome(pending) && !Intent.isTerminal(pending.value.phase))
         return yield* failWith(
           `Another T3 Code update (to ${pending.value.targetVersion}) is already ${pending.value.phase.replace("_", " ")}.`,
+        );
+      if (!PLAIN_VERSION.test(input.targetVersion))
+        return yield* failWith(`targetVersion "${input.targetVersion}" is not a plain version.`);
+      const watchdogScript = Option.getOrUndefined(limits.watchdogScript);
+      if (watchdogScript === undefined)
+        return yield* failWith(
+          "No update watchdog is configured (T3CODE_SAFE_UPDATE_WATCHDOG_SCRIPT, see the t3-safe-update skill); nothing was queued.",
+        );
+      if (!(yield* fs.exists(watchdogScript).pipe(Effect.orElseSucceed(() => false))))
+        return yield* failWith(
+          `The update watchdog ${watchdogScript} is missing; nothing was queued.`,
         );
       const installDir = input.installDir ?? Option.getOrUndefined(host.defaultInstallDir);
       if (installDir === undefined)
@@ -777,13 +850,20 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         fromVersion: runningVersion,
         installDir,
         phase: "queued",
-        threads:
-          issuer === null
-            ? []
-            : [{ ...involve(issuer), notice: "eta_request" as const }],
+        threads: issuer === null ? [] : [{ ...involve(issuer), notice: "eta_request" as const }],
       };
       yield* journalLock.withPermits(1)(
-        provide(Intent.withWriter((lease) => Intent.record(intent, lease))),
+        Effect.gen(function* () {
+          yield* provide(Intent.withWriter((lease) => Intent.record(intent, lease)));
+          const launched = yield* launchWatchdog(intent, watchdogScript).pipe(Effect.result);
+          if (launched._tag === "Failure") {
+            const reason = `The update watchdog could not start: ${launched.failure.message}`;
+            const final = yield* persist({ ...intent, phase: "cancelled", endReason: reason }, now);
+            yield* provide(Intent.withWriter((lease) => Intent.archive(final, lease)));
+            return yield* failWith(`${reason} Nothing was queued.`);
+          }
+          yield* persist({ ...intent, watchdog: { launchedAt: iso(now) } }, now);
+        }),
       );
       yield* ensureDriving;
       return {
@@ -856,9 +936,13 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     Intent.readPending(),
   ).pipe(
     Effect.flatMap((pending) =>
-      Option.isSome(pending) && !Intent.isTerminal(pending.value.phase) ? ensureDriving : Effect.void,
+      Option.isSome(pending) && !Intent.isTerminal(pending.value.phase)
+        ? ensureDriving
+        : Effect.void,
     ),
-    Effect.catchCause((cause) => Effect.logWarning("safe update: cannot read the pending update", { cause })),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("safe update: cannot read the pending update", { cause }),
+    ),
   );
 
   return SafeUpdateService.of({ enqueue, reportEta, step, consumePending });
@@ -871,6 +955,7 @@ const powershell = (script: string, env: Record<string, string>) =>
     env,
     extendEnv: true,
     stdin: "ignore",
+    windowsHide: true,
   });
 
 export const hostLayer = Layer.effect(
@@ -908,37 +993,35 @@ export const hostLayer = Layer.effect(
             Effect.orElseSucceed(() => Option.none<string>()),
           ),
       ),
-      // A Scheduled Task runs outside T3's process tree, so it survives T3 quitting.
-      launchWatchdog: Effect.fn("SafeUpdateHost.launchWatchdog")(
-        (input: {
-          readonly taskName: string;
-          readonly scriptFile: string;
-          readonly planFile: string;
-        }) =>
-          spawner
-            .string(
-              powershell(
-                [
-                  "$ErrorActionPreference = 'Stop'",
-                  "$arg = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $env:T3_WATCHDOG_SCRIPT + '\" -PlanFile \"' + $env:T3_WATCHDOG_PLAN + '\"'",
-                  "$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg",
-                  "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1)",
-                  "Register-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK -Action $action -Settings $settings -Force | Out-Null",
-                  "Start-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK",
-                ].join("; "),
-                {
-                  T3_WATCHDOG_SCRIPT: input.scriptFile,
-                  T3_WATCHDOG_PLAN: input.planFile,
-                  T3_WATCHDOG_TASK: input.taskName,
-                },
-              ),
-            )
-            .pipe(
-              Effect.asVoid,
-              Effect.mapError((cause) =>
-                failWith("Could not register the update watchdog task.", cause),
-              ),
+      // A Scheduled Task runs outside T3's process tree, so it survives T3 quitting. It runs in the
+      // user's session (the watchdog relaunches T3 there) under a headless conhost: no window.
+      launchWatchdog: Effect.fn("SafeUpdateHost.launchWatchdog")((input: WatchdogLaunch) =>
+        spawner
+          .string(
+            powershell(
+              [
+                "$ErrorActionPreference = 'Stop'",
+                "$arg = '--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $env:T3_WATCHDOG_SCRIPT + '\" -PlanFile \"' + $env:T3_WATCHDOG_PLAN + '\" -WatchdogScript \"' + $env:T3_WATCHDOG_TARGET + '\"'",
+                "$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $arg",
+                "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes ([int]$env:T3_WATCHDOG_LIMIT_MINUTES))",
+                "Register-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK -Action $action -Settings $settings -Force | Out-Null",
+                "Start-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK",
+              ].join("; "),
+              {
+                T3_WATCHDOG_SCRIPT: input.scriptFile,
+                T3_WATCHDOG_PLAN: input.planFile,
+                T3_WATCHDOG_TARGET: input.watchdogScript,
+                T3_WATCHDOG_TASK: input.taskName,
+                T3_WATCHDOG_LIMIT_MINUTES: String(input.timeLimitMinutes),
+              },
             ),
+          )
+          .pipe(
+            Effect.asVoid,
+            Effect.mapError((cause) =>
+              failWith("Could not register the update watchdog task.", cause),
+            ),
+          ),
       ),
     });
   }),

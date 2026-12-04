@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -104,10 +105,13 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const installerPath = path.join(baseDir, "T3-Code-9.9.9-x64.exe");
   yield* fs.writeFileString(installerPath, "installer");
   const sha256 = NodeCrypto.createHash("sha256").update("installer").digest("hex");
+  const watchdogScript = path.join(baseDir, "t3-update-watchdog.ps1");
+  yield* fs.writeFileString(watchdogScript, "# the skill's watchdog");
 
   const shells = new Map(initial.map((entry) => [entry.id, entry] as const));
   const sent: Array<Message> = [];
-  const launched: Array<string> = [];
+  const launched: Array<SafeUpdateService.WatchdogLaunch> = [];
+  let launchFails = false;
   let resumedQueues = 0;
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
     listActiveShellIndex: () =>
@@ -145,7 +149,10 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
       platform: "win32",
       defaultInstallDir: Option.some(installDir),
       fileVersion: () => Effect.succeedSome(TARGET),
-      launchWatchdog: (input) => Effect.sync(() => void launched.push(input.planFile)),
+      launchWatchdog: (input) =>
+        launchFails
+          ? Effect.fail(new Intent.SafeUpdateError({ reason: "Task Scheduler refused." }))
+          : Effect.sync(() => void launched.push(input)),
     }),
   );
   const config = ServerConfig.layerTest(process.cwd(), baseDir);
@@ -154,7 +161,10 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   ) => effect.pipe(Effect.provide(config));
 
   /** One server process; a second call is T3 after a restart. */
-  const boot = Effect.fn("test.bootSafeUpdate")(function* (runningVersion: string) {
+  const boot = Effect.fn("test.bootSafeUpdate")(function* (
+    runningVersion: string,
+    settings?: Partial<SafeUpdateConfig.SafeUpdateLimits>,
+  ) {
     const hold = yield* DispatchHold.DispatchHold.pipe(Effect.provide(DispatchHold.layer));
     const service = yield* SafeUpdateService.make({ runningVersion, drive: false }).pipe(
       Effect.provide(
@@ -164,7 +174,11 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
           host,
           config,
           Layer.succeed(DispatchHold.DispatchHold, hold),
-          Layer.succeed(SafeUpdateConfig.SafeUpdateConfig, limits),
+          Layer.succeed(SafeUpdateConfig.SafeUpdateConfig, {
+            ...limits,
+            watchdogScript: Option.some(watchdogScript),
+            ...settings,
+          }),
         ),
       ),
     );
@@ -194,15 +208,18 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
         );
       }),
     );
-  const pending = inServer(Intent.readPending()).pipe(
-    Effect.map(Option.getOrThrow),
-  );
+  const pending = inServer(Intent.readPending()).pipe(Effect.map(Option.getOrThrow));
   const archived = (id: string) =>
     inServer(
       Effect.gen(function* () {
         const files = yield* Intent.paths(id);
         return parseIntent(yield* fs.readFileString(files.archived));
       }),
+    );
+  const readPlan = (id: string) =>
+    inServer(Intent.paths(id)).pipe(
+      Effect.flatMap((files) => fs.readFileString(files.plan)),
+      Effect.map((text) => JSON.parse(text) as Intent.WatchdogPlan),
     );
   const exists = (file: "go" | "ack", id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.exists(files[file])));
@@ -211,6 +228,12 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     shells,
     sent,
     launched,
+    failLaunch: () => {
+      launchFails = true;
+    },
+    baseDir,
+    watchdogScript,
+    readPlan,
     resumedQueues: () => resumedQueues,
     boot,
     installerPath,
@@ -303,7 +326,9 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* service.step).toEqual(Option.some("collecting_eta"));
         yield* TestClock.adjust(Duration.minutes(limits.etaReplyMinutes));
         expect(yield* service.step).toEqual(Option.some("aligned_wait"));
-        expect((yield* h.pending).targetAt).toBe(DateTime.formatIso(DateTime.makeUnsafe(20 * MINUTE)));
+        expect((yield* h.pending).targetAt).toBe(
+          DateTime.formatIso(DateTime.makeUnsafe(20 * MINUTE)),
+        );
         yield* TestClock.adjust(Duration.minutes(15));
         expect(yield* service.step).toEqual(Option.some("quiescing"));
         expect(h.sent.filter((m) => kindOf(m) === "reminder").map((m) => m.threadId)).toEqual([B]);
@@ -358,6 +383,81 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(refused.reason).toContain("already queued");
       }),
     );
+
+    it.effect("launches the watchdog at queue time, waiting for go through the whole wait", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { service } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        expect(h.launched).toMatchObject([
+          { taskName: `T3CodeSafeUpdate-${intentId}`, watchdogScript: h.watchdogScript },
+        ]);
+        const wait =
+          limits.etaReplyMinutes +
+          limits.alignedCapMinutes +
+          limits.graceMinutes +
+          limits.armTimeoutMinutes +
+          limits.goTimeoutMinutes;
+        expect(h.launched[0]!.timeLimitMinutes).toBe(wait + 60);
+        const plan = yield* h.readPlan(intentId);
+        expect(plan).toMatchObject({
+          id: intentId,
+          fromVersion: FROM,
+          targetVersion: TARGET,
+          goTimeoutSeconds: wait * 60,
+          installerStoreDir: NodePath.join(h.baseDir, "safe-update", "installers"),
+          savePointDir: NodePath.join(h.baseDir, "backups", `before-${TARGET}-${intentId}`),
+          preflightScript: "",
+        });
+        expect(plan.databaseFile).toMatch(/statev2\.sqlite$/);
+        expect((yield* h.pending).watchdog?.launchedAt).toBeDefined();
+      }),
+    );
+
+    it.effect("queues nothing without a configured watchdog or when it cannot start", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const unset = yield* h.boot(FROM, { watchdogScript: Option.none() });
+        expect((yield* enqueue(h, unset.service).pipe(Effect.flip)).reason).toContain(
+          "T3CODE_SAFE_UPDATE_WATCHDOG_SCRIPT",
+        );
+        const missing = yield* h.boot(FROM, {
+          watchdogScript: Option.some(`${h.watchdogScript}.gone`),
+        });
+        expect((yield* enqueue(h, missing.service).pipe(Effect.flip)).reason).toContain(
+          "is missing",
+        );
+        expect(Option.isNone(yield* unset.service.step)).toBe(true);
+        h.failLaunch();
+        const { service } = yield* h.boot(FROM);
+        expect((yield* enqueue(h, service).pipe(Effect.flip)).reason).toContain(
+          "could not start: Task Scheduler refused.",
+        );
+        expect(Option.isNone(yield* service.step)).toBe(true);
+        expect(h.sent).toHaveLength(0);
+      }),
+    );
+
+    it.effect("cancels while threads still work when the watchdog refuses to arm", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { service, hold } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        yield* service.step;
+        yield* h.writeStatus(intentId, {
+          phase: "done",
+          outcome: "failed",
+          message: "No rollback installer for 9.9.8 in the store.",
+        });
+        expect(yield* service.step).toEqual(Option.some("cancelled"));
+        expect(yield* hold.isHeld).toBe(false);
+        expect(h.sent.find((m) => kindOf(m) === "alert-cancelled")?.text).toContain(
+          "No rollback installer",
+        );
+        expect(h.sent.find((m) => kindOf(m) === "cancelled")?.threadId).toBe(A);
+        expect((yield* h.archived(intentId)).endReason).toContain("watchdog stopped");
+      }),
+    );
   });
 
   describe("quiescing", () => {
@@ -385,7 +485,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(alert.notification?.outcome).toBe("failed");
         expect(alert.text).toContain(`Title ${A} (running)`);
         expect(h.sent.find((m) => kindOf(m) === "cancelled")?.threadId).toBe(A);
-        expect(h.launched).toHaveLength(0);
+        expect(h.launched).toHaveLength(1);
         expect((yield* h.archived(intentId)).phase).toBe("cancelled");
         expect(Option.isNone(yield* service.step)).toBe(true);
       }),
@@ -398,7 +498,9 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         const h = yield* harness([running(ISSUER)]);
         const server = yield* h.boot(FROM);
         const intentId = yield* handOver(h, server);
-        yield* h.writeStatus(intentId, { rollback: { installerPath: "x", sha256: "b".repeat(64), verified: false } });
+        yield* h.writeStatus(intentId, {
+          rollback: { installerPath: "x", sha256: "b".repeat(64), verified: false },
+        });
         expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
         expect(yield* h.exists("go", intentId)).toBe(false);
         yield* TestClock.adjust(Duration.minutes(limits.armTimeoutMinutes));
@@ -427,7 +529,11 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* h.writeStatus(intentId, { phase: "health_check" });
         expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
         expect(yield* h.exists("ack", intentId)).toBe(true);
-        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed", message: "Installed." });
+        yield* h.writeStatus(intentId, {
+          phase: "done",
+          outcome: "installed",
+          message: "Installed.",
+        });
         expect(yield* second.service.step).toEqual(Option.some("resuming"));
         const continuations = h.sent.filter((m) => kindOf(m) === "continue");
         expect(continuations.map((m) => [m.threadId, m.dispatchMode.type])).toEqual([
@@ -454,10 +560,17 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
           outcome: "installed",
           message: "Installed.",
         });
-        h.shells.set(ISSUER, shell(ISSUER, { latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis) }));
+        h.shells.set(
+          ISSUER,
+          shell(ISSUER, {
+            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+          }),
+        );
         yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
         expect(yield* second.service.step).toEqual(Option.some("resuming"));
-        expect(h.sent.filter((m) => kindOf(m) === "continue-retry").map((m) => m.threadId)).toEqual([A]);
+        expect(h.sent.filter((m) => kindOf(m) === "continue-retry").map((m) => m.threadId)).toEqual(
+          [A],
+        );
         yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
         expect(yield* second.service.step).toEqual(Option.some("done"));
         const alert = h.sent.find((m) => kindOf(m) === "alert-pickup")!;
@@ -480,7 +593,12 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(issuer.text).toContain(`rolled back to ${FROM}`);
         expect(issuer.text).toContain("did not pass its health check");
         expect(issuer.text).toContain("watchdog.log");
-        h.shells.set(ISSUER, shell(ISSUER, { latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis) }));
+        h.shells.set(
+          ISSUER,
+          shell(ISSUER, {
+            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+          }),
+        );
         expect(yield* second.service.step).toEqual(Option.some("rolled_back"));
         expect((yield* h.archived(intentId)).outcome?.result).toBe("rolled_back");
       }),
