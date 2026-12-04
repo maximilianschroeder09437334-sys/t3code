@@ -1132,7 +1132,8 @@ export function createEnvironmentRpcCommand<
           Effect.andThen(() => {
             started = options.onStart?.(target, registry);
             return (
-              options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
+              options.execute?.(input, registry, environmentId) ??
+              requestGuarded(options.tag, input)
             );
           }),
         ),

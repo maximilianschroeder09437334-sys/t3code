@@ -11,7 +11,7 @@ import {
 } from "./runtime.ts";
 
 /** Lifecycle commands share one serial lane per thread; this bound keeps a hung one from blocking later opens. */
-export const PREVIEW_LIFECYCLE_TIMEOUT_MS = 30_000;
+const PREVIEW_LIFECYCLE_TIMEOUT_MS = 30_000;
 
 export function createPreviewEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
