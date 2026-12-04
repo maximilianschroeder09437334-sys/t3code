@@ -352,12 +352,12 @@ export function HomeDashboardScreen(props: {
           projectNames={projectNames}
           onOpen={props.onOpenThread}
         />
-        <SidebarUsage />
       </ScrollView>
       <HomeComposer
         projects={props.projects}
         onThreadStarted={props.onOpenStartedThread}
         onHeightChange={setComposerHeight}
+        topAccessory={<SidebarUsage />}
       />
     </View>
   );

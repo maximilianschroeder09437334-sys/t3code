@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 import { AsyncResult } from "effect/reactivity";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dimensions, Platform, Pressable, View, type ViewInstance } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
@@ -59,6 +59,9 @@ import { ThreadComposer } from "../threads/ThreadComposer";
  * new-task draft of the Home flow, so nothing is created until Send, which queues the
  * thread with this message as its first one (as the new-thread screen does) and opens it.
  */
+/** Height of the fade where list rows slide under the bottom layer. */
+const HOME_BOTTOM_FADE_HEIGHT = 20;
+
 export function HomeComposer(props: {
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly onThreadStarted: (thread: {
@@ -67,6 +70,8 @@ export function HomeComposer(props: {
   }) => void;
   /** The composer's height, so the list above can scroll clear of it. */
   readonly onHeightChange: (height: number) => void;
+  /** Shown above the project picker inside the opaque bottom layer (the usage bar). */
+  readonly topAccessory?: ReactNode;
 }) {
   const flow = useNewTaskFlow();
   const selectedProject = flow.selectedProject;
@@ -310,9 +315,16 @@ export function HomeComposer(props: {
       >
         <ComposerPopoverHost hidden={false} popoverHeight={popoverHeight}>
           <View
-            className="absolute inset-x-0 bottom-0"
+            className="absolute inset-x-0 bottom-0 bg-screen"
             onLayout={(event) => props.onHeightChange(event.nativeEvent.layout.height)}
           >
+            {/* List rows scroll under this layer: opaque below, fading out at the top edge. */}
+            <View
+              pointerEvents="none"
+              className="absolute inset-x-0 bg-linear-to-b from-screen/0 to-screen"
+              style={{ top: -HOME_BOTTOM_FADE_HEIGHT, height: HOME_BOTTOM_FADE_HEIGHT }}
+            />
+            {props.topAccessory}
             <View className="px-3 pt-1">{projectPicker}</View>
             {thread && selectedProject && flow.draftKey ? (
               <ThreadComposer
