@@ -41,7 +41,7 @@ export function previewStreamDocument(configuration: string, script: string) {
   const failure = `window.ReactNativeWebView.postMessage(JSON.stringify({type:"status",status:"error",detail:"Browser viewer stopped unexpectedly."}));`;
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
-  html, body { height: 100%; overflow: hidden; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   body { margin: 0; }
   body > div { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
   canvas, video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

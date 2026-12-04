@@ -351,6 +351,12 @@ function PreviewStreamDocumentView({
           originWhitelist={["*"]}
           scrollEnabled={false}
           bounces={false}
+          // The page scrolls through pointer events, not natively. Without nested scrolling,
+          // react-native-webview hands every vertical drag to the parent on Android, so the
+          // panel behind (tab strip, thread) scrolled along. With it, a document that cannot
+          // scroll keeps its drags.
+          nestedScrollEnabled
+          overScrollMode="never"
           mixedContentMode="always"
           allowUniversalAccessFromFileURLs
           contentInsetAdjustmentBehavior="never"
