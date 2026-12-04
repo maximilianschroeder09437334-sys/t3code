@@ -16,9 +16,20 @@ const harness = vi.hoisted(() => ({
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
   View: ({ children }: Children) => <div>{children}</div>,
+  Modal: ({ children, onRequestClose }: Children & { onRequestClose?: () => void }) => (
+    <div data-modal="" onKeyDown={(event) => event.key === "Escape" && onRequestClose?.()}>
+      {children}
+    </div>
+  ),
   ScrollView: ({ children }: Children) => <div>{children}</div>,
-  Pressable: ({ children, onPress }: Children & { onPress?: () => void }) => (
-    <div onClick={onPress}>{children}</div>
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: Children & { onPress?: () => void; accessibilityLabel?: string }) => (
+    <div aria-label={accessibilityLabel} onClick={onPress}>
+      {children}
+    </div>
   ),
   TextInput: (props: {
     accessibilityLabel?: string;
@@ -40,7 +51,9 @@ vi.mock("react-native", () => ({
     />
   ),
 }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 vi.mock("@react-navigation/native", () => ({
   useIsFocused: () => true,
   useNavigation: () => ({ goBack: () => {} }),
@@ -84,8 +97,15 @@ vi.mock("../../state/preview", () => ({
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeVariables: {} }),
 }));
-vi.mock("./BrowserTabMenu", () => ({ BrowserTabMenu: () => null }));
-vi.mock("./PreviewStreamWebView", () => ({ PreviewStreamWebView: () => null }));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("./BrowserTabMenu", () => ({
+  BrowserTabMenu: ({ onFullScreen }: { onFullScreen?: () => void }) => (
+    <button aria-label="Full screen" onClick={onFullScreen} />
+  ),
+}));
+vi.mock("./PreviewStreamWebView", () => ({
+  PreviewStreamWebView: () => <i data-stream="" />,
+}));
 
 import { BrowserPreviewInline } from "./BrowserPreviewRouteScreen";
 
@@ -194,4 +214,40 @@ it("offers a retry when the tab list cannot be reached, and after a timeout", ()
   expect(waiting.container.textContent).toContain("Could not reach the browser.");
   expect(waiting.container.querySelector('button[aria-label^="Retry"]')).not.toBeNull();
   waiting.unmount();
+});
+
+it("full screen moves the page into a modal with an exit button, and exiting returns it", () => {
+  reset();
+  harness.tabs = {
+    tabs: [
+      {
+        tabId: "tab-1",
+        threadId: "thread-1",
+        updatedAt: "2026-12-05T10:00:00.000Z",
+        navStatus: { _tag: "Success", url: "https://a.com/", title: "A" },
+        canGoBack: false,
+        canGoForward: false,
+      },
+    ],
+    loaded: true,
+    listError: null,
+  };
+  const { container, unmount } = mount();
+  const streams = () => container.querySelectorAll("[data-stream]").length;
+  expect(streams()).toBe(1);
+  expect(container.querySelector("[data-modal]")).toBeNull();
+
+  act(() =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Full screen"]')!.click(),
+  );
+  const modal = container.querySelector("[data-modal]")!;
+  // One stream only, now inside the modal, with the exit button over it.
+  expect(streams()).toBe(1);
+  expect(modal.querySelector("[data-stream]")).not.toBeNull();
+  expect(container.querySelector('[aria-label="Exit full screen"]')).not.toBeNull();
+
+  act(() => container.querySelector<HTMLElement>('[aria-label="Exit full screen"]')!.click());
+  expect(container.querySelector("[data-modal]")).toBeNull();
+  expect(streams()).toBe(1);
+  unmount();
 });

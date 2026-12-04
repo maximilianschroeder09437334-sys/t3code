@@ -11,9 +11,10 @@ import {
 import { previewPdfAssetUrl } from "@t3tools/shared/preview";
 import * as Option from "effect/Option";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { AppText } from "../../components/ui/AppText";
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -122,6 +123,8 @@ function BrowserPreviewScreen({
   const [selectedTabId, setSelectedTabId] = useState(initialTabId);
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
   const [streaming, setStreaming] = useState(false);
+  // Hides the headers, tab strip and address row so the page fills the screen.
+  const [fullScreen, setFullScreen] = useState(false);
   const [canControl, setCanControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
   const openPreview = useAtomCommand(previewEnvironment.open, "open browser tab");
@@ -221,6 +224,21 @@ function BrowserPreviewScreen({
     setSelectedTabId(next);
   };
   const live = (focused && foreground) || pictureInPicture.active;
+  const streamView = tab ? (
+    <PreviewStreamWebView
+      key={`stream:${tab.tabId}`}
+      environmentId={environmentId}
+      threadId={threadId}
+      tabId={tab.tabId}
+      pdfUri={pdfUri}
+      ref={streamRef}
+      interactive
+      background={themeVariables["--color-sheet-solid"]}
+      onPictureInPicture={onPictureInPicture}
+      onStreamingChange={setStreaming}
+      onControl={(control) => setCanControl(control?.controller === "you")}
+    />
+  ) : null;
 
   return (
     <View
@@ -304,22 +322,12 @@ function BrowserPreviewScreen({
         onSubmitAddress={submitAddress}
         onCommand={(input) => streamRef.current?.command(input)}
         onPaste={() => streamRef.current?.paste()}
+        onFullScreen={() => setFullScreen(true)}
       />
       {tab ? (
-        live ? (
-          <PreviewStreamWebView
-            key={`stream:${tab.tabId}`}
-            environmentId={environmentId}
-            threadId={threadId}
-            tabId={tab.tabId}
-            pdfUri={pdfUri}
-            ref={streamRef}
-            interactive
-            background={themeVariables["--color-sheet-solid"]}
-            onPictureInPicture={onPictureInPicture}
-            onStreamingChange={setStreaming}
-            onControl={(control) => setCanControl(control?.controller === "you")}
-          />
+        // The stream mounts once: in the full-screen modal while it is open, otherwise here.
+        live && !fullScreen ? (
+          streamView
         ) : (
           <View className="flex-1" />
         )
@@ -358,6 +366,39 @@ function BrowserPreviewScreen({
           ) : null}
         </View>
       )}
+      {fullScreen && tab ? (
+        <Modal
+          visible
+          presentationStyle="fullScreen"
+          animationType="fade"
+          statusBarTranslucent
+          navigationBarTranslucent
+          // Android Back leaves full screen before it leaves the browser.
+          onRequestClose={() => setFullScreen(false)}
+        >
+          <View
+            className="flex-1 bg-sheet"
+            style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
+          >
+            {live ? streamView : <View className="flex-1" />}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Exit full screen"
+              hitSlop={8}
+              onPress={() => setFullScreen(false)}
+              className="absolute right-3 size-9 items-center justify-center rounded-full bg-black/55"
+              style={{ top: insets.top + 8 }}
+            >
+              <SymbolView
+                name="arrow.down.right.and.arrow.up.left"
+                size={15}
+                tintColor="#ffffff"
+                type="monochrome"
+              />
+            </Pressable>
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -371,6 +412,7 @@ function BrowserAddressBar({
   onSubmitAddress,
   onCommand,
   onPaste,
+  onFullScreen,
 }: {
   readonly environmentId: EnvironmentId;
   readonly tab: PreviewSessionSnapshot | null;
@@ -381,6 +423,7 @@ function BrowserAddressBar({
   readonly onSubmitAddress: (address: string) => Promise<boolean>;
   readonly onCommand: PreviewStreamRef["command"];
   readonly onPaste: () => void;
+  readonly onFullScreen: () => void;
 }) {
   const url = tab ? browserTabUrl(tab) : "";
   const [draft, setDraft] = useState<string | null>(null);
@@ -462,6 +505,7 @@ function BrowserAddressBar({
             tab={tab}
             streaming={streaming}
             onPaste={ready ? onPaste : undefined}
+            onFullScreen={onFullScreen}
           />
         </>
       ) : null}

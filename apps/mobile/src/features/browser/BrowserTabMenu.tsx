@@ -43,11 +43,13 @@ export function BrowserTabMenu({
   tab,
   streaming,
   onPaste,
+  onFullScreen,
 }: {
   readonly environmentId: EnvironmentId;
   readonly tab: PreviewSessionSnapshot;
   readonly streaming: boolean;
   readonly onPaste?: () => void;
+  readonly onFullScreen?: () => void;
 }) {
   const adjust = useAtomCommand(previewEnvironment.adjust, "browser tab change");
   const resize = useAtomCommand(previewEnvironment.resize, "browser viewport change");
@@ -75,6 +77,15 @@ export function BrowserTabMenu({
     attributes: { destructive: true, disabled: !canClose },
   };
   const actions: MenuAction[] = [
+    ...(onFullScreen
+      ? [
+          {
+            id: "full-screen",
+            title: "Full screen",
+            image: "arrow.up.left.and.arrow.down.right",
+          },
+        ]
+      : []),
     ...(onPaste ? [{ id: "paste", title: "Paste", image: "doc.on.clipboard" }] : []),
     { id: "hard-reload", title: "Hard reload", image: "arrow.clockwise.circle" },
     {
@@ -131,6 +142,7 @@ export function BrowserTabMenu({
       });
       return;
     }
+    if (id === "full-screen") return onFullScreen?.();
     if (id === "paste") return onPaste?.();
     if (id === "hard-reload") return void run({ hardReload: true });
     if (id === "zoom:in") return void run({ zoomFactor: zoomTo(1) });
