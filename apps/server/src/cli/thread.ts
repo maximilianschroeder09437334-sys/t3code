@@ -1,4 +1,5 @@
 import {
+  isOrchestratorMcpThreadSendRefused,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadResult,
@@ -879,6 +880,9 @@ const threadSendCommand = Command.make("send", {
             { threadId, message, mode: "queue" },
             OrchestratorMcpThreadSendResult,
           );
+          if (isOrchestratorMcpThreadSendRefused(sent)) {
+            return yield* flags.json ? printJson(sent) : Console.log(sent.hint);
+          }
           if (flags.wait) {
             return yield* finishRun(tools, {
               threadId,

@@ -8,6 +8,7 @@ import {
   type ModelSelection,
   NodeId,
   ORCHESTRATOR_MCP_HELD_SEND_NEXT,
+  ORCHESTRATOR_MCP_SETTLED_SEND_HINT,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   TurnItemId,
   type OrchestrationV2AppThread,
@@ -1495,6 +1496,32 @@ const make = Effect.gen(function* () {
       });
     }
     const key = yield* requestKey(input.clientRequestId);
+    // An agent's message must not reopen a settled thread unless it asks to wake it.
+    const fromAgent = parent !== undefined || scope.client?.senderThread !== undefined;
+    const settled = fromAgent && threadSettlement(target.thread).settled;
+    if (settled && input.wakeSettled !== true) {
+      return {
+        delivered: false as const,
+        threadId: input.threadId,
+        link: threadLinkFor(scope, input.threadId, target.thread.title),
+        reason: "target_settled" as const,
+        hint: ORCHESTRATOR_MCP_SETTLED_SEND_HINT,
+      } satisfies OrchestratorMcpThreadSendResult;
+    }
+    if (settled) {
+      yield* threadManagement
+        .dispatch({
+          type: "thread.unsettle",
+          commandId: stableCommandId({ scope, requestKey: key, operation: "thread-send-unsettle" }),
+          threadId: input.threadId,
+          reason: "user",
+        })
+        .pipe(
+          Effect.mapError(() =>
+            failure("orchestration_error", `Unable to un-settle thread ${input.threadId}.`),
+          ),
+        );
+    }
     const messageId = stableOperationMessageId({
       scope,
       requestKey: key,
@@ -1534,6 +1561,7 @@ const make = Effect.gen(function* () {
         ),
       );
     return {
+      delivered: true as const,
       threadId: input.threadId,
       link: threadLinkFor(scope, input.threadId, target.thread.title),
       messageId,
@@ -1544,6 +1572,7 @@ const make = Effect.gen(function* () {
       ...(result.held
         ? { held: { reason: "target_idle" as const, next: ORCHESTRATOR_MCP_HELD_SEND_NEXT } }
         : {}),
+      ...(settled ? { unsettled: true as const } : {}),
       ...(redirectedFrom === undefined
         ? {}
         : {

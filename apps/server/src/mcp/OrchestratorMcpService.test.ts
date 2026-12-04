@@ -10,6 +10,9 @@ import {
   MessageId,
   NodeId,
   ORCHESTRATOR_MCP_HELD_SEND_NEXT,
+  ORCHESTRATOR_MCP_SETTLED_SEND_HINT,
+  isOrchestratorMcpThreadSendRefused,
+  type OrchestratorMcpThreadSendResult,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpListScheduledTasksInput,
@@ -4772,6 +4775,11 @@ describe("OrchestratorMcpService provider resolution", () => {
   });
 });
 
+const expectDelivered = (sent: OrchestratorMcpThreadSendResult) => {
+  if (isOrchestratorMcpThreadSendRefused(sent)) throw new Error(`send refused: ${sent.reason}`);
+  return sent;
+};
+
 describe("OrchestratorMcpService thread lookup", () => {
   const bareId = ThreadId.make("5d0b4a3e-8c1f-4a52-9d37-2f6c7e1b9a04");
   const launched = liveThreadShell(ThreadId.make(`mcp:${bareId}`));
@@ -4938,6 +4946,90 @@ describe("OrchestratorMcpService thread lookup", () => {
     }),
   );
 
+  it.effect("refuses an agent's send to a settled thread unless it asks to wake it", () =>
+    Effect.gen(function* () {
+      const target = {
+        ...liveThreadShell(ThreadId.make("thread:settled-target")),
+        settledOverride: "settled" as const,
+        settledAt: DateTime.makeUnsafe("2026-12-04T00:00:00Z"),
+      };
+      const agent: McpInvocationScope = {
+        ...client,
+        client: {
+          sessionId: "link-settled",
+          label: "A",
+          access: "full-access",
+          linked: true,
+          senderThread: {
+            environmentId: EnvironmentId.make("environment:a"),
+            threadId: ThreadId.make("thread:agent"),
+            title: "agent",
+          },
+        },
+      };
+      const inputs: Array<ThreadManagementService.ThreadManagementSendInput> = [];
+      const dispatched: Array<readonly [string, unknown]> = [];
+      const sent = yield* Ref.make(0);
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const refused = yield* mcp.sendToThread(agent, {
+          threadId: target.id,
+          message: "fyi",
+          urgent: true,
+          urgentReason: "status",
+        });
+        assert.isTrue(isOrchestratorMcpThreadSendRefused(refused));
+        assert.include(refused, {
+          delivered: false,
+          threadId: target.id,
+          reason: "target_settled",
+          hint: ORCHESTRATOR_MCP_SETTLED_SEND_HINT,
+        });
+        assert.lengthOf(inputs, 0, "nothing reached the settled target");
+        assert.lengthOf(dispatched, 0, "the refusal left the thread settled");
+
+        // A send without an agent behind it, such as the user's CLI, is unchanged.
+        const fromUser = expectDelivered(
+          yield* mcp.sendToThread(client, { threadId: target.id, message: "from the user" }),
+        );
+        assert.isUndefined(fromUser.unsettled);
+        assert.lengthOf(dispatched, 0);
+
+        const woke = expectDelivered(
+          yield* mcp.sendToThread(agent, {
+            threadId: target.id,
+            message: "wake up",
+            wakeSettled: true,
+          }),
+        );
+        assert.isTrue(woke.delivered);
+        assert.isTrue(woke.unsettled);
+        assert.deepStrictEqual(dispatched, [["thread.unsettle", target.id]]);
+      }).pipe(
+        Effect.provide(
+          service([target], sent, {
+            getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(target)),
+            dispatch: (command) => {
+              dispatched.push([command.type, "threadId" in command ? command.threadId : undefined]);
+              return Effect.succeed({ sequence: 1 } as never);
+            },
+            sendToThread: (input) => {
+              inputs.push(input);
+              return Effect.succeed({
+                run: { id: RunId.make("run:sent"), status: "running" },
+                delivery: "started",
+              } as never);
+            },
+          }),
+        ),
+      );
+      assert.deepStrictEqual(
+        inputs.map((input) => input.text),
+        ["from the user", "wake up"],
+      );
+    }),
+  );
+
   it.effect("reports a send held for an idle target and passes an urgent reason through", () =>
     Effect.gen(function* () {
       const target = liveThreadShell(ThreadId.make("thread:target"));
@@ -4945,7 +5037,9 @@ describe("OrchestratorMcpService thread lookup", () => {
       const sent = yield* Ref.make(0);
       yield* Effect.gen(function* () {
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
-        const notice = yield* mcp.sendToThread(client, { threadId: target.id, message: "fyi" });
+        const notice = expectDelivered(
+          yield* mcp.sendToThread(client, { threadId: target.id, message: "fyi" }),
+        );
         assert.deepStrictEqual(notice.held, {
           reason: "target_idle",
           next: ORCHESTRATOR_MCP_HELD_SEND_NEXT,
@@ -4954,12 +5048,14 @@ describe("OrchestratorMcpService thread lookup", () => {
           .sendToThread(client, { threadId: target.id, message: "now", urgent: true })
           .pipe(Effect.flip);
         assert.equal(unexplained.code, "invalid_request");
-        const urgent = yield* mcp.sendToThread(client, {
-          threadId: target.id,
-          message: "now",
-          urgent: true,
-          urgentReason: "blocking question",
-        });
+        const urgent = expectDelivered(
+          yield* mcp.sendToThread(client, {
+            threadId: target.id,
+            message: "now",
+            urgent: true,
+            urgentReason: "blocking question",
+          }),
+        );
         assert.isUndefined(urgent.held);
       }).pipe(
         Effect.provide(

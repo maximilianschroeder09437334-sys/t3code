@@ -27,6 +27,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  isOrchestratorMcpThreadSendRefused,
   TurnItemId,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -4677,6 +4678,11 @@ const setupMovedChild = (name: string) =>
           freshContext: true,
           clientRequestId: `${name}-${tag}`,
         } as never),
+      ).pipe(
+        Effect.map((sent) => {
+          if (isOrchestratorMcpThreadSendRefused(sent)) throw new Error(`refused: ${sent.reason}`);
+          return sent;
+        }),
       );
     /** D's messages on `threadId`, by text. */
     const messagesFromD = (threadId: ThreadId) =>

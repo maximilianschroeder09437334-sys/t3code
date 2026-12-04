@@ -591,11 +591,18 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   urgentReason: Schema.optional(
     TrimmedNonEmptyString.annotate({ description: "Why the idle target must act now." }),
   ),
+  wakeSettled: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "Un-settle a settled target and deliver. Without it, a settled target refuses.",
+    }),
+  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpThreadSendInput = typeof OrchestratorMcpThreadSendInput.Type;
 
-export const OrchestratorMcpThreadSendResult = Schema.Struct({
+export const OrchestratorMcpThreadSendDelivered = Schema.Struct({
+  /** Missing from peers older than the settled-target refusal. */
+  delivered: Schema.optional(Schema.Literal(true)),
   threadId: ThreadId,
   link: Schema.optional(Schema.String),
   messageId: MessageId,
@@ -611,8 +618,33 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
   held: Schema.optional(
     Schema.Struct({ reason: Schema.Literal("target_idle"), next: OrchestratorMcpRunningTaskNext }),
   ),
+  /** The target was settled and `wakeSettled` un-settled it before delivery. */
+  unsettled: Schema.optional(Schema.Literal(true)),
 });
+export type OrchestratorMcpThreadSendDelivered = typeof OrchestratorMcpThreadSendDelivered.Type;
+
+export const ORCHESTRATOR_MCP_SETTLED_SEND_HINT =
+  "The target thread is settled; nothing was delivered. Resend with wakeSettled:true to wake it.";
+
+/** An agent's send to a settled thread: nothing reached the target. */
+export const OrchestratorMcpThreadSendRefused = Schema.Struct({
+  delivered: Schema.Literal(false),
+  threadId: ThreadId,
+  link: Schema.optional(Schema.String),
+  reason: Schema.Literal("target_settled"),
+  hint: Schema.String,
+});
+export type OrchestratorMcpThreadSendRefused = typeof OrchestratorMcpThreadSendRefused.Type;
+
+export const OrchestratorMcpThreadSendResult = Schema.Union([
+  OrchestratorMcpThreadSendDelivered,
+  OrchestratorMcpThreadSendRefused,
+]);
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
+
+export const isOrchestratorMcpThreadSendRefused = (
+  result: OrchestratorMcpThreadSendResult,
+): result is OrchestratorMcpThreadSendRefused => result.delivered === false;
 
 export const OrchestratorMcpThreadWaitInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
