@@ -1,16 +1,31 @@
 import type { PreviewSessionSnapshot } from "@t3tools/contracts";
-import { normalizePreviewUrl } from "@t3tools/shared/preview";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import { resolveAddressBarInput, resolveSearchUrlTemplate } from "@t3tools/shared/preview";
 
-export function normalizeBrowserAddressDraft(value: string): string | null {
+/**
+ * The desktop browser keeps its search engine in per-device client settings that the server
+ * never sees, so the phone cannot read the PC's choice and uses the shared default engine.
+ */
+export function browserSearchUrlTemplate(): string {
+  return resolveSearchUrlTemplate(DEFAULT_CLIENT_SETTINGS);
+}
+
+/** Desktop address-bar rules: a domain or URL opens as https, plain text becomes a web search. */
+export function resolveBrowserAddressDraft(value: string): string | null {
   try {
-    return normalizePreviewUrl(value);
+    return resolveAddressBarInput(value, browserSearchUrlTemplate());
   } catch {
     return null;
   }
 }
 
 export function browserOpenErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Check the server connection and try again.";
+  if (error instanceof Error && error.message.trim()) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { readonly message: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return "Check the server connection and try again.";
 }
 
 export function latestBrowserTab(tabs: ReadonlyArray<PreviewSessionSnapshot>) {

@@ -3,10 +3,9 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId, ThreadId, type PreviewSessionSnapshot } from "@t3tools/contracts";
-import { normalizePreviewUrl, previewPdfAssetUrl } from "@t3tools/shared/preview";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { previewPdfAssetUrl } from "@t3tools/shared/preview";
 import * as Option from "effect/Option";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -15,18 +14,22 @@ import { AppText } from "../../components/ui/AppText";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useAppForeground } from "../../lib/appState";
 
-import { previewEnvironment, useThreadServerBrowserTabs } from "../../state/preview";
+import {
+  previewEnvironment,
+  refreshThreadServerBrowserTabs,
+  useThreadServerBrowserTabs,
+} from "../../state/preview";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { usePreparedConnection } from "../../state/session";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserTabMenu } from "./BrowserTabMenu";
 import {
-  browserOpenErrorMessage,
   browserTabTitle,
   browserTabUrl,
   latestBrowserTab,
-  normalizeBrowserAddressDraft,
+  resolveBrowserAddressDraft,
 } from "./browserTabs";
+import { openBrowserAddress } from "./openBrowserAddress";
 import {
   PreviewStreamWebView,
   type PreviewPictureInPictureState,
@@ -34,6 +37,9 @@ import {
 } from "./PreviewStreamWebView";
 
 const NO_PICTURE_IN_PICTURE: PreviewPictureInPictureState = { supported: false, active: false };
+
+/** After this long without a tab list the panel offers a retry instead of spinning on. */
+const BROWSER_CONNECT_TIMEOUT_MS = 12_000;
 
 type BrowserPreviewRouteScreenProps = StaticScreenProps<{
   readonly environmentId: string;
@@ -113,9 +119,26 @@ function BrowserPreviewScreen({
   const [canControl, setCanControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
   const openPreview = useAtomCommand(previewEnvironment.open, "open browser tab");
-  const [emptyAddress, setEmptyAddress] = useState("");
   const [openingTab, setOpeningTab] = useState(false);
-  const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
+  const [openError, setOpenError] = useState<string | null>(null);
+  const [connectAttempt, setConnectAttempt] = useState(0);
+  const [timedOutAttempt, setTimedOutAttempt] = useState<number | null>(null);
+  const connectTimedOut = timedOutAttempt === connectAttempt;
+  const { tabs, loaded, listError } = useThreadServerBrowserTabs({
+    environmentId,
+    threadId,
+    enabled: true,
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps a wall-clock timer in step with the tab list's first answer while mounted
+  useEffect(() => {
+    if (loaded) return;
+    const timer = setTimeout(() => setTimedOutAttempt(connectAttempt), BROWSER_CONNECT_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [loaded, connectAttempt]);
+  const retryConnect = () => {
+    setConnectAttempt((attempt) => attempt + 1);
+    refreshThreadServerBrowserTabs({ environmentId, threadId });
+  };
   const tab = tabs.find((entry) => entry.tabId === selectedTabId) ?? latestBrowserTab(tabs);
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
@@ -124,20 +147,36 @@ function BrowserPreviewScreen({
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
   }
-  const openAddress = async () => {
+  const openAddress = async (address: string) => {
     if (openingTab) return;
-    const url = normalizeBrowserAddressDraft(emptyAddress);
-    if (url === null) {
-      Dialog.alert("Could not open this address", "Enter an http or https URL.");
+    setOpenError(null);
+    setOpeningTab(true);
+    const outcome = await openBrowserAddress({
+      open: openPreview,
+      environmentId,
+      threadId,
+      address,
+    });
+    setOpeningTab(false);
+    if (outcome.ok) {
+      // The opened event normally lands first; this makes the tab appear even if it was missed.
+      refreshThreadServerBrowserTabs({ environmentId, threadId });
       return;
     }
-    setOpeningTab(true);
-    const result = await openPreview({ environmentId, input: { threadId, url } });
-    setOpeningTab(false);
-    if (result._tag === "Failure") {
-      const failure = squashAtomCommandFailure(result);
-      Dialog.alert("Browser could not open this page", browserOpenErrorMessage(failure));
+    setOpenError(outcome.message);
+    Dialog.alert(outcome.title, outcome.message);
+  };
+  const submitAddress = (address: string) => {
+    if (tab === null) {
+      void openAddress(address);
+      return;
     }
+    const url = resolveBrowserAddressDraft(address);
+    if (url === null) {
+      Dialog.alert("Could not open this address", "Enter a web address or a search.");
+      return;
+    }
+    streamRef.current?.command({ type: "navigate", url });
   };
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
     setPictureInPicture({ supported: state.supported, active: state.active });
@@ -221,68 +260,66 @@ function BrowserPreviewScreen({
           ))}
         </ScrollView>
       ) : null}
+      <BrowserAddressBar
+        key={`address:${tab?.tabId ?? "none"}`}
+        environmentId={environmentId}
+        tab={tab}
+        streaming={streaming}
+        ready={tab !== null && streaming && canControl}
+        busy={openingTab}
+        onSubmitAddress={submitAddress}
+        onCommand={(input) => streamRef.current?.command(input)}
+        onPaste={() => streamRef.current?.paste()}
+      />
       {tab ? (
-        <>
-          <BrowserAddressBar
-            key={`address:${tab.tabId}`}
+        live ? (
+          <PreviewStreamWebView
+            key={`stream:${tab.tabId}`}
             environmentId={environmentId}
-            tab={tab}
-            streaming={streaming}
-            ready={streaming && canControl}
-            onCommand={(input) => streamRef.current?.command(input)}
-            onPaste={() => streamRef.current?.paste()}
+            threadId={threadId}
+            tabId={tab.tabId}
+            pdfUri={pdfUri}
+            ref={streamRef}
+            interactive
+            background={themeVariables["--color-sheet-solid"]}
+            onPictureInPicture={onPictureInPicture}
+            onStreamingChange={setStreaming}
+            onControl={(control) => setCanControl(control?.controller === "you")}
           />
-          {live ? (
-            <PreviewStreamWebView
-              key={`stream:${tab.tabId}`}
-              environmentId={environmentId}
-              threadId={threadId}
-              tabId={tab.tabId}
-              pdfUri={pdfUri}
-              ref={streamRef}
-              interactive
-              background={themeVariables["--color-sheet-solid"]}
-              onPictureInPicture={onPictureInPicture}
-              onStreamingChange={setStreaming}
-              onControl={(control) => setCanControl(control?.controller === "you")}
-            />
-          ) : (
-            <View className="flex-1" />
-          )}
-        </>
+        ) : (
+          <View className="flex-1" />
+        )
       ) : (
-        <View className="flex-1 justify-center gap-3 px-5">
-          <TextInput
-            accessibilityLabel="Address"
-            editable={!openingTab}
-            value={emptyAddress}
-            onChangeText={setEmptyAddress}
-            onSubmitEditing={() => void openAddress()}
-            placeholder="Enter a website address"
-            placeholderTextColorClassName="accent-placeholder"
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="go"
-            selectTextOnFocus
-            className="h-12 rounded-xl border border-input-border bg-input px-4 font-sans text-sm text-foreground"
-          />
-          <ControlPill
-            icon="arrow.up.right"
-            accessibilityLabel="Open address"
-            label="Open"
-            variant="primary"
-            disabled={openingTab || emptyAddress.trim().length === 0}
-            onPress={() => void openAddress()}
-          />
+        <View className="flex-1 items-center gap-3 px-5 pt-6">
+          {openError !== null ? (
+            <AppText selectable className="text-center text-sm text-danger-foreground">
+              {openError}
+            </AppText>
+          ) : null}
           <AppText className="text-center text-sm text-foreground-muted">
             {openingTab
               ? "Opening page…"
               : loaded
-                ? "Enter an address to open a browser tab."
-                : "Connecting to the browser…"}
+                ? "Enter a web address or a search to open a browser tab. Tabs stay in sync with the desktop browser."
+                : listError !== null || connectTimedOut
+                  ? "Could not reach the browser."
+                  : "Connecting to the browser…"}
           </AppText>
-          {!loaded && focused && foreground ? (
+          {!loaded && listError !== null ? (
+            <AppText selectable className="text-center text-xs text-foreground-muted">
+              {listError}
+            </AppText>
+          ) : null}
+          {!loaded && (listError !== null || connectTimedOut) ? (
+            <ControlPill
+              icon="arrow.clockwise"
+              accessibilityLabel="Retry connecting to the browser"
+              label="Retry"
+              variant="pill"
+              onPress={retryConnect}
+            />
+          ) : null}
+          {!loaded && listError === null && !connectTimedOut && focused && foreground ? (
             <AppActivityIndicator color={themeVariables["--color-icon"]} />
           ) : null}
         </View>
@@ -296,70 +333,92 @@ function BrowserAddressBar({
   tab,
   ready,
   streaming,
+  busy,
+  onSubmitAddress,
   onCommand,
   onPaste,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly tab: PreviewSessionSnapshot;
+  readonly tab: PreviewSessionSnapshot | null;
   readonly ready: boolean;
   readonly streaming: boolean;
+  readonly busy: boolean;
+  readonly onSubmitAddress: (address: string) => void;
   readonly onCommand: PreviewStreamRef["command"];
   readonly onPaste: () => void;
 }) {
-  const url = browserTabUrl(tab);
+  const url = tab ? browserTabUrl(tab) : "";
   const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? url;
+  // Without a tab the bar opens one; with a tab it navigates once the stream accepts input.
+  const editable = tab ? ready : !busy;
+  const canSubmit = editable && value.trim().length > 0;
   const submit = () => {
-    const value = draft ?? url;
+    if (!canSubmit) return;
     setDraft(null);
-    try {
-      onCommand({ type: "navigate", url: normalizePreviewUrl(value) });
-    } catch {
-      Dialog.alert("Could not open this address", "Enter an http or https URL.");
-    }
+    onSubmitAddress(value);
   };
   return (
     <View className="flex-row items-center gap-1 px-2 pb-2">
-      <ControlPill
-        icon="chevron.left"
-        accessibilityLabel="Back"
-        disabled={!ready || !tab.canGoBack}
-        onPress={() => onCommand({ type: "history", delta: -1 })}
-      />
-      <ControlPill
-        icon="chevron.right"
-        accessibilityLabel="Forward"
-        disabled={!ready || !tab.canGoForward}
-        onPress={() => onCommand({ type: "history", delta: 1 })}
-      />
+      {tab ? (
+        <>
+          <ControlPill
+            icon="chevron.left"
+            accessibilityLabel="Back"
+            disabled={!ready || !tab.canGoBack}
+            onPress={() => onCommand({ type: "history", delta: -1 })}
+          />
+          <ControlPill
+            icon="chevron.right"
+            accessibilityLabel="Forward"
+            disabled={!ready || !tab.canGoForward}
+            onPress={() => onCommand({ type: "history", delta: 1 })}
+          />
+        </>
+      ) : null}
       <TextInput
         accessibilityLabel="Address"
-        editable={ready}
-        value={draft ?? url}
+        editable={editable}
+        value={value}
         onChangeText={setDraft}
         onBlur={() => setDraft(null)}
         onSubmitEditing={submit}
-        placeholder="Enter a URL"
+        placeholder="Search or enter a web address"
         placeholderTextColorClassName="accent-placeholder"
         autoCapitalize="none"
         autoCorrect={false}
-        keyboardType="url"
+        // "url" keyboards can lack a space key, which a web search needs.
+        keyboardType="web-search"
         returnKeyType="go"
         selectTextOnFocus
         lineBreakModeIOS="tail"
         className="h-10 min-w-0 flex-1 rounded-full border border-input-border bg-input px-4 font-sans text-sm text-foreground"
       />
+      {/* Activates on press-in so the field's blur cannot discard the typed address first. */}
       <ControlPill
-        icon="arrow.clockwise"
-        accessibilityLabel="Reload page"
-        disabled={!ready}
-        onPress={() => onCommand({ type: "reload" })}
+        icon="arrow.up.right"
+        accessibilityLabel="Open address"
+        variant="primary"
+        activateOnPressIn
+        disabled={!canSubmit}
+        onPress={submit}
       />
-      <BrowserTabMenu
-        environmentId={environmentId}
-        tab={tab}
-        streaming={streaming}
-        onPaste={ready ? onPaste : undefined}
-      />
+      {tab ? (
+        <>
+          <ControlPill
+            icon="arrow.clockwise"
+            accessibilityLabel="Reload page"
+            disabled={!ready}
+            onPress={() => onCommand({ type: "reload" })}
+          />
+          <BrowserTabMenu
+            environmentId={environmentId}
+            tab={tab}
+            streaming={streaming}
+            onPaste={ready ? onPaste : undefined}
+          />
+        </>
+      ) : null}
     </View>
   );
 }
