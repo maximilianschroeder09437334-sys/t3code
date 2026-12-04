@@ -33,6 +33,7 @@ import {
 import { useLiveThreadLinkLabels } from "../../state/entities";
 import {
   isPendingUserInputOptionSelected,
+  resolvePendingUserInputAnswer,
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "../../lib/threadActivity";
@@ -124,6 +125,10 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
   const responseDisabled = !canRespond || isResponding;
+  const answeredCount = props.pendingUserInput.questions.filter(
+    (question) => resolvePendingUserInputAnswer(question, props.drafts[question.id]) !== null,
+  ).length;
+  const allAnswered = props.answers !== null;
   const setDirection = markdownProseDirection(
     props.pendingUserInput.questions
       .flatMap((question) => [
@@ -294,8 +299,8 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                         accessibilityState={{ checked: selected, disabled: responseDisabled }}
                         disabled={responseDisabled}
                         className={cn(
-                          "min-h-12 w-full rounded-2xl border px-3.5 py-3",
-                          selected ? "border-primary bg-primary/10" : "border-border bg-input",
+                          "min-h-12 w-full flex-row items-center gap-3 rounded-2xl border px-3.5 py-3",
+                          selected ? "border-primary bg-primary" : "border-border bg-input",
                         )}
                         onPress={() =>
                           props.onSelectOption(
@@ -305,11 +310,19 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                           )
                         }
                       >
+                        <SymbolView
+                          name={selected ? "checkmark.circle.fill" : "circle"}
+                          size={20}
+                          tintColorClassName={
+                            selected ? "accent-primary-foreground" : "accent-icon-muted"
+                          }
+                          type="monochrome"
+                        />
                         <View className="min-w-0 flex-1 gap-0.5">
                           <Text
                             className={cn(
                               "font-t3-bold text-sm",
-                              selected ? "text-foreground" : "text-foreground-secondary",
+                              selected ? "text-primary-foreground" : "text-foreground-secondary",
                             )}
                             style={proseDirectionStyle(option.label, setDirection)}
                           >
@@ -317,7 +330,10 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                           </Text>
                           {description ? (
                             <Text
-                              className="font-sans text-sm leading-5 text-foreground-muted"
+                              className={cn(
+                                "font-sans text-sm leading-5",
+                                selected ? "text-primary-foreground/80" : "text-foreground-muted",
+                              )}
                               style={proseDirectionStyle(description, setDirection)}
                             >
                               {description}
@@ -359,11 +375,17 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           );
         })}
       </ScrollView>
+      {allAnswered ? null : (
+        <Text className="font-sans text-xs text-foreground-tertiary">
+          {answeredCount} of {questionCount} answered. Pick an option or write a note for each
+          question to send.
+        </Text>
+      )}
       <Button
         label="Submit answers"
         fullWidth
-        tone={props.answers ? "primary" : "secondary"}
-        disabled={!props.canOperateThread || responseDisabled || props.answers === null}
+        tone={allAnswered ? "primary" : "secondary"}
+        disabled={!props.canOperateThread || responseDisabled || !allAnswered}
         onPress={() => void props.onSubmit()}
       />
       {props.pendingUserInput.dismissible ? (
