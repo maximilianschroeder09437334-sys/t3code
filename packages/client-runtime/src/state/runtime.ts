@@ -1033,6 +1033,31 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
   });
 }
 
+/** Fails with EnvironmentRpcUnavailableError when `effect` outlives `timeoutMs` (if set). */
+function withCommandTimeout<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  options: {
+    readonly label: string;
+    readonly environmentId: EnvironmentIdType;
+    readonly timeoutMs: number | undefined;
+  },
+): Effect.Effect<A, E | EnvironmentRpcUnavailableError, R> {
+  const { timeoutMs } = options;
+  if (timeoutMs === undefined) return effect;
+  return effect.pipe(
+    Effect.timeoutOrElse({
+      duration: timeoutMs,
+      orElse: () =>
+        Effect.fail(
+          new EnvironmentRpcUnavailableError({
+            environmentId: options.environmentId,
+            message: `${options.label} did not finish within ${Math.round(timeoutMs / 1000)} seconds.`,
+          }),
+        ),
+    }),
+  );
+}
+
 export function createEnvironmentRpcCommand<
   R,
   ER,
@@ -1066,6 +1091,11 @@ export function createEnvironmentRpcCommand<
       readonly environmentId: EnvironmentIdType;
       readonly input: NoInfer<Input>;
     }>;
+    /**
+     * Fails the command with EnvironmentRpcUnavailableError when authorization plus the
+     * request take longer than this. Keeps a hung request from blocking a serial lane.
+     */
+    readonly timeoutMs?: number;
     readonly onSuccess?: (
       target: {
         readonly environmentId: EnvironmentIdType;
@@ -1097,13 +1127,17 @@ export function createEnvironmentRpcCommand<
       let started: Started | undefined;
       // Routing requires consent on the origin as well as the actual destination.
       // The transport check below deliberately checks the destination again.
-      return permissions.authorize(registry, environmentId, input).pipe(
-        Effect.andThen(() => {
-          started = options.onStart?.(target, registry);
-          return (
-            options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
-          );
-        }),
+      return withCommandTimeout(
+        permissions.authorize(registry, environmentId, input).pipe(
+          Effect.andThen(() => {
+            started = options.onStart?.(target, registry);
+            return (
+              options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
+            );
+          }),
+        ),
+        { label: options.label, environmentId, timeoutMs: options.timeoutMs },
+      ).pipe(
         Effect.provideService(RpcPermissionGuard, {
           authorize: (id, method, payload) =>
             createCommandPermissions(runtime, method).authorize(registry, id, payload),

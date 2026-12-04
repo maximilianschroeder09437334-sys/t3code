@@ -82,3 +82,11 @@ it("records a list failure so the panel can stop waiting", () => {
   expect(model.state.listed).toBe(false);
   expect(model.applyList(list(1, []))?.listError).toBeNull();
 });
+
+it("clears a list failure while a retry is in flight", () => {
+  const model = createPreviewTabsModel();
+  expect(model.retryList()).toBeNull();
+  model.failList("offline");
+  expect(model.retryList()?.listError).toBeNull();
+  expect(model.state.listed).toBe(false);
+});
