@@ -235,8 +235,6 @@ describe("Home dashboard helpers", () => {
     ["missing", []],
     ["archived", [thread("s", { archivedAt: "2026-11-21T11:00:00.000Z" })]],
     ["deleted", [thread("s", { deletedAt: "2026-11-21T11:00:00.000Z" })]],
-    ["settled", [thread("s", { settledOverride: "settled" })]],
-    ["snoozed", [thread("s", { snoozedUntil: "2026-11-22T00:00:00.000Z" })]],
   ])("shows a superseded thread normally when its successor is %s", (_name, others) => {
     const rows = deriveHomeDashboardRows({
       projects: [project],
@@ -245,6 +243,19 @@ describe("Home dashboard helpers", () => {
     });
     expect(rows.map((row) => row.thread.id)).toEqual(["p"]);
   });
+
+  it.each([
+    ["settled", { settledOverride: "settled" }],
+    ["snoozed", { snoozedUntil: "2026-11-22T00:00:00.000Z" }],
+  ])(
+    "keeps a superseded thread out of the rows and in Settled when its successor is %s",
+    (_name, s) => {
+      const threads = [thread("p", superseded("s")), thread("s", s)];
+      const now = "2026-11-21T12:00:00.000Z";
+      expect(deriveHomeDashboardRows({ projects: [project], now, threads })).toEqual([]);
+      expect(deriveHomeParkedThreads({ threads, now }).settled.map((t) => t.id)).toContain("p");
+    },
+  );
 
   it("gives an unsettled predecessor (supersededBy null again) a normal row", () => {
     const rows = deriveHomeDashboardRows({

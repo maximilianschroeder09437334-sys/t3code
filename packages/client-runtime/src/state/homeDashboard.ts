@@ -161,7 +161,7 @@ export function deriveHomeDashboardRows(input: {
       candidate,
     ]),
   );
-  // A thread only folds under a successor that gets a row of its own; otherwise it shows normally.
+  // A thread folds under a successor that gets a row of its own.
   const rowCandidates = new Set(usable.filter((thread) => thread.settledOverride !== "settled"));
   const foldedBySuccessor = new Map<string, EnvironmentThreadShell[]>();
   for (const thread of input.threads) {
@@ -174,8 +174,17 @@ export function deriveHomeDashboardRows(input: {
     foldedBySuccessor.set(key, [...(foldedBySuccessor.get(key) ?? []), thread]);
   }
   const folded = new Set([...foldedBySuccessor.values()].flat());
+  // Same rule as deriveHomeParkedThreads and the Chats list: a thread with a live successor is
+  // listed under Settled, so it never gets an active row of its own (even when that successor is
+  // itself settled or snoozed and so has no row to fold under).
+  const liveSuccessors = resolveLiveSuccessorsByThreadKey(input.threads);
   const active = usable.filter(
-    (thread) => thread.settledOverride !== "settled" && !folded.has(thread),
+    (thread) =>
+      thread.settledOverride !== "settled" &&
+      !folded.has(thread) &&
+      !liveSuccessors.has(
+        scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+      ),
   );
   const newestByWorkstream = new Map<string, EnvironmentThreadShell>();
   for (const thread of active) {
