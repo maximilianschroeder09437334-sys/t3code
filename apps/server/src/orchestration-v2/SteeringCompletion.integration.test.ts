@@ -26,6 +26,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as DispatchHold from "./DispatchHold.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -3026,6 +3027,40 @@ const finishTurn = (
     });
     yield* Fiber.join(completed);
   });
+
+it.effect("queues sends while new runs are held and starts them when the hold is released", () =>
+  Effect.gen(function* () {
+    const { events, started, layer, startFirstTurn } =
+      yield* nextTurnSelectionHarness("update-dispatch-hold");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const hold = yield* DispatchHold.DispatchHold;
+      const threadId = yield* startFirstTurn;
+      yield* finishTurn(events, threadId, started[0]!);
+      yield* worker.drain();
+      yield* hold.hold;
+      yield* agentSend(threadId, "held-send");
+      yield* worker.drain();
+      const held = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.userMessageId === MessageId.make("message:held-send"),
+      );
+      assert.equal(held?.status, "queued");
+      assert.notEqual(held?.queueHeld, true);
+      assert.deepEqual(
+        started.map((turn) => turn.message.text),
+        ["first"],
+      );
+      yield* hold.release;
+      yield* orchestrator.resumeQueuedRuns;
+      yield* worker.drain();
+      assert.deepEqual(
+        started.map((turn) => turn.message.text),
+        ["first", "held-send"],
+      );
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(DispatchHold.layer))));
+  }),
+);
 
 it.effect(
   "completes a turn without waiting for a slow checkpoint, which holds only the next turn's start",

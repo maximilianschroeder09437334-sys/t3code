@@ -1,9 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeUtil from "node:util";
 import * as NodeCrypto from "node:crypto";
 
-import { CommandId, MessageId, RunId, type ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -14,36 +19,37 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import * as Config from "effect/Config";
 
 import * as ServerConfig from "../config.ts";
 import packageJson from "../../package.json" with { type: "json" };
+import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import * as Intent from "./SafeUpdateIntent.ts";
+import { UPDATE_WATCHDOG_PS1 } from "./watchdogScript.ts";
 
-const QUIESCE_POLL = Duration.seconds(5);
-const STATUS_POLL = Duration.seconds(2);
-/** The watchdog's own health-check window; the booted server waits a little longer for its verdict. */
-const ACK_TIMEOUT_SECONDS = 180;
-const STATUS_WAIT = Duration.seconds(ACK_TIMEOUT_SECONDS + 60);
-const isRunId = Schema.is(RunId);
-const decodeRunId = Schema.decodeUnknownEffect(RunId);
-const decodeFrozenCommand = Schema.decodeEffect(Intent.FrozenCommand, {
-  onExcessProperty: "error",
-});
-const encodeStatus = Schema.encodeEffect(Schema.fromJsonString(Intent.WatchdogStatus));
 const isSafeUpdateError = Schema.is(Intent.SafeUpdateError);
+const MINUTE = 60_000;
 
 export interface SafeUpdateStartInput {
-  readonly issuingThreadId?: ThreadId;
+  readonly issuingThreadId: ThreadId;
   readonly installerPath: string;
   readonly sha256: string;
   readonly targetVersion: string;
   readonly installDir?: string;
-  readonly quiesceTimeoutSeconds?: number;
+}
+
+export interface SafeUpdateEtaInput {
+  readonly threadId: ThreadId;
+  readonly minutes: number;
+  readonly savePoint: string;
+  readonly ready?: boolean;
 }
 
 /** Windows-only effects, behind a seam so the flow is testable anywhere. */
@@ -64,40 +70,74 @@ export class SafeUpdateHost extends Context.Service<
 export class SafeUpdateService extends Context.Service<
   SafeUpdateService,
   {
-    readonly start: (input: SafeUpdateStartInput) => Effect.Effect<
+    /** Queues an update; one at a time. */
+    readonly enqueue: (input: SafeUpdateStartInput) => Effect.Effect<
       {
         readonly intentId: string;
-        readonly pausedThreads: ReadonlyArray<Intent.PausedThread>;
+        readonly phase: Intent.UpdatePhase;
         readonly message: string;
       },
       Intent.SafeUpdateError
     >;
-    readonly prepareQuiescence: (
-      intent: Intent.SafeUpdateIntent,
-      timeout: Duration.Duration,
-    ) => Effect.Effect<Intent.SafeUpdateIntent, Intent.SafeUpdateError>;
-    readonly consumePending: Effect.Effect<
-      Option.Option<Intent.SafeUpdateOutcome>,
+    readonly reportEta: (input: SafeUpdateEtaInput) => Effect.Effect<
+      {
+        readonly intentId: string;
+        readonly phase: Intent.UpdatePhase;
+        readonly savePointAt: string | null;
+        readonly message: string;
+      },
       Intent.SafeUpdateError
     >;
+    /** Advances the active update by one tick; none when no update is active. */
+    readonly step: Effect.Effect<Option.Option<Intent.UpdatePhase>, Intent.SafeUpdateError>;
+    /** Resumes driving an update left by an earlier server, after startup. */
+    readonly consumePending: Effect.Effect<void>;
   }
 >()("t3/safeUpdate/SafeUpdateService") {}
 
 const failWith = (reason: string, cause?: unknown) =>
   new Intent.SafeUpdateError(cause === undefined ? { reason } : { reason, cause });
 
-export const make = Effect.fn("SafeUpdateService.make")(function* () {
+type Shell = OrchestrationV2ThreadShell;
+interface Observation {
+  readonly shells: ReadonlyMap<ThreadId, Shell>;
+  /** Every listed thread was read; quiescence is only judged on a complete read. */
+  readonly complete: boolean;
+}
+type NoticeKind = "eta_request" | "save_point" | "reminder";
+const NOTICE_ORDER: Record<NoticeKind, number> = { eta_request: 0, save_point: 1, reminder: 2 };
+
+const toMillis = (value: DateTime.DateTime | string | null | undefined) =>
+  value === null || value === undefined
+    ? undefined
+    : DateTime.toEpochMillis(typeof value === "string" ? DateTime.makeUnsafe(value) : value);
+const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
+
+export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
+  readonly runningVersion?: string;
+  /** Tests step the machine themselves. */
+  readonly drive?: boolean;
+}) {
   const fs = yield* FileSystem.FileSystem;
   const host = yield* SafeUpdateHost;
   const threads = yield* ThreadManagementService.ThreadManagementService;
-  const runningVersion = packageJson.version;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const hold = yield* DispatchHold.DispatchHold;
+  const limits = yield* SafeUpdateConfig.SafeUpdateConfig;
+  const scope = yield* Scope.Scope;
+  const runningVersion = options?.runningVersion ?? packageJson.version;
+  const boot = NodeCrypto.randomUUID();
   const journalLock = yield* Semaphore.make(1);
+  const driving = yield* Ref.make(false);
   const services = yield* Effect.context<
     ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
   >();
   const provide = <A, E>(
     effect: Effect.Effect<A, E, ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path>,
   ) => Effect.provide(effect, services);
+  const files = (id?: string) => provide(Intent.paths(id));
+  const persist = (intent: Intent.SafeUpdateIntent, now: number) =>
+    provide(Intent.withWriter((lease) => Intent.save({ ...intent, updatedAt: iso(now) }, lease)));
 
   const sha256 = (file: string) =>
     fs.stream(file).pipe(
@@ -108,400 +148,720 @@ export const make = Effect.fn("SafeUpdateService.make")(function* () {
       Effect.map((hash) => hash.digest("hex")),
     );
 
-  const liveShells = Effect.gen(function* () {
+  const observe = Effect.gen(function* () {
     const index = yield* threads.listActiveShellIndex();
-    const ids = index.map((entry) => entry.id);
-    const snapshot = (yield* threads.getShellSnapshot({ threadIds: ids })).threads;
-    const confirming = yield* threads.listActiveShellIndex();
-    const keys = (entries: ReadonlyArray<{ readonly id: ThreadId; readonly projectId: unknown }>) =>
-      entries
-        .map((entry) => [entry.id, entry.projectId] as const)
-        .sort((a, b) => a[0].localeCompare(b[0]));
-    if (
-      new Set(ids).size !== ids.length ||
-      new Set(snapshot.map((s) => s.id)).size !== snapshot.length ||
-      !NodeUtil.isDeepStrictEqual(keys(index), keys(snapshot)) ||
-      !NodeUtil.isDeepStrictEqual(keys(index), keys(confirming)) ||
-      snapshot.some(
-        (s) =>
-          typeof s.projectId !== "string" ||
-          (s.activeRunId !== null && !isRunId(s.activeRunId)) ||
-          s.pendingRuntimeRequest === undefined,
-      )
-    )
-      return yield* failWith("Authoritative snapshot is unknown or changed.");
-    return snapshot;
+    const snapshot = yield* threads.getShellSnapshot({ threadIds: index.map((entry) => entry.id) });
+    const shells = new Map(snapshot.threads.map((shell) => [shell.id, shell] as const));
+    return {
+      shells,
+      complete: index.every((entry) => shells.has(entry.id)),
+    } satisfies Observation;
   });
+  const busy = (shell: Shell) =>
+    Intent.busyReason({
+      ...shell,
+      pendingBackgroundTasks: shell.pendingBackgroundTasks ?? [],
+    });
+  const quiescent = (observation: Observation) =>
+    observation.complete &&
+    Array.from(observation.shells.values()).every((shell) => busy(shell) === undefined);
+  const busyList = (observation: Observation) =>
+    Array.from(observation.shells.values())
+      .flatMap((shell) => {
+        const reason = busy(shell);
+        return reason === undefined ? [] : [`${shell.title} (${reason})`];
+      })
+      .join(", ");
 
-  const prepareOwned = Effect.fn("SafeUpdateService.prepareQuiescence")(
-    function* (
-      initial: Intent.SafeUpdateIntent,
-      timeout: Duration.Duration,
-      lease: Intent.WriterLease,
-    ) {
-      let intent: Intent.SafeUpdateIntent = { ...initial, stage: "preparing" };
-      yield* provide(Intent.record(intent, lease));
-      const deadline = (yield* DateTime.now).pipe(DateTime.addDuration(timeout));
-      while (true) {
-        const observed = yield* liveShells;
-        const issuer = observed.find((s) => s.id === intent.issuingThreadId);
-        if (
-          (intent.issuingThreadId !== undefined && issuer === undefined) ||
-          (issuer && (issuer.activeRunId !== null || issuer.pendingRuntimeRequest !== null))
-        )
-          return yield* failWith("Active issuer cannot prepare quiescence.");
-        if (
-          intent.observations !== undefined &&
-          observed.some((s) => {
-            const original = intent.observations!.find((o) => o.threadId === s.id);
-            return (
-              original === undefined ||
-              original.projectId !== s.projectId ||
-              (s.activeRunId !== null && original.runId !== s.activeRunId)
-            );
-          })
-        )
-          return yield* failWith("Original observed run set changed.");
-        const state = Intent.quiesceState(observed);
-        if (intent.observations === undefined) {
-          intent = Object.assign({}, intent, {
-            observations: observed.map((s) => ({
-              threadId: s.id,
-              projectId: s.projectId,
-              runId: s.activeRunId,
-            })),
-          });
-          intent = yield* provide(Intent.save(intent, lease));
-        }
-        if (state.awaitingApproval.length === 0 && state.running.length === 0) {
-          intent = Object.assign({}, intent, {
-            stage: "quiescent" as const,
-            quiescedAt: DateTime.formatIso(yield* DateTime.now),
-          });
-          intent = yield* provide(Intent.save(intent, lease));
-          return intent;
-        }
-        if (DateTime.isGreaterThanOrEqualTo(yield* DateTime.now, deadline)) {
-          if (state.awaitingApproval.length > 0)
-            return yield* failWith("Not updating: waiting on approval.");
-          // Record the entire interrupt set before the first external effect.
-          intent = Object.assign({}, intent, {
-            pausedThreads: state.running.map((shell) => ({
-              threadId: shell.id,
-              title: shell.title,
-              phase: "interrupt_pending" as const,
-            })),
-          });
-          intent = yield* provide(Intent.save(intent, lease));
-          for (const shell of state.running) {
-            const refreshed = yield* liveShells;
-            if (
-              refreshed.some((s) => {
-                const original = intent.observations!.find((o) => o.threadId === s.id);
-                return (
-                  original === undefined ||
-                  original.projectId !== s.projectId ||
-                  (s.activeRunId !== null && original.runId !== s.activeRunId) ||
-                  s.pendingRuntimeRequest !== null
-                );
-              })
-            )
-              return yield* failWith("Original run set changed before interrupt.");
-            const current = refreshed.find((s) => s.id === shell.id);
-            if (
-              !current ||
-              current.projectId !== shell.projectId ||
-              current.pendingRuntimeRequest !== null ||
-              (current.activeRunId !== null && current.activeRunId !== shell.activeRunId)
-            )
-              return yield* failWith("Original interrupt run changed; recovery retained.");
-            if (current.activeRunId === null) continue;
-            const interruption = yield* threads.interruptThread({
-              runId: yield* decodeRunId(shell.activeRunId),
-              projectId: shell.projectId,
-              commandId: CommandId.make(`command:safe-update:${intent.id}:pause:${shell.id}`),
-              threadId: shell.id,
-              reason: "Paused for a T3 Code update; resumes after restart.",
-            });
-            intent = Object.assign({}, intent, {
-              pausedThreads: intent.pausedThreads.map((entry) =>
-                entry.threadId === shell.id
-                  ? { ...entry, phase: "interrupted" as const, interruptResult: interruption.type }
-                  : entry,
-              ),
-            });
-            intent = yield* provide(Intent.save(intent, lease));
-          }
-          // An interrupt request is not proof that the provider stopped.
-          const after = Intent.quiesceState(yield* liveShells);
-          if (after.running.length > 0 || after.awaitingApproval.length > 0) {
-            return yield* failWith("Interrupts requested; authoritative quiescence is not proven.");
-          }
-          intent = Object.assign({}, intent, {
-            stage: "quiescent" as const,
-            quiescedAt: DateTime.formatIso(yield* DateTime.now),
-          });
-          intent = yield* provide(Intent.save(intent, lease));
-          return intent;
-        }
-        yield* Effect.sleep(QUIESCE_POLL);
-      }
-    },
-    Effect.mapError((cause) =>
-      isSafeUpdateError(cause)
-        ? cause
-        : failWith("Could not prepare quiescence; recovery intent retained.", cause),
+  const send = (
+    intent: Intent.SafeUpdateIntent,
+    threadId: ThreadId,
+    kind: string,
+    text: string,
+    delivery: { readonly steerRunId: Shell["activeRunId"] },
+    outcome: "updated" | "completed" | "failed" = "updated",
+  ) =>
+    threads
+      .dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`command:safe-update:${intent.id}:${kind}:${threadId}`),
+        threadId,
+        messageId: MessageId.make(`message:safe-update:${intent.id}:${kind}:${threadId}`),
+        text,
+        notification: {
+          source: { kind: "system" },
+          outcome,
+          summary: `T3 Code update to ${intent.targetVersion}`,
+        },
+        attachments: [],
+        dispatchMode:
+          delivery.steerRunId === null
+            ? { type: "queue_after_active" }
+            : { type: "steer_active", targetRunId: delivery.steerRunId },
+        createdBy: "agent",
+        creationSource: "server",
+      })
+      .pipe(
+        Effect.as(true),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("safe update: message not delivered", { threadId, kind, cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
+
+  const releaseHold = hold.release.pipe(
+    Effect.andThen(orchestrator.resumeQueuedRuns),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("safe update: resuming held queues failed", { cause }),
     ),
   );
 
-  const prepareQuiescence = (initial: Intent.SafeUpdateIntent, timeout: Duration.Duration) =>
-    Intent.withWriter((lease) => prepareOwned(initial, timeout, lease)).pipe(
-      Effect.provide(services),
-      journalLock.withPermits(1),
-    );
-
-  const continueThread = Effect.fn("SafeUpdateService.continueThread")(function* (
-    command: Intent.FrozenCommand,
-  ) {
-    const received = yield* threads.hasReceipt(command.commandId);
-    const shell = yield* threads.getThreadShell(command.threadId);
-    if (
-      shell === null ||
-      shell.deletedAt !== null ||
-      shell.pendingRuntimeRequest !== null ||
-      (shell.activeRunId !== null && !isRunId(shell.activeRunId)) ||
-      (!received && shell.activeRunId !== null)
-    )
-      return yield* failWith("Continuation target is unavailable or active; recovery retained.");
-    // Receipt presence is a replay hint only. Acknowledgement requires dispatch returning.
-    yield* threads.dispatch(command);
+  const involve = (shell: Shell): Intent.InvolvedThread => ({
+    threadId: shell.id,
+    title: shell.title,
+    lastRunId: shell.latestRunId ?? shell.activeRunId,
+    lastActivityAt:
+      Option.fromNullishOr(toMillis(shell.latestRunCompletedAt ?? shell.latestRunStartedAt)).pipe(
+        Option.map(iso),
+        Option.getOrNull,
+      ),
+    phase: "involved",
   });
 
-  const start: SafeUpdateService["Service"]["start"] = Effect.fn("SafeUpdateService.start")(
-    function* (input) {
-      if (host.platform !== "win32") {
-        return yield* failWith("t3_safe_update installs desktop builds on Windows hosts only.");
-      }
-      const pendingIntent = yield* provide(Intent.readPending());
-      if (Option.isSome(pendingIntent) && !Intent.isClientIntent(pendingIntent.value)) {
-        return yield* failWith("Another T3 Code update is already pending.");
-      }
+  /** Brings every running thread into the update and gives it the notice it has not had yet. */
+  const notifyRunning = Effect.fn("SafeUpdateService.notifyRunning")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    kind: NoticeKind,
+    text: string,
+  ) {
+    const known = new Set(intent.threads.map((thread) => thread.threadId));
+    const joined = Array.from(observation.shells.values())
+      .filter((shell) => shell.activeRunId !== null && !known.has(shell.id))
+      .map(involve);
+    const next: Array<Intent.InvolvedThread> = [];
+    for (const thread of [...intent.threads, ...joined]) {
+      const shell = observation.shells.get(thread.threadId);
+      const due =
+        shell !== undefined &&
+        shell.activeRunId !== null &&
+        (thread.notice === undefined || NOTICE_ORDER[thread.notice] < NOTICE_ORDER[kind]);
+      const delivered =
+        due && (yield* send(intent, thread.threadId, kind, text, { steerRunId: shell.activeRunId }));
+      next.push(delivered ? { ...thread, notice: kind } : thread);
+    }
+    return { ...intent, threads: next };
+  });
 
-      // Preflight
-      const installDir = input.installDir ?? Option.getOrUndefined(host.defaultInstallDir);
-      if (installDir === undefined) {
-        return yield* failWith("Could not find the T3 Code install directory; pass installDir.");
+  const enterQuiescing = Effect.fn("SafeUpdateService.enterQuiescing")(function* (
+    intent: Intent.SafeUpdateIntent,
+    now: number,
+  ) {
+    yield* hold.hold;
+    const targetAt = Math.min(toMillis(intent.targetAt) ?? now, now);
+    return yield* persist(
+      {
+        ...intent,
+        phase: "quiescing",
+        targetAt: iso(targetAt),
+        graceUntil: iso(Math.max(toMillis(intent.targetAt) ?? now, now) + limits.graceMinutes * MINUTE),
+      },
+      now,
+    );
+  });
+
+  /** Before anything was paused: tell everyone involved, release held runs. */
+  const cancel = Effect.fn("SafeUpdateService.cancel")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    reason: string,
+    now: number,
+  ) {
+    yield* releaseHold;
+    for (const thread of intent.threads) {
+      const steerRunId = observation.shells.get(thread.threadId)?.activeRunId ?? null;
+      if (thread.threadId === intent.issuingThreadId) {
+        yield* send(
+          intent,
+          thread.threadId,
+          "alert-cancelled",
+          `The T3 Code update to ${intent.targetVersion} was cancelled: ${reason} Nothing was installed and held messages are released. Tell the user with t3_user_ping.`,
+          { steerRunId },
+          "failed",
+        );
+      } else if (thread.notice !== undefined) {
+        yield* send(
+          intent,
+          thread.threadId,
+          "cancelled",
+          `The T3 Code update to ${intent.targetVersion} was cancelled. Continue your work.`,
+          { steerRunId },
+        );
       }
+    }
+    return yield* persist({ ...intent, phase: "cancelled", endReason: reason }, now);
+  });
+
+  /** After the pause list exists: every paused thread is continued with this outcome. */
+  const startResuming = Effect.fn("SafeUpdateService.startResuming")(function* (
+    intent: Intent.SafeUpdateIntent,
+    outcome: { readonly result: Intent.UpdateOutcome; readonly detail: string },
+    now: number,
+  ) {
+    yield* releaseHold;
+    return yield* persist(
+      {
+        ...intent,
+        phase: "resuming",
+        ownerBoot: boot,
+        outcome: { ...outcome, logPath: (yield* files(intent.id)).log },
+      },
+      now,
+    );
+  });
+
+  const launchWatchdog = Effect.fn("SafeUpdateService.launchWatchdog")(function* (
+    intent: Intent.SafeUpdateIntent,
+  ) {
+    const paths = yield* files(intent.id);
+    yield* provide(
+      Intent.withWriter((lease) =>
+        Intent.writePlan(
+          {
+            id: intent.id,
+            installerPath: intent.installerPath,
+            sha256: intent.sha256,
+            targetVersion: intent.targetVersion,
+            fromVersion: intent.fromVersion,
+            installDir: intent.installDir,
+            statusFile: paths.status,
+            goFile: paths.go,
+            ackFile: paths.ack,
+            logFile: paths.log,
+            rollbackDir: paths.rollback,
+            goTimeoutSeconds: limits.goTimeoutMinutes * 60,
+            ackTimeoutSeconds: limits.ackTimeoutSeconds,
+          },
+          lease,
+        ),
+      ),
+    );
+    yield* fs.writeFileString(paths.script, UPDATE_WATCHDOG_PS1);
+    yield* host.launchWatchdog({
+      taskName: `T3CodeSafeUpdate-${intent.id}`,
+      scriptFile: paths.script,
+      planFile: paths.plan,
+    });
+  });
+
+  /** The server that finds an update left by another process. */
+  const adopt = Effect.fn("SafeUpdateService.adopt")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    if (Intent.isPreHandoff(intent.phase))
+      return yield* cancel(
+        { ...intent, ownerBoot: boot },
+        observation,
+        "T3 Code restarted before the update was handed to the watchdog.",
+        now,
+      );
+    if (intent.phase === "handed_to_watchdog" && intent.watchdog?.goAt === undefined)
+      return yield* startResuming(
+        intent,
+        {
+          result: "failed",
+          detail: "T3 Code restarted before the watchdog was released; nothing was installed.",
+        },
+        now,
+      );
+    if (intent.phase === "handed_to_watchdog" && intent.watchdog !== undefined)
+      return yield* persist(
+        { ...intent, ownerBoot: boot, watchdog: { ...intent.watchdog, verdictWaitFrom: iso(now) } },
+        now,
+      );
+    return yield* persist({ ...intent, ownerBoot: boot }, now);
+  });
+
+  const collect = Effect.fn("SafeUpdateService.collect")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    let next = yield* notifyRunning(
+      intent,
+      observation,
+      "eta_request",
+      Intent.etaRequestText(intent),
+    );
+    if (quiescent(observation)) return yield* enterQuiescing(next, now);
+    const waitingOn = next.threads.filter(
+      (thread) =>
+        thread.eta === undefined && observation.shells.get(thread.threadId)?.activeRunId != null,
+    );
+    if (waitingOn.length > 0 && now < (toMillis(next.etaDeadline) ?? now))
+      return yield* persist(next, now);
+    const latest = Math.max(
+      now,
+      ...next.threads.flatMap((thread) =>
+        thread.eta === undefined
+          ? []
+          : [(toMillis(thread.eta.reportedAt) ?? now) + thread.eta.minutes * MINUTE],
+      ),
+    );
+    const targetAt = Math.min(latest, now + limits.alignedCapMinutes * MINUTE);
+    next = { ...next, phase: "aligned_wait", targetAt: iso(targetAt) };
+    next = yield* notifyRunning(
+      next,
+      observation,
+      "save_point",
+      Intent.savePointText(next, targetAt, now),
+    );
+    return yield* persist(next, now);
+  });
+
+  const alignedWait = Effect.fn("SafeUpdateService.alignedWait")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    const targetAt = toMillis(intent.targetAt) ?? now;
+    let next = yield* notifyRunning(
+      intent,
+      observation,
+      "save_point",
+      Intent.savePointText(intent, targetAt, now),
+    );
+    if (quiescent(observation)) return yield* enterQuiescing(next, now);
+    if (now < targetAt) return yield* persist(next, now);
+    const reminded: Array<Intent.InvolvedThread> = [];
+    for (const thread of next.threads) {
+      const steerRunId = observation.shells.get(thread.threadId)?.activeRunId ?? null;
+      const due = thread.eta === undefined && steerRunId !== null && thread.notice !== "reminder";
+      const delivered =
+        due &&
+        (yield* send(next, thread.threadId, "reminder", Intent.reminderText(next), { steerRunId }));
+      reminded.push(delivered ? { ...thread, notice: "reminder" } : thread);
+    }
+    next = { ...next, threads: reminded };
+    return yield* enterQuiescing(next, now);
+  });
+
+  const quiesce = Effect.fn("SafeUpdateService.quiesce")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    const targetAt = toMillis(intent.targetAt) ?? now;
+    const next = yield* notifyRunning(
+      intent,
+      observation,
+      "save_point",
+      Intent.savePointText(intent, targetAt, now),
+    );
+    if (!quiescent(observation)) {
+      if (now < (toMillis(next.graceUntil) ?? now))
+        return yield* persist(next, now);
+      return yield* cancel(
+        next,
+        observation,
+        `threads were not at a safe point ${limits.graceMinutes} min after the save point: ${busyList(observation) || "thread state unreadable"}.`,
+        now,
+      );
+    }
+    const paused = yield* persist(
+      {
+        ...next,
+        phase: "handed_to_watchdog",
+        threads: next.threads.map((thread) => {
+          const shell = observation.shells.get(thread.threadId);
+          const seen = shell === undefined ? thread : involve(shell);
+          return {
+            ...thread,
+            lastRunId: seen.lastRunId,
+            lastActivityAt: seen.lastActivityAt,
+            phase: "paused" as const,
+          };
+        }),
+        watchdog: { launchedAt: iso(now) },
+      },
+      now,
+    );
+    const launched = yield* launchWatchdog(paused).pipe(Effect.result);
+    if (launched._tag === "Failure")
+      return yield* startResuming(
+        paused,
+        { result: "failed", detail: `The update watchdog could not start: ${launched.failure.message}` },
+        now,
+      );
+    return paused;
+  });
+
+  const watch = Effect.fn("SafeUpdateService.watch")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    const watchdog = intent.watchdog ?? { launchedAt: iso(now) };
+    const status = yield* provide(Intent.readStatus(intent.id));
+    const final = Option.isSome(status) && status.value.id === intent.id && status.value.outcome !== "pending";
+    if (watchdog.verdictWaitFrom !== undefined) {
+      let next = intent;
+      if (
+        watchdog.acknowledgedAt === undefined &&
+        Intent.acknowledgesHealth(intent, status, runningVersion)
+      ) {
+        yield* provide(
+          Intent.withWriter((lease) => Intent.writeAck(intent.id, runningVersion, lease)),
+        );
+        next = yield* persist({ ...next, watchdog: { ...watchdog, acknowledgedAt: iso(now) } }, now);
+      }
+      if (
+        final ||
+        now >= (toMillis(watchdog.verdictWaitFrom) ?? now) + limits.verdictWaitMinutes * MINUTE
+      )
+        return yield* startResuming(next, Intent.resolveOutcome(next, status, runningVersion), now);
+      return next;
+    }
+    if (watchdog.goAt !== undefined) {
+      // Released: the watchdog closes T3 next. Held runs stay held unless it gives up.
+      if (final)
+        return yield* startResuming(intent, Intent.resolveOutcome(intent, status, runningVersion), now);
+      if (
+        watchdog.stallReportedAt === undefined &&
+        now >= (toMillis(watchdog.goAt) ?? now) + limits.closeStallMinutes * MINUTE
+      ) {
+        yield* Effect.logWarning("safe update: the watchdog has not closed T3 Code", {
+          intentId: intent.id,
+        });
+        return yield* persist({ ...intent, watchdog: { ...watchdog, stallReportedAt: iso(now) } }, now);
+      }
+      return intent;
+    }
+    if (final)
+      return yield* startResuming(
+        intent,
+        { result: "failed", detail: `The watchdog stopped before installing: ${status.value.message}` },
+        now,
+      );
+    if (Intent.rollbackProven(intent, status) && quiescent(observation)) {
+      const released = yield* provide(Intent.requireRollbackSafety(intent)).pipe(
+        Effect.andThen(
+          provide(Intent.withWriter((lease) => Intent.writeGo(intent.id, iso(now), lease))),
+        ),
+        Effect.result,
+      );
+      if (released._tag === "Success")
+        return yield* persist({ ...intent, watchdog: { ...watchdog, goAt: iso(now) } }, now);
+    }
+    if (now >= (toMillis(watchdog.launchedAt) ?? now) + limits.armTimeoutMinutes * MINUTE)
+      return yield* startResuming(
+        intent,
+        {
+          result: "failed",
+          detail: Intent.rollbackProven(intent, status)
+            ? `Threads did not stay at a safe point: ${busyList(observation) || "thread state unreadable"}.`
+            : `The watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min.`,
+        },
+        now,
+      );
+    return intent;
+  });
+
+  const resume = Effect.fn("SafeUpdateService.resume")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    const outcome = intent.outcome?.result ?? "unknown";
+    const continueThread = (thread: Intent.InvolvedThread, kind: string) =>
+      send(
+        intent,
+        thread.threadId,
+        kind,
+        Intent.continuationText(intent, thread.threadId),
+        { steerRunId: null },
+        thread.threadId === intent.issuingThreadId
+          ? outcome === "installed"
+            ? "completed"
+            : "failed"
+          : "updated",
+      );
+    const next: Array<Intent.InvolvedThread> = [];
+    for (const thread of intent.threads) {
+      if (thread.phase === "paused") {
+        yield* continueThread(thread, "continue");
+        next.push({
+          ...thread,
+          phase: "continued",
+          continuationSentAt: iso(now),
+          continuationAttempts: 1,
+        });
+        continue;
+      }
+      if (thread.phase !== "continued") {
+        next.push(thread);
+        continue;
+      }
+      const sentAt = toMillis(thread.continuationSentAt) ?? now;
+      const started = toMillis(observation.shells.get(thread.threadId)?.latestRunStartedAt);
+      if (started !== undefined && started >= sentAt) {
+        next.push({ ...thread, phase: "picked_up" });
+      } else if (now < sentAt + limits.pickupMinutes * MINUTE) {
+        next.push(thread);
+      } else if ((thread.continuationAttempts ?? 1) < 2) {
+        yield* continueThread(thread, "continue-retry");
+        next.push({ ...thread, continuationSentAt: iso(now), continuationAttempts: 2 });
+      } else {
+        next.push({ ...thread, phase: "not_picked_up" });
+      }
+    }
+    let resumed: Intent.SafeUpdateIntent = { ...intent, threads: next };
+    if (next.some((thread) => thread.phase === "continued"))
+      return yield* persist(resumed, now);
+    const missing = next.filter((thread) => thread.phase === "not_picked_up");
+    if (missing.length > 0)
+      yield* send(
+        resumed,
+        intent.issuingThreadId,
+        "alert-pickup",
+        `After the T3 Code update to ${intent.targetVersion} (${outcome.replace("_", " ")}), these threads did not start a run within ${limits.pickupMinutes} min of their continuation, sent twice: ${missing.map((thread) => `${thread.title} (${thread.threadId})`).join(", ")}. Check them and tell the user with t3_user_ping.`,
+        { steerRunId: observation.shells.get(intent.issuingThreadId)?.activeRunId ?? null },
+        "failed",
+      );
+    resumed = {
+      ...resumed,
+      phase: outcome === "installed" ? "done" : outcome === "rolled_back" ? "rolled_back" : "failed",
+      pickup: {
+        checkedAt: iso(now),
+        pickedUp: next.filter((thread) => thread.phase === "picked_up").map((thread) => thread.threadId),
+        missing: missing.map((thread) => thread.threadId),
+      },
+    };
+    return yield* persist(resumed, now);
+  });
+
+  const step: SafeUpdateService["Service"]["step"] = journalLock
+    .withPermits(1)(
+      Effect.gen(function* () {
+        const pending = yield* provide(Intent.readPending());
+        if (Option.isNone(pending)) return Option.none<Intent.UpdatePhase>();
+        let intent = pending.value;
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const observation = yield* observe;
+        if (!Intent.isTerminal(intent.phase) && intent.ownerBoot !== boot)
+          intent = yield* adopt(intent, observation, now);
+        const before = intent.phase;
+        switch (intent.phase) {
+          case "queued":
+            intent = yield* persist(
+              {
+                ...(yield* notifyRunning(
+                  intent,
+                  observation,
+                  "eta_request",
+                  Intent.etaRequestText(intent),
+                )),
+                phase: "collecting_eta",
+                etaDeadline: iso(now + limits.etaReplyMinutes * MINUTE),
+              },
+              now,
+            );
+            break;
+          case "collecting_eta":
+            intent = yield* collect(intent, observation, now);
+            break;
+          case "aligned_wait":
+            intent = yield* alignedWait(intent, observation, now);
+            break;
+          case "quiescing":
+            intent = yield* quiesce(intent, observation, now);
+            break;
+          case "handed_to_watchdog":
+            intent = yield* watch(intent, observation, now);
+            break;
+          case "resuming":
+            intent = yield* resume(intent, observation, now);
+            break;
+        }
+        // Entering quiescence holds new runs; judge it on a read taken after the hold.
+        if (before !== "quiescing" && intent.phase === "quiescing")
+          intent = yield* quiesce(intent, yield* observe, now);
+        if (before !== "resuming" && intent.phase === "resuming")
+          intent = yield* resume(intent, observation, now);
+        if (Intent.isTerminal(intent.phase)) {
+          const final = intent;
+          yield* provide(Intent.withWriter((lease) => Intent.archive(final, lease)));
+        }
+        return Option.some(intent.phase);
+      }),
+    )
+    .pipe(
+      Effect.mapError((cause) =>
+        isSafeUpdateError(cause) ? cause : failWith("Safe update step failed.", cause),
+      ),
+      Effect.withSpan("SafeUpdateService.step"),
+    );
+
+  const drive = Effect.gen(function* () {
+    while (true) {
+      const phase = yield* step.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("safe update: step failed; retrying", { cause }).pipe(
+            Effect.as(Option.some<Intent.UpdatePhase>("queued")),
+          ),
+        ),
+      );
+      if (Option.isNone(phase) || Intent.isTerminal(phase.value)) return;
+      yield* Effect.sleep(Duration.seconds(limits.pollSeconds));
+    }
+  }).pipe(Effect.ensuring(Ref.set(driving, false)));
+
+  const ensureDriving = options?.drive === false
+    ? Effect.void
+    : Ref.getAndSet(driving, true).pipe(
+        Effect.flatMap((already) => (already ? Effect.void : Effect.asVoid(Effect.forkIn(drive, scope)))),
+      );
+
+  const enqueue: SafeUpdateService["Service"]["enqueue"] = Effect.fn("SafeUpdateService.enqueue")(
+    function* (input) {
+      if (host.platform !== "win32")
+        return yield* failWith("t3_safe_update installs desktop builds on Windows hosts only.");
+      const pending = yield* provide(Intent.readPending()).pipe(
+        Effect.mapError((cause) =>
+          failWith("An unreadable update record is pending; nothing was queued.", cause),
+        ),
+      );
+      if (Option.isSome(pending) && !Intent.isTerminal(pending.value.phase))
+        return yield* failWith(
+          `Another T3 Code update (to ${pending.value.targetVersion}) is already ${pending.value.phase.replace("_", " ")}.`,
+        );
+      const installDir = input.installDir ?? Option.getOrUndefined(host.defaultInstallDir);
+      if (installDir === undefined)
+        return yield* failWith("Could not find the T3 Code install directory; pass installDir.");
       const exeName = (yield* fs
         .readDirectory(installDir)
         .pipe(Effect.orElseSucceed(() => []))).find(
         (name) => /^T3 Code.*\.exe$/i.test(name) && !/^Uninstall/i.test(name),
       );
-      if (exeName === undefined) {
-        return yield* failWith(`No T3 Code executable in ${installDir}.`);
-      }
-      const actualSha = yield* sha256(input.installerPath).pipe(
+      if (exeName === undefined) return yield* failWith(`No T3 Code executable in ${installDir}.`);
+      const expected = input.sha256.trim().toLowerCase();
+      const actual = yield* sha256(input.installerPath).pipe(
         Effect.mapError((cause) => failWith(`Cannot read ${input.installerPath}.`, cause)),
       );
-      if (actualSha !== input.sha256.trim().toLowerCase()) {
+      if (actual !== expected)
         return yield* failWith(
-          `SHA-256 mismatch: expected ${input.sha256}, artifact is ${actualSha}. Nothing changed.`,
+          `SHA-256 mismatch: expected ${input.sha256}, artifact is ${actual}. Nothing changed.`,
         );
-      }
       const artifactVersion = yield* host.fileVersion(input.installerPath);
-      const versionMatches = Option.contains(artifactVersion, input.targetVersion);
-      if (!versionMatches) {
+      if (!Option.contains(artifactVersion, input.targetVersion))
         return yield* failWith(
           `The artifact does not identify itself as ${input.targetVersion} (file version ${Option.getOrElse(artifactVersion, () => "none")}).`,
         );
-      }
-      return yield* Intent.requireRollbackSafety;
+      const issuer = yield* threads.getThreadShell(input.issuingThreadId);
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const intent: Intent.SafeUpdateIntent = {
+        version: 2,
+        id: `update-${now}-${NodeCrypto.randomBytes(3).toString("hex")}`,
+        revision: 0,
+        ownerBoot: boot,
+        createdAt: iso(now),
+        updatedAt: iso(now),
+        issuingThreadId: input.issuingThreadId,
+        issuerTitle: issuer?.title ?? input.issuingThreadId,
+        installerPath: input.installerPath,
+        sha256: expected,
+        targetVersion: input.targetVersion,
+        fromVersion: runningVersion,
+        installDir,
+        phase: "queued",
+        threads:
+          issuer === null
+            ? []
+            : [{ ...involve(issuer), notice: "eta_request" as const }],
+      };
+      yield* journalLock.withPermits(1)(
+        provide(Intent.withWriter((lease) => Intent.record(intent, lease))),
+      );
+      yield* ensureDriving;
+      return {
+        intentId: intent.id,
+        phase: intent.phase,
+        message: `Update to ${input.targetVersion} queued. Every thread with an active run is asked for an ETA. Answer for this thread too with t3_update_eta { minutes, savePoint }, work to that save point (commit/push, stop background jobs and subagents) and end your turn. Nothing is interrupted; after the restart this thread is continued with the result.`,
+      };
     },
     Effect.mapError((cause) =>
       isSafeUpdateError(cause) ? cause : failWith("Update preflight failed.", cause),
     ),
   );
 
-  const awaitWatchdogVerdict = Effect.fn("SafeUpdateService.awaitWatchdogVerdict")(function* (
-    intent: Intent.SafeUpdateIntent,
-    lease: Intent.WriterLease,
-  ) {
-    let acked = false;
-    const deadline = (yield* DateTime.now).pipe(DateTime.addDuration(STATUS_WAIT));
-    while (true) {
-      const status = yield* provide(Intent.readStatus(intent.id));
-      if (Option.isSome(status) && status.value.outcome !== "pending") return status;
-      if (!acked && Intent.acknowledgesHealth(intent, status, runningVersion)) {
-        yield* provide(Intent.writeAck(intent.id, runningVersion, lease));
-        acked = true;
-      }
-      if (DateTime.isGreaterThanOrEqualTo(yield* DateTime.now, deadline)) return status;
-      yield* Effect.sleep(STATUS_POLL);
-    }
-  });
-
-  const consumePending: SafeUpdateService["Service"]["consumePending"] = Intent.withWriter(
-    (lease) =>
-      Effect.gen(function* () {
-        const pending = yield* provide(Intent.readPending());
-        if (Option.isNone(pending)) return Option.none();
-        const intent = pending.value;
-        const observedNow = yield* liveShells;
-        if (observedNow.some((s) => s.pendingRuntimeRequest !== null))
-          return yield* failWith("Recovery is blocked by an approval.");
-        if (
-          intent.frozenRecovery === undefined &&
-          (intent.recoveryOutcome !== undefined ||
-            intent.issuerPhase !== undefined ||
-            intent.issuerAcknowledged === true ||
-            intent.pausedThreads.some(
-              (s) => s.phase === "dispatch_pending" || s.phase === "acknowledged",
-            ))
-        )
-          return yield* failWith("Legacy attempted recovery has no supported frozen envelope.");
-        const recipients = [
-          ...intent.pausedThreads.map((s) => s.threadId),
-          ...(intent.issuingThreadId === undefined ? [] : [intent.issuingThreadId]),
-        ];
-        if (new Set(recipients).size !== recipients.length)
-          return yield* failWith("Issuer/paused recipient collision; recovery retained.");
-        let journal = intent;
-        if (journal.frozenRecovery === undefined) {
-          const observations = observedNow;
-          const unarmed = intent.stage === "preparing" || intent.stage === "quiescent";
-          const status =
-            intent.method === "installer" && !unarmed
-              ? yield* awaitWatchdogVerdict(intent, lease)
-              : Option.none<Intent.WatchdogStatus>();
-          const result = Intent.resolveOutcome(intent, status, runningVersion);
-          const commands: Intent.FrozenCommand[] = [];
-          for (const threadId of recipients) {
-            const shell = yield* threads.getThreadShell(threadId);
-            if (
-              shell === null ||
-              shell.deletedAt !== null ||
-              shell.pendingRuntimeRequest !== null ||
-              shell.activeRunId !== null
-            )
-              return yield* failWith("Recovery target unavailable or active before freezing.");
-            const issuer = threadId === intent.issuingThreadId;
-            const text = issuer
-              ? Intent.issuerContinuationText(intent, result)
-              : Intent.pausedContinuationText(intent, result);
-            const command = yield* decodeFrozenCommand({
-              type: "message.dispatch",
-              commandId: CommandId.make(`command:safe-update:${intent.id}:${threadId}`),
-              threadId,
-              messageId: MessageId.make(`message:safe-update:${intent.id}:${threadId}`),
-              text,
-              notification: {
-                source: { kind: "system" },
-                outcome: "updated",
-                summary: issuer
-                  ? `Update to ${intent.targetVersion}: ${result.outcome}`
-                  : "Update continuation requested",
-                detail: text,
-              },
-              attachments: [],
-              modelSelection: shell.modelSelection,
-              dispatchMode: { type: "start_immediately" },
-              createdBy: "agent",
-              creationSource: "server",
-            });
-            commands.push(command);
-          }
-          journal = {
-            ...intent,
-            stage: "recovering",
-            recoveryOutcome: result.outcome,
-            observations:
-              intent.observations ??
-              observations.map((s) => ({
-                threadId: s.id,
-                projectId: s.projectId,
-                runId: s.activeRunId,
-              })),
-            frozenRecovery: {
-              version: 1,
-              ...result,
-              basis: {
-                runningVersion,
-                status: Option.isSome(status) ? yield* encodeStatus(status.value) : null,
-                stage: intent.stage ?? null,
-              },
-              commands,
-            },
-          };
-          journal = yield* provide(Intent.save(journal, lease));
-        }
-        const frozen = journal.frozenRecovery!;
-        if (
-          frozen.commands.length !== recipients.length ||
-          new Set(frozen.commands.map((c) => c.threadId)).size !== recipients.length ||
-          frozen.commands.some(
-            (c) =>
-              !recipients.includes(c.threadId) ||
-              c.commandId !== `command:safe-update:${intent.id}:${c.threadId}` ||
-              c.messageId !== `message:safe-update:${intent.id}:${c.threadId}`,
-          )
-        )
-          return yield* failWith("Unsupported frozen recipient identity.");
-        for (const paused of journal.pausedThreads) {
-          if (paused.phase === "acknowledged") continue;
-          // Wait for uncertain/partial interrupts to settle; never start over live work.
-          const shell = yield* threads.getThreadShell(paused.threadId);
-          const accepted = yield* threads.hasReceipt(
-            CommandId.make(`command:safe-update:${intent.id}:${paused.threadId}`),
-          );
-          if (
-            !accepted &&
-            (shell === null || shell.activeRunId !== null || shell.pendingRuntimeRequest !== null)
-          ) {
+  const reportEta: SafeUpdateService["Service"]["reportEta"] = Effect.fn(
+    "SafeUpdateService.reportEta",
+  )(
+    function* (input) {
+      if (!Number.isFinite(input.minutes) || input.minutes < 0)
+        return yield* failWith("minutes must be zero or more.");
+      return yield* journalLock.withPermits(1)(
+        Effect.gen(function* () {
+          const pending = yield* provide(Intent.readPending());
+          if (Option.isNone(pending) || Intent.isTerminal(pending.value.phase))
+            return yield* failWith("No T3 Code update is queued.");
+          const intent = pending.value;
+          if (!Intent.isPreHandoff(intent.phase))
             return yield* failWith(
-              "Interrupted thread is not quiescent; continuation remains recoverable.",
+              `The update to ${intent.targetVersion} is past its save point (${intent.phase.replace(/_/g, " ")}).`,
             );
-          }
-          journal = Object.assign({}, journal, {
-            pausedThreads: journal.pausedThreads.map((entry) =>
-              entry.threadId === paused.threadId
-                ? { ...entry, phase: "dispatch_pending" as const }
-                : entry,
-            ),
-          });
-          journal = yield* provide(Intent.save(journal, lease));
-          yield* continueThread(frozen.commands.find((c) => c.threadId === paused.threadId)!);
-          journal = Object.assign({}, journal, {
-            pausedThreads: journal.pausedThreads.map((entry) =>
-              entry.threadId === paused.threadId
-                ? { ...entry, phase: "acknowledged" as const }
-                : entry,
-            ),
-          });
-          journal = yield* provide(Intent.save(journal, lease));
-        }
-        const issuer = journal.issuingThreadId;
-        if (issuer !== undefined && journal.issuerAcknowledged !== true) {
-          journal = { ...journal, issuerPhase: "dispatch_pending" };
-          journal = yield* provide(Intent.save(journal, lease));
-          yield* continueThread(frozen.commands.find((c) => c.threadId === issuer)!);
-          journal = { ...journal, issuerAcknowledged: true, issuerPhase: "acknowledged" };
-          journal = yield* provide(Intent.save(journal, lease));
-        }
-        yield* provide(Intent.complete(journal, lease));
-        return Option.some(frozen.outcome);
-      }),
-  ).pipe(
-    Effect.provide(services),
+          const now = DateTime.toEpochMillis(yield* DateTime.now);
+          const eta: Intent.EtaReport = {
+            minutes: input.minutes,
+            savePoint: input.savePoint,
+            ready: input.ready ?? false,
+            reportedAt: iso(now),
+          };
+          const known = intent.threads.some((thread) => thread.threadId === input.threadId);
+          const joined = known ? undefined : yield* threads.getThreadShell(input.threadId);
+          const saved = yield* persist(
+            {
+              ...intent,
+              threads: [
+                ...intent.threads.map((thread) =>
+                  thread.threadId === input.threadId ? { ...thread, eta } : thread,
+                ),
+                ...(joined === undefined || joined === null ? [] : [{ ...involve(joined), eta }]),
+              ],
+            },
+            now,
+          );
+          const targetAt = toMillis(saved.targetAt);
+          return {
+            intentId: saved.id,
+            phase: saved.phase,
+            savePointAt: saved.targetAt ?? null,
+            message:
+              targetAt === undefined
+                ? `Recorded. The save-point time for all threads follows once every running thread has answered, by ${Intent.clock(toMillis(saved.etaDeadline) ?? now)} at the latest.`
+                : `Recorded. The save point stays at ${Intent.clock(targetAt)}: reach it by then (commit/push, stop background jobs and subagents, end your turn).`,
+          };
+        }),
+      );
+    },
     Effect.mapError((cause) =>
-      isSafeUpdateError(cause)
-        ? cause
-        : failWith("Could not recover continuations; journal retained.", cause),
+      isSafeUpdateError(cause) ? cause : failWith("Could not record the ETA.", cause),
     ),
-    journalLock.withPermits(1),
-    Effect.withSpan("SafeUpdateService.consumePending"),
   );
 
-  return SafeUpdateService.of({ start, prepareQuiescence, consumePending });
+  const consumePending: SafeUpdateService["Service"]["consumePending"] = provide(
+    Intent.readPending(),
+  ).pipe(
+    Effect.flatMap((pending) =>
+      Option.isSome(pending) && !Intent.isTerminal(pending.value.phase) ? ensureDriving : Effect.void,
+    ),
+    Effect.catchCause((cause) => Effect.logWarning("safe update: cannot read the pending update", { cause })),
+  );
+
+  return SafeUpdateService.of({ enqueue, reportEta, step, consumePending });
 });
 
 export const layer = Layer.effect(SafeUpdateService, make());

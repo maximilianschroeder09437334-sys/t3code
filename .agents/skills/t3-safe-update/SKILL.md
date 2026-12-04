@@ -9,7 +9,7 @@ description: Install a T3 Code desktop build and restart T3 on its Windows host,
 Never run a T3 installer, `taskkill`/`Stop-Process` on T3, `t3 service restart`,
 or reboot the host yourself: that kills the thread you run in. Approved
 `before_tool` hooks block those commands, and the server refuses an update
-restart without a recorded resume intent.
+restart unless a safe update is paused and armed.
 
 ## Before you call it
 
@@ -20,20 +20,34 @@ restart without a recorded resume intent.
 
 ## Call
 
-`t3_safe_update({ installerPath, sha256, targetVersion })`. Optional
-`installDir` (defaults to the running app's) and `quiesceTimeoutSeconds`
-(default 60). It:
+`t3_safe_update({ installerPath, sha256, targetVersion })`, optional `installDir`
+(defaults to the running app's). It refuses on a hash or version mismatch and
+while another update is active, then queues the update:
 
-- refuses on a hash or version mismatch, or while another thread waits on an
-  approval (resolve it, then retry);
-- keeps a rollback copy, waits for other threads, then pauses those still running;
-- hands off to a detached Scheduled Task that closes T3 about 20 s later,
-  installs, relaunches, and rolls back if the new server does not come up
-  within 3 minutes.
+1. Every thread with an active run is asked for an ETA. Answer for your own
+   thread with `t3_update_eta({ minutes, savePoint })`: minutes until you can
+   stop at a safe point with your subagents and background jobs stopped.
+2. All threads get one save-point time (the largest ETA, capped; silent threads
+   do not extend it and get a reminder then). Reach it: commit/push, stop
+   background jobs and subagents, end your turn. If everyone is idle earlier,
+   it proceeds at once.
+3. From the save point on, new runs are held (messages queue, nothing is lost).
+   Nothing is ever interrupted. If threads are still busy after the grace
+   period, the update is cancelled, held runs are released and you are told why.
+4. Once everything is idle, the paused threads are recorded and a detached
+   Scheduled Task arms a verified rollback, closes T3, installs and relaunches,
+   rolling back if the new server does not come up.
 
-End your turn right after it returns. This thread is continued after the
-restart with `Update to <version> finished: <result>`, and the paused threads
-are resumed.
+End your turn when you reach the save point. After the restart every paused
+thread, yours included, gets a continuation with the result
+(`T3 Code was updated to <version>` / `rolled back to <version>`). Threads that
+do not start a run within a few minutes get one retry; then you are alerted.
+
+Limits (minutes unless noted) come from the server's environment:
+`T3CODE_SAFE_UPDATE_ETA_REPLY_MINUTES` (5), `_ALIGNED_CAP_MINUTES` (90),
+`_GRACE_MINUTES` (15), `_PICKUP_MINUTES` (3), `_ARM_TIMEOUT_MINUTES` (5),
+`_GO_TIMEOUT_MINUTES` (10), `_CLOSE_STALL_MINUTES` (5),
+`_VERDICT_WAIT_MINUTES` (4), `_ACK_TIMEOUT_SECONDS` (180), `_POLL_SECONDS` (5).
 
 ## Remotely
 

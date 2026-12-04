@@ -1,4 +1,5 @@
 import { automaticHandoffDeclaration } from "@t3tools/contracts";
+import * as DispatchHold from "./DispatchHold.ts";
 import * as HandoffAdmission from "./HandoffTransferAdmission.ts";
 import { hasHandoffResponseAuthority } from "../auth/HandoffResponseAuthority.ts";
 import { automaticHandoffAuthority } from "./AutomaticHandoffAuthority.ts";
@@ -1751,6 +1752,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const eventSink = yield* EventSinkV2;
   const handoffEventStore = yield* HandoffEvents.EventStoreV2;
   const handoffAdmission = yield* Effect.serviceOption(HandoffAdmission.HandoffTransferAdmission);
+  const dispatchHold = yield* Effect.serviceOption(DispatchHold.DispatchHold);
+  const dispatchHeld = Option.isSome(dispatchHold) ? dispatchHold.value.isHeld : Effect.succeed(false);
   const commandReceipts = yield* CommandReceiptStoreV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -2613,6 +2616,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       },
     ) {
       if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
+      if (yield* dispatchHeld) return;
       if (Option.isSome(handoffAdmission)) {
         const admitted = yield* handoffAdmission.value
           .assertDispatch(threadId, "queued-run.start")
@@ -8086,7 +8090,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatchMode.type === "queue_after_active"
         ? (latestRun ?? undefined)
         : undefined;
-    const queueBehindRun = activeRun ?? worktreeMissingRun ?? idleHoldRun;
+    // While new runs are held (an update reaching its safe point), a send queues behind the last run.
+    const updateHoldRun =
+      activeRun === undefined &&
+      worktreeMissingRun === undefined &&
+      idleHoldRun === undefined &&
+      (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
+      (yield* dispatchHeld)
+        ? (latestRun ?? undefined)
+        : undefined;
+    const queueBehindRun = activeRun ?? worktreeMissingRun ?? idleHoldRun ?? updateHoldRun;
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
     const startsOrQueuesRun =
       dispatchMode.type === "defer_start" ||

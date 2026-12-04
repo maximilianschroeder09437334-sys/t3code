@@ -1,6 +1,8 @@
 import * as HandoffApprovalProducer from "./HandoffApprovalProducer.ts";
 import * as HandoffTransferAdmission from "./HandoffTransferAdmission.ts";
+import * as SafeUpdateConfig from "../safeUpdate/SafeUpdateConfig.ts";
 import * as SafeUpdateService from "../safeUpdate/SafeUpdateService.ts";
+import * as DispatchHold from "./DispatchHold.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -255,6 +257,8 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       layerProviderSwitchServiceProvided,
       layerRunExecutionServiceProvided,
       ThreadForkService.layer,
+      // Shared with the safe-update service, which holds run starts before a restart.
+      DispatchHold.layer,
     ),
   ),
 );
@@ -427,7 +431,15 @@ export const layerProduction = Layer.mergeAll(
   layerScratchThreadPromotionProvided,
   layerSecretRequestsProvided,
   SafeUpdateService.layer.pipe(
-    Layer.provide(Layer.merge(layerThreadManagementProvided, SafeUpdateService.hostLayer)),
+    Layer.provide(
+      Layer.mergeAll(
+        layerThreadManagementProvided,
+        layerOrchestratorProvided,
+        DispatchHold.layer,
+        SafeUpdateConfig.layer,
+        SafeUpdateService.hostLayer,
+      ),
+    ),
   ),
   GuestShareService.layer.pipe(
     Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),

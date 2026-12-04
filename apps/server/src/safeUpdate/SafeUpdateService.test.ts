@@ -1,53 +1,58 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
+import * as NodeCrypto from "node:crypto";
 
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import * as Deferred from "effect/Deferred";
-import * as Fiber from "effect/Fiber";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
 import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
+import * as TestClock from "effect/testing/TestClock";
 
-import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
+import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import * as Intent from "./SafeUpdateIntent.ts";
 import * as SafeUpdateService from "./SafeUpdateService.ts";
 
-const reserve = (value: Intent.SafeUpdateIntent) =>
-  Intent.withWriter((lease) => Intent.record(value, lease));
-
-const NOW = "2026-11-17T10:00:00.000Z";
 const ISSUER = ThreadId.make("issuer");
-const OTHER = ThreadId.make("other");
+const A = ThreadId.make("thread-a");
+const B = ThreadId.make("thread-b");
 const PROJECT = ProjectId.make("project");
+const TARGET = "9.9.9";
+const FROM = "9.9.8";
+const MINUTE = 60_000;
+const limits = SafeUpdateConfig.defaults;
 
-function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): OrchestrationV2ThreadShell {
+function shell(
+  id: ThreadId,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell {
   return {
-    id: OTHER,
+    id,
     projectId: PROJECT,
-    title: "Other work",
+    title: `Title ${id}`,
     providerInstanceId: ProviderInstanceId.make("codex"),
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test-model" },
     runtimeMode: "full-access",
     interactionMode: "default",
     worktreePath: null,
     activeProviderThreadId: null,
-    lineage: { rootThreadId: OTHER, parentThreadId: null, relationshipToParent: null },
+    lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
     forkedFrom: null,
     createdBy: "user",
     creationSource: "web",
@@ -60,7 +65,7 @@ function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): Orchestrati
     deletedAt: null,
     branch: null,
     linkedPullRequest: null,
-    status: "running",
+    status: "idle",
     activityRunStatus: null,
     pendingRuntimeRequest: null,
     pendingBackgroundTasks: [],
@@ -70,8 +75,8 @@ function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): Orchestrati
     latestRunStartedAt: null,
     latestRunCompletedAt: null,
     latestUserMessageAt: null,
-    createdAt: DateTime.makeUnsafe(NOW),
-    updatedAt: DateTime.makeUnsafe(NOW),
+    createdAt: DateTime.makeUnsafe(0),
+    updatedAt: DateTime.makeUnsafe(0),
     archivedAt: null,
     settledOverride: null,
     settledAt: null,
@@ -81,818 +86,417 @@ function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): Orchestrati
     ...overrides,
   };
 }
+const running = (id: ThreadId) => shell(id, { activeRunId: RunId.make(`run-${id}`) });
+const idle = (id: ThreadId) => shell(id);
 
-const dispatchResult = { sequence: 1, storedEvents: [] };
+type Message = Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>;
+const kindOf = (message: Message) => message.commandId.split(":")[3];
 
 const harness = Effect.fn("test.safeUpdateHarness")(function* (
-  shells: ReadonlyArray<OrchestrationV2ThreadShell> = [],
-  artifactVersion: Option.Option<string> = Option.some("9.9.9"),
-  faults: {
-    interruptAt?: number;
-    dispatchAfterCommit?: boolean;
-    dispatchBeforeCommit?: boolean;
-    dispatchAt?: number;
-    barrier?: { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> };
-    continuationRun?: boolean;
-    snapshot?: (
-      entries: ReadonlyArray<OrchestrationV2ThreadShell>,
-    ) => ReadonlyArray<OrchestrationV2ThreadShell>;
-    beforeInterruptSnapshot?: boolean;
-    falseLiveHint?: boolean;
-    changedIndex?: boolean;
-  } = {},
+  initial: ReadonlyArray<OrchestrationV2ThreadShell>,
 ) {
-  shells = shells.some((s) => s.id === ISSUER) ? shells : [...shells, shell({ id: ISSUER })];
   const fs = yield* FileSystem.FileSystem;
-  const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-  const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-safe-update-" });
   const path = yield* Path.Path;
-  expect(path.isAbsolute(baseDir)).toBe(true);
-  expect(path.resolve(baseDir)).toBe(path.normalize(baseDir));
-  const receipts = new Set<string>();
-  const interruptIntents: Array<Intent.SafeUpdateIntent> = [];
-  let attempts = 0;
-  const dispatched: Array<Intent.FrozenCommand> = [];
-  const commands: Array<Intent.FrozenCommand> = [];
-  const interruptCommands: Array<ThreadManagementService.ThreadManagementInterruptInput> = [];
-  let snapshotReads = 0;
-  const interrupted: Array<ThreadId> = [];
-  const watchdogs: Array<string> = [];
-  const polls = yield* Queue.unbounded<void>();
-  let indexReads = 0;
+  const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-safe-update-" });
+  const installDir = path.join(baseDir, "install");
+  yield* fs.makeDirectory(installDir, { recursive: true });
+  yield* fs.writeFileString(path.join(installDir, "T3 Code.exe"), "app");
+  const installerPath = path.join(baseDir, "T3-Code-9.9.9-x64.exe");
+  yield* fs.writeFileString(installerPath, "installer");
+  const sha256 = NodeCrypto.createHash("sha256").update("installer").digest("hex");
+
+  const shells = new Map(initial.map((entry) => [entry.id, entry] as const));
+  const sent: Array<Message> = [];
+  const launched: Array<string> = [];
+  let resumedQueues = 0;
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
     listActiveShellIndex: () =>
-      Queue.offer(polls, undefined).pipe(
-        Effect.andThen(
-          Effect.sync(() => {
-            indexReads++;
-            const entries = shells.map((entry) => ({
-              ...entry,
-              mayBeLive: !faults.falseLiveHint,
-              hasRemoteTasks: false,
-              openRunSenderThreadId: null,
-            }));
-            return faults.changedIndex && indexReads > 1 ? [] : entries;
-          }),
-        ),
+      Effect.sync(() =>
+        Array.from(shells.values(), (entry) => ({
+          ...entry,
+          mayBeLive: true,
+          hasRemoteTasks: false,
+          openRunSenderThreadId: null,
+        })),
       ),
     getShellSnapshot: () =>
-      Effect.sync(() => {
-        snapshotReads++;
-        if (faults.beforeInterruptSnapshot && snapshotReads === 2)
-          shells = shells.map((s) => ({ ...s, activeRunId: RunId.make("replacement") }));
-        return {
-          schemaVersion: 1 as const,
-          snapshotSequence: 0,
-          threads: faults.snapshot ? faults.snapshot(shells) : shells,
-          archivedThreads: [],
-        };
-      }),
-    getThreadShell: (threadId) =>
-      Effect.succeed(shells.find((s) => s.id === threadId) ?? shell({ id: threadId })),
-    interruptThread: (input) =>
-      Effect.gen(function* () {
-        const saved = yield* Intent.readPending().pipe(
-          Effect.provide(config),
-          Effect.provide(context),
-          Effect.orDie,
-        );
-        if (Option.isSome(saved)) interruptIntents.push(saved.value);
-        interruptCommands.push(input);
-        interrupted.push(input.threadId);
-        if (interrupted.length === faults.interruptAt)
-          return yield* Effect.die("interrupt uncertainty");
-        shells = shells.map((entry) =>
-          entry.id === input.threadId ? { ...entry, activeRunId: null } : entry,
-        );
-        return { type: "no_active_run" as const };
-      }),
-    hasReceipt: (commandId) => Effect.sync(() => receipts.has(commandId)),
+      Effect.sync(() => ({
+        schemaVersion: 1 as const,
+        snapshotSequence: 0,
+        threads: Array.from(shells.values()),
+        archivedThreads: [],
+      })),
+    getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
     dispatch: (command) =>
-      Effect.gen(function* () {
-        attempts++;
-        if (command.type !== "message.dispatch") return yield* Effect.die("Unexpected dispatch");
-        commands.push(structuredClone(command) as Intent.FrozenCommand);
-        if (faults.barrier) {
-          yield* Deferred.succeed(faults.barrier.entered, undefined);
-          yield* Deferred.await(faults.barrier.release);
-        }
-        if (faults.dispatchBeforeCommit && attempts === (faults.dispatchAt ?? 1))
-          return yield* Effect.die("dispatch rejected");
-        if (!receipts.has(command.commandId) && command.type === "message.dispatch") {
-          dispatched.push(structuredClone(command) as Intent.FrozenCommand);
-          if (faults.continuationRun)
-            shells = [shell({ id: command.threadId, activeRunId: RunId.make("continuation") })];
-          receipts.add(command.commandId);
-        }
-        if (faults.dispatchAfterCommit && attempts === 1)
-          return yield* Effect.die("ack lost after commit");
-        return dispatchResult;
+      Effect.sync(() => {
+        if (command.type === "message.dispatch") sent.push(command);
+        return { sequence: 1, storedEvents: [] };
       }),
+  });
+  const orchestrator = Layer.mock(Orchestrator.OrchestratorV2)({
+    resumeQueuedRuns: Effect.sync(() => {
+      resumedQueues++;
+      return 0;
+    }),
   });
   const host = Layer.succeed(
     SafeUpdateService.SafeUpdateHost,
     SafeUpdateService.SafeUpdateHost.of({
       platform: "win32",
-      defaultInstallDir: Option.none(),
-      fileVersion: () => Effect.succeed(artifactVersion),
-      launchWatchdog: (input) => Effect.sync(() => void watchdogs.push(input.planFile)),
+      defaultInstallDir: Option.some(installDir),
+      fileVersion: () => Effect.succeedSome(TARGET),
+      launchWatchdog: (input) => Effect.sync(() => void launched.push(input.planFile)),
     }),
   );
   const config = ServerConfig.layerTest(process.cwd(), baseDir);
-  const reopen = SafeUpdateService.make().pipe(
-    Effect.provide(Layer.mergeAll(threads, host, config)),
-  );
-  const service = yield* reopen;
   const inServer = <A, E>(
     effect: Effect.Effect<A, E, ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path>,
   ) => effect.pipe(Effect.provide(config));
+
+  /** One server process; a second call is T3 after a restart. */
+  const boot = Effect.fn("test.bootSafeUpdate")(function* (runningVersion: string) {
+    const hold = yield* DispatchHold.DispatchHold.pipe(Effect.provide(DispatchHold.layer));
+    const service = yield* SafeUpdateService.make({ runningVersion, drive: false }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          threads,
+          orchestrator,
+          host,
+          config,
+          Layer.succeed(DispatchHold.DispatchHold, hold),
+          Layer.succeed(SafeUpdateConfig.SafeUpdateConfig, limits),
+        ),
+      ),
+    );
+    return { service, hold };
+  });
+
+  const writeStatus = (id: string, overrides: Partial<Intent.WatchdogStatus>) =>
+    inServer(
+      Effect.gen(function* () {
+        const files = yield* Intent.paths(id);
+        yield* fs.writeFileString(
+          files.status,
+          yield* Intent.encodeStatus({
+            id,
+            phase: "armed",
+            outcome: "pending",
+            targetVersion: TARGET,
+            message: "Armed with the previous build.",
+            updatedAt: "1970-01-01T00:00:00.000Z",
+            rollback: {
+              installerPath: path.join(baseDir, "T3-Code-9.9.8-x64.exe"),
+              sha256: "b".repeat(64),
+              verified: true,
+            },
+            ...overrides,
+          }),
+        );
+      }),
+    );
+  const pending = inServer(Intent.readPending()).pipe(
+    Effect.map(Option.getOrThrow),
+  );
+  const archived = (id: string) =>
+    inServer(
+      Effect.gen(function* () {
+        const files = yield* Intent.paths(id);
+        return parseIntent(yield* fs.readFileString(files.archived));
+      }),
+    );
+  const exists = (file: "go" | "ack", id: string) =>
+    inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.exists(files[file])));
+
   return {
-    service,
-    commands,
-    receipts,
-    interruptCommands,
-    setShells: (next: ReadonlyArray<OrchestrationV2ThreadShell>) => {
-      shells = next;
-    },
-    baseDir,
-    dispatched,
-    interrupted,
-    watchdogs,
-    inServer,
-    polls,
-    interruptIntents,
-    reopen,
+    shells,
+    sent,
+    launched,
+    resumedQueues: () => resumedQueues,
+    boot,
+    installerPath,
+    sha256,
+    writeStatus,
+    pending,
+    archived,
+    exists,
   };
 });
 
-const status = (overrides: Partial<Intent.WatchdogStatus> = {}): Intent.WatchdogStatus => ({
-  id: "intent-1",
-  phase: "health_check",
-  outcome: "pending",
-  targetVersion: packageJson.version,
-  message: "Restored the previous build.",
-  updatedAt: NOW,
-  ...overrides,
-});
-const statusJson = (value: Intent.WatchdogStatus) => JSON.stringify(value);
+type Harness = Effect.Success<ReturnType<typeof harness>>;
 
-const intent = (overrides: Partial<Intent.SafeUpdateIntent> = {}): Intent.SafeUpdateIntent => ({
-  id: "intent-1",
-  createdAt: NOW,
-  method: "desktop-app",
-  fromVersion: "0.0.1",
-  targetVersion: packageJson.version,
-  issuingThreadId: ISSUER,
-  pausedThreads: [{ threadId: OTHER, title: "Other work" }],
-  ...overrides,
-});
-
-it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SafeUpdateService", (it) => {
-  describe("boot", () => {
-    it.effect("consumes a resume intent exactly once", () =>
-      Effect.gen(function* () {
-        const { service, dispatched, inServer } = yield* harness();
-        yield* inServer(reserve(intent()));
-
-        expect(yield* service.consumePending).toEqual(Option.some("installed"));
-        expect(yield* service.consumePending).toEqual(Option.none());
-        expect(dispatched.map((message) => message.threadId)).toEqual([OTHER, ISSUER]);
-        expect(dispatched[1]?.text).toMatch(
-          new RegExp(
-            `^Update to ${packageJson.version.replaceAll(".", "\\.")} finished: installed`,
-          ),
-        );
-        expect(Option.isNone(yield* inServer(Intent.readPending()))).toBe(true);
-      }),
-    );
-
-    it.effect("reports a watchdog rollback to the issuing thread", () =>
-      Effect.gen(function* () {
-        const { service, dispatched, inServer } = yield* harness();
-        const fs = yield* FileSystem.FileSystem;
-        const record = intent({ method: "installer", pausedThreads: [] });
-        yield* inServer(reserve(record));
-        const files = yield* inServer(Intent.paths(record.id));
-        yield* fs.writeFileString(files.status, statusJson(status({ outcome: "rolled_back" })));
-
-        expect(yield* service.consumePending).toEqual(Option.some("rolled_back"));
-        expect(dispatched.map((message) => message.threadId)).toEqual([ISSUER]);
-        expect(dispatched[0]?.text).toContain("finished: rolled back");
-      }),
-    );
-
-    it.each([
-      { name: "its own build in the health check", version: packageJson.version, expected: true },
-      { name: "a different build", version: "99.0.0", expected: false },
-      {
-        name: "a different intent",
-        version: packageJson.version,
-        status: { id: "foreign" },
-        expected: false,
-      },
-      {
-        name: "a different target",
-        version: packageJson.version,
-        status: { targetVersion: "foreign" },
-        expected: false,
-      },
-      {
-        name: "a finished check",
-        version: packageJson.version,
-        status: { outcome: "installed" as const, phase: "done" as const },
-        expected: false,
-      },
-      {
-        name: "a check still installing",
-        version: packageJson.version,
-        status: { phase: "installing" as const },
-        expected: false,
-      },
-    ])("health check acknowledges only $name", ({ version, status: overrides, expected }) => {
-      const record = intent({ method: "installer", targetVersion: version });
-      expect(
-        Intent.acknowledgesHealth(record, Option.some(status(overrides)), packageJson.version),
-      ).toBe(expected);
-    });
+const enqueue = (h: Harness, service: SafeUpdateService.SafeUpdateService["Service"]) =>
+  service.enqueue({
+    issuingThreadId: ISSUER,
+    installerPath: h.installerPath,
+    sha256: h.sha256,
+    targetVersion: TARGET,
   });
 
-  describe("durable recovery", () => {
-    it.effect("records the entire interrupt set before effects and retains partial failures", () =>
+/** Queued and paused with every thread idle, ready for the watchdog to arm. */
+const handOver = Effect.fn("test.handOver")(function* (
+  h: Harness,
+  server: Effect.Success<ReturnType<Harness["boot"]>>,
+) {
+  const { intentId } = yield* enqueue(h, server.service);
+  yield* server.service.step; // queued -> collecting_eta; running threads join
+  for (const id of h.shells.keys()) h.shells.set(id, idle(id));
+  expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+  return intentId;
+});
+
+/** Through release and a restart onto the target build, up to the continuations. */
+const restartWith = Effect.fn("test.restartWith")(function* (
+  h: Harness,
+  verdict: Partial<Intent.WatchdogStatus>,
+) {
+  const first = yield* h.boot(FROM);
+  const intentId = yield* handOver(h, first);
+  yield* h.writeStatus(intentId, {});
+  expect(yield* first.service.step).toEqual(Option.some("handed_to_watchdog"));
+  expect(yield* h.exists("go", intentId)).toBe(true);
+  const second = yield* h.boot(verdict.outcome === "installed" ? TARGET : FROM);
+  yield* h.writeStatus(intentId, verdict);
+  expect(yield* second.service.step).toEqual(Option.some("resuming"));
+  return { intentId, second };
+});
+
+const parseIntent = (text: string) => JSON.parse(text) as Intent.SafeUpdateIntent;
+
+it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
+  describe("ETA round", () => {
+    it.effect("aims at the largest ETA, capped, and broadcasts the save point once", () =>
       Effect.gen(function* () {
-        const third = ThreadId.make("third");
-        const h = yield* harness(
-          [
-            shell({ activeRunId: RunId.make("one") }),
-            shell({ id: third, activeRunId: RunId.make("two") }),
-          ],
-          Option.some("9.9.9"),
-          { interruptAt: 2 },
-        );
-        const result = yield* h.service
-          .prepareQuiescence(intent({ pausedThreads: [] }), Duration.zero)
-          .pipe(Effect.exit);
-        expect(result._tag).toBe("Failure");
-        expect(h.interruptIntents).toHaveLength(2);
-        expect(h.interruptIntents[0]?.pausedThreads.map((x) => x.phase)).toEqual([
-          "interrupt_pending",
-          "interrupt_pending",
+        const h = yield* harness([running(ISSUER), running(A), running(B)]);
+        const { service, hold } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        expect(yield* service.step).toEqual(Option.some("collecting_eta"));
+        expect(h.sent.map((m) => [m.threadId, kindOf(m), m.dispatchMode.type])).toEqual([
+          [A, "eta_request", "steer_active"],
+          [B, "eta_request", "steer_active"],
         ]);
-        const pending = yield* h.inServer(Intent.readPending());
-        expect(Option.isSome(pending) && pending.value.pausedThreads.map((x) => x.phase)).toEqual([
-          "interrupted",
-          "interrupt_pending",
+        expect(h.sent[0]!.text).toContain(`queued by "Title ${ISSUER}"`);
+        yield* service.reportEta({ threadId: A, minutes: 10, savePoint: "after tests" });
+        yield* service.reportEta({ threadId: B, minutes: 500, savePoint: "after the build" });
+        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+        expect(yield* service.step).toEqual(Option.some("aligned_wait"));
+        const intent = yield* h.pending;
+        expect(DateTime.toEpochMillis(DateTime.makeUnsafe(intent.targetAt!))).toBe(
+          limits.alignedCapMinutes * MINUTE,
+        );
+        const broadcasts = h.sent.filter((m) => kindOf(m) === "save_point");
+        expect(broadcasts.map((m) => m.threadId).sort()).toEqual([A, B, ISSUER].sort());
+        expect(broadcasts[0]!.text).toContain(`(in ${limits.alignedCapMinutes} min)`);
+        yield* service.step;
+        expect(h.sent.filter((m) => kindOf(m) === "save_point")).toHaveLength(3);
+        expect(yield* hold.isHeld).toBe(false);
+      }),
+    );
+
+    it.effect("ignores a silent thread for the target and reminds it at the target", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A), running(B)]);
+        const { service, hold } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        yield* service.step;
+        yield* service.reportEta({ threadId: A, minutes: 20, savePoint: "commit" });
+        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+        expect(yield* service.step).toEqual(Option.some("collecting_eta"));
+        yield* TestClock.adjust(Duration.minutes(limits.etaReplyMinutes));
+        expect(yield* service.step).toEqual(Option.some("aligned_wait"));
+        expect((yield* h.pending).targetAt).toBe(DateTime.formatIso(DateTime.makeUnsafe(20 * MINUTE)));
+        yield* TestClock.adjust(Duration.minutes(15));
+        expect(yield* service.step).toEqual(Option.some("quiescing"));
+        expect(h.sent.filter((m) => kindOf(m) === "reminder").map((m) => m.threadId)).toEqual([B]);
+        expect(yield* hold.isHeld).toBe(true);
+      }),
+    );
+
+    it.effect("hands over at once when every thread is quiescent before the target", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { service, hold } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        yield* service.step;
+        yield* service.reportEta({ threadId: A, minutes: 60, savePoint: "later" });
+        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+        yield* service.step;
+        h.shells.set(A, idle(A));
+        h.shells.set(ISSUER, idle(ISSUER));
+        expect(yield* service.step).toEqual(Option.some("handed_to_watchdog"));
+        const intent = yield* h.pending;
+        expect(intent.threads.map((t) => [t.threadId, t.phase])).toEqual([
+          [ISSUER, "paused"],
+          [A, "paused"],
         ]);
+        expect(h.launched).toHaveLength(1);
+        expect(yield* hold.isHeld).toBe(true);
       }),
     );
-    it.effect("persists server quiescence after interrupts settle", () =>
+
+    it.effect("gives a thread that starts during the wait the current notice once", () =>
       Effect.gen(function* () {
-        const h = yield* harness([shell({ activeRunId: RunId.make("one") })]);
-        const saved = yield* h.service.prepareQuiescence(
-          intent({ pausedThreads: [] }),
-          Duration.zero,
-        );
-        expect(saved.quiescedAt).toBeDefined();
-        expect(saved.pausedThreads[0]?.phase).toBe("interrupted");
-        expect(h.interruptCommands[0]?.runId).toBe("one");
-        expect(saved.pausedThreads[0]?.interruptResult).toBe("no_active_run");
+        const h = yield* harness([running(ISSUER), idle(A)]);
+        const { service } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        yield* service.step;
+        yield* service.reportEta({ threadId: ISSUER, minutes: 30, savePoint: "commit" });
+        yield* service.step;
+        h.shells.set(A, running(A));
+        yield* service.step;
+        yield* service.step;
+        expect(h.sent.filter((m) => m.threadId === A).map(kindOf)).toEqual(["save_point"]);
+        expect((yield* h.pending).threads.map((t) => t.threadId)).toContain(A);
       }),
     );
-    it.effect.each([false, true])(
-      "retains failed dispatch and retries with stable receipt, committed=%s",
-      (dispatchAfterCommit) =>
-        Effect.gen(function* () {
-          const h = yield* harness(
-            [
-              shell({
-                modelSelection: {
-                  instanceId: ProviderInstanceId.make("codex"),
-                  model: "original",
-                  options: [
-                    { id: "reasoning", value: "medium" },
-                    { id: "flag", value: true },
-                  ],
-                },
-              }),
-            ],
-            Option.some("9.9.9"),
-            {
-              dispatchAfterCommit,
-              dispatchBeforeCommit: !dispatchAfterCommit,
-              continuationRun: dispatchAfterCommit,
-            },
-          );
-          yield* h.inServer(reserve(intent()));
-          expect((yield* h.service.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-          const saved = yield* h.inServer(Intent.readPending());
-          expect(Option.isSome(saved) && saved.value.pausedThreads[0]?.phase).toBe(
-            "dispatch_pending",
-          );
-          expect(Option.isSome(saved) && saved.value.frozenRecovery?.version).toBe(1);
-          const first = h.commands[0];
-          const before = Option.isSome(saved) ? saved.value.frozenRecovery : undefined;
-          if (!dispatchAfterCommit)
-            h.setShells([
-              shell({
-                modelSelection: {
-                  instanceId: ProviderInstanceId.make("changed"),
-                  model: "changed",
-                  options: [{ id: "reasoning", value: "high" }],
-                },
-              }),
-            ]);
-          const driftFs = yield* FileSystem.FileSystem;
-          const driftFiles = yield* h.inServer(Intent.paths("intent-1"));
-          if (Option.isSome(saved))
-            yield* driftFs.writeFileString(
-              driftFiles.intent,
-              JSON.stringify({
-                ...saved.value,
-                targetVersion: "changed-target",
-                pausedThreads: saved.value.pausedThreads.map((s) => ({
-                  ...s,
-                  title: "Changed title",
-                })),
-              }),
-            );
-          yield* driftFs.writeFileString(
-            driftFiles.status,
-            statusJson(status({ outcome: "failed", message: "Changed status" })),
-          );
-          const rebooted = yield* Effect.acquireUseRelease(
-            Effect.sync(() => {
-              const old = packageJson.version;
-              packageJson.version = "changed-version";
-              return old;
-            }),
-            () => h.reopen,
-            (old) =>
-              Effect.sync(() => {
-                packageJson.version = old;
-              }),
-          );
-          expect(yield* rebooted.consumePending).toEqual(Option.some("installed"));
-          expect(h.commands[1]).toEqual(first);
-          const files = yield* h.inServer(Intent.paths("intent-1"));
-          const fs = yield* FileSystem.FileSystem;
-          expect(JSON.parse(yield* fs.readFileString(files.consumed)).frozenRecovery).toEqual(
-            before,
-          );
-          expect(h.dispatched.map((x) => x.threadId)).toEqual([OTHER, ISSUER]);
-        }),
-    );
-    it.effect(
-      "independent services and recordClient contend without releasing the active SQLite owner",
-      () =>
-        Effect.gen(function* () {
-          const entered = yield* Deferred.make<void>();
-          const release = yield* Deferred.make<void>();
-          const h = yield* harness([], Option.some("9.9.9"), { barrier: { entered, release } });
-          yield* h.inServer(reserve(intent()));
-          const other = yield* h.reopen;
-          const owner = yield* h.service.consumePending.pipe(Effect.forkChild);
-          yield* Deferred.await(entered);
-          const fs = yield* FileSystem.FileSystem;
-          const files = yield* h.inServer(Intent.paths());
-          const before = yield* fs.readFileString(files.intent);
-          expect((yield* other.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-          expect(
-            (yield* other
-              .prepareQuiescence(intent({ id: "contender" }), Duration.zero)
-              .pipe(Effect.exit))._tag,
-          ).toBe("Failure");
-          expect(
-            (yield* h
-              .inServer(
-                Intent.recordClient({ method: "service", fromVersion: "a", targetVersion: "b" }),
-              )
-              .pipe(Effect.exit))._tag,
-          ).toBe("Failure");
-          expect(yield* fs.readFileString(files.intent)).toBe(before);
-          expect(h.commands).toHaveLength(1);
-          yield* Deferred.succeed(release, undefined);
-          expect(yield* Fiber.join(owner)).toEqual(Option.some("installed"));
-          expect(yield* other.consumePending).toEqual(Option.none());
-        }),
-    );
-    it.effect.each(["replacement", "legacy", "unknown", "nested", "collision"] as const)(
-      "refuses unsupported recovery %s without acknowledgement or archive",
-      (kind) =>
-        Effect.gen(function* () {
-          const h = yield* harness([], Option.some("9.9.9"), { dispatchBeforeCommit: true });
-          yield* h.inServer(reserve(intent()));
-          expect((yield* h.service.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-          const fs = yield* FileSystem.FileSystem;
-          const files = yield* h.inServer(Intent.paths("intent-1"));
-          const data = JSON.parse(yield* fs.readFileString(files.intent));
-          if (kind === "replacement")
-            h.setShells([shell({ activeRunId: RunId.make("replacement") })]);
-          if (kind === "legacy") delete data.frozenRecovery;
-          if (kind === "unknown") data.frozenRecovery.commands[0].freshContext = true;
-          if (kind === "nested")
-            data.frozenRecovery.commands[0].modelSelection.options = [
-              { id: "x", value: true, unknown: 1 },
-            ];
-          if (kind === "collision") data.issuingThreadId = OTHER;
-          yield* fs.writeFileString(files.intent, JSON.stringify(data));
-          const before = yield* fs.readFileString(files.intent);
-          const rebooted = yield* h.reopen;
-          expect((yield* rebooted.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-          expect(h.commands).toHaveLength(1);
-          expect(yield* fs.readFileString(files.intent)).toBe(before);
-          expect(yield* fs.exists(files.consumed)).toBe(false);
-        }),
-    );
-    it.effect.each([
-      "missing",
-      "extra",
-      "duplicate",
-      "unknown",
-      "issuer",
-      "changed-run",
-      "changed-index",
-      "false-live-hint",
-      "approval",
-    ] as const)("rejects unsafe observation %s before interruption", (kind) =>
+
+    it.effect("refuses a second update while one is active", () =>
       Effect.gen(function* () {
-        const live = shell({
-          activeRunId: RunId.make("original"),
-          ...(kind === "approval"
-            ? { pendingRuntimeRequest: {} as OrchestrationV2ThreadShell["pendingRuntimeRequest"] }
-            : {}),
-        });
-        const h = yield* harness(
-          [kind === "issuer" ? { ...live, id: ISSUER } : live],
-          Option.some("9.9.9"),
-          {
-            beforeInterruptSnapshot: kind === "changed-run",
-            changedIndex: kind === "changed-index",
-            falseLiveHint: kind === "false-live-hint",
-            snapshot: (entries) =>
-              kind === "missing" || kind === "false-live-hint"
-                ? []
-                : kind === "extra"
-                  ? [...entries, shell({ id: ThreadId.make("extra") })]
-                  : kind === "duplicate"
-                    ? [...entries, ...entries]
-                    : kind === "unknown"
-                      ? [
-                          {
-                            ...live,
-                            activeRunId: undefined,
-                          } as unknown as OrchestrationV2ThreadShell,
-                        ]
-                      : entries,
-          },
-        );
-        expect(
-          (yield* h.service
-            .prepareQuiescence(intent({ pausedThreads: [] }), Duration.zero)
-            .pipe(Effect.exit))._tag,
-        ).toBe("Failure");
-        expect(h.interrupted).toEqual([]);
-        expect(h.commands).toEqual([]);
-      }),
-    );
-    it.effect(
-      "rejects stale revisions, expired/wrong-root leases, and preserves a preexisting archive",
-      () =>
-        Effect.gen(function* () {
-          const h = yield* harness();
-          yield* h.inServer(reserve(intent()));
-          let expired: Intent.WriterLease | undefined;
-          yield* h.inServer(
-            Intent.withWriter((lease) =>
-              Effect.gen(function* () {
-                expired = lease;
-                const pending = yield* Intent.readPending();
-                if (Option.isNone(pending)) return yield* Effect.die("missing fixture");
-                yield* Intent.save(pending.value, lease);
-                expect((yield* Intent.save(pending.value, lease).pipe(Effect.exit))._tag).toBe(
-                  "Failure",
-                );
-                expect(
-                  (yield* Intent.save({ ...pending.value, id: "stale-id" }, lease).pipe(
-                    Effect.exit,
-                  ))._tag,
-                ).toBe("Failure");
-                const foreign = yield* harness();
-                expect(
-                  (yield* foreign.inServer(Intent.record(intent(), lease)).pipe(Effect.exit))._tag,
-                ).toBe("Failure");
-              }),
-            ),
-          );
-          expect(
-            (yield* h
-              .inServer(Intent.record(intent({ id: "expired" }), expired!))
-              .pipe(Effect.exit))._tag,
-          ).toBe("Failure");
-          const fs = yield* FileSystem.FileSystem;
-          const files = yield* h.inServer(Intent.paths("intent-1"));
-          yield* fs.writeFileString(files.consumed, "prior archive");
-          expect((yield* h.service.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-          expect(yield* fs.readFileString(files.consumed)).toBe("prior archive");
-          expect(yield* fs.exists(files.intent)).toBe(true);
-        }),
-    );
-    it.effect(
-      "replays accepted continuation after acknowledgement save failure using the whole frozen command",
-      () =>
-        Effect.gen(function* () {
-          const h = yield* harness([], Option.some("9.9.9"), { continuationRun: true });
-          const noIssuer = { ...intent() };
-          delete noIssuer.issuingThreadId;
-          yield* h.inServer(reserve(noIssuer));
-          const fs = yield* FileSystem.FileSystem;
-          let failed = false;
-          const injected = {
-            ...fs,
-            rename: (from: string, to: string) => {
-              if (!failed && h.receipts.size > 0) {
-                failed = true;
-                return Effect.die("save after acceptance");
-              }
-              return fs.rename(from, to);
-            },
-          };
-          const first = yield* h.reopen.pipe(
-            Effect.provideService(FileSystem.FileSystem, injected),
-          );
-          expect((yield* first.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-          const saved = yield* h.inServer(Intent.readPending());
-          expect(Option.isSome(saved) && saved.value.pausedThreads[0]?.phase).toBe(
-            "dispatch_pending",
-          );
-          const rebooted = yield* h.reopen;
-          expect(yield* rebooted.consumePending).toEqual(Option.some("installed"));
-          expect(h.commands[1]).toEqual(h.commands[0]);
-        }),
-    );
-    it.effect("equivalent lexical roots contend and UNC roots refuse before recording", () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-        const path = yield* Path.Path;
-        const aliasConfig = ServerConfig.layerTest(
-          process.cwd(),
-          path.join(h.baseDir, "unused", ".."),
-        );
-        yield* h.inServer(
-          Intent.withWriter(() =>
-            Effect.gen(function* () {
-              expect(
-                (yield* Intent.withWriter(() => Effect.void).pipe(
-                  Effect.provide(aliasConfig),
-                  Effect.exit,
-                ))._tag,
-              ).toBe("Failure");
-            }),
-          ),
-        );
-        const alias = path.join(h.baseDir, "alias");
-        yield* Effect.sync(() => NodeFS.symlinkSync(h.baseDir, alias, "junction"));
-        const aliased = ServerConfig.layerTest(process.cwd(), alias);
-        expect(
-          (yield* Intent.withWriter(() => Effect.void).pipe(Effect.provide(aliased), Effect.exit))
-            ._tag,
-        ).toBe("Failure");
-        yield* Effect.sync(() => NodeFS.unlinkSync(alias));
-        const networkConfig = ServerConfig.layerTest(process.cwd(), "//untrusted-server/share");
-        expect(
-          (yield* Intent.recordClient({
-            method: "service",
-            fromVersion: "a",
-            targetVersion: "b",
-          }).pipe(Effect.provide(networkConfig), Effect.exit))._tag,
-        ).toBe("Failure");
-      }),
-    );
-    it.effect(
-      "keeps ownership through blocked archival and retains pending after an archive failure",
-      () =>
-        Effect.gen(function* () {
-          const h = yield* harness();
-          yield* h.inServer(reserve(intent()));
-          const fs = yield* FileSystem.FileSystem;
-          const entered = yield* Deferred.make<void>();
-          const release = yield* Deferred.make<void>();
-          const injected = {
-            ...fs,
-            link: (from: string, to: string) =>
-              to.endsWith("intent.consumed.json")
-                ? Effect.gen(function* () {
-                    yield* Deferred.succeed(entered, undefined);
-                    yield* Deferred.await(release);
-                    return yield* Effect.die("archive publication failed");
-                  })
-                : fs.link(from, to),
-          };
-          const ownerService = yield* h.reopen.pipe(
-            Effect.provideService(FileSystem.FileSystem, injected),
-          );
-          const owner = yield* ownerService.consumePending.pipe(Effect.exit, Effect.forkChild);
-          yield* Deferred.await(entered);
-          const files = yield* h.inServer(Intent.paths("intent-1"));
-          const before = yield* fs.readFileString(files.intent);
-          const other = yield* h.reopen;
-          expect((yield* other.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-          yield* Deferred.succeed(release, undefined);
-          expect((yield* Fiber.join(owner))._tag).toBe("Failure");
-          expect(yield* fs.readFileString(files.intent)).toBe(before);
-          expect(yield* fs.exists(files.consumed)).toBe(false);
-          expect(yield* other.consumePending).toEqual(Option.some("installed"));
-          expect(h.dispatched).toHaveLength(2);
-        }),
-    );
-    it.effect("unarmed installer result stays preparation failure even on the target version", () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-        yield* h.inServer(reserve(intent({ method: "installer", stage: "quiescent" })));
-        expect(yield* h.service.consumePending).toEqual(Option.some("failed"));
-        expect(h.commands[0]?.text).toContain("failed");
-        expect(h.commands[1]?.text).toContain("no installation was attempted");
-      }),
-    );
-    it.effect("retains issuer failure after paused acknowledgements across reconstruction", () =>
-      Effect.gen(function* () {
-        const h = yield* harness([], Option.some("9.9.9"), {
-          dispatchBeforeCommit: true,
-          dispatchAt: 2,
-        });
-        yield* h.inServer(reserve(intent()));
-        expect((yield* h.service.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-        const saved = yield* h.inServer(Intent.readPending());
-        expect(Option.isSome(saved) && saved.value.pausedThreads[0]?.phase).toBe("acknowledged");
-        expect(Option.isSome(saved) && saved.value.issuerPhase).toBe("dispatch_pending");
-        const rebooted = yield* h.reopen;
-        expect(yield* rebooted.consumePending).toEqual(Option.some("installed"));
-        expect(h.dispatched.map((x) => x.threadId)).toEqual([OTHER, ISSUER]);
-      }),
-    );
-    it.effect("serializes concurrent recovery without duplicate continuations", () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-        yield* h.inServer(reserve(intent()));
-        const results = yield* Effect.all([h.service.consumePending, h.service.consumePending], {
-          concurrency: 2,
-        });
-        expect(results).toEqual([Option.some("installed"), Option.none()]);
-        expect(h.dispatched.map((x) => x.threadId)).toEqual([OTHER, ISSUER]);
-      }),
-    );
-    it.effect("never overwrites pending evidence in a concurrent reservation", () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-        const results = yield* Effect.all(
-          [
-            h.inServer(reserve(intent({ id: "first" }))).pipe(Effect.exit),
-            h.inServer(reserve(intent({ id: "second" }))).pipe(Effect.exit),
-          ],
-          { concurrency: 2 },
-        );
-        expect(results.filter((x) => x._tag === "Success")).toHaveLength(1);
-        expect(Option.isSome(yield* h.inServer(Intent.readPending()))).toBe(true);
-      }),
-    );
-    it.effect("retains uncertain interrupts while work is still active", () =>
-      Effect.gen(function* () {
-        const h = yield* harness(
-          [shell({ activeRunId: RunId.make("live") })],
-          Option.some("9.9.9"),
-          { interruptAt: 1 },
-        );
-        yield* h.service
-          .prepareQuiescence(intent({ pausedThreads: [] }), Duration.zero)
-          .pipe(Effect.exit);
-        expect((yield* h.service.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-        expect(h.dispatched).toEqual([]);
-        expect(Option.isSome(yield* h.inServer(Intent.readPending()))).toBe(true);
-      }),
-    );
-    it.effect("preserves malformed pending evidence and refuses replacement", () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-        const fs = yield* FileSystem.FileSystem;
-        const files = yield* h.inServer(Intent.paths());
-        yield* fs.makeDirectory(files.root, { recursive: true });
-        yield* fs.writeFileString(files.intent, "partial evidence");
-        expect((yield* h.inServer(reserve(intent())).pipe(Effect.exit))._tag).toBe("Failure");
-        expect(yield* fs.readFileString(files.intent)).toBe("partial evidence");
-        expect((yield* h.service.consumePending.pipe(Effect.exit))._tag).toBe("Failure");
-      }),
-    );
-    it.effect("requires fresh authoritative quiescence even for a nonempty receipt", () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-        yield* h.inServer(
-          reserve(
-            intent({
-              quiescedAt: NOW,
-              pausedThreads: [{ threadId: OTHER, title: "Other", phase: "interrupted" }],
-            }),
-          ),
-        );
-        let reads = 0;
-        const layer = Layer.mock(ThreadManagementService.ThreadManagementService)({
-          listActiveShellIndex: () =>
-            Effect.succeed([{ ...shell(), mayBeLive: true, hasRemoteTasks: false, openRunSenderThreadId: null }]),
-          getShellSnapshot: () =>
-            Effect.sync(() => {
-              reads++;
-              return {
-                schemaVersion: 1 as const,
-                snapshotSequence: 0,
-                threads: [shell({ activeRunId: RunId.make("live") })],
-                archivedThreads: [],
-              };
-            }),
-        });
-        expect(
-          (yield* h
-            .inServer(Intent.requireResumeIntent().pipe(Effect.provide(layer)))
-            .pipe(Effect.exit))._tag,
-        ).toBe("Failure");
-        expect(reads).toBe(1);
-      }),
-    );
-    it.effect("rejects a fabricated empty client receipt", () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-        yield* h.inServer(
-          Intent.recordClient({ method: "service", fromVersion: "a", targetVersion: "b" }),
-        );
-        const result = yield* h
-          .inServer(
-            Intent.requireResumeIntent().pipe(
-              Effect.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
-            ),
-          )
-          .pipe(Effect.exit);
-        expect(result._tag).toBe("Failure");
+        const h = yield* harness([running(ISSUER)]);
+        const { service } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        const refused = yield* enqueue(h, service).pipe(Effect.flip);
+        expect(refused.reason).toContain("already queued");
       }),
     );
   });
 
-  describe("start", () => {
-    const prepare = Effect.fn("test.prepareInstall")(function* (baseDir: string) {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const installDir = path.join(baseDir, "install");
-      yield* fs.makeDirectory(installDir, { recursive: true });
-      yield* fs.writeFileString(path.join(installDir, "T3 Code (Nightly).exe"), "old build");
-      const installerPath = path.join(baseDir, "T3-Code-9.9.9-x64.exe");
-      yield* fs.writeFileString(installerPath, "new build");
-      return { installDir, installerPath };
-    });
-
-    it.effect("refuses an artifact whose SHA-256 does not match", () =>
+  describe("quiescing", () => {
+    it.effect("cancels after the grace period, releases held runs and alerts the issuer", () =>
       Effect.gen(function* () {
-        const { service, baseDir, watchdogs } = yield* harness();
-        const input = yield* prepare(baseDir);
-        const error = yield* service
-          .start({ ...input, sha256: "00", targetVersion: "9.9.9" })
-          .pipe(Effect.flip);
-        expect(error.reason).toMatch(/^SHA-256 mismatch/);
-        expect(watchdogs).toEqual([]);
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { service, hold } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        yield* service.step;
+        yield* service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
+        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+        yield* service.step;
+        h.shells.set(ISSUER, idle(ISSUER));
+        yield* TestClock.adjust(Duration.minutes(5));
+        expect(yield* service.step).toEqual(Option.some("quiescing"));
+        expect(yield* hold.isHeld).toBe(true);
+        yield* TestClock.adjust(Duration.minutes(limits.graceMinutes - 1));
+        expect(yield* service.step).toEqual(Option.some("quiescing"));
+        yield* TestClock.adjust(Duration.minutes(1));
+        expect(yield* service.step).toEqual(Option.some("cancelled"));
+        expect(yield* hold.isHeld).toBe(false);
+        expect(h.resumedQueues()).toBe(1);
+        const alert = h.sent.find((m) => kindOf(m) === "alert-cancelled")!;
+        expect(alert.threadId).toBe(ISSUER);
+        expect(alert.notification?.outcome).toBe("failed");
+        expect(alert.text).toContain(`Title ${A} (running)`);
+        expect(h.sent.find((m) => kindOf(m) === "cancelled")?.threadId).toBe(A);
+        expect(h.launched).toHaveLength(0);
+        expect((yield* h.archived(intentId)).phase).toBe("cancelled");
+        expect(Option.isNone(yield* service.step)).toBe(true);
+      }),
+    );
+  });
+
+  describe("watchdog", () => {
+    it.effect("releases the watchdog only with a verified rollback", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const server = yield* h.boot(FROM);
+        const intentId = yield* handOver(h, server);
+        yield* h.writeStatus(intentId, { rollback: { installerPath: "x", sha256: "b".repeat(64), verified: false } });
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(yield* h.exists("go", intentId)).toBe(false);
+        yield* TestClock.adjust(Duration.minutes(limits.armTimeoutMinutes));
+        expect(yield* server.service.step).toEqual(Option.some("resuming"));
+        expect(yield* server.hold.isHeld).toBe(false);
+        expect((yield* h.pending).outcome?.detail).toContain("verified rollback");
+      }),
+    );
+  });
+
+  describe("after restart", () => {
+    it.effect("acknowledges the health check and confirms every pickup", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), idle(A)]);
+        const first = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, first.service);
+        h.shells.set(A, running(A));
+        yield* first.service.step;
+        h.shells.set(A, idle(A));
+        h.shells.set(ISSUER, idle(ISSUER));
+        yield* TestClock.adjust(Duration.minutes(limits.etaReplyMinutes));
+        expect(yield* first.service.step).toEqual(Option.some("handed_to_watchdog"));
+        yield* h.writeStatus(intentId, {});
+        yield* first.service.step;
+        const second = yield* h.boot(TARGET);
+        yield* h.writeStatus(intentId, { phase: "health_check" });
+        expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(yield* h.exists("ack", intentId)).toBe(true);
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed", message: "Installed." });
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        const continuations = h.sent.filter((m) => kindOf(m) === "continue");
+        expect(continuations.map((m) => [m.threadId, m.dispatchMode.type])).toEqual([
+          [ISSUER, "queue_after_active"],
+          [A, "queue_after_active"],
+        ]);
+        expect(continuations[1]!.text).toContain(`updated to ${TARGET}`);
+        yield* TestClock.adjust(Duration.seconds(10));
+        const started = { latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis) };
+        h.shells.set(A, shell(A, started));
+        h.shells.set(ISSUER, shell(ISSUER, started));
+        expect(yield* second.service.step).toEqual(Option.some("done"));
+        const final = yield* h.archived(intentId);
+        expect(final.pickup?.pickedUp).toEqual([ISSUER, A]);
+        expect(final.pickup?.missing).toEqual([]);
       }),
     );
 
-    it.effect("rejects a matching filename without verified artifact version", () =>
+    it.effect("retries a continuation once, then alerts the issuer", () =>
       Effect.gen(function* () {
-        const { service, baseDir, watchdogs } = yield* harness([], Option.none());
-        const input = yield* prepare(baseDir);
-        const sha256 = yield* hashOf(input.installerPath);
-        const error = yield* service
-          .start({ ...input, sha256, targetVersion: "9.9.9" })
-          .pipe(Effect.flip);
-        expect(error.reason).toMatch(/does not identify itself/);
-        expect(watchdogs).toEqual([]);
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { intentId, second } = yield* restartWith(h, {
+          phase: "done",
+          outcome: "installed",
+          message: "Installed.",
+        });
+        h.shells.set(ISSUER, shell(ISSUER, { latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis) }));
+        yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        expect(h.sent.filter((m) => kindOf(m) === "continue-retry").map((m) => m.threadId)).toEqual([A]);
+        yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
+        expect(yield* second.service.step).toEqual(Option.some("done"));
+        const alert = h.sent.find((m) => kindOf(m) === "alert-pickup")!;
+        expect(alert.threadId).toBe(ISSUER);
+        expect(alert.text).toContain(`Title ${A} (${A})`);
+        expect((yield* h.archived(intentId)).pickup?.missing).toEqual([A]);
       }),
     );
 
-    it.effect("denies a valid installer while rollback safety is unproven", () =>
+    it.effect("tells the issuer why a rollback happened and where the log is", () =>
       Effect.gen(function* () {
-        const { service, baseDir, interrupted, watchdogs, inServer } = yield* harness();
-        const input = yield* prepare(baseDir);
-        const sha256 = yield* hashOf(input.installerPath);
-        const error = yield* service
-          .start({ ...input, sha256, targetVersion: "9.9.9" })
-          .pipe(Effect.flip);
-        expect(error.reason).toContain("rollback");
-        expect(interrupted).toEqual([]);
-        expect(watchdogs).toEqual([]);
-        expect(yield* inServer(Intent.readPending())).toEqual(Option.none());
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartWith(h, {
+          phase: "done",
+          outcome: "rolled_back",
+          message: "The new build did not pass its health check.",
+        });
+        const issuer = h.sent.find((m) => kindOf(m) === "continue")!;
+        expect(issuer.notification?.outcome).toBe("failed");
+        expect(issuer.text).toContain(`rolled back to ${FROM}`);
+        expect(issuer.text).toContain("did not pass its health check");
+        expect(issuer.text).toContain("watchdog.log");
+        h.shells.set(ISSUER, shell(ISSUER, { latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis) }));
+        expect(yield* second.service.step).toEqual(Option.some("rolled_back"));
+        expect((yield* h.archived(intentId)).outcome?.result).toBe("rolled_back");
+      }),
+    );
+
+    it.effect("cancels an update the server restarted on before handing it over", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const first = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, first.service);
+        yield* first.service.step;
+        const second = yield* h.boot(FROM);
+        expect(yield* second.service.step).toEqual(Option.some("cancelled"));
+        expect(h.sent.find((m) => kindOf(m) === "alert-cancelled")?.threadId).toBe(ISSUER);
+        expect((yield* h.archived(intentId)).endReason).toContain("restarted before");
       }),
     );
   });
 });
-
-const hashOf = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const bytes = yield* fs.readFile(file);
-    const digest = yield* Effect.promise(() => crypto.subtle.digest("SHA-256", bytes));
-    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
-      "",
-    );
-  });

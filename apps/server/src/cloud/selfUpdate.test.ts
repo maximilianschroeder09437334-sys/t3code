@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import type { ManagedPolicyDocument } from "@t3tools/contracts";
+import { type ManagedPolicyDocument, ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -36,11 +36,58 @@ interface HarnessOptions {
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
   readonly policy?: ManagedPolicyDocument;
-  /** Whether a resume intent is on record, as t3_safe_update or a client would leave one. */
-  readonly resumeIntent?: boolean;
+  /** The safe-update record on disk; restarts are allowed only for an armed, paused update. */
+  readonly resumeIntent?: "armed" | "none" | "unarmed" | "quiescing";
 }
 
 const archiveBytes = new TextEncoder().encode("not really a tarball");
+
+const recordUpdate = Effect.fn("test.recordSafeUpdate")(function* (
+  stage: "armed" | "unarmed" | "quiescing",
+) {
+  const issuer = ThreadId.make("issuer");
+  const intent: SafeUpdateIntent.SafeUpdateIntent = {
+    version: 2,
+    id: "update-test",
+    revision: 0,
+    ownerBoot: "boot",
+    createdAt: "2026-12-04T10:00:00.000Z",
+    updatedAt: "2026-12-04T10:00:00.000Z",
+    issuingThreadId: issuer,
+    issuerTitle: "Issuer",
+    installerPath: "C:/T3-Code-1.1.0-x64.exe",
+    sha256: "a".repeat(64),
+    targetVersion: "1.1.0",
+    fromVersion: "1.0.0",
+    installDir: "C:/t3code",
+    phase: stage === "quiescing" ? "quiescing" : "handed_to_watchdog",
+    threads: [
+      {
+        threadId: issuer,
+        title: "Issuer",
+        lastRunId: null,
+        lastActivityAt: null,
+        phase: stage === "quiescing" ? "involved" : "paused",
+      },
+    ],
+  };
+  yield* SafeUpdateIntent.withWriter((lease) => SafeUpdateIntent.record(intent, lease));
+  if (stage === "unarmed") return;
+  const files = yield* SafeUpdateIntent.paths(intent.id);
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs.writeFileString(
+    files.status,
+    yield* SafeUpdateIntent.encodeStatus({
+      id: intent.id,
+      phase: "armed",
+      outcome: "pending",
+      targetVersion: "1.1.0",
+      message: "Armed",
+      updatedAt: "2026-12-04T10:01:00.000Z",
+      rollback: { installerPath: "C:/T3-Code-1.0.0-x64.exe", sha256: "b".repeat(64), verified: true },
+    }),
+  );
+});
 const releaseHttpClient = (order: string[], urls: string[], beforeDownload?: Effect.Effect<void>) =>
   HttpClient.make((request) =>
     Effect.gen(function* () {
@@ -153,12 +200,11 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   const config = yield* ServerConfig.ServerConfig.pipe(
     Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
   );
-  if (options.resumeIntent !== false) {
-    yield* SafeUpdateIntent.recordClient({
-      method: "service",
-      fromVersion: "1.0.0",
-      targetVersion: "1.1.0",
-    }).pipe(Effect.provideService(ServerConfig.ServerConfig, config));
+  const resumeIntent = options.resumeIntent ?? "armed";
+  if (resumeIntent !== "none") {
+    yield* recordUpdate(resumeIntent).pipe(
+      Effect.provideService(ServerConfig.ServerConfig, config),
+    );
   }
   const selfUpdate = yield* ServerSelfUpdate.make().pipe(
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -367,17 +413,19 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
-  it.effect("refuses to restart for an update without a recorded resume intent", () =>
+  it.effect.each(["none", "unarmed", "quiescing"] as const)(
+    "refuses to restart for an update without an armed, paused safe update (%s)",
+    (resumeIntent) =>
     Effect.gen(function* () {
       const { selfUpdate, order } = yield* makeHarness({
-        resumeIntent: false,
+        resumeIntent,
         desktopAppUpdate: {
           available: true,
           run: () => Effect.die("unexpected desktop app update run"),
           commit: () => Effect.die("the desktop app must not be asked to install"),
         },
       });
-      const refusal = "Refusing to restart T3 Code for an update without a recorded resume intent. Use t3_safe_update.";
+      const refusal = "Update restart denied: authoritative safety is not proven.";
       expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
         refusal,
       );
