@@ -120,6 +120,8 @@ function BrowserPreviewScreen({
   const streamRef = useRef<PreviewStreamRef>(null);
   const openPreview = useAtomCommand(previewEnvironment.open, "open browser tab");
   const [openingTab, setOpeningTab] = useState(false);
+  // State lags a render behind; the ref stops Go plus press-in from opening two tabs.
+  const openingRef = useRef(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [connectAttempt, setConnectAttempt] = useState(0);
   const [timedOutAttempt, setTimedOutAttempt] = useState<number | null>(null);
@@ -147,8 +149,9 @@ function BrowserPreviewScreen({
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
   }
-  const openAddress = async (address: string) => {
-    if (openingTab) return;
+  const openAddress = async (address: string): Promise<boolean> => {
+    if (openingRef.current) return false;
+    openingRef.current = true;
     setOpenError(null);
     setOpeningTab(true);
     const outcome = await openBrowserAddress({
@@ -157,26 +160,26 @@ function BrowserPreviewScreen({
       threadId,
       address,
     });
+    openingRef.current = false;
     setOpeningTab(false);
     if (outcome.ok) {
       // The opened event normally lands first; this makes the tab appear even if it was missed.
       refreshThreadServerBrowserTabs({ environmentId, threadId });
-      return;
+      return true;
     }
     setOpenError(outcome.message);
     Dialog.alert(outcome.title, outcome.message);
+    return false;
   };
-  const submitAddress = (address: string) => {
-    if (tab === null) {
-      void openAddress(address);
-      return;
-    }
+  const submitAddress = async (address: string): Promise<boolean> => {
+    if (tab === null) return openAddress(address);
     const url = resolveBrowserAddressDraft(address);
     if (url === null) {
       Dialog.alert("Could not open this address", "Enter a web address or a search.");
-      return;
+      return false;
     }
     streamRef.current?.command({ type: "navigate", url });
+    return true;
   };
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
     setPictureInPicture({ supported: state.supported, active: state.active });
@@ -343,21 +346,26 @@ function BrowserAddressBar({
   readonly ready: boolean;
   readonly streaming: boolean;
   readonly busy: boolean;
-  readonly onSubmitAddress: (address: string) => void;
+  /** Resolves true once the address was accepted; the typed text stays until then. */
+  readonly onSubmitAddress: (address: string) => Promise<boolean>;
   readonly onCommand: PreviewStreamRef["command"];
   readonly onPaste: () => void;
 }) {
   const url = tab ? browserTabUrl(tab) : "";
   const [draft, setDraft] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
   const value = draft ?? url;
   // Without a tab the bar opens one; with a tab it navigates once the stream accepts input.
   const editable = tab ? ready : !busy;
   const canSubmit = editable && value.trim().length > 0;
   const submit = () => {
     if (!canSubmit) return;
-    setDraft(null);
-    onSubmitAddress(value);
+    void onSubmitAddress(value).then((accepted) => {
+      if (accepted) setDraft(null);
+    });
   };
+  // At 360dp a tab's bar is crowded; Open only shows while editing (Go on the keyboard also submits).
+  const showOpen = tab === null || focused;
   return (
     <View className="flex-row items-center gap-1 px-2 pb-2">
       {tab ? (
@@ -381,7 +389,12 @@ function BrowserAddressBar({
         editable={editable}
         value={value}
         onChangeText={setDraft}
-        onBlur={() => setDraft(null)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          // With a tab, leaving the field shows the page's address again; without one the typed text stays.
+          if (tab) setDraft(null);
+        }}
         onSubmitEditing={submit}
         placeholder="Search or enter a web address"
         placeholderTextColorClassName="accent-placeholder"
@@ -395,14 +408,16 @@ function BrowserAddressBar({
         className="h-10 min-w-0 flex-1 rounded-full border border-input-border bg-input px-4 font-sans text-sm text-foreground"
       />
       {/* Activates on press-in so the field's blur cannot discard the typed address first. */}
-      <ControlPill
-        icon="arrow.up.right"
-        accessibilityLabel="Open address"
-        variant="primary"
-        activateOnPressIn
-        disabled={!canSubmit}
-        onPress={submit}
-      />
+      {showOpen ? (
+        <ControlPill
+          icon="arrow.up.right"
+          accessibilityLabel="Open address"
+          variant="primary"
+          activateOnPressIn
+          disabled={!canSubmit}
+          onPress={submit}
+        />
+      ) : null}
       {tab ? (
         <>
           <ControlPill

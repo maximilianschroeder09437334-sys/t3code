@@ -280,6 +280,35 @@ describe("command permissions", () => {
       registry.dispose();
     }
   });
+  it("times out a hung command so the next one in its serial lane still runs", async () => {
+    const registry = AtomRegistry.make();
+    const unmount = registry.mount(sessions(env));
+    let calls = 0;
+    const command = createEnvironmentRpcCommand(runtime, {
+      label: "test.delete",
+      tag: WS_METHODS.scheduledTasksDelete,
+      concurrency: { mode: "serial", key: () => "target" },
+      timeoutMs: 50,
+      execute: () =>
+        Effect.sync(() => {
+          calls++;
+          return { id: ScheduledTaskId.make("task") };
+        }),
+    });
+    const target = { environmentId: env, input: { id: ScheduledTaskId.make("task") } };
+    try {
+      // No grant yet: authorization waits, which used to block the lane forever.
+      const hung = await command.run(registry, target);
+      expect(hung._tag).toBe("Failure");
+      expect(calls).toBe(0);
+      registry.set(sessions(env), AsyncResult.success(grant(true)));
+      expect((await command.run(registry, target))._tag).toBe("Success");
+      expect(calls).toBe(1);
+    } finally {
+      unmount();
+      registry.dispose();
+    }
+  });
 });
 
 it.effect(

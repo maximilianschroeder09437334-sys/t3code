@@ -99,5 +99,9 @@ export function createPreviewTabsModel() {
     failList(message: string) {
       return set({ ...state, listError: message });
     },
+    /** A new list request is in flight; drop the old error so the UI shows progress again. */
+    retryList() {
+      return state.listError === null ? null : set({ ...state, listError: null });
+    },
   };
 }

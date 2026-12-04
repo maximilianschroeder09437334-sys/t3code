@@ -10,6 +10,9 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
+/** Lifecycle commands share one serial lane per thread; this bound keeps a hung one from blocking later opens. */
+export const PREVIEW_LIFECYCLE_TIMEOUT_MS = 30_000;
+
 export function createPreviewEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
@@ -44,24 +47,28 @@ export function createPreviewEnvironmentAtoms<R, E>(
       tag: WS_METHODS.previewOpen,
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
+      timeoutMs: PREVIEW_LIFECYCLE_TIMEOUT_MS,
     }),
     resize: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:resize",
       tag: WS_METHODS.previewResize,
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
+      timeoutMs: PREVIEW_LIFECYCLE_TIMEOUT_MS,
     }),
     adjust: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:adjust",
       tag: WS_METHODS.previewAdjust,
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
+      timeoutMs: PREVIEW_LIFECYCLE_TIMEOUT_MS,
     }),
     close: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:close",
       tag: WS_METHODS.previewClose,
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
+      timeoutMs: PREVIEW_LIFECYCLE_TIMEOUT_MS,
     }),
     clearProfile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:clear-profile",

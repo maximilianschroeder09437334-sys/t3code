@@ -39,6 +39,10 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
       disposed = true;
     });
     get.subscribe(listAtom, (result) => {
+      if (result.waiting && AsyncResult.isFailure(result)) {
+        publish(model.retryList());
+        return;
+      }
       if (AsyncResult.isFailure(result)) {
         // An unreachable server must not leave the panel on "Connecting" forever.
         publish(model.failList(browserOpenErrorMessage(Cause.squash(result.cause))));
