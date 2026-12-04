@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { threadKey } from "./entities.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 
 import {
   countHomeDashboardRows,
   deriveHomeDashboardRows,
+  deriveHomeParkedThreads,
+  HOME_SETTLED_PAGE_SIZE,
   filterHomeDashboardRows,
   homeCountSegments,
 } from "./homeDashboard.ts";
@@ -249,5 +252,70 @@ describe("Home dashboard helpers", () => {
     });
     expect(rows.map((row) => row.thread.id).sort()).toEqual(["p", "s"]);
     expect(rows.every((row) => row.predecessors.length === 0)).toBe(true);
+  });
+});
+
+describe("deriveHomeParkedThreads", () => {
+  const now = "2026-11-21T12:00:00.000Z";
+  const subagent = {
+    rootThreadId: ThreadId.make("parent"),
+    parentThreadId: ThreadId.make("parent"),
+    relationshipToParent: "subagent",
+    sideChat: false,
+  };
+
+  it("orders snoozed by soonest wake and settled by newest settledAt", () => {
+    const parked = deriveHomeParkedThreads({
+      now,
+      threads: [
+        thread("late", { snoozedUntil: "2026-11-23T00:00:00.000Z" }),
+        thread("soon", { snoozedUntil: "2026-11-22T00:00:00.000Z" }),
+        thread("old", { settledOverride: "settled", settledAt: "2026-11-01T00:00:00.000Z" }),
+        thread("new", { settledOverride: "settled", settledAt: "2026-11-20T00:00:00.000Z" }),
+        thread("live"),
+      ],
+    });
+    expect(parked.snoozed.map((item) => item.id)).toEqual(["soon", "late"]);
+    expect(parked.settled.map((item) => item.id)).toEqual(["new", "old"]);
+  });
+
+  it("leaves out archived, deleted, subagent and delegated threads, and woken snoozes", () => {
+    const delegated = thread("delegated", { settledOverride: "settled" });
+    const parked = deriveHomeParkedThreads({
+      now,
+      delegatedUnderParent: new Set([threadKey({ environmentId, threadId: delegated.id })]),
+      threads: [
+        thread("archived", { settledOverride: "settled", archivedAt: "2026-11-02T00:00:00.000Z" }),
+        thread("deleted", { snoozedUntil: "2026-11-22T00:00:00.000Z", deletedAt: now }),
+        thread("sub", { settledOverride: "settled", lineage: subagent }),
+        delegated,
+        thread("woken", { snoozedUntil: "2026-11-21T08:00:00.000Z" }),
+      ],
+    });
+    expect(parked.snoozed).toEqual([]);
+    expect(parked.settled).toEqual([]);
+  });
+
+  it("lists a thread that is both snoozed and settled as snoozed only", () => {
+    const parked = deriveHomeParkedThreads({
+      now,
+      threads: [
+        thread("both", { settledOverride: "settled", snoozedUntil: "2026-11-22T00:00:00.000Z" }),
+      ],
+    });
+    expect(parked.snoozed.map((item) => item.id)).toEqual(["both"]);
+    expect(parked.settled).toEqual([]);
+  });
+
+  it("returns every settled thread so callers page by HOME_SETTLED_PAGE_SIZE", () => {
+    const threads = Array.from({ length: HOME_SETTLED_PAGE_SIZE + 5 }, (_, index) =>
+      thread(`s${index}`, {
+        settledOverride: "settled",
+        settledAt: new Date(Date.UTC(2026, 10, 1, index)).toISOString(),
+      }),
+    );
+    const { settled } = deriveHomeParkedThreads({ now, threads });
+    expect(settled).toHaveLength(HOME_SETTLED_PAGE_SIZE + 5);
+    expect(settled[0]?.id).toBe(`s${HOME_SETTLED_PAGE_SIZE + 4}`);
   });
 });

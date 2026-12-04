@@ -311,3 +311,42 @@ export function filterHomeDashboardRows<T extends HomeDashboardRowLike>(
       (projectKey === "all" || row.projectKey === projectKey),
   );
 }
+
+/** Settled threads one step of Home's Settled group shows before "Show more". */
+export const HOME_SETTLED_PAGE_SIZE = 20;
+
+export interface HomeParkedThreads {
+  /** Soonest wake first. */
+  readonly snoozed: ReadonlyArray<EnvironmentThreadShell>;
+  /** Newest settled first. A thread both snoozed and settled is listed as snoozed only. */
+  readonly settled: ReadonlyArray<EnvironmentThreadShell>;
+}
+
+/** Threads Home keeps out of its rows because Maxi parked them: snoozed or settled. */
+export function deriveHomeParkedThreads(input: {
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly now: string;
+  readonly delegatedUnderParent?: ReadonlySet<string>;
+}): HomeParkedThreads {
+  const snoozed: EnvironmentThreadShell[] = [];
+  const settled: EnvironmentThreadShell[] = [];
+  for (const thread of input.threads) {
+    if (
+      thread.archivedAt !== null ||
+      thread.deletedAt !== null ||
+      isShownUnderParent(
+        { environmentId: thread.environmentId, threadId: thread.id },
+        thread.lineage,
+        input.delegatedUnderParent ?? NO_DELEGATED,
+      )
+    )
+      continue;
+    if (effectiveSnoozed(thread, { now: input.now })) snoozed.push(thread);
+    else if (thread.settledOverride === "settled") settled.push(thread);
+  }
+  const at = (value: string | null | undefined) => Date.parse(value ?? "") || 0;
+  return {
+    snoozed: snoozed.sort((a, b) => at(a.snoozedUntil) - at(b.snoozedUntil)),
+    settled: settled.sort((a, b) => at(b.settledAt) - at(a.settledAt)),
+  };
+}
