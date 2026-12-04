@@ -27,6 +27,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
@@ -61,16 +62,25 @@ public static class FakeSetup@T@ {
     string kind = Environment.GetCommandLineArgs().Length > 0 ? "@KIND@" : "";
     if (kind == "-fail") return 2;
     File.Copy(@"@PAYLOAD@", Path.Combine(@"@DIR@", "T3 Code (Fake).exe"), true);
+    Directory.CreateDirectory(Path.Combine(@"@DIR@", "resources"));
+    File.WriteAllText(Path.Combine(@"@DIR@", "resources", "app.asar"), "app @V@");
+    File.WriteAllText(Path.Combine(@"@DIR@", "resources", "server.asar"), "server @V@");
     return 0;
   }
 }`;
+/** The fake resources/*.asar the fake setup writes for a version (UTF-8, no BOM). */
+const asar = (name: "app" | "server", version: string) =>
+  NodeCrypto.createHash("sha256").update(`${name} ${version}`, "utf8").digest("hex");
 const APP_CS = String.raw`
 using System; using System.Threading; using System.Reflection;
 [assembly: AssemblyFileVersion("@V@")]
 public static class FakeApp@T@ { public static void Main() { Thread.Sleep(TimeSpan.FromMinutes(20)); } }`;
 
-const PREFLIGHT_PS1 = `param($Installer, $Sha256, $TargetVersion, $DatabaseFile, $WorkDir)
+/** Passes and names the payload the fake target setup installs (@EXE@/@APP@/@SERVER@ hashes). */
+const PREFLIGHT_PS1 = `param($Installer, $Sha256, $TargetVersion, $DatabaseFile, $WorkDir, $ReceiptFile)
 Set-Content -LiteralPath (Join-Path (Split-Path -Parent $WorkDir) 'fake-preflight.txt') -Value "$TargetVersion $Sha256"
+$payload = [ordered]@{ 'T3 Code (Fake).exe' = '@EXE@'; 'resources/app.asar' = '@APP@'; 'resources/server.asar' = '@SERVER@' }
+[ordered]@{ result = 'pass'; sha256 = $Sha256; targetVersion = $TargetVersion; payloadHashes = $payload } | ConvertTo-Json | Set-Content -LiteralPath $ReceiptFile -Encoding utf8
 exit 0
 `;
 
@@ -174,7 +184,7 @@ const waitFor = <T>(probe: () => T | undefined | false, seconds: number, what: s
   ).pipe(Effect.map(() => probe() as T));
 
 /** One isolated world: temp base dir, fake install, fake installers, store, fake threads. */
-const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail") {
+const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall") {
   const tmp = NodeFS.realpathSync.native(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-dry-run-")),
   );
@@ -208,10 +218,10 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail") {
         .replaceAll("@KIND@", suffix)
         .replace("@HISTORY@", history)
         .replace("@PAYLOAD@", NodePath.join(dirs.fakes, `app-${version}.exe`))
-        .replace("@DIR@", dirs.install),
+        .replaceAll("@DIR@", dirs.install),
     );
   const fromApp = app(FROM);
-  app(TARGET);
+  const targetApp = app(TARGET);
   const fromSetup = setup(FROM, "");
   const targetSetup = setup(TARGET, kind === "fail" ? "-fail" : "");
   powershell(compile.join("; "));
@@ -220,17 +230,56 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail") {
   NodeFS.writeFileSync(NodePath.join(dirs.store, `${FROM}.exe.sha256`), sha256(fromSetup));
   const installedExe = NodePath.join(dirs.install, "T3 Code (Fake).exe");
   NodeFS.copyFileSync(fromApp, installedExe);
+  NodeFS.mkdirSync(NodePath.join(dirs.install, "resources"));
+  for (const name of ["app", "server"])
+    NodeFS.writeFileSync(
+      NodePath.join(dirs.install, "resources", `${name}.asar`),
+      `${name} ${FROM}`,
+    );
   const preflight = NodePath.join(tmp, "preflight-pass.ps1");
-  NodeFS.writeFileSync(preflight, PREFLIGHT_PS1);
+  NodeFS.writeFileSync(
+    preflight,
+    PREFLIGHT_PS1.replace("@EXE@", sha256(targetApp))
+      .replace("@APP@", asar("app", TARGET))
+      .replace("@SERVER@", asar("server", TARGET)),
+  );
   const db = NodePath.join(dirs.base, "userdata", "statev2.sqlite");
   NodeFS.mkdirSync(NodePath.dirname(db), { recursive: true });
   NodeFS.writeFileSync(db, ""); // an empty SQLite database; the real server migrates it
-  const oldApp = NodeChildProcess.spawn(installedExe, [], {
-    windowsHide: true,
-    stdio: "ignore",
-    detached: true,
-  });
-  oldApp.unref();
+  // The old desktop app and its backend (the same exe with the server entry, as Electron runs it).
+  const launch = (args: ReadonlyArray<string>) => {
+    const child = NodeChildProcess.spawn(installedExe, args, {
+      windowsHide: true,
+      stdio: "ignore",
+      detached: true,
+    });
+    child.unref();
+    return child;
+  };
+  const oldApp = launch([]);
+  const oldBackend = launch(["apps/server/dist/bin.mjs"]);
+  /** Freezes or thaws the real watchdog (its PowerShell process) of one update. */
+  const watchdogProcess = (id: string, action: "Suspend" | "Resume") => {
+    const script = [
+      "$ErrorActionPreference = 'Stop'",
+      `Add-Type -Name P -Namespace DryRun -MemberDefinition '[DllImport("ntdll.dll")] public static extern int Nt${action}Process(IntPtr h);'`,
+      `$ids = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'powershell.exe' -and $_.CommandLine -like '*${id}*plan.json*' } | ForEach-Object { $_.ProcessId })`,
+      `if ($ids.Count -ne 1) { throw "expected one watchdog for ${id}, found $($ids.Count)" }`,
+      `$code = [DryRun.P]::Nt${action}Process((Get-Process -Id $ids[0]).Handle)`,
+      `if ($code -ne 0) { throw "Nt${action}Process returned $code" }`,
+    ].join("\n");
+    const done = NodeChildProcess.spawnSync(
+      POWERSHELL,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-EncodedCommand",
+        Buffer.from(script, "utf16le").toString("base64"),
+      ],
+      { encoding: "utf8", windowsHide: true },
+    );
+    if (done.status !== 0) throw new Error(done.stderr || done.stdout);
+  };
 
   const shells = new Map<ThreadId, OrchestrationV2ThreadShell>([
     [ISSUER, shell(ISSUER, { activeRunId: RunId.make("run-issuer") })],
@@ -288,6 +337,8 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail") {
     watchdogScript: Option.some(WATCHDOG),
     installerStoreDir: Option.some(dirs.store),
     preflightScript: Option.some(preflight),
+    // "stall": the server gives up on a released watchdog after 15 s instead of 5 min.
+    closeStallMinutes: kind === "stall" ? 0.25 : SafeUpdateConfig.defaults.closeStallMinutes,
   };
   /** One server process in-process; a second call is T3 after a restart. */
   const boot = (runningVersion: string) =>
@@ -338,6 +389,10 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail") {
       const quoted = tmp.replace(/'/g, "''");
       powershellBestEffort(
         `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${quoted}\\', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+      );
+      // A watchdog still running (e.g. left suspended by a failed stall run): its plan is in tmp.
+      powershellBestEffort(
+        `Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'powershell.exe' -and $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains('${quoted}\\home\\runtime\\safe-update\\') -and $_.CommandLine.Contains('plan.json') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
       );
       // The watchdog removes its own task when it ends; this only covers a run cut short.
       for (const id of taskIds)
@@ -410,6 +465,11 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail") {
     history: () => (NodeFS.existsSync(history) ? NodeFS.readFileSync(history, "utf8") : ""),
     targetSetup,
     targetSha: sha256(targetSetup),
+    oldApp,
+    oldBackend,
+    watchdogProcess,
+    closeClaim: (id: string) =>
+      readJson<{ by: string }>(NodePath.join(files(id).dir, "close.claim")),
     taskIds,
     startRealServer,
     serverLog: () => NodeFS.readFileSync(NodePath.join(tmp, "real-server.log"), "utf8"),
@@ -420,7 +480,11 @@ type World = Effect.Success<ReturnType<typeof world>>;
 type Server = Effect.Success<ReturnType<World["boot"]>>;
 
 /** queue -> ETA round -> aligned target -> quiesce -> watchdog armed -> go. */
-const throughGo = Effect.fn("dryRun.throughGo")(function* (w: World, old: Server) {
+const throughGo = Effect.fn("dryRun.throughGo")(function* (
+  w: World,
+  old: Server,
+  beforeGo: (id: string) => void = () => {},
+) {
   const queued = yield* old.service.enqueue({
     issuingThreadId: ISSUER,
     installerPath: w.targetSetup,
@@ -479,6 +543,7 @@ const throughGo = Effect.fn("dryRun.throughGo")(function* (w: World, old: Server
   expect(armed.rollback?.installerPath).toBe(NodePath.join(w.dirs.store, `${FROM}.exe`));
   expect(NodeFS.readFileSync(w.files(id).preflight, "utf8")).toContain(`${TARGET} ${w.targetSha}`);
 
+  beforeGo(id);
   // Go.
   expect(yield* old.service.step).toEqual(Option.some("handed_to_watchdog"));
   expect(NodeFS.existsSync(w.files(id).go)).toBe(true);
@@ -581,6 +646,49 @@ it.live.skipIf(!ENABLED)(
       const alert = w.sent.find((m) => kindOf(m) === "alert-pickup");
       expect(alert?.threadId).toBe(ISSUER);
       expect(alert?.notification?.outcome).toBe("failed");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  15 * 60_000,
+);
+
+it.live.skipIf(!ENABLED)(
+  "a released watchdog that never closes T3: the server calls the close off, the late watchdog backs off",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world("stall");
+      const old = yield* w.boot(FROM);
+      // The watchdog freezes right before go (as if it hung or died after its release).
+      const id = yield* throughGo(w, old, (intentId) => w.watchdogProcess(intentId, "Suspend"));
+      expect(yield* old.hold.isHeld).toBe(true);
+
+      // 15 s without the close or a status update: the server claims the close and resumes.
+      const verdict = yield* old.service.step.pipe(
+        Effect.repeat({
+          // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- the frozen watchdog is a real process, so the server must see real minutes pass; this polls for its verdict.
+          schedule: Schedule.spaced("1 second"),
+          until: (step) => Option.getOrUndefined(step) !== "handed_to_watchdog",
+        }),
+        Effect.timeout("60 seconds"),
+      );
+      expect(verdict).toEqual(Option.some("resuming"));
+      expect(w.closeClaim(id)?.by).toBe("server");
+      expect(yield* old.hold.isHeld).toBe(false);
+      const alert = w.sent.find((m) => m.threadId === ISSUER && kindOf(m) === "continue");
+      expect(alert?.notification?.outcome).toBe("failed");
+      expect(alert?.text).toContain("did not close T3 Code");
+
+      // The watchdog wakes up late, reads go, loses the close claim and touches nothing.
+      w.watchdogProcess(id, "Resume");
+      const done = yield* waitFor(
+        () => (w.status(id)?.phase === "done" ? w.status(id) : undefined),
+        120,
+        "the late watchdog's verdict",
+      );
+      expect(done.outcome).toBe("failed");
+      expect(done.message).toContain("called the update off");
+      expect(w.oldApp.exitCode).toBeNull();
+      expect(w.oldBackend.exitCode).toBeNull();
+      expect(w.installedVersion()).toBe(FROM);
+      expect(w.history()).toBe("");
     }).pipe(Effect.provide(NodeServices.layer)),
   15 * 60_000,
 );

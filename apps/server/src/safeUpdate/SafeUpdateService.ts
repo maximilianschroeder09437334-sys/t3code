@@ -561,9 +561,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           Intent.resolveOutcome(intent, status, runningVersion),
           now,
         );
-      const statusAt = Option.isSome(status) && status.value.id === intent.id
-        ? toMillis(status.value.updatedAt)
-        : undefined;
+      const statusAt =
+        Option.isSome(status) && status.value.id === intent.id
+          ? toMillis(status.value.updatedAt)
+          : undefined;
       const progressAt = Math.max(toMillis(watchdog.goAt) ?? now, statusAt ?? 0);
       if (now < progressAt + limits.closeStallMinutes * MINUTE) return intent;
       // This server still runs, so T3 was not closed. The claim stops a late watchdog from

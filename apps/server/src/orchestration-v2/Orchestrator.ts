@@ -1765,7 +1765,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const handoffEventStore = yield* HandoffEvents.EventStoreV2;
   const handoffAdmission = yield* Effect.serviceOption(HandoffAdmission.HandoffTransferAdmission);
   const dispatchHold = yield* Effect.serviceOption(DispatchHold.DispatchHold);
-  const dispatchHeld = Option.isSome(dispatchHold) ? dispatchHold.value.isHeld : Effect.succeed(false);
+  const dispatchHeld = Option.isSome(dispatchHold)
+    ? dispatchHold.value.isHeld
+    : Effect.succeed(false);
   /** A start a queued run cannot reproduce (it carries a context transfer) waits for the sender. */
   const heldForUpdate = (command: { readonly commandId: CommandId; readonly type: string }) =>
     new OrchestratorDispatchError({

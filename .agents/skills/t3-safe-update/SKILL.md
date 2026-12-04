@@ -40,8 +40,10 @@ while another update is active, then queues the update:
    refuses, the update is cancelled at once. Once everything is idle, the
    paused threads are recorded and the armed watchdog is released: it closes
    only the exact install, saves the database, installs and relaunches, and
-   rolls back (previous installer plus database restore) if the new server
-   does not acknowledge itself.
+   rolls back (previous installer plus database restore) if the installed files
+   are not the build the preflight tested (main exe, `app.asar`, `server.asar`)
+   or the new server does not acknowledge itself. If T3's server exits on its
+   own after the release (a crash), it closes and installs nothing.
 
 The watchdog's install logic lives outside the app, in the t3-safe-update
 skill (`scripts/t3-update-watchdog.ps1`). Without
@@ -55,7 +57,7 @@ Each verified install adds itself there as the next rollback. Dry run on
 isolated state (fake installers and app, real watchdog task, this worktree's
 server as the restarted T3): in `apps/server`,
 `SAFE_UPDATE_DRY_RUN_WATCHDOG=<skill>\scripts\t3-update-watchdog.ps1 vp test run src/safeUpdate/SafeUpdateDryRun.integration.test.ts`
-(about 6 min).
+(three cases, about 6 min).
 
 End your turn when you reach the save point. After the restart every paused
 thread, yours included, gets a continuation with the result
@@ -66,7 +68,9 @@ Limits (minutes unless noted) come from the server's environment:
 `T3CODE_SAFE_UPDATE_ETA_REPLY_MINUTES` (5), `_ALIGNED_CAP_MINUTES` (90),
 `_GRACE_MINUTES` (15), `_PICKUP_MINUTES` (3), `_ARM_TIMEOUT_MINUTES` (20, after
 the handoff), `_GO_TIMEOUT_MINUTES` (10, margin on top of the whole wait),
-`_CLOSE_STALL_MINUTES` (5),
+`_CLOSE_STALL_MINUTES` (5: a released watchdog that has not closed T3 or
+reported progress by then is called off through `close.claim`; held runs resume
+and you are told),
 `_VERDICT_WAIT_MINUTES` (4), `_ACK_TIMEOUT_SECONDS` (180), `_POLL_SECONDS` (5).
 
 ## Remotely
@@ -74,7 +78,8 @@ the handoff), `_GO_TIMEOUT_MINUTES` (10, margin on top of the whole wait),
 The flow is the same from the phone or another device. Expect the connection
 to drop for one to three minutes. The keepalive watchdog
 (`scripts/safe-update/keepalive.ps1 -Install`) relaunches T3 at logon and after a
-crash, and it stays out of the way while an update is installing.
+crash, and it stays out of the way while an update is installing or after a
+failed rollback.
 
 ## After the restart
 
@@ -83,6 +88,10 @@ crash, and it stays out of the way while an update is installing.
 - `rolled back` or `failed`: report the result line to the user. The previous
   build is running. Details are in
   `<T3 home>\runtime\safe-update\<id>\watchdog.log` and `status.json`.
+- Rollback failed: T3 stays closed (keepalive too) and a board alert goes out.
+  `<T3 home>\runtime\safe-update\rollback-failed.json` lists the save point,
+  both installers and the recovery steps; delete it and `updating.lock` after
+  recovering.
 - No continuation message after about five minutes: ask the user to check that
   T3 is open. The database save point is in `<T3 home>\backups\before-<version>-<id>`.
 
