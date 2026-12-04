@@ -133,7 +133,9 @@ function BrowserPreviewScreen({
   const openingRef = useRef(false);
   const resizePreview = useAtomCommand(previewEnvironment.resize, "browser viewport change");
   // Tabs already fitted to this screen, so a Viewport the user picks afterwards stays.
-  const fittedTabsRef = useRef(new Set<string>());
+  // Tabs this phone switched to "Fit to screen", with the viewport each had before. The
+  // viewport is shared with the PC panel, so it goes back once the phone lets go.
+  const fittedTabsRef = useRef(new Map<string, PreviewSessionSnapshot["viewport"]>());
   const [openError, setOpenError] = useState<string | null>(null);
   const [connectAttempt, setConnectAttempt] = useState(0);
   const [timedOutAttempt, setTimedOutAttempt] = useState<number | null>(null);
@@ -157,17 +159,36 @@ function BrowserPreviewScreen({
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
   const tabId = tab?.tabId ?? null;
+  // A closed tab ends full screen, so the next tab does not open in it.
+  if (tab === null && fullScreen) setFullScreen(false);
   if (tabId !== null && tabId !== selectedTabId) {
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
   }
-  const fitViewport = useEffectEvent((fitTabId: string) => {
-    fittedTabsRef.current.add(fitTabId);
-    void resizePreview({
-      environmentId,
-      input: { threadId, tabId: fitTabId, viewport: FILL_PREVIEW_VIEWPORT },
-    });
+  const fitViewport = useEffectEvent(
+    (fitTabId: string, previous: PreviewSessionSnapshot["viewport"]) => {
+      fittedTabsRef.current.set(fitTabId, previous);
+      void resizePreview({
+        environmentId,
+        input: { threadId, tabId: fitTabId, viewport: FILL_PREVIEW_VIEWPORT },
+      });
+    },
+  );
+  const restoreFittedViewports = useEffectEvent(() => {
+    for (const [fittedTabId, previous] of fittedTabsRef.current) {
+      if (previous === undefined) continue;
+      void resizePreview({
+        environmentId,
+        input: { threadId, tabId: fittedTabId, viewport: previous },
+      });
+    }
+    fittedTabsRef.current.clear();
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- gives the shared viewport back to the PC when the phone releases control or leaves the screen
+  useEffect(() => {
+    if (!canControl) restoreFittedViewports();
+    return () => restoreFittedViewports();
+  }, [canControl]);
   const tabViewport = tab?.viewport;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server once per tab to follow this phone's size when the stream first accepts input
   useEffect(() => {
@@ -180,7 +201,7 @@ function BrowserPreviewScreen({
         alreadyFitted: fittedTabsRef.current.has(tabId),
       })
     ) {
-      fitViewport(tabId);
+      fitViewport(tabId, tabViewport);
     }
   }, [tabId, tabViewport, streaming, canControl]);
   const openAddress = async (address: string): Promise<boolean> => {
