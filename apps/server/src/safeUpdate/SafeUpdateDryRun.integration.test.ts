@@ -1,0 +1,586 @@
+// @effect-diagnostics nodeBuiltinImport:off
+/**
+ * Opt-in, Windows-only dry run of t3_safe_update: SAFE_UPDATE_DRY_RUN_WATCHDOG=<skill>\scripts\t3-update-watchdog.ps1.
+ * Real service, host (Scheduled Task running the skill watchdog) and this worktree's server as the
+ * restarted T3, on a temp base dir. Fake: installers, installed app, preflight and threads.
+ */
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2ThreadShell,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+
+import packageJson from "../../package.json" with { type: "json" };
+import * as ServerConfig from "../config.ts";
+import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
+import type * as Intent from "./SafeUpdateIntent.ts";
+import * as SafeUpdateService from "./SafeUpdateService.ts";
+
+const WATCHDOG = process.env.SAFE_UPDATE_DRY_RUN_WATCHDOG ?? "";
+const KEEP = process.env.SAFE_UPDATE_DRY_RUN_KEEP === "1";
+const ENABLED =
+  HostProcess.Platform.defaultValue() === "win32" && WATCHDOG !== "" && NodeFS.existsSync(WATCHDOG);
+const TARGET = packageJson.version; // the real server below reports this version
+const FROM = "0.0.1";
+const ISSUER = ThreadId.make("dry-run-issuer");
+const A = ThreadId.make("dry-run-thread-a");
+const SERVER_DIR = NodePath.resolve(import.meta.dirname, "../..");
+const POWERSHELL = NodePath.join(
+  process.env.SystemRoot ?? "C:\\Windows",
+  "System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+);
+
+const SETUP_CS = String.raw`
+using System; using System.IO; using System.Reflection;
+[assembly: AssemblyFileVersion("@V@")]
+public static class FakeSetup@T@ {
+  public static int Main(string[] args) {
+    if (Array.IndexOf(args, "/S") < 0) return 3;
+    File.AppendAllText(@"@HISTORY@", "@V@@KIND@" + Environment.NewLine);
+    string kind = Environment.GetCommandLineArgs().Length > 0 ? "@KIND@" : "";
+    if (kind == "-fail") return 2;
+    File.Copy(@"@PAYLOAD@", Path.Combine(@"@DIR@", "T3 Code (Fake).exe"), true);
+    return 0;
+  }
+}`;
+const APP_CS = String.raw`
+using System; using System.Threading; using System.Reflection;
+[assembly: AssemblyFileVersion("@V@")]
+public static class FakeApp@T@ { public static void Main() { Thread.Sleep(TimeSpan.FromMinutes(20)); } }`;
+
+const PREFLIGHT_PS1 = `param($Installer, $Sha256, $TargetVersion, $DatabaseFile, $WorkDir)
+Set-Content -LiteralPath (Join-Path (Split-Path -Parent $WorkDir) 'fake-preflight.txt') -Value "$TargetVersion $Sha256"
+exit 0
+`;
+
+const powershell = (command: string) => {
+  const done = NodeChildProcess.spawnSync(
+    POWERSHELL,
+    ["-NoProfile", "-NonInteractive", "-Command", command],
+    {
+      encoding: "utf8",
+      windowsHide: true,
+    },
+  );
+  if (done.status !== 0) throw new Error(done.stderr || done.stdout);
+  return done.stdout;
+};
+/** Cleanup: never fails the test (a process or task may already be gone). */
+const powershellBestEffort = (command: string) =>
+  void NodeChildProcess.spawnSync(
+    POWERSHELL,
+    ["-NoProfile", "-NonInteractive", "-Command", command],
+    {
+      windowsHide: true,
+    },
+  );
+const sha256 = (file: string) =>
+  NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(file)).digest("hex");
+const readJson = <T>(file: string): T | undefined => {
+  try {
+    return JSON.parse(NodeFS.readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as T;
+  } catch {
+    return undefined;
+  }
+};
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const server = NodeNet.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => resolve(typeof address === "object" && address ? address.port : 0));
+    });
+  });
+
+function shell(
+  id: ThreadId,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell {
+  return {
+    id,
+    projectId: ProjectId.make("dry-run-project"),
+    title: `Dry run ${id}`,
+    providerInstanceId: ProviderInstanceId.make("claude"),
+    modelSelection: { instanceId: ProviderInstanceId.make("claude"), model: "test-model" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "web",
+    activeRunId: null,
+    latestVisibleMessage: null,
+    hasActionableProposedPlan: false,
+    itemCount: 0,
+    visibleItemCount: 0,
+    lastVisitedAt: null,
+    deletedAt: null,
+    branch: null,
+    linkedPullRequest: null,
+    status: "idle",
+    activityRunStatus: null,
+    pendingRuntimeRequest: null,
+    pendingBackgroundTasks: [],
+    latestRunId: null,
+    latestRunHumanAuthored: true,
+    latestRunRequestedAt: null,
+    latestRunStartedAt: null,
+    latestRunCompletedAt: null,
+    latestUserMessageAt: null,
+    createdAt: DateTime.makeUnsafe(0),
+    updatedAt: DateTime.makeUnsafe(0),
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    snoozedUntil: null,
+    snoozedAt: null,
+    pinnedAt: null,
+    ...overrides,
+  };
+}
+type Message = Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>;
+const kindOf = (message: Message) => message.commandId.split(":")[3];
+
+/** Files written by the out-of-process watchdog and server are the milestones here. */
+const waitFor = <T>(probe: () => T | undefined | false, seconds: number, what: string) =>
+  Effect.promise(() =>
+    expect
+      .poll(probe, { timeout: seconds * 1000, interval: 500, message: `waiting for ${what}` })
+      .toBeTruthy(),
+  ).pipe(Effect.map(() => probe() as T));
+
+/** One isolated world: temp base dir, fake install, fake installers, store, fake threads. */
+const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail") {
+  const tmp = NodeFS.realpathSync.native(
+    NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-dry-run-")),
+  );
+  const dirs = {
+    tmp,
+    base: NodePath.join(tmp, "home"),
+    install: NodePath.join(tmp, "install"),
+    store: NodePath.join(tmp, "store"),
+    fakes: NodePath.join(tmp, "fakes"),
+    user: NodePath.join(tmp, "user"),
+  };
+  for (const dir of Object.values(dirs)) NodeFS.mkdirSync(dir, { recursive: true });
+  const history = NodePath.join(tmp, "setup-history.txt");
+  const compile: Array<string> = ["$ErrorActionPreference = 'Stop'"];
+  const build = (name: string, source: string) => {
+    const src = NodePath.join(dirs.fakes, `${name}.cs`);
+    NodeFS.writeFileSync(src, source);
+    compile.push(
+      `Add-Type -TypeDefinition ([IO.File]::ReadAllText('${src}')) -OutputAssembly '${NodePath.join(dirs.fakes, `${name}.exe`)}' -OutputType WindowsApplication`,
+    );
+    return NodePath.join(dirs.fakes, `${name}.exe`);
+  };
+  const tag = (value: string) => value.replace(/[^A-Za-z0-9]/g, "_");
+  const app = (version: string) =>
+    build(`app-${version}`, APP_CS.replace("@V@", version).replace("@T@", tag(version)));
+  const setup = (version: string, suffix: "" | "-fail") =>
+    build(
+      `setup-${version}${suffix}`,
+      SETUP_CS.replaceAll("@V@", version)
+        .replace("@T@", tag(version + suffix))
+        .replaceAll("@KIND@", suffix)
+        .replace("@HISTORY@", history)
+        .replace("@PAYLOAD@", NodePath.join(dirs.fakes, `app-${version}.exe`))
+        .replace("@DIR@", dirs.install),
+    );
+  const fromApp = app(FROM);
+  app(TARGET);
+  const fromSetup = setup(FROM, "");
+  const targetSetup = setup(TARGET, kind === "fail" ? "-fail" : "");
+  powershell(compile.join("; "));
+
+  NodeFS.copyFileSync(fromSetup, NodePath.join(dirs.store, `${FROM}.exe`));
+  NodeFS.writeFileSync(NodePath.join(dirs.store, `${FROM}.exe.sha256`), sha256(fromSetup));
+  const installedExe = NodePath.join(dirs.install, "T3 Code (Fake).exe");
+  NodeFS.copyFileSync(fromApp, installedExe);
+  const preflight = NodePath.join(tmp, "preflight-pass.ps1");
+  NodeFS.writeFileSync(preflight, PREFLIGHT_PS1);
+  const db = NodePath.join(dirs.base, "userdata", "statev2.sqlite");
+  NodeFS.mkdirSync(NodePath.dirname(db), { recursive: true });
+  NodeFS.writeFileSync(db, ""); // an empty SQLite database; the real server migrates it
+  const oldApp = NodeChildProcess.spawn(installedExe, [], {
+    windowsHide: true,
+    stdio: "ignore",
+    detached: true,
+  });
+  oldApp.unref();
+
+  const shells = new Map<ThreadId, OrchestrationV2ThreadShell>([
+    [ISSUER, shell(ISSUER, { activeRunId: RunId.make("run-issuer") })],
+    [A, shell(A, { activeRunId: RunId.make("run-a") })],
+  ]);
+  const sent: Array<Message> = [];
+  const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    listActiveShellIndex: () =>
+      Effect.sync(() =>
+        Array.from(shells.values(), (entry) => ({
+          ...entry,
+          mayBeLive: true,
+          hasRemoteTasks: false,
+          openRunSenderThreadId: null,
+        })),
+      ),
+    getShellSnapshot: () =>
+      Effect.sync(() => ({
+        schemaVersion: 1 as const,
+        snapshotSequence: 0,
+        threads: Array.from(shells.values()),
+        archivedThreads: [],
+      })),
+    getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
+    dispatch: (command) =>
+      Effect.sync(() => {
+        if (command.type === "message.dispatch") sent.push(command);
+        return { sequence: 1, storedEvents: [] };
+      }),
+  });
+  const orchestrator = Layer.mock(Orchestrator.OrchestratorV2)({
+    resumeQueuedRuns: Effect.succeed(0),
+  });
+  const realHost = yield* SafeUpdateService.SafeUpdateHost.pipe(
+    Effect.provide(
+      SafeUpdateService.hostLayer.pipe(Layer.provide(Layer.succeed(HostProcess.Platform, "win32"))),
+    ),
+  );
+  // Never fall back to the live install dir: every update here names the temp install.
+  const host = Layer.succeed(
+    SafeUpdateService.SafeUpdateHost,
+    SafeUpdateService.SafeUpdateHost.of({ ...realHost, defaultInstallDir: Option.none() }),
+  );
+  const config = ServerConfig.layerTest(SERVER_DIR, dirs.base);
+  const limits: SafeUpdateConfig.SafeUpdateLimits = {
+    ...SafeUpdateConfig.defaults,
+    etaReplyMinutes: 1,
+    alignedCapMinutes: 1,
+    graceMinutes: 1,
+    pickupMinutes: 0,
+    armTimeoutMinutes: 3,
+    goTimeoutMinutes: 2,
+    ackTimeoutSeconds: 120,
+    pollSeconds: 1,
+    watchdogScript: Option.some(WATCHDOG),
+    installerStoreDir: Option.some(dirs.store),
+    preflightScript: Option.some(preflight),
+  };
+  /** One server process in-process; a second call is T3 after a restart. */
+  const boot = (runningVersion: string) =>
+    Effect.gen(function* () {
+      const hold = yield* DispatchHold.DispatchHold.pipe(Effect.provide(DispatchHold.layer));
+      const service = yield* SafeUpdateService.make({ runningVersion, drive: false }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            threads,
+            orchestrator,
+            host,
+            config,
+            Layer.succeed(DispatchHold.DispatchHold, hold),
+            Layer.succeed(SafeUpdateConfig.SafeUpdateConfig, limits),
+          ),
+        ),
+      );
+      return { service, hold };
+    });
+  const files = (id: string) => {
+    const dir = NodePath.join(dirs.base, "runtime", "safe-update", id);
+    return {
+      dir,
+      plan: NodePath.join(dir, "plan.json"),
+      status: NodePath.join(dir, "status.json"),
+      go: NodePath.join(dir, "go.json"),
+      ack: NodePath.join(dir, "ack.json"),
+      log: NodePath.join(dir, "watchdog.log"),
+      archived: NodePath.join(dir, "intent.final.json"),
+      preflight: NodePath.join(dir, "rollback", "fake-preflight.txt"),
+    };
+  };
+  const status = (id: string) => readJson<Intent.WatchdogStatus>(files(id).status);
+  const installedVersion = () =>
+    powershell(
+      `[Diagnostics.FileVersionInfo]::GetVersionInfo('${installedExe}').FileVersion`,
+    ).trim();
+  const servers: Array<NodeChildProcess.ChildProcess> = [];
+  const taskIds: Array<string> = [];
+
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      for (const server of servers)
+        if (server.pid !== undefined && server.exitCode === null)
+          NodeChildProcess.spawnSync("taskkill.exe", ["/PID", String(server.pid), "/T", "/F"], {
+            windowsHide: true,
+          });
+      const quoted = tmp.replace(/'/g, "''");
+      powershellBestEffort(
+        `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${quoted}\\', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+      );
+      // The watchdog removes its own task when it ends; this only covers a run cut short.
+      for (const id of taskIds)
+        powershellBestEffort(
+          `Unregister-ScheduledTask -TaskName 'T3CodeSafeUpdate-${id}' -Confirm:$false -ErrorAction SilentlyContinue`,
+        );
+      if (!KEEP)
+        NodeFS.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    }),
+  );
+
+  /** This worktree's server as the restarted T3, on the same isolated base dir. */
+  const startRealServer = Effect.fn("dryRun.startRealServer")(function* () {
+    const port = yield* Effect.promise(freePort);
+    const blocked =
+      /^(T3CODE_|ELECTRON_|NODE_|VITE|OTEL_|ANTHROPIC_|OPENAI_|CLAUDE|CODEX_|GEMINI_|GOOGLE_API|CURSOR_|GITHUB_TOKEN$|GH_TOKEN$)/i;
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env))
+      if (value !== undefined && !blocked.test(key)) env[key] = value;
+    for (const sub of ["AppData/Roaming", "AppData/Local", "codex", "claude"])
+      NodeFS.mkdirSync(NodePath.join(dirs.user, sub), { recursive: true });
+    Object.assign(env, {
+      HOME: dirs.user,
+      USERPROFILE: dirs.user,
+      APPDATA: NodePath.join(dirs.user, "AppData", "Roaming"),
+      LOCALAPPDATA: NodePath.join(dirs.user, "AppData", "Local"),
+      CODEX_HOME: NodePath.join(dirs.user, "codex"),
+      CLAUDE_CONFIG_DIR: NodePath.join(dirs.user, "claude"),
+      T3CODE_NO_BROWSER: "true",
+      T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
+      T3CODE_TAILSCALE_SERVE: "false",
+      T3CODE_TELEMETRY_ENABLED: "false",
+      T3CODE_SAFE_UPDATE_WATCHDOG_SCRIPT: WATCHDOG,
+      T3CODE_SAFE_UPDATE_PREFLIGHT_SCRIPT: preflight,
+      T3CODE_SAFE_UPDATE_INSTALLER_STORE: dirs.store,
+      T3CODE_SAFE_UPDATE_POLL_SECONDS: "1",
+      T3CODE_SAFE_UPDATE_PICKUP_MINUTES: "1",
+      T3CODE_SAFE_UPDATE_VERDICT_WAIT_MINUTES: "3",
+    });
+    const log = NodeFS.openSync(NodePath.join(tmp, "real-server.log"), "a");
+    const child = NodeChildProcess.spawn(
+      process.execPath,
+      [
+        "src/bin.ts",
+        "start",
+        "--mode",
+        "desktop",
+        "--no-browser",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--base-dir",
+        dirs.base,
+      ],
+      { cwd: SERVER_DIR, env, windowsHide: true, stdio: ["ignore", log, log] },
+    );
+    servers.push(child);
+    return child;
+  });
+
+  return {
+    dirs,
+    shells,
+    sent,
+    boot,
+    files,
+    status,
+    installedVersion,
+    history: () => (NodeFS.existsSync(history) ? NodeFS.readFileSync(history, "utf8") : ""),
+    targetSetup,
+    targetSha: sha256(targetSetup),
+    taskIds,
+    startRealServer,
+    serverLog: () => NodeFS.readFileSync(NodePath.join(tmp, "real-server.log"), "utf8"),
+  };
+});
+
+type World = Effect.Success<ReturnType<typeof world>>;
+type Server = Effect.Success<ReturnType<World["boot"]>>;
+
+/** queue -> ETA round -> aligned target -> quiesce -> watchdog armed -> go. */
+const throughGo = Effect.fn("dryRun.throughGo")(function* (w: World, old: Server) {
+  const queued = yield* old.service.enqueue({
+    issuingThreadId: ISSUER,
+    installerPath: w.targetSetup,
+    sha256: w.targetSha,
+    targetVersion: TARGET,
+    installDir: w.dirs.install,
+  });
+  w.taskIds.push(queued.intentId);
+  const id = queued.intentId;
+  const plan = readJson<Intent.WatchdogPlan>(w.files(id).plan);
+  expect(plan?.preflightScript).toMatch(/preflight-pass\.ps1$/);
+  expect(plan?.installerStoreDir).toBe(w.dirs.store);
+
+  // ETA round: the other running thread is asked (the issuer was asked in the tool result).
+  expect(yield* old.service.step).toEqual(Option.some("collecting_eta"));
+  expect(w.sent.filter((m) => kindOf(m) === "eta_request").map((m) => m.threadId)).toEqual([A]);
+  yield* old.service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "queued the update" });
+  yield* old.service.reportEta({ threadId: A, minutes: 1, savePoint: "commit and push" });
+  // Aligned target: the largest ETA, capped; everyone gets the save point once.
+  expect(yield* old.service.step).toEqual(Option.some("aligned_wait"));
+  const aligned = readJson<Intent.SafeUpdateIntent>(
+    NodePath.join(w.dirs.base, "runtime", "safe-update", "intent.json"),
+  );
+  const targetAt = Date.parse(aligned?.targetAt ?? "");
+  const now = yield* Clock.currentTimeMillis;
+  expect(targetAt - now).toBeGreaterThan(30_000);
+  expect(targetAt - now).toBeLessThanOrEqual(61_000);
+  expect(w.sent.filter((m) => kindOf(m) === "save_point").map((m) => m.threadId)).toEqual(
+    expect.arrayContaining([ISSUER, A]),
+  );
+
+  // Both threads reach their save point: quiesce, hold new runs, hand over.
+  for (const threadId of [ISSUER, A])
+    w.shells.set(
+      threadId,
+      shell(threadId, {
+        latestRunId: RunId.make(`run-${threadId}`),
+        latestRunStartedAt: DateTime.makeUnsafe(now - 60_000),
+        latestRunCompletedAt: DateTime.makeUnsafe(now),
+      }),
+    );
+  expect(yield* old.service.step).toEqual(Option.some("handed_to_watchdog"));
+
+  // The real watchdog (Scheduled Task) arms: rollback verified, fake preflight passed.
+  const armed = yield* waitFor(
+    () => {
+      const s = w.status(id);
+      if (s?.outcome !== undefined && s.outcome !== "pending")
+        throw new Error(`watchdog stopped: ${s.message}`);
+      return s?.phase === "armed" ? s : undefined;
+    },
+    120,
+    "the watchdog to arm",
+  );
+  expect(armed.rollback?.verified).toBe(true);
+  expect(armed.rollback?.installerPath).toBe(NodePath.join(w.dirs.store, `${FROM}.exe`));
+  expect(NodeFS.readFileSync(w.files(id).preflight, "utf8")).toContain(`${TARGET} ${w.targetSha}`);
+
+  // Go.
+  expect(yield* old.service.step).toEqual(Option.some("handed_to_watchdog"));
+  expect(NodeFS.existsSync(w.files(id).go)).toBe(true);
+  return id;
+});
+
+it.live.skipIf(!ENABLED)(
+  "installs, the restarted real server acknowledges, continuations and pickup are checked",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world("ok");
+      const old = yield* w.boot(FROM);
+      const id = yield* throughGo(w, old);
+
+      // The watchdog closes the old app, takes the save point, installs, relaunches, waits for ack.
+      yield* waitFor(() => w.status(id)?.phase === "health_check", 240, "health_check");
+      expect(w.installedVersion()).toBe(TARGET);
+      expect(w.history()).toContain(TARGET);
+
+      // The restarted T3: this worktree's server on the same base dir picks the update up.
+      const server = yield* w.startRealServer();
+      const ack = yield* waitFor(
+        () => readJson<{ id: string; serverVersion: string }>(w.files(id).ack),
+        120,
+        "the real server's ack",
+      );
+      expect(ack).toEqual({ id, serverVersion: TARGET });
+      const done = yield* waitFor(
+        () => (w.status(id)?.phase === "done" ? w.status(id) : undefined),
+        120,
+        "the watchdog verdict",
+      );
+      expect(done.outcome).toBe("installed");
+
+      // Continuations go out; these thread ids do not exist in the real server's database, so
+      // nobody picks up: one retry, then the pickup check records them as missing.
+      const final = yield* waitFor(
+        () => readJson<Intent.SafeUpdateIntent>(w.files(id).archived),
+        240,
+        "the pickup check",
+      );
+      expect(server.exitCode).toBeNull();
+      expect(final.phase).toBe("done");
+      expect(final.outcome?.result).toBe("installed");
+      expect(final.threads.map((thread) => thread.phase)).toEqual([
+        "not_picked_up",
+        "not_picked_up",
+      ]);
+      expect(final.pickup?.missing).toEqual(expect.arrayContaining([ISSUER, A]));
+      const log = NodeFS.readFileSync(w.files(id).log, "utf8");
+      expect(log).toContain("rollback store");
+      expect(log).toContain(`removed task T3CodeSafeUpdate-${id}`);
+      expect(NodeFS.existsSync(NodePath.join(w.dirs.store, `${TARGET}.exe`))).toBe(true);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  15 * 60_000,
+);
+
+it.live.skipIf(!ENABLED)(
+  "a failing setup rolls back; the restarted old server resumes and alerts the issuer",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world("fail");
+      const old = yield* w.boot(FROM);
+      const id = yield* throughGo(w, old);
+
+      const done = yield* waitFor(
+        () => (w.status(id)?.phase === "done" ? w.status(id) : undefined),
+        300,
+        "the rollback verdict",
+      );
+      expect(done.outcome).toBe("rolled_back");
+      expect(done.message).toContain("install setup exit code 2");
+      expect(w.installedVersion()).toBe(FROM);
+      expect(w.history()).toBe(`${TARGET}-fail\r\n${FROM}\r\n`);
+
+      // The rolled-back T3 (FROM again) restarts and continues the paused threads.
+      const sentBefore = w.sent.length;
+      const restarted = yield* w.boot(FROM);
+      expect(yield* restarted.service.step).toEqual(Option.some("resuming"));
+      const continued = w.sent.slice(sentBefore);
+      const issuerContinue = continued.find(
+        (m) => m.threadId === ISSUER && kindOf(m) === "continue",
+      );
+      expect(issuerContinue?.notification?.outcome).toBe("failed");
+      expect(issuerContinue?.text).toContain("rolled back");
+      // Thread A starts a run after its continuation; the issuer stays idle.
+      w.shells.set(
+        A,
+        shell(A, {
+          activeRunId: RunId.make("run-a-2"),
+          latestRunStartedAt: DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 1000),
+        }),
+      );
+      yield* restarted.service.step; // retry for the issuer
+      const final = yield* restarted.service.step; // pickup check
+      expect(final).toEqual(Option.some("rolled_back"));
+      const archived = readJson<Intent.SafeUpdateIntent>(w.files(id).archived);
+      expect(archived?.outcome?.result).toBe("rolled_back");
+      expect(archived?.pickup).toMatchObject({ pickedUp: [A], missing: [ISSUER] });
+      const alert = w.sent.find((m) => kindOf(m) === "alert-pickup");
+      expect(alert?.threadId).toBe(ISSUER);
+      expect(alert?.notification?.outcome).toBe("failed");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  15 * 60_000,
+);

@@ -46,11 +46,16 @@ while another update is active, then queues the update:
 The watchdog's install logic lives outside the app, in the t3-safe-update
 skill (`scripts/t3-update-watchdog.ps1`). Without
 `T3CODE_SAFE_UPDATE_WATCHDOG_SCRIPT` pointing at it nothing is queued. It also
-needs `T3CODE_SAFE_UPDATE_PREFLIGHT_SCRIPT` (a script, or `none` to skip the
-preflight explicitly) and the running version's installer in the rollback
+needs `T3CODE_SAFE_UPDATE_PREFLIGHT_SCRIPT` (the skill's `scripts/t3-preflight.ps1`,
+which starts the target's unpacked build on a standalone database copy, or `none`
+to skip the preflight explicitly) and the running version's installer in the rollback
 store (`T3CODE_SAFE_UPDATE_INSTALLER_STORE`, default
 `<T3 home>\safe-update\installers\<version>.exe` plus `<version>.exe.sha256`).
-Each verified install adds itself there as the next rollback.
+Each verified install adds itself there as the next rollback. Dry run on
+isolated state (fake installers and app, real watchdog task, this worktree's
+server as the restarted T3): in `apps/server`,
+`SAFE_UPDATE_DRY_RUN_WATCHDOG=<skill>\scripts\t3-update-watchdog.ps1 vp test run src/safeUpdate/SafeUpdateDryRun.integration.test.ts`
+(about 6 min).
 
 End your turn when you reach the save point. After the restart every paused
 thread, yours included, gets a continuation with the result
