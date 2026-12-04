@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   formatHomeParkedTime,
   HOME_SETTLED_PAGE_SIZE,
@@ -9,30 +10,46 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
+import { environmentServerConfigsAtom } from "../../state/server";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
 
 type ParkedKind = "snoozed" | "settled";
 
 const TITLES: Record<ParkedKind, string> = { snoozed: "Snoozed", settled: "Settled" };
 
+/** What a shelf header and its "Show more" row say about rows the client has not loaded yet. */
+interface ParkedShelfPaging {
+  /** Threads in the shelf, loaded or not. */
+  readonly total: number;
+  readonly loading: boolean;
+  readonly failed: boolean;
+  readonly retry: () => void;
+}
+
 function ParkedGroup(props: {
   readonly kind: ParkedKind;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly shown: number;
+  readonly onShowMore: () => void;
+  readonly paging: ParkedShelfPaging;
   readonly now: string;
   readonly projectNames: ReadonlyMap<string, string>;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
   readonly actions: HomeThreadActions;
 }) {
-  const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState(HOME_SETTLED_PAGE_SIZE);
-  const visible = props.kind === "settled" ? props.threads.slice(0, shown) : props.threads;
+  const { open, paging } = props;
+  const visible = props.kind === "settled" ? props.threads.slice(0, props.shown) : props.threads;
+  const remaining = paging.total - visible.length;
   return (
     <View className="gap-1">
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${TITLES[props.kind]}, ${props.threads.length}`}
-        onPress={() => setOpen((current) => !current)}
+        accessibilityLabel={`${TITLES[props.kind]}, ${paging.total}`}
+        onPress={props.onToggle}
         className="flex-row items-center gap-2 py-1.5"
       >
         <SymbolView
@@ -41,7 +58,7 @@ function ParkedGroup(props: {
           tintColorClassName="accent-icon-muted"
         />
         <Text className="text-sm font-semibold text-foreground-muted">
-          {TITLES[props.kind]} {props.threads.length}
+          {TITLES[props.kind]} {paging.total}
         </Text>
       </Pressable>
       {open
@@ -75,14 +92,19 @@ function ParkedGroup(props: {
             </HomeThreadActionMenu>
           ))
         : null}
-      {open && visible.length < props.threads.length ? (
+      {open && remaining > 0 ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => setShown((current) => current + HOME_SETTLED_PAGE_SIZE)}
+          disabled={paging.loading}
+          onPress={paging.failed ? paging.retry : props.onShowMore}
           className="px-3 py-1.5"
         >
           <Text className="text-xs font-medium text-foreground-muted">
-            Show more ({props.threads.length - visible.length})
+            {paging.loading
+              ? "Loading…"
+              : paging.failed
+                ? "Couldn't load more. Retry"
+                : `Show more (${remaining})`}
           </Text>
         </Pressable>
       ) : null}
@@ -93,32 +115,68 @@ function ParkedGroup(props: {
 /** Home's bottom shelf: snoozed and settled threads, collapsed until asked for. */
 export function HomeParkedSections(props: {
   readonly parked: HomeParkedThreads;
+  /** Every thread the client holds; older settled threads it does not hold are counted and paged in. */
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly now: string;
   readonly projectNames: ReadonlyMap<string, string>;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
   readonly actions: HomeThreadActions;
 }) {
-  if (props.parked.snoozed.length === 0 && props.parked.settled.length === 0) return null;
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const [open, setOpen] = useState({ snoozed: false, settled: false });
+  const [settledShown, setSettledShown] = useState(HOME_SETTLED_PAGE_SIZE);
+  // Older settled threads load in pages, as in the Chats list.
+  const shelf = useOlderSettledShelf({
+    scopes: [...configs.keys()].map((environmentId) => ({ environmentId, projectIds: null })),
+    expanded: open.settled,
+    visibleCount: settledShown,
+  });
+  const listedSettled = props.parked.settled.filter(shelf.isListed);
+  useOlderSettledShelfGrowth(shelf, listedSettled);
+  const settledTotal =
+    props.parked.settled.length +
+    shelf.unloadedCount(props.threads.filter((thread) => thread.archivedAt === null));
+  if (props.parked.snoozed.length === 0 && settledTotal === 0) return null;
+  const shared = {
+    now: props.now,
+    projectNames: props.projectNames,
+    onOpen: props.onOpen,
+    actions: props.actions,
+  };
   return (
     <View className="gap-1 border-t border-border pt-3">
       {props.parked.snoozed.length > 0 ? (
         <ParkedGroup
+          {...shared}
           kind="snoozed"
           threads={props.parked.snoozed}
-          now={props.now}
-          projectNames={props.projectNames}
-          onOpen={props.onOpen}
-          actions={props.actions}
+          open={open.snoozed}
+          onToggle={() => setOpen((current) => ({ ...current, snoozed: !current.snoozed }))}
+          shown={props.parked.snoozed.length}
+          onShowMore={() => undefined}
+          paging={{
+            total: props.parked.snoozed.length,
+            loading: false,
+            failed: false,
+            retry: () => undefined,
+          }}
         />
       ) : null}
-      {props.parked.settled.length > 0 ? (
+      {settledTotal > 0 ? (
         <ParkedGroup
+          {...shared}
           kind="settled"
-          threads={props.parked.settled}
-          now={props.now}
-          projectNames={props.projectNames}
-          onOpen={props.onOpen}
-          actions={props.actions}
+          threads={listedSettled}
+          open={open.settled}
+          onToggle={() => setOpen((current) => ({ ...current, settled: !current.settled }))}
+          shown={settledShown}
+          onShowMore={() => setSettledShown((count) => count + HOME_SETTLED_PAGE_SIZE)}
+          paging={{
+            total: settledTotal,
+            loading: shelf.loading,
+            failed: shelf.failed,
+            retry: shelf.retry,
+          }}
         />
       ) : null}
     </View>

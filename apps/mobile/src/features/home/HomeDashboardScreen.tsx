@@ -352,6 +352,7 @@ export function HomeDashboardScreen(props: {
         })}
         <HomeParkedSections
           parked={parked}
+          threads={props.threads}
           now={now}
           projectNames={projectNames}
           onOpen={props.onOpenThread}

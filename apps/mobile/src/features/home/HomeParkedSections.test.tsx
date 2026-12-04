@@ -1,0 +1,129 @@
+import type { ReactNode } from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+
+type Children = { children?: ReactNode };
+
+const harness = vi.hoisted(() => ({
+  shelfInput: null as null | { expanded: boolean; visibleCount: number },
+  unloaded: 0,
+  loading: false,
+  failed: false,
+  retry: vi.fn(),
+}));
+
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => new Map([["env-1", {}]]) }));
+vi.mock("react-native", () => ({
+  View: ({ children }: Children) => <div>{children}</div>,
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: Children & { onPress?: () => void; accessibilityLabel?: string }) => (
+    <div aria-label={accessibilityLabel} role="button" onClick={onPress}>
+      {children}
+    </div>
+  ),
+}));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: ({ children }: Children) => <span>{children}</span>,
+}));
+vi.mock("../../state/server", () => ({ environmentServerConfigsAtom: {} }));
+vi.mock("../../state/olderSettledShelf", () => ({
+  useOlderSettledShelf: (input: { expanded: boolean; visibleCount: number }) => {
+    harness.shelfInput = input;
+    return {
+      isListed: () => true,
+      unloadedCount: () => harness.unloaded,
+      loading: harness.loading,
+      failed: harness.failed,
+      retry: harness.retry,
+    };
+  },
+  useOlderSettledShelfGrowth: () => undefined,
+}));
+vi.mock("./HomeThreadActionMenu", () => ({
+  HomeThreadActionMenu: ({ children }: Children) => <div>{children}</div>,
+}));
+
+import { HOME_SETTLED_PAGE_SIZE } from "@t3tools/client-runtime/state/homeDashboard";
+import { HomeParkedSections } from "./HomeParkedSections";
+
+afterEach(() => {
+  vi.clearAllMocks();
+  document.body.innerHTML = "";
+  Object.assign(harness, { unloaded: 0, loading: false, failed: false });
+});
+
+const settled = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    environmentId: "env-1",
+    id: `thread-${index}`,
+    projectId: "project-1",
+    title: `Thread ${index}`,
+    settledAt: "2026-12-01T10:00:00.000Z",
+    snoozedUntil: null,
+  }));
+
+function mount(localSettled: number) {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const threads = settled(localSettled);
+  act(() =>
+    root.render(
+      <HomeParkedSections
+        parked={{ snoozed: [], settled: threads } as never}
+        threads={threads as never}
+        now="2026-12-05T10:00:00.000Z"
+        projectNames={new Map()}
+        onOpen={() => undefined}
+        actions={{} as never}
+      />,
+    ),
+  );
+  const click = (label: string) =>
+    act(() => container.querySelector<HTMLElement>(`[aria-label^="${label}"]`)!.click());
+  return { container, click, unmount: () => act(() => root.unmount()) };
+}
+
+it("counts settled threads the client has not loaded yet", () => {
+  harness.unloaded = 30;
+  const { container, unmount } = mount(2);
+  expect(container.textContent).toContain("Settled 32");
+  unmount();
+});
+
+it("asks for more rows with Show more and reports the threads still to come", () => {
+  harness.unloaded = 30;
+  const { container, click, unmount } = mount(HOME_SETTLED_PAGE_SIZE);
+  click("Settled");
+  expect(harness.shelfInput).toMatchObject({
+    expanded: true,
+    visibleCount: HOME_SETTLED_PAGE_SIZE,
+  });
+  expect(container.textContent).toContain("Show more (30)");
+
+  const more = [...container.querySelectorAll("[role=button]")].find((node) =>
+    node.textContent?.startsWith("Show more"),
+  )!;
+  act(() => (more as HTMLElement).click());
+  expect(harness.shelfInput?.visibleCount).toBe(HOME_SETTLED_PAGE_SIZE * 2);
+  unmount();
+});
+
+it("offers a retry when an older page fails to load", () => {
+  harness.unloaded = 5;
+  harness.failed = true;
+  const { container, click, unmount } = mount(3);
+  click("Settled");
+  const retry = [...container.querySelectorAll("[role=button]")].find((node) =>
+    node.textContent?.includes("Retry"),
+  )!;
+  act(() => (retry as HTMLElement).click());
+  expect(harness.retry).toHaveBeenCalledTimes(1);
+  unmount();
+});
