@@ -56,6 +56,7 @@ const reactTests = [
   "src/features/connection/ConnectionsNewRouteScreen.test.tsx",
   "src/features/connection/LinkedEnvironmentsSection.test.tsx",
   "src/features/devices/device-stream.browser.test.ts",
+  "src/features/browser/BrowserPreviewRouteScreen.test.tsx",
   "src/features/keyboard/keyboardControllerState.test.tsx",
 ];
 
