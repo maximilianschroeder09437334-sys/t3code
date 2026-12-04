@@ -64,7 +64,20 @@ export function useOlderSettledShelf(input: {
   const pagesOf = (environmentId: EnvironmentId) => shelf.get(environmentId)?.pages;
   const frontier = settledShelfFrontier([...shelf.values()]);
   const loaded = shelfScopes.filter(({ pages }) => pages > 0);
+  // Every environment with older threads has been read to its end. Whatever the server still
+  // counts beyond the loaded rows is not listable here (for example threads shown under their
+  // parent), so a count that keeps adding it would offer "Show more" forever.
+  const withOlder = scopes.filter(({ environmentId }) => olderOf(environmentId) !== null);
+  const exhausted =
+    withOlder.length > 0 &&
+    withOlder.every(
+      ({ environmentId }) =>
+        (pages.get(environmentId) ?? 0) > 0 &&
+        pagesOf(environmentId)?.frontier === null &&
+        pagesOf(environmentId)?.status === "ready",
+    );
   return {
+    exhausted,
     environments: shelf,
     visibleCount: input.expanded ? input.visibleCount : 0,
     pages,

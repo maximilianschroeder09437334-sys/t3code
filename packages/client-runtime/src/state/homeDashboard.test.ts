@@ -11,6 +11,7 @@ import {
   HOME_SETTLED_PAGE_SIZE,
   filterHomeDashboardRows,
   homeCountSegments,
+  homeSettledTotal,
 } from "./homeDashboard.ts";
 
 const rows = [
@@ -256,6 +257,13 @@ describe("Home dashboard helpers", () => {
   });
 });
 
+describe("homeSettledTotal", () => {
+  it("adds the server's unloaded count until every older page has been read", () => {
+    expect(homeSettledTotal({ listed: 5, unloaded: 30, exhausted: false })).toBe(35);
+    expect(homeSettledTotal({ listed: 5, unloaded: 3, exhausted: true })).toBe(5);
+  });
+});
+
 describe("deriveHomeParkedThreads", () => {
   const now = "2026-11-21T12:00:00.000Z";
   const subagent = {
@@ -295,6 +303,20 @@ describe("deriveHomeParkedThreads", () => {
     });
     expect(parked.snoozed).toEqual([]);
     expect(parked.settled).toEqual([]);
+  });
+
+  it("counts a thread with a live successor as settled, as the Chats list does", () => {
+    const parked = deriveHomeParkedThreads({
+      now,
+      threads: [
+        thread("first", { supersededBy: { threadId: ThreadId.make("second") } }),
+        thread("second"),
+        thread("orphan", { supersededBy: { threadId: ThreadId.make("missing") } }),
+        thread("gone", { supersededBy: { threadId: ThreadId.make("removed") } }),
+        thread("removed", { archivedAt: "2026-11-02T00:00:00.000Z" }),
+      ],
+    });
+    expect(parked.settled.map((item) => item.id)).toEqual(["first"]);
   });
 
   it("lists a thread that is both snoozed and settled as snoozed only", () => {

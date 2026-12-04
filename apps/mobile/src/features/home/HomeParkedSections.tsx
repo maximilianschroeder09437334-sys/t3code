@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  homeSettledTotal,
   formatHomeParkedTime,
   HOME_SETTLED_PAGE_SIZE,
   type HomeParkedThreads,
@@ -133,9 +134,15 @@ export function HomeParkedSections(props: {
   });
   const listedSettled = props.parked.settled.filter(shelf.isListed);
   useOlderSettledShelfGrowth(shelf, listedSettled);
-  const settledTotal =
-    props.parked.settled.length +
-    shelf.unloadedCount(props.threads.filter((thread) => thread.archivedAt === null));
+  // Rows the client holds count as local; the rest comes from the server's counts until every
+  // page has been read, after which anything uncounted locally is not Home's to list.
+  const settledTotal = homeSettledTotal({
+    listed: props.parked.settled.length,
+    unloaded: shelf.unloadedCount(
+      props.threads.filter((thread) => thread.archivedAt === null && thread.deletedAt === null),
+    ),
+    exhausted: shelf.exhausted,
+  });
   if (props.parked.snoozed.length === 0 && settledTotal === 0) return null;
   const shared = {
     now: props.now,

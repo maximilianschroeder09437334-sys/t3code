@@ -8,6 +8,7 @@ type Children = { children?: ReactNode };
 const harness = vi.hoisted(() => ({
   shelfInput: null as null | { expanded: boolean; visibleCount: number },
   unloaded: 0,
+  exhausted: false,
   loading: false,
   failed: false,
   retry: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("../../state/olderSettledShelf", () => ({
     return {
       isListed: () => true,
       unloadedCount: () => harness.unloaded,
+      exhausted: harness.exhausted,
       loading: harness.loading,
       failed: harness.failed,
       retry: harness.retry,
@@ -54,7 +56,7 @@ import { HomeParkedSections } from "./HomeParkedSections";
 afterEach(() => {
   vi.clearAllMocks();
   document.body.innerHTML = "";
-  Object.assign(harness, { unloaded: 0, loading: false, failed: false });
+  Object.assign(harness, { unloaded: 0, exhausted: false, loading: false, failed: false });
 });
 
 const settled = (count: number) =>
@@ -94,6 +96,16 @@ it("counts settled threads the client has not loaded yet", () => {
   harness.unloaded = 30;
   const { container, unmount } = mount(2);
   expect(container.textContent).toContain("Settled 32");
+  unmount();
+});
+
+it("stops offering Show more once every older page was read", () => {
+  harness.unloaded = 4;
+  harness.exhausted = true;
+  const { container, click, unmount } = mount(HOME_SETTLED_PAGE_SIZE);
+  click("Settled");
+  expect(container.textContent).toContain(`Settled ${HOME_SETTLED_PAGE_SIZE}`);
+  expect(container.textContent).not.toContain("Show more");
   unmount();
 });
 

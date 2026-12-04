@@ -1,9 +1,9 @@
 // @effect-diagnostics globalDate:off -- Home labels use local calendar days and Intl formatting.
-import { scopedProjectKey, scopeProjectRef } from "../environment/index.ts";
+import { scopedProjectKey, scopedThreadKey, scopeProjectRef } from "../environment/index.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { isShownUnderParent } from "./threadShell.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
-import { resolveLiveSuccessor } from "./threadSupersession.ts";
+import { resolveLiveSuccessor, resolveLiveSuccessorsByThreadKey } from "./threadSupersession.ts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
 
 /** `wrapped`: done, nothing asked of Maxi and nothing pending; only Maxi settles it. */
@@ -319,7 +319,7 @@ export const HOME_SETTLED_PAGE_SIZE = 20;
 export interface HomeParkedThreads {
   /** Soonest wake first. */
   readonly snoozed: ReadonlyArray<EnvironmentThreadShell>;
-  /** Newest settled first. A thread both snoozed and settled is listed as snoozed only. */
+  /** Newest settled first, superseded threads included as in Chats. A thread both snoozed and settled is listed as snoozed only. */
   readonly settled: ReadonlyArray<EnvironmentThreadShell>;
 }
 
@@ -331,6 +331,8 @@ export function deriveHomeParkedThreads(input: {
 }): HomeParkedThreads {
   const snoozed: EnvironmentThreadShell[] = [];
   const settled: EnvironmentThreadShell[] = [];
+  // As in the Chats list, a thread with a live successor leaves the active rows like a settled one.
+  const successors = resolveLiveSuccessorsByThreadKey(input.threads);
   for (const thread of input.threads) {
     if (
       thread.archivedAt !== null ||
@@ -343,13 +345,30 @@ export function deriveHomeParkedThreads(input: {
     )
       continue;
     if (effectiveSnoozed(thread, { now: input.now })) snoozed.push(thread);
-    else if (thread.settledOverride === "settled") settled.push(thread);
+    else if (
+      thread.settledOverride === "settled" ||
+      successors.has(scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }))
+    )
+      settled.push(thread);
   }
   const at = (value: string | null | undefined) => Date.parse(value ?? "") || 0;
   return {
     snoozed: snoozed.sort((a, b) => at(a.snoozedUntil) - at(b.snoozedUntil)),
     settled: settled.sort((a, b) => at(b.settledAt) - at(a.settledAt)),
   };
+}
+
+/**
+ * Threads in Home's Settled group, loaded or not: the listed rows plus the older settled threads
+ * the server counts that are not held yet. Once every older page has been read (`exhausted`) the
+ * remainder is threads Home does not list, so it no longer counts.
+ */
+export function homeSettledTotal(input: {
+  readonly listed: number;
+  readonly unloaded: number;
+  readonly exhausted: boolean;
+}): number {
+  return input.listed + (input.exhausted ? 0 : input.unloaded);
 }
 
 function relativeAge(ms: number): string {
