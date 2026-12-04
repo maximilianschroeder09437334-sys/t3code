@@ -27,6 +27,10 @@ export function useOpenHomeDashboard() {
     setHomeDashboardOpen(true);
     // Split view keeps Home in the list column beside the thread, so there is nothing to pop.
     if (Platform.OS === "android") resetAndroidWorkspace(navigation);
-    else if (!layout.usesSplitView) navigation.dispatch(StackActions.popToTop());
+    // A thread opened from a deep link or notification is the stack root: nothing to pop.
+    else if (!layout.usesSplitView)
+      navigation.dispatch(
+        navigation.canGoBack() ? StackActions.popToTop() : StackActions.replace("Home"),
+      );
   };
 }
