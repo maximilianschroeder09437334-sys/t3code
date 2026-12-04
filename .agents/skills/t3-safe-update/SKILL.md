@@ -79,7 +79,7 @@ crash, and it stays out of the way while an update is installing.
   build is running. Details are in
   `<T3 home>\runtime\safe-update\<id>\watchdog.log` and `status.json`.
 - No continuation message after about five minutes: ask the user to check that
-  T3 is open. The rollback copy is in `<T3 home>\runtime\safe-update\<id>\rollback`.
+  T3 is open. The database save point is in `<T3 home>\backups\before-<version>-<id>`.
 
 ## Rolling back by hand
 
