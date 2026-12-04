@@ -35,6 +35,26 @@ export function latestBrowserTab(tabs: ReadonlyArray<PreviewSessionSnapshot>) {
   );
 }
 
+/**
+ * The server resizes a tab to the phone only while the tab's viewport is "Fit to screen"; a fixed
+ * preset (often left by the desktop) keeps its size and the page shows pillarboxed. Fit it once
+ * per tab when this phone drives the stream; a later manual Viewport choice is left alone.
+ */
+export function shouldFitTabViewportToScreen(input: {
+  readonly viewport: PreviewSessionSnapshot["viewport"];
+  readonly streaming: boolean;
+  readonly canControl: boolean;
+  readonly alreadyFitted: boolean;
+}): boolean {
+  return (
+    input.streaming &&
+    input.canControl &&
+    !input.alreadyFitted &&
+    input.viewport !== undefined &&
+    input.viewport._tag !== "fill"
+  );
+}
+
 export function browserTabUrl(tab: PreviewSessionSnapshot) {
   return tab.navStatus._tag === "Idle" ? "" : tab.navStatus.url;
 }

@@ -2,10 +2,15 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId, type PreviewSessionSnapshot } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  FILL_PREVIEW_VIEWPORT,
+  ThreadId,
+  type PreviewSessionSnapshot,
+} from "@t3tools/contracts";
 import { previewPdfAssetUrl } from "@t3tools/shared/preview";
 import * as Option from "effect/Option";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -28,6 +33,7 @@ import {
   browserTabUrl,
   latestBrowserTab,
   resolveBrowserAddressDraft,
+  shouldFitTabViewportToScreen,
 } from "./browserTabs";
 import { openBrowserAddress } from "./openBrowserAddress";
 import {
@@ -122,6 +128,9 @@ function BrowserPreviewScreen({
   const [openingTab, setOpeningTab] = useState(false);
   // State lags a render behind; the ref stops Go plus press-in from opening two tabs.
   const openingRef = useRef(false);
+  const resizePreview = useAtomCommand(previewEnvironment.resize, "browser viewport change");
+  // Tabs already fitted to this screen, so a Viewport the user picks afterwards stays.
+  const fittedTabsRef = useRef(new Set<string>());
   const [openError, setOpenError] = useState<string | null>(null);
   const [connectAttempt, setConnectAttempt] = useState(0);
   const [timedOutAttempt, setTimedOutAttempt] = useState<number | null>(null);
@@ -149,6 +158,28 @@ function BrowserPreviewScreen({
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
   }
+  const fitViewport = useEffectEvent((fitTabId: string) => {
+    fittedTabsRef.current.add(fitTabId);
+    void resizePreview({
+      environmentId,
+      input: { threadId, tabId: fitTabId, viewport: FILL_PREVIEW_VIEWPORT },
+    });
+  });
+  const tabViewport = tab?.viewport;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server once per tab to follow this phone's size when the stream first accepts input
+  useEffect(() => {
+    if (
+      tabId !== null &&
+      shouldFitTabViewportToScreen({
+        viewport: tabViewport,
+        streaming,
+        canControl,
+        alreadyFitted: fittedTabsRef.current.has(tabId),
+      })
+    ) {
+      fitViewport(tabId);
+    }
+  }, [tabId, tabViewport, streaming, canControl]);
   const openAddress = async (address: string): Promise<boolean> => {
     if (openingRef.current) return false;
     openingRef.current = true;

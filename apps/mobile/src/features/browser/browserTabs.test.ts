@@ -1,6 +1,10 @@
 import { expect, it } from "vite-plus/test";
 
-import { browserOpenErrorMessage, resolveBrowserAddressDraft } from "./browserTabs";
+import {
+  browserOpenErrorMessage,
+  resolveBrowserAddressDraft,
+  shouldFitTabViewportToScreen,
+} from "./browserTabs";
 
 it("resolves addresses like the desktop address bar", () => {
   expect(resolveBrowserAddressDraft("https://example.com/path")).toBe("https://example.com/path");
@@ -21,4 +25,15 @@ it("keeps a useful fallback when browser open fails without an Error", () => {
   expect(browserOpenErrorMessage("unknown failure")).toBe(
     "Check the server connection and try again.",
   );
+});
+
+it("fits a fixed-size tab to the phone once, only while the phone drives the stream", () => {
+  const fixed = { _tag: "freeform", width: 1280, height: 800 } as const;
+  const base = { viewport: fixed, streaming: true, canControl: true, alreadyFitted: false };
+  expect(shouldFitTabViewportToScreen(base)).toBe(true);
+  expect(shouldFitTabViewportToScreen({ ...base, viewport: { _tag: "fill" } })).toBe(false);
+  expect(shouldFitTabViewportToScreen({ ...base, viewport: undefined })).toBe(false);
+  expect(shouldFitTabViewportToScreen({ ...base, streaming: false })).toBe(false);
+  expect(shouldFitTabViewportToScreen({ ...base, canControl: false })).toBe(false);
+  expect(shouldFitTabViewportToScreen({ ...base, alreadyFitted: true })).toBe(false);
 });

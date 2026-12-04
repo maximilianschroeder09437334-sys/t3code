@@ -253,6 +253,13 @@ export function start(configuration: PreviewStreamConfiguration) {
     resizeTimer = setTimeout(measure, size === null ? 0 : RESIZE_DEBOUNCE_MS);
   });
   observer.observe(container);
+  // Rotation and panel changes also resize the window; one debounced measure follows them all.
+  const remeasure = () => {
+    if (resizeTimer !== null) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(measure, RESIZE_DEBOUNCE_MS);
+  };
+  window.addEventListener("resize", remeasure);
+  window.addEventListener("orientationchange", remeasure);
 
   // iOS keeps its layout viewport under the keyboard; resize to the visual viewport.
   const visualViewport = window.visualViewport;
@@ -678,6 +685,8 @@ export function start(configuration: PreviewStreamConfiguration) {
     stop: () => {
       stopped = true;
       observer.disconnect();
+      window.removeEventListener("resize", remeasure);
+      window.removeEventListener("orientationchange", remeasure);
       visualViewport?.removeEventListener("resize", followVisualViewport);
       visualViewport?.removeEventListener("scroll", followVisualViewport);
       if (resizeTimer !== null) clearTimeout(resizeTimer);
