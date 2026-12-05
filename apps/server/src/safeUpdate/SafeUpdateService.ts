@@ -314,9 +314,6 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         ...intent,
         phase: "quiescing",
         targetAt: iso(targetAt),
-        graceUntil: iso(
-          Math.max(toMillis(intent.targetAt) ?? now, now) + limits.graceMinutes * MINUTE,
-        ),
         holdUntil: iso(now + limits.holdCapMinutes * MINUTE),
       },
       now,
@@ -406,8 +403,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     const goTimeoutMinutes =
       limits.etaReplyMinutes +
       limits.alignedCapMinutes +
-      limits.graceMinutes +
       limits.armTimeoutMinutes +
+      limits.holdCapMinutes +
       limits.goTimeoutMinutes;
     yield* provide(
       Intent.withWriter((lease) =>
@@ -451,6 +448,23 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     });
   });
 
+  /**
+   * Before held runs resume over an update that was not released: a go file the server wrote but
+   * could not record would still let the watchdog close T3. The server claims the close first;
+   * only when the watchdog already owns it is the update released after all. Otherwise the go
+   * file is removed.
+   */
+  const calledOffOrReleased = Effect.fn("SafeUpdateService.calledOffOrReleased")(function* (
+    intent: Intent.SafeUpdateIntent,
+  ) {
+    const paths = yield* files(intent.id);
+    if (!(yield* fs.exists(paths.go))) return "called_off" as const;
+    const claim = yield* provide(Intent.withWriter((lease) => Intent.claimClose(intent.id, lease)));
+    if (claim === "watchdog") return "released" as const;
+    yield* fs.remove(paths.go, { force: true });
+    return "called_off" as const;
+  });
+
   /** The server that finds an update left by another process. */
   const adopt = Effect.fn("SafeUpdateService.adopt")(function* (
     intent: Intent.SafeUpdateIntent,
@@ -464,7 +478,21 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         "T3 Code restarted before the update was handed to the watchdog.",
         now,
       );
-    if (intent.phase === "handed_to_watchdog" && intent.watchdog?.goAt === undefined)
+    if (intent.phase === "handed_to_watchdog" && intent.watchdog?.goAt === undefined) {
+      // A release that was written but not recorded: T3 closing now is the watchdog's doing.
+      if ((yield* calledOffOrReleased(intent)) === "released")
+        return yield* persist(
+          {
+            ...intent,
+            ownerBoot: boot,
+            watchdog: {
+              ...(intent.watchdog ?? { launchedAt: iso(now) }),
+              goAt: iso(now),
+              verdictWaitFrom: iso(now),
+            },
+          },
+          now,
+        );
       return yield* startResuming(
         intent,
         {
@@ -473,6 +501,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         },
         now,
       );
+    }
     if (intent.phase === "handed_to_watchdog" && intent.watchdog !== undefined)
       return yield* persist(
         { ...intent, ownerBoot: boot, watchdog: { ...intent.watchdog, verdictWaitFrom: iso(now) } },
@@ -551,22 +580,21 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     now: number,
   ) {
     const targetAt = toMillis(intent.targetAt) ?? now;
-    const next = yield* notifyRunning(
+    let next = yield* notifyRunning(
       intent,
       observation,
       "save_point",
       Intent.savePointText(intent, targetAt, now),
     );
     if (!quiescent(observation)) {
-      const holdEnds = toMillis(next.holdUntil) ?? Number.POSITIVE_INFINITY;
-      if (now < Math.min(toMillis(next.graceUntil) ?? now, holdEnds))
-        return yield* persist(next, now);
+      // An intent saved before the hold cap existed gets one from the first look at it.
+      if (next.holdUntil === undefined)
+        next = { ...next, holdUntil: iso(now + limits.holdCapMinutes * MINUTE) };
+      if (now < (toMillis(next.holdUntil) ?? now)) return yield* persist(next, now);
       return yield* cancel(
         next,
         observation,
-        now >= holdEnds
-          ? `threads were not at a safe point ${limits.holdCapMinutes} min after new runs were held: ${busyList(observation) || "thread state unreadable"}.`
-          : `threads were not at a safe point ${limits.graceMinutes} min after the save point: ${busyList(observation) || "thread state unreadable"}.`,
+        `threads were not at a safe point ${limits.holdCapMinutes} min after new runs were held: ${busyList(observation) || "thread state unreadable"}.`,
         now,
       );
     }
@@ -675,13 +703,13 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       if (released._tag === "Success")
         return yield* persist({ ...intent, watchdog: { ...watchdog, goAt: iso(now) } }, now);
     }
-    const holdEnded = now >= (toMillis(intent.holdUntil) ?? Number.POSITIVE_INFINITY);
-    if (
-      holdEnded ||
-      now >=
-        (toMillis(watchdog.handedAt ?? watchdog.launchedAt) ?? now) +
-          limits.armTimeoutMinutes * MINUTE
-    )
+    const handedAt = toMillis(watchdog.handedAt ?? watchdog.launchedAt) ?? now;
+    // An intent saved before the hold cap existed counts it from the handoff.
+    const holdEnded =
+      now >= (toMillis(intent.holdUntil) ?? handedAt + limits.holdCapMinutes * MINUTE);
+    if (holdEnded || now >= handedAt + limits.armTimeoutMinutes * MINUTE) {
+      if ((yield* calledOffOrReleased(intent)) === "released")
+        return yield* persist({ ...intent, watchdog: { ...watchdog, goAt: iso(now) } }, now);
       return yield* startResuming(
         intent,
         {
@@ -698,6 +726,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         },
         now,
       );
+    }
     return intent;
   });
 

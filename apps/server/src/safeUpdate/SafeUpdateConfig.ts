@@ -9,8 +9,6 @@ export interface SafeUpdateLimits {
   readonly etaReplyMinutes: number;
   /** The aligned save point is never further out than this. */
   readonly alignedCapMinutes: number;
-  /** After the save point, how long to wait for quiescence before cancelling. */
-  readonly graceMinutes: number;
   /** After a continuation, how long a thread has to start a run. */
   readonly pickupMinutes: number;
   /**
@@ -26,7 +24,7 @@ export interface SafeUpdateLimits {
    */
   readonly holdCapMinutes: number;
   /**
-   * Margin on top of the longest wait before release (ETA round, cap, grace, arming): the
+   * Margin on top of the longest wait before release (ETA round, cap, arming, hold): the
    * watchdog gives up when the server has not released it by then.
    */
   readonly goTimeoutMinutes: number;
@@ -59,7 +57,6 @@ export interface SafeUpdateLimits {
 export const defaults: SafeUpdateLimits = {
   etaReplyMinutes: 5,
   alignedCapMinutes: 90,
-  graceMinutes: 15,
   pickupMinutes: 3,
   armTimeoutMinutes: 20,
   holdCapMinutes: 5,
@@ -94,7 +91,6 @@ export const layer = Layer.effect(
       yield* Config.all({
         etaReplyMinutes: limit("ETA_REPLY_MINUTES", defaults.etaReplyMinutes),
         alignedCapMinutes: limit("ALIGNED_CAP_MINUTES", defaults.alignedCapMinutes),
-        graceMinutes: limit("GRACE_MINUTES", defaults.graceMinutes),
         pickupMinutes: limit("PICKUP_MINUTES", defaults.pickupMinutes),
         armTimeoutMinutes: limit("ARM_TIMEOUT_MINUTES", defaults.armTimeoutMinutes),
         holdCapMinutes: limit("HOLD_CAP_MINUTES", defaults.holdCapMinutes),

@@ -81,6 +81,7 @@ export const SafeUpdateIntent = Schema.Struct({
   phase: UpdatePhase,
   etaDeadline: Schema.optionalKey(Schema.String),
   targetAt: Schema.optionalKey(Schema.String),
+  /** Saved by 0.1.34 only; read so its intents still load, no longer used. */
   graceUntil: Schema.optionalKey(Schema.String),
   /** New runs are held from quiescing; past this without release to the watchdog, the hold ends. */
   holdUntil: Schema.optionalKey(Schema.String),

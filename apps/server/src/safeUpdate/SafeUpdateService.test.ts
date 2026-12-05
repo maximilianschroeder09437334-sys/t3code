@@ -229,9 +229,19 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.exists(files[file])));
   const read = (file: "closeClaim", id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.readFileString(files[file])));
-  const write = (file: "closeClaim", id: string, text: string) =>
+  const write = (file: "closeClaim" | "go", id: string, text: string) =>
     inServer(Intent.paths(id)).pipe(
       Effect.flatMap((files) => fs.writeFileString(files[file], text)),
+    );
+  /** Rewrites the pending intent as another version of T3 left it. */
+  const editIntent = (edit: (intent: Record<string, unknown>) => void) =>
+    inServer(
+      Effect.gen(function* () {
+        const files = yield* Intent.paths();
+        const json = JSON.parse(yield* fs.readFileString(files.intent)) as Record<string, unknown>;
+        edit(json);
+        yield* fs.writeFileString(files.intent, JSON.stringify(json));
+      }),
     );
 
   return {
@@ -255,6 +265,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     exists,
     read,
     write,
+    editIntent,
   };
 });
 
@@ -458,7 +469,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         const wait =
           limits.etaReplyMinutes +
           limits.alignedCapMinutes +
-          limits.graceMinutes +
+          limits.holdCapMinutes +
           limits.armTimeoutMinutes +
           limits.goTimeoutMinutes;
         expect(h.launched[0]!.timeLimitMinutes).toBe(wait + 60);
@@ -580,6 +591,25 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect((yield* h.archived(intentId)).phase).toBe("cancelled");
       }),
     );
+
+    it.effect("cancels cleanly when T3 restarts while the watchdog is still arming", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const first = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, first.service);
+        yield* first.service.step;
+        h.shells.set(ISSUER, idle(ISSUER));
+        h.shells.set(A, idle(A));
+        expect(yield* first.service.step).toEqual(Option.some("collecting_eta"));
+        expect(yield* first.hold.isHeld).toBe(false);
+        const second = yield* h.boot(FROM);
+        expect(yield* second.service.step).toEqual(Option.some("cancelled"));
+        expect(yield* second.hold.isHeld).toBe(false);
+        expect(yield* h.exists("go", intentId)).toBe(false);
+        expect(h.sent.find((m) => kindOf(m) === "alert-cancelled")?.threadId).toBe(ISSUER);
+        expect((yield* h.archived(intentId)).endReason).toContain("restarted before");
+      }),
+    );
   });
 
   describe("quiescing", () => {
@@ -611,6 +641,53 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(h.launched).toHaveLength(1);
         expect((yield* h.archived(intentId)).phase).toBe("cancelled");
         expect(Option.isNone(yield* service.step)).toBe(true);
+      }),
+    );
+
+    it.effect("hands over, not cancels, when threads settle on the tick the hold cap ends", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { service, hold } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        yield* h.writeStatus(intentId, {});
+        yield* service.step;
+        yield* service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
+        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+        yield* service.step;
+        h.shells.set(ISSUER, idle(ISSUER));
+        yield* TestClock.adjust(Duration.minutes(5));
+        expect(yield* service.step).toEqual(Option.some("quiescing"));
+        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes));
+        h.shells.set(A, idle(A));
+        expect(yield* service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(yield* hold.isHeld).toBe(true);
+        expect(h.resumedQueues()).toBe(0);
+      }),
+    );
+
+    it.effect("ends an intent a 0.1.34 server saved without a hold cap at the hold cap", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { service, hold } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        yield* h.writeStatus(intentId, {});
+        yield* service.step;
+        yield* service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
+        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+        yield* service.step;
+        h.shells.set(ISSUER, idle(ISSUER));
+        yield* TestClock.adjust(Duration.minutes(5));
+        expect(yield* service.step).toEqual(Option.some("quiescing"));
+        yield* h.editIntent((intent) => {
+          delete intent.holdUntil;
+          intent.graceUntil = "2999-01-01T00:00:00.000Z";
+        });
+        expect(yield* service.step).toEqual(Option.some("quiescing"));
+        expect(yield* hold.isHeld).toBe(true);
+        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes));
+        expect(yield* service.step).toEqual(Option.some("cancelled"));
+        expect(yield* hold.isHeld).toBe(false);
+        expect((yield* h.archived(intentId)).endReason).toContain(`${limits.holdCapMinutes} min`);
       }),
     );
   });
@@ -699,6 +776,83 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* server.service.step).toEqual(Option.some("resuming"));
         expect(yield* server.hold.isHeld).toBe(false);
         expect((yield* h.pending).outcome?.detail).toContain("claimed the close");
+      }),
+    );
+
+    it.effect("releases the watchdog on the tick the hold cap ends when all is ready", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const server = yield* h.boot(FROM);
+        const intentId = yield* handOver(h, server);
+        yield* h.writeStatus(intentId, {});
+        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes + 1));
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(yield* h.exists("go", intentId)).toBe(true);
+        expect(yield* server.hold.isHeld).toBe(true);
+        expect(h.resumedQueues()).toBe(0);
+      }),
+    );
+
+    it.effect("ends the hold at the hold cap for an intent saved without one", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const server = yield* h.boot(FROM);
+        const intentId = yield* handOver(h, server);
+        yield* h.writeStatus(intentId, {
+          rollback: { installerPath: "x", sha256: "b".repeat(64), verified: false },
+        });
+        yield* h.editIntent((intent) => {
+          delete intent.holdUntil;
+        });
+        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes - 1));
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        yield* TestClock.adjust(Duration.minutes(1));
+        expect(yield* server.service.step).toEqual(Option.some("resuming"));
+        expect((yield* h.pending).outcome?.detail).toContain(`${limits.holdCapMinutes} min`);
+      }),
+    );
+
+    const goWithoutRecord = Effect.fn("test.goWithoutRecord")(function* (
+      h: Harness,
+      server: Effect.Success<ReturnType<Harness["boot"]>>,
+      claimedBy?: "watchdog",
+    ) {
+      const intentId = yield* handOver(h, server);
+      yield* h.writeStatus(intentId, {});
+      // The release was written, but saving that it was released failed.
+      yield* h.write("go", intentId, JSON.stringify({ id: intentId, at: "1970-01-01T00:00:00Z" }));
+      if (claimedBy !== undefined)
+        yield* h.write("closeClaim", intentId, JSON.stringify({ id: intentId, by: claimedBy }));
+      return intentId;
+    });
+
+    it.effect("keeps the hold when the hold cap ends over a release that was not recorded", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const server = yield* h.boot(FROM);
+        const intentId = yield* goWithoutRecord(h, server, "watchdog");
+        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes));
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(yield* server.hold.isHeld).toBe(true);
+        expect(h.resumedQueues()).toBe(0);
+        expect((yield* h.pending).watchdog?.goAt).toBeDefined();
+        yield* TestClock.adjust(Duration.minutes(limits.closeStallMinutes));
+        expect(yield* server.service.step).toEqual(Option.some("resuming"));
+        expect((yield* h.pending).outcome?.detail).toContain("claimed the close");
+        expect(yield* h.exists("go", intentId)).toBe(true);
+      }),
+    );
+
+    it.effect("calls the watchdog off before it resumes over a release that was not recorded", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const server = yield* h.boot(FROM);
+        const intentId = yield* goWithoutRecord(h, server);
+        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes));
+        expect(yield* server.service.step).toEqual(Option.some("resuming"));
+        expect(JSON.parse(yield* h.read("closeClaim", intentId)).by).toBe("server");
+        expect(yield* h.exists("go", intentId)).toBe(false);
+        expect(h.resumedQueues()).toBe(1);
       }),
     );
   });
@@ -793,6 +947,25 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         );
         expect(yield* second.service.step).toEqual(Option.some("rolled_back"));
         expect((yield* h.archived(intentId)).outcome?.result).toBe("rolled_back");
+      }),
+    );
+
+    it.effect("treats a release that was not recorded as the watchdog's when T3 restarts", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const first = yield* h.boot(FROM);
+        const intentId = yield* handOver(h, first);
+        yield* h.writeStatus(intentId, {});
+        yield* h.write(
+          "go",
+          intentId,
+          JSON.stringify({ id: intentId, at: "1970-01-01T00:00:00Z" }),
+        );
+        yield* h.write("closeClaim", intentId, JSON.stringify({ id: intentId, by: "watchdog" }));
+        const second = yield* h.boot(FROM);
+        expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(h.resumedQueues()).toBe(0);
+        expect((yield* h.pending).watchdog?.goAt).toBeDefined();
       }),
     );
 

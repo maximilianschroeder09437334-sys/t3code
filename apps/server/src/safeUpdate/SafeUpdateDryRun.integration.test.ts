@@ -328,7 +328,6 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     ...SafeUpdateConfig.defaults,
     etaReplyMinutes: 1,
     alignedCapMinutes: 1,
-    graceMinutes: 1,
     pickupMinutes: 0,
     armTimeoutMinutes: 3,
     goTimeoutMinutes: 2,

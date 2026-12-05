@@ -66,7 +66,7 @@ do not start a run within a few minutes get one retry; then you are alerted.
 
 Limits (minutes unless noted) come from the server's environment:
 `T3CODE_SAFE_UPDATE_ETA_REPLY_MINUTES` (5), `_ALIGNED_CAP_MINUTES` (90),
-`_GRACE_MINUTES` (15), `_PICKUP_MINUTES` (3), `_ARM_TIMEOUT_MINUTES` (20: how long
+`_PICKUP_MINUTES` (3), `_ARM_TIMEOUT_MINUTES` (20: how long
 the watchdog may take to prove the rollback; new runs are held only after that,
 so threads keep working while it arms), `_HOLD_CAP_MINUTES` (5: once new runs are
 held, the update is cancelled or failed and the hold released if it has not been
