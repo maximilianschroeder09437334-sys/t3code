@@ -11,6 +11,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  isEveryProjectSelected,
+  normalizeProjectSelection,
+  projectSelectionIncludes,
+  toggleAllProjects,
+  toggleProjectSelection,
+} from "@t3tools/client-runtime/state/home-project-selection";
+import * as Schema from "effect/Schema";
+import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
@@ -21,6 +29,7 @@ import {
   FolderPlusIcon,
   HomeIcon,
   LayersIcon,
+  ListChecksIcon,
   LoaderCircleIcon,
   SearchIcon,
   SquarePenIcon,
@@ -65,6 +74,7 @@ import { environmentThreadDetails, threadEnvironment } from "../../state/threads
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { HomeSnoozeMenu } from "./HomeSnoozeMenu";
 import { HomeParkedSections } from "./HomeParkedSections";
+import { HomeChecklist } from "./HomeChecklist";
 import { SidebarUsage } from "../sidebar/SidebarUsage";
 import { deriveHomeParkedThreads } from "@t3tools/client-runtime/state/homeDashboard";
 import {
@@ -101,6 +111,12 @@ const sectionColors: Record<HomeSection, string> = {
 };
 /** Rows whose project is no longer listed (archived or still loading). */
 const OTHER_PROJECTS_KEY = "__other__";
+
+const PROJECT_SELECTION_STORAGE_KEY = "t3code:home-project-selection:v1";
+const projectSelectionSchema = Schema.Array(Schema.String);
+const NO_PROJECTS: ReadonlyArray<string> = [];
+const SHOW_CHECKLIST_STORAGE_KEY = "t3code:home-show-checklist:v1";
+const SHOW_FINISHED_CHECKLIST_STORAGE_KEY = "t3code:home-checklist-show-finished:v1";
 
 function projectKeyOf(project: EnvironmentProject): string {
   return scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
@@ -139,7 +155,21 @@ export function HomeView() {
   const parkedProjectNames = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project.title]),
   );
-  const [filter, setFilter] = useState("all");
+  const [storedSelection, setProjectSelection] = useLocalStorage(
+    PROJECT_SELECTION_STORAGE_KEY,
+    NO_PROJECTS,
+    projectSelectionSchema,
+  );
+  const [showChecklist, setShowChecklist] = useLocalStorage(
+    SHOW_CHECKLIST_STORAGE_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const [checklistShowFinished, setChecklistShowFinished] = useLocalStorage(
+    SHOW_FINISHED_CHECKLIST_STORAGE_KEY,
+    false,
+    Schema.Boolean,
+  );
   const [query, setQuery] = useState("");
   const [questionTextByThread, setQuestionTextByThread] = useState<Record<string, string>>({});
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
@@ -183,7 +213,18 @@ export function HomeView() {
   };
 
   const search = query.trim().toLocaleLowerCase();
-  const candidates = rows.filter((row) => filter === "all" || rowProjectKey(row) === filter);
+  const pillKeys = [
+    ...orderedProjects
+      .filter((project) => rows.some((row) => row.projectKey === projectKeyOf(project)))
+      .map(projectKeyOf),
+    ...(rows.some((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY) ? [OTHER_PROJECTS_KEY] : []),
+  ];
+  // A project that left the list (archived, removed) must not leave the list filtered to nothing.
+  const projectSelection = normalizeProjectSelection(storedSelection, pillKeys);
+  const projectsFiltered = projectSelection.length > 0;
+  const candidates = rows.filter((row) =>
+    projectSelectionIncludes(projectSelection, rowProjectKey(row)),
+  );
   const visible = candidates.filter((row) => {
     if (!search) return true;
     const key = threadKey({ environmentId: row.thread.environmentId, threadId: row.thread.id });
@@ -244,19 +285,41 @@ export function HomeView() {
     if (project) setLastUsedProjectKey(projectKeyOf(project));
   };
 
-  const filterChip = (key: string, label: string, icon: ReactNode, count: number) => (
+  const pill = (input: {
+    key: string;
+    label: string;
+    icon: ReactNode;
+    count?: number;
+    selected: boolean;
+    onToggle: () => void;
+  }) => (
     <Button
-      key={key}
+      key={input.key}
       size="sm-pill"
-      variant={filter === key ? "secondary" : "outline"}
-      aria-pressed={filter === key}
-      onClick={() => setFilter(key)}
+      variant={input.selected ? "selected" : "secondary"}
+      aria-pressed={input.selected}
+      onClick={input.onToggle}
     >
-      {icon}
-      {label}
-      <span className="text-muted-foreground tabular-nums">{count}</span>
+      {input.icon}
+      {input.label}
+      {input.count === undefined ? null : (
+        <span className="text-muted-foreground tabular-nums">{input.count}</span>
+      )}
     </Button>
   );
+  const projectPill = (key: string, label: string, icon: ReactNode, count: number) =>
+    pill({
+      key,
+      label,
+      icon,
+      count,
+      selected: projectSelection.includes(key),
+      onToggle: () => setProjectSelection(toggleProjectSelection(projectSelection, key)),
+    });
+  const selectedProjectTitles = orderedProjects
+    .filter((project) => projectSelection.includes(projectKeyOf(project)))
+    .map((project) => project.title);
+  const checklistEnvironmentIds = [...new Set(environments.map((entry) => entry.environmentId))];
   const otherRowsCount = rows.filter((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY).length;
   const sections = (["needs", "waiting", "done", "wrapped", "running"] as const)
     .map((section) => ({ section, items: sectionRows(section) }))
@@ -312,11 +375,18 @@ export function HomeView() {
             </label>
           </div>
           <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filter by project">
-            {filterChip("all", "All", null, rows.length)}
+            {pill({
+              key: "all",
+              label: "All",
+              icon: null,
+              count: rows.length,
+              selected: isEveryProjectSelected(projectSelection, pillKeys),
+              onToggle: () => setProjectSelection(toggleAllProjects(projectSelection, pillKeys)),
+            })}
             {orderedProjects
               .filter((project) => rows.some((row) => row.projectKey === projectKeyOf(project)))
               .map((project) =>
-                filterChip(
+                projectPill(
                   projectKeyOf(project),
                   project.title,
                   <ProjectFavicon project={project} className="size-4" />,
@@ -324,21 +394,43 @@ export function HomeView() {
                 ),
               )}
             {otherRowsCount > 0
-              ? filterChip(
+              ? projectPill(
                   OTHER_PROJECTS_KEY,
                   "Other projects",
                   <FolderIcon className="size-4" />,
                   otherRowsCount,
                 )
               : null}
+            {pill({
+              key: "checklist",
+              label: "Checklist",
+              icon: <ListChecksIcon className="size-4" />,
+              selected: showChecklist,
+              onToggle: () => setShowChecklist(!showChecklist),
+            })}
           </div>
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-44 pt-6 scrollbar-gutter-both">
         <div className="mx-auto w-full max-w-(--chat-content-max-width) space-y-7">
+          {showChecklist ? (
+            <HomeChecklist
+              environmentIds={checklistEnvironmentIds}
+              projectTitles={selectedProjectTitles}
+              showFinished={checklistShowFinished}
+              onShowFinishedChange={setChecklistShowFinished}
+              threads={threads}
+              onOpenThread={(thread) =>
+                void router.navigate({
+                  to: "/$environmentId/$threadId",
+                  params: { environmentId: thread.environmentId, threadId: thread.id },
+                })
+              }
+            />
+          ) : null}
           {sections.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">
-              {search || filter !== "all" ? "Nothing matches." : "Nothing on Home right now."}
+              {search || projectsFiltered ? "Nothing matches." : "Nothing on Home right now."}
             </p>
           ) : null}
           {sections.map(({ section, items }) => {
