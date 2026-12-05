@@ -46,6 +46,7 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
+import { useHomePinReorder } from "./home-pin-reorder";
 import { HomeDashboardScreen } from "./HomeDashboardScreen";
 import { deriveHomeEmptyState } from "./home-empty-state";
 
@@ -117,6 +118,7 @@ export function HomeRouteScreen() {
     pinThread,
     unpinThread,
     setThreadAutoSettle,
+    moveThread,
     renameThread,
     regenerateThreadTitle,
     unsettleThread,
@@ -179,6 +181,7 @@ export function HomeRouteScreen() {
   );
   const threadSearchMatchByKey = useThreadListSearchMatches(threads, threadSearch);
   const listNow = useThreadListNow(threads);
+  const pinReorder = useHomePinReorder(threads, listNow);
   const { threads: homeThreads, contentOnlyKeys } = filterHomeThreadsWithMatches({
     threads,
     environmentId: selectedEnvironmentId,
@@ -296,7 +299,9 @@ export function HomeRouteScreen() {
           onRenameThread: renameThread,
           onRegenerateThreadTitle: regenerateThreadTitle,
           onNewThreadOnBranch: handleNewThreadOnBranch,
+          onMoveThread: moveThread,
         }}
+        pinReorder={pinReorder}
       />
       <ThreadUndoNotice visible={visible} />
     </>

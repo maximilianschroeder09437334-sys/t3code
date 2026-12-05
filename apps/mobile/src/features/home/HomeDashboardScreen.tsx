@@ -90,7 +90,12 @@ import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-
 import type { HomeEmptyState } from "./home-empty-state";
 import { HomeParkedSections } from "./HomeParkedSections";
 import { SidebarUsage } from "../usage/SidebarUsage";
-import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
+import type { HomePinReorder } from "./home-pin-reorder";
+import {
+  HomeThreadActionMenu,
+  type HomeThreadActions,
+  type HomeThreadReorder,
+} from "./HomeThreadActionMenu";
 import { deriveMobileHomeRows } from "./homeDashboardRows";
 import { splitHomePinnedRows } from "./homePinned";
 import {
@@ -162,6 +167,8 @@ export function HomeDashboardScreen(props: {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
   }) => void;
+  /** The pinned threads' order and which moves each row offers. */
+  readonly pinReorder: HomePinReorder;
   /** The Chats list's thread actions, offered on long press. */
   readonly threadActions: HomeThreadActions;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -236,6 +243,7 @@ export function HomeDashboardScreen(props: {
   const counts = countHomeDashboardRows(rows);
   const { pinned: pinnedRows, rest: visible } = splitHomePinnedRows(
     filterHomeDashboardRows(rows, section, "all"),
+    props.pinReorder.shownOrder,
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the root new-task flow provider to serve the Home composer while Home is mounted
   useLayoutEffect(() => {
@@ -328,6 +336,7 @@ export function HomeDashboardScreen(props: {
       }
       now={now}
       actions={props.threadActions}
+      reorder={props.pinReorder}
       snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
       environmentLabel={
         showEnvironmentLabel
@@ -431,9 +440,8 @@ export function HomeDashboardScreen(props: {
             Pinned {pinnedRows.length}
           </Text>
         </View>
-        {props.layout === "recent"
-          ? sortHomeRowsByRecency(pinnedRows).map((row) => renderRow(row, row.section, true))
-          : renderProjectGroups(pinnedRows)}
+        {/* Pinned rows keep the user's own order, so neither layout regroups or re-sorts them. */}
+        {pinnedRows.map((row) => renderRow(row, row.section, true))}
       </View>
     );
 
@@ -541,6 +549,7 @@ function HomeDashboardRow(props: {
   readonly onOpenWaitingThread?: () => void;
   readonly now: string;
   readonly actions: HomeThreadActions;
+  readonly reorder: HomeThreadReorder;
   readonly snoozePresets: Parameters<typeof resolveThreadListV2SnoozePresets>[0]["presets"];
   /** The environment's name, when several are connected. */
   readonly environmentLabel: string | null;
@@ -657,6 +666,7 @@ function HomeDashboardRow(props: {
             variant="card"
             now={props.now}
             actions={props.actions}
+            reorder={props.reorder}
           >
             <Pressable
               accessibilityRole="button"

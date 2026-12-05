@@ -34,4 +34,15 @@ describe("splitHomePinnedRows", () => {
     expect(pinned.map((item) => item.thread.id)).toEqual(["d", "b"]);
     expect(rest.map((item) => item.thread.id)).toEqual(["a", "c"]);
   });
+
+  it("follows the order the list shows while a move is being written", () => {
+    const pinnedAt = "2026-06-02T00:00:00.000Z";
+    const a = row("a", { pinnedAt, pinOrderKey: "a" });
+    const b = row("b", { pinnedAt, pinOrderKey: "b" });
+    const c = row("c", { pinnedAt, pinOrderKey: "c" });
+    const key = (id: string) => `${environmentId}:${id}`;
+    expect(
+      splitHomePinnedRows([a, b, c], [key("c"), key("a")]).pinned.map((item) => item.thread.id),
+    ).toEqual(["c", "a", "b"]);
+  });
 });

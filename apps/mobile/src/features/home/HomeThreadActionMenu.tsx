@@ -4,6 +4,9 @@ import { useState, type ReactNode } from "react";
 
 import { Menu } from "../../components/ui/Menu";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import type { ThreadMoveDestination } from "../threads/threadOrder";
+import type { HomePinReorder } from "./home-pin-reorder";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { useThreadListV2RowMenu } from "../threads/useThreadListV2RowMenu";
 
@@ -21,7 +24,13 @@ export interface HomeThreadActions {
   readonly onRenameThread: (thread: EnvironmentThreadShell) => void;
   readonly onRegenerateThreadTitle: (thread: EnvironmentThreadShell) => unknown;
   readonly onNewThreadOnBranch: (thread: EnvironmentThreadShell) => void;
+  readonly onMoveThread: (
+    thread: EnvironmentThreadShell,
+    direction: ThreadMoveDestination,
+  ) => Promise<boolean>;
 }
+
+export type HomeThreadReorder = Pick<HomePinReorder, "availability" | "supportedEnvironmentIds">;
 
 /** Long-press action menu for a Home row; the child is the pressable row. */
 export function HomeThreadActionMenu(props: {
@@ -31,11 +40,17 @@ export function HomeThreadActionMenu(props: {
   readonly snoozed?: boolean;
   readonly now: string;
   readonly actions: HomeThreadActions;
+  /**
+   * Arrange / Move up / Move down, offered on pinned rows: Home orders everything else by
+   * status and recency, so only the pin order is the user's to arrange.
+   */
+  readonly reorder?: HomeThreadReorder;
   readonly children: ReactNode;
 }) {
   const { thread, actions } = props;
   const environments = useAtomValue(threadListEnvironmentsAtom);
   const environmentId = thread.environmentId;
+  const threadKey = scopedThreadKey(environmentId, thread.id);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
   const { menuActions, handleMenuAction, handleSnooze } = useThreadListV2RowMenu({
     thread,
@@ -50,8 +65,12 @@ export function HomeThreadActionMenu(props: {
     notificationControlsSupported:
       environments.notificationControlEnvironmentIds.has(environmentId),
     titleRegenerationSupported: environments.titleRegenerationEnvironmentIds.has(environmentId),
-    // Home has no manual order, so Arrange / Move up / Move down are not offered.
-    reorderSupported: false,
+    reorderSupported:
+      props.reorder !== undefined &&
+      thread.pinnedAt != null &&
+      props.reorder.supportedEnvironmentIds.has(environmentId),
+    canMoveUp: props.reorder?.availability.get(threadKey)?.canMoveUp === true,
+    canMoveDown: props.reorder?.availability.get(threadKey)?.canMoveDown === true,
     ...actions,
     openCustomSnooze: () => setCustomSnoozeOpen(true),
   });
