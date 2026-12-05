@@ -203,7 +203,7 @@ const claudeQuestions = [
   })),
 }));
 
-function ClaudeSurvey() {
+function ClaudeSurvey({ canOperateThread = true }: { canOperateThread?: boolean }) {
   const [drafts, setDrafts] = useState<Record<string, PendingUserInputDraftAnswer>>({});
   const questions = claudeQuestions as never as PendingUserInput["questions"];
   const answers = buildPendingUserInputAnswers(questions, drafts);
@@ -212,7 +212,7 @@ function ClaudeSurvey() {
       environmentId={"env-1" as EnvironmentId}
       threadId={"thread-1" as ThreadId}
       workspaceRoot="/repo"
-      canOperateThread
+      canOperateThread={canOperateThread}
       pendingUserInput={
         {
           requestId: "request-1" as RuntimeRequestId,
@@ -255,11 +255,11 @@ function ClaudeSurvey() {
   );
 }
 
-function mountSurvey() {
+function mountSurvey(props: { canOperateThread?: boolean } = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   const root = createRoot(container);
-  act(() => root.render(<ClaudeSurvey />));
+  act(() => root.render(<ClaudeSurvey {...props} />));
   const option = (label: string) =>
     [...container.querySelectorAll<HTMLElement>("[role=radio],[role=checkbox]")].find((node) =>
       node.textContent?.includes(label),
@@ -331,6 +331,16 @@ it("keeps Submit disabled until every question has an option or a note", async (
   expect(screen.submit().hasAttribute("disabled")).toBe(false);
   expect(screen.submit().getAttribute("data-tone")).toBe("primary");
   expect(screen.container.textContent).not.toContain("answered.");
+});
+
+it("keeps Submit grey when every question is answered but the thread cannot take answers", async () => {
+  using screen = mountSurvey({ canOperateThread: false });
+  await screen.press(screen.option("q1 option 1"));
+  await screen.press(screen.option("q2 option 2"));
+  await screen.press(screen.option("q3 option 1"));
+  await screen.type("q4", "just a note");
+  expect(screen.submit().hasAttribute("disabled")).toBe(true);
+  expect(screen.submit().getAttribute("data-tone")).toBe("neutral");
 });
 
 const androidRun = process.env.T3_MOBILE_TEST_PLATFORM === "android";

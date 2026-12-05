@@ -129,6 +129,8 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
     (question) => resolvePendingUserInputAnswer(question, props.drafts[question.id]) !== null,
   ).length;
   const allAnswered = props.answers !== null;
+  // Blue only when a tap would really send: every question answered and the thread can take it.
+  const submitEnabled = allAnswered && props.canOperateThread && !responseDisabled;
   const setDirection = markdownProseDirection(
     props.pendingUserInput.questions
       .flatMap((question) => [
@@ -378,8 +380,8 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       <Button
         label="Submit answers"
         fullWidth
-        tone={allAnswered ? "primary" : "neutral"}
-        disabled={!props.canOperateThread || responseDisabled || !allAnswered}
+        tone={submitEnabled ? "primary" : "neutral"}
+        disabled={!submitEnabled}
         onPress={() => void props.onSubmit()}
       />
       {props.pendingUserInput.dismissible ? (
