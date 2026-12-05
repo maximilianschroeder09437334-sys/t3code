@@ -856,10 +856,75 @@ const threadStartCommand = Command.make("start", {
   ),
 );
 
+/** Rejects flag pairs that contradict each other before anything is sent. */
+export const validateSendFlags = (flags: {
+  readonly urgent: Option.Option<string>;
+  readonly ifActive: boolean;
+}) => {
+  if (Option.isSome(flags.urgent) && flags.ifActive) {
+    return Effect.fail(
+      new ThreadUsageError({
+        detail: "--urgent and --if-active contradict each other: urgent wakes an idle thread.",
+      }),
+    );
+  }
+  if (Option.isSome(flags.urgent) && flags.urgent.value.trim() === "") {
+    return Effect.fail(new ThreadUsageError({ detail: "--urgent needs a reason." }));
+  }
+  return Effect.void;
+};
+
+/**
+ * Sends one message. `--urgent <reason>` wakes an idle target (the server
+ * holds an agent message for an idle thread otherwise); `--if-active` drops
+ * the message when the target has nothing running.
+ */
+export const sendToThread = Effect.fn("cli.thread.sendToThread")(function* (
+  tools: ThreadTools,
+  input: {
+    readonly threadId: ThreadId;
+    readonly message: string;
+    readonly urgent: Option.Option<string>;
+    readonly ifActive: boolean;
+    readonly wait: boolean;
+  },
+) {
+  yield* validateSendFlags(input);
+  // Work already running when this is sent is not this message's to wait for.
+  const idle = input.ifActive || input.wait ? yield* threadIsIdle(tools, input.threadId) : false;
+  if (input.ifActive && idle) return { type: "skipped" as const };
+  const sent = yield* tools.call(
+    "t3_thread_send",
+    {
+      threadId: input.threadId,
+      message: input.message,
+      mode: "queue",
+      ...Option.match(input.urgent, {
+        onNone: () => ({}),
+        onSome: (reason) => ({ urgent: true, urgentReason: reason.trim() }),
+      }),
+    },
+    OrchestratorMcpThreadSendResult,
+  );
+  return { type: "sent" as const, sent, followWakes: input.wait ? idle : false };
+});
+
 const threadSendCommand = Command.make("send", {
   ...projectLocationFlags,
   thread: threadArgument,
   message: messageArgument,
+  urgent: Flag.String("urgent").pipe(
+    Flag.withDescription(
+      "Wake the thread now even if it is idle, giving the reason. Without it an idle thread gets the message after its next turn.",
+    ),
+    Flag.optional,
+  ),
+  ifActive: Flag.Boolean("if-active").pipe(
+    Flag.withDescription(
+      'Send only if the thread has a run going; otherwise print "Skipped: thread idle." and exit 0.',
+    ),
+    Flag.withDefault(false),
+  ),
   wait: waitFlag,
   json: jsonFlag,
 }).pipe(
@@ -869,17 +934,24 @@ const threadSendCommand = Command.make("send", {
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const threadId = yield* decodeThreadId(flags.thread);
+      yield* validateSendFlags(flags);
       const message = yield* readMessageArgument(flags.message);
       yield* withThreadTools(
         flags,
         Effect.fn("cli.thread.send")(function* (tools) {
-          // Work already running when this is sent is not this message's to wait for.
-          const followWakes = flags.wait ? yield* threadIsIdle(tools, threadId) : false;
-          const sent = yield* tools.call(
-            "t3_thread_send",
-            { threadId, message, mode: "queue" },
-            OrchestratorMcpThreadSendResult,
-          );
+          const result = yield* sendToThread(tools, {
+            threadId,
+            message,
+            urgent: flags.urgent,
+            ifActive: flags.ifActive,
+            wait: flags.wait,
+          });
+          if (result.type === "skipped") {
+            return yield* flags.json
+              ? printJson({ skipped: true, reason: "thread idle" })
+              : Console.log("Skipped: thread idle.");
+          }
+          const { sent, followWakes } = result;
           if (isOrchestratorMcpThreadSendRefused(sent)) {
             return yield* flags.json ? printJson(sent) : Console.log(sent.hint);
           }

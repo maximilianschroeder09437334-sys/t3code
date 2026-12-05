@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
@@ -25,9 +26,11 @@ import {
 import {
   readLatestMessages,
   resolveProject,
+  sendToThread,
   threadCommand,
   type ThreadTools,
   titleFromMessage,
+  validateSendFlags,
   waitForRun,
 } from "./thread.ts";
 
@@ -187,6 +190,120 @@ const scriptedTools = (script: Record<string, Array<unknown>>) => {
   }) as ThreadTools["call"];
   return { tools: { call } satisfies ThreadTools, calls };
 };
+
+const sentRun = { threadId, runId, delivery: "started" };
+const idleWait = { threadId, runId, status: "completed", timedOut: false };
+const busyWait = { threadId, runId, status: "running", timedOut: true };
+
+it.effect("send --urgent passes urgent and its reason to the send tool", () =>
+  Effect.gen(function* () {
+    const { tools, calls } = scriptedTools({ t3_thread_send: [sentRun] });
+
+    const result = yield* sendToThread(tools, {
+      threadId,
+      message: "stuck",
+      urgent: Option.some("  watchdog RED: owner_thread "),
+      ifActive: false,
+      wait: false,
+    });
+
+    assert.strictEqual(result.type, "sent");
+    assert.deepStrictEqual(calls, [
+      {
+        tool: "t3_thread_send",
+        args: {
+          threadId,
+          message: "stuck",
+          mode: "queue",
+          urgent: true,
+          urgentReason: "watchdog RED: owner_thread",
+        },
+      },
+    ]);
+  }),
+);
+
+it.effect("send without flags keeps the plain queue call", () =>
+  Effect.gen(function* () {
+    const { tools, calls } = scriptedTools({ t3_thread_send: [sentRun] });
+
+    yield* sendToThread(tools, {
+      threadId,
+      message: "hi",
+      urgent: Option.none(),
+      ifActive: false,
+      wait: false,
+    });
+
+    assert.deepStrictEqual(calls, [
+      { tool: "t3_thread_send", args: { threadId, message: "hi", mode: "queue" } },
+    ]);
+  }),
+);
+
+it.effect("send --if-active skips an idle thread without sending", () =>
+  Effect.gen(function* () {
+    const { tools, calls } = scriptedTools({ t3_thread_wait: [idleWait] });
+
+    const result = yield* sendToThread(tools, {
+      threadId,
+      message: "fyi",
+      urgent: Option.none(),
+      ifActive: true,
+      wait: false,
+    });
+
+    assert.deepStrictEqual(result, { type: "skipped" });
+    assert.deepStrictEqual(
+      calls.map((entry) => entry.tool),
+      ["t3_thread_wait"],
+    );
+  }),
+);
+
+it.effect("send --if-active sends to a thread with a run going", () =>
+  Effect.gen(function* () {
+    const { tools, calls } = scriptedTools({
+      t3_thread_wait: [busyWait],
+      t3_thread_send: [{ ...sentRun, delivery: "queued" }],
+    });
+
+    const result = yield* sendToThread(tools, {
+      threadId,
+      message: "fyi",
+      urgent: Option.none(),
+      ifActive: true,
+      wait: false,
+    });
+
+    assert.strictEqual(result.type, "sent");
+    assert.deepStrictEqual(
+      calls.map((entry) => entry.tool),
+      ["t3_thread_wait", "t3_thread_send"],
+    );
+  }),
+);
+
+it.effect("send rejects --urgent together with --if-active before any tool call", () =>
+  Effect.gen(function* () {
+    const { tools, calls } = scriptedTools({});
+
+    const error = yield* sendToThread(tools, {
+      threadId,
+      message: "x",
+      urgent: Option.some("why"),
+      ifActive: true,
+      wait: false,
+    }).pipe(Effect.flip);
+
+    assert.strictEqual(error._tag, "ThreadUsageError");
+    assert.deepStrictEqual(calls, []);
+    const blank = yield* validateSendFlags({ urgent: Option.some("  "), ifActive: false }).pipe(
+      Effect.flip,
+    );
+    assert.strictEqual(blank._tag, "ThreadUsageError");
+  }),
+);
 
 it.effect("--wait follows the sent run to its continuation's terminal status", () =>
   Effect.gen(function* () {
