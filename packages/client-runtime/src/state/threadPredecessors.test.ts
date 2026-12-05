@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {
+  makeThreadPredecessorsAtom,
   NO_PREDECESSORS_LABEL,
   threadPredecessorEntries,
   threadTitlePrimaryAction,
@@ -52,5 +54,29 @@ describe("threadTitlePrimaryAction", () => {
     expect(threadTitlePrimaryAction(2)).toBe("predecessors");
     expect(threadTitlePrimaryAction(1)).toBe("predecessors");
     expect(threadTitlePrimaryAction(0)).toBe("options");
+  });
+});
+
+describe("makeThreadPredecessorsAtom", () => {
+  it("keeps the same array while the chain is unchanged", () => {
+    const shells = Atom.make<ReadonlyArray<EnvironmentThreadShell>>([
+      thread("a", supersededBy("b")),
+      thread("b"),
+      thread("other"),
+    ]);
+    const predecessorsAtom = makeThreadPredecessorsAtom(shells)(active("b"));
+    const registry = AtomRegistry.make();
+    const unmount = registry.mount(predecessorsAtom);
+    const first = registry.get(predecessorsAtom);
+    expect(first.map((entry) => entry.threadId)).toEqual(["a"]);
+    registry.set(shells, [
+      thread("a", supersededBy("b")),
+      thread("b"),
+      thread("other", { title: "Renamed" }),
+    ]);
+    expect(registry.get(predecessorsAtom)).toBe(first);
+    registry.set(shells, [thread("a", { title: "New", ...supersededBy("b") }), thread("b")]);
+    expect(registry.get(predecessorsAtom)).not.toBe(first);
+    unmount();
   });
 });

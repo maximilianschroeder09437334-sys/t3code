@@ -19,10 +19,9 @@ import {
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   NO_PREDECESSORS_LABEL,
-  threadPredecessorEntries,
   threadTitlePrimaryAction,
 } from "@t3tools/client-runtime/state/thread-predecessors";
-import { useSideChats, useThreadShells } from "../../state/entities";
+import { useSideChats, useThreadPredecessors } from "../../state/entities";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import {
@@ -73,7 +72,7 @@ export function ThreadHeader(props: {
     threadId: ThreadId.make(String(props.gitControls.threadId)),
   };
   const sideChats = useSideChats(threadRef);
-  const predecessors = threadPredecessorEntries(useThreadShells(), threadRef);
+  const predecessors = useThreadPredecessors(threadRef);
   const surfaceKey = `${String(threadRef.environmentId)}:${String(threadRef.threadId)}`;
   const surfaceTabs = useMobileSidePanelTabs(surfaceKey);
   const openLinkedThread = useOpenLinkedThread();
@@ -193,6 +192,11 @@ export function ThreadHeader(props: {
       <AppText textRole="title" numberOfLines={1} className="text-header-foreground">
         {props.title}
       </AppText>
+      {props.subtitle ? (
+        <AppText textRole="label" numberOfLines={1} className="text-foreground-muted">
+          {props.subtitle}
+        </AppText>
+      ) : null}
     </Pressable>
   ) : undefined;
   const surfaceRow = (label: string, icon: string, onPress?: () => void, reason?: string) => (

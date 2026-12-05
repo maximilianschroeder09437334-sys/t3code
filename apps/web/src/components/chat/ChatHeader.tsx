@@ -13,7 +13,6 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import {
   NO_PREDECESSORS_LABEL,
-  threadPredecessorEntries,
   threadTitlePrimaryAction,
 } from "@t3tools/client-runtime/state/thread-predecessors";
 import { ChevronDownIcon, HomeIcon } from "lucide-react";
@@ -33,7 +32,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
-import { useThreadShells } from "../../state/entities";
+import { useThreadPredecessors } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
@@ -207,11 +206,7 @@ export const ChatHeader = memo(function ChatHeader({
       }
     });
   };
-  const threadShells = useThreadShells(isServerThread);
-  const predecessors = threadPredecessorEntries(threadShells, {
-    environmentId: activeThreadEnvironmentId,
-    threadId: activeThreadId,
-  });
+  const predecessors = useThreadPredecessors(isServerThread ? activeThreadRef : null);
   const [predecessorsOpenFor, setPredecessorsOpenFor] = useState<string | null>(null);
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const activeThreadKey = `${activeThreadEnvironmentId}:${activeThreadId}`;
@@ -453,6 +448,7 @@ export const ChatHeader = memo(function ChatHeader({
             >
               <PopoverPopup
                 anchor={titleButtonRef}
+                finalFocus={titleButtonRef}
                 align="start"
                 width="md"
                 padding="compact"
