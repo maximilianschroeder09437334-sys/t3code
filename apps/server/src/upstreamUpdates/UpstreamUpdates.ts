@@ -198,7 +198,7 @@ export function makeUpstreamUpdates(deps: UpstreamUpdatesDependencies) {
         features: features.slice(0, settings.featureCap),
         message: null,
       });
-    }).pipe(Effect.catchTag("UpstreamGitError", (error) => Effect.succeed(fail(error.message))));
+    }).pipe(Effect.catchTags({ UpstreamGitError: (error) => Effect.succeed(fail(error.message)) }));
     return outcome;
   });
 

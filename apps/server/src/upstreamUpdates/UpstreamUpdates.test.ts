@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type { ProjectId } from "@t3tools/contracts";
 
 import {
@@ -106,6 +107,8 @@ describe("upstream remote and count parsing", () => {
   });
 });
 
+const isGitError = Schema.is(UpstreamGitError);
+
 describe("UpstreamUpdates.check", () => {
   const project = (id: string, workspaceRoot: string, archivedAt: string | null = null) =>
     ({ id: id as ProjectId, title: id, workspaceRoot, archivedAt }) satisfies UpstreamProject;
@@ -126,7 +129,7 @@ describe("UpstreamUpdates.check", () => {
     const git: UpstreamGitRunner = ({ cwd, args, timeoutMs }) => {
       calls.push({ cwd, args, timeoutMs });
       const result = respond(cwd, args);
-      return result instanceof UpstreamGitError ? Effect.fail(result) : Effect.succeed(result);
+      return isGitError(result) ? Effect.fail(result) : Effect.succeed(result);
     };
     return {
       calls,
