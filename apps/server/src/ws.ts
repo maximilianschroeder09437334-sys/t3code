@@ -32,6 +32,7 @@ import {
   AcpRegistryOperationError,
   ChecklistError,
   SafeUpdateInstallError,
+  SafeUpdateReadyApkError,
   CommandId,
   authScopeResponse,
   AuthAccessStreamError,
@@ -215,7 +216,8 @@ import { checklistSnapshotStream } from "./checklist/ChecklistStream.ts";
 import { UpstreamUpdatesService } from "./upstreamUpdates/UpstreamUpdatesService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
-import { issueAssetUrl } from "./assets/AssetAccess.ts";
+import { issueAssetUrl, issueReadyApkUrl } from "./assets/AssetAccess.ts";
+import { currentReadyApk } from "./safeUpdate/SafeUpdateReadyApk.ts";
 import {
   attachmentRelativePath,
   chatAttachmentStableKey,
@@ -3507,6 +3509,30 @@ export const layerWsRpc = (
                 Effect.map(({ targetVersion }) => ({ targetVersion })),
                 Effect.mapError((error) => new SafeUpdateInstallError({ message: error.reason })),
               ),
+        [WS_METHODS.safeUpdateReadyApk]: (_input) =>
+          currentReadyApk.pipe(
+            Effect.map((ready) => ({
+              apk: Option.match(ready, {
+                onNone: () => null,
+                onSome: ({ apkPath: _apkPath, ...offer }) => offer,
+              }),
+            })),
+          ),
+        [WS_METHODS.safeUpdateReadyApkDownload]: (_input) =>
+          issueReadyApkUrl().pipe(
+            Effect.mapError(
+              () => new SafeUpdateReadyApkError({ message: "Could not prepare the APK download." }),
+            ),
+            Effect.flatMap(
+              Option.match({
+                onNone: () =>
+                  Effect.fail(
+                    new SafeUpdateReadyApkError({ message: "No APK is ready to download." }),
+                  ),
+                onSome: Effect.succeed,
+              }),
+            ),
+          ),
         [WS_METHODS.subscribeChecklist]: (_input) => checklistSnapshotStream(checklistFileSettings),
         [WS_METHODS.checklistSetHidden]: (input) =>
           checklistFileSettings.pipe(

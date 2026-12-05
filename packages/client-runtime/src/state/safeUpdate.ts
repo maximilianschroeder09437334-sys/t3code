@@ -1,4 +1,8 @@
-import type { SafeUpdateReadyBuild, SafeUpdateStatus } from "@t3tools/contracts";
+import type {
+  SafeUpdateReadyApk,
+  SafeUpdateReadyBuild,
+  SafeUpdateStatus,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 /** A run as the queue knows it: its request time is a DateTime in projections, a string on the wire. */
@@ -180,4 +184,47 @@ export function readyUpdateBannerVisible(
   dismissedKey: string | null,
 ): boolean {
   return model.state === "ready" && model.canInstall && model.key !== dismissedKey;
+}
+
+/** The build the running Android app was made from; null when the build embedded none. */
+export interface InstalledApkBuild {
+  readonly buildId: string;
+  /** When the app was built, when known; an offer built before it is never newer. */
+  readonly builtAt: string | null;
+}
+
+export type ReadyApkModel =
+  | { readonly state: "hidden" }
+  | {
+      readonly state: "ready";
+      readonly buildId: string;
+      readonly versionName: string;
+      readonly sizeBytes: number;
+      readonly builtAt: string;
+      /** Names this build for a dismissal, so a newer build shows again. */
+      readonly key: string;
+    };
+
+/**
+ * Whether the PC offers an Android build other than the one this app runs. Every build shares one
+ * version code, so the git commit it came from is the identity; an offer built before the running
+ * app is a stale one, not an update.
+ */
+export function readyApkModel(input: {
+  readonly offer: SafeUpdateReadyApk | null | undefined;
+  readonly installed: InstalledApkBuild | null;
+}): ReadyApkModel {
+  const { offer, installed } = input;
+  if (offer === null || offer === undefined || installed === null) return { state: "hidden" };
+  if (offer.buildId === installed.buildId) return { state: "hidden" };
+  if (installed.builtAt !== null && Date.parse(offer.builtAt) <= Date.parse(installed.builtAt))
+    return { state: "hidden" };
+  return {
+    state: "ready",
+    buildId: offer.buildId,
+    versionName: offer.versionName,
+    sizeBytes: offer.sizeBytes,
+    builtAt: offer.builtAt,
+    key: offer.buildId,
+  };
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   decideUpdateInstalledToast,
   isRunHeldForSafeUpdate,
+  readyApkModel,
   readyUpdateBannerVisible,
   readyUpdateModel,
   safeUpdateBannerModel,
@@ -202,5 +203,40 @@ describe("readyUpdateModel", () => {
     expect(readyUpdateBannerVisible(next, ready.state === "ready" ? ready.key : null)).toBe(true);
     expect(readyUpdateBannerVisible(model({ canInstall: false }), null)).toBe(false);
     expect(readyUpdateBannerVisible(model({ safeUpdate: status("holding") }), null)).toBe(false);
+  });
+});
+
+describe("readyApkModel", () => {
+  const offer = {
+    buildId: "bbb222",
+    versionName: "2.2.9",
+    versionCode: 17,
+    sha256: "a".repeat(64),
+    sizeBytes: 100_000_000,
+    builtAt: "2026-12-05T12:00:00.000Z",
+  };
+  const installed = { buildId: "aaa111", builtAt: "2026-12-05T10:00:00.000Z" };
+
+  it("offers a build other than the running one, built after it", () => {
+    expect(readyApkModel({ offer, installed })).toMatchObject({
+      state: "ready",
+      buildId: "bbb222",
+      key: "bbb222",
+    });
+    expect(readyApkModel({ offer, installed: { ...installed, builtAt: null } }).state).toBe(
+      "ready",
+    );
+  });
+
+  it("shows nothing for the running build, an older offer, no offer, or an app with no build id", () => {
+    expect(readyApkModel({ offer, installed: { ...installed, buildId: "bbb222" } }).state).toBe(
+      "hidden",
+    );
+    expect(
+      readyApkModel({ offer: { ...offer, builtAt: "2026-12-05T09:00:00.000Z" }, installed }).state,
+    ).toBe("hidden");
+    expect(readyApkModel({ offer: null, installed }).state).toBe("hidden");
+    expect(readyApkModel({ offer: undefined, installed }).state).toBe("hidden");
+    expect(readyApkModel({ offer, installed: null }).state).toBe("hidden");
   });
 });

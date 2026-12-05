@@ -208,6 +208,7 @@ import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { SafeUpdateBanner } from "./SafeUpdateBanner";
 import { ReadyUpdateBanner } from "../updates/ReadyUpdateBanner";
+import { ReadyApkBanner } from "../updates/ReadyApkBanner";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -1659,6 +1660,7 @@ function ThreadDetailBody(
                       environmentId={props.environmentId}
                       serverConfig={props.serverConfig}
                     />
+                    <ReadyApkBanner environmentId={props.environmentId} />
                     {props.queuedRunEdit !== null ? (
                       <Animated.View
                         className="shrink-0"

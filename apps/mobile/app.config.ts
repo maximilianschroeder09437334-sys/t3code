@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - config runs under Node before the app exists.
+import * as NodeChildProcess from "node:child_process";
+
 import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
@@ -31,6 +34,34 @@ const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 const observeEndpointUrl = repoEnv.T3CODE_RELAY_URL?.trim()
   ? new URL("/v1/mobile/observe", repoEnv.T3CODE_RELAY_URL.trim()).toString()
   : "https://observe.invalid";
+
+// The phone compares this with the build the PC offers (apps/server safeUpdate/SafeUpdateReadyApk).
+// Every Maxi build shares one version code, so the commit is the identity. Without one, no update is offered.
+// The commit's own time, not the build time, keeps the native fingerprint the same for every build of
+// one commit; it still changes per commit, which only matters for OTA updates this build never takes.
+function git(args: ReadonlyArray<string>) {
+  try {
+    return (
+      NodeChildProcess.execFileSync("git", [...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
+      }).trim() || undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+function resolveApkBuild() {
+  const id = repoEnv.T3CODE_APK_BUILD_ID?.trim() || git(["rev-parse", "HEAD"]);
+  if (id === undefined) return {};
+  const committedAt = Date.parse(git(["show", "-s", "--format=%cI", id]) ?? "");
+  return {
+    apkBuildId: id,
+    ...(Number.isNaN(committedAt) ? {} : { apkBuiltAt: new Date(committedAt).toISOString() }),
+  };
+}
+const apkBuild = isMaxiAndroidBuild ? resolveApkBuild() : {};
 
 const fromRepoRoot = (relativePath: string) => `../../${relativePath}`;
 const androidAdaptiveForeground = "./assets/android-icon-foreground.png";
@@ -329,6 +360,8 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: true,
     // expo-sensors declares this for its pedometer, which the app does not use.
     blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
+    // Lets the app hand a downloaded update to the package installer; only the sideloaded build updates itself.
+    ...(isMaxiAndroidBuild ? { permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] } : {}),
     intentFilters: [
       {
         action: "VIEW",
@@ -485,6 +518,7 @@ const config: ExpoConfig = {
       process.env.T3CODE_FEATURE_SECRETS?.trim().toLowerCase() ?? "",
     ),
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    ...apkBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },
