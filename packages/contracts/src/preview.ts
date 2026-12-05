@@ -163,6 +163,10 @@ export const PreviewSessionSnapshot = Schema.Struct({
   /** The server runs this tab in headless Chromium, so the desktop streams it like other clients. */
   headless: Schema.optional(Schema.Boolean),
   automationOwner: Schema.optional(Schema.String),
+  /** Set on a tab cloned for a handoff successor; the desktop seeds page state from this source tab. */
+  clonedFrom: Schema.optional(
+    Schema.Struct({ threadId: TrimmedNonEmptyString, tabId: PreviewTabId }),
+  ),
   reveal: Schema.optional(Schema.Boolean),
   revealRequest: Schema.optional(Schema.Struct({ id: Schema.String, force: Schema.Boolean })),
   updatedAt: Schema.String,

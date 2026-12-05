@@ -12,6 +12,7 @@ import {
   FILL_PREVIEW_VIEWPORT,
   PreviewSessionLookupError,
   type PreviewSessionSnapshot,
+  type ThreadId,
 } from "@t3tools/contracts";
 import {
   isPreviewUrlNormalizationError,
@@ -60,6 +61,15 @@ export class PreviewManager extends Context.Service<
       input: PreviewAdjustInput,
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
     readonly close: (input: PreviewCloseInput) => Effect.Effect<void, PreviewError>;
+    /**
+     * Opens one tab on `toThreadId` per desktop tab of `fromThreadId`, in the same order, with the
+     * same url, profile, viewport and appearance. Does nothing when the target already has tabs.
+     * Server-runtime tabs are skipped: each owns a headless page this manager cannot copy.
+     */
+    readonly cloneThread: (input: {
+      readonly fromThreadId: ThreadId;
+      readonly toThreadId: ThreadId;
+    }) => Effect.Effect<ReadonlyArray<PreviewSessionSnapshot>>;
     /** Runs before closed events publish, while clients still own their page surfaces. */
     readonly registerBeforeClose: (
       handler: (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>,
@@ -463,6 +473,59 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     },
   );
 
+  const cloneThread: PreviewManager["Service"]["cloneThread"] = Effect.fn(
+    "PreviewManager.cloneThread",
+  )(function* (input) {
+    const updatedAt = yield* currentIsoTimestamp;
+    return yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
+      Effect.gen(function* () {
+        const sources = sessionsForThread(state, input.fromThreadId)
+          .filter((session) => session.snapshot.runtime !== "server")
+          .toSorted((a, b) => a.snapshot.updatedAt.localeCompare(b.snapshot.updatedAt));
+        if (sources.length === 0 || sessionsForThread(state, input.toThreadId).length > 0)
+          return [[] as ReadonlyArray<PreviewSessionSnapshot>, state] as const;
+        const sessions = new Map(state.sessions);
+        const cloned: PreviewSessionSnapshot[] = [];
+        let revision = state.revision;
+        for (const { snapshot: source } of sources) {
+          const url = source.navStatus._tag === "Idle" ? undefined : source.navStatus.url;
+          const tabId = newPreviewTabId();
+          const snapshot: PreviewSessionSnapshot = {
+            threadId: input.toThreadId,
+            tabId,
+            navStatus: url === undefined ? { _tag: "Idle" } : { _tag: "Loading", url, title: "" },
+            canGoBack: false,
+            canGoForward: false,
+            viewport: source.viewport ?? FILL_PREVIEW_VIEWPORT,
+            ...(source.profileId === undefined ? {} : { profileId: source.profileId }),
+            ...(source.runtime === undefined ? {} : { runtime: source.runtime }),
+            ...(source.colorScheme === undefined ? {} : { colorScheme: source.colorScheme }),
+            ...(source.zoomFactor === undefined ? {} : { zoomFactor: source.zoomFactor }),
+            clonedFrom: { threadId: source.threadId, tabId: source.tabId },
+            updatedAt,
+          };
+          sessions.set(compositeKey(input.toThreadId, tabId), {
+            threadId: input.toThreadId,
+            tabId,
+            snapshot,
+          });
+          revision += 1;
+          yield* PubSub.publish(eventsPubSub, {
+            type: "opened",
+            threadId: input.toThreadId,
+            tabId,
+            createdAt: updatedAt,
+            serverEpoch,
+            revision,
+            snapshot,
+          });
+          cloned.push(snapshot);
+        }
+        return [cloned, { sessions, revision }] as const;
+      }),
+    );
+  });
+
   const requestReveal: PreviewManager["Service"]["requestReveal"] = Effect.fn(
     "PreviewManager.requestReveal",
   )(function* (input) {
@@ -503,6 +566,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     resize,
     adjust,
     close,
+    cloneThread,
     registerBeforeClose,
     list,
     events,

@@ -757,6 +757,11 @@ export const layerExecutor: Layer.Layer<
                   }),
               ),
             );
+          case "preview.clone":
+            return resourceCleanup.cloneThreadPreviews(
+              effect.request.fromThreadId,
+              effect.threadId,
+            );
           case "attachment.cleanup": {
             const request = effect.request;
             return Effect.gen(function* () {

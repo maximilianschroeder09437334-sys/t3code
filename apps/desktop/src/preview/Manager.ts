@@ -91,6 +91,7 @@ import {
 } from "./GuestProtocol.ts";
 import { isPreviewAnnotationPayload } from "./PickedElementPayload.ts";
 import { captureFavicon, safeHttpOrigin, selectFaviconCandidates } from "./FaviconCapture.ts";
+import { selectSeedHistory } from "./SeedHistory.ts";
 import { DEFAULT_RECORDING_INPUT_OPTIONS, type RecordingInputOptions } from "./RecordingInput.ts";
 
 export type PreviewNavStatus =
@@ -120,6 +121,8 @@ export interface PreviewTabState {
   capturing: boolean;
   favicon?: DesktopPreviewFavicon;
   serverTab?: { readonly threadId: string; readonly tabId: string };
+  /** A handoff clone's source tab, until its history is restored onto the first guest. */
+  seedFrom?: string;
   updatedAt: string;
 }
 
@@ -137,6 +140,8 @@ const CAPTURE_PAGE_RETRY_ATTEMPTS = 3;
 const CAPTURE_PAGE_RETRY_DELAY_MS = 120;
 const CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS = 1_000;
 const BUSY_PAGE_PROBE_MS = 1_000;
+// Chromium page state (scroll, form values) per cloned tab; entries past the budget keep only url and title.
+const SEED_HISTORY_PAGE_STATE_MAX_CHARS = 256 * 1024;
 const PICTURE_IN_PICTURE_INITIAL_WIDTH = 480;
 const PICTURE_IN_PICTURE_INITIAL_HEIGHT = 320;
 const PICTURE_IN_PICTURE_MIN_WIDTH = 240;
@@ -1774,6 +1779,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           pictureInPicture: false,
           colorScheme: defaults?.colorScheme ?? "system",
           ...(defaults?.serverTab === undefined ? {} : { serverTab: defaults.serverTab }),
+          ...(defaults?.seedFrom === undefined ? {} : { seedFrom: defaults.seedFrom }),
           audioMuted: false,
           audible: false,
           controller: "none",
@@ -1879,6 +1885,52 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     );
   });
 
+  /** Restores an open source tab's history, scroll and form values onto a handoff clone's first guest. */
+  const seedGuestHistory = Effect.fn("PreviewManager.seedGuestHistory")(function* (
+    tabId: string,
+    sourceTabId: string,
+    wc: Electron.WebContents,
+    pendingUrl: string | null,
+  ) {
+    const source = (yield* SynchronizedRef.get(tabsRef)).get(sourceTabId);
+    const sourceWc =
+      source?.webContentsId == null ? undefined : webContents.fromId(source.webContentsId);
+    if (!sourceWc || sourceWc.isDestroyed() || sourceWc === wc) return false;
+    const seeded = yield* attempt(
+      { operation: "registerWebview.readSeedHistory", tabId, webContentsId: wc.id },
+      () =>
+        selectSeedHistory(
+          sourceWc.navigationHistory.getAllEntries(),
+          sourceWc.navigationHistory.getActiveIndex(),
+          SEED_HISTORY_PAGE_STATE_MAX_CHARS,
+        ),
+    ).pipe(Effect.orElseSucceed(() => null));
+    if (seeded === null) return false;
+    const fallbackUrl = pendingUrl ?? seeded.entries[seeded.index]?.url;
+    runFork(
+      attemptPromise(
+        { operation: "registerWebview.restoreSeedHistory", tabId, webContentsId: wc.id },
+        () =>
+          wc.navigationHistory.restore({
+            entries: seeded.entries.map((entry) => ({ ...entry })),
+            index: seeded.index,
+          }),
+      ).pipe(
+        // A failed restore leaves a blank guest; fall back to loading the tab's URL.
+        Effect.catch(() =>
+          !fallbackUrl || wc.isDestroyed()
+            ? Effect.void
+            : attemptPromise(
+                { operation: "registerWebview.seedFallbackLoad", tabId, webContentsId: wc.id },
+                () => wc.loadURL(fallbackUrl),
+              ),
+        ),
+        Effect.ignore,
+      ),
+    );
+    return true;
+  });
+
   const registerWebviewUnlocked = Effect.fn("PreviewManager.registerWebviewUnlocked")(function* (
     tabId: string,
     webContentsId: number,
@@ -1963,13 +2015,17 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           (yield* Ref.get(closingTabIdsRef)).has(tabId)
         ) {
           return [
-            Option.none<{ readonly state: PreviewTabState; readonly pendingUrl: string | null }>(),
+            Option.none<{
+              readonly state: PreviewTabState;
+              readonly pendingUrl: string | null;
+              readonly seedFrom: string | undefined;
+            }>(),
             tabs,
           ] as const;
         }
         const pendingUrl = current.navStatus.kind === "Loading" ? current.navStatus.url : null;
         const failure = guestLoadFailures.get(webContentsId);
-        const { favicon: _favicon, ...currentWithoutFavicon } = current;
+        const { favicon: _favicon, seedFrom: sourceTabId, ...currentWithoutFavicon } = current;
         const next: PreviewTabState = {
           ...currentWithoutFavicon,
           webContentsId,
@@ -1988,6 +2044,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           Option.some({
             state: next,
             pendingUrl,
+            seedFrom: sourceTabId,
           }),
           replaceMap(tabs, (copy) => {
             copy.set(tabId, next);
@@ -2002,7 +2059,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       });
       return yield* new PreviewTabNotFoundError({ tabId });
     }
-    const { state: registered, pendingUrl } = registration.value;
+    const { state: registered, pendingUrl, seedFrom } = registration.value;
+    const seeded =
+      seedFrom === undefined ? false : yield* seedGuestHistory(tabId, seedFrom, wc, pendingUrl);
     // Concurrent actions targeted the previous guest; reconcile this one with committed zoom and mute.
     yield* assertTabZoom(tabId);
     yield* assertTabAudioMuted(tabId).pipe(Effect.ignore);
@@ -2016,6 +2075,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     });
     const latestNavStatus = (yield* SynchronizedRef.get(tabsRef)).get(tabId)?.navStatus;
     if (
+      !seeded &&
       pendingUrl &&
       latestNavStatus?.kind === "Loading" &&
       latestNavStatus.url === pendingUrl &&

@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { type PreviewEvent, ThreadId } from "@t3tools/contracts";
+import { BrowserProfileId, type PreviewEvent, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -277,6 +277,44 @@ it.layer(layer)("PreviewManager", (it) => {
 
       const list = yield* manager.list({ threadId });
       expect(list.sessions.map((s) => s.tabId)).toEqual([b.tabId]);
+    }),
+  );
+  it.effect("clones a thread's desktop tabs for a handoff successor, once", () =>
+    Effect.gen(function* () {
+      const from = freshThreadId();
+      const to = freshThreadId();
+      const manager = yield* PreviewManager.PreviewManager;
+      const a = yield* manager.open({
+        threadId: from,
+        url: "http://localhost:5173",
+        profileId: BrowserProfileId.make("profile-a"),
+        viewport: { _tag: "freeform", width: 390, height: 844 },
+        colorScheme: "dark",
+        zoomFactor: 1.25,
+      });
+      const b = yield* manager.open({ threadId: from });
+      yield* manager.open({ threadId: from, runtime: "server" });
+
+      const cloned = yield* manager.cloneThread({ fromThreadId: from, toThreadId: to });
+      expect(cloned).toHaveLength(2);
+      expect(cloned.map((tab) => tab.clonedFrom)).toEqual([
+        { threadId: from, tabId: a.tabId },
+        { threadId: from, tabId: b.tabId },
+      ]);
+      expect(cloned[0]).toMatchObject({
+        threadId: to,
+        navStatus: { _tag: "Loading", url: "http://localhost:5173/" },
+        profileId: "profile-a",
+        viewport: { _tag: "freeform", width: 390, height: 844 },
+        colorScheme: "dark",
+        zoomFactor: 1.25,
+      });
+      expect(cloned[1]?.navStatus._tag).toBe("Idle");
+      expect(cloned.some((tab) => tab.tabId === a.tabId)).toBe(false);
+
+      expect(yield* manager.cloneThread({ fromThreadId: from, toThreadId: to })).toEqual([]);
+      expect((yield* manager.list({ threadId: to })).sessions).toHaveLength(2);
+      expect((yield* manager.list({ threadId: from })).sessions).toHaveLength(3);
     }),
   );
 });

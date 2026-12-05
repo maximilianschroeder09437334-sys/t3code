@@ -62,6 +62,8 @@ export function HostedBrowserWebview(props: {
   readonly profileId: string | undefined;
   readonly zoomFactor: number;
   readonly serverDriven?: boolean;
+  /** Runtime id of the predecessor's tab this handoff clone starts from; its history and page state seed the first guest. */
+  readonly seedFromRuntimeTabId?: string | undefined;
   readonly serverRendering?: {
     readonly colorScheme: DesktopPreviewColorScheme;
     readonly zoomFactor: number;
@@ -77,12 +79,16 @@ export function HostedBrowserWebview(props: {
     zoomFactor,
     profileId,
     serverDriven = false,
+    seedFromRuntimeTabId,
     serverRendering,
   } = props;
   const clientSettingsHydrated = useClientSettingsHydrated();
   const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
   const [initialSrc] = useState(() => initialUrl ?? "about:blank");
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
+  // Only the first guest is seeded; a seed id that resolves later must not re-acquire a live tab.
+  const seedFromRuntimeTabIdRef = useRef(seedFromRuntimeTabId);
+  seedFromRuntimeTabIdRef.current ??= seedFromRuntimeTabId;
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const webviewRef = useRef<ElectronWebview | null>(null);
   const crashRecoveryRef = useRef<WebviewCrashRecoveryState>(INITIAL_WEBVIEW_CRASH_RECOVERY_STATE);
@@ -117,6 +123,7 @@ export function HostedBrowserWebview(props: {
     const lease = acquireDesktopTab(
       runtimeTabId,
       serverDriven ? { threadId: threadRef.threadId, tabId } : undefined,
+      seedFromRuntimeTabIdRef.current,
     );
     tabLeaseRef.current = lease;
     return () => {

@@ -717,6 +717,20 @@ export interface TakeoverForward {
 }
 
 /** Lane C, never the owner's: a backing-off forward must not hold up the owner's turns. */
+/** Queued after the commit, so a slow or failed tab copy never delays or fails a launch or takeover. */
+function previewCloneEffect(
+  commandId: CommandId,
+  fromThreadId: ThreadId,
+  toThreadId: ThreadId,
+): PendingOrchestrationEffectV2 {
+  return {
+    id: `effect:${commandId}:preview.clone`,
+    commandId,
+    threadId: toThreadId,
+    request: { type: "preview.clone", fromThreadId },
+  };
+}
+
 function takeoverForwardEffect(forward: TakeoverForward): PendingOrchestrationEffectV2 {
   return {
     id: `effect:takeover.forward:${forward.sourceTaskId}:${forward.attemptRunId}`,
@@ -16350,6 +16364,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     {
       readonly updateDelegatedCompletionOnlyRunId?: RunId;
       readonly rebindDelegatedTaskOnlyRunIds?: ReadonlyArray<RunId>;
+      /** The commit wrote the successor's `continues` link, so it inherits the predecessor's browser tabs. */
+      readonly cloneBrowserTabs?: true;
     },
     OrchestratorV2Error
   > {
@@ -16828,6 +16844,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return {
       ...(plansDelivery ? { updateDelegatedCompletionOnlyRunId: successorRun.id } : {}),
       rebindDelegatedTaskOnlyRunIds: reboundRunIds,
+      ...(admission.reclaim === undefined ? { cloneBrowserTabs: true as const } : {}),
     };
   });
 
@@ -17067,6 +17084,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     switch (command.type) {
       case "thread.create": {
         yield* dispatchThreadCreate(command, events);
+        if (command.succeeds !== undefined)
+          yield* Ref.update(effects, (existing) => [
+            ...existing,
+            previewCloneEffect(command.commandId, command.succeeds!.threadId, command.threadId),
+          ]);
         const initialMessage = threadCreateInitialMessage(command);
         if (initialMessage !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(
@@ -17996,6 +18018,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const takeover = yield* dispatchThreadTakeover(command, events);
         updateDelegatedCompletionOnlyRunId = takeover.updateDelegatedCompletionOnlyRunId;
         rebindDelegatedTaskOnlyRunIds = takeover.rebindDelegatedTaskOnlyRunIds;
+        if (takeover.cloneBrowserTabs)
+          yield* Ref.update(effects, (existing) => [
+            ...existing,
+            previewCloneEffect(command.commandId, command.threadId, command.successorThreadId),
+          ]);
         break;
       }
       case "thread.supersede":

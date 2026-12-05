@@ -338,6 +338,7 @@ import {
 } from "./chat/ThreadErrorBanner";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./chat/QueuedRunsControl";
 import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullRequest";
+import { useInheritedPanels } from "../hooks/useInheritedPanels";
 import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
@@ -2057,6 +2058,14 @@ export default function ChatView(props: ChatViewProps) {
       )
     : linkedThreadPullRequestKey;
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
+  useInheritedPanels({
+    threadRef: isServerThread && !embedded ? activeThreadRef : null,
+    predecessorThreadId:
+      serverProjection?.thread.succeeds?.threadId ??
+      serverProjection?.thread.continues?.threadId ??
+      serverProjection?.thread.handoffSourceThreadId ??
+      null,
+  });
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
     enabled: settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded,

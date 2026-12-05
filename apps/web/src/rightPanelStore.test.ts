@@ -26,6 +26,7 @@ beforeEach(() => {
     threadPanelVisibilityByThreadKey: {},
     userActionRevisionByThreadKey: {},
     closeRevisionByThreadKey: {},
+    panelsInheritedByThreadKey: {},
   });
 });
 
@@ -1302,5 +1303,66 @@ describe("rightPanelStore", () => {
     store.reconcileBrowserSurfaces(refA, ["tab-a", "tab-b"]);
     expect(surfaceIds()).toEqual(["browser:tab-a", "terminal:term-1", "diff", "browser:tab-b"]);
     expect(store.getUserActionRevision(refA)).toBe(revision);
+  });
+  it("gives a handoff successor copies of the predecessor's tabs, once, leaving the old thread alone", () => {
+    const store = useRightPanelStore.getState();
+    store.openFile(refA, "src/app.ts", 12);
+    store.openTerminal(refA, "term-1");
+    store.openBrowser(refA, "tab-a");
+    store.openBrowser(refA, "tab-gone");
+    store.open(refA, "diff");
+    store.openBrowser(refA, "tab-b");
+    const before = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+
+    store.inheritFrom(refA, refB, { "tab-a": "clone-a", "tab-b": "clone-b" });
+    const inherited = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB);
+    expect(inherited.surfaces.map((surface) => surface.id)).toEqual([
+      "file:src/app.ts",
+      "browser:clone-a",
+      "diff",
+      "browser:clone-b",
+    ]);
+    expect(inherited.surfaces[0]).toMatchObject({ relativePath: "src/app.ts", revealLine: 12 });
+    expect(inherited.activeSurfaceId).toBe("browser:clone-b");
+    expect(inherited.isOpen).toBe(true);
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual(
+      before,
+    );
+
+    store.closeSurface(refB, "diff");
+    store.inheritFrom(refA, refB, { "tab-a": "other" });
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["file:src/app.ts", "browser:clone-a", "browser:clone-b"]);
+  });
+
+  it("copies nothing when the predecessor has only panels a successor must not inherit", () => {
+    const store = useRightPanelStore.getState();
+    store.openTerminal(refA, "term-1");
+    store.inheritFrom(refA, refB, {});
+    expect(useRightPanelStore.getState().byThreadKey[scopedThreadKey(refB)]).toBeUndefined();
+  });
+  it("takes the predecessor's layout even after the cloned tabs were reconciled in, but not over the thread's own tabs", () => {
+    const store = useRightPanelStore.getState();
+    store.openFile(refA, "src/app.ts");
+    store.openBrowser(refA, "tab-a");
+    store.reconcileBrowserSurfaces(refB, ["clone-a"]);
+    store.inheritFrom(refA, refB, { "tab-a": "clone-a" });
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["file:src/app.ts", "browser:clone-a"]);
+
+    const refC = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-C"));
+    store.open(refC, "diff");
+    store.inheritFrom(refA, refC, {});
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refC).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["diff"]);
   });
 });

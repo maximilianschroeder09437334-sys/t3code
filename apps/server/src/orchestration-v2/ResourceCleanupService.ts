@@ -27,6 +27,11 @@ export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupScheduledTasks: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupTerminals: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupPreviews: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
+  /** Gives a handoff successor its own copies of the predecessor's browser tabs; a no-op once it has tabs. */
+  readonly cloneThreadPreviews: (
+    fromThreadId: ThreadId,
+    toThreadId: ThreadId,
+  ) => Effect.Effect<void>;
   /** Releases the thread's device claims, as `device_close` does; the devices stay booted. */
   readonly cleanupDevices: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupAttachments: (
@@ -37,6 +42,7 @@ export class ResourceCleanupService extends Context.Reference<{
     cleanupScheduledTasks: () => Effect.void,
     cleanupTerminals: () => Effect.void,
     cleanupPreviews: () => Effect.void,
+    cloneThreadPreviews: () => Effect.void,
     cleanupDevices: () => Effect.void,
     cleanupAttachments: () => Effect.void,
   }),
@@ -83,6 +89,19 @@ export const layer = Layer.effect(
           .pipe(
             Effect.mapError(
               (cause) => new ResourceCleanupError({ operation: "preview", threadId, cause }),
+            ),
+          );
+      }),
+      cloneThreadPreviews: Effect.fn("ResourceCleanupService.cloneThreadPreviews")(function* (
+        fromThreadId: ThreadId,
+        toThreadId: ThreadId,
+      ) {
+        // A missing copy leaves the successor with an empty browser panel; it must not fail the handoff.
+        yield* previews
+          .cloneThread({ fromThreadId, toThreadId })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("preview clone for handoff successor failed", cause),
             ),
           );
       }),
