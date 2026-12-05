@@ -7,7 +7,10 @@ import {
 } from "./models.ts";
 import { isShownUnderParent } from "./threadShell.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
-import { resolveLiveSuccessor, resolveLiveSuccessorsByThreadKey } from "./threadSupersession.ts";
+import {
+  resolveChainPredecessorsByHeadKey,
+  resolveLiveSuccessorsByThreadKey,
+} from "./threadSupersession.ts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
 
 /** `wrapped`: done, nothing asked of Maxi and nothing pending; only Maxi settles it. */
@@ -165,30 +168,15 @@ export function deriveHomeDashboardRows(input: {
       candidate,
     ]),
   );
-  // A thread folds under a successor that gets a row of its own.
-  const rowCandidates = new Set(usable.filter((thread) => thread.settledOverride !== "settled"));
-  const foldedBySuccessor = new Map<string, EnvironmentThreadShell[]>();
-  for (const thread of input.threads) {
-    if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
-    const successor = resolveLiveSuccessor(thread, (threadId) =>
-      threadByRef.get(`${thread.environmentId}\u0001${threadId}`),
-    );
-    if (successor === undefined || !rowCandidates.has(successor)) continue;
-    const key = `${successor.environmentId}\u0001${successor.id}`;
-    foldedBySuccessor.set(key, [...(foldedBySuccessor.get(key) ?? []), thread]);
-  }
-  const folded = new Set([...foldedBySuccessor.values()].flat());
-  // Same rule as deriveHomeParkedThreads and the Chats list: a thread with a live successor is
-  // listed under Settled, so it never gets an active row of its own (even when that successor is
-  // itself settled or snoozed and so has no row to fold under).
-  const liveSuccessors = resolveLiveSuccessorsByThreadKey(input.threads);
+  // A successor chain is one row: every thread that has a successor nests under the chain head
+  // and never lists on its own, whatever state the head is in (settled and snoozed heads keep
+  // their predecessors in Settled / Snoozed).
+  const chainMembers = resolveLiveSuccessorsByThreadKey(input.threads);
+  const predecessorsByHead = resolveChainPredecessorsByHeadKey(input.threads);
+  const isChainMember = (thread: EnvironmentThreadShell) =>
+    chainMembers.has(scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }));
   const active = usable.filter(
-    (thread) =>
-      thread.settledOverride !== "settled" &&
-      !folded.has(thread) &&
-      !liveSuccessors.has(
-        scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
-      ),
+    (thread) => thread.settledOverride !== "settled" && !isChainMember(thread),
   );
   const newestByWorkstream = new Map<string, EnvironmentThreadShell>();
   for (const thread of active) {
@@ -229,7 +217,9 @@ export function deriveHomeDashboardRows(input: {
     const projectKey = scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId));
     const project = projects.get(projectKey);
     const chain = [
-      ...(foldedBySuccessor.get(`${thread.environmentId}\u0001${thread.id}`) ?? []),
+      ...(predecessorsByHead.get(
+        scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+      ) ?? []),
     ].sort((a, b) => activity(b) - activity(a));
     const settledByTitle =
       newestByWorkstream.get(workstreamKey(thread))?.id !== thread.id
@@ -238,7 +228,7 @@ export function deriveHomeDashboardRows(input: {
             .filter(
               (candidate) =>
                 candidate.settledOverride === "settled" &&
-                !folded.has(candidate) &&
+                !isChainMember(candidate) &&
                 workstreamKey(candidate) === workstreamKey(thread) &&
                 activity(candidate) < activity(thread),
             )
@@ -332,8 +322,10 @@ export const HOME_SETTLED_PAGE_SIZE = 20;
 export interface HomeParkedThreads {
   /** Soonest wake first. */
   readonly snoozed: ReadonlyArray<EnvironmentThreadShell>;
-  /** Newest settled first, superseded threads included as in Chats. A thread both snoozed and settled is listed as snoozed only. */
+  /** Newest settled first. A thread both snoozed and settled is listed as snoozed only. */
   readonly settled: ReadonlyArray<EnvironmentThreadShell>;
+  /** Chain predecessors (newest first) nested under a snoozed or settled head, by scoped thread key. */
+  readonly predecessorsByKey: ReadonlyMap<string, ReadonlyArray<EnvironmentThreadShell>>;
 }
 
 /** Threads Home keeps out of its rows because Maxi parked them: snoozed or settled. */
@@ -344,12 +336,16 @@ export function deriveHomeParkedThreads(input: {
 }): HomeParkedThreads {
   const snoozed: EnvironmentThreadShell[] = [];
   const settled: EnvironmentThreadShell[] = [];
-  // As in the Chats list, a thread with a live successor leaves the active rows like a settled one.
-  const successors = resolveLiveSuccessorsByThreadKey(input.threads);
+  // A successor chain is one row: members nest under the head, so they are neither snoozed nor
+  // settled rows of their own, and the head sits where its own state puts it.
+  const chainMembers = resolveLiveSuccessorsByThreadKey(input.threads);
+  const predecessorsByHead = resolveChainPredecessorsByHeadKey(input.threads);
   for (const thread of input.threads) {
+    const key = scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id });
     if (
       thread.archivedAt !== null ||
       thread.deletedAt !== null ||
+      chainMembers.has(key) ||
       isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
         thread.lineage,
@@ -358,16 +354,18 @@ export function deriveHomeParkedThreads(input: {
     )
       continue;
     if (effectiveSnoozed(thread, { now: input.now })) snoozed.push(thread);
-    else if (
-      thread.settledOverride === "settled" ||
-      successors.has(scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }))
-    )
-      settled.push(thread);
+    else if (thread.settledOverride === "settled") settled.push(thread);
   }
   const at = (value: string | null | undefined) => Date.parse(value ?? "") || 0;
   return {
     snoozed: snoozed.sort((a, b) => at(a.snoozedUntil) - at(b.snoozedUntil)),
     settled: settled.sort((a, b) => at(b.settledAt) - at(a.settledAt)),
+    predecessorsByKey: new Map(
+      [...predecessorsByHead].map(([key, members]) => [
+        key,
+        [...members].sort((a, b) => activity(b) - activity(a)),
+      ]),
+    ),
   };
 }
 

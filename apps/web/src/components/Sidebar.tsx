@@ -177,7 +177,10 @@ import {
   buildThreadActionMenuItems,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
-import { resolveLiveSuccessorsByThreadKey } from "@t3tools/client-runtime/state/thread-supersession";
+import {
+  resolveChainPredecessorsByHeadKey,
+  resolveLiveSuccessorsByThreadKey,
+} from "@t3tools/client-runtime/state/thread-supersession";
 import {
   applySidebarThreadDrop,
   filterSidebarV2VisibleThreads,
@@ -584,6 +587,8 @@ function useSidebarThreads(input: {
       ...workingThreads,
       ...snoozedThreads,
       ...settledThreads,
+      // Chain predecessors have no row, but a search still finds them.
+      ...partition.chainMembers,
     ],
     settledVisibleCount,
     settledCount,
@@ -637,6 +642,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const preciseNow = new Date().toISOString();
   const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent);
   const successorByThreadKey = resolveLiveSuccessorsByThreadKey(threads);
+  const chainPredecessorsByHeadKey = resolveChainPredecessorsByHeadKey(threads);
+  // A successor chain is one row: members nest under the head and never list on their own.
+  const chainMembers: EnvironmentThreadShell[] = [];
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
@@ -656,6 +664,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   for (const thread of visible) {
     const configLoaded = serverConfigs.has(thread.environmentId);
     const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    if (configLoaded && successorByThreadKey.has(threadKey)) {
+      chainMembers.push(thread);
+      continue;
+    }
     if (optimisticDrop?.key === threadKey) {
       const projected = applySidebarThreadDrop(
         thread,
@@ -676,9 +688,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     } else {
       const section = resolveSidebarThreadSection({
         snoozed: configLoaded && effectiveSnoozed(thread, { now: preciseNow }),
-        settled:
-          configLoaded &&
-          (thread.settledOverride === "settled" || successorByThreadKey.has(threadKey)),
+        settled: configLoaded && thread.settledOverride === "settled",
         pinned: thread.pinnedAt != null,
       });
       (section === "snoozed"
@@ -726,7 +736,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     settledThreads: sortSettledThreads(settled),
     visibleThreads: visible,
     snoozeNow: preciseNow,
-    successorByThreadKey,
+    chainPredecessorsByHeadKey,
+    chainMembers,
   };
 }
 
@@ -1320,7 +1331,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedThreads,
     settledThreads,
     snoozeNow,
-    successorByThreadKey,
+    chainPredecessorsByHeadKey,
     searchableThreads,
     settledVisibleCount,
     settledCount,
@@ -3467,7 +3478,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 : null
                             }
                             wokeAt={threadWokeAt(thread, { now: snoozeNow })}
-                            supersededByTitle={successorByThreadKey.get(threadKey)?.title ?? null}
+                            chainPredecessors={chainPredecessorsByHeadKey.get(threadKey)}
                             isActive={routeRowThreadKey === threadKey}
                             revealRef={
                               routeRowThreadKey === threadKey ? revealActiveRow : undefined

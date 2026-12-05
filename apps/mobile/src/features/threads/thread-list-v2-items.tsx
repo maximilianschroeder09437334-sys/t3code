@@ -548,6 +548,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly searchMatch?: EnvironmentThreadSearchMatch;
   readonly searchQuery?: string;
   readonly simultaneousSwipeGesture?: ComponentProps<typeof ThreadSwipeable>["simultaneousWith"];
+  /** Earlier threads of this row's successor chain; they nest under it, collapsed until opened. */
+  readonly chainPredecessors?: ReadonlyArray<EnvironmentThreadShell>;
+  readonly chainOpen?: boolean;
+  readonly onToggleChain?: (thread: EnvironmentThreadShell) => void;
 }) {
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const titleTypography = useScaledTextRole("body");
@@ -927,8 +931,50 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       </RowPressable>
     );
 
+  const chainPredecessors = props.chainPredecessors ?? [];
+  const chain =
+    chainPredecessors.length > 0 ? (
+      <View className="pl-4">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: props.chainOpen === true }}
+          accessibilityLabel={`${chainPredecessors.length + 1} threads`}
+          onPress={() => props.onToggleChain?.(thread)}
+          className="flex-row items-center gap-1 px-2 py-1"
+        >
+          <SymbolView
+            name={props.chainOpen === true ? "chevron.down" : "chevron.right"}
+            size={10}
+            tintColorClassName="accent-icon-muted"
+          />
+          <Text className="text-xs text-foreground-muted">
+            {chainPredecessors.length + 1} threads
+          </Text>
+        </Pressable>
+        {props.chainOpen === true
+          ? chainPredecessors.map((previous) => (
+              <Pressable
+                key={previous.id}
+                accessibilityRole="button"
+                onPress={() => props.onSelectThread(previous)}
+                className="px-2 py-1.5 active:opacity-70"
+              >
+                <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                  {previous.title}
+                </Text>
+              </Pressable>
+            ))
+          : null}
+      </View>
+    ) : null;
+
   if (!canOperateThread)
-    return <View style={rowAppearance.swipeContainerStyle}>{rowContent(() => {})}</View>;
+    return (
+      <View>
+        <View style={rowAppearance.swipeContainerStyle}>{rowContent(() => {})}</View>
+        {chain}
+      </View>
+    );
 
   return (
     <View collapsable={false}>
@@ -964,6 +1010,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           </Menu>
         )}
       </ThreadSwipeable>
+      {chain}
     </View>
   );
 });

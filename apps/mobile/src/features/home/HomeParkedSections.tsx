@@ -1,4 +1,5 @@
 import {
+  homeChainEntryLabel,
   homeSettledTotal,
   formatHomeParkedTime,
   HOME_SETTLED_PAGE_SIZE,
@@ -76,6 +77,7 @@ function ParkedPrBadge(props: {
 function ParkedGroup(props: {
   readonly kind: ParkedKind;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly predecessorsByKey: HomeParkedThreads["predecessorsByKey"];
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly shown: number;
@@ -91,6 +93,7 @@ function ParkedGroup(props: {
   readonly onOpenPullRequests: (thread: EnvironmentThreadShell, pr: ThreadPrPresentation) => void;
 }) {
   const { open, paging } = props;
+  const [chainOpenKeys, setChainOpenKeys] = useState<ReadonlySet<string>>(new Set());
   const visible = props.kind === "settled" ? props.threads.slice(0, props.shown) : props.threads;
   const remaining = paging.total - visible.length;
   return (
@@ -112,61 +115,106 @@ function ParkedGroup(props: {
         </Text>
       </Pressable>
       {open
-        ? visible.map((thread) => (
-            <HomeThreadActionMenu
-              key={`${thread.environmentId}:${thread.id}`}
-              thread={thread}
-              variant={props.kind === "settled" ? "slim" : "card"}
-              snoozed={props.kind === "snoozed"}
-              now={props.now}
-              actions={props.actions}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityHint="Opens the thread. Long press for more actions."
-                onPress={() => props.onOpen(thread)}
-                className={cn(
-                  "gap-0.5 rounded-xl px-3 py-2 active:opacity-70",
-                  scopedThreadKey(thread.environmentId, thread.id) === props.selectedThreadKey &&
-                    "bg-thread-selected",
-                )}
-              >
-                <View className="flex-row items-center gap-2">
-                  <Text numberOfLines={1} className="flex-1 text-sm text-foreground">
-                    {thread.title}
-                  </Text>
-                  <ParkedRowMarks thread={thread} />
-                </View>
-                {props.searchMatchByKey?.get(
-                  threadSearchMatchKey({
-                    environmentId: thread.environmentId,
-                    threadId: thread.id,
-                  }),
-                ) ? (
-                  <ThreadSearchMatchExcerpt
-                    match={props.searchMatchByKey.get(
+        ? visible.map((thread) => {
+            const threadKey = `${thread.environmentId}:${thread.id}`;
+            const predecessors =
+              props.predecessorsByKey.get(scopedThreadKey(thread.environmentId, thread.id)) ?? [];
+            const chainOpen = chainOpenKeys.has(threadKey);
+            return (
+              <View key={threadKey}>
+                <HomeThreadActionMenu
+                  thread={thread}
+                  variant={props.kind === "settled" ? "slim" : "card"}
+                  snoozed={props.kind === "snoozed"}
+                  now={props.now}
+                  actions={props.actions}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityHint="Opens the thread. Long press for more actions."
+                    onPress={() => props.onOpen(thread)}
+                    className={cn(
+                      "gap-0.5 rounded-xl px-3 py-2 active:opacity-70",
+                      scopedThreadKey(thread.environmentId, thread.id) ===
+                        props.selectedThreadKey && "bg-thread-selected",
+                    )}
+                  >
+                    <View className="flex-row items-center gap-2">
+                      <Text numberOfLines={1} className="flex-1 text-sm text-foreground">
+                        {thread.title}
+                      </Text>
+                      <ParkedRowMarks thread={thread} />
+                      {predecessors.length > 0 ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: chainOpen }}
+                          accessibilityLabel={`${predecessors.length + 1} threads`}
+                          onPress={() =>
+                            setChainOpenKeys((current) => {
+                              const next = new Set(current);
+                              if (!next.delete(threadKey)) next.add(threadKey);
+                              return next;
+                            })
+                          }
+                          className="flex-row items-center gap-1 px-1 py-0.5"
+                        >
+                          <Text className="text-xs text-foreground-muted">
+                            {predecessors.length + 1} threads
+                          </Text>
+                          <SymbolView
+                            name={chainOpen ? "chevron.down" : "chevron.right"}
+                            size={10}
+                            tintColorClassName="accent-icon-muted"
+                          />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    {props.searchMatchByKey?.get(
                       threadSearchMatchKey({
                         environmentId: thread.environmentId,
                         threadId: thread.id,
                       }),
-                    )!}
-                    query={props.searchQuery ?? ""}
-                  />
-                ) : null}
-                <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                  {[
-                    props.projectNames.get(`${thread.environmentId}:${thread.projectId}`),
-                    formatHomeParkedTime(thread, props.kind, props.now),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-                {props.kind === "snoozed" ? (
-                  <ParkedPrBadge thread={thread} onOpen={props.onOpenPullRequests} />
-                ) : null}
-              </Pressable>
-            </HomeThreadActionMenu>
-          ))
+                    ) ? (
+                      <ThreadSearchMatchExcerpt
+                        match={props.searchMatchByKey.get(
+                          threadSearchMatchKey({
+                            environmentId: thread.environmentId,
+                            threadId: thread.id,
+                          }),
+                        )!}
+                        query={props.searchQuery ?? ""}
+                      />
+                    ) : null}
+                    <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                      {[
+                        props.projectNames.get(`${thread.environmentId}:${thread.projectId}`),
+                        formatHomeParkedTime(thread, props.kind, props.now),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                    {props.kind === "snoozed" ? (
+                      <ParkedPrBadge thread={thread} onOpen={props.onOpenPullRequests} />
+                    ) : null}
+                  </Pressable>
+                </HomeThreadActionMenu>
+                {chainOpen
+                  ? predecessors.map((previous) => (
+                      <Pressable
+                        key={previous.id}
+                        accessibilityRole="button"
+                        onPress={() => props.onOpen(previous)}
+                        className="ml-6 px-3 py-1.5 active:opacity-70"
+                      >
+                        <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                          {homeChainEntryLabel(previous).text}
+                        </Text>
+                      </Pressable>
+                    ))
+                  : null}
+              </View>
+            );
+          })
         : null}
       {open && remaining > 0 ? (
         <Pressable
@@ -240,6 +288,7 @@ export function HomeParkedSections(props: {
     searchMatchByKey: props.searchMatchByKey,
     searchQuery: props.searchQuery,
     onOpenPullRequests: props.onOpenPullRequests,
+    predecessorsByKey: props.parked.predecessorsByKey,
   };
   return (
     <View className="gap-1 border-t border-border pt-3">

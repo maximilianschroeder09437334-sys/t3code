@@ -25,7 +25,11 @@ it("keeps Snoozed and Settled collapsed, opens a thread and pages settled thread
   });
   await using screen = await render(
     <HomeParkedSections
-      parked={{ snoozed: [snoozed], settled: settled(HOME_SETTLED_PAGE_SIZE + 3) }}
+      parked={{
+        snoozed: [snoozed],
+        settled: settled(HOME_SETTLED_PAGE_SIZE + 3),
+        predecessorsByKey: new Map(),
+      }}
       now="2026-11-21T12:00:00Z"
       projectNames={new Map()}
       onOpen={onOpen}
