@@ -9,6 +9,8 @@ export const UsageLimitHistoryInput = Schema.Struct({
   untilTime: Schema.optional(TrimmedNonEmptyString),
   /** Keeps the newest entries. */
   limit: Schema.optional(NonNegativeInt),
+  /** Keeps the newest entries of each account window; applied before `limit`. */
+  limitPerWindow: Schema.optional(NonNegativeInt),
 });
 export type UsageLimitHistoryInput = typeof UsageLimitHistoryInput.Type;
 
