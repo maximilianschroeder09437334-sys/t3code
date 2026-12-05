@@ -203,6 +203,19 @@ it.layer(layer)("ChatUsage", (it) => {
       assert.strictEqual(early.threads[0]?.totals.totalTokens, 1200);
       assert.strictEqual(early.projects.length, 1);
       assert.isUndefined(early.other);
+
+      // Only the named chats count, after fork de-duplication, so a budget read stays one chat wide.
+      const one = yield* usage.read({ threadIds: ["t1"] });
+      assert.deepStrictEqual(
+        one.threads.map((thread) => [thread.threadId, thread.totals.totalTokens]),
+        [["t1", 2150]],
+      );
+      assert.deepStrictEqual(
+        one.projects.map((project) => [project.title, project.totals.totalTokens]),
+        [["Alpha", 2150]],
+      );
+      assert.isUndefined(one.other);
+      assert.strictEqual((yield* usage.read({ threadIds: [] })).threadCount, 0);
     }),
   );
 

@@ -81,6 +81,8 @@ const make = Effect.gen(function* () {
       since === undefined
         ? sql``
         : sql`AND COALESCE(turn.started_at, turn.completed_at) >= ${since}`;
+    const threadClause =
+      input.threadIds === undefined ? sql`` : sql`AND turn.thread_id IN ${sql.in(input.threadIds)}`;
     const untilClause =
       until === undefined
         ? sql``
@@ -127,7 +129,8 @@ const make = Effect.gen(function* () {
       FROM ranked AS turn
       INNER JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = turn.thread_id
       LEFT JOIN projection_projects AS project ON project.project_id = thread.project_id
-      WHERE turn.native_id IS NULL OR turn.native_copy = 1
+      WHERE (turn.native_id IS NULL OR turn.native_copy = 1)
+        ${threadClause}
       GROUP BY turn.thread_id, provider, model
     `.pipe(
       NodeSqliteClient.readOnly,

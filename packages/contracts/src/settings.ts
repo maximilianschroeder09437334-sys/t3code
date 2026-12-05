@@ -18,6 +18,7 @@ import {
   ForwardCompatibleOptional,
   IsoDateTime,
   OmittedWhenNull,
+  PositiveInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -965,6 +966,10 @@ export const UsageResetPlan = Schema.Struct({
 });
 export type UsageResetPlan = typeof UsageResetPlan.Type;
 
+/** A warning-only token limit on one thread (all time) or project (rolling 7 days). Nothing is ever blocked. */
+export const UsageBudget = Schema.Struct({ limitTokens: PositiveInt });
+export type UsageBudget = typeof UsageBudget.Type;
+
 export const TextGeneratorKind = Schema.Literals(["openaiCompatible", "anthropic"]);
 export type TextGeneratorKind = typeof TextGeneratorKind.Type;
 
@@ -1651,6 +1656,10 @@ export const ServerSettings = Schema.Struct({
   usageResetPlans: Schema.Record(TrimmedNonEmptyString, UsageResetPlan).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  /** Token budgets keyed `thread:<id>` or `project:<id>`; the server keeps the newest 500. */
+  usageBudgets: Schema.Record(TrimmedNonEmptyString, UsageBudget).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   textGenerators: Schema.Record(ProviderInstanceId, TextGeneratorConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2057,6 +2066,10 @@ export const ServerSettingsPatch = Schema.Struct({
   // Merge per entry like usageLimitSources; null removes an entry.
   usageResetPlans: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(UsageResetPlan)),
+  ),
+  // Merge per entry like usageResetPlans; null removes an entry.
+  usageBudgets: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, Schema.NullOr(UsageBudget)),
   ),
   textGenerators: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, Schema.NullOr(TextGeneratorConfig)),

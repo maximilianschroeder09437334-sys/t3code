@@ -5,6 +5,7 @@ import type {
   EnvironmentId,
   UsageSummaryInput,
 } from "@t3tools/contracts";
+import type { UsageBudgetScope } from "@t3tools/shared/usageBudget";
 import { Atom } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
@@ -22,6 +23,12 @@ export interface ChatUsageRow {
   readonly deleted: boolean;
   /** Usage beyond the main agent that no chat's totals include. */
   readonly other: boolean;
+  /** What a budget on this row is keyed by; null for the usage no chat includes. */
+  readonly budget: {
+    readonly environmentId: EnvironmentId;
+    readonly scope: UsageBudgetScope;
+    readonly id: string;
+  } | null;
 }
 
 const OTHER_USAGE_TITLE = "Other (compaction, subagents)";
@@ -69,6 +76,7 @@ export function chatUsageRows(
         totals: project.totals,
         deleted: false,
         other: false,
+        budget: { environmentId, scope: "project", id: project.projectId },
       }));
     }
     const projectTitles = new Map(
@@ -83,6 +91,7 @@ export function chatUsageRows(
       totals: thread.totals,
       deleted: thread.deleted === true,
       other: false,
+      budget: { environmentId, scope: "thread", id: thread.threadId },
     }));
   });
   const otherRows = parts.flatMap(({ environmentId, label, usage }): ChatUsageRow[] =>
@@ -103,6 +112,7 @@ export function chatUsageRows(
             },
             deleted: false,
             other: true,
+            budget: null,
           },
         ],
   );

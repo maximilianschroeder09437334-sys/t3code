@@ -14,6 +14,7 @@ import { useState } from "react";
 import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { UsageBudget } from "./UsageBudget";
 
 const chatUsageAtom = createChatUsageAtom(serverEnvironment);
 
@@ -91,6 +92,11 @@ export function ChatUsageSection({
                   {row.detail === "" && !row.deleted ? null : (
                     <div className="truncate text-xs text-muted-foreground">
                       {[row.detail, row.deleted ? "deleted" : ""].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
+                  {row.budget === null ? null : (
+                    <div className="mt-1 whitespace-normal">
+                      <UsageBudget {...row.budget} offerSet={row.budget.scope === "project"} />
                     </div>
                   )}
                 </td>
