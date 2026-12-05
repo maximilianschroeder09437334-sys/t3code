@@ -1890,6 +1890,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     tabId: string,
     sourceTabId: string,
     wc: Electron.WebContents,
+    pendingUrl: string | null,
   ) {
     const source = (yield* SynchronizedRef.get(tabsRef)).get(sourceTabId);
     const sourceWc =
@@ -1905,6 +1906,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         ),
     ).pipe(Effect.orElseSucceed(() => null));
     if (seeded === null) return false;
+    const fallbackUrl = pendingUrl ?? seeded.entries[seeded.index]?.url;
     runFork(
       attemptPromise(
         { operation: "registerWebview.restoreSeedHistory", tabId, webContentsId: wc.id },
@@ -1913,7 +1915,18 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
             entries: seeded.entries.map((entry) => ({ ...entry })),
             index: seeded.index,
           }),
-      ).pipe(Effect.ignore),
+      ).pipe(
+        // A failed restore leaves a blank guest; fall back to loading the tab's URL.
+        Effect.catch(() =>
+          !fallbackUrl || wc.isDestroyed()
+            ? Effect.void
+            : attemptPromise(
+                { operation: "registerWebview.seedFallbackLoad", tabId, webContentsId: wc.id },
+                () => wc.loadURL(fallbackUrl),
+              ),
+        ),
+        Effect.ignore,
+      ),
     );
     return true;
   });
@@ -2047,7 +2060,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       return yield* new PreviewTabNotFoundError({ tabId });
     }
     const { state: registered, pendingUrl, seedFrom } = registration.value;
-    const seeded = seedFrom === undefined ? false : yield* seedGuestHistory(tabId, seedFrom, wc);
+    const seeded =
+      seedFrom === undefined ? false : yield* seedGuestHistory(tabId, seedFrom, wc, pendingUrl);
     // Concurrent actions targeted the previous guest; reconcile this one with committed zoom and mute.
     yield* assertTabZoom(tabId);
     yield* assertTabAudioMuted(tabId).pipe(Effect.ignore);

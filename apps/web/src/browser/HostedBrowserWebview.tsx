@@ -86,6 +86,9 @@ export function HostedBrowserWebview(props: {
   const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
   const [initialSrc] = useState(() => initialUrl ?? "about:blank");
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
+  // Only the first guest is seeded; a seed id that resolves later must not re-acquire a live tab.
+  const seedFromRuntimeTabIdRef = useRef(seedFromRuntimeTabId);
+  seedFromRuntimeTabIdRef.current ??= seedFromRuntimeTabId;
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const webviewRef = useRef<ElectronWebview | null>(null);
   const crashRecoveryRef = useRef<WebviewCrashRecoveryState>(INITIAL_WEBVIEW_CRASH_RECOVERY_STATE);
@@ -120,21 +123,14 @@ export function HostedBrowserWebview(props: {
     const lease = acquireDesktopTab(
       runtimeTabId,
       serverDriven ? { threadId: threadRef.threadId, tabId } : undefined,
-      seedFromRuntimeTabId,
+      seedFromRuntimeTabIdRef.current,
     );
     tabLeaseRef.current = lease;
     return () => {
       if (tabLeaseRef.current === lease) tabLeaseRef.current = null;
       lease.release();
     };
-  }, [
-    clientSettingsHydrated,
-    runtimeTabId,
-    seedFromRuntimeTabId,
-    serverDriven,
-    tabId,
-    threadRef.threadId,
-  ]);
+  }, [clientSettingsHydrated, runtimeTabId, serverDriven, tabId, threadRef.threadId]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the server color scheme to the desktop preview tab through the desktop bridge
   useEffect(() => {
