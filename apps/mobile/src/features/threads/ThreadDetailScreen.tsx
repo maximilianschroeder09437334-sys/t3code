@@ -1862,6 +1862,17 @@ function ThreadDetailBody(
                               onFreshSession: () => setFreshSessionPending(selectedThreadKey, true),
                             }
                           : {})}
+                        {...(props.draftMode
+                          ? {}
+                          : {
+                              onOpenNotes: () => {
+                                Keyboard.dismiss();
+                                navigation.navigate("ThreadNotes", {
+                                  environmentId: props.environmentId,
+                                  threadId: props.selectedThread.id,
+                                });
+                              },
+                            })}
                         offersSideChat={
                           props.offersSideChat &&
                           !props.draftMode &&

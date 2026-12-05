@@ -107,6 +107,27 @@ describe("mobile slash commands", () => {
   });
 });
 
+describe("mobile /notes", () => {
+  const build = (offersNotes: boolean, atMessageStart = true, query = "no") =>
+    buildComposerSlashCommandItems({
+      query,
+      atMessageStart,
+      hasThread: true,
+      offersNotes,
+      selectedProviderStatus: null,
+    }).map((item) => item.id);
+
+  it("offers /notes on a sent thread, mid-message too, and filters by query", () => {
+    expect(build(true)).toEqual(["cmd:notes"]);
+    expect(build(true, false)).toEqual(["cmd:notes"]);
+    expect(build(true, true, "zzz")).toEqual([]);
+  });
+
+  it("hides /notes where the composer cannot open notes", () => {
+    expect(build(false)).toEqual([]);
+  });
+});
+
 describe("mobile model mentions", () => {
   const provider = (
     instanceId: string,

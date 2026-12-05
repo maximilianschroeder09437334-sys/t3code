@@ -10,6 +10,8 @@ import {
   formatHomeParkedTime,
   HOME_SETTLED_PAGE_SIZE,
   filterHomeDashboardRows,
+  homeChainEntryLabel,
+  homeChainToggleLabel,
   homeCountSegments,
   homeSettledTotal,
 } from "./homeDashboard.ts";
@@ -370,5 +372,28 @@ describe("formatHomeParkedTime", () => {
     expect(label("2026-11-21T07:00:00.000Z")).toBe("settled 5h ago");
     expect(label("2026-11-11T12:00:00.000Z")).toBe("settled 10d ago");
     expect(label(null)).toBe("settled");
+  });
+});
+
+describe("Home chain labels", () => {
+  it("counts the row's thread together with its predecessors, and hides without a chain", () => {
+    expect(homeChainToggleLabel({ predecessors: [] })).toBeNull();
+    expect(homeChainToggleLabel({ predecessors: [thread("old-a"), thread("old-b")] })).toBe(
+      "3 threads",
+    );
+  });
+
+  it("marks a superseded thread that still runs as finishing, any other as settled", () => {
+    const supersededBy = { threadId: ThreadId.make("next"), at: "2026-11-21T10:00:00.000Z" };
+    const running = { status: "running", activeRunId: "run-1" };
+    expect(homeChainEntryLabel(thread("old", { supersededBy, runtime: running }))).toEqual({
+      finishing: true,
+      text: "old · finishing",
+    });
+    expect(homeChainEntryLabel(thread("old", { supersededBy, runtime: null }))).toEqual({
+      finishing: false,
+      text: "old · settled by successor",
+    });
+    expect(homeChainEntryLabel(thread("same-stream", { runtime: running })).finishing).toBe(false);
   });
 });

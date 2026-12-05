@@ -1,8 +1,5 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  threadRuntimeIsActive,
-  type EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -76,7 +73,11 @@ import { HomeSnoozeMenu } from "./HomeSnoozeMenu";
 import { HomeParkedSections } from "./HomeParkedSections";
 import { HomeChecklist } from "./HomeChecklist";
 import { SidebarUsage } from "../sidebar/SidebarUsage";
-import { deriveHomeParkedThreads } from "@t3tools/client-runtime/state/homeDashboard";
+import {
+  deriveHomeParkedThreads,
+  homeChainEntryLabel,
+  homeChainToggleLabel,
+} from "@t3tools/client-runtime/state/homeDashboard";
 import {
   countHomeRows,
   deriveHomeRows,
@@ -668,7 +669,7 @@ function HomeRowCard({
     thread.goal?.objective ??
     (row.section === "running" ? (thread.latestRun?.providerStartingLabel ?? null) : null);
   const chainToggle =
-    row.predecessors.length > 0 ? (
+    homeChainToggleLabel(row) !== null ? (
       <button
         type="button"
         aria-expanded={chainOpen}
@@ -676,7 +677,7 @@ function HomeRowCard({
         className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/70 px-1.5 py-px text-2xs text-muted-foreground hover:bg-accent hover:text-foreground"
       >
         <LayersIcon className="size-3" aria-hidden="true" />
-        {row.predecessors.length + 1} threads
+        {homeChainToggleLabel(row)}
         <ChevronDownIcon className={cn("size-3", chainOpen && "rotate-180")} aria-hidden="true" />
       </button>
     ) : null;
@@ -779,24 +780,27 @@ function HomeRowCard({
       )}
       {chainOpen ? (
         <ul className="mt-2 space-y-0.5 border-t border-border/70 pt-2 text-xs text-muted-foreground">
-          {row.predecessors.map((previous) => (
-            <li key={previous.id}>
-              <button
-                type="button"
-                className="py-0.5 text-left hover:text-foreground"
-                onClick={() => onOpen(previous)}
-              >
-                {previous.supersededBy != null && threadRuntimeIsActive(previous.runtime) ? (
-                  <span className="inline-flex items-center gap-1">
-                    <LoaderCircleIcon className="size-3" aria-hidden="true" />
-                    {previous.title} · finishing
-                  </span>
-                ) : (
-                  <>{previous.title} · settled by successor</>
-                )}
-              </button>
-            </li>
-          ))}
+          {row.predecessors.map((previous) => {
+            const entry = homeChainEntryLabel(previous);
+            return (
+              <li key={previous.id}>
+                <button
+                  type="button"
+                  className="py-0.5 text-left hover:text-foreground"
+                  onClick={() => onOpen(previous)}
+                >
+                  {entry.finishing ? (
+                    <span className="inline-flex items-center gap-1">
+                      <LoaderCircleIcon className="size-3" aria-hidden="true" />
+                      {entry.text}
+                    </span>
+                  ) : (
+                    <>{entry.text}</>
+                  )}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </article>

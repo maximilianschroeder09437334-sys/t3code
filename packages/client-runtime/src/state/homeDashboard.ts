@@ -1,6 +1,10 @@
 // @effect-diagnostics globalDate:off -- Home labels use local calendar days and Intl formatting.
 import { scopedProjectKey, scopedThreadKey, scopeProjectRef } from "../environment/index.ts";
-import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
+import {
+  threadRuntimeIsActive,
+  type EnvironmentProject,
+  type EnvironmentThreadShell,
+} from "./models.ts";
 import { isShownUnderParent } from "./threadShell.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { resolveLiveSuccessor, resolveLiveSuccessorsByThreadKey } from "./threadSupersession.ts";
@@ -417,4 +421,21 @@ export function formatHomeParkedTime(
     new Date(untilMs),
   );
   return `until ${weekday} ${clock}`;
+}
+
+/** "N threads" for a Home row that continues earlier threads; null when it has no chain. */
+export function homeChainToggleLabel(row: Pick<HomeDashboardRow, "predecessors">): string | null {
+  return row.predecessors.length === 0 ? null : `${row.predecessors.length + 1} threads`;
+}
+
+/** One chain entry: a superseded thread still finishing, or one its successor settled. */
+export function homeChainEntryLabel(previous: EnvironmentThreadShell): {
+  readonly finishing: boolean;
+  readonly text: string;
+} {
+  const finishing = previous.supersededBy != null && threadRuntimeIsActive(previous.runtime);
+  return {
+    finishing,
+    text: finishing ? `${previous.title} · finishing` : `${previous.title} · settled by successor`,
+  };
 }

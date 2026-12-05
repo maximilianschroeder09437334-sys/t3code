@@ -4,6 +4,8 @@ import {
   countHomeDashboardRows,
   deriveHomeParkedThreads,
   filterHomeDashboardRows,
+  homeChainEntryLabel,
+  homeChainToggleLabel,
   type HomeDashboardSection,
 } from "@t3tools/client-runtime/state/homeDashboard";
 import type {
@@ -343,6 +345,8 @@ export function HomeDashboardScreen(props: {
       waitingThread={row.waitingThread}
       waitingOnNeedsYou={row.waitingOnNeedsYou === true}
       waitingCount={row.waitingCount}
+      predecessors={row.predecessors}
+      onOpenPredecessor={props.onOpenThread}
       onOpenWaitingThread={
         row.waitingThread ? () => props.onOpenThread(row.waitingThread!) : undefined
       }
@@ -563,6 +567,9 @@ function HomeDashboardRow(props: {
   readonly waitingThread?: EnvironmentThreadShell;
   readonly waitingOnNeedsYou: boolean;
   readonly waitingCount?: number;
+  /** Threads this row continues; the row folds them under an "N threads" toggle. */
+  readonly predecessors: ReadonlyArray<EnvironmentThreadShell>;
+  readonly onOpenPredecessor: (thread: EnvironmentThreadShell) => void;
   readonly onOpenWaitingThread?: () => void;
   readonly now: string;
   readonly actions: HomeThreadActions;
@@ -601,6 +608,8 @@ function HomeDashboardRow(props: {
     Date.parse(thread.lastVisitedAt) >=
       Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
+  const [chainOpen, setChainOpen] = useState(false);
+  const chainLabel = homeChainToggleLabel(props);
   const sidebarSurface = useHomeSidebarSurface();
   const screenColor =
     StyleSheet.flatten(useResolveClassNames(sidebarSurface ? "bg-drawer" : "bg-screen"))
@@ -725,6 +734,26 @@ function HomeDashboardRow(props: {
                       : "threads waiting on this"}
                   </Text>
                 ) : null}
+                {chainLabel === null ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${chainLabel} in this chain`}
+                    accessibilityState={{ expanded: chainOpen }}
+                    onPress={(event) => {
+                      event.stopPropagation();
+                      setChainOpen((open) => !open);
+                    }}
+                    className="flex-row items-center gap-1 rounded-md border border-border px-1.5 py-px"
+                  >
+                    <SymbolView
+                      name={chainOpen ? "chevron.up" : "chevron.down"}
+                      size={9}
+                      tintColorClassName="accent-icon-muted"
+                      type="monochrome"
+                    />
+                    <Text className="text-2xs text-foreground-muted">{chainLabel}</Text>
+                  </Pressable>
+                )}
                 {props.hasQueuedMessages ? <QueuedMessageIcon selected={props.selected} /> : null}
                 {thread.pinnedAt != null ? (
                   <SymbolView
@@ -799,6 +828,30 @@ function HomeDashboardRow(props: {
                   {thread.homeAutoWaitActive ? (
                     <Text className="text-2xs text-foreground-muted">auto</Text>
                   ) : null}
+                </View>
+              ) : null}
+              {chainOpen ? (
+                <View className="gap-0.5 border-t border-border pt-2">
+                  {props.predecessors.map((previous) => {
+                    const entry = homeChainEntryLabel(previous);
+                    return (
+                      <Pressable
+                        key={previous.id}
+                        accessibilityRole="link"
+                        accessibilityLabel={`Open ${entry.text}`}
+                        onPress={(event) => {
+                          event.stopPropagation();
+                          close();
+                          props.onOpenPredecessor(previous);
+                        }}
+                        className="py-1 active:opacity-70"
+                      >
+                        <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                          {entry.text}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               ) : null}
             </Pressable>
