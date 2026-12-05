@@ -104,8 +104,13 @@ export function usageLimitHistoryKey(
   });
 }
 
-/** Cycles need the whole retained history, not the page's period. */
-const USAGE_CYCLE_HISTORY_LIMIT = 4000;
+/**
+ * Cycles need the whole retained history, not the page's period. The cap is per account window
+ * so a busy session window cannot push the older weekly cycles out (a weekly window records at
+ * most ~100 rows a cycle). Servers without `limitPerWindow` fall back to the total cap.
+ */
+const USAGE_CYCLE_HISTORY_LIMIT_PER_WINDOW = 2000;
+const USAGE_CYCLE_HISTORY_LIMIT = 20_000;
 
 export type UsageCycleKind = "weekly" | "session" | "other";
 
@@ -133,7 +138,10 @@ export function usageCycleHistoryKey(
 ): string {
   return JSON.stringify({
     environments: environments.map(({ environmentId, label }) => ({ environmentId, label })),
-    input: { limit: USAGE_CYCLE_HISTORY_LIMIT } satisfies UsageLimitHistoryInput,
+    input: {
+      limit: USAGE_CYCLE_HISTORY_LIMIT,
+      limitPerWindow: USAGE_CYCLE_HISTORY_LIMIT_PER_WINDOW,
+    } satisfies UsageLimitHistoryInput,
   });
 }
 

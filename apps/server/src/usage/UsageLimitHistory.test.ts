@@ -187,6 +187,15 @@ it.layer(layer)("UsageLimitHistory", (it) => {
       );
       const newest = yield* history.read({ limit: 1 });
       assert.strictEqual(newest.entries.length, 1);
+      yield* history.record([reading("quiet", "2026-11-20T00:00:00.000Z", { usedPercent: 5 })]);
+      const perWindow = yield* history.read({ limitPerWindow: 2 });
+      const percents = (accountId: string) =>
+        perWindow.entries.filter((e) => e.accountId === accountId).map((e) => e.usedPercent);
+      // The busy window keeps only its newest two rows; the older, quieter window still shows.
+      assert.deepStrictEqual(percents("ranged"), [30, 20]);
+      assert.deepStrictEqual(percents("quiet"), [5]);
+      const capped = yield* history.read({ limitPerWindow: 2, limit: 1 });
+      assert.strictEqual(capped.entries.length, 1);
       const invalid = yield* history.read({ sinceTime: "yesterday-ish" }).pipe(Effect.flip);
       assert.strictEqual(invalid._tag, "UsageLimitHistoryReadError");
     }),

@@ -155,11 +155,26 @@ const make = Effect.gen(function* () {
   const read = Effect.fn("UsageLimitHistory.read")(function* (input: UsageLimitHistoryInput) {
     const since = yield* normalizeTime(input.sinceTime);
     const until = yield* normalizeTime(input.untilTime);
-    const rows = yield* sql<HistoryRow>`
+    const filtered = sql`
       SELECT * FROM usage_limit_history
       WHERE 1 = 1
         ${since === undefined ? sql`` : sql`AND recorded_at >= ${since}`}
         ${until === undefined ? sql`` : sql`AND recorded_at < ${until}`}
+    `;
+    // A busy window must not push the older cycles of quieter windows out of a shared limit.
+    const source =
+      input.limitPerWindow === undefined
+        ? filtered
+        : sql`
+          SELECT * FROM (
+            SELECT *, ROW_NUMBER() OVER (
+              PARTITION BY provider, account_id, window_id ORDER BY recorded_at DESC, id DESC
+            ) AS window_rank
+            FROM (${filtered})
+          ) WHERE window_rank <= ${input.limitPerWindow}
+        `;
+    const rows = yield* sql<HistoryRow>`
+      SELECT * FROM (${source})
       ORDER BY recorded_at DESC, id DESC
       ${input.limit === undefined ? sql`` : sql`LIMIT ${input.limit}`}
     `.pipe(Effect.mapError((cause) => new UsageLimitHistoryReadError({ cause })));
