@@ -2,6 +2,7 @@ import type { UpstreamUpdateStatus } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 
 /** Wait after server start before the first automatic check, so startup work is not slowed. */
@@ -41,11 +42,18 @@ export const makeUpstreamStatusCache = Effect.fn("UpstreamStatusCache.make")(fun
     }
   });
 
+  // Manual and automatic checks fetch the same checkout, so they run one at a time: two git fetches
+  // at once clash on ref locks, and a slower, older check could overwrite a newer result.
+  const checkLock = yield* Semaphore.make(1);
   const check = Effect.fn("UpstreamStatusCache.check")(function* () {
-    const status = yield* deps.check();
-    yield* Ref.set(latest, status);
-    yield* noteFailure(status);
-    return status;
+    return yield* checkLock.withPermits(1)(
+      Effect.gen(function* () {
+        const status = yield* deps.check();
+        yield* Ref.set(latest, status);
+        yield* noteFailure(status);
+        return status;
+      }),
+    );
   });
 
   const roundDelay = Effect.fn("UpstreamStatusCache.round")(function* () {

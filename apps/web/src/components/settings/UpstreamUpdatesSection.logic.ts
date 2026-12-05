@@ -31,6 +31,15 @@ export function mergeButtonLabel(status: UpstreamUpdateStatus | null): string {
   return status.behind === 0 ? "Up to date" : `Merge ${plural(status.behind, "commit")}`;
 }
 
+/** A stored status older than this is checked again when the section opens, so a merge done since
+ * the last automatic check does not offer the same commits again. */
+const UPSTREAM_STATUS_FRESH_MS = 10 * 60 * 1000;
+
+export function isUpstreamStatusFresh(status: UpstreamUpdateStatus, nowMs: number): boolean {
+  const checkedMs = Date.parse(status.checkedAt);
+  return Number.isFinite(checkedMs) && nowMs - checkedMs < UPSTREAM_STATUS_FRESH_MS;
+}
+
 /** Short "N behind" mark for the section row, only while the checkout lags upstream. */
 export function behindBadge(status: UpstreamUpdateStatus | null): string | undefined {
   return status?.state === "ok" && status.behind > 0 ? `${status.behind} behind` : undefined;

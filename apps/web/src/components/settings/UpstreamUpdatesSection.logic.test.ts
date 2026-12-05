@@ -13,6 +13,7 @@ import {
   canStartRollbackThread,
   behindBadge,
   canStartUpdateThread,
+  isUpstreamStatusFresh,
   localDateStamp,
   mergeButtonLabel,
   providerRowText,
@@ -73,6 +74,13 @@ const entry = (
   }) as unknown as ProviderInstanceEntry;
 
 describe("upstream updates section logic", () => {
+  it("treats a stored status as fresh for 10 minutes only", () => {
+    const checked = Date.parse("2026-12-05T10:00:00.000Z");
+    expect(isUpstreamStatusFresh(status(), checked + 9 * 60_000)).toBe(true);
+    expect(isUpstreamStatusFresh(status(), checked + 10 * 60_000)).toBe(false);
+    expect(isUpstreamStatusFresh(status({ checkedAt: "not a date" }), checked)).toBe(false);
+  });
+
   it("summarizes every state", () => {
     expect(upstreamSummary(status())).toBe(
       "2400 upstream commits / 7 features behind, 12 ours ahead.",

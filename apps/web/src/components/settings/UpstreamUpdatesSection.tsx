@@ -52,6 +52,7 @@ import {
   canStartRollbackThread,
   canStartUpdateThread,
   featureDetail,
+  isUpstreamStatusFresh,
   localDateStamp,
   mergeButtonLabel,
   providerRowText,
@@ -128,17 +129,23 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
   useEffect(() => {
     if (!canCheck) return;
     let cancelled = false;
-    void readCachedStatus({ environmentId, input: {} }).then((result) => {
+    void readCachedStatus({ environmentId, input: {} }).then(async (result) => {
+      if (cancelled || result._tag !== "Success") return;
+      const cached = result.value;
       // A check the user started meanwhile is newer than the stored one.
-      if (!cancelled && result._tag === "Success" && result.value !== null) {
-        const cached = result.value;
-        setStatus((current) => current ?? cached);
-      }
+      if (cached !== null) setStatus((current) => current ?? cached);
+      if (cached !== null && isUpstreamStatusFresh(cached, Date.now())) return;
+      // Missing or old: check again so a merge since the last automatic check shows up.
+      setChecking(true);
+      const fresh = await checkUpstream({ environmentId, input: {} });
+      setChecking(false);
+      if (cancelled) return;
+      if (fresh._tag === "Success") setStatus(fresh.value);
     });
     return () => {
       cancelled = true;
     };
-  }, [canCheck, environmentId, readCachedStatus]);
+  }, [canCheck, checkUpstream, environmentId, readCachedStatus]);
 
   const check = async () => {
     if (checking) return;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import type { UpstreamUpdateStatus } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import { TestClock } from "effect/testing";
 
@@ -88,6 +89,33 @@ describe("UpstreamStatusCache", () => {
       const { cache } = yield* harness([status("ok", 7)]);
       yield* cache.check();
       expect((yield* cache.cached)?.behind).toBe(7);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("runs overlapping manual and automatic checks one at a time, newest last", () =>
+    Effect.gen(function* () {
+      const inFlight = yield* Ref.make(0);
+      const maxInFlight = yield* Ref.make(0);
+      const calls = yield* Ref.make(0);
+      const cache = yield* makeUpstreamStatusCache({
+        check: () =>
+          Effect.gen(function* () {
+            const call = yield* Ref.updateAndGet(calls, (n) => n + 1);
+            const now = yield* Ref.updateAndGet(inFlight, (n) => n + 1);
+            yield* Ref.update(maxInFlight, (n) => Math.max(n, now));
+            yield* Effect.sleep(Duration.seconds(call === 1 ? 5 : 1));
+            yield* Ref.update(inFlight, (n) => n - 1);
+            return status("ok", call);
+          }),
+        autoCheckHours: Effect.succeed(0),
+      });
+      const first = yield* Effect.forkChild(cache.check());
+      const second = yield* Effect.forkChild(cache.check());
+      yield* TestClock.adjust("10 seconds");
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+      expect(yield* Ref.get(maxInFlight)).toBe(1);
+      expect((yield* cache.cached)?.behind).toBe(2);
     }).pipe(Effect.scoped),
   );
 
