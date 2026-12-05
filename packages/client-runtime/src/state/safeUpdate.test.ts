@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   decideUpdateInstalledToast,
   isRunHeldForSafeUpdate,
+  readyUpdateBannerVisible,
+  readyUpdateModel,
   safeUpdateBannerModel,
   safeUpdateHeldNote,
   safeUpdateMinutesLeft,
@@ -160,5 +162,45 @@ describe("decideUpdateInstalledToast", () => {
     expect(
       decideUpdateInstalledToast({ lastSeenVersion: "0.1.9.34", serverVersion: "0.1.9.34" }).show,
     ).toBe(false);
+  });
+});
+
+describe("readyUpdateModel", () => {
+  const build = { version: "0.1.9-nightly.36", builtAt: "2026-12-05T10:00:00.000Z" };
+  const model = (overrides: Partial<Parameters<typeof readyUpdateModel>[0]> = {}) =>
+    readyUpdateModel({
+      build,
+      serverVersion: "0.1.9-nightly.35",
+      safeUpdate: null,
+      canInstall: true,
+      ...overrides,
+    });
+
+  it("hides without a build or when the server already runs it", () => {
+    expect(model({ build: null }).state).toBe("hidden");
+    expect(model({ build: undefined }).state).toBe("hidden");
+    expect(model({ serverVersion: build.version }).state).toBe("hidden");
+  });
+
+  it("offers a newer build, and shows it without a button when the caller may not install", () => {
+    expect(model()).toMatchObject({ state: "ready", canInstall: true, version: build.version });
+    expect(model({ canInstall: false })).toMatchObject({ state: "ready", canInstall: false });
+  });
+
+  it("switches to updating once an update runs, with no way to start another", () => {
+    expect(model({ safeUpdate: status("preparing") })).toMatchObject({
+      state: "updating",
+      canInstall: false,
+    });
+  });
+
+  it("shows the banner until dismissed, and again for a newer build", () => {
+    const ready = model();
+    expect(readyUpdateBannerVisible(ready, null)).toBe(true);
+    expect(ready.state === "ready" && readyUpdateBannerVisible(ready, ready.key)).toBe(false);
+    const next = model({ build: { ...build, builtAt: "2026-12-05T12:00:00.000Z" } });
+    expect(readyUpdateBannerVisible(next, ready.state === "ready" ? ready.key : null)).toBe(true);
+    expect(readyUpdateBannerVisible(model({ canInstall: false }), null)).toBe(false);
+    expect(readyUpdateBannerVisible(model({ safeUpdate: status("holding") }), null)).toBe(false);
   });
 });

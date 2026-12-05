@@ -1,4 +1,4 @@
-import type { SafeUpdateStatus } from "@t3tools/contracts";
+import type { SafeUpdateReadyBuild, SafeUpdateStatus } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 /** A run as the queue knows it: its request time is a DateTime in projections, a string on the wire. */
@@ -139,4 +139,45 @@ export function decideUpdateInstalledToast(input: {
     show: input.lastSeenVersion !== null && input.lastSeenVersion !== input.serverVersion,
     remember: input.serverVersion,
   };
+}
+
+export type ReadyUpdateModel =
+  | { readonly state: "hidden" }
+  | {
+      /** `updating`: an update is already running, so nothing can be started. */
+      readonly state: "ready" | "updating";
+      readonly version: string;
+      readonly builtAt: string;
+      /** The caller may start it; Settings and the banner hide the button otherwise. */
+      readonly canInstall: boolean;
+      /** Names this build for a dismissal, so a newer build shows again. */
+      readonly key: string;
+    };
+
+/** What Settings and the banner show of the ready build on one server. */
+export function readyUpdateModel(input: {
+  readonly build: SafeUpdateReadyBuild | null | undefined;
+  readonly serverVersion: string | null | undefined;
+  readonly safeUpdate: SafeUpdateStatus | null | undefined;
+  readonly canInstall: boolean;
+}): ReadyUpdateModel {
+  const { build } = input;
+  if (build === null || build === undefined || build.version === input.serverVersion)
+    return { state: "hidden" };
+  const updating = input.safeUpdate !== null && input.safeUpdate !== undefined;
+  return {
+    state: updating ? "updating" : "ready",
+    version: build.version,
+    builtAt: build.builtAt,
+    canInstall: input.canInstall && !updating,
+    key: `${build.version}@${build.builtAt}`,
+  };
+}
+
+/** The banner shows until it is dismissed, and again for a newer build; Settings always shows. */
+export function readyUpdateBannerVisible(
+  model: ReadyUpdateModel,
+  dismissedKey: string | null,
+): boolean {
+  return model.state === "ready" && model.canInstall && model.key !== dismissedKey;
 }

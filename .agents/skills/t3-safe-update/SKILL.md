@@ -76,6 +76,17 @@ reported progress by then is called off through `close.claim`; held runs resume
 and you are told),
 `_VERDICT_WAIT_MINUTES` (4), `_ACK_TIMEOUT_SECONDS` (180), `_POLL_SECONDS` (5).
 
+## Install update button
+
+Settings (About) and a composer banner offer "Install update" for a built installer, without an agent
+calling `t3_safe_update`. Set `T3CODE_SAFE_UPDATE_READY_DIR` to a folder, then after a verified
+desktop build run
+`node scripts/write-ready-update-manifest.ts --installer <T3-Code-x.y.z-x64.exe>` (version and
+source head come from the `artifact-verification.json` beside or above the installer). It writes
+`ready-update.json` there; the button shows while its version differs from the running one. The
+click runs this same flow with the user as issuer, and the installer's hash is checked again at
+queue time.
+
 ## Remotely
 
 The flow is the same from the phone or another device. Expect the connection

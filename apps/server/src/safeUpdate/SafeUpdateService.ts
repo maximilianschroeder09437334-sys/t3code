@@ -34,6 +34,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import * as Intent from "./SafeUpdateIntent.ts";
+import * as ReadyBuild from "./SafeUpdateReadyBuild.ts";
 import { safeUpdateStatusOf } from "./SafeUpdateStatus.ts";
 import { UPDATE_WATCHDOG_PS1 } from "./watchdogScript.ts";
 
@@ -41,7 +42,8 @@ const isSafeUpdateError = Schema.is(Intent.SafeUpdateError);
 const MINUTE = 60_000;
 
 export interface SafeUpdateStartInput {
-  readonly issuingThreadId: ThreadId;
+  /** Absent when the user started the update from Settings. */
+  readonly issuingThreadId?: ThreadId;
   readonly installerPath: string;
   readonly sha256: string;
   readonly targetVersion: string;
@@ -83,6 +85,18 @@ export class SafeUpdateService extends Context.Service<
     /** Queues an update; one at a time. */
     readonly enqueue: (input: SafeUpdateStartInput) => Effect.Effect<
       {
+        readonly intentId: string;
+        readonly phase: Intent.UpdatePhase;
+        readonly message: string;
+      },
+      Intent.SafeUpdateError
+    >;
+    /** The ready build the Install update button offers; none when nothing newer is waiting. */
+    readonly readyBuild: Effect.Effect<Option.Option<ReadyBuild.ReadyBuild>>;
+    /** Queues the ready build exactly as `enqueue` does, on the user's behalf. */
+    readonly installReady: Effect.Effect<
+      {
+        readonly targetVersion: string;
         readonly intentId: string;
         readonly phase: Intent.UpdatePhase;
         readonly message: string;
@@ -781,7 +795,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     let resumed: Intent.SafeUpdateIntent = { ...intent, threads: next };
     if (next.some((thread) => thread.phase === "continued")) return yield* persist(resumed, now);
     const missing = next.filter((thread) => thread.phase === "not_picked_up");
-    if (missing.length > 0)
+    if (missing.length > 0 && intent.issuingThreadId !== undefined)
       yield* send(
         resumed,
         intent.issuingThreadId,
@@ -955,7 +969,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         return yield* failWith(
           `The artifact does not identify itself as ${input.targetVersion} (file version ${Option.getOrElse(artifactVersion, () => "none")}).`,
         );
-      const issuer = yield* threads.getThreadShell(input.issuingThreadId);
+      const issuer =
+        input.issuingThreadId === undefined
+          ? null
+          : yield* threads.getThreadShell(input.issuingThreadId);
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       const intent: Intent.SafeUpdateIntent = {
         version: 2,
@@ -964,8 +981,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         ownerBoot: boot,
         createdAt: iso(now),
         updatedAt: iso(now),
-        issuingThreadId: input.issuingThreadId,
-        issuerTitle: issuer?.title ?? input.issuingThreadId,
+        ...(input.issuingThreadId === undefined ? {} : { issuingThreadId: input.issuingThreadId }),
+        issuerTitle: issuer?.title ?? input.issuingThreadId ?? "T3 Code Settings",
         installerPath: input.installerPath,
         sha256: expected,
         targetVersion: input.targetVersion,
@@ -1067,8 +1084,35 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     ),
   );
 
+  const readyBuild = Option.match(limits.readyUpdateDir, {
+    onNone: () => Effect.succeed(Option.none<ReadyBuild.ReadyBuild>()),
+    onSome: (dir) =>
+      ReadyBuild.readReadyBuild({ dir, runningVersion }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      ),
+  });
+  const installReady: SafeUpdateService["Service"]["installReady"] = readyBuild.pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () =>
+          Effect.fail(
+            failWith("No ready build is waiting; build one and write its ready-update.json first."),
+          ),
+        onSome: (ready) =>
+          enqueue({
+            installerPath: ready.installerPath,
+            sha256: ready.sha256,
+            targetVersion: ready.version,
+          }).pipe(Effect.map((queued) => ({ ...queued, targetVersion: ready.version }))),
+      }),
+    ),
+  );
+
   return SafeUpdateService.of({
     enqueue,
+    readyBuild,
+    installReady,
     reportEta,
     step,
     consumePending,

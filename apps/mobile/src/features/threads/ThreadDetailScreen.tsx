@@ -207,6 +207,7 @@ import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { SafeUpdateBanner } from "./SafeUpdateBanner";
+import { ReadyUpdateBanner } from "../updates/ReadyUpdateBanner";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -1653,6 +1654,10 @@ function ThreadDetailBody(
                     <SafeUpdateBanner
                       status={props.serverConfig?.safeUpdate}
                       connected={props.connectionStateLabel === "connected"}
+                    />
+                    <ReadyUpdateBanner
+                      environmentId={props.environmentId}
+                      serverConfig={props.serverConfig}
                     />
                     {props.queuedRunEdit !== null ? (
                       <Animated.View

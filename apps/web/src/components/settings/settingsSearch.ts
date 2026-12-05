@@ -892,6 +892,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["about check for updates download install upgrade release"],
   },
   {
+    id: "ready-update",
+    title: "Update ready",
+    to: "/settings/about",
+    searchTerms: ["install update ready build desktop restart version"],
+  },
+  {
     id: "upstream-updates",
     title: "Upstream updates",
     to: "/settings/about",

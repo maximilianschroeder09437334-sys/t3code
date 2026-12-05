@@ -71,7 +71,8 @@ export const SafeUpdateIntent = Schema.Struct({
   ownerBoot: Schema.String,
   createdAt: Schema.String,
   updatedAt: Schema.String,
-  issuingThreadId: ThreadId,
+  /** Absent when the user started the update from Settings. */
+  issuingThreadId: Schema.optionalKey(ThreadId),
   issuerTitle: Schema.String,
   installerPath: Schema.String,
   sha256: Schema.String,

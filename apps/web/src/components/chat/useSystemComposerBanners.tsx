@@ -26,6 +26,7 @@ import { Button } from "../ui/button";
 import { ServerUpdateAction, serverUpdateStageLabel } from "../ServerUpdateAction";
 import { useAutoBalanceUpdateBanner } from "./useAutoBalanceUpdateBanner";
 import { useSafeUpdateBannerItem } from "./SafeUpdateBanner";
+import { useReadyUpdateBannerItem } from "./ReadyUpdateBanner";
 import { SAFE_UPDATE_RESTART_NOTICE_LIMIT_MS } from "@t3tools/client-runtime/state/safe-update";
 import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
 import {
@@ -146,6 +147,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   // While disconnected it only exists in a closing phase, so then it is the restart notice.
   const safeUpdateBannerItem = useSafeUpdateBannerItem(serverConfig, !activeEnvironmentUnavailable);
   const safeUpdateBanner = safeUpdateRestartNoticeExpired ? null : safeUpdateBannerItem;
+  const readyUpdateBanner = useReadyUpdateBannerItem(activeThreadEnvironmentId, serverConfig);
   const versionMismatch = resolveServerConfigVersionMismatch(serverConfig);
   const versionMismatchServerLabel =
     hasMultipleRegisteredEnvironments && activeThreadEnvironmentId !== null
@@ -198,6 +200,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       unavailableConnection !== null &&
       !suppressUnavailableBanner;
     if (safeUpdateBanner) items.push(safeUpdateBanner);
+    else if (readyUpdateBanner && !activeEnvironmentUnavailable) items.push(readyUpdateBanner);
     if (showUnavailableBanner) {
       items.push({
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,

@@ -52,6 +52,8 @@ export interface SafeUpdateLimits {
   readonly installerStoreDir: Option.Option<string>;
   /** Run by the watchdog on a database copy while threads work; `none` skips it explicitly, unset refuses. */
   readonly preflightScript: Option.Option<string>;
+  /** Folder holding `ready-update.json`, the build the Install update button offers; `none` hides it. */
+  readonly readyUpdateDir: Option.Option<string>;
 }
 
 export const defaults: SafeUpdateLimits = {
@@ -70,6 +72,7 @@ export const defaults: SafeUpdateLimits = {
   watchdogScript: Option.none(),
   installerStoreDir: Option.none(),
   preflightScript: Option.none(),
+  readyUpdateDir: Option.none(),
 };
 
 export class SafeUpdateConfig extends Context.Service<SafeUpdateConfig, SafeUpdateLimits>()(
@@ -104,6 +107,7 @@ export const layer = Layer.effect(
         watchdogScript: setting("WATCHDOG_SCRIPT"),
         installerStoreDir: setting("INSTALLER_STORE"),
         preflightScript: setting("PREFLIGHT_SCRIPT"),
+        readyUpdateDir: setting("READY_DIR"),
       }),
     );
   }),
