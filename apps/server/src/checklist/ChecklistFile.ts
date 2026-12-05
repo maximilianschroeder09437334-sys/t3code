@@ -17,7 +17,7 @@ import {
  * protocol: `<file>.lock` created exclusively (stale after `LOCK_STALE_MS`), the new content in
  * `<file>.tmp`, then renamed over the file.
  */
-export const LOCK_STALE_MS = 30_000;
+const LOCK_STALE_MS = 30_000;
 const LOCK_RETRIES = 100;
 const LOCK_RETRY_MS = 100;
 const BOARD_FILE_NAME = "board.json";
@@ -73,7 +73,7 @@ const nonNegativeInt = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 
 /** The board's `owners[ws].thread` per workstream. */
-export function parseBoardOwners(board: unknown): ReadonlyMap<string, string> {
+function parseBoardOwners(board: unknown): ReadonlyMap<string, string> {
   const owners = new Map<string, string>();
   const entries = asRecord(asRecord(board)?.owners);
   if (entries === undefined) return owners;

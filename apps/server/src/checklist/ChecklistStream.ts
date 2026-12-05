@@ -13,7 +13,7 @@ import {
 } from "./ChecklistFile.ts";
 
 /** A file watcher can miss a replaced file, so the files are also re-read this often. */
-export const CHECKLIST_RECHECK_INTERVAL = Duration.seconds(5);
+const CHECKLIST_RECHECK_INTERVAL = Duration.seconds(5);
 
 /**
  * The checklist as clients see it: the current snapshot first, then one whenever the checklist or

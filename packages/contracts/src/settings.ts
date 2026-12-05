@@ -1371,7 +1371,7 @@ export const CloudSpeechCredentials = Schema.Struct({
 });
 
 /** Where the Home checklist reads from unless the setting says otherwise. */
-export const DEFAULT_CHECKLIST_FILE = "~/.codex/state/checklist.json";
+const DEFAULT_CHECKLIST_FILE = "~/.codex/state/checklist.json";
 
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.

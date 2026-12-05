@@ -58,7 +58,7 @@ export function normalizeSelectedOptionValues(
 }
 
 /** Separates the selected option labels from the free note in a combined answer. */
-export const PENDING_USER_INPUT_NOTE_SEPARATOR = ". Note: ";
+const PENDING_USER_INPUT_NOTE_SEPARATOR = ". Note: ";
 
 /**
  * A suggested answer (`initialAnswer`) is an editable text that replaces the options, so such a
@@ -77,7 +77,7 @@ function optionLabelForValue(question: PendingUserInputQuestion, value: string):
 }
 
 /** The text sent for selected options plus a free note: "Option A, Option B. Note: ...". */
-export function combinePendingUserInputOptionsWithNote(
+function combinePendingUserInputOptionsWithNote(
   question: PendingUserInputQuestion,
   selectedOptionValues: ReadonlyArray<string>,
   note: string,

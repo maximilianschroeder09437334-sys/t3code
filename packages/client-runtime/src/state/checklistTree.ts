@@ -11,7 +11,7 @@ export interface ChecklistThreadShell extends SupersessionShell {
 }
 
 /** A thread that is archived, deleted or settled by the user no longer needs its workstream's items. */
-export function isChecklistThreadSettled(thread: ChecklistThreadShell): boolean {
+function isChecklistThreadSettled(thread: ChecklistThreadShell): boolean {
   return (
     thread.archivedAt != null || thread.deletedAt != null || thread.settledOverride === "settled"
   );
