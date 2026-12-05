@@ -1,10 +1,17 @@
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import {
   AuthPreviewOperateScope,
   type DesktopPreviewBridge,
   type DesktopPreviewOpenLinkEvent,
   type EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
+  type PreviewSessionSnapshot,
+  type ScopedThreadRef,
+  ThreadId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -31,6 +38,21 @@ import { HostedBrowserWebview } from "./HostedBrowserWebview";
 import { openUrlInPreview } from "./openFileInPreview";
 import { rendersServerTabNatively } from "./previewRuntime";
 import { previewRuntimeTabId } from "./previewRuntimeTabId";
+
+/** The predecessor tab a handoff clone starts from, as the desktop knows it; absent for ordinary tabs. */
+function clonedSourceRuntimeTabId(
+  previewByThreadKey: Record<string, ThreadPreviewState>,
+  threadRef: ScopedThreadRef,
+  snapshot: PreviewSessionSnapshot,
+): string | undefined {
+  if (snapshot.clonedFrom === undefined) return undefined;
+  const sourceRef = scopeThreadRef(
+    threadRef.environmentId,
+    ThreadId.make(snapshot.clonedFrom.threadId),
+  );
+  const sourceEpoch = previewByThreadKey[scopedThreadKey(sourceRef)]?.serverEpoch ?? null;
+  return previewRuntimeTabId(sourceRef, sourceEpoch, snapshot.clonedFrom.tabId);
+}
 
 /** Every session this window renders as a hosted webview, in a fixed (non-display) order. */
 function hostedBrowserSessions(
@@ -142,6 +164,7 @@ export function ElectronBrowserHost() {
             threadRef={threadRef}
             tabId={snapshot.tabId}
             runtimeTabId={runtimeTabId}
+            seedFromRuntimeTabId={clonedSourceRuntimeTabId(previewByThreadKey, threadRef, snapshot)}
             initialUrl={url}
             viewport={snapshot.viewport ?? FILL_PREVIEW_VIEWPORT}
             pictureInPicture={pictureInPicture}

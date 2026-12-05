@@ -44,6 +44,7 @@ export interface AcquiredDesktopTab {
 export function acquireDesktopTab(
   tabId: string,
   serverTab?: { readonly threadId: string; readonly tabId: string },
+  seedFrom?: string,
 ): AcquiredDesktopTab {
   const current =
     leases.get(tabId) ??
@@ -55,6 +56,7 @@ export function acquireDesktopTab(
         previewBridge?.createTab(tabId, {
           ...browserDefaultTabState(await resolveBrowserDefaults()),
           ...(serverTab === undefined ? {} : { serverTab }),
+          ...(seedFrom === undefined ? {} : { seedFrom }),
         }),
       ),
     } satisfies DesktopTabLease);

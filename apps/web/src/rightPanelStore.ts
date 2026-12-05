@@ -112,6 +112,8 @@ interface RightPanelStoreState {
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
   userActionRevisionByThreadKey: Record<string, number>;
   closeRevisionByThreadKey: Record<string, number>;
+  /** Threads that already took their predecessor's tabs; persisted so closing them stays closed. */
+  panelsInheritedByThreadKey: Record<string, true>;
   getUserActionRevision: (ref: ScopedThreadRef) => number;
   markUserAction: (ref: ScopedThreadRef) => number;
   /** Refused if the user chose a panel after expectedUserActionRevision was read. */
@@ -200,6 +202,17 @@ interface RightPanelStoreState {
   ) => void;
   toggleThreadPanel: (ref: ScopedThreadRef, presentation: ThreadPanelPresentation) => void;
   removeThread: (ref: ScopedThreadRef) => void;
+  /**
+   * Gives a handoff successor copies of its predecessor's browser, file, diff and pull request
+   * tabs. Skips terminals, side chats, device tabs and chat attachments, and does nothing once the
+   * successor has panel state. `clonedTabIds` maps the predecessor's browser tab ids to the
+   * successor's cloned tabs; a browser tab without a clone is left out.
+   */
+  inheritFrom: (
+    from: ScopedThreadRef,
+    to: ScopedThreadRef,
+    clonedTabIds: Readonly<Record<string, string>>,
+  ) => void;
 }
 
 const EMPTY_THREAD_STATE: ThreadRightPanelState = {
@@ -304,6 +317,26 @@ const withoutReveal = (surface: RightPanelSurface): RightPanelSurface => {
   if (surface.kind !== "pull-request" || surface.revealUrl === undefined) return surface;
   const { revealUrl: _pending, ...rest } = surface;
   return rest;
+};
+
+const inheritedSurface = (
+  surface: RightPanelSurface,
+  clonedTabIds: Readonly<Record<string, string>>,
+): RightPanelSurface | null => {
+  switch (surface.kind) {
+    case "preview": {
+      const cloned = surface.resourceId === null ? undefined : clonedTabIds[surface.resourceId];
+      return cloned === undefined ? null : browserSurface(cloned);
+    }
+    case "file":
+      return surface.attachment === undefined ? { ...surface } : null;
+    case "diff":
+    case "files":
+    case "pull-request":
+      return withoutReveal({ ...surface });
+    default:
+      return null;
+  }
 };
 
 const upsertSurface = (
@@ -648,6 +681,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       threadPanelVisibilityByThreadKey: {},
       userActionRevisionByThreadKey: {},
       closeRevisionByThreadKey: {},
+      panelsInheritedByThreadKey: {},
       getUserActionRevision: (ref) =>
         get().userActionRevisionByThreadKey[scopedThreadKey(ref)] ?? 0,
       markUserAction: (ref) => {
@@ -1161,6 +1195,52 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                 : { ...visibility, popoverOpen: !visibility.popoverOpen },
           ),
         })),
+      inheritFrom: (from, to, clonedTabIds) =>
+        set((state) => {
+          const fromKey = scopedThreadKey(from);
+          const toKey = scopedThreadKey(to);
+          if (fromKey === toKey || toKey in state.panelsInheritedByThreadKey) return state;
+          const source = state.byThreadKey[fromKey];
+          const own = state.byThreadKey[toKey];
+          const clonedSurfaceIds = new Set(
+            Object.values(clonedTabIds).map((id) => `browser:${id}`),
+          );
+          // Reconciling the cloned tabs may have created the successor's state first; that is not its own.
+          if (
+            own !== undefined &&
+            !own.surfaces.every((surface) => clonedSurfaceIds.has(surface.id))
+          )
+            return {
+              panelsInheritedByThreadKey: { ...state.panelsInheritedByThreadKey, [toKey]: true },
+            };
+          if (source === undefined) return state;
+          const copied = source.surfaces.map((surface) => ({
+            sourceId: surface.id,
+            surface: inheritedSurface(surface, clonedTabIds),
+          }));
+          const surfaces = copied.flatMap(({ surface }) => (surface === null ? [] : [surface]));
+          if (surfaces.length === 0) return state;
+          const activeSurfaceId =
+            copied.find(({ sourceId }) => sourceId === source.activeSurfaceId)?.surface?.id ??
+            surfaces.at(-1)!.id;
+          const sourceVisibility = state.threadPanelVisibilityByThreadKey[fromKey];
+          return {
+            panelsInheritedByThreadKey: { ...state.panelsInheritedByThreadKey, [toKey]: true },
+            byThreadKey: {
+              ...state.byThreadKey,
+              [toKey]: {
+                isOpen: source.isOpen,
+                activeSurfaceId,
+                surfaces,
+                ...(source.maximized === undefined ? {} : { maximized: source.maximized }),
+              },
+            },
+            threadPanelVisibilityByThreadKey:
+              sourceVisibility === undefined
+                ? state.threadPanelVisibilityByThreadKey
+                : { ...state.threadPanelVisibilityByThreadKey, [toKey]: { ...sourceVisibility } },
+          };
+        }),
       removeThread: (ref) =>
         set((state) => {
           const threadKey = scopedThreadKey(ref);
@@ -1168,7 +1248,8 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             !(threadKey in state.byThreadKey) &&
             !(threadKey in state.threadPanelVisibilityByThreadKey) &&
             !(threadKey in state.userActionRevisionByThreadKey) &&
-            !(threadKey in state.closeRevisionByThreadKey)
+            !(threadKey in state.closeRevisionByThreadKey) &&
+            !(threadKey in state.panelsInheritedByThreadKey)
           ) {
             return state;
           }
@@ -1179,11 +1260,14 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             state.userActionRevisionByThreadKey;
           const { [threadKey]: _closeRevision, ...closeRevisionByThreadKey } =
             state.closeRevisionByThreadKey;
+          const { [threadKey]: _inherited, ...panelsInheritedByThreadKey } =
+            state.panelsInheritedByThreadKey;
           return {
             byThreadKey,
             threadPanelVisibilityByThreadKey,
             userActionRevisionByThreadKey,
             closeRevisionByThreadKey,
+            panelsInheritedByThreadKey,
           };
         }),
     }),
@@ -1194,6 +1278,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
+        panelsInheritedByThreadKey: state.panelsInheritedByThreadKey,
         byThreadKey: Object.fromEntries(
           Object.entries(state.byThreadKey).flatMap(([threadKey, threadState]) =>
             isPullRequestsPanelKey(threadKey)

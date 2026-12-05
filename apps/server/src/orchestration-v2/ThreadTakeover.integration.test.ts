@@ -604,7 +604,28 @@ const attemptBegun = (predecessor: ThreadId) =>
     );
   });
 
+/** The browser-tab copies queued for a successor, by effect id. */
+const previewCloneEffects = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ readonly effect_id: string }>`
+      SELECT effect_id FROM orchestration_v2_effect_outbox
+      WHERE effect_type = 'preview.clone' AND thread_id = ${threadId} ORDER BY effect_id`;
+    return rows.map((row) => row.effect_id);
+  });
+
 it.layer(layerTest)("thread takeover attempt and commit", (it) => {
+  it.effect("a takeover queues one browser-tab copy for the successor", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor } = yield* setup("pc1");
+      assert.deepEqual(yield* previewCloneEffects(successor), []);
+      const outcome = yield* takeover(predecessor, successor);
+      assert.isTrue(outcome.ok);
+      assert.equal((yield* previewCloneEffects(successor)).length, 1);
+      assert.deepEqual(yield* previewCloneEffects(predecessor), []);
+    }),
+  );
+
   it.effect("1: a child running at takeover reports its later result to the successor", () =>
     Effect.gen(function* () {
       const { predecessor, successor, child } = yield* setup("t1");
@@ -3458,6 +3479,16 @@ const setupAuto = (
   });
 
 it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (it) => {
+  it.effect("a successor created with successorOf queues a browser-tab copy at creation", () =>
+    Effect.gen(function* () {
+      const { successor } = yield* setupAuto("autopc", { successorOf: true });
+      assert.include(
+        yield* previewCloneEffects(successor),
+        `effect:seed-create:${successor}:preview.clone`,
+      );
+    }),
+  );
+
   it.effect("moves the children once the successor's run is active; a manual call agrees", () =>
     Effect.gen(function* () {
       const effective = yield* takeoverEffective(

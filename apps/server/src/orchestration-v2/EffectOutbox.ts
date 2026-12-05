@@ -131,6 +131,11 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("preview.cleanup"),
   }),
+  /** A handoff successor gets its own copies of the predecessor's browser tabs. */
+  Schema.Struct({
+    type: Schema.Literal("preview.clone"),
+    fromThreadId: ThreadId,
+  }),
   Schema.Struct({
     type: Schema.Literal("attachment.cleanup"),
     attachmentIds: Schema.Array(Schema.String),
@@ -168,6 +173,7 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "scheduled-tasks.cleanup",
   "terminal.cleanup",
   "preview.cleanup",
+  "preview.clone",
   "attachment.cleanup",
   "thread-title.generate",
   "delegated-tasks.stop",
