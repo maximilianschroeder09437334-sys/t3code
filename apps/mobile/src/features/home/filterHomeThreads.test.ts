@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 
 import { makeThreadShellFixture } from "../../test-fixtures";
-import { filterHomeThreads } from "./filterHomeThreads";
+import { filterHomeThreads, filterHomeThreadsWithMatches } from "./filterHomeThreads";
 
 const localEnv = EnvironmentId.make("local");
 const remoteEnv = EnvironmentId.make("remote");
@@ -78,5 +78,29 @@ describe("filterHomeThreads", () => {
         searchQuery: "zzzzqqq",
       }),
     ).toEqual([]);
+  });
+});
+
+describe("filterHomeThreadsWithMatches", () => {
+  it("names the threads listed only for their messages", () => {
+    const key = (id: string) =>
+      threadSearchMatchKey({ environmentId: localEnv, threadId: ThreadId.make(id) });
+    const result = filterHomeThreadsWithMatches({
+      ...base,
+      environmentId: null,
+      projectRefs: null,
+      searchQuery: "login",
+      contentMatchKeys: new Set([key("t1"), key("t2")]),
+    });
+    expect(result.threads.map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
+    // t1 matches by title too, so it opens plainly; only t2 opens at its message.
+    expect([...result.contentOnlyKeys]).toEqual([key("t2")]);
+  });
+
+  it("has no content-only threads without a query", () => {
+    expect(
+      filterHomeThreadsWithMatches({ ...base, environmentId: null, projectRefs: null })
+        .contentOnlyKeys.size,
+    ).toBe(0);
   });
 });

@@ -9,10 +9,15 @@ import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
+import {
+  threadSearchMatchKey,
+  type EnvironmentThreadSearchMatch,
+} from "@t3tools/client-runtime/state/thread-search";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
 
@@ -42,6 +47,8 @@ function ParkedGroup(props: {
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
   readonly actions: HomeThreadActions;
   readonly selectedThreadKey?: string | null;
+  readonly searchMatchByKey?: ReadonlyMap<string, EnvironmentThreadSearchMatch>;
+  readonly searchQuery?: string;
 }) {
   const { open, paging } = props;
   const visible = props.kind === "settled" ? props.threads.slice(0, props.shown) : props.threads;
@@ -87,6 +94,22 @@ function ParkedGroup(props: {
                 <Text numberOfLines={1} className="text-sm text-foreground">
                   {thread.title}
                 </Text>
+                {props.searchMatchByKey?.get(
+                  threadSearchMatchKey({
+                    environmentId: thread.environmentId,
+                    threadId: thread.id,
+                  }),
+                ) ? (
+                  <ThreadSearchMatchExcerpt
+                    match={props.searchMatchByKey.get(
+                      threadSearchMatchKey({
+                        environmentId: thread.environmentId,
+                        threadId: thread.id,
+                      }),
+                    )!}
+                    query={props.searchQuery ?? ""}
+                  />
+                ) : null}
                 <Text numberOfLines={1} className="text-xs text-foreground-muted">
                   {[
                     props.projectNames.get(`${thread.environmentId}:${thread.projectId}`),
@@ -134,6 +157,9 @@ export function HomeParkedSections(props: {
   readonly actions: HomeThreadActions;
   /** The open thread's key in the iPad sidebar, so its row reads as selected. */
   readonly selectedThreadKey?: string | null;
+  /** The message each thread listed only for its messages matched, by thread key. */
+  readonly searchMatchByKey?: ReadonlyMap<string, EnvironmentThreadSearchMatch>;
+  readonly searchQuery?: string;
 }) {
   const [open, setOpen] = useState({ snoozed: false, settled: false });
   const [settledShown, setSettledShown] = useState(HOME_SETTLED_PAGE_SIZE);
@@ -164,6 +190,8 @@ export function HomeParkedSections(props: {
     onOpen: props.onOpen,
     actions: props.actions,
     selectedThreadKey: props.selectedThreadKey,
+    searchMatchByKey: props.searchMatchByKey,
+    searchQuery: props.searchQuery,
   };
   return (
     <View className="gap-1 border-t border-border pt-3">

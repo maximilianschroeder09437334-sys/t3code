@@ -55,6 +55,11 @@ import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { ThreadListV2PendingRow } from "../threads/thread-list-v2-items";
 import { setHomeComposerOpen } from "../threads/new-task-flow-state";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
+import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
+import {
+  threadSearchMatchKey,
+  type EnvironmentThreadSearchMatch,
+} from "@t3tools/client-runtime/state/thread-search";
 import {
   resolveThreadListV2SnoozeMenuSelection,
   resolveThreadListV2SnoozePresets,
@@ -109,6 +114,8 @@ export function HomeDashboardScreen(props: {
     readonly projectId: ProjectId;
   }> | null;
   readonly searchQuery: string;
+  /** The message each thread listed only for its messages matched, by thread key; those rows show it. */
+  readonly searchMatchByKey: ReadonlyMap<string, EnvironmentThreadSearchMatch>;
   /** Tasks not sent yet (drafts and queued sends), listed above the rows as in the Chats list. */
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
@@ -292,6 +299,10 @@ export function HomeDashboardScreen(props: {
       now={now}
       actions={props.threadActions}
       snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
+      searchMatch={props.searchMatchByKey.get(
+        threadSearchMatchKey({ environmentId: row.thread.environmentId, threadId: row.thread.id }),
+      )}
+      searchQuery={props.searchQuery}
       selected={scopedThreadKey(row.thread.environmentId, row.thread.id) === selectedThreadKey}
       fullSwipeWidth={surfaceLayout.fullSwipeWidth}
       onOpen={() => props.onOpenThread(row.thread)}
@@ -455,6 +466,8 @@ export function HomeDashboardScreen(props: {
           onOpen={props.onOpenThread}
           actions={props.threadActions}
           selectedThreadKey={selectedThreadKey}
+          searchMatchByKey={props.searchMatchByKey}
+          searchQuery={props.searchQuery}
         />
       </HomeScrollView>
       <HomeComposer
@@ -486,6 +499,8 @@ function HomeDashboardRow(props: {
   readonly now: string;
   readonly actions: HomeThreadActions;
   readonly snoozePresets: Parameters<typeof resolveThreadListV2SnoozePresets>[0]["presets"];
+  readonly searchMatch: EnvironmentThreadSearchMatch | undefined;
+  readonly searchQuery: string;
   readonly selected: boolean;
   /** The width a full swipe travels: the row's own width in the sidebar column. */
   readonly fullSwipeWidth: number;
@@ -629,6 +644,13 @@ function HomeDashboardRow(props: {
                   {props.timeLabel(thread, props.section, props.now)}
                 </Text>
               </View>
+              {props.searchMatch ? (
+                <ThreadSearchMatchExcerpt
+                  match={props.searchMatch}
+                  query={props.searchQuery}
+                  selected={props.selected}
+                />
+              ) : null}
               {/* Only rows that need you read the thread's requests; that subscribes to the thread. */}
               {props.section === "needs" ? <HomeDashboardRequest thread={thread} /> : null}
               {props.section === "needs" && thread.homeAskText ? (

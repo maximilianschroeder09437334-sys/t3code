@@ -11,7 +11,13 @@ import { rankThreadsBySearch } from "../threads/threadListV2";
  * the same scope and the same matches as the Chats list (title ranking with typo fallback, plus
  * threads whose messages match on the server). Without a query only the scope applies.
  */
-export function filterHomeThreads(input: {
+export function filterHomeThreads(
+  input: HomeThreadFilterInput,
+): ReadonlyArray<EnvironmentThreadShell> {
+  return filterHomeThreadsWithMatches(input).threads;
+}
+
+export interface HomeThreadFilterInput {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs:
@@ -21,7 +27,16 @@ export function filterHomeThreads(input: {
   readonly searchQuery: string;
   readonly contentMatchKeys?: ReadonlySet<string>;
   readonly nowMs: number;
-}): ReadonlyArray<EnvironmentThreadShell> {
+}
+
+/**
+ * `filterHomeThreads` plus the keys of threads listed only because their messages match: only
+ * those rows show the matching message and open at it, as in the Chats list.
+ */
+export function filterHomeThreadsWithMatches(input: HomeThreadFilterInput): {
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly contentOnlyKeys: ReadonlySet<string>;
+} {
   const projectKeys = input.projectRefs
     ? new Set(input.projectRefs.map((ref) => scopedProjectKey(ref.environmentId, ref.projectId)))
     : null;
@@ -35,13 +50,15 @@ export function filterHomeThreads(input: {
               projectKeys.has(scopedProjectKey(thread.environmentId, thread.projectId))),
         );
   const query = foldSearchQuery(input.searchQuery);
-  if (query.length === 0) return scoped;
+  if (query.length === 0) return { threads: scoped, contentOnlyKeys: new Set() };
   const titleMatches = new Set(rankThreadsBySearch(scoped, query, input.nowMs));
-  return scoped.filter(
-    (thread) =>
-      titleMatches.has(thread) ||
-      input.contentMatchKeys?.has(
-        threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
-      ) === true,
-  );
+  const contentOnlyKeys = new Set<string>();
+  const matching = scoped.filter((thread) => {
+    if (titleMatches.has(thread)) return true;
+    const key = threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id });
+    if (input.contentMatchKeys?.has(key) !== true) return false;
+    contentOnlyKeys.add(key);
+    return true;
+  });
+  return { threads: matching, contentOnlyKeys };
 }

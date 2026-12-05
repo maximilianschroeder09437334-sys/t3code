@@ -25,7 +25,10 @@ import {
   useAtomValueWhileVisible,
   useHomeRouteVisible,
 } from "./home-route-visibility";
-import { filterHomeThreads } from "./filterHomeThreads";
+import { filterHomeThreadsWithMatches } from "./filterHomeThreads";
+import { requestThreadMessageJump } from "../threads/threadMessageJump";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
   buildHomeProjectScopes,
   resolveHomeProjectFilterScope,
@@ -79,8 +82,19 @@ export function HomeRouteScreen() {
       runWhenHomeCovered(() => workspace.cancelSearch("threads"));
     selectDetail({ name: "Thread", params });
   };
-  const handleSelectThread = (thread: EnvironmentThreadShell) =>
+  // A thread listed for a message match opens at that message, by tap or by shortcut.
+  const openThreadAtMatch = (thread: EnvironmentThreadShell) => {
+    const messageId = messageMatchByKey.get(
+      threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
+    )?.messageId;
+    if (messageId) {
+      requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
+    }
+  };
+  const handleSelectThread = (thread: EnvironmentThreadShell) => {
+    openThreadAtMatch(thread);
     selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
+  };
   const handleNewThreadOnBranch = (thread: EnvironmentThreadShell) => {
     selectThreadRoute({
       draft: {
@@ -163,7 +177,7 @@ export function HomeRouteScreen() {
   );
   const threadSearchMatchByKey = useThreadListSearchMatches(threads, threadSearch);
   const listNow = useThreadListNow(threads);
-  const homeThreads = filterHomeThreads({
+  const { threads: homeThreads, contentOnlyKeys } = filterHomeThreadsWithMatches({
     threads,
     environmentId: selectedEnvironmentId,
     projectRefs,
@@ -171,6 +185,10 @@ export function HomeRouteScreen() {
     contentMatchKeys: new Set(threadSearchMatchByKey.keys()),
     nowMs: Date.parse(listNow),
   });
+  // Only rows listed for their messages show the message and open at it.
+  const messageMatchByKey = new Map(
+    [...threadSearchMatchByKey].filter(([key]) => contentOnlyKeys.has(key)),
+  );
   // Nothing to list in any scope: say why (no environment, still loading, no projects).
   const hasAnyThreads =
     threads.some((thread) => thread.archivedAt === null) || pendingTasks.length > 0;
@@ -219,6 +237,7 @@ export function HomeRouteScreen() {
         environmentId={selectedEnvironmentId}
         projectRefs={projectRefs}
         searchQuery={searchQuery}
+        searchMatchByKey={messageMatchByKey}
         pendingTasks={pendingTasks}
         savedConnectionsById={savedConnectionsById}
         emptyState={homeEmptyState}
