@@ -518,6 +518,8 @@ export interface ActiveShellIndexEntry extends Pick<
   readonly openRunSenderThreadId: ThreadId | null;
   /** Whether it delegated a task to a linked environment, whose clients nest that task under it. */
   readonly hasRemoteTasks: boolean;
+  /** Its successor, so trims can tell chain members (nested under the head) from listed rows. */
+  readonly supersededBy?: { readonly threadId: ThreadId } | null | undefined;
 }
 
 /** What thread listings filter and order an active thread by, without building its shell. */
@@ -9793,10 +9795,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         readonly has_remote_tasks: number;
         readonly open_run_sender_thread_id: string | null;
         readonly owner_thread_id: string | null;
+        readonly superseded_by_thread_id: string | null;
       }>`
         SELECT
           t.thread_id,
           t.project_id,
+          json_extract(t.payload_json, '$.supersededBy.threadId') AS superseded_by_thread_id,
           json_extract(t.payload_json, '$.lineage.relationshipToParent') AS relationship_to_parent,
           json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
           json_extract(t.payload_json, '$.lineage.rootThreadId') AS root_thread_id,
@@ -9919,6 +9923,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
         mayBeLive: row.may_be_live === 1,
         hasRemoteTasks: row.has_remote_tasks === 1,
+        supersededBy:
+          row.superseded_by_thread_id === null
+            ? null
+            : { threadId: ThreadId.make(row.superseded_by_thread_id) },
         openRunSenderThreadId:
           row.open_run_sender_thread_id === null
             ? null

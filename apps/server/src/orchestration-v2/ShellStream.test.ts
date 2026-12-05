@@ -277,6 +277,23 @@ describe("omitOlderSettledShells", () => {
     });
   });
 
+  it("does not count older settled chain members, which nest under their head (B3)", () => {
+    const result = omit([
+      ...newest,
+      row("member", 30, { supersededBy: { threadId: ThreadId.make("middle") } as never }),
+      row("middle", 31, { supersededBy: { threadId: ThreadId.make("new-0") } as never }),
+      row("cycle-a", 30, { supersededBy: { threadId: ThreadId.make("cycle-b") } as never }),
+      row("cycle-b", 30, { supersededBy: { threadId: ThreadId.make("cycle-a") } as never }),
+      row("orphan", 30, { supersededBy: { threadId: ThreadId.make("missing") } as never }),
+      row("b-old", 40),
+    ]);
+    // member and middle nest under new-0; a cycle or a missing successor still lists and counts.
+    expect(result.olderSettled.counts).toEqual([
+      { projectId: "project-a", count: 3 },
+      { projectId: "project-b", count: 1 },
+    ]);
+  });
+
   it("keeps threads tied with the 25th newest", () => {
     const result = omit([...newest, row("tie", 2.4), row("older", 2.5)]);
     expect(result.threads.map((thread) => thread.id).slice(25)).toEqual(["tie"]);

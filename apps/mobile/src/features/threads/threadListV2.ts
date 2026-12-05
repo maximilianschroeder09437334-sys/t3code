@@ -376,8 +376,15 @@ export function getThreadListV2OrderedSection(input: {
   const threads = input.threads.filter((thread) => {
     if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return false;
     const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
-    // A successor chain is one row: members nest under the head instead of listing.
-    if (supportsSettlement && successors.has(`${thread.environmentId}:${thread.id}`)) return false;
+    // A successor chain is one row: members nest under the head instead of listing, unless they
+    // still hold queued messages (like settled threads).
+    if (
+      supportsSettlement &&
+      successors.has(`${thread.environmentId}:${thread.id}`) &&
+      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true
+    ) {
+      return false;
+    }
     if (
       supportsSettlement &&
       thread.settledOverride === "settled" &&
@@ -814,7 +821,11 @@ export function buildThreadListV2Items(input: {
     }
     const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
     const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;
-    if (supportsSettlement && successors.has(`${thread.environmentId}:${thread.id}`)) {
+    if (
+      supportsSettlement &&
+      successors.has(`${thread.environmentId}:${thread.id}`) &&
+      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true
+    ) {
       chainMembers.push(thread);
       continue;
     }

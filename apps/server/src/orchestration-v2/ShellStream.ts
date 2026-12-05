@@ -181,7 +181,30 @@ function buildActiveShellSnapshot(input: {
 type ShellTrimRow = Pick<
   OrchestrationV2ThreadShell,
   "id" | "projectId" | "lineage" | "ownerThreadId" | "settledOverride" | "settledAt"
-> & { readonly hasRemoteTasks?: boolean };
+> & {
+  readonly hasRemoteTasks?: boolean;
+  readonly archivedAt?: unknown;
+  readonly supersededBy?: { readonly threadId: ThreadId } | null | undefined;
+};
+
+/**
+ * Whether the row nests under a chain head (clients' `resolveLiveSuccessor`): its successor chain
+ * reaches a non-archived thread without a cycle. Such rows never list or count as Settled.
+ */
+function isChainMember(row: ShellTrimRow, byId: ReadonlyMap<string, ShellTrimRow>): boolean {
+  const seen = new Set<string>([row.id]);
+  let found = false;
+  let current = row;
+  while (current.supersededBy != null && !seen.has(current.supersededBy.threadId)) {
+    const next = byId.get(current.supersededBy.threadId);
+    if (next === undefined || next.archivedAt != null) break;
+    seen.add(next.id);
+    found = true;
+    current = next;
+  }
+  if (current.supersededBy != null && seen.has(current.supersededBy.threadId)) return false;
+  return found;
+}
 
 /**
  * What a subscriber's trims read across every active row. Computed from full shells or from the
@@ -224,8 +247,9 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   const olderSettledBeforeMs = settledTimes[NEWEST_SETTLED_KEPT - 1] ?? settledTimes.at(-1);
   const counts = new Map<ProjectId, number>();
   if (olderSettledBeforeMs !== undefined) {
+    const byId = new Map<string, ShellTrimRow>(rows.map((row) => [row.id, row]));
     for (const row of rows) {
-      if (isOlderSettledThreadShell(row, olderSettledBeforeMs)) {
+      if (isOlderSettledThreadShell(row, olderSettledBeforeMs) && !isChainMember(row, byId)) {
         counts.set(row.projectId, (counts.get(row.projectId) ?? 0) + 1);
       }
     }
