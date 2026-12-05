@@ -52,6 +52,12 @@ const APPROVAL_PENDING_FAST_RETRIES = 150;
 const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
 const establishmentTimeout = Duration.fromInputUnsafe(CONNECTION_ESTABLISHMENT_TIMEOUT);
 const synchronizationTimeout = Duration.fromInputUnsafe("75 seconds");
+// After a resume or network move the old path is often dead (a VPN tunnel the OS
+// froze), and a connect into it hangs for the full setup time. The first few
+// attempts after one give up sooner, so a fresh connect reaches the revived path.
+const RESUME_ESTABLISHMENT_TIMEOUT = "5 seconds";
+const RESUME_SHORT_ATTEMPTS = 3;
+const resumeEstablishmentTimeout = Duration.fromInputUnsafe(RESUME_ESTABLISHMENT_TIMEOUT);
 const CONNECTION_PROBE_TIMEOUT = "15 seconds";
 const QUICK_CONNECTION_PROBE_TIMEOUT = "3 seconds";
 // After a long suspension pooled connections are often dead too, so the host
@@ -312,6 +318,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const signals = yield* Queue.unbounded<SupervisorSignal>();
   const resetRetryState = yield* Ref.make(false);
   const foregroundFastRetry = yield* Ref.make(false);
+  const resumeShortAttempts = yield* Ref.make(0);
   const probeUnanswered = yield* Ref.make(false);
   const state = yield* SubscriptionRef.make<SupervisorConnectionState>(
     !initialIntent.desired
@@ -884,6 +891,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           if (silentSocket) yield* Fiber.interrupt(silentSocket);
           if (Exit.isSuccess(probeEvent.exit)) {
             yield* Ref.set(probeUnanswered, false);
+            yield* Ref.set(resumeShortAttempts, 0);
           }
           yield* probeEvent.exit;
           break;
@@ -919,6 +927,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     ignoreOffline: boolean,
   ) {
     const switchingTo = yield* Ref.get(preferredRouteId);
+    const setupTimeout =
+      (yield* Ref.getAndUpdate(resumeShortAttempts, (left) => Math.max(0, left - 1))) > 0
+        ? resumeEstablishmentTimeout
+        : establishmentTimeout;
     yield* SubscriptionRef.set(prepared, Option.none());
     const synchronizedRoutes = yield* Ref.make(0);
     const establishment = yield* Effect.raceAllFirst([
@@ -947,7 +959,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       // a route that fails late does not eat the next route's time.
       Effect.gen(function* () {
         const routes = connectionRoutes(yield* Ref.get(currentEntry));
-        const setup = Duration.toNanosUnsafe(Duration.times(establishmentTimeout, routes.length));
+        const setup = Duration.toNanosUnsafe(Duration.times(setupTimeout, routes.length));
         // The desktop bounds SSH preparation, which may download a server
         // release, so for SSH-only entries the clock stops while preparing.
         const pausesWhilePreparing = routes.every((route) => connectionRouteKind(route) === "ssh");
@@ -1043,6 +1055,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       ),
     };
     const connectedAt = yield* Clock.currentTimeMillis;
+    yield* Ref.set(resumeShortAttempts, 0);
     yield* SubscriptionRef.set(prepared, Option.some(connectedLease.prepared));
     yield* SubscriptionRef.set(session, Option.some(connectedLease.session));
     if (options?.learnRoutes !== undefined) {
@@ -1321,6 +1334,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
                 reason === "application-active" ||
                 reason === "application-active-long"
               ? Ref.set(foregroundFastRetry, true)
+              : Effect.void,
+        ),
+        Effect.andThen(
+          reason === "network-path-changed" || reason === "application-active-long"
+            ? Ref.set(resumeShortAttempts, RESUME_SHORT_ATTEMPTS)
+            : reason === "application-background"
+              ? Ref.set(resumeShortAttempts, 0)
               : Effect.void,
         ),
         Effect.andThen(
