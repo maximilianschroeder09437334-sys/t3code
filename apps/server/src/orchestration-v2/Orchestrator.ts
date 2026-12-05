@@ -7206,6 +7206,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const target = projection.runs.find((run) => run.id === targetRunId);
     if (target === undefined || target.status !== "running" || target.rootNodeId === null)
       return false;
+    // A pending question or approval is never aborted by a steer. Checked here, inside the
+    // serialized dispatch, so a survey that opens meanwhile drops the steer and the next run
+    // inlines the notice exactly once (queueing it as well would deliver it twice).
+    if (hasLivePendingRequest(projection, targetRunId)) return false;
     const notice = yield* projectionStore
       .getTurnItem({ threadId: command.threadId, itemId: noticeId })
       .pipe(mapDispatchError(command));
@@ -8045,7 +8049,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       dispatchMode.type === "steer_active" &&
       command.createdBy !== "user" &&
-      hasLivePendingRequest(projection.runtimeRequests)
+      hasLivePendingRequest(projection, dispatchMode.targetRunId)
     ) {
       dispatchMode = { type: "queue_after_active" };
     }
@@ -13712,20 +13716,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   /** Late tool calls and restart continuations must not outlive Stop. */
   // A live request is a provider callback the user still has to answer. A "message" request is
-  // answered by a message, and an auth refresh by the provider, so neither is held for.
+  // answered by a message, and an auth refresh by the provider, so neither is held for. Only the
+  // target run's active attempt counts: a leftover request from an earlier turn must not hold
+  // deliveries until a long goal run ends. A request without a provider turn counts (unknown).
   const hasLivePendingRequest = (
-    requests: ReadonlyArray<
-      Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "status" | "kind"> & {
-        readonly responseCapability: { readonly type: string };
-      }
-    >,
-  ) =>
-    requests.some(
+    projection: Pick<OrchestrationV2ThreadProjection, "runtimeRequests" | "runs" | "providerTurns">,
+    targetRunId: OrchestrationV2ThreadProjection["runs"][number]["id"],
+  ) => {
+    const target = projection.runs.find((run) => run.id === targetRunId);
+    if (target === undefined) return false;
+    const attemptTurnIds = new Set(
+      projection.providerTurns
+        .filter((turn) => turn.runAttemptId === target.activeAttemptId)
+        .map((turn) => turn.id),
+    );
+    return projection.runtimeRequests.some(
       (request) =>
         request.status === "pending" &&
         request.kind !== "auth_refresh" &&
-        request.responseCapability.type === "live",
+        request.responseCapability.type === "live" &&
+        (request.providerTurnId === null || attemptTurnIds.has(request.providerTurnId)),
     );
+  };
 
   const stopReachedRun = (
     command: OrchestrationV2ServerCommand,
@@ -18776,15 +18788,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             const notice = stored.event.payload;
             const { run, providerThread, providerTurn } =
               yield* projectionStore.getRunningTurnContext(threadId);
-            // A pending question or approval is never aborted by a steer; the next run inlines the notice.
-            if (
-              hasLivePendingRequest(
-                (yield* projectionStore.getThreadRecords(threadId, ["runtimeRequests"], {
-                  runtimeRequestStatuses: ["pending"],
-                })).runtimeRequests,
-              )
-            )
-              return;
             // Only the root node's running turn of the run the notice was recorded for.
             if (
               run === undefined ||

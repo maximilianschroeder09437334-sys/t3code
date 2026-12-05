@@ -46,6 +46,10 @@ const scenario = (input: {
   /** The pending request's kind; the notice must wait for either. */
   readonly kind: "user_input" | "command";
   readonly resolveBeforeNotice: boolean;
+  /** A leftover request from an earlier provider turn must not hold deliveries back. */
+  readonly leftover?: boolean;
+  /** A user's own steer still reaches the turn while a request is open. */
+  readonly sender?: "child" | "user";
 }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("pending-request-steer");
@@ -189,7 +193,7 @@ const scenario = (input: {
       const request: OrchestrationV2RuntimeRequest = {
         id: RuntimeRequestId.make("request:survey"),
         nodeId: requestNodeId,
-        providerTurnId: turn.id,
+        providerTurnId: input.leftover ? ProviderTurnId.make("provider-turn:leftover") : turn.id,
         nativeRequestRef: null,
         kind: input.kind,
         status: "pending",
@@ -280,6 +284,23 @@ const scenario = (input: {
       yield* writeRequest("pending");
       if (input.resolveBeforeNotice) yield* writeRequest("resolved");
 
+      if (input.sender === "user") {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("user-steer"),
+          threadId,
+          messageId: MessageId.make("message:user-steer"),
+          text: "Also check X",
+          attachments: [],
+          dispatchMode: { type: "steer_active", targetRunId: started[0]!.runId },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        assert.lengthOf(steers, 1, "a user's own steer is not held back");
+        return;
+      }
+
       // A delegated child finishes while the request is open.
       const noticeId = MessageId.make("message:child-result");
       yield* orchestrator.dispatch({
@@ -301,8 +322,8 @@ const scenario = (input: {
       yield* worker.drain();
 
       const projection = yield* orchestrator.getThreadProjection(threadId);
-      if (input.resolveBeforeNotice) {
-        // A resolved request no longer holds deliveries back.
+      if (input.resolveBeforeNotice || input.leftover) {
+        // A resolved or leftover request no longer holds deliveries back.
         assert.lengthOf(steers, 1);
         return;
       }
@@ -363,4 +384,12 @@ it.effect.each(["user_input", "command"] as const)(
 
 it.effect("steers a delegated task result into the turn once the request is resolved", () =>
   scenario({ kind: "user_input", resolveBeforeNotice: true }),
+);
+
+it.effect("steers a delegated task result past a leftover request from an earlier turn", () =>
+  scenario({ kind: "user_input", resolveBeforeNotice: false, leftover: true }),
+);
+
+it.effect("still steers the user's own message while a request is open", () =>
+  scenario({ kind: "user_input", resolveBeforeNotice: false, sender: "user" }),
 );
