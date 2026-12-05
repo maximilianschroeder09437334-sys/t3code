@@ -25,6 +25,17 @@ export function upstreamSummary(status: UpstreamUpdateStatus): string {
   return `${plural(status.behind, "upstream commit")} / ${plural(status.featureCount, "feature")} behind, ${ahead}.`;
 }
 
+/** Label of the primary button: what it will merge, or why it has nothing to do. */
+export function mergeButtonLabel(status: UpstreamUpdateStatus | null): string {
+  if (status?.state !== "ok") return "Merge";
+  return status.behind === 0 ? "Up to date" : `Merge ${plural(status.behind, "commit")}`;
+}
+
+/** Short "N behind" mark for the section row, only while the checkout lags upstream. */
+export function behindBadge(status: UpstreamUpdateStatus | null): string | undefined {
+  return status?.state === "ok" && status.behind > 0 ? `${status.behind} behind` : undefined;
+}
+
 export function canStartUpdateThread(status: UpstreamUpdateStatus | null): boolean {
   return status?.state === "ok" && status.source !== null && status.behind > 0;
 }

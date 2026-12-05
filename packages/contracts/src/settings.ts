@@ -1378,6 +1378,9 @@ export const DEFAULT_UPSTREAM_UPDATE_REMOTE_URL = "https://github.com/pingdotgg/
 export const DEFAULT_UPSTREAM_UPDATE_BRANCH = "main";
 export const DEFAULT_UPSTREAM_UPDATE_FEATURE_CAP = 25;
 const MAX_UPSTREAM_UPDATE_FEATURE_CAP = 200;
+/** Hours between automatic upstream checks; 0 turns the automatic check off. */
+export const DEFAULT_UPSTREAM_UPDATE_AUTO_CHECK_HOURS = 6;
+const MAX_UPSTREAM_UPDATE_AUTO_CHECK_HOURS = 168;
 /** Tags the update thread leaves before a merge; the Go back list shows tags matching this glob. */
 export const DEFAULT_UPSTREAM_ROLLBACK_TAG_PATTERN = "pre-upstream-*";
 
@@ -1619,6 +1622,10 @@ export const ServerSettings = Schema.Struct({
   upstreamRollbackTagPattern: TrimmedString.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_UPSTREAM_ROLLBACK_TAG_PATTERN)),
   ),
+  /** Hours between the server's own upstream checks (the first runs shortly after start); 0 is off. */
+  upstreamUpdateAutoCheckHours: Schema.Int.check(
+    Schema.isBetween({ minimum: 0, maximum: MAX_UPSTREAM_UPDATE_AUTO_CHECK_HOURS }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_UPSTREAM_UPDATE_AUTO_CHECK_HOURS))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2011,6 +2018,11 @@ export const ServerSettingsPatch = Schema.Struct({
   upstreamRollbackTagPattern: Schema.optionalKey(TrimmedString),
   upstreamUpdateFeatureCap: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_UPSTREAM_UPDATE_FEATURE_CAP })),
+  ),
+  upstreamUpdateAutoCheckHours: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({ minimum: 0, maximum: MAX_UPSTREAM_UPDATE_AUTO_CHECK_HOURS }),
+    ),
   ),
   observability: Schema.optionalKey(
     Schema.Struct({
