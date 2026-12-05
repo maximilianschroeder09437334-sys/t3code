@@ -155,6 +155,49 @@ describe("togglePendingUserInputOptionSelection", () => {
   });
 });
 
+describe("deselecting a single-select option", () => {
+  it("clears the selection when the selected option is pressed again and keeps the note", () => {
+    const picked = togglePendingUserInputOptionSelection(
+      singleSelectQuestion,
+      undefined,
+      "Node.js",
+    );
+    expect(isPendingUserInputOptionSelected(singleSelectQuestion, picked, "Node.js")).toBe(true);
+
+    const cleared = togglePendingUserInputOptionSelection(singleSelectQuestion, picked, "Node.js");
+    expect(isPendingUserInputOptionSelected(singleSelectQuestion, cleared, "Node.js")).toBe(false);
+    expect(resolvePendingUserInputAnswer(singleSelectQuestion, cleared)).toBeNull();
+
+    const noted = setPendingUserInputCustomAnswer(singleSelectQuestion, picked, "my note");
+    const clearedWithNote = togglePendingUserInputOptionSelection(
+      singleSelectQuestion,
+      noted,
+      "Node.js",
+    );
+    expect(clearedWithNote).toEqual({ customAnswer: "my note" });
+    expect(resolvePendingUserInputAnswer(singleSelectQuestion, clearedWithNote)).toBe("my note");
+  });
+
+  it("still switches to a different option and can select again after clearing", () => {
+    const first = togglePendingUserInputOptionSelection(singleSelectQuestion, undefined, "Node.js");
+    const other = togglePendingUserInputOptionSelection(
+      singleSelectQuestion,
+      first,
+      "Orchestration-first",
+    );
+    expect(other.selectedOptionValues).toEqual(["Orchestration-first"]);
+    const cleared = togglePendingUserInputOptionSelection(
+      singleSelectQuestion,
+      other,
+      "Orchestration-first",
+    );
+    expect(
+      togglePendingUserInputOptionSelection(singleSelectQuestion, cleared, "Node.js")
+        .selectedOptionValues,
+    ).toEqual(["Node.js"]);
+  });
+});
+
 describe("setPendingUserInputCustomAnswer", () => {
   it("rejects arbitrary text when the provider only accepts offered options", () => {
     expect(setPendingUserInputCustomAnswer(nativeChoiceQuestion, undefined, "Other")).toEqual({});

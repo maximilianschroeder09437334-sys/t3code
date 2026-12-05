@@ -161,7 +161,10 @@ export function isPendingUserInputOptionSelected(
   );
 }
 
-/** Toggles an offered option. An unknown option returns the same draft. */
+/**
+ * Toggles an offered option: pressing a selected option again clears it, for single-select too.
+ * A note stays. An unknown option returns the same draft.
+ */
 export function togglePendingUserInputOptionSelection(
   question: PendingUserInputQuestion,
   draft: PendingUserInputDraftAnswer | undefined,
@@ -193,10 +196,12 @@ export function togglePendingUserInputOptionSelection(
     };
   }
 
-  return {
-    customAnswer: keptCustomAnswer,
-    selectedOptionValues: [resolvedOptionValue],
-  };
+  const wasSelected = normalizeSelectedOptionValues(question, draft?.selectedOptionValues).includes(
+    resolvedOptionValue,
+  );
+  return wasSelected
+    ? { customAnswer: keptCustomAnswer }
+    : { customAnswer: keptCustomAnswer, selectedOptionValues: [resolvedOptionValue] };
 }
 
 /** Every question's answer keyed by question id, or null while any is unanswered. */

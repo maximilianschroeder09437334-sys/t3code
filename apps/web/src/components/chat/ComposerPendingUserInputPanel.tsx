@@ -143,6 +143,21 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       onToggleOption(questionId, optionValue);
       return;
     }
+    // Pressing the selected option again clears it; a cleared question has nothing to advance on.
+    const isSelected =
+      (optimisticSingleSelect?.questionId === questionId &&
+        optimisticSingleSelect.optionValue === optionValue) ||
+      (activeQuestion != null &&
+        isPendingUserInputOptionSelected(activeQuestion, progress.activeDraft, optionValue));
+    if (isSelected) {
+      setOptimisticSingleSelect(null);
+      if (autoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
+      onToggleOption(questionId, optionValue);
+      return;
+    }
     setOptimisticSingleSelect({ questionId, optionValue });
     onToggleOption(questionId, optionValue);
     // With a note typed the user may still be editing it, so wait for Next.

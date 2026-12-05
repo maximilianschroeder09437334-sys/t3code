@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import type { PendingUserInput } from "../../session-logic";
 import { Select, SelectTrigger } from "../ui/select";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -101,3 +101,35 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
     expect(onToggleOption.mock.calls).toEqual(toggles ? [["question", "Incremental"]] : []);
   },
 );
+
+const singleSelectPrompt: PendingUserInput = {
+  ...prompt,
+  requestId: RuntimeRequestId.make("question-deselect"),
+  questions: [{ ...prompt.questions[0]!, multiSelect: false }],
+};
+
+it("pressing the selected single-select option again toggles it off without advancing", async () => {
+  using _timers = fakeTimers();
+  const onToggleOption = vi.fn();
+  const onAdvance = vi.fn();
+  await using screen = await render(
+    <ComposerPendingUserInputPanel
+      pendingUserInputs={[singleSelectPrompt]}
+      cwd={undefined}
+      threadRef={threadRef}
+      respondingRequestIds={[]}
+      answers={{ question: { selectedOptionValues: ["Incremental"] } }}
+      questionIndex={0}
+      onToggleOption={onToggleOption}
+      onAdvance={onAdvance}
+      onDismiss={vi.fn()}
+    />,
+  );
+  await expect.element(screen.getByRole("button", { name: /Incremental/ })).toBeVisible();
+
+  await screen.getByRole("button", { name: /Incremental/ }).click();
+  await act(() => vi.advanceTimersByTime(400));
+
+  expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
+  expect(onAdvance).not.toHaveBeenCalled();
+});
