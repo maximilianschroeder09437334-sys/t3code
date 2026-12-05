@@ -3646,7 +3646,8 @@ it.layer(layerAutoTest)("reclaiming children a non-successor took over", (it) =>
       assert.equal(after.b.continuedBy?.state, "timed_out", "no live link on B");
       assert.isUndefined(after.b.continues);
       assert.isUndefined(after.a.continues);
-      assert.isNull(after.a.supersededBy ?? null, "A is no longer folded under B");
+      // Removed, not null: null would mean "brought back by the user" and block a later fold.
+      assert.isUndefined(after.a.supersededBy, "A is no longer folded under B");
       assert.isNull(after.b.supersededBy ?? null);
       assert.notEqual((yield* thread(child)).ownership?.transferId, transferId);
       // A holds a live task for C again; B's own task is untouched.
@@ -3663,6 +3664,11 @@ it.layer(layerAutoTest)("reclaiming children a non-successor took over", (it) =>
       assert.isFalse(again.ok);
       const handoff = yield* takeover(a, b);
       assert.isTrue(handoff.ok, "a later takeover of A by B is not blocked as a conflict");
+      assert.equal(
+        (yield* thread(a)).supersededBy?.threadId,
+        b,
+        "a later real handoff folds A again",
+      );
     }),
   );
 

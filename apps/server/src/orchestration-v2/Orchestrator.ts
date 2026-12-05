@@ -16681,12 +16681,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         reason: "reclaimed",
       });
       yield* metadata({ ...unlinkedPredecessor, continuedBy: reclaimed(attempting) });
+      // Drop the fold key rather than writing null: null means "the user brought it back" and
+      // would stop a later real successor from folding it.
+      const { supersededBy: _supersededBy, ...unfoldedSuccessor } = successor;
       yield* metadata({
-        ...successor,
+        ...(successor.supersededBy?.threadId === predecessor.id ? unfoldedSuccessor : successor),
         ...(successor.continuedBy === undefined
           ? {}
           : { continuedBy: reclaimed(successor.continuedBy) }),
-        ...(successor.supersededBy?.threadId === predecessor.id ? { supersededBy: null } : {}),
       });
     } else {
       yield* metadata({
