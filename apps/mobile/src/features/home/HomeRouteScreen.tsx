@@ -278,6 +278,8 @@ export function HomeRouteScreen() {
         layout={listOptions.homeLayout}
         onLayoutChange={setHomeLayout}
         header={listHeader}
+        showChecklist={listOptions.showChecklist}
+        onShowChecklistChange={setShowChecklist}
         checklist={
           listOptions.showChecklist ? (
             <HomeChecklistSection
@@ -299,10 +301,8 @@ export function HomeRouteScreen() {
               projects={projectPills}
               selectedEnvironmentId={selectedEnvironmentId}
               selectedProjectKeys={selectedProjectKeys}
-              showChecklist={listOptions.showChecklist}
               onEnvironmentChange={setSelectedEnvironmentId}
               onProjectKeysChange={setSelectedProjectKeys}
-              onShowChecklistChange={setShowChecklist}
             />
           ) : null
         }

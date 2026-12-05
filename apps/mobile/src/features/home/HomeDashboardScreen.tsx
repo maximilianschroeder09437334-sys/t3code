@@ -164,10 +164,12 @@ export function HomeDashboardScreen(props: {
   readonly onLayoutChange: (layout: HomeLayout) => void;
   /** The workspace list header: brand, search and filter menu (Android's app bar). */
   readonly header: ReactNode;
-  /** The project pills and the Checklist pill, plus on iOS the environment menu, which the native toolbar does not hold. */
+  /** The project pills, plus on iOS the environment menu, which the native toolbar does not hold. */
   readonly filters: ReactNode;
-  /** The checklist section the Checklist pill turns on, listed above the threads; null when off. */
+  /** The checklist section the Checklist item in the counts row turns on, listed above the threads; null when off. */
   readonly checklist?: ReactNode;
+  readonly showChecklist: boolean;
+  readonly onShowChecklistChange: (show: boolean) => void;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   /** A row's pull request chip opens that pull request, or the thread's list of them. */
   readonly onOpenThreadPullRequests: (
@@ -318,6 +320,21 @@ export function HomeDashboardScreen(props: {
             </Text>
           </Pressable>
         ))}
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityLabel="Show the checklist"
+        accessibilityState={{ checked: props.showChecklist }}
+        onPress={() => props.onShowChecklistChange(!props.showChecklist)}
+      >
+        <Text
+          className={`text-xs text-foreground ${props.showChecklist ? "font-semibold underline" : ""}`}
+        >
+          {counts.needs + counts.waiting + counts.done + counts.wrapped + counts.running > 0
+            ? "· "
+            : ""}
+          Checklist
+        </Text>
+      </Pressable>
     </View>
   );
 
