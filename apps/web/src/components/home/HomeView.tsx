@@ -367,6 +367,19 @@ export function HomeView() {
               <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
               <p className="mt-1 text-sm text-muted-foreground">
                 <HomeCountSummary counts={counts} doneLabel="done since you looked" />
+                {" · "}
+                <button
+                  type="button"
+                  aria-pressed={showChecklist}
+                  onClick={() => setShowChecklist(!showChecklist)}
+                  className={cn(
+                    "inline-flex items-center gap-1 align-bottom underline-offset-2 hover:underline",
+                    showChecklist ? "font-medium text-foreground underline" : "text-foreground",
+                  )}
+                >
+                  <ListChecksIcon className="size-3.5" aria-hidden="true" />
+                  Checklist
+                </button>
               </p>
             </div>
             <label className="flex h-8 w-full max-w-58 items-center gap-2 rounded-lg border border-border/70 bg-background px-2.5 text-sm text-muted-foreground focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring sm:w-58">
@@ -409,13 +422,6 @@ export function HomeView() {
                   otherRowsCount,
                 )
               : null}
-            {pill({
-              key: "checklist",
-              label: "Checklist",
-              icon: <ListChecksIcon className="size-4" />,
-              selected: showChecklist,
-              onToggle: () => setShowChecklist(!showChecklist),
-            })}
           </div>
         </div>
       </header>
