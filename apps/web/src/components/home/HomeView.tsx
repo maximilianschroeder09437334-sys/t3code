@@ -316,9 +316,16 @@ export function HomeView() {
       selected: projectSelection.includes(key),
       onToggle: () => setProjectSelection(toggleProjectSelection(projectSelection, key)),
     });
-  const selectedProjectTitles = orderedProjects
-    .filter((project) => projectSelection.includes(projectKeyOf(project)))
-    .map((project) => project.title);
+  // The checklist filters by project title. "Other projects" and an all-pills selection have no
+  // title list that covers them, so they list every project, like an empty selection.
+  const selectedPillProjects = orderedProjects.filter((project) =>
+    projectSelection.includes(projectKeyOf(project)),
+  );
+  const selectedProjectTitles =
+    projectSelection.includes(OTHER_PROJECTS_KEY) ||
+    selectedPillProjects.length === orderedProjects.length
+      ? []
+      : selectedPillProjects.map((project) => project.title);
   const checklistEnvironmentIds = [...new Set(environments.map((entry) => entry.environmentId))];
   const otherRowsCount = rows.filter((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY).length;
   const sections = (["needs", "waiting", "done", "wrapped", "running"] as const)

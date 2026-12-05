@@ -124,7 +124,7 @@ function EnvironmentChecklist(props: {
     buildChecklistTree(snapshot.items, {
       projectTitles: props.projectTitles,
       showFinished: props.showFinished,
-      chainSettled: createChainSettledResolver(threads),
+      chainSettled: createChainSettledResolver(threads, { threadsLoaded: threads.length > 0 }),
     }),
     collapsed,
   );

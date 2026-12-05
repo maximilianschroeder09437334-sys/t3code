@@ -175,10 +175,15 @@ export function HomeRouteScreen() {
   const selectedProjectKeys = selectedProjectScopes?.map((scope) => scope.key) ?? [];
   const projectRefs = selectedProjectScopes?.flatMap((scope) => scope.projectRefs) ?? null;
   // The checklist names a project by its title, so a grouped scope selects each member's title.
-  const selectedProjectTitles = (selectedProjectScopes ?? []).flatMap((scope) => [
-    scope.title,
-    ...scope.projects.map((project) => project.title),
-  ]);
+  // Selecting every pill lists every project, like no selection: checklist items may name projects
+  // that have no pill.
+  const selectedProjectTitles =
+    selectedProjectScopes === null || selectedProjectScopes.length >= projectScopes.length
+      ? []
+      : selectedProjectScopes.flatMap((scope) => [
+          scope.title,
+          ...scope.projects.map((project) => project.title),
+        ]);
   const checklistEnvironmentIds = environments
     .filter(
       (environment) =>

@@ -61,8 +61,15 @@ describe("chain settled", () => {
     // b is settled but its live successor b2 is not.
     expect(chain("b")).toBe(false);
     expect(chain("d")).toBe(false);
-    // Unknown or missing owners are never settled.
+    // Before the thread list has loaded, unknown or missing owners are not settled.
     expect(chain("nope")).toBe(false);
+    expect(chain(null)).toBe(false);
+  });
+
+  it("treats an owner missing from a loaded thread list as settled (archived or deleted)", () => {
+    const chain = createChainSettledResolver([thread("d")], { threadsLoaded: true });
+    expect(chain("gone")).toBe(true);
+    expect(chain("d")).toBe(false);
     expect(chain(null)).toBe(false);
   });
 
@@ -111,7 +118,17 @@ describe("checklist tree", () => {
     ]);
   });
 
-  it("keeps a hidden parent as context for a listed child and survives cycles", () => {
+  it("a hidden task hides its subtasks unless finished items are shown", () => {
+    const withHiddenParent = [item(1, { hidden: true }), item(2, { parent: 1 }), item(3)];
+    expect(ids(withHiddenParent, filter({ chainSettled }))).toEqual([[3, 0]]);
+    expect(ids(withHiddenParent, filter({ chainSettled, showFinished: true }))).toEqual([
+      [1, 0],
+      [2, 1],
+      [3, 0],
+    ]);
+  });
+
+  it("keeps a settled-chain finished parent as context for a listed child and survives cycles", () => {
     const withHiddenParent = [
       item(1, { status: "done", ownerThreadId: "settled" }),
       item(2, { parent: 1 }),

@@ -109,7 +109,7 @@ function EnvironmentChecklist(props: {
   const snapshot = useChecklistSnapshot(props.environmentId);
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const threads = props.threads.filter((thread) => thread.environmentId === props.environmentId);
-  const chainSettled = createChainSettledResolver(threads);
+  const chainSettled = createChainSettledResolver(threads, { threadsLoaded: threads.length > 0 });
   if (snapshot === null) return null;
   if (snapshot.state !== "ok") {
     return props.showHint ? (

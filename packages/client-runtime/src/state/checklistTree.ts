@@ -18,13 +18,12 @@ export function isChecklistThreadSettled(thread: ChecklistThreadShell): boolean 
 }
 
 /**
- * Builds the answer to "is this item's owner chain settled": the owner thread is settled and no
- * unsettled successor exists. A superseded owner is followed to its newest live successor, which
- * decides. An owner that is not among `threads` (not loaded, or none registered) is not settled,
- * so its finished items stay visible until hidden by hand.
+ * Whether an item's owner chain is settled: the newest live successor of the owner decides. Once
+ * the thread list has loaded, a missing owner was archived or deleted and counts as settled.
  */
 export function createChainSettledResolver(
   threads: ReadonlyArray<ChecklistThreadShell>,
+  options: { readonly threadsLoaded: boolean } = { threadsLoaded: false },
 ): (ownerThreadId: string | null) => boolean {
   const byId = new Map<string, ChecklistThreadShell>(threads.map((thread) => [thread.id, thread]));
   const cache = new Map<string, boolean>();
@@ -34,10 +33,11 @@ export function createChainSettledResolver(
     if (cached !== undefined) return cached;
     const owner = byId.get(ownerThreadId);
     const settled =
-      owner !== undefined &&
-      isChecklistThreadSettled(
-        resolveLiveSuccessor(owner, (threadId) => byId.get(threadId)) ?? owner,
-      );
+      owner === undefined
+        ? options.threadsLoaded
+        : isChecklistThreadSettled(
+            resolveLiveSuccessor(owner, (threadId) => byId.get(threadId)) ?? owner,
+          );
     cache.set(ownerThreadId, settled);
     return settled;
   };
@@ -73,7 +73,22 @@ export interface ChecklistNode {
   readonly children: ReadonlyArray<ChecklistNode>;
 }
 
-/** Listed items as a tree, in file order. A listed item whose parent is not listed keeps the parent as context. */
+/** Whether the item or one of its ancestors is hidden; a hidden task hides its whole subtree. */
+function isUnderHiddenItem(item: ChecklistItem, byId: ReadonlyMap<number, ChecklistItem>): boolean {
+  const seen = new Set<number>();
+  let current: ChecklistItem | undefined = item;
+  while (current !== undefined && !seen.has(current.id)) {
+    if (current.hidden) return true;
+    seen.add(current.id);
+    current = current.parent === null ? undefined : byId.get(current.parent);
+  }
+  return false;
+}
+
+/**
+ * Listed items as a tree, in file order. A listed item whose parent is not listed keeps the parent
+ * as context. Unless finished items are shown, a hidden item takes its subtasks with it.
+ */
 export function buildChecklistTree(
   items: ReadonlyArray<ChecklistItem>,
   filter: ChecklistFilter,
@@ -82,6 +97,7 @@ export function buildChecklistTree(
   const shown = new Set<number>();
   for (const item of items) {
     if (!isChecklistItemListed(item, filter)) continue;
+    if (!filter.showFinished && isUnderHiddenItem(item, byId)) continue;
     // Walk up with a guard against cycles in a hand-edited file.
     let current: ChecklistItem | undefined = item;
     while (current !== undefined && !shown.has(current.id)) {
