@@ -175,6 +175,8 @@ describe("UpstreamUpdates.check", () => {
         expect(fetch?.args).toEqual([
           "fetch",
           "--no-tags",
+          "--no-write-fetch-head",
+          "--no-auto-maintenance",
           "up",
           "+refs/heads/main:refs/remotes/up/main",
         ]);

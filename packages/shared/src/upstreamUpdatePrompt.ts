@@ -71,7 +71,7 @@ export function buildUpstreamUpdatePrompt(input: UpstreamUpdatePromptInput): str
       : input.features.map((feature, index) => featureLine(feature, index))),
     ...(unlisted > 0
       ? [
-          `${plural(unlisted, "more feature")} not listed; find them with \`git log --first-parent HEAD..${upstreamRef}\` and group them the same way (pull request number first, then type(scope)).`,
+          `${plural(unlisted, "more feature")} not listed; find them with \`git log HEAD..${upstreamRef}\` and group them the same way (pull request number first, then type(scope)).`,
         ]
       : []),
   ];

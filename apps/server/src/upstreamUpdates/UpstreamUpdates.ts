@@ -160,6 +160,8 @@ export function makeUpstreamUpdates(deps: UpstreamUpdatesDependencies) {
         [
           "fetch",
           "--no-tags",
+          "--no-write-fetch-head",
+          "--no-auto-maintenance",
           source.remoteName,
           `+refs/heads/${settings.branch}:refs/remotes/${tracking}`,
         ],
@@ -208,6 +210,15 @@ export function makeUpstreamUpdates(deps: UpstreamUpdatesDependencies) {
 export type UpstreamUpdates = ReturnType<typeof makeUpstreamUpdates>;
 
 /** Builds the check from the server's own services: hidden git through `VcsProcess`, projects and settings as stored. */
+/** Git must never open a credential window or prompt: a fetch that needs a login just fails. */
+const NO_PROMPT_GIT_ENV = Object.freeze({
+  GCM_INTERACTIVE: "never",
+  GIT_ASKPASS: "",
+  GIT_TERMINAL_PROMPT: "0",
+  SSH_ASKPASS: "",
+  SSH_ASKPASS_REQUIRE: "never",
+} satisfies NodeJS.ProcessEnv);
+
 export const makeLiveUpstreamUpdates = Effect.fn("UpstreamUpdates.makeLive")(function* () {
   const vcsProcess = yield* VcsProcess;
   const projectStore = yield* ProjectStoreV2;
@@ -221,6 +232,7 @@ export const makeLiveUpstreamUpdates = Effect.fn("UpstreamUpdates.makeLive")(fun
           args: input.args,
           cwd: input.cwd,
           timeoutMs: input.timeoutMs,
+          env: NO_PROMPT_GIT_ENV,
           allowNonZeroExit: true,
           ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
         })
