@@ -13,27 +13,46 @@ export function threadJumpIndex(command: HardwareKeyboardCommand) {
   return THREAD_JUMP_KEYBINDING_COMMANDS.findIndex((candidate) => candidate === command);
 }
 
+/** The thread a jump shortcut picks from threads listed top to bottom. */
+export function listedThreadJumpTarget(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  command: HardwareKeyboardCommand,
+) {
+  const index = threadJumpIndex(command);
+  return index < 0 ? null : (threads[index] ?? null);
+}
+
 export function threadJumpTarget(
   items: ReadonlyArray<ThreadShortcutListItem>,
   command: HardwareKeyboardCommand,
 ) {
-  let index = threadJumpIndex(command);
-  if (index < 0) return null;
-  for (const item of items) {
-    const thread = item.type === "v2-thread" ? item.item.thread : null;
-    if (thread !== null && index-- === 0) return thread;
-  }
-  return null;
+  return listedThreadJumpTarget(
+    items.flatMap((item) => (item.type === "v2-thread" ? [item.item.thread] : [])),
+    command,
+  );
+}
+
+/** Hardware-keyboard jumps to the Nth listed thread; `threads` is in on-screen order. */
+export function useListedThreadJumpShortcuts(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  onSelectThread: (thread: EnvironmentThreadShell) => void,
+  /** A list covered by another screen leaves the keys to it. */
+  enabled = true,
+) {
+  const jumpToThread = (command: HardwareKeyboardCommand) => {
+    const thread = listedThreadJumpTarget(threads, command);
+    if (thread !== null) onSelectThread(thread);
+    return true;
+  };
+  useHardwareKeyboardCommand(enabled ? THREAD_JUMP_KEYBINDING_COMMANDS : [], jumpToThread);
 }
 
 export function useThreadJumpShortcuts(
   items: ReadonlyArray<ThreadShortcutListItem>,
   onSelectThread: (thread: EnvironmentThreadShell) => void,
 ) {
-  const jumpToThread = (command: HardwareKeyboardCommand) => {
-    const thread = threadJumpTarget(items, command);
-    if (thread !== null) onSelectThread(thread);
-    return true;
-  };
-  useHardwareKeyboardCommand(THREAD_JUMP_KEYBINDING_COMMANDS, jumpToThread);
+  useListedThreadJumpShortcuts(
+    items.flatMap((item) => (item.type === "v2-thread" ? [item.item.thread] : [])),
+    onSelectThread,
+  );
 }

@@ -98,6 +98,8 @@ import {
   type HomeThreadReorder,
 } from "./HomeThreadActionMenu";
 import { deriveMobileHomeRows } from "./homeDashboardRows";
+import { groupHomeRowsByProject, homeVisibleThreads, HOME_SECTION_ORDER } from "./homeRowOrder";
+import { useListedThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { splitHomePinnedRows } from "./homePinned";
 import {
   homeAgeLabel,
@@ -247,6 +249,12 @@ export function HomeDashboardScreen(props: {
     filterHomeDashboardRows(rows, section, "all"),
     props.pinReorder.shownOrder,
   );
+  // Hardware-keyboard jumps count the threads in the order they are drawn.
+  useListedThreadJumpShortcuts(
+    homeVisibleThreads({ pinned: pinnedRows, rest: visible, layout: props.layout }),
+    props.onOpenThread,
+    props.visible,
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the root new-task flow provider to serve the Home composer while Home is mounted
   useLayoutEffect(() => {
     setHomeComposerOpen(true);
@@ -370,8 +378,7 @@ export function HomeDashboardScreen(props: {
     groupRows: ReadonlyArray<(typeof visible)[number]>,
     group?: HomeDashboardSection,
   ) =>
-    [...new Set(groupRows.map((row) => row.projectKey))].map((key) => {
-      const projectRows = groupRows.filter((row) => row.projectKey === key);
+    groupHomeRowsByProject(groupRows).map(({ key, rows: projectRows }) => {
       return (
         <View key={key} className="gap-2">
           <View className="flex-row items-center gap-1.5">
@@ -499,7 +506,7 @@ export function HomeDashboardScreen(props: {
           </View>
         ) : (
           <>
-            {(["needs", "waiting", "done", "wrapped", "running"] as const).map((group) => {
+            {HOME_SECTION_ORDER.map((group) => {
               const groupRows = visible.filter((row) => row.section === group);
               if (groupRows.length === 0) return null;
               return (
