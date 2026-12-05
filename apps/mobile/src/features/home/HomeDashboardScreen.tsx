@@ -12,12 +12,13 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  EnvironmentMachineKind,
-  ProjectId,
-  ProviderApprovalDecision,
-  ThreadId,
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type EnvironmentMachineKind,
+  type ProjectId,
+  type ProviderApprovalDecision,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -53,6 +54,9 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { composerDraftHasUserContent, useComposerDraft } from "../../state/use-composer-drafts";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
+import { useEnvironmentScope } from "../../state/session";
+import { useThreadUserInput } from "../../state/use-selected-thread-requests";
+import { PendingUserInputForm } from "../threads/PendingUserInputForm";
 import type { SavedRemoteConnection } from "../../lib/connection";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
@@ -872,14 +876,15 @@ function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }
   const respondApproval = useAtomCommand(threadEnvironment.respondToApproval, {
     reportFailure: false,
   });
-  const respondInput = useAtomCommand(threadEnvironment.respondToUserInput, {
-    reportFailure: false,
-  });
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
-  const [answers, setAnswers] = useState<Record<string, string | ReadonlyArray<string>>>({});
   const approval = pending?.approvals[0];
-  const input = pending?.userInputs[0];
+  const userInput = useThreadUserInput(props.thread, pending?.userInputs ?? []);
+  const input = userInput.activePendingUserInput;
+  const canOperateThread = useEnvironmentScope(
+    props.thread.environmentId,
+    AuthOrchestrationOperateScope,
+  );
   const approve = async (decision: ProviderApprovalDecision) => {
     if (!approval) return;
     const result = await respondApproval({
@@ -895,48 +900,6 @@ function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }
       setRejecting(false);
       setReason("");
     }
-  };
-  const submitAnswers = async (values: Record<string, string | ReadonlyArray<string>>) => {
-    if (!input) return;
-    const completed = Object.fromEntries(
-      input.questions.map((question) => [
-        question.id,
-        values[question.id] ?? question.initialAnswer ?? (question.multiSelect ? [] : ""),
-      ]),
-    );
-    if (
-      input.questions.some((question) => {
-        if (question.required === false) return false;
-        const answer = completed[question.id];
-        return typeof answer === "string"
-          ? answer.trim().length === 0
-          : !answer || answer.length === 0;
-      })
-    )
-      return;
-    const result = await respondInput({
-      environmentId: props.thread.environmentId,
-      input: { threadId: props.thread.id, requestId: input.requestId, answers: completed },
-    });
-    if (result._tag === "Success") setAnswers({});
-  };
-  const chooseAnswer = (
-    questionId: string,
-    value: string,
-    multiSelect: boolean,
-    submitImmediately: boolean,
-  ) => {
-    const current = answers[questionId];
-    const nextValue = multiSelect
-      ? Array.isArray(current)
-        ? current.includes(value)
-          ? current.filter((item) => item !== value)
-          : [...current, value]
-        : [value]
-      : value;
-    const next = { ...answers, [questionId]: nextValue };
-    setAnswers(next);
-    if (submitImmediately) void submitAnswers(next);
   };
   return (
     <>
@@ -980,47 +943,21 @@ function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }
           </View>
         </View>
       ) : input ? (
-        <View className="gap-2">
-          {input.questions.map((question) => (
-            <View key={question.id} className="gap-1">
-              <Text className="text-sm text-foreground">{question.question}</Text>
-              <View className="flex-row flex-wrap gap-2">
-                {question.options.map((option) => (
-                  <Pressable
-                    key={option.value ?? option.label}
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      selected: Array.isArray(answers[question.id])
-                        ? answers[question.id]?.includes(option.value ?? option.label)
-                        : answers[question.id] === (option.value ?? option.label),
-                    }}
-                    onPress={() =>
-                      chooseAnswer(
-                        question.id,
-                        option.value ?? option.label,
-                        question.multiSelect === true,
-                        input.questions.length === 1 && question.multiSelect !== true,
-                      )
-                    }
-                    className="rounded-lg border border-border px-3 py-2"
-                  >
-                    <Text className="text-xs text-foreground">{option.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          ))}
-          {input.questions.length > 1 ||
-          input.questions.some((question) => question.multiSelect) ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void submitAnswers(answers)}
-              className="self-start rounded-lg bg-primary px-3 py-2"
-            >
-              <Text className="text-xs text-primary-foreground">Send answer</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <PendingUserInputForm
+          inFlow
+          environmentId={props.thread.environmentId}
+          threadId={props.thread.id}
+          workspaceRoot={null}
+          canOperateThread={canOperateThread}
+          pendingUserInput={input}
+          drafts={userInput.activePendingUserInputDrafts}
+          answers={userInput.activePendingUserInputAnswers}
+          respondingUserInputId={userInput.respondingUserInputId}
+          onSelectOption={userInput.onSelectUserInputOption}
+          onChangeCustomAnswer={userInput.onChangeUserInputCustomAnswer}
+          onSubmit={userInput.onSubmitUserInput}
+          onDismiss={userInput.onDismissUserInput}
+        />
       ) : null}
     </>
   );

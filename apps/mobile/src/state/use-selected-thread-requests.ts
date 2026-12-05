@@ -35,15 +35,14 @@ import {
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails, threadEnvironment } from "./threads";
+import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pending-user-input";
 import {
-  buildPendingUserInputAnswers,
-  setPendingUserInputCustomAnswer,
-  togglePendingUserInputOptionSelection,
-  type PendingUserInputDraftAnswer,
-} from "@t3tools/client-runtime/state/pending-user-input";
+  setUserInputDraftCustomAnswer,
+  setUserInputDraftOption,
+  userInputDraftsByRequestKeyAtom,
+} from "./user-input-drafts";
 import { appAtomRegistry } from "./atom-registry";
 import { useSelectedThreadPendingRequests } from "./use-thread-detail";
 import { useThreadSelection } from "./use-thread-selection";
@@ -51,56 +50,6 @@ import { useAtomCommand } from "./use-atom-command";
 import { readEnvironmentScope } from "./session";
 
 const EMPTY_PENDING_REQUESTS: PendingThreadRequests = { approvals: [], userInputs: [] };
-
-const userInputDraftsByRequestKeyAtom = Atom.make<
-  Record<string, Record<string, PendingUserInputDraftAnswer>>
->({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:user-input-drafts"));
-
-// Writes start from the suggested answer the user was looking at.
-function seededDraft(
-  drafts: Record<string, PendingUserInputDraftAnswer> | undefined,
-  question: ThreadUserInputQuestion,
-): PendingUserInputDraftAnswer | undefined {
-  return seedUserInputDraftAnswers([question], drafts ?? {})[question.id];
-}
-
-function setUserInputDraftOption(
-  requestKey: string,
-  question: ThreadUserInputQuestion,
-  value: string,
-): void {
-  const current = appAtomRegistry.get(userInputDraftsByRequestKeyAtom);
-  appAtomRegistry.set(userInputDraftsByRequestKeyAtom, {
-    ...current,
-    [requestKey]: {
-      ...current[requestKey],
-      [question.id]: togglePendingUserInputOptionSelection(
-        question,
-        seededDraft(current[requestKey], question),
-        value,
-      ),
-    },
-  });
-}
-
-function setUserInputDraftCustomAnswer(
-  requestKey: string,
-  question: ThreadUserInputQuestion,
-  customAnswer: string,
-): void {
-  const current = appAtomRegistry.get(userInputDraftsByRequestKeyAtom);
-  appAtomRegistry.set(userInputDraftsByRequestKeyAtom, {
-    ...current,
-    [requestKey]: {
-      ...current[requestKey],
-      [question.id]: setPendingUserInputCustomAnswer(
-        question,
-        seededDraft(current[requestKey], question),
-        customAnswer,
-      ),
-    },
-  });
-}
 
 /** Drops a thread's answer and attachment drafts for every request outside `pendingRequestIds`. */
 function pruneResolvedRequestDrafts(
@@ -164,11 +113,17 @@ function collectAnsweredRequestDrafts(
   );
 }
 
-export function useSelectedThreadRequests() {
-  const respondToApproval = useAtomCommand(
-    threadEnvironment.respondToApproval,
-    "thread approval response",
-  );
+type ThreadUserInputOwner = { readonly environmentId: EnvironmentId; readonly id: ThreadId };
+
+/**
+ * Answer state and actions for one thread's pending user input. The thread screen passes its
+ * selected thread; the Home card passes the thread it sits on. Both read the same drafts, so the
+ * two surfaces never keep separate copies of the rules or of what the user has picked.
+ */
+export function useThreadUserInput(
+  selectedThreadShell: ThreadUserInputOwner | null,
+  activePendingUserInputs: PendingThreadRequests["userInputs"],
+) {
   const respondToUserInput = useAtomCommand(
     threadEnvironment.respondToUserInput,
     "thread user input response",
@@ -177,16 +132,9 @@ export function useSelectedThreadRequests() {
     threadEnvironment.dismissUserInput,
     "thread user input dismissal",
   );
-  const { selectedThread: selectedThreadShell } = useThreadSelection();
-  const pendingRequests = useSelectedThreadPendingRequests();
   const userInputDraftsByRequestKey = useAtomValue(userInputDraftsByRequestKeyAtom);
   const userInputResponsesInFlight = useRef(new Set<string>());
-  const [respondingApprovalId, setRespondingApprovalId] = useState<RuntimeRequestId | null>(null);
   const [respondingUserInputId, setRespondingUserInputId] = useState<RuntimeRequestId | null>(null);
-
-  const activePendingApprovals = pendingRequests?.approvals ?? EMPTY_PENDING_REQUESTS.approvals;
-  const activePendingApproval = activePendingApprovals[0] ?? null;
-  const activePendingUserInputs = pendingRequests?.userInputs ?? EMPTY_PENDING_REQUESTS.userInputs;
   const activePendingUserInput = activePendingUserInputs[0] ?? null;
   const questionServerConfigs = useServerConfigs();
   const attachmentDrafts = useAtomValue(
@@ -287,37 +235,6 @@ export function useSelectedThreadRequests() {
       requestId,
     );
     setUserInputDraftCustomAnswer(requestKey, question, customAnswer);
-  };
-
-  const onRespondToApproval = async (
-    requestId: RuntimeRequestId,
-    decision: ProviderApprovalDecision,
-    feedback?: string,
-  ) => {
-    if (
-      !selectedThreadShell ||
-      !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope)
-    ) {
-      return;
-    }
-    const approval = activePendingApprovals.find((item) => item.requestId === requestId);
-    if (!canRespondToApproval(approval, decision)) return;
-
-    setRespondingApprovalId(requestId);
-    const result = await respondToApproval({
-      environmentId: selectedThreadShell.environmentId,
-      input: {
-        threadId: selectedThreadShell.id,
-        requestId,
-        decision,
-        ...(approval?.handoffReview
-          ? { handoffGeneration: approval.handoffReview.generation }
-          : {}),
-        ...(feedback === undefined ? {} : { feedback }),
-      },
-    });
-    setRespondingApprovalId((current) => (current === requestId ? null : current));
-    return result;
   };
 
   const onSubmitUserInput = async () => {
@@ -434,17 +351,69 @@ export function useSelectedThreadRequests() {
   };
 
   return {
-    activePendingApproval,
-    activePendingApprovals,
     activePendingUserInput,
     activePendingUserInputDrafts,
     activePendingUserInputAnswers,
-    respondingApprovalId,
     respondingUserInputId,
-    onRespondToApproval,
     onSelectUserInputOption,
     onChangeUserInputCustomAnswer,
     onSubmitUserInput,
     onDismissUserInput,
+  };
+}
+
+export function useSelectedThreadRequests() {
+  const respondToApproval = useAtomCommand(
+    threadEnvironment.respondToApproval,
+    "thread approval response",
+  );
+  const { selectedThread: selectedThreadShell } = useThreadSelection();
+  const pendingRequests = useSelectedThreadPendingRequests();
+  const [respondingApprovalId, setRespondingApprovalId] = useState<RuntimeRequestId | null>(null);
+
+  const activePendingApprovals = pendingRequests?.approvals ?? EMPTY_PENDING_REQUESTS.approvals;
+  const activePendingApproval = activePendingApprovals[0] ?? null;
+  const userInput = useThreadUserInput(
+    selectedThreadShell,
+    pendingRequests?.userInputs ?? EMPTY_PENDING_REQUESTS.userInputs,
+  );
+
+  const onRespondToApproval = async (
+    requestId: RuntimeRequestId,
+    decision: ProviderApprovalDecision,
+    feedback?: string,
+  ) => {
+    if (
+      !selectedThreadShell ||
+      !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    const approval = activePendingApprovals.find((item) => item.requestId === requestId);
+    if (!canRespondToApproval(approval, decision)) return;
+
+    setRespondingApprovalId(requestId);
+    const result = await respondToApproval({
+      environmentId: selectedThreadShell.environmentId,
+      input: {
+        threadId: selectedThreadShell.id,
+        requestId,
+        decision,
+        ...(approval?.handoffReview
+          ? { handoffGeneration: approval.handoffReview.generation }
+          : {}),
+        ...(feedback === undefined ? {} : { feedback }),
+      },
+    });
+    setRespondingApprovalId((current) => (current === requestId ? null : current));
+    return result;
+  };
+
+  return {
+    activePendingApproval,
+    activePendingApprovals,
+    ...userInput,
+    respondingApprovalId,
+    onRespondToApproval,
   };
 }
