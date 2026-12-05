@@ -213,6 +213,7 @@ export function HomeRouteScreen() {
   if (showHomeDashboard) {
     return (
       <HomeDashboardScreen
+        visible={visible}
         projects={projects}
         threads={homeThreads}
         delegatedUnderParent={delegatedUnderParent}

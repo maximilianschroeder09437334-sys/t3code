@@ -53,6 +53,7 @@ import { olderSettledScopes } from "../threads/useThreadListV2";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { HomeComposer } from "./HomeComposer";
 import { HomeEmptyStateView } from "./HomeEmptyStateView";
+import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-launch-splash";
 import type { HomeEmptyState } from "./home-empty-state";
 import { HomeParkedSections } from "./HomeParkedSections";
 import { SidebarUsage } from "../usage/SidebarUsage";
@@ -104,6 +105,8 @@ function HomeBackButton(props: { readonly onBack: () => void }) {
 }
 
 export function HomeDashboardScreen(props: {
+  /** Whether Home is the route on screen; see `useHomeRouteVisible`. */
+  readonly visible: boolean;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   /** The threads Home shows: already narrowed by the list's environment and project filter and its search. */
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -205,6 +208,18 @@ export function HomeDashboardScreen(props: {
     setHomeComposerOpen(true);
     return () => setHomeComposerOpen(false);
   }, []);
+
+  // A hidden Home gets no layout, so it never reports its rows as laid out.
+  const hasRowsToLayOut =
+    props.visible &&
+    (rows.length > 0 ||
+      props.pendingTasks.length > 0 ||
+      parked.snoozed.length > 0 ||
+      parked.settled.length > 0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the native launch splash, which is outside React, until the rows are laid out or Home unmounts; a layout effect runs before the splash hides in this commit
+  useLayoutEffect(() => {
+    return hasRowsToLayOut ? holdLaunchSplashForHomeRows() : undefined;
+  }, [hasRowsToLayOut]);
 
   const layoutToggle = (
     <View className="flex-row gap-1">
@@ -383,6 +398,9 @@ export function HomeDashboardScreen(props: {
           paddingBottom: composerHeight + 16,
         }}
         keyboardShouldPersistTaps="handled"
+        onContentSizeChange={(_width, height) => {
+          if (hasRowsToLayOut && height > 0) settleLaunchSplashHomeRows();
+        }}
       >
         {Platform.OS === "android" ? (
           summary
