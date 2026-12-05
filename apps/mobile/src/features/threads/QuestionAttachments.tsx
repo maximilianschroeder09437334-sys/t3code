@@ -12,6 +12,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import { pickComposerFiles, pickComposerMedia } from "../../lib/composerImages";
+import { cn } from "../../lib/cn";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useNavigation } from "@react-navigation/native";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -127,18 +128,24 @@ export function QuestionAttachments(props: {
       )
       .finally(() => changeQuestionAttachmentPreparation(key, -1));
   });
-  if (!selectedThread || props.question.allowCustomAnswer === false) return null;
-  const { environmentId, id: threadId } = selectedThread;
-  const capabilities = configs.get(environmentId)?.environment.capabilities;
-  const canAttach = capabilities !== undefined;
-  const key = questionAttachmentDraftKey(
-    environmentId,
-    threadId,
-    props.requestId,
-    props.question.id,
-  );
-  const attachments = drafts[key]?.attachments ?? [];
+  if (props.question.allowCustomAnswer === false) return null;
+  // The note field renders without a selected thread; only attachments need one.
+  const thread = selectedThread
+    ? { environmentId: selectedThread.environmentId, threadId: selectedThread.id }
+    : null;
+  const capabilities = thread ? configs.get(thread.environmentId)?.environment.capabilities : null;
+  const canAttach = thread !== null && capabilities !== undefined && capabilities !== null;
+  const key = thread
+    ? questionAttachmentDraftKey(
+        thread.environmentId,
+        thread.threadId,
+        props.requestId,
+        props.question.id,
+      )
+    : null;
+  const attachments = (key ? drafts[key]?.attachments : undefined) ?? [];
   const pick = async (kind: "media" | "files") => {
+    if (!key) return;
     const scope = pickerScope.current;
     changeQuestionAttachmentPreparation(key, 1);
     const picked = await settlePromise(async () => {
@@ -174,63 +181,74 @@ export function QuestionAttachments(props: {
   };
   return (
     <View className="gap-2">
-      {canAttach ? (
-        <ComposerAttachmentButton
-          disabled={props.disabled}
-          supportsFiles
-          onPickMedia={() => pick("media")}
-          onPickFiles={() => pick("files")}
-        />
+      {thread && key ? (
+        <>
+          <ComposerAttachmentStrip
+            environmentId={thread.environmentId}
+            attachments={attachments}
+            onRemove={(id) => {
+              if (!props.disabled) removeComposerDraftAttachment(key, id);
+            }}
+            onPressPreview={setPreviewFile}
+            onPressVideo={(attachment, sourceIdentifier) =>
+              setPreviewVideo({ type: "local", attachment, sourceIdentifier })
+            }
+            onPressDocument={(attachment) =>
+              navigation.navigate("ThreadAttachment", {
+                environmentId: String(thread.environmentId),
+                threadId: String(thread.threadId),
+                attachmentId: attachment.id,
+                name: attachment.name,
+                mimeType: attachment.mimeType,
+                sizeBytes: String(attachment.sizeBytes),
+                draftKey: key,
+              })
+            }
+          />
+          <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
+          <VideoPreviewModal source={previewVideo} onRequestClose={() => setPreviewVideo(null)} />
+        </>
       ) : null}
-      <ComposerAttachmentStrip
-        environmentId={environmentId}
-        attachments={attachments}
-        onRemove={(id) => {
-          if (!props.disabled) removeComposerDraftAttachment(key, id);
-        }}
-        onPressPreview={setPreviewFile}
-        onPressVideo={(attachment, sourceIdentifier) =>
-          setPreviewVideo({ type: "local", attachment, sourceIdentifier })
-        }
-        onPressDocument={(attachment) =>
-          navigation.navigate("ThreadAttachment", {
-            environmentId: String(environmentId),
-            threadId: String(threadId),
-            attachmentId: attachment.id,
-            name: attachment.name,
-            mimeType: attachment.mimeType,
-            sizeBytes: String(attachment.sizeBytes),
-            draftKey: key,
-          })
-        }
-      />
-      <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
-      <VideoPreviewModal source={previewVideo} onRequestClose={() => setPreviewVideo(null)} />
-      <TextInputWrapper onPaste={paste}>
-        <TextInput
-          ref={inputRef}
-          defaultValue={initialText}
-          multiline={props.question.initialAnswer !== undefined}
-          submitBehavior={props.question.initialAnswer !== undefined ? "newline" : undefined}
-          editable={!props.disabled}
-          onChangeText={(text) => {
-            nativeText.current = text;
-            props.onChangeText(text);
-          }}
-          onFocus={() => {
-            focusedRef.current = true;
-            onInputFocusChange?.(true);
-          }}
-          onBlur={() => {
-            focusedRef.current = false;
-            onInputFocusChange?.(false);
-          }}
-          placeholder={
-            props.question.options.length > 0 ? "Add a note (optional)" : "Type your answer"
-          }
-          className="min-h-[54px] rounded-2xl border border-input-border bg-input px-3.5 py-3 font-sans text-base text-foreground"
-        />
-      </TextInputWrapper>
+      {/* Styled like the composer: rounded surface, attach button inline, multi-line text. */}
+      <View className="flex-row items-end rounded-[27px] border border-composer-border bg-composer-surface">
+        {canAttach ? (
+          <ComposerAttachmentButton
+            disabled={props.disabled}
+            supportsFiles
+            onPickMedia={() => pick("media")}
+            onPickFiles={() => pick("files")}
+          />
+        ) : null}
+        <View className="min-w-0 flex-1">
+          <TextInputWrapper onPaste={paste}>
+            <TextInput
+              ref={inputRef}
+              defaultValue={initialText}
+              multiline
+              editable={!props.disabled}
+              onChangeText={(text) => {
+                nativeText.current = text;
+                props.onChangeText(text);
+              }}
+              onFocus={() => {
+                focusedRef.current = true;
+                onInputFocusChange?.(true);
+              }}
+              onBlur={() => {
+                focusedRef.current = false;
+                onInputFocusChange?.(false);
+              }}
+              placeholder={
+                props.question.options.length > 0 ? "Add a note (optional)" : "Type your answer"
+              }
+              className={cn(
+                "max-h-40 min-h-[44px] py-3 pr-4 font-sans text-base text-foreground",
+                canAttach ? "pl-1" : "pl-4",
+              )}
+            />
+          </TextInputWrapper>
+        </View>
+      </View>
     </View>
   );
 }
