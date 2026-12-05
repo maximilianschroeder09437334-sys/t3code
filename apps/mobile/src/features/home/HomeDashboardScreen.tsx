@@ -55,6 +55,9 @@ import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { ThreadListV2PendingRow } from "../threads/thread-list-v2-items";
 import { setHomeComposerOpen } from "../threads/new-task-flow-state";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
+import { ThreadPrBadge } from "../threads/ThreadPrBadge";
+import { useThreadPr } from "../../state/use-thread-pr";
+import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
 import {
   threadSearchMatchKey,
@@ -135,6 +138,11 @@ export function HomeDashboardScreen(props: {
   /** iOS: the environment and project filter pills, which the native toolbar does not hold. */
   readonly filters: ReactNode;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
+  /** A row's pull request chip opens that pull request, or the thread's list of them. */
+  readonly onOpenThreadPullRequests: (
+    thread: EnvironmentThreadShell,
+    pr: ThreadPrPresentation,
+  ) => void;
   readonly onOpenStartedThread: (thread: {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
@@ -306,6 +314,7 @@ export function HomeDashboardScreen(props: {
       selected={scopedThreadKey(row.thread.environmentId, row.thread.id) === selectedThreadKey}
       fullSwipeWidth={surfaceLayout.fullSwipeWidth}
       onOpen={() => props.onOpenThread(row.thread)}
+      onOpenPullRequests={props.onOpenThreadPullRequests}
       onSettle={() => props.onSettleThread(row.thread)}
       onSnooze={(until) => props.onSnoozeThread(row.thread, until)}
     />
@@ -468,6 +477,7 @@ export function HomeDashboardScreen(props: {
           selectedThreadKey={selectedThreadKey}
           searchMatchByKey={props.searchMatchByKey}
           searchQuery={props.searchQuery}
+          onOpenPullRequests={props.onOpenThreadPullRequests}
         />
       </HomeScrollView>
       <HomeComposer
@@ -505,12 +515,14 @@ function HomeDashboardRow(props: {
   /** The width a full swipe travels: the row's own width in the sidebar column. */
   readonly fullSwipeWidth: number;
   readonly onOpen: () => void;
+  readonly onOpenPullRequests: (thread: EnvironmentThreadShell, pr: ThreadPrPresentation) => void;
   readonly onSettle: () => Promise<boolean>;
   readonly onSnooze: (until: string) => Promise<boolean>;
 }) {
   const { thread } = props;
   const draft = useComposerDraft(scopedThreadKey(thread.environmentId, thread.id));
   const hasUnsentDraft = composerDraftHasUserContent(draft);
+  const pr = useThreadPr(thread);
   const hasSeenDone =
     props.section === "done" &&
     thread.lastVisitedAt != null &&
@@ -650,6 +662,18 @@ function HomeDashboardRow(props: {
                   query={props.searchQuery}
                   selected={props.selected}
                 />
+              ) : null}
+              {pr ? (
+                <View className="flex-row items-center justify-end gap-2">
+                  <ThreadPrBadge
+                    pr={pr}
+                    onPress={() => {
+                      close();
+                      props.onOpenPullRequests(thread, pr);
+                    }}
+                    mutedIconTintClassName="accent-foreground-muted"
+                  />
+                </View>
               ) : null}
               {/* Only rows that need you read the thread's requests; that subscribes to the thread. */}
               {props.section === "needs" ? <HomeDashboardRequest thread={thread} /> : null}

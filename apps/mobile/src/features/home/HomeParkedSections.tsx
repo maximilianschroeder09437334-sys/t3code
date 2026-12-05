@@ -17,6 +17,9 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { ThreadPrBadge } from "../threads/ThreadPrBadge";
+import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
+import { useThreadPr } from "../../state/use-thread-pr";
 import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
@@ -34,6 +37,24 @@ interface ParkedShelfPaging {
   readonly retry: () => void;
 }
 
+/** A snoozed row's pull request chip, as the Chats list's card rows show it. */
+function ParkedPrBadge(props: {
+  readonly thread: EnvironmentThreadShell;
+  readonly onOpen: (thread: EnvironmentThreadShell, pr: ThreadPrPresentation) => void;
+}) {
+  const pr = useThreadPr(props.thread);
+  if (!pr) return null;
+  return (
+    <View className="flex-row justify-end">
+      <ThreadPrBadge
+        pr={pr}
+        onPress={() => props.onOpen(props.thread, pr)}
+        mutedIconTintClassName="accent-foreground-muted"
+      />
+    </View>
+  );
+}
+
 function ParkedGroup(props: {
   readonly kind: ParkedKind;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -49,6 +70,7 @@ function ParkedGroup(props: {
   readonly selectedThreadKey?: string | null;
   readonly searchMatchByKey?: ReadonlyMap<string, EnvironmentThreadSearchMatch>;
   readonly searchQuery?: string;
+  readonly onOpenPullRequests: (thread: EnvironmentThreadShell, pr: ThreadPrPresentation) => void;
 }) {
   const { open, paging } = props;
   const visible = props.kind === "settled" ? props.threads.slice(0, props.shown) : props.threads;
@@ -118,6 +140,9 @@ function ParkedGroup(props: {
                     .filter(Boolean)
                     .join(" · ")}
                 </Text>
+                {props.kind === "snoozed" ? (
+                  <ParkedPrBadge thread={thread} onOpen={props.onOpenPullRequests} />
+                ) : null}
               </Pressable>
             </HomeThreadActionMenu>
           ))
@@ -160,6 +185,7 @@ export function HomeParkedSections(props: {
   /** The message each thread listed only for its messages matched, by thread key. */
   readonly searchMatchByKey?: ReadonlyMap<string, EnvironmentThreadSearchMatch>;
   readonly searchQuery?: string;
+  readonly onOpenPullRequests: (thread: EnvironmentThreadShell, pr: ThreadPrPresentation) => void;
 }) {
   const [open, setOpen] = useState({ snoozed: false, settled: false });
   const [settledShown, setSettledShown] = useState(HOME_SETTLED_PAGE_SIZE);
@@ -192,6 +218,7 @@ export function HomeParkedSections(props: {
     selectedThreadKey: props.selectedThreadKey,
     searchMatchByKey: props.searchMatchByKey,
     searchQuery: props.searchQuery,
+    onOpenPullRequests: props.onOpenPullRequests,
   };
   return (
     <View className="gap-1 border-t border-border pt-3">

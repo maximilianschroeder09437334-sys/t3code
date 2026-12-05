@@ -35,6 +35,7 @@ import {
   sortHomeProjectScopes,
 } from "./homeThreadList";
 import { ThreadListFilters } from "./ThreadListFilters";
+import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useThreadListSearchMatches } from "../threads/useThreadListSearchMatches";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
@@ -120,6 +121,7 @@ export function HomeRouteScreen() {
     regenerateThreadTitle,
     unsettleThread,
   } = useThreadListActions();
+  const openThreadPullRequests = useOpenThreadPullRequests();
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
@@ -272,6 +274,7 @@ export function HomeRouteScreen() {
           ) : null
         }
         onOpenThread={handleSelectThread}
+        onOpenThreadPullRequests={openThreadPullRequests}
         onOpenStartedThread={(thread) =>
           selectThreadRoute({
             environmentId: String(thread.environmentId),

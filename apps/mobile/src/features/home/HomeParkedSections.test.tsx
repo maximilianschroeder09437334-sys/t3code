@@ -44,6 +44,9 @@ vi.mock("../../state/olderSettledShelf", () => ({
   },
   useOlderSettledShelfGrowth: () => undefined,
 }));
+vi.mock("../../state/use-thread-pr", () => ({ useThreadPr: () => null }));
+vi.mock("../threads/ThreadPrBadge", () => ({ ThreadPrBadge: () => null }));
+vi.mock("../threads/thread-search-match", () => ({ ThreadSearchMatchExcerpt: () => null }));
 vi.mock("./HomeThreadActionMenu", () => ({
   HomeThreadActionMenu: ({ children }: Children) => <div>{children}</div>,
 }));
@@ -86,6 +89,7 @@ function mount(localSettled: number, searching = false) {
         projectNames={new Map()}
         onOpen={() => undefined}
         actions={{} as never}
+        onOpenPullRequests={() => undefined}
       />,
     ),
   );
