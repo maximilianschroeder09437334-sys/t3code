@@ -403,6 +403,18 @@
       "types": "./src/state/threadUndo.ts",
       "default": "./src/state/threadUndo.ts"
     },
+    "./state/checklist": {
+      "types": "./src/state/checklist.ts",
+      "default": "./src/state/checklist.ts"
+    },
+    "./state/checklist-tree": {
+      "types": "./src/state/checklistTree.ts",
+      "default": "./src/state/checklistTree.ts"
+    },
+    "./state/home-project-selection": {
+      "types": "./src/state/homeProjectSelection.ts",
+      "default": "./src/state/homeProjectSelection.ts"
+    },
     "./state/thread-supersession": {
       "types": "./src/state/threadSupersession.ts",
       "default": "./src/state/threadSupersession.ts"
