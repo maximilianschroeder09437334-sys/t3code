@@ -43,8 +43,12 @@ export function UpdateInstalledNotice() {
         handled.current.get(environment.environmentId) ??
         lastSeen[environment.environmentId] ??
         null;
-      const decision = decideUpdateInstalledToast({ lastSeenVersion: previous, serverVersion });
-      if (previous === decision.remember) continue;
+      const decision = decideUpdateInstalledToast({
+        lastSeenVersion: previous,
+        serverVersion,
+        updateInFlight: environment.serverConfig?.safeUpdate !== undefined,
+      });
+      if (decision.remember === null || previous === decision.remember) continue;
       handled.current.set(environment.environmentId, decision.remember);
       seen[environment.environmentId] = decision.remember;
       if (decision.show) setVersion(serverVersion);

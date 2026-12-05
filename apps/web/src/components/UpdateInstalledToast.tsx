@@ -38,15 +38,18 @@ function rememberVersion(environmentId: string, version: string) {
 export function UpdateInstalledToast() {
   const gt = useGT();
   const environmentId = useAtomValue(primaryEnvironmentIdAtom);
-  const serverVersion = useAtomValue(primaryServerConfigAtom)?.environment.serverVersion ?? null;
+  const serverConfig = useAtomValue(primaryServerConfigAtom);
+  const serverVersion = serverConfig?.environment.serverVersion ?? null;
+  const updateInFlight = serverConfig?.safeUpdate !== undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the imperative toast and the stored last-seen version in step with the server version
   useEffect(() => {
     if (environmentId === null || serverVersion === null) return;
     const decision = decideUpdateInstalledToast({
       lastSeenVersion: readLastSeenVersion(environmentId),
       serverVersion,
+      updateInFlight,
     });
-    rememberVersion(environmentId, decision.remember);
+    if (decision.remember !== null) rememberVersion(environmentId, decision.remember);
     if (!decision.show) return;
     toastManager.add(
       stackedThreadToast({
@@ -56,6 +59,6 @@ export function UpdateInstalledToast() {
         timeout: UPDATE_INSTALLED_TOAST_MS,
       }),
     );
-  }, [environmentId, serverVersion, gt]);
+  }, [environmentId, serverVersion, updateInFlight, gt]);
   return null;
 }

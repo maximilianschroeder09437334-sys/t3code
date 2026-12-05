@@ -51,17 +51,23 @@ export interface SafeUpdateBannerModel {
 }
 
 /**
- * What the update banner shows. `connected` false means the server is gone: during an update that
- * is the restart, so the last phase it reported decides, and a closing phase shows the restart
- * notice. A new connection delivers a fresh status (or none) and clears it.
+ * How long a lost server still counts as the update's restart: install, restart and the new
+ * version's check with room to spare. Past it the real "unavailable" warning shows again.
+ */
+export const SAFE_UPDATE_RESTART_NOTICE_LIMIT_MS = 10 * 60_000;
+
+/**
+ * What the update banner shows. Disconnected in a closing phase is the restart (amber notice);
+ * disconnected earlier is not the update's doing, so no banner. A connected `restarting` is the
+ * new version checking itself, so it stays the calm banner.
  */
 export function safeUpdateBannerModel(
   status: SafeUpdateStatus | null | undefined,
   connected: boolean,
 ): SafeUpdateBannerModel | null {
   if (status === null || status === undefined) return null;
-  const restarting =
-    status.phase === "restarting" || (!connected && CLOSING_PHASES.has(status.phase));
+  if (!connected && !CLOSING_PHASES.has(status.phase)) return null;
+  const restarting = !connected;
   const current = restarting ? "restarting" : STEP_OF_PHASE[status.phase];
   const currentIndex = SAFE_UPDATE_STEPS.indexOf(current);
   return {
@@ -119,12 +125,16 @@ export function updateVersionLabel(version: string): string {
 
 /**
  * Whether to tell the user an update arrived: the server runs another version than the one this
- * device last saw. The first sighting only records. Persist `remember` and show at most once.
+ * device last saw. The first sighting only records. While an update is still in flight nothing is
+ * decided or recorded (`remember` null): the new version may still roll back, and the old one must
+ * then not count as new. Persist a non-null `remember` and show at most once.
  */
 export function decideUpdateInstalledToast(input: {
   readonly lastSeenVersion: string | null;
   readonly serverVersion: string;
-}): { readonly show: boolean; readonly remember: string } {
+  readonly updateInFlight?: boolean;
+}): { readonly show: boolean; readonly remember: string | null } {
+  if (input.updateInFlight === true) return { show: false, remember: null };
   return {
     show: input.lastSeenVersion !== null && input.lastSeenVersion !== input.serverVersion,
     remember: input.serverVersion,

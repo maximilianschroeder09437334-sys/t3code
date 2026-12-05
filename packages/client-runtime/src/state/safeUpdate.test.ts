@@ -40,9 +40,10 @@ describe("safeUpdateBannerModel", () => {
     );
   });
 
-  it("warns about the restart once the server reports it", () => {
+  it("stays calm while a connected new version checks itself after the restart", () => {
+    // The new server reports `restarting` during its verdict wait: T3 already runs again.
     const model = safeUpdateBannerModel(status("restarting", { etaSeconds: 60 }), true);
-    expect(model?.kind).toBe("restarting");
+    expect(model?.kind).toBe("updating");
     expect(states(model)).toBe("checking:done saving:done installing:done restarting:now");
     expect(model?.minutesLeft).toBe(1);
   });
@@ -54,9 +55,10 @@ describe("safeUpdateBannerModel", () => {
     expect(lost?.minutesLeft).toBeNull();
   });
 
-  it("keeps the update banner when a connection is lost before the server closes", () => {
-    expect(safeUpdateBannerModel(status("holding"), false)?.kind).toBe("updating");
-    expect(safeUpdateBannerModel(status("preparing"), false)?.kind).toBe("updating");
+  it("drops the banner when a connection is lost before the server closes", () => {
+    // Not the update's restart: the unavailable warning must be free to show.
+    expect(safeUpdateBannerModel(status("holding"), false)).toBeNull();
+    expect(safeUpdateBannerModel(status("preparing"), false)).toBeNull();
   });
 });
 
@@ -143,5 +145,20 @@ describe("decideUpdateInstalledToast", () => {
       serverVersion: "0.1.9.35",
     });
     expect(again.show).toBe(false);
+  });
+
+  it("decides and records nothing while an update is in flight, so a rollback shows no toast", () => {
+    // Verdict wait on the new version: not recorded yet.
+    expect(
+      decideUpdateInstalledToast({
+        lastSeenVersion: "0.1.9.34",
+        serverVersion: "0.1.9.35",
+        updateInFlight: true,
+      }),
+    ).toEqual({ show: false, remember: null });
+    // Rolled back: the old version is what this device last recorded, so no toast.
+    expect(
+      decideUpdateInstalledToast({ lastSeenVersion: "0.1.9.34", serverVersion: "0.1.9.34" }).show,
+    ).toBe(false);
   });
 });

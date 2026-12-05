@@ -26,6 +26,7 @@ import { Button } from "../ui/button";
 import { ServerUpdateAction, serverUpdateStageLabel } from "../ServerUpdateAction";
 import { useAutoBalanceUpdateBanner } from "./useAutoBalanceUpdateBanner";
 import { useSafeUpdateBannerItem } from "./SafeUpdateBanner";
+import { SAFE_UPDATE_RESTART_NOTICE_LIMIT_MS } from "@t3tools/client-runtime/state/safe-update";
 import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
 import {
   dismissServerUpdateFailure,
@@ -84,6 +85,11 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     activeReconnectingEnvironmentId,
     ENVIRONMENT_RECONNECT_WARNING_GRACE_MS,
   );
+  // A restart that never comes back stops counting as the update's restart after this.
+  const safeUpdateRestartNoticeExpired = useEnvironmentStateHeldFor(
+    activeReconnectingEnvironmentId,
+    SAFE_UPDATE_RESTART_NOTICE_LIMIT_MS,
+  );
   const handleReconnectActiveEnvironment = async (environmentId: EnvironmentId) => {
     // A retry does nothing while the environment is switched off.
     const result =
@@ -137,7 +143,9 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   );
   const autoBalanceUpdateBanner = useAutoBalanceUpdateBanner(autoUpdateEnvironments);
   // The server's own update closes it, so losing it then is the restart the banner announces.
-  const safeUpdateBanner = useSafeUpdateBannerItem(serverConfig, !activeEnvironmentUnavailable);
+  // While disconnected it only exists in a closing phase, so then it is the restart notice.
+  const safeUpdateBannerItem = useSafeUpdateBannerItem(serverConfig, !activeEnvironmentUnavailable);
+  const safeUpdateBanner = safeUpdateRestartNoticeExpired ? null : safeUpdateBannerItem;
   const versionMismatch = resolveServerConfigVersionMismatch(serverConfig);
   const versionMismatchServerLabel =
     hasMultipleRegisteredEnvironments && activeThreadEnvironmentId !== null

@@ -6,6 +6,7 @@ import {
   type ServerConfigStreamEvent,
   type ServerLifecycleLegacyThreadMigrationPayload,
   type ServerLifecycleWelcomePayload,
+  type SafeUpdateStatus,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -191,6 +192,14 @@ export const themeServerEnvironmentThemesAtom = Atom.make(
 export const themeServerSettingsAtom = Atom.make(
   (get): ServerSettings => get(themeServerConfigAtom)?.settings ?? DEFAULT_SERVER_SETTINGS,
 ).pipe(Atom.withLabel("web-theme-server-settings"));
+
+/** One environment's running safe update, so readers skip every other config change. */
+export const environmentSafeUpdateAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get): SafeUpdateStatus | null =>
+      get(serverEnvironment.configValueAtom(environmentId))?.safeUpdate ?? null,
+  ).pipe(Atom.withLabel(`web-environment-safe-update:${environmentId}`)),
+);
 
 export const providersIgnoringCheckedAtAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): ReadonlyArray<ServerProvider> =>
