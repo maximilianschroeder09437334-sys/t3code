@@ -1,8 +1,12 @@
 import type { ChecklistItem, ChecklistStatus } from "@t3tools/contracts";
 
 import {
+  buildChecklistTree,
   flattenChecklistTree,
+  isChecklistItemListed,
   isFinishedChecklistItem,
+  isUnderHiddenItem,
+  type ChecklistFilter,
   type ChecklistNode,
   type ChecklistRow,
 } from "./checklistTree.ts";
@@ -76,21 +80,109 @@ export function countChecklistItems(items: ReadonlyArray<ChecklistItem>): Checkl
 
 /**
  * Counts of the items the Now view leaves out (to do, done, dropped) within the chosen projects.
- * Hidden items are not counted.
+ * Only items the By workstream list would show are counted: not hidden ones, not finished ones in a
+ * settled chain, not items under a hidden parent.
  */
 export function countOutsideNow(
   items: ReadonlyArray<ChecklistItem>,
-  projectTitles: ReadonlyArray<string>,
+  filter: Pick<ChecklistFilter, "projectTitles" | "chainSettled">,
 ): ChecklistCounts {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const listFilter: ChecklistFilter = { ...filter, showFinished: false };
   return countChecklistItems(
     items.filter(
       (item) =>
-        !item.hidden &&
         !isNowChecklistItem(item) &&
-        (projectTitles.length === 0 ||
-          (item.project !== null && projectTitles.includes(item.project))),
+        isChecklistItemListed(item, listFilter) &&
+        !isUnderHiddenItem(item, byId),
     ),
   );
+}
+
+export const EMPTY_CHECKLIST_COUNTS: ChecklistCounts = {
+  running: 0,
+  waiting: 0,
+  todo: 0,
+  done: 0,
+  dropped: 0,
+};
+
+const NO_COLLAPSED: ReadonlySet<number> = new Set();
+
+/**
+ * The Now view's rows. It ignores the collapse state of By workstream: a running child of a
+ * to-do parent that was collapsed there must still show.
+ */
+export function flattenNowRows(nodes: ReadonlyArray<ChecklistNode>): ReadonlyArray<ChecklistRow> {
+  return flattenChecklistTree(nodes, NO_COLLAPSED);
+}
+
+/** One environment's checklist as a view lists it. */
+export type ChecklistEnvironmentView =
+  | {
+      readonly kind: "now";
+      readonly rows: ReadonlyArray<ChecklistRow>;
+      /** What the Now view leaves out, shown as one quiet line. */
+      readonly quiet: ChecklistCounts;
+    }
+  | { readonly kind: "workstream"; readonly groups: ReadonlyArray<ChecklistWorkstream> };
+
+export function buildChecklistEnvironmentView(
+  items: ReadonlyArray<ChecklistItem>,
+  options: {
+    readonly mode: ChecklistViewMode;
+    readonly projectTitles: ReadonlyArray<string>;
+    readonly showFinished: boolean;
+    readonly chainSettled: ChecklistFilter["chainSettled"];
+  },
+): ChecklistEnvironmentView {
+  const { projectTitles, chainSettled } = options;
+  if (options.mode === "now") {
+    const tree = buildChecklistTree(items, {
+      projectTitles,
+      showFinished: false,
+      chainSettled,
+      include: isNowChecklistItem,
+    });
+    return {
+      kind: "now",
+      rows: flattenNowRows(tree),
+      quiet: countOutsideNow(items, { projectTitles, chainSettled }),
+    };
+  }
+  const tree = buildChecklistTree(items, {
+    projectTitles,
+    showFinished: options.showFinished,
+    chainSettled,
+    // By workstream leaves finished items to "Show finished".
+    include: options.showFinished ? undefined : (item) => !isFinishedChecklistItem(item),
+  });
+  return { kind: "workstream", groups: groupChecklistByWorkstream(tree) };
+}
+
+/** Folds the environments' views into one, so the empty message and quiet line show once. */
+export function summarizeChecklistViews(views: Iterable<ChecklistEnvironmentView>): {
+  readonly listed: boolean;
+  readonly rows: number;
+  readonly quiet: ChecklistCounts;
+} {
+  let listed = false;
+  let rows = 0;
+  const quiet = { ...EMPTY_CHECKLIST_COUNTS };
+  for (const view of views) {
+    listed = true;
+    if (view.kind === "workstream") {
+      rows += view.groups.length;
+      continue;
+    }
+    rows += view.rows.length;
+    quiet.running += view.quiet.running;
+    quiet.waiting += view.quiet.waiting;
+    quiet.todo += view.quiet.todo;
+    quiet.done += view.quiet.done;
+    quiet.dropped += view.quiet.dropped;
+  }
+  return { listed, rows, quiet };
 }
 
 /** The quiet line under the Now view: what is not listed, as "5 to do · 12 done". */

@@ -1,26 +1,23 @@
 import {
-  buildChecklistTree,
   createChainSettledResolver,
-  flattenChecklistTree,
   isFinishedChecklistItem,
   type ChecklistRow,
 } from "@t3tools/client-runtime/state/checklist-tree";
 import {
+  buildChecklistEnvironmentView,
   CHECKLIST_VIEW_CONFIG,
   checklistStatusLabel,
-  countOutsideNow,
   formatQuietCounts,
   formatWorkstreamCounts,
-  groupChecklistByWorkstream,
-  isNowChecklistItem,
   isWaitingOnUser,
   nextChecklistLimit,
   pageWorkstreamRows,
+  summarizeChecklistViews,
+  type ChecklistEnvironmentView,
   type ChecklistViewMode,
-  type ChecklistWorkstream,
 } from "@t3tools/client-runtime/state/checklist-view";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ChecklistStatus, EnvironmentId } from "@t3tools/contracts";
+import type { ChecklistSnapshot, ChecklistStatus, EnvironmentId } from "@t3tools/contracts";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -35,7 +32,7 @@ import {
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
-import { setChecklistItemHidden, useChecklistSnapshot } from "../../state/checklist";
+import { setChecklistItemHidden, useChecklistSnapshots } from "../../state/checklist";
 import { Button } from "../ui/button";
 
 const STATUS_ICON: Record<ChecklistStatus, { icon: typeof CircleIcon; className: string }> = {
@@ -139,53 +136,34 @@ function ChecklistRowView(props: {
   );
 }
 
+/** One environment's part of the checklist: its view, or why it has none. */
+interface ChecklistSection {
+  readonly environmentId: EnvironmentId;
+  readonly state: ChecklistSnapshot["state"];
+  readonly view: ChecklistEnvironmentView | null;
+  readonly threadsById: ReadonlyMap<string, EnvironmentThreadShell>;
+}
+
 function toggled<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
   const next = new Set(set);
   if (!next.delete(value)) next.add(value);
   return next;
 }
 
-/** One environment's checklist. Renders nothing for an environment without a checklist. */
+/** One environment's checklist, as its view lists it. */
 function EnvironmentChecklist(props: {
   readonly environmentId: EnvironmentId;
-  readonly mode: ChecklistViewMode;
-  readonly projectTitles: ReadonlyArray<string>;
+  readonly view: ChecklistEnvironmentView;
+  readonly threadsById: ReadonlyMap<string, EnvironmentThreadShell>;
   readonly showFinished: boolean;
-  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
-  /** Say so when there is no checklist; with several environments only those that have one show. */
-  readonly showHint: boolean;
 }) {
-  const snapshot = useChecklistSnapshot(props.environmentId);
+  const { view, threadsById } = props;
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const [expandedItems, setExpandedItems] = useState<ReadonlySet<number>>(new Set());
   const [openWorkstreams, setOpenWorkstreams] = useState<ReadonlySet<string>>(new Set());
   const [limits, setLimits] = useState<ReadonlyMap<string, number>>(new Map());
-  const threads = props.threads.filter((thread) => thread.environmentId === props.environmentId);
-  const chainSettled = createChainSettledResolver(threads, { threadsLoaded: threads.length > 0 });
-  if (snapshot === null) return null;
-  if (snapshot.state !== "ok") {
-    return props.showHint ? (
-      <p className="py-1 text-sm text-muted-foreground">
-        {snapshot.state === "disabled"
-          ? "The checklist is turned off. Set its file in the server settings."
-          : "No checklist yet. Agents add items with the checklist tool."}
-      </p>
-    ) : null;
-  }
-  const nowMode = props.mode === "now";
-  const tree = buildChecklistTree(snapshot.items, {
-    projectTitles: props.projectTitles,
-    showFinished: !nowMode && props.showFinished,
-    chainSettled,
-    // Now lists waiting and running items; By workstream leaves finished ones to "Show finished".
-    include: nowMode
-      ? isNowChecklistItem
-      : props.showFinished
-        ? undefined
-        : (item) => !isFinishedChecklistItem(item),
-  });
-  const threadsById = new Map(threads.map((thread) => [thread.id as string, thread]));
+  const nowMode = view.kind === "now";
   const renderRow = (row: ChecklistRow) => {
     const ownerThread =
       row.item.ownerThreadId === null ? undefined : threadsById.get(row.item.ownerThreadId);
@@ -205,29 +183,12 @@ function EnvironmentChecklist(props: {
       />
     );
   };
-  if (nowMode) {
-    const rows = flattenChecklistTree(tree, collapsed);
-    const quiet = formatQuietCounts(countOutsideNow(snapshot.items, props.projectTitles));
-    return (
-      <>
-        <ul>
-          {rows.map(renderRow)}
-          {rows.length === 0 ? (
-            <li className="py-1 text-sm text-muted-foreground">
-              Nothing is running or waiting on you.
-            </li>
-          ) : null}
-        </ul>
-        {quiet ? <p className="pt-1 text-xs text-muted-foreground">{quiet}</p> : null}
-      </>
-    );
-  }
-  const groups = groupChecklistByWorkstream(tree);
-  const workstreamKey = (group: ChecklistWorkstream) => group.ws;
+  if (view.kind === "now") return <ul>{view.rows.map(renderRow)}</ul>;
+  const { groups } = view;
   return (
     <ul>
       {groups.map((group) => {
-        const key = workstreamKey(group);
+        const key = group.ws;
         const open = openWorkstreams.has(key);
         const page = pageWorkstreamRows(
           group,
@@ -286,9 +247,6 @@ function EnvironmentChecklist(props: {
           </li>
         );
       })}
-      {groups.length === 0 ? (
-        <li className="py-1 text-sm text-muted-foreground">Nothing to show here.</li>
-      ) : null}
     </ul>
   );
 }
@@ -302,16 +260,37 @@ export function HomeChecklist(props: {
   readonly projectTitles: ReadonlyArray<string>;
   readonly showFinished: boolean;
   readonly onShowFinishedChange: (showFinished: boolean) => void;
+  readonly mode: ChecklistViewMode;
+  readonly onModeChange: (mode: ChecklistViewMode) => void;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
 }) {
-  const [mode, setMode] = useState<ChecklistViewMode>("now");
+  const { mode } = props;
+  const snapshots = useChecklistSnapshots(props.environmentIds);
+  const sections = snapshots.flatMap(({ environmentId, snapshot }): ChecklistSection[] => {
+    if (snapshot === null) return [];
+    if (snapshot.state !== "ok")
+      return [{ environmentId, state: snapshot.state, view: null, threadsById: new Map() }];
+    const threads = props.threads.filter((thread) => thread.environmentId === environmentId);
+    const view = buildChecklistEnvironmentView(snapshot.items, {
+      mode,
+      projectTitles: props.projectTitles,
+      showFinished: props.showFinished,
+      chainSettled: createChainSettledResolver(threads, { threadsLoaded: threads.length > 0 }),
+    });
+    const threadsById = new Map(threads.map((thread) => [thread.id as string, thread]));
+    return [{ environmentId, state: snapshot.state, view, threadsById }];
+  });
+  const merged = summarizeChecklistViews(
+    sections.flatMap((section) => (section.view === null ? [] : [section.view])),
+  );
+  const quiet = mode === "now" ? formatQuietCounts(merged.quiet) : "";
   const modeButton = (value: ChecklistViewMode, label: string) => (
     <Button
       size="xs"
       variant={mode === value ? "secondary" : "ghost-muted"}
       aria-pressed={mode === value}
-      onClick={() => setMode(value)}
+      onClick={() => props.onModeChange(value)}
     >
       {label}
     </Button>
@@ -337,18 +316,32 @@ export function HomeChecklist(props: {
         ) : null}
       </div>
       <div className="max-h-72 overflow-y-auto">
-        {props.environmentIds.map((environmentId) => (
-          <EnvironmentChecklist
-            key={environmentId}
-            environmentId={environmentId}
-            mode={mode}
-            projectTitles={props.projectTitles}
-            showFinished={props.showFinished}
-            threads={props.threads}
-            onOpenThread={props.onOpenThread}
-            showHint={props.environmentIds.length === 1}
-          />
-        ))}
+        {sections.map((section) =>
+          section.view === null ? (
+            props.environmentIds.length === 1 ? (
+              <p key={section.environmentId} className="py-1 text-sm text-muted-foreground">
+                {section.state === "disabled"
+                  ? "The checklist is turned off. Set its file in the server settings."
+                  : "No checklist yet. Agents add items with the checklist tool."}
+              </p>
+            ) : null
+          ) : (
+            <EnvironmentChecklist
+              key={section.environmentId}
+              environmentId={section.environmentId}
+              view={section.view}
+              threadsById={section.threadsById}
+              showFinished={props.showFinished}
+              onOpenThread={props.onOpenThread}
+            />
+          ),
+        )}
+        {merged.listed && merged.rows === 0 ? (
+          <p className="py-1 text-sm text-muted-foreground">
+            {mode === "now" ? "Nothing is running or waiting on you." : "Nothing to show here."}
+          </p>
+        ) : null}
+        {quiet ? <p className="pt-1 text-xs text-muted-foreground">{quiet}</p> : null}
       </div>
     </section>
   );

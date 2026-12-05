@@ -6,12 +6,16 @@ import {
   checklistStatusLabel,
   countChecklistItems,
   countOutsideNow,
+  EMPTY_CHECKLIST_COUNTS,
   formatQuietCounts,
+  flattenNowRows,
   formatWorkstreamCounts,
   groupChecklistByWorkstream,
   isNowChecklistItem,
   isWaitingOnUser,
   limitChecklistRows,
+  summarizeChecklistViews,
+  buildChecklistEnvironmentView,
   nextChecklistLimit,
   pageWorkstreamRows,
 } from "./checklistView.ts";
@@ -84,6 +88,47 @@ describe("Now view", () => {
   });
 });
 
+describe("Now rows and merged reports", () => {
+  it("shows a running child of a to-do parent even when By workstream collapsed the parent", () => {
+    const items = [item(1, { title: "Parent" }), item(2, { parent: 1, status: "doing" })];
+    const tree = buildChecklistTree(items, filter({ include: isNowChecklistItem }));
+    const collapsedInWorkstream = new Set([1]);
+    expect(flattenChecklistTree(tree, collapsedInWorkstream).map((row) => row.item.id)).toEqual([
+      1,
+    ]);
+    expect(flattenNowRows(tree).map((row) => row.item.id)).toEqual([1, 2]);
+  });
+
+  it("builds the Now view with the collapsed parent's running child and the quiet counts", () => {
+    const items = [
+      item(1, { title: "Parent" }),
+      item(2, { parent: 1, status: "doing" }),
+      item(3),
+      item(4, { status: "done", ownerThreadId: "settled" }),
+    ];
+    const view = buildChecklistEnvironmentView(items, {
+      mode: "now",
+      projectTitles: [],
+      showFinished: false,
+      chainSettled: (id) => id === "settled",
+    });
+    expect(view.kind === "now" && view.rows.map((row) => row.item.id)).toEqual([1, 2]);
+    expect(view.kind === "now" && formatQuietCounts(view.quiet)).toBe("2 to do");
+  });
+
+  it("summarizes several environments into one row total and one quiet count", () => {
+    const now = (todo: number, done: number) => ({
+      kind: "now" as const,
+      rows: [],
+      quiet: { ...EMPTY_CHECKLIST_COUNTS, todo, done },
+    });
+    const merged = summarizeChecklistViews([now(2, 0), now(1, 3)]);
+    expect(merged).toMatchObject({ rows: 0, listed: true });
+    expect(formatQuietCounts(merged.quiet)).toBe("3 to do · 3 done");
+    expect(summarizeChecklistViews([]).listed).toBe(false);
+  });
+});
+
 describe("counts", () => {
   const items = [
     item(1, { status: "doing" }),
@@ -116,6 +161,9 @@ describe("counts", () => {
 });
 
 describe("counts outside Now", () => {
+  const outside = (items: ChecklistItem[], extra: Partial<ChecklistFilter> = {}) =>
+    countOutsideNow(items, { projectTitles: [], chainSettled: () => false, ...extra });
+
   it("leaves out running, waiting, hidden and other-project items", () => {
     const items = [
       item(1, { status: "doing" }),
@@ -125,14 +173,33 @@ describe("counts outside Now", () => {
       item(5, { status: "done", hidden: true }),
       item(6, { project: "P2" }),
     ];
-    expect(countOutsideNow(items, ["P1"])).toEqual({
+    expect(outside(items, { projectTitles: ["P1"] })).toEqual({
       running: 0,
       waiting: 0,
       todo: 1,
       done: 1,
       dropped: 0,
     });
-    expect(countOutsideNow(items, []).todo).toBe(2);
+    expect(outside(items).todo).toBe(2);
+  });
+
+  it("leaves out finished items of a settled chain and items under a hidden parent", () => {
+    const items = [
+      item(1, { status: "done", ownerThreadId: "settled" }),
+      item(2, { status: "dropped", ownerThreadId: "settled" }),
+      item(3, { status: "done", ownerThreadId: "live" }),
+      item(4, { title: "Hidden parent", hidden: true }),
+      item(5, { parent: 4 }),
+      item(6, { parent: 5, status: "done" }),
+      item(7, { status: "todo", ownerThreadId: "settled" }),
+    ];
+    expect(outside(items, { chainSettled: (id) => id === "settled" })).toEqual({
+      running: 0,
+      waiting: 0,
+      todo: 1,
+      done: 1,
+      dropped: 0,
+    });
   });
 });
 

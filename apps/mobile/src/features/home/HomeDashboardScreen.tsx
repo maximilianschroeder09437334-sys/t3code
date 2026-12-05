@@ -325,13 +325,19 @@ export function HomeDashboardScreen(props: {
         accessibilityLabel="Show the checklist"
         accessibilityState={{ checked: props.showChecklist }}
         onPress={() => props.onShowChecklistChange(!props.showChecklist)}
+        className="flex-row items-center gap-1"
       >
+        {counts.needs + counts.waiting + counts.done + counts.wrapped + counts.running > 0 ? (
+          <Text className="text-xs text-foreground">·</Text>
+        ) : null}
+        <SymbolView
+          name="checkmark.circle"
+          size={12}
+          tintColorClassName={props.showChecklist ? "accent-primary" : "accent-icon-muted"}
+        />
         <Text
           className={`text-xs text-foreground ${props.showChecklist ? "font-semibold underline" : ""}`}
         >
-          {counts.needs + counts.waiting + counts.done + counts.wrapped + counts.running > 0
-            ? "· "
-            : ""}
           Checklist
         </Text>
       </Pressable>

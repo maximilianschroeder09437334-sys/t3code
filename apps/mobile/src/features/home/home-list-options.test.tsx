@@ -47,6 +47,7 @@ it("saves the scope from every update made in one event", async () => {
       projectKeys: ["env-1:project-1"],
       showChecklist: false,
       checklistShowFinished: false,
+      checklistView: "now",
       homeLayout: "grouped",
     },
   });
@@ -86,6 +87,7 @@ it("saves Home's layout next to the scope and restores it", async () => {
       projectKeys: [],
       showChecklist: false,
       checklistShowFinished: false,
+      checklistView: "now",
       homeLayout: "grouped",
     },
   });
@@ -130,12 +132,26 @@ it("saves and restores the project pills and the checklist toggles", async () =>
       projectKeys: ["a", "b"],
       showChecklist: true,
       checklistShowFinished: false,
+      checklistView: "now",
       homeLayout: "grouped",
     },
+  });
+  act(() => controls!.setChecklistView("workstream"));
+  expect(harness.saved.at(-1)).toMatchObject({
+    threadListFilters: { checklistView: "workstream" },
   });
   act(() => controls!.setSelectedProjectKeys(["b"]));
   expect(controls!.options.selectedProjectKey).toBe("b");
   act(() => root.unmount());
+
+  // The saved view mode restores.
+  const restored = await mount({
+    environmentId: null,
+    projectKey: null,
+    checklistView: "workstream",
+  });
+  expect(controls!.options.checklistView).toBe("workstream");
+  act(() => restored.unmount());
 
   // An older save with only a single project key restores as one selected pill.
   const legacy = await mount({ environmentId: null, projectKey: "legacy", homeLayout: "grouped" });

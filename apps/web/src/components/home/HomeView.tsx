@@ -118,6 +118,8 @@ const projectSelectionSchema = Schema.Array(Schema.String);
 const NO_PROJECTS: ReadonlyArray<string> = [];
 const SHOW_CHECKLIST_STORAGE_KEY = "t3code:home-show-checklist:v1";
 const SHOW_FINISHED_CHECKLIST_STORAGE_KEY = "t3code:home-checklist-show-finished:v1";
+const CHECKLIST_VIEW_STORAGE_KEY = "t3code:home-checklist-view:v1";
+const checklistViewSchema = Schema.Literals(["now", "workstream"]);
 
 function projectKeyOf(project: EnvironmentProject): string {
   return scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
@@ -170,6 +172,11 @@ export function HomeView() {
     SHOW_FINISHED_CHECKLIST_STORAGE_KEY,
     false,
     Schema.Boolean,
+  );
+  const [checklistView, setChecklistView] = useLocalStorage(
+    CHECKLIST_VIEW_STORAGE_KEY,
+    "now",
+    checklistViewSchema,
   );
   const [query, setQuery] = useState("");
   const [questionTextByThread, setQuestionTextByThread] = useState<Record<string, string>>({});
@@ -367,7 +374,9 @@ export function HomeView() {
               <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
               <p className="mt-1 text-sm text-muted-foreground">
                 <HomeCountSummary counts={counts} doneLabel="done since you looked" />
-                {" · "}
+                {homeCountSegments(counts, { done: "done since you looked" }).length > 0
+                  ? " · "
+                  : null}
                 <button
                   type="button"
                   aria-pressed={showChecklist}
@@ -433,6 +442,8 @@ export function HomeView() {
               projectTitles={selectedProjectTitles}
               showFinished={checklistShowFinished}
               onShowFinishedChange={setChecklistShowFinished}
+              mode={checklistView}
+              onModeChange={setChecklistView}
               threads={threads}
               onOpenThread={(thread) =>
                 void router.navigate({

@@ -1,3 +1,4 @@
+import type { ChecklistViewMode } from "@t3tools/client-runtime/state/checklist-view";
 import type { EnvironmentId, SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { DEFAULT_SIDEBAR_PROJECT_SORT_ORDER } from "@t3tools/contracts";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -17,6 +18,7 @@ export interface HomeListOptions {
   readonly selectedProjectKeys: ReadonlyArray<string>;
   readonly showChecklist: boolean;
   readonly checklistShowFinished: boolean;
+  readonly checklistView: ChecklistViewMode;
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly homeLayout: HomeLayout;
 }
@@ -32,6 +34,7 @@ function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
     selectedProjectKeys: filters?.projectKeys ?? (filters?.projectKey ? [filters.projectKey] : []),
     showChecklist: filters?.showChecklist ?? false,
     checklistShowFinished: filters?.checklistShowFinished ?? false,
+    checklistView: filters?.checklistView ?? "now",
     homeLayout: filters?.homeLayout ?? DEFAULT_HOME_LAYOUT,
     projectSortOrder:
       DEFAULT_SIDEBAR_PROJECT_SORT_ORDER === "manual"
@@ -72,6 +75,7 @@ export function HomeListOptionsProvider({
       next.selectedProjectKeys !== current.selectedProjectKeys ||
       next.showChecklist !== current.showChecklist ||
       next.checklistShowFinished !== current.checklistShowFinished ||
+      next.checklistView !== current.checklistView ||
       next.homeLayout !== current.homeLayout
     ) {
       savePreferences({
@@ -81,6 +85,7 @@ export function HomeListOptionsProvider({
           projectKeys: next.selectedProjectKeys,
           showChecklist: next.showChecklist,
           checklistShowFinished: next.checklistShowFinished,
+          checklistView: next.checklistView,
           homeLayout: next.homeLayout,
         },
       });
@@ -134,6 +139,9 @@ export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<Environm
   const setChecklistShowFinished = (value: boolean) => {
     updateOptions({ checklistShowFinished: value });
   };
+  const setChecklistView = (value: ChecklistViewMode) => {
+    updateOptions({ checklistView: value });
+  };
   const setProjectSortOrder = (value: HomeProjectSortOrder) => {
     updateOptions({ projectSortOrder: value });
   };
@@ -148,6 +156,7 @@ export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<Environm
     setSelectedProjectKeys,
     setShowChecklist,
     setChecklistShowFinished,
+    setChecklistView,
     setProjectSortOrder,
   } as const;
 }

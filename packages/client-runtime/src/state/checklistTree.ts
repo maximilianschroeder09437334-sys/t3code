@@ -77,7 +77,10 @@ export interface ChecklistNode {
 }
 
 /** Whether the item or one of its ancestors is hidden; a hidden task hides its whole subtree. */
-function isUnderHiddenItem(item: ChecklistItem, byId: ReadonlyMap<number, ChecklistItem>): boolean {
+export function isUnderHiddenItem(
+  item: ChecklistItem,
+  byId: ReadonlyMap<number, ChecklistItem>,
+): boolean {
   const seen = new Set<number>();
   let current: ChecklistItem | undefined = item;
   while (current !== undefined && !seen.has(current.id)) {
