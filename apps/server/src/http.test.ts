@@ -146,6 +146,12 @@ describe("workspace page state asset responses", () => {
         withState.text.match(/\("([0-9a-f]{16})"\)/)?.[1],
       );
 
+      // UTF-16 pages would be garbled by a decode and re-encode, so they stay unchanged.
+      yield* fs.writeFile(file, new Uint8Array([0xff, 0xfe, 0x3c, 0x00, 0x70, 0x00]));
+      const utf16 = yield* read({ path: file, pageState: true });
+      expect(utf16.text).not.toContain("<script>");
+
+      yield* fs.writeFileString(file, `${html}<!-- edited -->`);
       const download = yield* read({ path: file, pageState: true, download: true });
       expect(download.text).toBe(`${html}<!-- edited -->`);
     }).pipe(Effect.provide(layerFileResponse)),

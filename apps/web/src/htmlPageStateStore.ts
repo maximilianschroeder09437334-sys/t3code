@@ -1,4 +1,5 @@
 import type { HtmlRenderPageState } from "@t3tools/shared/htmlRender";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { useSyncExternalStore } from "react";
 
 const STORAGE_KEY = "t3code:html-page-state:v1";
@@ -23,8 +24,12 @@ export const htmlPageStateKey = (environmentId: string, attachmentId: string) =>
 export const isHtmlFilePath = (path: string) => /\.html?$/i.test(path);
 
 /** A workspace file's page state; the path is relative to its workspace so projects stay apart. */
-export const htmlFileStateKey = (environmentId: string, workspaceRoot: string, path: string) =>
-  `html-file:${environmentId}:${workspaceRoot}:${path}`;
+export function htmlFileStateKey(environmentId: string, workspaceRoot: string, path: string) {
+  const root = workspaceRoot.replaceAll("\\", "/").replace(/\/+$/, "");
+  const slashed = path.replaceAll("\\", "/");
+  const relative = workspaceRelativeFilePath(slashed, root) ?? slashed.replace(/^(?:\.\/)+/, "");
+  return `html-file:${environmentId}:${root}:${relative}`;
+}
 
 function loadDocuments(storage: StateStorage | null): Array<[string, HtmlRenderPageState]> {
   try {

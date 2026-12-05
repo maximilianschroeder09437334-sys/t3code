@@ -30,6 +30,11 @@ describe("html page state store", () => {
     expect(htmlFileStateKey("env-1", "C:/work/b", "docs/index.html")).not.toBe(
       htmlFileStateKey("env-1", "C:/work/a", "docs/index.html"),
     );
+    for (const path of ["docs\\index.html", "./docs/index.html", "C:/work/a/docs/index.html"]) {
+      expect(htmlFileStateKey("env-1", "C:\\work\\a\\", path)).toBe(
+        "html-file:env-1:C:/work/a:docs/index.html",
+      );
+    }
     expect(["a/b.HTML", "c.htm"].every(isHtmlFilePath)).toBe(true);
     expect(["a.html.txt", "a.pdf"].some(isHtmlFilePath)).toBe(false);
   });

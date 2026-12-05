@@ -7,7 +7,7 @@ import {
   EnvironmentHttpApi,
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
-import { injectHtmlPageState } from "@t3tools/shared/htmlRender";
+import { injectHtmlPageState, wantsHtmlPageState } from "@t3tools/shared/htmlRender";
 import { injectMcpAppCookieBootstrap, injectMcpAppThemeBootstrap } from "@t3tools/shared/mcpApp";
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
 import * as ByteSize from "effect/ByteSize";
@@ -205,10 +205,11 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     // Workspace pages get the state script so typed values survive reopening; one too big to
     // read whole streams unchanged below.
     const bytes = yield* readMcpAppHtml(asset.path);
-    if (bytes !== null) {
+    const html = bytes === null ? null : decodeUtf8Page(bytes);
+    if (bytes !== null && html !== null) {
       const body = new TextEncoder().encode(
         injectHtmlPageState(
-          new TextDecoder().decode(bytes),
+          html,
           NodeCrypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16),
         ),
       );
@@ -438,6 +439,18 @@ const layerUntracedRequests = Layer.succeed(HttpMiddleware.TracerDisabledWhen)((
 
 export const withUntracedRequests = Layer.provide(layerUntracedRequests);
 
+/** Decodes a page only when it is valid UTF-8 without a UTF-16 mark; anything else is served unchanged. */
+function decodeUtf8Page(bytes: Uint8Array): string | null {
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)) {
+    return null;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
 export const layerAssetRoute = HttpRouter.add(
   "GET",
   `${ASSET_ROUTE_PREFIX}/*`,
@@ -485,8 +498,14 @@ export const layerAssetRoute = HttpRouter.add(
         ),
       );
     }
+    // Only the files panel asks for the state script; other viewers get the file as it is.
+    let servedAsset = asset;
+    if ("pageState" in asset && !wantsHtmlPageState(url.value)) {
+      const { pageState: _pageState, ...plainAsset } = asset;
+      servedAsset = plainAsset;
+    }
     return yield* assetFileResponse(
-      asset,
+      servedAsset,
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],
       request.method === "HEAD" ? "HEAD" : "GET",

@@ -58,6 +58,7 @@ import {
 
 import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
 import { htmlFileStateKey, isHtmlFilePath } from "~/htmlPageStateStore";
+import { withHtmlPageStateQuery } from "@t3tools/shared/htmlRender";
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
@@ -287,18 +288,18 @@ export function WorkspaceBrowserPreview(props: {
       </div>
     );
   }
+  const htmlStateKey = isHtmlFilePath(props.title)
+    ? htmlFileStateKey(props.environmentId, props.workspaceRoot, props.title)
+    : undefined;
+  const src = `${assetUrl.url}${revisionSuffix}`;
   return (
     <BrowserDocumentFrame
-      src={`${assetUrl.url}${revisionSuffix}`}
+      src={htmlStateKey === undefined ? src : withHtmlPageStateQuery(src)}
       documentKey={`${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}:${revision}`}
       documentId={`${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`}
       title={props.title}
       pdf={pdf}
-      htmlStateKey={
-        isHtmlFilePath(props.title)
-          ? htmlFileStateKey(props.environmentId, props.workspaceRoot, props.title)
-          : undefined
-      }
+      htmlStateKey={htmlStateKey}
     />
   );
 }

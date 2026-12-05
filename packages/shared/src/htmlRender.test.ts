@@ -8,6 +8,8 @@ import {
   readHtmlRenderPageState,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
+  wantsHtmlPageState,
+  withHtmlPageStateQuery,
 } from "./htmlRender.ts";
 import { htmlRenderFromToolItem } from "./toolOutput.ts";
 
@@ -72,6 +74,19 @@ describe("workspace page state", () => {
     expect(docOnly).not.toContain("<head>");
     const commented = injectHtmlPageState("<!-- <head> --><html><body>x</body></html>", "h");
     expect(commented.indexOf("<script>")).toBe(commented.indexOf("<html>") + "<html>".length);
+    expect(
+      injectHtmlPageState("<!-- c --><!DOCTYPE html><p>hi</p>", "h").startsWith(
+        "<!-- c --><!DOCTYPE html><script>",
+      ),
+    ).toBe(true);
+  });
+
+  it("asks for the state script only with the page-state query flag", () => {
+    expect(wantsHtmlPageState(new URL("http://x/a/page.html"))).toBe(false);
+    expect(wantsHtmlPageState(new URL(withHtmlPageStateQuery("http://x/a/page.html")))).toBe(true);
+    expect(withHtmlPageStateQuery("/a/page.html?workspace-revision=3")).toBe(
+      "/a/page.html?workspace-revision=3&t3-page-state=1",
+    );
   });
 
   it("restores everything for the same file and only id/name fields once the file changed", () => {

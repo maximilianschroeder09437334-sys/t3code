@@ -529,6 +529,14 @@ export function injectHtmlRenderBootstrap(html: string): string {
   return `<!doctype html><head>${markup}</head>${html}`;
 }
 
+const HTML_PAGE_STATE_QUERY = "t3-page-state";
+
+/** Asks the asset route for the page-state script; only the files panel frame sets it. */
+export const withHtmlPageStateQuery = (src: string) =>
+  `${src}${src.includes("?") ? "&" : "?"}${HTML_PAGE_STATE_QUERY}=1`;
+
+export const wantsHtmlPageState = (url: URL) => url.searchParams.get(HTML_PAGE_STATE_QUERY) === "1";
+
 /**
  * Adds only the page-state script to a workspace file, leaving its own look alone. The hash
  * names this version of the file: when it differs from the saved one, only fields found by
