@@ -3,6 +3,7 @@ import {
   isOlderSettledThreadShell,
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
+  OrchestrationV2GetShellSnapshotError,
   type OrchestrationV2OlderSettledCursor,
   type OrchestrationV2OlderSettledThreadsPage,
   type OrchestrationV2SearchThreadsInput,
@@ -14,10 +15,12 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
-import { request } from "../rpc/client.ts";
+import { isRpcClientError, request } from "../rpc/client.ts";
 import { createEnvironmentQueryAtomFamily, selectEnvironmentQueryData } from "./runtime.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { threadFamilyRead } from "./threadFamilies.ts";
@@ -26,6 +29,13 @@ import { threadFamilyRead } from "./threadFamilies.ts";
 const OLDER_SETTLED_PAGE_SIZE = 25;
 // A burst of changes (a PR sync touching many old threads) costs one count read.
 const COUNT_REREAD_DELAY = "500 millis";
+// A page read that fails in transit or on a busy server is read again before the shelf shows an
+// error, so a dropped socket or a slow query does not need a manual Retry.
+const PAGE_READ_RETRIES = 2;
+const PAGE_READ_RETRY_DELAY = "500 millis";
+const isShellSnapshotError = Schema.is(OrchestrationV2GetShellSnapshotError);
+const isTransientPageReadError = (error: unknown) =>
+  isRpcClientError(error) || isShellSnapshotError(error);
 
 /** Where an environment's shell cut settled threads, and how many are older per project. */
 export interface OlderSettled {
@@ -264,7 +274,13 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
         before: input.before,
         ...(input.projectIds === null ? {} : { projectIds: input.projectIds }),
         limit: OLDER_SETTLED_PAGE_SIZE,
-      });
+      }).pipe(
+        Effect.retry({
+          times: PAGE_READ_RETRIES,
+          schedule: Schedule.exponential(PAGE_READ_RETRY_DELAY),
+          while: isTransientPageReadError,
+        }),
+      );
     }),
   });
 

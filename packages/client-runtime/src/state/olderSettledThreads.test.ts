@@ -434,7 +434,8 @@ describe("createOlderSettledThreadAtoms", () => {
 
   it.effect("reads pages in order until a short one, and retries a failed page", () =>
     Effect.gen(function* () {
-      const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
+      const { replies, requests, requestLog, atoms, registry, setShell, until } =
+        yield* makeAtoms();
       const scope = { environmentId, projectIds: null };
       const snapshot = shellSnapshot({ sequence: 3, asOfSequence: 3, count: 30 });
 
@@ -477,15 +478,35 @@ describe("createOlderSettledThreadAtoms", () => {
         },
       ]);
 
-      // A new snapshot reads again; a failed page shows until a retry reads it.
+      // A new snapshot reads again. A transient failure is read again by itself, so it never shows.
       const onePage = atoms.pagesAtom(scope, 1);
       registry.mount(onePage);
+      requests.length = 0;
+      yield* Queue.clear(requestLog);
       setShell({ snapshot, generation: 2 });
       expect(registry.get(onePage).status).toBe("pending");
+      const failure = () =>
+        Effect.fail(new OrchestrationV2GetShellSnapshotError({ message: "read failed" }));
+      yield* Queue.offer(replies, failure());
       yield* Queue.offer(
         replies,
-        Effect.fail(new OrchestrationV2GetShellSnapshotError({ message: "read failed" })),
+        Effect.succeed({ snapshotSequence: 3, threads: full.slice(0, 3), counts: [] }),
       );
+      const statuses: string[] = [];
+      const unsubscribe = registry.subscribe(onePage, (pages) => statuses.push(pages.status));
+      yield* Queue.take(requestLog);
+      yield* TestClock.adjust("10 seconds");
+      unsubscribe();
+      expect(statuses).not.toContain("failed");
+      expect((yield* until(onePage, (pages) => pages.status === "ready")).reads).toHaveLength(1);
+      expect(requests).toHaveLength(2);
+
+      // Failures that outlast the retries show until a manual retry reads the page.
+      yield* Queue.clear(requestLog);
+      setShell({ snapshot, generation: 3 });
+      for (let attempt = 0; attempt < 3; attempt += 1) yield* Queue.offer(replies, failure());
+      yield* Queue.take(requestLog);
+      yield* TestClock.adjust("10 seconds");
       expect((yield* until(onePage, (pages) => pages.status === "failed")).frontier).toEqual({
         settledAt: before,
       });
