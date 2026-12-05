@@ -52,7 +52,7 @@ const APPROVAL_PENDING_FAST_RETRIES = 150;
 const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
 const establishmentTimeout = Duration.fromInputUnsafe(CONNECTION_ESTABLISHMENT_TIMEOUT);
 const synchronizationTimeout = Duration.fromInputUnsafe("75 seconds");
-// After a resume or network move the old path is often dead (a VPN tunnel the OS
+// After a long resume the old path is often dead (a VPN tunnel the OS
 // froze), and a connect into it hangs for the full setup time. The first few
 // attempts after one give up sooner, so a fresh connect reaches the revived path.
 const RESUME_ESTABLISHMENT_TIMEOUT = "5 seconds";
@@ -625,8 +625,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         case "BetterRouteAvailable":
           break;
         case "Wakeup":
-          // An attempt that ran into a long suspension is likely stuck.
-          if (next.reason === "application-active-long") {
+          // An attempt that ran into a long suspension, or started on a network
+          // path that just went away, is likely stuck.
+          if (next.reason === "application-active-long" || next.reason === "network-path-changed") {
             return true;
           }
           if (next.reason === "credentials-changed" && usesRelay) {
@@ -1337,7 +1338,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
               : Effect.void,
         ),
         Effect.andThen(
-          reason === "network-path-changed" || reason === "application-active-long"
+          // Only a long resume (mobile) shortens setup; web and desktop keep 15 s.
+          reason === "application-active-long"
             ? Ref.set(resumeShortAttempts, RESUME_SHORT_ATTEMPTS)
             : reason === "application-background"
               ? Ref.set(resumeShortAttempts, 0)
