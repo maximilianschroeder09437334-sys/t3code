@@ -16,6 +16,7 @@ import {
   EnvironmentId,
   ForwardCompatibleNullable,
   ForwardCompatibleOptional,
+  IsoDateTime,
   OmittedWhenNull,
   ProjectId,
   ThreadId,
@@ -955,6 +956,13 @@ export const UsageLimitSourceConfig = Schema.Struct({
 });
 export type UsageLimitSourceConfig = typeof UsageLimitSourceConfig.Type;
 
+/** Where a user plans to redeem a reset credit. Clients show it; the server never redeems it. */
+export const UsageResetPlan = Schema.Struct({
+  creditId: Schema.optionalKey(TrimmedNonEmptyString),
+  plannedAt: IsoDateTime,
+});
+export type UsageResetPlan = typeof UsageResetPlan.Type;
+
 export const TextGeneratorKind = Schema.Literals(["openaiCompatible", "anthropic"]);
 export type TextGeneratorKind = typeof TextGeneratorKind.Type;
 
@@ -1637,6 +1645,10 @@ export const ServerSettings = Schema.Struct({
   usageLimitSources: Schema.Record(UsageLimitSourceId, UsageLimitSourceConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  /** Planned reset credit redemptions by usage account key; clients ignore a plan once it has passed. */
+  usageResetPlans: Schema.Record(TrimmedNonEmptyString, UsageResetPlan).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   textGenerators: Schema.Record(ProviderInstanceId, TextGeneratorConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2041,6 +2053,9 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Record(UsageLimitSourceId, Schema.NullOr(UsageLimitSourceConfig)),
   ),
   // Merge per entry like usageLimitSources; null removes an entry.
+  usageResetPlans: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, Schema.NullOr(UsageResetPlan)),
+  ),
   textGenerators: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, Schema.NullOr(TextGeneratorConfig)),
   ),

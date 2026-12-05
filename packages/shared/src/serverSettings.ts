@@ -407,6 +407,7 @@ export function applyServerSettingsPatch(
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
+    usageResetPlans: usageResetPlansPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -640,6 +641,11 @@ export function applyServerSettingsPatch(
             current.usageModelAliases,
             usageModelAliasesPatch,
           ),
+        }
+      : {}),
+    ...(usageResetPlansPatch !== undefined
+      ? {
+          usageResetPlans: mergeSettingsEntries(current.usageResetPlans, usageResetPlansPatch),
         }
       : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined

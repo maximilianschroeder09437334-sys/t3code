@@ -14,6 +14,9 @@ import {
   displayLimitWindows,
   formatResetsIn,
   paceRemainingPercent,
+  plannedPaceOf,
+  plannedPaceRemainingPercent,
+  plannedResetAt,
   remainingPercent,
   type LimitAccount,
   type LimitPoolWindow,
@@ -29,6 +32,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
+import { ResetPlanner, useResetPlan } from "./ResetPlanner";
 import { ResetCredits } from "./UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 
@@ -71,9 +75,11 @@ function AccountChip({ email }: { readonly email: string }) {
 // Same gap-and-tick as the Limits rows: two clipped copies of the segment leave a see-through gap.
 function PaceGap({
   timeLeft,
+  plannedLeft = null,
   children,
 }: {
   readonly timeLeft: number | null;
+  readonly plannedLeft?: number | null;
   readonly children: ReactNode;
 }) {
   const [width, setWidth] = useState(0);
@@ -111,7 +117,68 @@ function PaceGap({
           style={{ left: tickX - 1 }}
         />
       ) : null}
+      {tickX !== null && plannedLeft !== null ? (
+        <View
+          className="absolute top-1 bottom-1 w-0.5 rounded-full border border-foreground"
+          style={{ left: Math.min(Math.max((width * plannedLeft) / 100, 3), width - 3) - 1 }}
+        />
+      ) : null}
     </View>
+  );
+}
+
+function SegmentPaceGap({
+  account,
+  window,
+  now,
+  timeLeft,
+  children,
+}: {
+  readonly account: LimitAccount;
+  readonly window: LimitPoolWindow["members"][number]["window"];
+  readonly now: number;
+  readonly timeLeft: number | null;
+  readonly children: ReactNode;
+}) {
+  return account.redeem ? (
+    <PlannedSegmentPaceGap
+      environmentId={account.redeem.environmentId}
+      account={account}
+      window={window}
+      now={now}
+      timeLeft={timeLeft}
+    >
+      {children}
+    </PlannedSegmentPaceGap>
+  ) : (
+    <PaceGap timeLeft={timeLeft}>{children}</PaceGap>
+  );
+}
+
+function PlannedSegmentPaceGap({
+  environmentId,
+  account,
+  window,
+  now,
+  timeLeft,
+  children,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly account: LimitAccount;
+  readonly window: LimitPoolWindow["members"][number]["window"];
+  readonly now: number;
+  readonly timeLeft: number | null;
+  readonly children: ReactNode;
+}) {
+  const { plan } = useResetPlan(environmentId, account.key);
+  const plannedAt = plannedResetAt(window, plan, now);
+  return (
+    <PaceGap
+      timeLeft={timeLeft}
+      plannedLeft={plannedAt === null ? null : plannedPaceRemainingPercent(window, plannedAt, now)}
+    >
+      {children}
+    </PaceGap>
   );
 }
 
@@ -248,7 +315,7 @@ function PoolWindowCard({
             onPress={() => openAccount(account)}
             className={wide ? "h-9 min-w-0 flex-1 rounded-md" : "h-7 min-w-0 flex-1 rounded-md"}
           >
-            <PaceGap timeLeft={timeLeft}>
+            <SegmentPaceGap account={account} window={window} now={now} timeLeft={timeLeft}>
               <View className="absolute inset-0 rounded-md bg-subtle" />
               <View className="absolute inset-0 overflow-hidden rounded-md">
                 <AccountSegment
@@ -257,7 +324,7 @@ function PoolWindowCard({
                   refillPercent={window.resetsAt ? member.refillPercent : 0}
                 />
               </View>
-            </PaceGap>
+            </SegmentPaceGap>
             {inlineLabels ? (
               <View
                 pointerEvents="none"
@@ -537,6 +604,32 @@ type AccountScreenProps = StaticScreenProps<{
   now: number;
 }>;
 
+// Plan state lives in the server settings, so the screen needs the plan for this account only.
+function PlannedPaceRow({
+  environmentId,
+  accountKey,
+  window,
+  now,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly accountKey: string;
+  readonly window: LimitPoolWindow["members"][number]["window"];
+  readonly now: number;
+}) {
+  const { plan } = useResetPlan(environmentId, accountKey);
+  const plannedAt = plannedResetAt(window, plan, now);
+  const left = plannedAt === null ? null : plannedPaceRemainingPercent(window, plannedAt, now);
+  const pace = plannedAt === null ? null : plannedPaceOf(window, plannedAt, now);
+  if (plannedAt === null || left === null || !plan) return null;
+  return (
+    <Text className="text-sm text-foreground-muted">
+      Planned pace: {left}% left by now (reset at{" "}
+      {new Date(plan.plannedAt).toLocaleString(undefined, { timeStyle: "short" })})
+      {pace ? ` · ${PACE_LABEL[pace]}` : ""}
+    </Text>
+  );
+}
+
 export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
@@ -554,6 +647,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
     ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
   const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
   const evenPace = window ? paceRemainingPercent(window, now) : null;
+  const weeklyWindow = account?.limits.windows.find(
+    (candidate) => candidate.kind === "weekly" && candidate.resetsAt !== undefined,
+  );
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
   const [revealed, setRevealed] = useState(false);
   return (
@@ -615,6 +711,14 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   Even pace: {evenPace}% left by now
                 </Text>
               ) : null}
+              {account.redeem ? (
+                <PlannedPaceRow
+                  environmentId={account.redeem.environmentId}
+                  accountKey={account.key}
+                  window={window}
+                  now={now}
+                />
+              ) : null}
               {reset && reset.restoresPercent > 0 ? (
                 <Text className="text-sm text-foreground-muted">
                   Restores {reset.restoresPercent}% of the pool
@@ -646,6 +750,15 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   now={now}
                 />
               </View>
+            ) : null}
+            {account.redeem && account.limits.resetCredits && weeklyWindow ? (
+              <ResetPlanner
+                key={`plan:${account.key}`}
+                account={account}
+                environmentId={account.redeem.environmentId}
+                weekly={weeklyWindow}
+                now={now}
+              />
             ) : null}
           </>
         )}
