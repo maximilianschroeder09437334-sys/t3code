@@ -110,6 +110,15 @@ it.layer(layer)("UsageLimitHistory", (it) => {
         [false, false],
       );
       assert.deepStrictEqual(
+        yield* flagged(
+          "on-time-reset-drift",
+          90,
+          { usedPercent: 1, resetsAt: "2026-12-15T00:00:00.000Z" },
+          "2026-12-07T23:59:30.000Z",
+        ),
+        [false, false],
+      );
+      assert.deepStrictEqual(
         yield* flagged("moved-earlier", 40, {
           usedPercent: 40,
           resetsAt: "2026-12-07T22:30:00.000Z",

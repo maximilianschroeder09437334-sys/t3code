@@ -75,7 +75,7 @@ const isEarlyReset = (
   const sharpDrop =
     drop >= RESET_BIG_DROP || (next.usedPercent <= RESET_FLOOR_PERCENT && drop >= RESET_FLOOR_DROP);
   return (
-    (sharpDrop && next.at < dueAt) ||
+    (sharpDrop && next.at < dueAt - RESET_TIME_JITTER_MS) ||
     (next.resetsAt !== null && next.resetsAt < dueAt - EARLY_RESET_SHIFT_MS)
   );
 };
@@ -201,15 +201,36 @@ const nativeReadings = (providers: ReadonlyArray<ServerProvider>) =>
       : [],
   );
 
-const hubReadings = (sources: ReadonlyArray<UsageLimitSourceSnapshot>) =>
+const accountKey = (driver: string, email: string) => `${driver}:${email.toLowerCase()}`;
+
+/** Native accounts by driver and email, so a hub copy of the same account is skipped. */
+const nativeAccountKeys = (providers: ReadonlyArray<ServerProvider>) =>
+  new Set(
+    providers.flatMap((provider) =>
+      provider.enabled && provider.usageLimits && provider.auth.email
+        ? [accountKey(provider.driver, provider.auth.email)]
+        : [],
+    ),
+  );
+
+const hubReadings = (
+  sources: ReadonlyArray<UsageLimitSourceSnapshot>,
+  nativeAccounts: ReadonlySet<string>,
+) =>
   sources.flatMap((source) =>
-    source.accounts.map((account): UsageLimitAccountReading => ({
-      provider: account.driver,
-      accountId: `${source.id}:${account.id}${account.workspaceId ? `:${account.workspaceId}` : ""}`,
-      accountLabel: account.email ?? account.id,
-      plan: account.plan,
-      limits: account.usageLimits,
-    })),
+    source.accounts.flatMap((account): UsageLimitAccountReading[] =>
+      account.email && nativeAccounts.has(accountKey(account.driver, account.email))
+        ? []
+        : [
+            {
+              provider: account.driver,
+              accountId: `${source.id}:${account.id}${account.workspaceId ? `:${account.workspaceId}` : ""}`,
+              accountLabel: account.email ?? account.id,
+              plan: account.plan,
+              limits: account.usageLimits,
+            },
+          ],
+    ),
   );
 
 /** Records every limit reading the server sees, native providers and hub accounts alike. */
@@ -223,7 +244,13 @@ export const layerRecorder = Layer.effectDiscard(
       Effect.forkScoped,
     );
     yield* sources.streamChanges.pipe(
-      Stream.runForEach((snapshots) => history.record(hubReadings(snapshots))),
+      Stream.runForEach((snapshots) =>
+        registry.getProviders.pipe(
+          Effect.flatMap((providers) =>
+            history.record(hubReadings(snapshots, nativeAccountKeys(providers))),
+          ),
+        ),
+      ),
       Effect.forkScoped,
     );
   }),
