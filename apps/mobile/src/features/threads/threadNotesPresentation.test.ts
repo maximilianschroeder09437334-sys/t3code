@@ -15,10 +15,23 @@ const note = {
 };
 
 describe("presentThreadNotes", () => {
-  it("shows an error before anything else", () => {
-    expect(presentThreadNotes({ data: result([note]), error: "offline" })).toEqual({
+  it("shows an error when there are no notes to keep", () => {
+    expect(presentThreadNotes({ data: null, error: "offline" })).toEqual({
       kind: "error",
       message: "offline",
+    });
+    expect(presentThreadNotes({ data: result([]), error: "offline" })).toEqual({
+      kind: "error",
+      message: "offline",
+    });
+  });
+
+  it("keeps loaded notes on screen when a refresh fails", () => {
+    expect(presentThreadNotes({ data: result([note]), error: "offline" })).toEqual({
+      kind: "notes",
+      notes: [note],
+      truncated: false,
+      refreshError: "offline",
     });
   });
 
@@ -29,6 +42,7 @@ describe("presentThreadNotes", () => {
       kind: "notes",
       notes: [note],
       truncated: true,
+      refreshError: null,
     });
   });
 });

@@ -126,6 +126,22 @@ describe("mobile /notes", () => {
   it("hides /notes where the composer cannot open notes", () => {
     expect(build(false)).toEqual([]);
   });
+
+  it("lists /notes once when the provider also has a notes command", () => {
+    const withProviderNotes = (offersNotes: boolean) =>
+      buildComposerSlashCommandItems({
+        query: "no",
+        atMessageStart: true,
+        hasThread: true,
+        offersNotes,
+        selectedProviderStatus: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          slashCommands: [{ name: "notes", description: "Provider notes" }],
+        },
+      }).map((item) => item.id);
+    expect(withProviderNotes(true)).toEqual(["cmd:notes"]);
+    expect(withProviderNotes(false)).toEqual(["pcmd:notes"]);
+  });
 });
 
 describe("mobile model mentions", () => {

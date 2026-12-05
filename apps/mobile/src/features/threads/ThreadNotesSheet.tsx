@@ -62,6 +62,11 @@ export function ThreadNotesSheet({ route }: StaticScreenProps<ThreadNotesTarget>
               {presentation.truncated ? (
                 <Text className="text-xs text-foreground-muted">Older notes are not shown.</Text>
               ) : null}
+              {presentation.refreshError !== null ? (
+                <Text className="text-sm text-destructive-foreground">
+                  {presentation.refreshError}
+                </Text>
+              ) : null}
             </>
           )}
           <Pressable

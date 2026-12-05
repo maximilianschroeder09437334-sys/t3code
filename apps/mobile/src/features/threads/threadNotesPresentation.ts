@@ -11,16 +11,24 @@ export type ThreadNotesPresentation =
       readonly notes: ReadonlyArray<ThreadNote>;
       /** Older notes were cut off by the server. */
       readonly truncated: boolean;
+      /** A refresh failed; the notes shown are from the last good load. */
+      readonly refreshError: string | null;
     };
 
 export function presentThreadNotes(input: {
   readonly data: ThreadNotesListResult | null;
   readonly error: string | null;
 }): ThreadNotesPresentation {
-  if (input.error !== null) return { kind: "error", message: input.error };
+  const hasNotes = input.data !== null && input.data.notes.length > 0;
+  if (input.error !== null && !hasNotes) return { kind: "error", message: input.error };
   if (input.data === null) return { kind: "loading" };
   if (input.data.notes.length === 0) return { kind: "empty" };
-  return { kind: "notes", notes: input.data.notes, truncated: input.data.truncated === true };
+  return {
+    kind: "notes",
+    notes: input.data.notes,
+    truncated: input.data.truncated === true,
+    refreshError: input.error,
+  };
 }
 
 export function formatThreadNoteTime(createdAt: string): string {
