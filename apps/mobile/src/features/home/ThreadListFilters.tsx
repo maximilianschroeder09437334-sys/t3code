@@ -1,7 +1,14 @@
 import { Pressable, ScrollView } from "react-native";
+import {
+  isEveryProjectSelected,
+  toggleAllProjects,
+  toggleProjectSelection,
+} from "@t3tools/client-runtime/state/home-project-selection";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { Chip } from "../../components/ui/Chip";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type {
@@ -9,24 +16,32 @@ import type {
   HomeListFilterMenuProject,
 } from "./home-list-filter-menu";
 
+/**
+ * Home's filter row: the environment menu (where the native toolbar has none), the project
+ * pills and the Checklist pill. Project pills are multi-select and a selected one glows; "All"
+ * selects every project and clears them on a second tap.
+ */
 export function ThreadListFilters(props: {
   readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
   readonly projects: ReadonlyArray<
     HomeListFilterMenuProject & { readonly project?: EnvironmentProject }
   >;
+  /** iOS shows the environment menu in this row; Android keeps it in the app bar. */
+  readonly showEnvironmentMenu: boolean;
   readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly selectedProjectKey: string | null;
+  readonly selectedProjectKeys: ReadonlyArray<string>;
+  readonly showChecklist: boolean;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-  readonly onProjectChange: (projectKey: string | null) => void;
+  readonly onProjectKeysChange: (projectKeys: ReadonlyArray<string>) => void;
+  readonly onShowChecklistChange: (show: boolean) => void;
   /** List padding the scroller bleeds through so pills start where row content does. */
   readonly gutter: number;
 }) {
+  const { themeAppearance } = useAppearancePreferences();
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
   );
-  const selectedProject = props.projects.find(
-    (project) => project.key === props.selectedProjectKey,
-  );
+  const projectKeys = props.projects.map((project) => project.key);
   return (
     <ScrollView
       horizontal
@@ -34,81 +49,94 @@ export function ThreadListFilters(props: {
       style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
-      <ListFilterMenu
-        label={selectedEnvironment?.label ?? "All environments"}
-        accessibilityLabel="Filter threads by environment"
-        active={selectedEnvironment !== undefined}
-        actions={[
-          {
-            id: "all",
-            title: "All environments",
-            state: props.selectedEnvironmentId === null ? "on" : "off",
-          },
-          ...props.environments.map((environment) => ({
-            id: JSON.stringify(environment.environmentId),
-            title: environment.label,
-            state:
-              environment.environmentId === props.selectedEnvironmentId
-                ? ("on" as const)
-                : ("off" as const),
-          })),
-        ]}
-        onSelect={(id) => {
-          if (id === "all") props.onEnvironmentChange(null);
-          else {
-            const environment = props.environments.find(
-              (candidate) => JSON.stringify(candidate.environmentId) === id,
-            );
-            if (environment) props.onEnvironmentChange(environment.environmentId);
-          }
-        }}
-      />
-      <ListFilterMenu
-        label={selectedProject?.label ?? "All projects"}
-        accessibilityLabel="Filter threads by project"
-        active={selectedProject !== undefined}
-        leading={
-          selectedProject?.project ? (
-            <ProjectFavicon
-              environmentId={selectedProject.project.environmentId}
-              projectTitle={selectedProject.project.title}
-              workspaceRoot={selectedProject.project.workspaceRoot}
-              faviconPath={selectedProject.project.faviconPath}
-              projectIcon={selectedProject.project.projectIcon}
-              size={16}
-            />
-          ) : undefined
+      {props.showEnvironmentMenu ? (
+        <ListFilterMenu
+          label={selectedEnvironment?.label ?? "All environments"}
+          accessibilityLabel="Filter threads by environment"
+          active={selectedEnvironment !== undefined}
+          actions={[
+            {
+              id: "all",
+              title: "All environments",
+              state: props.selectedEnvironmentId === null ? "on" : "off",
+            },
+            ...props.environments.map((environment) => ({
+              id: JSON.stringify(environment.environmentId),
+              title: environment.label,
+              state:
+                environment.environmentId === props.selectedEnvironmentId
+                  ? ("on" as const)
+                  : ("off" as const),
+            })),
+          ]}
+          onSelect={(id) => {
+            if (id === "all") props.onEnvironmentChange(null);
+            else {
+              const environment = props.environments.find(
+                (candidate) => JSON.stringify(candidate.environmentId) === id,
+              );
+              if (environment) props.onEnvironmentChange(environment.environmentId);
+            }
+          }}
+        />
+      ) : null}
+      <Chip
+        label="All"
+        accessibilityLabel="Select all projects"
+        selected={isEveryProjectSelected(props.selectedProjectKeys, projectKeys)}
+        selectedStyle="glow"
+        glass
+        colorScheme={themeAppearance}
+        onPress={() =>
+          props.onProjectKeysChange(toggleAllProjects(props.selectedProjectKeys, projectKeys))
         }
-        actions={[
-          {
-            id: "all",
-            title: "All projects",
-            state: props.selectedProjectKey === null ? "on" : "off",
-          },
-          ...props.projects.map((project) => ({
-            id: JSON.stringify(project.key),
-            title: project.label,
-            state: project.key === props.selectedProjectKey ? ("on" as const) : ("off" as const),
-          })),
-        ]}
-        onSelect={(id) => {
-          if (id === "all") props.onProjectChange(null);
-          else {
-            const project = props.projects.find(
-              (candidate) => JSON.stringify(candidate.key) === id,
-            );
-            if (project) props.onProjectChange(project.key);
-          }
-        }}
       />
-      {props.selectedEnvironmentId !== null || props.selectedProjectKey !== null ? (
+      {props.projects.map((project) => (
+        <Chip
+          key={project.key}
+          label={project.label}
+          accessibilityLabel={`Filter threads by project ${project.label}`}
+          selected={props.selectedProjectKeys.includes(project.key)}
+          selectedStyle="glow"
+          glass
+          colorScheme={themeAppearance}
+          leading={
+            project.project ? (
+              <ProjectFavicon
+                environmentId={project.project.environmentId}
+                projectTitle={project.project.title}
+                workspaceRoot={project.project.workspaceRoot}
+                faviconPath={project.project.faviconPath}
+                projectIcon={project.project.projectIcon}
+                size={16}
+              />
+            ) : undefined
+          }
+          onPress={() =>
+            props.onProjectKeysChange(
+              toggleProjectSelection(props.selectedProjectKeys, project.key),
+            )
+          }
+        />
+      ))}
+      <Chip
+        label="Checklist"
+        accessibilityLabel="Show the checklist"
+        icon="checkmark.circle"
+        selected={props.showChecklist}
+        selectedStyle="glow"
+        glass
+        colorScheme={themeAppearance}
+        onPress={() => props.onShowChecklistChange(!props.showChecklist)}
+      />
+      {props.selectedEnvironmentId !== null || props.selectedProjectKeys.length > 0 ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Reset thread filters"
           className="h-8 w-8 items-center justify-center"
           onPress={() => {
             props.onEnvironmentChange(null);
-            props.onProjectChange(null);
+            props.onProjectKeysChange([]);
           }}
         >
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />

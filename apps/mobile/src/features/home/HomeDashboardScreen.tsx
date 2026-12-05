@@ -158,8 +158,10 @@ export function HomeDashboardScreen(props: {
   readonly onLayoutChange: (layout: HomeLayout) => void;
   /** The workspace list header: brand, search and filter menu (Android's app bar). */
   readonly header: ReactNode;
-  /** iOS: the environment and project filter pills, which the native toolbar does not hold. */
+  /** The project pills and the Checklist pill, plus on iOS the environment menu, which the native toolbar does not hold. */
   readonly filters: ReactNode;
+  /** The checklist section the Checklist pill turns on, listed above the threads; null when off. */
+  readonly checklist?: ReactNode;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   /** A row's pull request chip opens that pull request, or the thread's list of them. */
   readonly onOpenThreadPullRequests: (
@@ -488,6 +490,7 @@ export function HomeDashboardScreen(props: {
       >
         {summary}
         {props.filters}
+        {props.checklist}
         {layoutToggle}
         {visible.length === 0 && pinnedRows.length === 0 && props.pendingTasks.length === 0 ? (
           <Text className="py-8 text-center text-sm text-foreground-muted">

@@ -41,6 +41,11 @@ export type PullRequestListControls = typeof PullRequestListControls.Type;
 const ThreadListFilters = Schema.Struct({
   environmentId: Schema.NullOr(EnvironmentId),
   projectKey: Schema.NullOr(Schema.String),
+  /** Home's multi-select project pills; absent reads as the single `projectKey`, if any. */
+  projectKeys: Schema.optional(Schema.Array(Schema.String)),
+  /** Whether Home shows the checklist section, and whether it also lists finished items. */
+  showChecklist: Schema.optional(Schema.Boolean),
+  checklistShowFinished: Schema.optional(Schema.Boolean),
   /** How Home lists its rows; absent reads as grouped by project. */
   homeLayout: Schema.optional(Schema.Literals(["grouped", "recent"])),
 });

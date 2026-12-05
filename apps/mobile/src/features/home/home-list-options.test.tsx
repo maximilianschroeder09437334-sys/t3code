@@ -44,6 +44,9 @@ it("saves the scope from every update made in one event", async () => {
     threadListFilters: {
       environmentId: ENVIRONMENT,
       projectKey: "env-1:project-1",
+      projectKeys: ["env-1:project-1"],
+      showChecklist: false,
+      checklistShowFinished: false,
       homeLayout: "grouped",
     },
   });
@@ -77,7 +80,66 @@ it("saves Home's layout next to the scope and restores it", async () => {
   expect(controls!.options.homeLayout).toBe("recent");
   act(() => controls!.setHomeLayout("grouped"));
   expect(harness.saved.at(-1)).toEqual({
-    threadListFilters: { environmentId: ENVIRONMENT, projectKey: null, homeLayout: "grouped" },
+    threadListFilters: {
+      environmentId: ENVIRONMENT,
+      projectKey: null,
+      projectKeys: [],
+      showChecklist: false,
+      checklistShowFinished: false,
+      homeLayout: "grouped",
+    },
   });
   act(() => root.unmount());
+});
+
+it("saves and restores the project pills and the checklist toggles", async () => {
+  harness.saved = [];
+  let controls: ReturnType<typeof useHomeListOptions> | undefined;
+  function Probe() {
+    const result = useHomeListOptions(AVAILABLE);
+    useLayoutEffect(() => {
+      controls = result;
+    });
+    return null;
+  }
+  const mount = async (
+    savedFilters?: Parameters<typeof HomeListOptionsProvider>[0]["savedFilters"],
+  ) => {
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(
+        <HomeListOptionsProvider projectGroupingMode="repository" savedFilters={savedFilters}>
+          <Probe />
+        </HomeListOptionsProvider>,
+      ),
+    );
+    return root;
+  };
+
+  const root = await mount();
+  act(() => {
+    controls!.setSelectedProjectKeys(["a", "b"]);
+    controls!.setShowChecklist(true);
+  });
+  // Two pills chosen: no single-project scope, but both keys and the toggle persist.
+  expect(controls!.options.selectedProjectKey).toBeNull();
+  expect(harness.saved.at(-1)).toEqual({
+    threadListFilters: {
+      environmentId: null,
+      projectKey: null,
+      projectKeys: ["a", "b"],
+      showChecklist: true,
+      checklistShowFinished: false,
+      homeLayout: "grouped",
+    },
+  });
+  act(() => controls!.setSelectedProjectKeys(["b"]));
+  expect(controls!.options.selectedProjectKey).toBe("b");
+  act(() => root.unmount());
+
+  // An older save with only a single project key restores as one selected pill.
+  const legacy = await mount({ environmentId: null, projectKey: "legacy", homeLayout: "grouped" });
+  expect(controls!.options.selectedProjectKeys).toEqual(["legacy"]);
+  expect(controls!.options.showChecklist).toBe(false);
+  act(() => legacy.unmount());
 });

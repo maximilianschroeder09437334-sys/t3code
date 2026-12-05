@@ -31,7 +31,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
   buildHomeProjectScopes,
-  resolveHomeProjectFilterScope,
+  resolveHomeProjectFilterScopes,
   sortHomeProjectScopes,
 } from "./homeThreadList";
 import { ThreadListFilters } from "./ThreadListFilters";
@@ -48,6 +48,7 @@ import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
 import { useHomePinReorder } from "./home-pin-reorder";
 import { HomeDashboardScreen } from "./HomeDashboardScreen";
+import { HomeChecklistSection } from "./HomeChecklistSection";
 import { deriveHomeEmptyState } from "./home-empty-state";
 
 export function HomeRouteScreen() {
@@ -135,7 +136,9 @@ export function HomeRouteScreen() {
   const {
     options: listOptions,
     setSelectedEnvironmentId,
-    setSelectedProjectKey,
+    setSelectedProjectKeys,
+    setShowChecklist,
+    setChecklistShowFinished,
     setHomeLayout,
   } = useHomeListOptions(availableEnvironmentIds);
   const selectedEnvironmentId = listOptions.selectedEnvironmentId;
@@ -148,7 +151,7 @@ export function HomeRouteScreen() {
       }),
     [listOptions.projectGroupingMode, projects, selectedEnvironmentId],
   );
-  const projectFilterOptions = useMemo(
+  const projectPills = useMemo(
     () =>
       pickableProjectGroups(
         sortHomeProjectScopes({
@@ -160,12 +163,29 @@ export function HomeRouteScreen() {
       ).map((scope) => ({
         key: scope.key,
         label: scope.title,
+        project: scope.representative,
       })),
     [projectScopes, threads],
   );
-  const selectedProjectScope = resolveHomeProjectFilterScope(projectScopes, projects, listOptions);
-  const selectedProjectKey = selectedProjectScope?.key ?? null;
-  const projectRefs = selectedProjectScope?.projectRefs ?? null;
+  // The project pills: any number of projects; none selected lists every project.
+  const selectedProjectScopes = resolveHomeProjectFilterScopes(projectScopes, projects, {
+    selectedProjectKeys: listOptions.selectedProjectKeys,
+    projectGroupingMode: listOptions.projectGroupingMode,
+  });
+  const selectedProjectKeys = selectedProjectScopes?.map((scope) => scope.key) ?? [];
+  const projectRefs = selectedProjectScopes?.flatMap((scope) => scope.projectRefs) ?? null;
+  // The checklist names a project by its title, so a grouped scope selects each member's title.
+  const selectedProjectTitles = (selectedProjectScopes ?? []).flatMap((scope) => [
+    scope.title,
+    ...scope.projects.map((project) => project.title),
+  ]);
+  const checklistEnvironmentIds = environments
+    .filter(
+      (environment) =>
+        environment.connectionState === "connected" &&
+        (selectedEnvironmentId === null || environment.environmentId === selectedEnvironmentId),
+    )
+    .map((environment) => environment.environmentId);
   // Message matches come from the connected environments in scope, as in the Chats list.
   const searchEnvironmentIds = environments
     .filter(
@@ -209,14 +229,15 @@ export function HomeRouteScreen() {
         accessibilityLabel: "Search threads",
       }}
       filter={{
-        customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
+        customized: selectedEnvironmentId !== null || selectedProjectKeys.length > 0,
+        // Projects are chosen with the pills in the list, which hold any number of them.
         items: buildHomeListFilterMenuItems({
           environments,
-          projects: projectFilterOptions,
+          projects: [],
           selectedEnvironmentId,
-          selectedProjectKey,
+          selectedProjectKey: null,
           onEnvironmentChange: setSelectedEnvironmentId,
-          onProjectChange: setSelectedProjectKey,
+          onProjectChange: () => {},
         }),
       }}
     />
@@ -252,27 +273,31 @@ export function HomeRouteScreen() {
         layout={listOptions.homeLayout}
         onLayoutChange={setHomeLayout}
         header={listHeader}
+        checklist={
+          listOptions.showChecklist ? (
+            <HomeChecklistSection
+              environmentIds={checklistEnvironmentIds}
+              projectTitles={selectedProjectTitles}
+              showFinished={listOptions.checklistShowFinished}
+              onShowFinishedChange={setChecklistShowFinished}
+              threads={threads}
+              onOpenThread={handleSelectThread}
+            />
+          ) : null
+        }
         filters={
-          Platform.OS === "ios" && workspace ? (
+          Platform.OS === "android" || (Platform.OS === "ios" && workspace) ? (
             <ThreadListFilters
               gutter={0}
+              showEnvironmentMenu={Platform.OS === "ios"}
               environments={environments}
-              projects={pickableProjectGroups(
-                sortHomeProjectScopes({
-                  scopes: projectScopes,
-                  threads,
-                  pendingTasks: [],
-                  projectSortOrder: "updated_at",
-                }),
-              ).map((scope) => ({
-                key: scope.key,
-                label: scope.title,
-                project: scope.representative,
-              }))}
+              projects={projectPills}
               selectedEnvironmentId={selectedEnvironmentId}
-              selectedProjectKey={selectedProjectKey}
+              selectedProjectKeys={selectedProjectKeys}
+              showChecklist={listOptions.showChecklist}
               onEnvironmentChange={setSelectedEnvironmentId}
-              onProjectChange={setSelectedProjectKey}
+              onProjectKeysChange={setSelectedProjectKeys}
+              onShowChecklistChange={setShowChecklist}
             />
           ) : null
         }

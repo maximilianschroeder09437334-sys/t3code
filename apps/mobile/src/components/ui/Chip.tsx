@@ -13,9 +13,14 @@ const ChipGlass = withUniwind(GlassView, {
   tintColor: { fromClassName: "tintColorClassName", styleProperty: "accentColor" },
 });
 
+// A selected glow chip: primary outline and shadow, so it reads as lit next to flat chips.
+const GLOW_CLASS_NAME = "border border-primary shadow-md shadow-primary";
+
 export function Chip(props: {
   readonly label: string;
   readonly selected?: boolean;
+  /** "filled" (default) paints a selected chip solid; "glow" outlines and lights it instead. */
+  readonly selectedStyle?: "filled" | "glow";
   readonly icon?: AppSymbolName;
   readonly leading?: ReactNode;
   readonly trailingIcon?: AppSymbolName;
@@ -27,11 +32,13 @@ export function Chip(props: {
   readonly disabled?: boolean;
 }) {
   const small = props.size === "small";
+  const glow = props.selectedStyle === "glow";
+  const filled = props.selected === true && !glow;
   const layout = cn(
     "flex-row items-center gap-1.5 rounded-2xl px-3",
     small ? "py-1" : "min-h-8 py-1.5",
   );
-  const iconColor = props.selected ? "accent-primary-foreground" : "accent-icon-muted";
+  const iconColor = filled ? "accent-primary-foreground" : "accent-icon-muted";
   const content = (
     <>
       {props.leading}
@@ -45,7 +52,11 @@ export function Chip(props: {
           "shrink",
           !small && "max-w-[180px]",
           !small && "font-t3-medium",
-          props.selected ? "text-primary-foreground" : "text-foreground-muted",
+          filled
+            ? "text-primary-foreground"
+            : props.selected
+              ? "text-foreground"
+              : "text-foreground-muted",
         )}
       >
         {props.label}
@@ -60,8 +71,8 @@ export function Chip(props: {
       <ChipGlass
         isInteractive
         colorScheme={props.colorScheme}
-        tintColorClassName={props.selected ? "accent-primary" : undefined}
-        className={layout}
+        tintColorClassName={filled ? "accent-primary" : undefined}
+        className={cn(layout, glow && props.selected && GLOW_CLASS_NAME)}
       >
         {content}
       </ChipGlass>
@@ -69,7 +80,8 @@ export function Chip(props: {
       <View
         className={cn(
           layout,
-          props.selected ? "bg-primary" : small ? "bg-grouped-card" : "bg-subtle",
+          glow && props.selected && GLOW_CLASS_NAME,
+          filled ? "bg-primary" : small ? "bg-grouped-card" : "bg-subtle",
         )}
       >
         {content}

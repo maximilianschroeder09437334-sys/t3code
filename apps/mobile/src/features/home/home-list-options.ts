@@ -11,7 +11,12 @@ import type { HomeProjectSortOrder } from "./homeThreadList";
 
 export interface HomeListOptions {
   readonly selectedEnvironmentId: EnvironmentId | null;
+  /** The legacy single project filter: the chosen project when exactly one pill is selected. */
   readonly selectedProjectKey: string | null;
+  /** Home's project pills; none selected lists every project. */
+  readonly selectedProjectKeys: ReadonlyArray<string>;
+  readonly showChecklist: boolean;
+  readonly checklistShowFinished: boolean;
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly homeLayout: HomeLayout;
 }
@@ -24,6 +29,9 @@ function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
   return {
     selectedEnvironmentId: filters?.environmentId ?? null,
     selectedProjectKey: filters?.projectKey ?? null,
+    selectedProjectKeys: filters?.projectKeys ?? (filters?.projectKey ? [filters.projectKey] : []),
+    showChecklist: filters?.showChecklist ?? false,
+    checklistShowFinished: filters?.checklistShowFinished ?? false,
     homeLayout: filters?.homeLayout ?? DEFAULT_HOME_LAYOUT,
     projectSortOrder:
       DEFAULT_SIDEBAR_PROJECT_SORT_ORDER === "manual"
@@ -61,12 +69,18 @@ export function HomeListOptionsProvider({
     if (
       next.selectedEnvironmentId !== current.selectedEnvironmentId ||
       next.selectedProjectKey !== current.selectedProjectKey ||
+      next.selectedProjectKeys !== current.selectedProjectKeys ||
+      next.showChecklist !== current.showChecklist ||
+      next.checklistShowFinished !== current.checklistShowFinished ||
       next.homeLayout !== current.homeLayout
     ) {
       savePreferences({
         threadListFilters: {
           environmentId: next.selectedEnvironmentId,
           projectKey: next.selectedProjectKey,
+          projectKeys: next.selectedProjectKeys,
+          showChecklist: next.showChecklist,
+          checklistShowFinished: next.checklistShowFinished,
           homeLayout: next.homeLayout,
         },
       });
@@ -101,7 +115,24 @@ export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<Environm
     updateOptions({ selectedEnvironmentId: value });
   };
   const setSelectedProjectKey = (value: string | null) => {
-    updateOptions({ selectedProjectKey: value });
+    updateOptions({
+      selectedProjectKey: value,
+      selectedProjectKeys: value === null ? [] : [value],
+    });
+  };
+  // The pills choose any number of projects; the single-project scope (new tasks start in it,
+  // the sidebar filters by it) follows only while exactly one is chosen.
+  const setSelectedProjectKeys = (value: ReadonlyArray<string>) => {
+    updateOptions({
+      selectedProjectKey: value.length === 1 ? (value[0] ?? null) : null,
+      selectedProjectKeys: value,
+    });
+  };
+  const setShowChecklist = (value: boolean) => {
+    updateOptions({ showChecklist: value });
+  };
+  const setChecklistShowFinished = (value: boolean) => {
+    updateOptions({ checklistShowFinished: value });
   };
   const setProjectSortOrder = (value: HomeProjectSortOrder) => {
     updateOptions({ projectSortOrder: value });
@@ -114,6 +145,9 @@ export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<Environm
     setHomeLayout,
     setSelectedEnvironmentId,
     setSelectedProjectKey,
+    setSelectedProjectKeys,
+    setShowChecklist,
+    setChecklistShowFinished,
     setProjectSortOrder,
   } as const;
 }

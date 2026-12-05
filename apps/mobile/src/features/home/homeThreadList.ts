@@ -92,6 +92,29 @@ export function resolveHomeProjectFilterScope(
   return pickableProjectGroups(scopes).find((scope) => scope.key === key) ?? null;
 }
 
+/**
+ * The scopes Home's project pills select. A key that no longer names a project is skipped, so a
+ * removed project cannot filter the list down to nothing; no valid key selects every project (null).
+ */
+export function resolveHomeProjectFilterScopes(
+  scopes: ReadonlyArray<HomeProjectScope>,
+  projects: ReadonlyArray<EnvironmentProject>,
+  options: {
+    readonly selectedProjectKeys: ReadonlyArray<string>;
+    readonly projectGroupingMode: SidebarProjectGroupingMode;
+  },
+): ReadonlyArray<HomeProjectScope> | null {
+  const resolved = new Map<string, HomeProjectScope>();
+  for (const key of options.selectedProjectKeys) {
+    const scope = resolveHomeProjectFilterScope(scopes, projects, {
+      selectedProjectKey: key,
+      projectGroupingMode: options.projectGroupingMode,
+    });
+    if (scope !== null) resolved.set(scope.key, scope);
+  }
+  return resolved.size === 0 ? null : [...resolved.values()];
+}
+
 export function findHomeProjectScope(
   scopes: ReadonlyArray<HomeProjectScope>,
   key: string | null,

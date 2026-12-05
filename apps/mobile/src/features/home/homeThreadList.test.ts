@@ -5,7 +5,11 @@ import type {
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildHomeProjectScopes, findHomeProjectScope } from "./homeThreadList";
+import {
+  buildHomeProjectScopes,
+  findHomeProjectScope,
+  resolveHomeProjectFilterScopes,
+} from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { buildThreadListV2Items } from "../threads/threadListV2";
 
@@ -165,6 +169,37 @@ describe("home project scopes", () => {
       ProjectId.make("project-remote-fresh"),
     );
     expect(scopes[0]?.projectRefs).toHaveLength(3);
+  });
+
+  it("resolves several project pills to their scopes and skips keys that no longer exist", () => {
+    const environmentId = EnvironmentId.make("environment-1");
+    const projects = ["one", "two", "three"].map((name) =>
+      makeProject({ environmentId, id: ProjectId.make(`project-${name}`), title: name }),
+    );
+    const scopes = buildHomeProjectScopes({
+      projects,
+      environmentId: null,
+      projectGroupingMode: "repository",
+    });
+    const options = { projectGroupingMode: "repository" as const };
+    const keyOf = (title: string) => scopes.find((scope) => scope.title === title)!.key;
+    const picked = resolveHomeProjectFilterScopes(scopes, projects, {
+      ...options,
+      selectedProjectKeys: [keyOf("one"), "gone", keyOf("three")],
+    });
+    expect(picked?.flatMap((scope) => scope.projectRefs.map((ref) => ref.projectId))).toEqual([
+      "project-one",
+      "project-three",
+    ]);
+    expect(
+      resolveHomeProjectFilterScopes(scopes, projects, {
+        ...options,
+        selectedProjectKeys: ["gone"],
+      }),
+    ).toBeNull();
+    expect(
+      resolveHomeProjectFilterScopes(scopes, projects, { ...options, selectedProjectKeys: [] }),
+    ).toBeNull();
   });
 
   it("does not merge unrelated repositories that share a title", () => {
