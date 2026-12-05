@@ -134,6 +134,40 @@ describe("mobile connection storage", () => {
     });
   });
 
+  it("keeps only well-formed usage estimate settings and remembered calibrations", async () => {
+    const remembered = {
+      usdPerWindow: 700,
+      usedPercent: 40,
+      at: 1_000,
+      planId: "codex-pro-200",
+      account: "email:codex:x",
+    };
+    mocks.setPreferencesJson(
+      JSON.stringify({
+        usageEstimate: {
+          limitMeasure: "session",
+          plans: { codex: "codex-pro-200", claude: "", grok: "x" },
+          accounts: {
+            "env/instance": { account: "email:codex:x", sinceMs: 5 },
+            bad: { account: "", sinceMs: -1 },
+          },
+          remembered: {
+            codex: { weekly: remembered, session: { ...remembered, usdPerWindow: -1 } },
+          },
+        },
+      }),
+      1,
+    );
+    await expect(loadPreferences()).resolves.toEqual({
+      usageEstimate: {
+        limitMeasure: "session",
+        plans: { codex: "codex-pro-200" },
+        accounts: { "env/instance": { account: "email:codex:x", sinceMs: 5 } },
+        remembered: { codex: { weekly: remembered } },
+      },
+    });
+  });
+
   it("loads legacy preferences when SQLite is unavailable", async () => {
     mocks.setDatabaseFailures(true, true);
     await mocks.setItemAsync("t3code.preferences", JSON.stringify({ baseFontSize: 17 }));

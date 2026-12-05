@@ -8,15 +8,30 @@ import {
   type LimitMeasure,
   type LimitRate,
   type ProviderLimitEstimate,
-} from "@t3tools/shared/usageEstimate";
-import { formatUsd } from "@t3tools/shared/usageFormat";
+} from "./usageEstimate.ts";
+import { formatUsd } from "./usageFormat.ts";
 
-import type { LimitEstimates } from "./usageLimitEstimates";
+/** The part of a client's limit estimates that the text and share helpers read. */
+export interface LimitEstimateView {
+  readonly measure: LimitMeasure;
+  readonly byProvider: ReadonlyMap<EstimateProvider, ProviderLimitEstimate>;
+}
+
+/** One provider's share of its limit window for a cost; null when it has no figure. */
+export function shareOf(
+  estimates: LimitEstimateView,
+  provider: UsageProviderKind,
+  costUsd: number,
+  measure: LimitMeasure = estimates.measure,
+): number | null {
+  const estimate = estimates.byProvider.get(provider as EstimateProvider);
+  return estimate === undefined ? null : limitShare(costUsd, estimate.rates[measure]);
+}
 
 /** Plain-text explanations of limit estimates; a missing figure is never shown as no limit. */
 
 export function shareRowDetail(
-  estimates: LimitEstimates,
+  estimates: LimitEstimateView,
   provider: UsageProviderKind,
   costUsd: number,
 ): string {
@@ -34,7 +49,7 @@ export function shareRowDetail(
 
 /** Only a verified absence reads as no limit; anything else is unknown. */
 export function missingShareLabel(
-  estimates: LimitEstimates,
+  estimates: LimitEstimateView,
   provider: UsageProviderKind,
   measure: LimitMeasure = estimates.measure,
 ): string {
