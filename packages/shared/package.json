@@ -87,6 +87,10 @@
       "types": "./src/homeNotificationRules.ts",
       "import": "./src/homeNotificationRules.ts"
     },
+    "./upstreamUpdatePrompt": {
+      "types": "./src/upstreamUpdatePrompt.ts",
+      "import": "./src/upstreamUpdatePrompt.ts"
+    },
     "./git": {
       "types": "./src/git.ts",
       "import": "./src/git.ts"

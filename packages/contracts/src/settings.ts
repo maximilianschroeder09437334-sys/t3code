@@ -1373,6 +1373,12 @@ export const CloudSpeechCredentials = Schema.Struct({
 /** Where the Home checklist reads from unless the setting says otherwise. */
 export const DEFAULT_CHECKLIST_FILE = "~/.codex/state/checklist.json";
 
+/** The T3 Code repository the Upstream updates check compares against unless settings say otherwise. */
+export const DEFAULT_UPSTREAM_UPDATE_REMOTE_URL = "https://github.com/pingdotgg/t3code";
+export const DEFAULT_UPSTREAM_UPDATE_BRANCH = "main";
+export const DEFAULT_UPSTREAM_UPDATE_FEATURE_CAP = 25;
+export const MAX_UPSTREAM_UPDATE_FEATURE_CAP = 200;
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1597,6 +1603,17 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Board file naming each workstream's current thread; empty means board.json next to the checklist file. */
   boardFile: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Repository the Upstream updates check compares this checkout with; any remote name may point at it. */
+  upstreamUpdateRemoteUrl: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_UPSTREAM_UPDATE_REMOTE_URL)),
+  ),
+  upstreamUpdateBranch: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_UPSTREAM_UPDATE_BRANCH)),
+  ),
+  /** Most features the Upstream updates check returns, biggest first. */
+  upstreamUpdateFeatureCap: Schema.Int.check(
+    Schema.isBetween({ minimum: 1, maximum: MAX_UPSTREAM_UPDATE_FEATURE_CAP }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_UPSTREAM_UPDATE_FEATURE_CAP))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -1984,6 +2001,11 @@ export const ServerSettingsPatch = Schema.Struct({
   pullRequestMergeMethod: Schema.optionalKey(Schema.NullOr(PullRequestMergeMethod)),
   checklistFile: Schema.optionalKey(TrimmedString),
   boardFile: Schema.optionalKey(TrimmedString),
+  upstreamUpdateRemoteUrl: Schema.optionalKey(TrimmedString),
+  upstreamUpdateBranch: Schema.optionalKey(TrimmedString),
+  upstreamUpdateFeatureCap: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_UPSTREAM_UPDATE_FEATURE_CAP })),
+  ),
   observability: Schema.optionalKey(
     Schema.Struct({
       otlpTracesUrl: Schema.optionalKey(TrimmedString),

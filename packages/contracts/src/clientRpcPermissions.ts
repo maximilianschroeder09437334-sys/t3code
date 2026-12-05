@@ -29,6 +29,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
+  // A check fetches the upstream remote into the checkout, so it is more than a read.
+  [WS_METHODS.upstreamUpdatesCheck]: AuthEnvironmentMaintainScope,
   [WS_METHODS.hooksApprove]: AuthSettingsWriteScope,
   [WS_METHODS.hooksUpdateDraft]: AuthSettingsWriteScope,
   [WS_METHODS.webPushPrepare]: AuthOrchestrationReadScope,

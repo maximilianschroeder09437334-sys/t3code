@@ -544,3 +544,17 @@ describe("server model preferences", () => {
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
 });
+
+describe("upstream update settings", () => {
+  it("defaults to the public T3 Code repository and bounds the feature cap", () => {
+    expect(decodeServerSettings({})).toMatchObject({
+      upstreamUpdateRemoteUrl: "https://github.com/pingdotgg/t3code",
+      upstreamUpdateBranch: "main",
+      upstreamUpdateFeatureCap: 25,
+    });
+    expect(() => decodeServerSettings({ upstreamUpdateFeatureCap: 0 })).toThrow();
+    expect(decodeServerSettingsPatch({ upstreamUpdateFeatureCap: 200 })).toEqual({
+      upstreamUpdateFeatureCap: 200,
+    });
+  });
+});

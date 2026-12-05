@@ -244,6 +244,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeDeviceState]: "device",
   [WS_METHODS.subscribeChecklist]: "checklist",
   [WS_METHODS.checklistSetHidden]: "checklist",
+  [WS_METHODS.upstreamUpdatesCheck]: "upstreamUpdates",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
