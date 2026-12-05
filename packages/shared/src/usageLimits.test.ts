@@ -30,7 +30,9 @@ import {
   plannedPaceOf,
   plannedPaceRemainingPercent,
   plannedResetAt,
+  resetPlanAt,
   resetPlanPatch,
+  canPlanResetAt,
   suggestedPlannedAt,
   suggestedResetCredits,
   usesChatGptSharing,
@@ -345,12 +347,35 @@ describe("planned reset pace", () => {
     expect(plannedResetAt(weekly, plan, now + hour)).toBeNull();
     expect(plannedResetAt({ ...weekly, kind: "session" }, plan, now)).toBeNull();
     expect(plannedResetAt(weekly, undefined, now)).toBeNull();
-    const stale = { plannedAt: iso(now - hour) };
-    expect(resetPlanPatch({ old: stale, plan }, "plan", null, now)).toEqual({
+    // Passed a day ago: cleared. Passed an hour ago: another device may have just replaced it.
+    const stale = { plannedAt: iso(now - 25 * hour) };
+    const recent = { plannedAt: iso(now - hour) };
+    expect(resetPlanPatch({ old: stale, recent, plan }, "plan", null, now)).toEqual({
       old: null,
       plan: null,
     });
     expect(resetPlanPatch({ old: stale }, "next", plan, now)).toEqual({ old: null, next: plan });
+  });
+
+  it("drops a plan once its window has reset, and plans only inside the window", () => {
+    const planned = resetPlanAt(weekly, now + hour, "c1");
+    expect(planned).toEqual({
+      creditId: "c1",
+      plannedAt: iso(now + hour),
+      windowResetsAt: weekly.resetsAt,
+    });
+    expect(plannedResetAt(weekly, planned, now)).toBe(now + hour);
+    // Drift of a few minutes in the reported reset keeps the plan.
+    expect(
+      plannedResetAt({ ...weekly, resetsAt: iso(now + 72 * hour + 60_000) }, planned, now),
+    ).toBe(now + hour);
+    // A credit was used: the window now resets a week from now.
+    expect(plannedResetAt({ ...weekly, resetsAt: iso(now + 168 * hour) }, planned, now)).toBeNull();
+    expect(canPlanResetAt(weekly, now + hour, now)).toBe(true);
+    expect(canPlanResetAt(weekly, now + 72 * hour, now)).toBe(true);
+    expect(canPlanResetAt(weekly, now + 73 * hour, now)).toBe(false);
+    expect(canPlanResetAt(weekly, now - hour, now)).toBe(false);
+    expect(canPlanResetAt(weekly, Number.NaN, now)).toBe(false);
   });
 
   it("suggests credits that expire before halfway through the next window", () => {

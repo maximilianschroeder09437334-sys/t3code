@@ -1,10 +1,12 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 import {
+  canPlanResetAt,
   type LimitAccount,
   plannedPaceOf,
   plannedPaceRemainingPercent,
   plannedResetAt,
   RESET_PLAN_PRESET_HOURS,
+  resetPlanAt,
   suggestedPlannedAt,
   suggestedResetCredits,
 } from "@t3tools/shared/usageLimits";
@@ -80,11 +82,7 @@ function ResetPlannerBody({
   const plannedPace = plannedAt === null ? null : plannedPaceOf(weekly, plannedAt, now);
   const plannedLeft =
     plannedAt === null ? null : plannedPaceRemainingPercent(weekly, plannedAt, now);
-  const planFor = (atMs: number, id: string | undefined) =>
-    save({
-      ...(id === undefined ? {} : { creditId: id }),
-      plannedAt: new Date(atMs).toISOString(),
-    });
+  const planFor = (atMs: number, id: string | undefined) => save(resetPlanAt(weekly, atMs, id));
   const customMs = customTime === "" ? Number.NaN : Date.parse(customTime);
   const disabled = busy || !canWrite;
 
@@ -150,7 +148,11 @@ function ResetPlannerBody({
             key={hours}
             size="xs"
             variant="outline"
-            disabled={disabled || (options.length > 1 && creditId === undefined)}
+            disabled={
+              disabled ||
+              (options.length > 1 && creditId === undefined) ||
+              !canPlanResetAt(weekly, now + hours * HOUR, now)
+            }
             onClick={() => void planFor(Date.now() + hours * HOUR, creditId)}
           >
             in {hours} h
@@ -162,6 +164,9 @@ function ResetPlannerBody({
           aria-label="Planned reset time"
           className="w-44"
           min={toLocalInputValue(now)}
+          {...(weekly.resetsAt === undefined
+            ? {}
+            : { max: toLocalInputValue(Date.parse(weekly.resetsAt)) })}
           value={customTime}
           onChange={(event) => setCustomTime(event.target.value)}
         />
@@ -169,7 +174,9 @@ function ResetPlannerBody({
           size="xs"
           variant="outline"
           disabled={
-            disabled || !Number.isFinite(customMs) || (options.length > 1 && creditId === undefined)
+            disabled ||
+            !canPlanResetAt(weekly, customMs, now) ||
+            (options.length > 1 && creditId === undefined)
           }
           onClick={() => void planFor(customMs, creditId)}
         >

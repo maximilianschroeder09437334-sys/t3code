@@ -775,7 +775,42 @@ export function plannedResetAt(
   if (resetsAt === null || !Number.isFinite(planned) || planned <= now || planned > resetsAt) {
     return null;
   }
+  if (plan.windowResetsAt !== undefined) {
+    // A different reset time means the window rolled over or a credit was already used.
+    const planWindow = Date.parse(plan.windowResetsAt);
+    if (!Number.isFinite(planWindow) || Math.abs(planWindow - resetsAt) > RESET_PLAN_WINDOW_SLACK) {
+      return null;
+    }
+  }
   return planned;
+}
+
+// Providers report a window's reset with some drift between readings.
+const RESET_PLAN_WINDOW_SLACK = HOUR;
+// Another device may have just replaced a passed plan; only clear plans that passed long ago.
+const RESET_PLAN_CLEAR_AFTER = DAY;
+
+/** Whether a reset can be planned at this time: after now and no later than the window's reset. */
+export function canPlanResetAt(
+  window: ServerProviderUsageWindow,
+  atMs: number,
+  now: number,
+): boolean {
+  const resetsAt = resetMillis(window);
+  return resetsAt !== null && Number.isFinite(atMs) && atMs > now && atMs <= resetsAt;
+}
+
+/** The plan to store for a reset at `atMs`, tied to this window so a later window ignores it. */
+export function resetPlanAt(
+  window: ServerProviderUsageWindow,
+  atMs: number,
+  creditId: string | undefined,
+): UsageResetPlan {
+  return {
+    ...(creditId === undefined ? {} : { creditId }),
+    plannedAt: DateTime.formatIso(DateTime.makeUnsafe(atMs)),
+    ...(window.resetsAt === undefined ? {} : { windowResetsAt: window.resetsAt }),
+  };
 }
 
 // The window effectively ends at the planned reset, so the quota left is spread up to it.
@@ -864,7 +899,7 @@ export function resetPlanPatch(
 ): Record<string, UsageResetPlan | null> {
   const patch: Record<string, UsageResetPlan | null> = {};
   for (const [key, existing] of Object.entries(plans)) {
-    if (!(Date.parse(existing.plannedAt) > now)) patch[key] = null;
+    if (!(Date.parse(existing.plannedAt) + RESET_PLAN_CLEAR_AFTER > now)) patch[key] = null;
   }
   patch[accountKey] = plan;
   return patch;

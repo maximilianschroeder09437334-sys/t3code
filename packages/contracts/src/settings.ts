@@ -960,6 +960,8 @@ export type UsageLimitSourceConfig = typeof UsageLimitSourceConfig.Type;
 export const UsageResetPlan = Schema.Struct({
   creditId: Schema.optionalKey(TrimmedNonEmptyString),
   plannedAt: IsoDateTime,
+  /** The weekly reset the plan was made against; once the window resets (or a credit is used) the plan no longer applies. */
+  windowResetsAt: Schema.optionalKey(IsoDateTime),
 });
 export type UsageResetPlan = typeof UsageResetPlan.Type;
 

@@ -11,6 +11,8 @@ import {
   plannedPaceRemainingPercent,
   plannedResetAt,
   RESET_PLAN_PRESET_HOURS,
+  canPlanResetAt,
+  resetPlanAt,
   resetPlanPatch,
   suggestedPlannedAt,
   suggestedResetCredits,
@@ -120,11 +122,7 @@ export function ResetPlanner(props: {
   const plannedLeft =
     plannedAt === null ? null : plannedPaceRemainingPercent(weekly, plannedAt, now);
   const plannedPace = plannedAt === null ? null : plannedPaceOf(weekly, plannedAt, now);
-  const planFor = (atMs: number, id: string | undefined) =>
-    save({
-      ...(id === undefined ? {} : { creditId: id }),
-      plannedAt: new Date(atMs).toISOString(),
-    });
+  const planFor = (atMs: number, id: string | undefined) => save(resetPlanAt(weekly, atMs, id));
   const disabled = busy || !canWrite;
 
   return (
@@ -186,7 +184,11 @@ export function ResetPlanner(props: {
           <Pill
             key={hours}
             label={`in ${hours} h`}
-            disabled={disabled || (options.length > 1 && creditId === undefined)}
+            disabled={
+              disabled ||
+              (options.length > 1 && creditId === undefined) ||
+              !canPlanResetAt(weekly, now + hours * HOUR, now)
+            }
             onPress={() => void planFor(Date.now() + hours * HOUR, creditId)}
           />
         ))}
