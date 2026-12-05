@@ -307,6 +307,10 @@
       "types": "./src/state/chatUsage.ts",
       "default": "./src/state/chatUsage.ts"
     },
+    "./state/usage-limit-history": {
+      "types": "./src/state/usageLimitHistory.ts",
+      "default": "./src/state/usageLimitHistory.ts"
+    },
     "./state/usage": {
       "types": "./src/state/usage.ts",
       "default": "./src/state/usage.ts"

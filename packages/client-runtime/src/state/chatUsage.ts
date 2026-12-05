@@ -18,7 +18,13 @@ export interface ChatUsageRow {
   readonly title: string;
   readonly detail: string;
   readonly totals: ChatUsageTotals;
+  /** The chat was deleted. */
+  readonly deleted: boolean;
+  /** Usage beyond the main agent that no chat's totals include. */
+  readonly other: boolean;
 }
+
+const OTHER_USAGE_TITLE = "Other (compaction, subagents)";
 
 export interface EnvironmentChatUsage {
   readonly environmentId: EnvironmentId;
@@ -61,6 +67,8 @@ export function chatUsageRows(
           ...environmentDetail,
         ].join(" · "),
         totals: project.totals,
+        deleted: false,
+        other: false,
       }));
     }
     const projectTitles = new Map(
@@ -73,10 +81,41 @@ export function chatUsageRows(
         .filter((part) => part !== "")
         .join(" · "),
       totals: thread.totals,
+      deleted: thread.deleted === true,
+      other: false,
     }));
   });
+  const otherRows = parts.flatMap(({ environmentId, label, usage }): ChatUsageRow[] =>
+    usage.other === undefined
+      ? []
+      : [
+          {
+            key: `${environmentId}:other`,
+            title: OTHER_USAGE_TITLE,
+            detail: multiple ? label : "",
+            totals: {
+              inputTokens: usage.other.inputTokens,
+              cachedInputTokens: 0,
+              outputTokens: usage.other.outputTokens,
+              totalTokens: usage.other.totalTokens,
+              turns: 0,
+              unreportedTurns: 0,
+            },
+            deleted: false,
+            other: true,
+          },
+        ],
+  );
+  rows.push(...otherRows);
   // Hermes lacks toSorted.
   return [...rows].sort((a, b) => b.totals.totalTokens - a.totals.totalTokens);
+}
+
+/** Says how many chats the per-chat list leaves out; the server caps it. */
+export function chatUsageHint(parts: readonly EnvironmentChatUsage[]): string | null {
+  const total = parts.reduce((sum, { usage }) => sum + usage.threadCount, 0);
+  const shown = parts.reduce((sum, { usage }) => sum + usage.threads.length, 0);
+  return total > shown ? `Showing top ${shown} of ${total} chats by tokens.` : null;
 }
 
 /** Per-environment chat usage for one period; the key is the JSON of `{ environments, input }`. */

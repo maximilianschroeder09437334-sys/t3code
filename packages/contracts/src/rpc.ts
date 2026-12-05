@@ -370,6 +370,11 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { ChatUsage, ChatUsageInput, ChatUsageReadError } from "./chatUsage.ts";
+import {
+  UsageLimitHistory,
+  UsageLimitHistoryInput,
+  UsageLimitHistoryReadError,
+} from "./usageLimitHistory.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import {
   StorageCleanupReport,
@@ -621,6 +626,7 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverGetChatUsage: "server.getChatUsage",
+  serverGetUsageLimitHistory: "server.getUsageLimitHistory",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
@@ -1175,6 +1181,12 @@ const WsServerGetChatUsageRpc = Rpc.make(WS_METHODS.serverGetChatUsage, {
   payload: ChatUsageInput,
   success: ChatUsage,
   error: Schema.Union([EnvironmentAuthorizationError, ChatUsageReadError]),
+});
+
+const WsServerGetUsageLimitHistoryRpc = Rpc.make(WS_METHODS.serverGetUsageLimitHistory, {
+  payload: UsageLimitHistoryInput,
+  success: UsageLimitHistory,
+  error: Schema.Union([EnvironmentAuthorizationError, UsageLimitHistoryReadError]),
 });
 
 const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates, {
@@ -2445,6 +2457,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerGetChatUsageRpc,
+  WsServerGetUsageLimitHistoryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsScheduledTasksSubscribeRpc,

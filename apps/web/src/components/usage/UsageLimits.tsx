@@ -11,6 +11,9 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
+  resetCreditAccountLabel,
+  resetCreditSummaryLines,
+  collectLimitAccounts,
   formatResetsIn,
   type LimitPace,
   paceOf,
@@ -20,7 +23,7 @@ import {
   resetCreditChoices,
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
-import { Fragment, useLayoutEffect, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { observeResize } from "../../lib/observeResize";
@@ -246,13 +249,18 @@ export function useResetCredit(environmentId: EnvironmentId) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  // State updates land after the next render, so two quick clicks would both see busy=false.
+  const inFlight = useRef(false);
 
   const redeem = async () => {
     setConfirming(false);
+    if (inFlight.current) return;
     if (!choice || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+    inFlight.current = true;
     setBusy(true);
     setStatus(null);
     const result = await consume({ environmentId, input: choice.input });
+    inFlight.current = false;
     setBusy(false);
     if (result._tag === "Success") {
       setStatus(result.value.warning ?? OUTCOME_TEXT[result.value.outcome]);
@@ -294,7 +302,12 @@ export function ResetCreditDialog({
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>Use a reset credit?</AlertDialogTitle>
-          <AlertDialogDescription>{choice?.confirmDescription}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {choice?.confirmDescription}{" "}
+            {choice
+              ? `Credits remaining after use: ${Math.max(0, choice.availableCount - 1)}.`
+              : ""}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
@@ -320,7 +333,7 @@ export function ResetCredits({
 }) {
   const { canManageProviders, choice, confirming, setConfirming, confirm, busy, status, redeem } =
     useResetCredit(environmentId);
-  if (credits.availableCount === 0 && status === null) return null;
+
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
       {resetCreditChoices(credits, input, now).map((choice) => (
@@ -344,7 +357,7 @@ export function ResetCredits({
         onOpenChange={setConfirming}
         choice={choice}
         onConfirm={() => void redeem()}
-        disabled={!canManageProviders}
+        disabled={busy || !canManageProviders}
       />
     </div>
   );
@@ -390,5 +403,31 @@ export function UsageLimitsSection({
       ];
     }),
   );
-  return <UsageLimitsPooled presentations={selected} now={now} />;
+  const creditAccounts = collectLimitAccounts(selected).filter(
+    (account) => account.limits.resetCredits,
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      <UsageLimitsPooled presentations={selected} now={now} />
+      {creditAccounts.length > 0 ? (
+        <section aria-label="Reset credits" className="flex flex-col gap-2 text-xs">
+          <h3 className="font-medium">Reset credits</h3>
+          {creditAccounts.map((account) => {
+            const credits = account.limits.resetCredits!;
+            return (
+              <div key={account.key} className="flex flex-col gap-1 text-muted-foreground">
+                <span>{resetCreditAccountLabel(account)}</span>
+                {resetCreditSummaryLines(credits, now).map((summary) => (
+                  <span key={summary}>{summary}</span>
+                ))}
+              </div>
+            );
+          })}
+          <p className="text-muted-foreground">
+            Use the reset-credit button below the sidebar bars to choose a credit and confirm.
+          </p>
+        </section>
+      ) : null}
+    </div>
+  );
 }

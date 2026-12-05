@@ -5,6 +5,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import {
+  resetCreditAccountLabel,
+  resetCreditSummaryLines,
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
@@ -13,6 +15,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { environmentPresentations } from "../../state/presentation";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { SidebarResetCredits } from "../usage/SidebarResetCredits";
 
 const TONES = {
   sidebar: {
@@ -52,10 +55,11 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
   useEffect(() => {
     if (now && presentations.size) autoRefresh();
   }, [now, presentations]);
-  const rows = collectLimitPools(collectLimitAccounts(presentations), now).flatMap((pool) =>
+  const accounts = collectLimitAccounts(presentations);
+  const rows = collectLimitPools(accounts, now).flatMap((pool) =>
     displayLimitWindows(pool).map((window) => ({ driver: pool.driver, window })),
   );
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && !accounts.some((account) => account.limits.resetCredits)) return null;
   return (
     <div className="shrink-0" data-testid="sidebar-usage-overlay">
       <Link
@@ -110,6 +114,22 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
           );
         })}
       </Link>
+      {accounts.map((account) =>
+        account.limits.resetCredits && account.redeem ? (
+          <SidebarResetCredits
+            key={account.key}
+            account={{ ...account, redeem: account.redeem }}
+            now={now}
+          />
+        ) : account.limits.resetCredits ? (
+          <div key={account.key} className="px-1 py-2 text-xs text-muted-foreground">
+            <p>{resetCreditAccountLabel(account)} · redemption unavailable</p>
+            {resetCreditSummaryLines(account.limits.resetCredits, now).map((summary) => (
+              <p key={summary}>{summary}</p>
+            ))}
+          </div>
+        ) : null,
+      )}
     </div>
   );
 }

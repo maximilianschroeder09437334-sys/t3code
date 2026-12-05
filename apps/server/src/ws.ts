@@ -264,6 +264,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as ChatUsage from "./usage/ChatUsage.ts";
+import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -1525,6 +1526,7 @@ export const layerWsRpc = (
             );
       const usage = yield* UsageService.UsageService;
       const chatUsage = yield* ChatUsage.ChatUsage;
+      const usageLimitHistory = yield* UsageLimitHistory.UsageLimitHistory;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const safeUpdate = yield* Effect.serviceOption(SafeUpdateService.SafeUpdateService);
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
@@ -2771,6 +2773,7 @@ export const layerWsRpc = (
           resourceTelemetry.readHistory(input),
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverGetChatUsage]: (input) => chatUsage.read(input),
+        [WS_METHODS.serverGetUsageLimitHistory]: (input) => usageLimitHistory.read(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),

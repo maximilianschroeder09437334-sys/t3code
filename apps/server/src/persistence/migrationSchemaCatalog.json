@@ -1589,6 +1589,24 @@
       "name": "home_auto_wait_target",
       "tbl_name": "home_auto_waits",
       "sql": "CREATE INDEX home_auto_wait_target ON home_auto_waits (target_thread_id, status)"
+    },
+    {
+      "type": "table",
+      "name": "usage_limit_history",
+      "tbl_name": "usage_limit_history",
+      "sql": "CREATE TABLE usage_limit_history (\n    id INTEGER PRIMARY KEY,\n    recorded_at TEXT NOT NULL,\n    provider TEXT NOT NULL,\n    account_id TEXT NOT NULL,\n    account_label TEXT,\n    window_id TEXT NOT NULL,\n    window_kind TEXT NOT NULL,\n    window_label TEXT NOT NULL,\n    plan TEXT,\n    used_percent REAL NOT NULL,\n    resets_at TEXT,\n    early_reset INTEGER NOT NULL DEFAULT 0\n  )"
+    },
+    {
+      "type": "index",
+      "name": "usage_limit_history_window",
+      "tbl_name": "usage_limit_history",
+      "sql": "CREATE INDEX usage_limit_history_window ON usage_limit_history (provider, account_id, window_id, id)"
+    },
+    {
+      "type": "index",
+      "name": "usage_limit_history_recorded",
+      "tbl_name": "usage_limit_history",
+      "sql": "CREATE INDEX usage_limit_history_recorded ON usage_limit_history (recorded_at)"
     }
   ],
   "histories": {
@@ -2250,6 +2268,7 @@
     "custom83": [249, 250, 251, 252, 253],
     "custom84": [257, 258, 259, 260, 261],
     "custom97": [263, 264],
+    "custom98": [265, 266, 267],
     "nofts69": [
       45, 46, 5, 6, 0, 1, 2, 3, 85, 86, 87, 14, 43, 58, 79, 55, 17, 42, 44, 59, 60, 53, 10, 11, 180,
       183, 88, 89, 191, 192, 193, 194, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,

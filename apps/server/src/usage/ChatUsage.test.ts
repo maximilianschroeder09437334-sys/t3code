@@ -117,7 +117,10 @@ it.layer(layer)("ChatUsage", (it) => {
             startedAt: "2026-12-04T12:00:00.000Z",
             driver: "codex",
             model: "gpt",
-            usage: complete(100, 0, 10),
+            usage: {
+              ...complete(100, 0, 10),
+              otherUsage: { inputTokens: 40, outputTokens: 2 },
+            },
           },
           // A turn without reported usage is counted apart, never as zero tokens.
           {
@@ -140,9 +143,21 @@ it.layer(layer)("ChatUsage", (it) => {
           { id: "g", threadId: "t3", startedAt: "2026-12-04T15:00:00.000Z" },
         ],
       });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = '2026-12-04T18:00:00.000Z' WHERE thread_id = 't2'`;
       const usage = yield* ChatUsage.ChatUsage;
 
       const all = yield* usage.read({});
+      // Compaction and subagent counts stay out of every chat's totals and are reported once.
+      assert.deepStrictEqual(all.other, { inputTokens: 40, outputTokens: 2, totalTokens: 42 });
+      assert.deepStrictEqual(
+        all.threads.map((thread) => [thread.threadId, thread.deleted ?? false]),
+        [
+          ["t1", false],
+          ["t2", true],
+          ["t3", false],
+        ],
+      );
       assert.deepStrictEqual(
         all.threads.map((thread) => [thread.threadId, thread.totals.totalTokens]),
         [
@@ -187,6 +202,7 @@ it.layer(layer)("ChatUsage", (it) => {
       );
       assert.strictEqual(early.threads[0]?.totals.totalTokens, 1200);
       assert.strictEqual(early.projects.length, 1);
+      assert.isUndefined(early.other);
     }),
   );
 

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { UsageSummaryInput } from "@t3tools/contracts";
 import {
   CHAT_USAGE_PREVIEW_ROWS,
+  chatUsageHint,
   chatUsageKey,
   chatUsageRows,
   createChatUsageAtom,
@@ -35,6 +36,7 @@ export function ChatUsageSection(props: {
     chatUsageAtom(chatUsageKey(props.environments, props.window)),
   );
   const rows = chatUsageRows(parts, by);
+  const hint = chatUsageHint(parts);
   const shown = expanded ? rows : rows.slice(0, CHAT_USAGE_PREVIEW_ROWS);
 
   return (
@@ -65,12 +67,17 @@ export function ChatUsageSection(props: {
             className={cn("flex-row items-center gap-3 border-t border-border-subtle p-4")}
           >
             <View className="min-w-0 flex-1 gap-0.5">
-              <Text className="text-base text-foreground" numberOfLines={1}>
+              <Text
+                className={
+                  row.deleted ? "text-base text-foreground-muted" : "text-base text-foreground"
+                }
+                numberOfLines={1}
+              >
                 {row.title}
               </Text>
-              {row.detail === "" ? null : (
+              {row.detail === "" && !row.deleted ? null : (
                 <Text className="text-sm text-foreground-muted" numberOfLines={1}>
-                  {row.detail}
+                  {[row.detail, row.deleted ? "deleted" : ""].filter(Boolean).join(" · ")}
                 </Text>
               )}
             </View>
@@ -79,6 +86,11 @@ export function ChatUsageSection(props: {
             </Text>
           </View>
         ))
+      )}
+      {hint === null || by !== "chat" ? null : (
+        <Text className="border-t border-border-subtle p-4 text-sm text-foreground-muted">
+          {hint}
+        </Text>
       )}
       {rows.length > CHAT_USAGE_PREVIEW_ROWS ? (
         <View className="border-t border-border-subtle p-4">
