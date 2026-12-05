@@ -320,7 +320,7 @@ const HOME_SHELL_FIELD_KEYS = [
 ] as const satisfies ReadonlyArray<keyof OrchestrationV2ThreadShell>;
 
 /** The server-derived home* fields a shell carries; older servers omit them, so absent stays absent. */
-export function homeShellFields(
+function homeShellFields(
   thread: OrchestrationV2ThreadShell,
 ): Pick<EnvironmentThreadShell, (typeof HOME_SHELL_FIELD_KEYS)[number]> {
   const fields: Record<string, unknown> = {};

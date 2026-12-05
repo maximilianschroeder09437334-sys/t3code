@@ -58,6 +58,7 @@ import {
   type PendingUserInput,
 } from "../../session-logic";
 import { readEnvironmentScope } from "../../state/session";
+import { userInputDraftSync, useUserInputDraftSyncMount } from "../../state/userInputDraftSync";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -236,6 +237,7 @@ function readPendingUserInputDraft(scope: PendingUserInputDraftScope) {
 }
 
 function makePendingCustomAnswerSetter(input: {
+  readonly shareAnswer: (questionId: string, kind: "option" | "note") => void;
   readonly activePendingUserInput: PendingUserInput | null;
   readonly activePendingRequestKey: string;
   readonly writePrompt: (prompt: string) => void;
@@ -266,6 +268,7 @@ function makePendingCustomAnswerSetter(input: {
         ),
       },
     }));
+    input.shareAnswer(questionId, "note");
     // Resetting selection before rendering can re-enter Lexical with stale skill-token offsets.
   };
 }
@@ -301,6 +304,7 @@ export function usePendingThreadRequests(input: {
   const dismissThreadUserInput = useAtomCommand(threadEnvironment.dismissUserInput, {
     reportFailure: false,
   });
+  useUserInputDraftSyncMount(environmentId);
   const userInputResponsesInFlight = useRef(new Set<string>());
   // In the order the text went into the thread draft, which is how a copy is found again.
   const displacedAnswers = useRef<
@@ -526,6 +530,23 @@ export function usePendingThreadRequests(input: {
     }));
   };
 
+  // Other devices see the answer the user just changed.
+  const shareActivePendingAnswer = (questionId: string, kind: "option" | "note") => {
+    if (!activePendingUserInput || !activeThreadId) return;
+    const answer = usePendingUserInputAnswers.getState()[activePendingRequestKey]?.[questionId];
+    if (!answer) return;
+    userInputDraftSync.localEdit(
+      {
+        environmentId,
+        threadId: activeThreadId,
+        requestId: activePendingUserInput.requestId,
+        questionId,
+      },
+      answer,
+      kind,
+    );
+  };
+
   const onSelectActivePendingUserInputOption = (questionId: string, optionValue: string) => {
     if (!activePendingUserInput) {
       return;
@@ -591,6 +612,7 @@ export function usePendingThreadRequests(input: {
         },
       };
     });
+    shareActivePendingAnswer(questionId, "option");
     if (replacesTypedText) {
       promptRef.current = "";
       composerRef.current?.resetCursorState({ cursor: 0 });
@@ -630,6 +652,7 @@ export function usePendingThreadRequests(input: {
     if (nextPrompt !== currentPrompt) setComposerDraftPrompt(composerDraftTarget, nextPrompt);
   });
   const onChangeActivePendingUserInputCustomAnswer = makePendingCustomAnswerSetter({
+    shareAnswer: shareActivePendingAnswer,
     activePendingUserInput,
     activePendingRequestKey,
     writePrompt,

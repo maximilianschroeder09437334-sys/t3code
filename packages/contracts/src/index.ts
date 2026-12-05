@@ -77,6 +77,7 @@ export * from "./secretReference.ts";
 export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 export * from "./threadNotes.ts";
+export * from "./userInputDrafts.ts";
 
 export * from "./hookAutomation.ts";
 export * from "./activityLedger.ts";

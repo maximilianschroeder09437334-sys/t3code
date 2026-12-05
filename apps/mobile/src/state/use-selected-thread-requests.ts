@@ -45,6 +45,7 @@ import {
   userInputDraftsByRequestKeyAtom,
 } from "./user-input-drafts";
 import { appAtomRegistry } from "./atom-registry";
+import { userInputDraftSync, useUserInputDraftSyncMount } from "./user-input-draft-sync";
 import { useSelectedThreadPendingRequests } from "./use-thread-detail";
 import { useThreadSelection } from "./use-thread-selection";
 import { useAtomCommand } from "./use-atom-command";
@@ -87,9 +88,10 @@ function pruneResolvedRequestDrafts(
 
 // Resolution can come from anywhere: another device, an interrupt, the turn
 // ending, or a reload over drafts for requests that resolved meanwhile.
-onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) =>
-  pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds),
-);
+onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) => {
+  pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds);
+  userInputDraftSync.requestsResolved(environmentId, threadId, pendingRequestIds);
+});
 
 /**
  * Drops `answeredRequestId`'s drafts as soon as the server accepts the
@@ -114,6 +116,23 @@ function collectAnsweredRequestDrafts(
   );
 }
 
+/** Sends the answer the user just changed to the environment's other clients. */
+function shareUserInputDraft(
+  thread: ThreadUserInputOwner,
+  requestId: RuntimeRequestId,
+  requestKey: string,
+  questionId: string,
+  kind: "option" | "note",
+): void {
+  const answer = appAtomRegistry.get(userInputDraftsByRequestKeyAtom)[requestKey]?.[questionId];
+  if (!answer) return;
+  userInputDraftSync.localEdit(
+    { environmentId: thread.environmentId, threadId: thread.id, requestId, questionId },
+    answer,
+    kind,
+  );
+}
+
 type ThreadUserInputOwner = { readonly environmentId: EnvironmentId; readonly id: ThreadId };
 
 /**
@@ -133,6 +152,7 @@ export function useThreadUserInput(
     threadEnvironment.dismissUserInput,
     "thread user input dismissal",
   );
+  useUserInputDraftSyncMount(selectedThreadShell?.environmentId ?? null);
   const userInputResponsesInFlight = useRef(new Set<string>());
   const [respondingUserInputId, setRespondingUserInputId] = useState<RuntimeRequestId | null>(null);
   const activePendingUserInput = activePendingUserInputs[0] ?? null;
@@ -218,6 +238,7 @@ export function useThreadUserInput(
       requestId,
     );
     setUserInputDraftOption(requestKey, question, value);
+    shareUserInputDraft(selectedThreadShell, requestId, requestKey, question.id, "option");
   };
 
   const onChangeUserInputCustomAnswer = (
@@ -238,6 +259,7 @@ export function useThreadUserInput(
       requestId,
     );
     setUserInputDraftCustomAnswer(requestKey, question, customAnswer);
+    shareUserInputDraft(selectedThreadShell, requestId, requestKey, question.id, "note");
   };
 
   const onSubmitUserInput = async () => {
