@@ -25,6 +25,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { ServerUpdateAction, serverUpdateStageLabel } from "../ServerUpdateAction";
 import { useAutoBalanceUpdateBanner } from "./useAutoBalanceUpdateBanner";
+import { useSafeUpdateBannerItem } from "./SafeUpdateBanner";
 import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
 import {
   dismissServerUpdateFailure,
@@ -135,6 +136,8 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     handleDisconnectActiveEnvironment,
   );
   const autoBalanceUpdateBanner = useAutoBalanceUpdateBanner(autoUpdateEnvironments);
+  // The server's own update closes it, so losing it then is the restart the banner announces.
+  const safeUpdateBanner = useSafeUpdateBannerItem(serverConfig, !activeEnvironmentUnavailable);
   const versionMismatch = resolveServerConfigVersionMismatch(serverConfig);
   const versionMismatchServerLabel =
     hasMultipleRegisteredEnvironments && activeThreadEnvironmentId !== null
@@ -181,11 +184,12 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     const suppressUnavailableBanner =
       environmentReconnecting &&
       !awaitingApproval &&
-      (updateRunning || !reconnectWarningGraceElapsed);
+      (updateRunning || safeUpdateBanner !== null || !reconnectWarningGraceElapsed);
     const showUnavailableBanner =
       activeEnvironmentUnavailableState !== null &&
       unavailableConnection !== null &&
       !suppressUnavailableBanner;
+    if (safeUpdateBanner) items.push(safeUpdateBanner);
     if (showUnavailableBanner) {
       items.push({
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,

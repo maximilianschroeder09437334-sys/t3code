@@ -686,6 +686,30 @@ export const ServerEventLoopStall = Schema.Struct({
 });
 export type ServerEventLoopStall = typeof ServerEventLoopStall.Type;
 
+/**
+ * Where a safe update stands, as clients show it. `preparing`: threads wrap up and the rollback
+ * is checked. `holding`: new runs are held until a safe point. `saving`: the rollback is saved and
+ * T3 is about to close. `installing`: the installer runs. `restarting`: the new version starts.
+ */
+export const SafeUpdatePhase = Schema.Literals([
+  "preparing",
+  "holding",
+  "saving",
+  "installing",
+  "restarting",
+]);
+export type SafeUpdatePhase = typeof SafeUpdatePhase.Type;
+
+export const SafeUpdateStatus = Schema.Struct({
+  phase: SafeUpdatePhase,
+  targetVersion: TrimmedNonEmptyString,
+  /** Rounded to whole minutes; null while it cannot be told yet. */
+  etaSeconds: Schema.NullOr(NonNegativeInt),
+  /** When new runs started to be held; absent before that. */
+  holdingSince: Schema.optionalKey(IsoDateTime),
+});
+export type SafeUpdateStatus = typeof SafeUpdateStatus.Type;
+
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
@@ -751,6 +775,12 @@ export const ServerConfig = Schema.Struct({
   environmentThemes: Schema.optional(Schema.Array(EnvironmentTheme)),
   /** Stream-only and opt-in; the source stream emits the current set on subscribe. */
   usageLimitSources: Schema.optional(UsageLimitSourceSnapshots),
+  /**
+   * Stream-only and opt-in: the running safe update, set by `safeUpdateUpdated` events and
+   * absent when none runs. A snapshot never carries it, so a reconnect clears a status held from
+   * before the server restarted until the new server's first event says otherwise.
+   */
+  safeUpdate: Schema.optional(SafeUpdateStatus),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 
@@ -887,6 +917,19 @@ export const ServerConfigStreamUsageLimitSourcesUpdatedEvent = Schema.Struct({
 export type ServerConfigStreamUsageLimitSourcesUpdatedEvent =
   typeof ServerConfigStreamUsageLimitSourcesUpdatedEvent.Type;
 
+export const ServerConfigSafeUpdatePayload = Schema.Struct({
+  /** Null once the update ended. */
+  status: Schema.NullOr(SafeUpdateStatus),
+});
+export type ServerConfigSafeUpdatePayload = typeof ServerConfigSafeUpdatePayload.Type;
+
+export const ServerConfigStreamSafeUpdateEvent = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("safeUpdateUpdated"),
+  payload: ServerConfigSafeUpdatePayload,
+});
+export type ServerConfigStreamSafeUpdateEvent = typeof ServerConfigStreamSafeUpdateEvent.Type;
+
 export const ServerConfigStreamEvent = Schema.Union([
   ServerConfigStreamSnapshotEvent,
   ServerConfigStreamKeybindingsUpdatedEvent,
@@ -895,6 +938,7 @@ export const ServerConfigStreamEvent = Schema.Union([
   ServerConfigStreamSettingsUpdatedEvent,
   ServerConfigStreamEnvironmentThemesUpdatedEvent,
   ServerConfigStreamUsageLimitSourcesUpdatedEvent,
+  ServerConfigStreamSafeUpdateEvent,
 ]);
 export type ServerConfigStreamEvent = typeof ServerConfigStreamEvent.Type;
 

@@ -126,6 +126,8 @@ export interface Preferences {
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
   readonly dismissedDatabaseStorageNotices?: readonly string[];
+  /** The server version this device last saw per environment, so an update toast shows once. */
+  readonly lastSeenServerVersions?: Readonly<Record<string, string>>;
   /** Hardware-keyboard Return behavior in the composer. */
   readonly composerEnterBehavior?: ComposerEnterBehavior;
   readonly followUpBehavior?: FollowUpBehavior;
@@ -215,6 +217,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
     dismissedDatabaseStorageNotices?: readonly string[];
+    lastSeenServerVersions?: Readonly<Record<string, string>>;
     composerEnterBehavior?: ComposerEnterBehavior;
     followUpBehavior?: FollowUpBehavior;
     language?: string;
@@ -318,6 +321,17 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (Array.isArray(parsed.dismissedDatabaseStorageNotices)) {
     preferences.dismissedDatabaseStorageNotices = parsed.dismissedDatabaseStorageNotices.filter(
       (value): value is string => typeof value === "string",
+    );
+  }
+  if (
+    typeof parsed.lastSeenServerVersions === "object" &&
+    parsed.lastSeenServerVersions !== null &&
+    !Array.isArray(parsed.lastSeenServerVersions)
+  ) {
+    preferences.lastSeenServerVersions = Object.fromEntries(
+      Object.entries(parsed.lastSeenServerVersions).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
     );
   }
   if (parsed.composerEnterBehavior === "send" || parsed.composerEnterBehavior === "newline") {

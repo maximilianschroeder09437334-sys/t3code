@@ -20,6 +20,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
@@ -299,6 +300,53 @@ const restartWith = Effect.fn("test.restartWith")(function* (
 const parseIntent = (text: string) => JSON.parse(text) as Intent.SafeUpdateIntent;
 
 it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
+  describe("status for clients", () => {
+    const current = (service: SafeUpdateService.SafeUpdateService["Service"]) =>
+      service.statusChanges.pipe(Stream.take(1), Stream.runHead, Effect.map(Option.getOrThrow));
+
+    it.effect("follows the update from preparing through holding and saving to done", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const first = yield* h.boot(FROM);
+        expect(yield* current(first.service)).toBeNull();
+        const { intentId } = yield* enqueue(h, first.service);
+        yield* first.service.step;
+        expect(yield* current(first.service)).toMatchObject({
+          phase: "preparing",
+          targetVersion: TARGET,
+          etaSeconds: null,
+        });
+        yield* h.writeStatus(intentId, {});
+        for (const id of h.shells.keys()) h.shells.set(id, idle(id));
+        yield* first.service.step;
+        expect(yield* current(first.service)).toMatchObject({ phase: "holding" });
+        yield* first.service.step;
+        expect(yield* current(first.service)).toMatchObject({ phase: "saving" });
+        const second = yield* h.boot(TARGET);
+        yield* h.writeStatus(intentId, {
+          phase: "done",
+          outcome: "installed",
+          message: "Installed.",
+        });
+        yield* second.service.step;
+        expect(yield* current(second.service)).toBeNull();
+      }),
+    );
+
+    it.effect("is gone once the update was cancelled", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { service } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        yield* service.step;
+        expect((yield* current(service))?.phase).toBe("preparing");
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "failed", message: "Stopped." });
+        yield* service.step;
+        expect(yield* current(service)).toBeNull();
+      }),
+    );
+  });
+
   describe("ETA round", () => {
     it.effect("aims at the largest ETA, capped, and broadcasts the save point once", () =>
       Effect.gen(function* () {

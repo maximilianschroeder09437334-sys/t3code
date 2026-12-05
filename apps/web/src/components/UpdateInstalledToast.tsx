@@ -1,0 +1,61 @@
+import {
+  decideUpdateInstalledToast,
+  updateVersionLabel,
+} from "@t3tools/client-runtime/state/safe-update";
+import { useAtomValue } from "@effect/atom-react";
+import { useGT } from "gt-react";
+import { useEffect } from "react";
+
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { primaryServerConfigAtom } from "../state/server";
+import { stackedThreadToast, toastManager } from "./ui/toast";
+
+/** The toast stays this long; the update is already done, so it asks nothing of anyone. */
+const UPDATE_INSTALLED_TOAST_MS = 8_000;
+
+const storageKey = (environmentId: string) => `t3code:last-seen-server-version:${environmentId}`;
+
+function readLastSeenVersion(environmentId: string): string | null {
+  try {
+    return window.localStorage.getItem(storageKey(environmentId));
+  } catch {
+    return null;
+  }
+}
+
+function rememberVersion(environmentId: string, version: string) {
+  try {
+    window.localStorage.setItem(storageKey(environmentId), version);
+  } catch {
+    // Storage may be full or blocked: the toast then shows again next time, which is harmless.
+  }
+}
+
+/**
+ * After the server reconnects on a new version, says so once per version. The version this
+ * browser last saw is kept per environment, so a reload never repeats the toast.
+ */
+export function UpdateInstalledToast() {
+  const gt = useGT();
+  const environmentId = useAtomValue(primaryEnvironmentIdAtom);
+  const serverVersion = useAtomValue(primaryServerConfigAtom)?.environment.serverVersion ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the imperative toast and the stored last-seen version in step with the server version
+  useEffect(() => {
+    if (environmentId === null || serverVersion === null) return;
+    const decision = decideUpdateInstalledToast({
+      lastSeenVersion: readLastSeenVersion(environmentId),
+      serverVersion,
+    });
+    rememberVersion(environmentId, decision.remember);
+    if (!decision.show) return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title: gt("Update installed: {version}", { version: updateVersionLabel(serverVersion) }),
+        description: gt("T3 is up to date."),
+        timeout: UPDATE_INSTALLED_TOAST_MS,
+      }),
+    );
+  }, [environmentId, serverVersion, gt]);
+  return null;
+}

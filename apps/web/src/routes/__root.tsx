@@ -39,6 +39,7 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
+import { UpdateInstalledToast } from "../components/UpdateInstalledToast";
 import { isElectron } from "../env";
 import { useClientSettings } from "../hooks/useSettings";
 import {
@@ -223,7 +224,10 @@ function RootRouteBranch() {
         >
           {appHosts}
           {primaryEnvironmentAuthenticated ? (
-            <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
+            <>
+              <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
+              <UpdateInstalledToast />
+            </>
           ) : null}
           {appShell}
         </FirstRunGate>

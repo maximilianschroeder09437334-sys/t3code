@@ -41,6 +41,10 @@ export interface SafeUpdateLimits {
   /** The watchdog's own health-check window for the new build. */
   readonly ackTimeoutSeconds: number;
   readonly pollSeconds: number;
+  /** What clients show as the time left once new runs are held: the whole install, restart included. */
+  readonly installEstimateMinutes: number;
+  /** What clients show as the time left while T3 installs and restarts. */
+  readonly restartEstimateSeconds: number;
   /**
    * The install logic the embedded launcher runs. It lives outside the app install dir (the
    * t3-safe-update skill) so it survives the install; without it no update is queued.
@@ -64,6 +68,8 @@ export const defaults: SafeUpdateLimits = {
   verdictWaitMinutes: 4,
   ackTimeoutSeconds: 180,
   pollSeconds: 5,
+  installEstimateMinutes: 2,
+  restartEstimateSeconds: 60,
   watchdogScript: Option.none(),
   installerStoreDir: Option.none(),
   preflightScript: Option.none(),
@@ -97,6 +103,8 @@ export const layer = Layer.effect(
         verdictWaitMinutes: limit("VERDICT_WAIT_MINUTES", defaults.verdictWaitMinutes),
         ackTimeoutSeconds: limit("ACK_TIMEOUT_SECONDS", defaults.ackTimeoutSeconds),
         pollSeconds: limit("POLL_SECONDS", defaults.pollSeconds),
+        installEstimateMinutes: limit("INSTALL_ESTIMATE_MINUTES", defaults.installEstimateMinutes),
+        restartEstimateSeconds: limit("RESTART_ESTIMATE_SECONDS", defaults.restartEstimateSeconds),
         watchdogScript: setting("WATCHDOG_SCRIPT"),
         installerStoreDir: setting("INSTALLER_STORE"),
         preflightScript: setting("PREFLIGHT_SCRIPT"),

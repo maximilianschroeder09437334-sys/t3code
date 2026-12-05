@@ -294,6 +294,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
+import * as SafeUpdateService from "./safeUpdate/SafeUpdateService.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 
@@ -1517,6 +1518,7 @@ export const layerWsRpc = (
             );
       const usage = yield* UsageService.UsageService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
+      const safeUpdate = yield* Effect.serviceOption(SafeUpdateService.SafeUpdateService);
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
       const repositoryIdentityResolver =
@@ -3628,6 +3630,21 @@ export const layerWsRpc = (
                       })),
                     )
                   : Stream.empty;
+              // The first event is the current status: it follows the snapshot and clears a status
+              // the client held from a server that has since restarted.
+              const safeUpdateUpdates =
+                input.safeUpdate === true && Option.isSome(safeUpdate)
+                  ? safeUpdate.value.statusChanges.pipe(
+                      Stream.changesWith(
+                        (previous, next) => JSON.stringify(previous) === JSON.stringify(next),
+                      ),
+                      Stream.map((status) => ({
+                        version: 1 as const,
+                        type: "safeUpdateUpdated" as const,
+                        payload: { status },
+                      })),
+                    )
+                  : Stream.empty;
               const settingsUpdates = settingsChanges.pipe(
                 Stream.map((settings) =>
                   ServerSettings.redactServerSettingsForClient(settings, settingsClient),
@@ -3645,7 +3662,10 @@ export const layerWsRpc = (
                   providerStatuses,
                   Stream.merge(
                     settingsUpdates,
-                    Stream.merge(environmentThemeUpdates, usageLimitSourceUpdates),
+                    Stream.merge(
+                      environmentThemeUpdates,
+                      Stream.merge(usageLimitSourceUpdates, safeUpdateUpdates),
+                    ),
                   ),
                 ),
               );

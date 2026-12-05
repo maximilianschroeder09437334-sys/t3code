@@ -40,6 +40,7 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
       pingInterval: "1 second",
       pingTimeout: "2 seconds",
       usageLimitSources: true,
+      safeUpdate: true,
       usageLimitsCommand: true,
       providerCatalogsOnDemand: true,
       providerCatalogDigests: true,

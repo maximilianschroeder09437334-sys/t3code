@@ -5,6 +5,7 @@ import {
   queuedRunEditBlockedReason,
 } from "@t3tools/client-runtime/queued-run-edit";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { safeUpdateHeldNote } from "@t3tools/client-runtime/state/safe-update";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -147,6 +148,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const busyRef = useRef(false);
   const queuedRuns = workflow?.queuedRuns ?? [];
+  const safeUpdateNote = safeUpdateHeldNote(
+    useAtomValue(serverEnvironment.configValueAtom(target.environmentId))?.safeUpdate,
+    queuedRuns.map(({ run }) => run),
+  );
 
   const hadQueuedRuns = useRef(queuedRuns.length > 0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pops the navigator once the server-side queue empties after it had runs
@@ -220,7 +225,13 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     >
       {workflow?.isHeld && queuedRuns.length > 0 ? (
         <View className="gap-2 py-3">
-          <Text className="text-sm text-foreground-muted">Queue paused</Text>
+          <Text className="text-sm text-foreground-muted">
+            {safeUpdateNote === null
+              ? "Queue paused"
+              : safeUpdateNote.minutes === null
+                ? "Sends after the update"
+                : `Sends after the update (about ${safeUpdateNote.minutes} min)`}
+          </Text>
           <Button
             label="Resume queue"
             disabled={resuming || busyRunId !== null}

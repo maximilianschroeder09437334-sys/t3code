@@ -5,6 +5,7 @@ import {
   CommandId,
   MessageId,
   type OrchestrationV2ThreadShell,
+  type SafeUpdateStatus,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -24,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
 import packageJson from "../../package.json" with { type: "json" };
@@ -32,6 +34,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import * as Intent from "./SafeUpdateIntent.ts";
+import { safeUpdateStatusOf } from "./SafeUpdateStatus.ts";
 import { UPDATE_WATCHDOG_PS1 } from "./watchdogScript.ts";
 
 const isSafeUpdateError = Schema.is(Intent.SafeUpdateError);
@@ -99,6 +102,8 @@ export class SafeUpdateService extends Context.Service<
     readonly step: Effect.Effect<Option.Option<Intent.UpdatePhase>, Intent.SafeUpdateError>;
     /** Resumes driving an update left by an earlier server, after startup. */
     readonly consumePending: Effect.Effect<void>;
+    /** What clients show of the running update: the current value first, then each change. */
+    readonly statusChanges: Stream.Stream<SafeUpdateStatus | null>;
   }
 >()("t3/safeUpdate/SafeUpdateService") {}
 
@@ -113,6 +118,15 @@ interface Observation {
 }
 type NoticeKind = "eta_request" | "save_point" | "reminder";
 const NOTICE_ORDER: Record<NoticeKind, number> = { eta_request: 0, save_point: 1, reminder: 2 };
+
+const sameStatus = (left: SafeUpdateStatus | null, right: SafeUpdateStatus | null) =>
+  left === right ||
+  (left !== null &&
+    right !== null &&
+    left.phase === right.phase &&
+    left.targetVersion === right.targetVersion &&
+    left.etaSeconds === right.etaSeconds &&
+    left.holdingSince === right.holdingSince);
 
 const toMillis = (value: DateTime.DateTime | string | null | undefined) =>
   value === null || value === undefined
@@ -140,6 +154,25 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const boot = NodeCrypto.randomUUID();
   const journalLock = yield* Semaphore.make(1);
   const driving = yield* Ref.make(false);
+  const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
+  const publishStatus = Effect.fn("SafeUpdateService.publishStatus")(function* (
+    intent: Intent.SafeUpdateIntent | null,
+    now: number,
+  ) {
+    const next =
+      intent === null || Intent.isTerminal(intent.phase)
+        ? null
+        : safeUpdateStatusOf({
+            intent,
+            watchdog: yield* provide(Intent.readStatus(intent.id)).pipe(
+              Effect.orElseSucceed(() => Option.none<Intent.WatchdogStatus>()),
+            ),
+            nowMs: now,
+            limits,
+          });
+    const current = yield* SubscriptionRef.get(statusRef);
+    if (!sameStatus(current, next)) yield* SubscriptionRef.set(statusRef, next);
+  });
   const services = yield* Effect.context<
     ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
   >();
@@ -747,7 +780,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     .withPermits(1)(
       Effect.gen(function* () {
         const pending = yield* provide(Intent.readPending());
-        if (Option.isNone(pending)) return Option.none<Intent.UpdatePhase>();
+        if (Option.isNone(pending)) {
+          yield* publishStatus(null, 0);
+          return Option.none<Intent.UpdatePhase>();
+        }
         let intent = pending.value;
         const now = DateTime.toEpochMillis(yield* DateTime.now);
         const observation = yield* observe;
@@ -810,6 +846,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           const final = intent;
           yield* provide(Intent.withWriter((lease) => Intent.archive(final, lease)));
         }
+        yield* publishStatus(intent, now);
         return Option.some(intent.phase);
       }),
     )
@@ -1001,7 +1038,13 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     ),
   );
 
-  return SafeUpdateService.of({ enqueue, reportEta, step, consumePending });
+  return SafeUpdateService.of({
+    enqueue,
+    reportEta,
+    step,
+    consumePending,
+    statusChanges: SubscriptionRef.changes(statusRef),
+  });
 });
 
 export const layer = Layer.effect(SafeUpdateService, make());

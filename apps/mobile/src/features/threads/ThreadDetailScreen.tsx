@@ -206,6 +206,7 @@ import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
+import { SafeUpdateBanner } from "./SafeUpdateBanner";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -1649,6 +1650,10 @@ function ThreadDetailBody(
                     keyboardShouldPersistTaps="handled"
                     nestedScrollEnabled
                   >
+                    <SafeUpdateBanner
+                      status={props.serverConfig?.safeUpdate}
+                      connected={props.connectionStateLabel === "connected"}
+                    />
                     {props.queuedRunEdit !== null ? (
                       <Animated.View
                         className="shrink-0"

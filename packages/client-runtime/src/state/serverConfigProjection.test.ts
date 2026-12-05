@@ -136,3 +136,47 @@ describe("applyServerConfigProjection provider catalogs", () => {
     expect(legacy.loadedCatalogDigest).toBeUndefined();
   });
 });
+
+describe("applyServerConfigProjection safeUpdateUpdated", () => {
+  const status = {
+    phase: "saving" as const,
+    targetVersion: "0.1.9-nightly.35",
+    etaSeconds: 120,
+  };
+  const base = Option.some({
+    config: { providers: [] } as unknown as ServerConfig,
+    latestEvent: {} as ServerConfigStreamEvent,
+    source: "live" as const,
+  });
+  const event = (value: typeof status | null) =>
+    ({
+      version: 1,
+      type: "safeUpdateUpdated",
+      payload: { status: value },
+    }) as unknown as ServerConfigStreamEvent;
+
+  it("holds the running update and clears it when the server reports none", () => {
+    const running = applyServerConfigProjection(base, event(status));
+    expect(Option.getOrThrow(running).config.safeUpdate).toEqual(status);
+    const cleared = applyServerConfigProjection(running, event(null));
+    expect(Option.getOrThrow(cleared).config).not.toHaveProperty("safeUpdate");
+  });
+
+  it("drops a status held from before a reconnect when the new snapshot carries none", () => {
+    const running = applyServerConfigProjection(base, event(status));
+    const reconnected = applyServerConfigProjection(running, {
+      version: 1,
+      type: "snapshot",
+      config: { providers: [] } as unknown as ServerConfig,
+    });
+    expect(Option.getOrThrow(reconnected).config.safeUpdate).toBeUndefined();
+  });
+
+  it("keeps the same status object when an event repeats it", () => {
+    const running = applyServerConfigProjection(base, event(status));
+    const again = applyServerConfigProjection(running, event({ ...status }));
+    expect(Option.getOrThrow(again).config.safeUpdate).toBe(
+      Option.getOrThrow(running).config.safeUpdate,
+    );
+  });
+});

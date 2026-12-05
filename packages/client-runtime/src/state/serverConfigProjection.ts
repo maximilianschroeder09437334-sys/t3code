@@ -13,14 +13,23 @@ export interface ServerConfigProjection {
 }
 
 /**
- * Published themes and usage-limit sources are current machine state, so a
+ * Published themes, usage-limit sources and a running update are current machine state, so a
  * cache could restore a set the machine no longer reports.
  */
 export function withoutEnvironmentThemes(config: ServerConfig): ServerConfig {
-  if (config.environmentThemes === undefined && config.usageLimitSources === undefined) {
+  if (
+    config.environmentThemes === undefined &&
+    config.usageLimitSources === undefined &&
+    config.safeUpdate === undefined
+  ) {
     return config;
   }
-  const { environmentThemes: _themes, usageLimitSources: _sources, ...rest } = config;
+  const {
+    environmentThemes: _themes,
+    usageLimitSources: _sources,
+    safeUpdate: _safeUpdate,
+    ...rest
+  } = config;
   return rest;
 }
 
@@ -181,5 +190,18 @@ export function applyServerConfigProjection(
         latestEvent: event,
         source: "live",
       }));
+    case "safeUpdateUpdated":
+      return Option.map(current, (projection) => {
+        const safeUpdate = event.payload.status ?? undefined;
+        const { safeUpdate: _previous, ...rest } = projection.config;
+        return {
+          config:
+            safeUpdate === undefined
+              ? rest
+              : { ...rest, safeUpdate: reuseUnchanged(projection.config.safeUpdate, safeUpdate) },
+          latestEvent: event,
+          source: "live",
+        };
+      });
   }
 }

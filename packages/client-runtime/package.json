@@ -223,6 +223,10 @@
       "types": "./src/state/models.ts",
       "default": "./src/state/models.ts"
     },
+    "./state/safe-update": {
+      "types": "./src/state/safeUpdate.ts",
+      "default": "./src/state/safeUpdate.ts"
+    },
     "./state/thread-wait": {
       "types": "./src/state/threadWait.ts",
       "default": "./src/state/threadWait.ts"

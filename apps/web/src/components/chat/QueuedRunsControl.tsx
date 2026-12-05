@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { heldQueueLabel } from "@t3tools/client-runtime/state/models";
+import { safeUpdateHeldNote } from "@t3tools/client-runtime/state/safe-update";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import {
@@ -25,6 +26,7 @@ import {
   XIcon,
 } from "lucide-react";
 import * as DateTime from "effect/DateTime";
+import { useGT } from "gt-react";
 import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { useAssetUrls } from "../../assets/assetUrls";
@@ -97,6 +99,8 @@ export function QueuedRunsControl({
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
+  const gt = useGT();
+  const safeUpdate = useEnvironment(props.environmentId)?.serverConfig?.safeUpdate;
   const [showAll, setShowAll] = useState(false);
   const queueListId = useId();
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
@@ -119,6 +123,14 @@ export function QueuedRunsControl({
             .length ?? 0,
         )
       : null;
+  // Runs held while an update waits for its safe point say so; any other hold keeps the pill alone.
+  const safeUpdateNote =
+    heldLabel === null
+      ? null
+      : safeUpdateHeldNote(
+          safeUpdate,
+          (projection?.runs ?? []).filter((run) => run.status === "queued"),
+        );
   // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
   const canSendRun = (freshContext: boolean) =>
     workflow?.canSendNow === true ||
@@ -249,9 +261,20 @@ export function QueuedRunsControl({
         {items.length} queued
       </span>
       {heldLabel === null ? null : (
-        <p className="text-end text-xs font-medium text-muted-foreground" data-thread-queue-held>
-          {heldLabel}
-        </p>
+        <div className="flex flex-col items-end gap-0.5 text-xs text-muted-foreground">
+          <p className="font-medium" data-thread-queue-held>
+            {heldLabel}
+          </p>
+          {safeUpdateNote === null ? null : (
+            <p data-thread-queue-held-note="safe-update">
+              {safeUpdateNote.minutes === null
+                ? gt("Sends after the update")
+                : gt("Sends after the update (about {minutes} min)", {
+                    minutes: safeUpdateNote.minutes,
+                  })}
+            </p>
+          )}
+        </div>
       )}
       <ol className="flex flex-col items-end gap-3" id={queueListId}>
         {visibleItems.map((item, position) => {

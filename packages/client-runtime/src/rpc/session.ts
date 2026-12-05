@@ -74,6 +74,7 @@ export interface RpcSessionOptions {
   readonly pingTimeout?: Duration.Input;
   readonly environmentThemes?: boolean;
   readonly usageLimitSources?: boolean;
+  readonly safeUpdate?: boolean;
   readonly usageLimitsCommand?: boolean;
   readonly providerCatalogsOnDemand?: boolean;
   readonly providerCatalogDigests?: boolean;
@@ -111,12 +112,17 @@ type UsageLimitSourcesUpdatedEvent = Extract<
   ServerConfigStreamEvent,
   { readonly type: "usageLimitSourcesUpdated" }
 >;
+type SafeUpdateUpdatedEvent = Extract<
+  ServerConfigStreamEvent,
+  { readonly type: "safeUpdateUpdated" }
+>;
 
 interface ServerConfigReplayState {
   readonly projection: ServerConfigProjection;
   readonly revision: number;
   readonly themesEvent: EnvironmentThemesUpdatedEvent | undefined;
   readonly sourcesEvent: UsageLimitSourcesUpdatedEvent | undefined;
+  readonly safeUpdateEvent: SafeUpdateUpdatedEvent | undefined;
 }
 
 interface BufferedServerConfigEvent {
@@ -137,6 +143,7 @@ function serverConfigReplayEvents(
     snapshot,
     ...(state.themesEvent === undefined ? [] : [state.themesEvent]),
     ...(state.sourcesEvent === undefined ? [] : [state.sourcesEvent]),
+    ...(state.safeUpdateEvent === undefined ? [] : [state.safeUpdateEvent]),
   ];
 }
 
@@ -186,6 +193,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   const serverConfigInput: ServerConfigSubscriptionInput = {
     ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
     ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
+    ...(options.safeUpdate === true ? { safeUpdate: true } : {}),
     ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
     ...(options.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
     ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
@@ -333,6 +341,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 event.type === "usageLimitSourcesUpdated"
                   ? event
                   : Option.getOrUndefined(current)?.sourcesEvent,
+              safeUpdateEvent:
+                event.type === "safeUpdateUpdated"
+                  ? event
+                  : Option.getOrUndefined(current)?.safeUpdateEvent,
             } satisfies ServerConfigReplayState;
             return [
               Option.some({ event, replay: next, revision: next.revision }),
