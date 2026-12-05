@@ -106,6 +106,20 @@ describe("applyUsageLimitsUpdate", () => {
     );
   });
 
+  it("clears a stale reading time when an unchanged window is resent", () => {
+    const stale = {
+      checkedAt,
+      windows: [session, { ...weekly, observedAt: "2026-09-03T11:00:00.000Z" }],
+    };
+    const next = applyUsageLimitsUpdate({
+      previous: stale,
+      checkedAt: "2026-09-03T12:00:05.000Z",
+      update: { windows: [{ ...weekly }] },
+    });
+    expect(next).not.toBe(stale);
+    expect(next?.windows.find((window) => window.id === "seven_day")?.observedAt).toBeUndefined();
+  });
+
   it("leaves an unsupported account and an empty update alone", () => {
     const unsupported = { checkedAt, windows: [], unavailable: { reason: "unsupported" as const } };
     expect(
