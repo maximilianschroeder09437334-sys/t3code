@@ -17,6 +17,7 @@ export function HtmlRenderDialog(props: {
   readonly src: string;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef?: ScopedThreadRef | undefined;
+  readonly stateKey?: string | undefined;
   readonly onClose: () => void;
 }) {
   const { title } = props.htmlRender;
@@ -64,6 +65,7 @@ export function HtmlRenderDialog(props: {
                   src={props.src}
                   title={title}
                   threadRef={props.threadRef}
+                  stateKey={props.stateKey}
                   className="block size-full"
                   onContentHeight={setContentHeight}
                 />

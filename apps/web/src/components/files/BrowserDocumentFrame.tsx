@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import {
   type HtmlRenderShortcut,
+  htmlRenderPageStateRestoreMessage,
   htmlRenderShortcutsMessage,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
@@ -16,6 +17,7 @@ import {
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
   readHtmlRenderLinkRequest,
+  readHtmlRenderPageState,
 } from "@t3tools/shared/htmlRender";
 import {
   isMacPlatform,
@@ -35,6 +37,7 @@ import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import type { PdfViewState } from "./PdfViewer";
 
+import { readHtmlPageState, useHtmlPageStateReset, writeHtmlPageState } from "~/htmlPageStateStore";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
@@ -139,6 +142,8 @@ export function BrowserDocumentFrame(props: {
   readonly documentKey?: string | undefined;
   /** Resource identity without its revision, so PDF reloads can retain the reading position. */
   readonly documentId?: string | undefined;
+  /** Where an HTML render's typed values and scroll are kept between visits. */
+  readonly htmlStateKey?: string | undefined;
 }) {
   const key = props.documentKey ?? props.src;
   return props.pdf ? (
@@ -154,6 +159,7 @@ export function BrowserDocumentFrame(props: {
       src={props.src}
       title={props.title}
       threadRef={props.threadRef}
+      stateKey={props.htmlStateKey}
       className="min-h-0 flex-1"
     />
   ) : (
@@ -175,8 +181,7 @@ function FileDocument(props: { readonly src: string; readonly title: string }) {
   );
 }
 
-/** Keep the initial URL while mounted; re-signing must not reload the page. */
-export function HtmlRenderDocument(props: {
+interface HtmlRenderDocumentProps {
   readonly src: string;
   readonly title: string;
   readonly className?: string;
@@ -184,7 +189,17 @@ export function HtmlRenderDocument(props: {
   readonly onContentHeight?: (height: number) => void;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
-}) {
+  /** Keeps the page's typed values and scroll under this key; omitted, nothing is saved. */
+  readonly stateKey?: string | undefined;
+}
+
+/** A reset of the page's saved state remounts the frame so it loads clean. */
+export function HtmlRenderDocument(props: HtmlRenderDocumentProps) {
+  return <HtmlRenderDocumentFrame key={useHtmlPageStateReset(props.stateKey)} {...props} />;
+}
+
+/** Keep the initial URL while mounted; re-signing must not reload the page. */
+function HtmlRenderDocumentFrame(props: HtmlRenderDocumentProps) {
   const theme = useHtmlRenderTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [src] = useState(() => `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}`);
@@ -275,6 +290,12 @@ export function HtmlRenderDocument(props: {
     onFullscreenChange?.(true);
     return () => onFullscreenChange?.(false);
   }, [expandedImage, onFullscreenChange]);
+  const postPageState = () => {
+    const saved = props.stateKey === undefined ? undefined : readHtmlPageState(props.stateKey);
+    if (saved !== undefined) {
+      frameRef.current?.contentWindow?.postMessage(htmlRenderPageStateRestoreMessage(saved), "*");
+    }
+  };
   // Links, keys and images require frame focus and recent reader activity: a page can take
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
@@ -282,6 +303,11 @@ export function HtmlRenderDocument(props: {
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(height);
+      return;
+    }
+    const pageState = readHtmlRenderPageState(event.data);
+    if (pageState !== undefined) {
+      if (props.stateKey !== undefined) writeHtmlPageState(props.stateKey, pageState);
       return;
     }
     if (document.activeElement !== frame || navigator.userActivation?.isActive === false) return;
@@ -332,6 +358,7 @@ export function HtmlRenderDocument(props: {
           // Covers a theme change that landed while the page was loading.
           postTheme();
           postShortcuts();
+          postPageState();
         }}
         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
         className={cn("border-0 scheme-light", props.className)}

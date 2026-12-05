@@ -31,6 +31,7 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { toastManager } from "~/components/ui/toast";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useClientSettings } from "~/hooks/useSettings";
+import { htmlPageStateKey } from "~/htmlPageStateStore";
 import { cn } from "~/lib/utils";
 
 import { BinaryFilePreview } from "./BinaryFilePreview";
@@ -342,6 +343,11 @@ export function AttachmentFilePreview(props: {
       title={props.name}
       pdf={kind === "pdf"}
       htmlRender={props.htmlRender === true}
+      htmlStateKey={
+        props.htmlRender === true && props.asset && "attachmentId" in props.asset
+          ? htmlPageStateKey(props.asset.environmentId, props.asset.attachmentId)
+          : undefined
+      }
       threadRef={props.threadRef}
       // Each mount signs or creates a new URL, so the URL cannot identify the file across visits.
       // A draft keeps its Blob key after upload, so finishing the upload does not reload the PDF.

@@ -61,6 +61,7 @@ import {
 } from "react";
 
 import { isElectron } from "~/env";
+import { hasHtmlPageState, htmlPageStateKey, resetHtmlPageState } from "~/htmlPageStateStore";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import type { RightPanelSurface } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
@@ -209,9 +210,19 @@ const SURFACE_UNAVAILABLE_HINTS = {
   sideChat: "Available after the first message.",
 } as const;
 
+function htmlPageStateKeyOfSurface(
+  surface: RightPanelSurface,
+  environmentId: EnvironmentId | null,
+): string | null {
+  return surface.kind === "file" && surface.attachment?.htmlRender === true && environmentId
+    ? htmlPageStateKey(environmentId, surface.attachment.id)
+    : null;
+}
+
 type TabContextMenuAction =
   | "rename"
   | "copy-path"
+  | "reset-page-state"
   | "toggle-mute"
   | "close"
   | "close-others"
@@ -1188,6 +1199,10 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     if (surface.kind === "file" && surface.attachment === undefined) {
       items.push({ id: "copy-path", label: "Copy path" });
     }
+    const pageStateKey = htmlPageStateKeyOfSurface(surface, props.environmentId);
+    if (pageStateKey !== null && hasHtmlPageState(pageStateKey)) {
+      items.push({ id: "reset-page-state", label: "Reset page state" });
+    }
     const menuPreviewTabId = previewTabIdOf(surface, props.previewSessions);
     const menuOverlay = menuPreviewTabId ? (props.desktopByTabId[menuPreviewTabId] ?? null) : null;
     const menuMuted = menuOverlay?.audioMuted ?? false;
@@ -1229,6 +1244,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
           props.onCopyFilePath(surface.relativePath);
         }
         break;
+      case "reset-page-state": {
+        const key = htmlPageStateKeyOfSurface(surface, props.environmentId);
+        if (key !== null) resetHtmlPageState(key);
+        break;
+      }
       case "toggle-mute": {
         const runtimeTabId =
           menuPreviewTabId && menuOverlay

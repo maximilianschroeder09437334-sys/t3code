@@ -1,13 +1,52 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  htmlRenderPageStateRestoreMessage,
   injectHtmlRenderBootstrap,
+  readHtmlRenderPageState,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
 } from "./htmlRender.ts";
 import { htmlRenderFromToolItem } from "./toolOutput.ts";
 
 const reference = { attachmentId: "thread-abc-123.html", title: "Chart", height: 420 };
+
+describe("page state bridge", () => {
+  const state = { f: { "#name": "Ada" }, s: { "@": [0, 120] }, c: { step: 2 } };
+  const changed = (params: unknown) => ({
+    jsonrpc: "2.0",
+    method: "t3/notifications/state-changed",
+    params,
+  });
+
+  it("ships a bootstrap script that parses and uses the restore method", () => {
+    const injected = injectHtmlRenderBootstrap("<html><head></head><body>x</body></html>");
+    const script = /<script>([\s\S]*)<\/script>/.exec(injected)?.[1] ?? "";
+    expect(() => new Function(script)).not.toThrow();
+    expect(script).toContain(htmlRenderPageStateRestoreMessage(state).method);
+    expect(script).toContain("t3.saveState");
+    expect(script).toContain('meta[name="t3-state"]');
+  });
+
+  it("reads page state and rejects other shapes", () => {
+    expect(readHtmlRenderPageState(changed({ v: 1, state }))).toEqual(state);
+    expect(readHtmlRenderPageState(changed({ v: 1, state: { f: {}, s: {} } }))).toEqual({
+      f: {},
+      s: {},
+    });
+    expect(readHtmlRenderPageState(changed({ v: 2, state }))).toBeUndefined();
+    expect(readHtmlRenderPageState(changed({ v: 1, state: { f: [], s: {} } }))).toBeUndefined();
+    expect(readHtmlRenderPageState({ ...changed({ v: 1, state }), method: "x" })).toBeUndefined();
+  });
+
+  it("wraps state in a versioned restore message", () => {
+    expect(htmlRenderPageStateRestoreMessage(state)).toEqual({
+      jsonrpc: "2.0",
+      method: "t3/notifications/state-restore",
+      params: { v: 1, state },
+    });
+  });
+});
 
 describe("injectHtmlRenderBootstrap", () => {
   it("puts the theme ahead of the page's own head content", () => {
