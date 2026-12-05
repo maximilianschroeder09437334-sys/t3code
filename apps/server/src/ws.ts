@@ -210,6 +210,7 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { resolveChecklistPaths, setChecklistHidden } from "./checklist/ChecklistFile.ts";
 import { checklistSnapshotStream } from "./checklist/ChecklistStream.ts";
+import { makeLiveUpstreamUpdates } from "./upstreamUpdates/UpstreamUpdates.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -1567,6 +1568,7 @@ export const layerWsRpc = (
         })),
         Effect.orElseSucceed(() => ({ checklistFile: "", boardFile: "" })),
       );
+      const upstreamUpdates = yield* makeLiveUpstreamUpdates();
       const hookRegistry = yield* HookRegistry.HookRegistry;
       const hookAutomation = yield* HookAutomation.HookAutomation;
       const webPush = yield* WebPushNotifications.WebPushNotifications;
@@ -3473,6 +3475,8 @@ export const layerWsRpc = (
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
+        [WS_METHODS.upstreamUpdatesCheck]: (_input) => upstreamUpdates.check(),
+        [WS_METHODS.upstreamUpdatesRollbackPoints]: (_input) => upstreamUpdates.rollbackPoints(),
         [WS_METHODS.subscribeChecklist]: (_input) => checklistSnapshotStream(checklistFileSettings),
         [WS_METHODS.checklistSetHidden]: (input) =>
           checklistFileSettings.pipe(

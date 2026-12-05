@@ -49,6 +49,8 @@ export interface ChecklistFilter {
   /** Also lists finished items whose chain is settled, and items that were hidden. */
   readonly showFinished: boolean;
   readonly chainSettled: (ownerThreadId: string | null) => boolean;
+  /** Extra per-item test (the "Now" view); an item that fails it is not listed by itself. */
+  readonly include?: ((item: ChecklistItem) => boolean) | undefined;
 }
 
 /**
@@ -63,6 +65,7 @@ export function isChecklistItemListed(item: ChecklistItem, filter: ChecklistFilt
   ) {
     return false;
   }
+  if (filter.include !== undefined && !filter.include(item)) return false;
   if (filter.showFinished) return true;
   if (item.hidden) return false;
   return !(isFinishedChecklistItem(item) && filter.chainSettled(item.ownerThreadId));
@@ -74,7 +77,10 @@ export interface ChecklistNode {
 }
 
 /** Whether the item or one of its ancestors is hidden; a hidden task hides its whole subtree. */
-function isUnderHiddenItem(item: ChecklistItem, byId: ReadonlyMap<number, ChecklistItem>): boolean {
+export function isUnderHiddenItem(
+  item: ChecklistItem,
+  byId: ReadonlyMap<number, ChecklistItem>,
+): boolean {
   const seen = new Set<number>();
   let current: ChecklistItem | undefined = item;
   while (current !== undefined && !seen.has(current.id)) {

@@ -14,7 +14,10 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
-import { resolveLiveSuccessorsByThreadKey } from "@t3tools/client-runtime/state/thread-supersession";
+import {
+  resolveChainPredecessorsByHeadKey,
+  resolveLiveSuccessorsByThreadKey,
+} from "@t3tools/client-runtime/state/thread-supersession";
 import {
   threadSearchMatchKey,
   threadSearchSubject,
@@ -372,10 +375,19 @@ export function getThreadListV2OrderedSection(input: {
   const successors = resolveLiveSuccessorsByThreadKey(input.threads);
   const threads = input.threads.filter((thread) => {
     if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return false;
+    const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
+    // A successor chain is one row: members nest under the head instead of listing, unless they
+    // still hold queued messages (like settled threads).
     if (
-      (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
-      (thread.settledOverride === "settled" ||
-        successors.has(`${thread.environmentId}:${thread.id}`)) &&
+      supportsSettlement &&
+      successors.has(`${thread.environmentId}:${thread.id}`) &&
+      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true
+    ) {
+      return false;
+    }
+    if (
+      supportsSettlement &&
+      thread.settledOverride === "settled" &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true
     ) {
       return false;
@@ -406,6 +418,8 @@ export interface ThreadListV2Item {
   readonly pinned: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
+  /** Earlier threads of this row's successor chain (newest first); they nest under it. */
+  readonly predecessors?: ReadonlyArray<EnvironmentThreadShell>;
 }
 
 export interface ThreadListV2Layout {
@@ -492,6 +506,15 @@ export function isThreadListV2ListItem(value: {
 }
 
 /** Compare rebuilt items by content so minute ticks and partition runs do not re-render every mounted row. */
+function sameThreads(
+  left: ReadonlyArray<EnvironmentThreadShell> | undefined,
+  right: ReadonlyArray<EnvironmentThreadShell> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (left === undefined || right === undefined || left.length !== right.length) return false;
+  return left.every((thread, index) => thread === right[index]);
+}
+
 export function threadListV2ListItemsAreEqual(
   previous: ThreadListV2ListItem,
   item: ThreadListV2ListItem,
@@ -506,6 +529,7 @@ export function threadListV2ListItemsAreEqual(
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
         previous.item.wokeAt === item.item.wokeAt &&
+        sameThreads(previous.item.predecessors, item.item.predecessors) &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
         previous.snoozePresetMinute === item.snoozePresetMinute &&
@@ -768,8 +792,10 @@ export function buildThreadListV2Items(input: {
   const snoozed: EnvironmentThreadShell[] = [];
   let nextSnoozeWakeAt: string | null = null;
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  // A superseded thread leaves the active list like a settled one.
+  // A successor chain is one row: members nest under the head, whatever section the head is in.
   const successors = resolveLiveSuccessorsByThreadKey(input.threads);
+  const predecessorsByHeadKey = resolveChainPredecessorsByHeadKey(input.threads);
+  const chainMembers: EnvironmentThreadShell[] = [];
   const listedThreads = input.threads.filter(
     (thread) =>
       thread.archivedAt === null &&
@@ -795,6 +821,14 @@ export function buildThreadListV2Items(input: {
     }
     const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
     const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;
+    if (
+      supportsSettlement &&
+      successors.has(`${thread.environmentId}:${thread.id}`) &&
+      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true
+    ) {
+      chainMembers.push(thread);
+      continue;
+    }
     if (supportsSnooze && effectiveSnoozed(thread, { now })) {
       snoozed.push(thread);
       if (
@@ -808,12 +842,7 @@ export function buildThreadListV2Items(input: {
     }
     const hasQueuedMessages =
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) === true;
-    if (
-      supportsSettlement &&
-      (thread.settledOverride === "settled" ||
-        successors.has(`${thread.environmentId}:${thread.id}`)) &&
-      !hasQueuedMessages
-    ) {
+    if (supportsSettlement && thread.settledOverride === "settled" && !hasQueuedMessages) {
       settled.push(thread);
     } else if (thread.pinnedAt != null) {
       pinned.push(thread);
@@ -828,7 +857,7 @@ export function buildThreadListV2Items(input: {
     // Searching lists every match by rank across shelves, as the palette and
     // the web sidebar do, then threads listed for their messages in the
     // server's order. Each row keeps its shelf's look.
-    const slim = new Set([...snoozed, ...settled]);
+    const slim = new Set([...snoozed, ...settled, ...chainMembers]);
     const snoozedThreads = new Set(snoozed);
     const pinnedThreads = new Set(pinned);
     const threadByKey = new Map(
@@ -910,6 +939,16 @@ export function buildThreadListV2Items(input: {
           (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
         );
 
+  const chainOf = (thread: EnvironmentThreadShell) => {
+    const members = predecessorsByHeadKey.get(`${thread.environmentId}:${thread.id}`);
+    return members === undefined
+      ? {}
+      : {
+          predecessors: [...members].sort(
+            (left, right) => parseTimestampMs(right.updatedAt) - parseTimestampMs(left.updatedAt),
+          ),
+        };
+  };
   const items: ThreadListV2Item[] = [];
   for (const thread of applyPendingThreadOrder(
     sortPinnedThreadsByOrderKey(pinned),
@@ -923,6 +962,7 @@ export function buildThreadListV2Items(input: {
       pinned: true,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
+      ...chainOf(thread),
     });
   }
   for (const thread of orderedActive) {
@@ -933,6 +973,7 @@ export function buildThreadListV2Items(input: {
       pinned: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
+      ...chainOf(thread),
     });
   }
   const workingShelfHeaderIndex = orderedWorking.length > 0 ? items.length : null;
@@ -944,6 +985,7 @@ export function buildThreadListV2Items(input: {
       pinned: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
+      ...chainOf(thread),
     });
   }
   const snoozedShelfHeaderIndex = orderedSnoozed.length > 0 ? items.length : null;
@@ -955,6 +997,7 @@ export function buildThreadListV2Items(input: {
       pinned: false,
       wokeAt: null,
       isLast: false,
+      ...chainOf(thread),
     });
   }
   const settledShelfHeaderIndex = settledTotal > 0 ? items.length : null;
@@ -966,6 +1009,7 @@ export function buildThreadListV2Items(input: {
       pinned: false,
       wokeAt: null,
       isLast: false,
+      ...chainOf(thread),
     });
   }
   const last = items.at(-1);

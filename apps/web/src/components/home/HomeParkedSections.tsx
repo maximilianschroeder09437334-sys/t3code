@@ -1,10 +1,12 @@
 import { useState } from "react";
 import {
   formatHomeParkedTime,
+  homeChainEntryLabel,
   HOME_SETTLED_PAGE_SIZE,
   type HomeParkedThreads,
 } from "@t3tools/client-runtime/state/homeDashboard";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 
@@ -12,15 +14,84 @@ type ParkedKind = "snoozed" | "settled";
 
 const TITLES: Record<ParkedKind, string> = { snoozed: "Snoozed", settled: "Settled" };
 
+/** A parked head row; its chain predecessors nest under it, collapsed until the chevron opens them. */
+function ParkedRow({
+  kind,
+  thread,
+  predecessors,
+  now,
+  projectNames,
+  onOpen,
+}: {
+  kind: ParkedKind;
+  thread: EnvironmentThreadShell;
+  predecessors: ReadonlyArray<EnvironmentThreadShell>;
+  now: string;
+  projectNames: ReadonlyMap<string, string>;
+  onOpen: (thread: EnvironmentThreadShell) => void;
+}) {
+  const [chainOpen, setChainOpen] = useState(false);
+  return (
+    <li>
+      <div className="flex items-center gap-1">
+        {predecessors.length > 0 ? (
+          <button
+            type="button"
+            aria-label={`${chainOpen ? "Hide" : "Show"} ${predecessors.length} earlier ${predecessors.length === 1 ? "thread" : "threads"}`}
+            aria-expanded={chainOpen}
+            onClick={() => setChainOpen((open) => !open)}
+            className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <ChevronDownIcon
+              aria-hidden="true"
+              className={cn("size-3.5 transition-transform", !chainOpen && "-rotate-90")}
+            />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => onOpen(thread)}
+          className="flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted/50"
+        >
+          <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+          <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">
+            {projectNames.get(`${thread.environmentId}:${thread.projectId}`) ?? ""}
+          </span>
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {formatHomeParkedTime(thread, kind, now)}
+          </span>
+        </button>
+      </div>
+      {chainOpen ? (
+        <ul className="ml-7 space-y-0.5 border-l border-border/70 pl-2 text-xs text-muted-foreground">
+          {predecessors.map((previous) => (
+            <li key={previous.id}>
+              <button
+                type="button"
+                className="py-0.5 text-left hover:text-foreground"
+                onClick={() => onOpen(previous)}
+              >
+                {homeChainEntryLabel(previous).text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
 function ParkedGroup({
   kind,
   threads,
+  predecessorsByKey,
   now,
   projectNames,
   onOpen,
 }: {
   kind: ParkedKind;
   threads: ReadonlyArray<EnvironmentThreadShell>;
+  predecessorsByKey: HomeParkedThreads["predecessorsByKey"];
   now: string;
   projectNames: ReadonlyMap<string, string>;
   onOpen: (thread: EnvironmentThreadShell) => void;
@@ -51,21 +122,19 @@ function ParkedGroup({
       {open ? (
         <ul id={listId} className="mt-2 space-y-1">
           {visible.map((thread) => (
-            <li key={`${thread.environmentId}:${thread.id}`}>
-              <button
-                type="button"
-                onClick={() => onOpen(thread)}
-                className="flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted/50"
-              >
-                <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-                <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">
-                  {projectNames.get(`${thread.environmentId}:${thread.projectId}`) ?? ""}
-                </span>
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                  {formatHomeParkedTime(thread, kind, now)}
-                </span>
-              </button>
-            </li>
+            <ParkedRow
+              key={`${thread.environmentId}:${thread.id}`}
+              kind={kind}
+              thread={thread}
+              predecessors={
+                predecessorsByKey.get(
+                  scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+                ) ?? []
+              }
+              now={now}
+              projectNames={projectNames}
+              onOpen={onOpen}
+            />
           ))}
           {visible.length < threads.length ? (
             <li>
@@ -103,6 +172,7 @@ export function HomeParkedSections({
         <ParkedGroup
           kind="snoozed"
           threads={parked.snoozed}
+          predecessorsByKey={parked.predecessorsByKey}
           now={now}
           projectNames={projectNames}
           onOpen={onOpen}
@@ -112,6 +182,7 @@ export function HomeParkedSections({
         <ParkedGroup
           kind="settled"
           threads={parked.settled}
+          predecessorsByKey={parked.predecessorsByKey}
           now={now}
           projectNames={projectNames}
           onOpen={onOpen}

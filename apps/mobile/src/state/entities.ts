@@ -27,6 +27,10 @@ import {
 } from "@t3tools/shared/threadLinks";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
+import {
+  makeThreadPredecessorsAtom,
+  type ThreadPredecessorEntry,
+} from "@t3tools/client-runtime/state/thread-predecessors";
 
 import { threadChipTargets } from "../lib/enrichedLinkPresentation";
 import { resolveProjectChipIcon } from "../lib/projectIcon";
@@ -228,6 +232,13 @@ export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThr
 
 export function useChildThreadInputs(ref: ScopedThreadRef) {
   return useAtomValue(environmentThreadShells.childThreadInputsAtom(ref));
+}
+
+const threadPredecessorsAtom = makeThreadPredecessorsAtom(environmentThreadShells.threadShellsAtom);
+
+/** Earlier threads of a thread's successor chain; re-renders only when that chain changes. */
+export function useThreadPredecessors(ref: ScopedThreadRef): ReadonlyArray<ThreadPredecessorEntry> {
+  return useAtomValue(threadPredecessorsAtom(ref));
 }
 
 export function useSideChats(ref: ScopedThreadRef) {

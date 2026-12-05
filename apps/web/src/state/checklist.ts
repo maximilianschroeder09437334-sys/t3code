@@ -1,16 +1,22 @@
-import { createChecklistEnvironmentAtoms } from "@t3tools/client-runtime/state/checklist";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  createChecklistEnvironmentAtoms,
+  makeChecklistEnvironmentKey,
+  type ChecklistEnvironmentSnapshot,
+} from "@t3tools/client-runtime/state/checklist";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { ChecklistSnapshot, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useEnvironmentQuery } from "./query";
 
 const checklistEnvironment = createChecklistEnvironmentAtoms(connectionAtomRuntime);
 
-/** The environment's shared checklist, or null until the server has sent it. */
-export function useChecklistSnapshot(environmentId: EnvironmentId): ChecklistSnapshot | null {
-  return useEnvironmentQuery(checklistEnvironment.snapshot({ environmentId, input: {} })).data;
+/** The shared checklist of each environment, newest state live; a snapshot is null until it arrives. */
+export function useChecklistSnapshots(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): ReadonlyArray<ChecklistEnvironmentSnapshot> {
+  return useAtomValue(checklistEnvironment.snapshots(makeChecklistEnvironmentKey(environmentIds)));
 }
 
 export function setChecklistItemHidden(

@@ -88,7 +88,7 @@ function mount(localSettled: number, searching = false) {
   act(() =>
     root.render(
       <HomeParkedSections
-        parked={{ snoozed: [], settled: threads } as never}
+        parked={{ snoozed: [], settled: threads as never, predecessorsByKey: new Map() }}
         threads={threads as never}
         scopes={SCOPES}
         searching={searching}

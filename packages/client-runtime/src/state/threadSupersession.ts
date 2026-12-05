@@ -10,10 +10,8 @@ export interface SupersessionShell {
 }
 
 /**
- * The newest live thread in a `supersededBy` chain (P0 -> P1 -> S gives S), or undefined when
- * the thread is not superseded or its successor is missing, archived or deleted, so it shows
- * normally. A missing link mid-chain stops at the last live successor. A cycle (A -> B -> A)
- * resolves to undefined, so every thread in it shows normally.
+ * The chain head: the newest non-archived thread in a `supersededBy` chain, in any state. A cycle
+ * or a missing/archived first successor gives undefined, so those threads show normally.
  */
 export function resolveLiveSuccessor<T extends SupersessionShell>(
   thread: T,
@@ -61,4 +59,82 @@ export function resolveLiveSuccessorsByThreadKey<
     }
   }
   return successors;
+}
+
+/**
+ * Chain predecessors by head key: every non-head thread of a chain, grouped under the head
+ * `resolveLiveSuccessorsByThreadKey` gives it, in input order. Archived and deleted threads are
+ * left out. A chain is one row: members never list on their own, they nest under the head.
+ */
+export function resolveChainPredecessorsByHeadKey<
+  T extends SupersessionShell & { readonly environmentId: EnvironmentId },
+>(threads: ReadonlyArray<T>): ReadonlyMap<string, ReadonlyArray<T>> {
+  const heads = resolveLiveSuccessorsByThreadKey(threads);
+  const grouped = new Map<string, T[]>();
+  for (const thread of threads) {
+    if (thread.archivedAt != null || thread.deletedAt != null) continue;
+    const head = heads.get(
+      scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+    );
+    if (head === undefined) continue;
+    const headKey = scopedThreadKey({ environmentId: head.environmentId, threadId: head.id });
+    const members = grouped.get(headKey);
+    if (members === undefined) grouped.set(headKey, [thread]);
+    else members.push(thread);
+  }
+  return grouped;
+}
+
+/**
+ * Every earlier thread of the chain that leads into `active`, nearest predecessor first (newest
+ * first). Works for a head and for a member in the middle of a chain. Archived and deleted threads
+ * end a branch of the walk, the way they end a chain. Siblings that share a successor list the
+ * one created last first.
+ */
+export function resolveThreadPredecessors<
+  T extends SupersessionShell & {
+    readonly environmentId: EnvironmentId;
+    readonly createdAt?: string | undefined;
+  },
+>(
+  threads: ReadonlyArray<T>,
+  active: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
+): ReadonlyArray<T> {
+  const predecessorsBySuccessorKey = new Map<string, T[]>();
+  for (const thread of threads) {
+    if (thread.environmentId !== active.environmentId) continue;
+    if (thread.supersededBy == null || thread.archivedAt != null || thread.deletedAt != null) {
+      continue;
+    }
+    const key = scopedThreadKey({
+      environmentId: thread.environmentId,
+      threadId: thread.supersededBy.threadId,
+    });
+    const members = predecessorsBySuccessorKey.get(key);
+    if (members === undefined) predecessorsBySuccessorKey.set(key, [thread]);
+    else members.push(thread);
+  }
+  if (predecessorsBySuccessorKey.size === 0) return [];
+  const result: T[] = [];
+  const seen = new Set<ThreadId>([active.threadId]);
+  let level: ReadonlyArray<ThreadId> = [active.threadId];
+  while (level.length > 0) {
+    const next: ThreadId[] = [];
+    for (const threadId of level) {
+      const members = predecessorsBySuccessorKey.get(
+        scopedThreadKey({ environmentId: active.environmentId, threadId }),
+      );
+      if (members === undefined) continue;
+      const ordered = members
+        .filter((member) => !seen.has(member.id))
+        .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+      for (const member of ordered) {
+        seen.add(member.id);
+        result.push(member);
+        next.push(member.id);
+      }
+    }
+    level = next;
+  }
+  return result;
 }

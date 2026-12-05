@@ -139,6 +139,7 @@ export function HomeRouteScreen() {
     setSelectedProjectKeys,
     setShowChecklist,
     setChecklistShowFinished,
+    setChecklistView,
     setHomeLayout,
   } = useHomeListOptions(availableEnvironmentIds);
   const selectedEnvironmentId = listOptions.selectedEnvironmentId;
@@ -168,22 +169,29 @@ export function HomeRouteScreen() {
     [projectScopes, threads],
   );
   // The project pills: any number of projects; none selected lists every project.
-  const selectedProjectScopes = resolveHomeProjectFilterScopes(projectScopes, projects, {
-    selectedProjectKeys: listOptions.selectedProjectKeys,
-    projectGroupingMode: listOptions.projectGroupingMode,
-  });
+  const selectedProjectScopes = useMemo(
+    () =>
+      resolveHomeProjectFilterScopes(projectScopes, projects, {
+        selectedProjectKeys: listOptions.selectedProjectKeys,
+        projectGroupingMode: listOptions.projectGroupingMode,
+      }),
+    [projectScopes, projects, listOptions.selectedProjectKeys, listOptions.projectGroupingMode],
+  );
   const selectedProjectKeys = selectedProjectScopes?.map((scope) => scope.key) ?? [];
   const projectRefs = selectedProjectScopes?.flatMap((scope) => scope.projectRefs) ?? null;
   // The checklist names a project by its title, so a grouped scope selects each member's title.
   // Selecting every pill lists every project, like no selection: checklist items may name projects
   // that have no pill.
-  const selectedProjectTitles =
-    selectedProjectScopes === null || selectedProjectScopes.length >= projectScopes.length
-      ? []
-      : selectedProjectScopes.flatMap((scope) => [
-          scope.title,
-          ...scope.projects.map((project) => project.title),
-        ]);
+  const selectedProjectTitles = useMemo(
+    () =>
+      selectedProjectScopes === null || selectedProjectScopes.length >= projectScopes.length
+        ? []
+        : selectedProjectScopes.flatMap((scope) => [
+            scope.title,
+            ...scope.projects.map((project) => project.title),
+          ]),
+    [selectedProjectScopes, projectScopes],
+  );
   const checklistEnvironmentIds = environments
     .filter(
       (environment) =>
@@ -278,6 +286,8 @@ export function HomeRouteScreen() {
         layout={listOptions.homeLayout}
         onLayoutChange={setHomeLayout}
         header={listHeader}
+        showChecklist={listOptions.showChecklist}
+        onShowChecklistChange={setShowChecklist}
         checklist={
           listOptions.showChecklist ? (
             <HomeChecklistSection
@@ -285,6 +295,8 @@ export function HomeRouteScreen() {
               projectTitles={selectedProjectTitles}
               showFinished={listOptions.checklistShowFinished}
               onShowFinishedChange={setChecklistShowFinished}
+              mode={listOptions.checklistView}
+              onModeChange={setChecklistView}
               threads={threads}
               onOpenThread={handleSelectThread}
             />
@@ -299,10 +311,8 @@ export function HomeRouteScreen() {
               projects={projectPills}
               selectedEnvironmentId={selectedEnvironmentId}
               selectedProjectKeys={selectedProjectKeys}
-              showChecklist={listOptions.showChecklist}
               onEnvironmentChange={setSelectedEnvironmentId}
               onProjectKeysChange={setSelectedProjectKeys}
-              onShowChecklistChange={setShowChecklist}
             />
           ) : null
         }

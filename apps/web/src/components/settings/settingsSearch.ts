@@ -892,6 +892,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["about check for updates download install upgrade release"],
   },
   {
+    id: "upstream-updates",
+    title: "Upstream updates",
+    to: "/settings/about",
+    searchTerms: [
+      "upstream merge fork pull commits features behind check update thread provider versions",
+    ],
+  },
+  {
     id: "update-track",
     title: "Update track",
     to: "/settings/about",

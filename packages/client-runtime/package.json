@@ -415,6 +415,10 @@
       "types": "./src/state/checklistTree.ts",
       "default": "./src/state/checklistTree.ts"
     },
+    "./state/checklist-view": {
+      "types": "./src/state/checklistView.ts",
+      "default": "./src/state/checklistView.ts"
+    },
     "./state/home-project-selection": {
       "types": "./src/state/homeProjectSelection.ts",
       "default": "./src/state/homeProjectSelection.ts"
@@ -422,6 +426,10 @@
     "./state/thread-supersession": {
       "types": "./src/state/threadSupersession.ts",
       "default": "./src/state/threadSupersession.ts"
+    },
+    "./state/thread-predecessors": {
+      "types": "./src/state/threadPredecessors.ts",
+      "default": "./src/state/threadPredecessors.ts"
     },
     "./state/thread-settled": {
       "types": "./src/state/threadSettled.ts",

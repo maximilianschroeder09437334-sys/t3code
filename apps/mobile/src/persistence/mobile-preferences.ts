@@ -46,6 +46,8 @@ const ThreadListFilters = Schema.Struct({
   /** Whether Home shows the checklist section, and whether it also lists finished items. */
   showChecklist: Schema.optional(Schema.Boolean),
   checklistShowFinished: Schema.optional(Schema.Boolean),
+  /** Which checklist view Home opens on; absent reads as Now. */
+  checklistView: Schema.optional(Schema.Literals(["now", "workstream"])),
   /** How Home lists its rows; absent reads as grouped by project. */
   homeLayout: Schema.optional(Schema.Literals(["grouped", "recent"])),
 });

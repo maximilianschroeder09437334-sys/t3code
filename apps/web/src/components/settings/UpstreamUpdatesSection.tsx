@@ -1,0 +1,363 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  AuthEnvironmentMaintainScope,
+  AuthOrchestrationOperateScope,
+  clampManagedRuntimeMode,
+  type EnvironmentId,
+  type UpstreamRollbackPoint,
+  type UpstreamRollbackPoints,
+  type UpstreamUpdateSource,
+  type UpstreamUpdateStatus,
+} from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  buildUpstreamRollbackPrompt,
+  buildUpstreamUpdatePrompt,
+  upstreamRollbackThreadTitle,
+  upstreamUpdateThreadTitle,
+} from "@t3tools/shared/upstreamUpdatePrompt";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+
+import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { ensureLocalApi } from "../../localApi";
+import { newMessageId, newThreadId } from "../../lib/utils";
+import { providerInstanceEntriesFor } from "../../providerInstances";
+import { useEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
+import { useProjects } from "../../state/entities";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
+import { upstreamUpdatesCheck, upstreamUpdatesRollbackPoints } from "../../state/upstreamUpdates";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { DEFAULT_INTERACTION_MODE } from "../../types";
+import { RelativeTime } from "../RelativeTime";
+import { Button } from "../ui/button";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import { searchableSetting } from "./settingsSearch";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
+import {
+  canStartRollbackThread,
+  canStartUpdateThread,
+  featureDetail,
+  localDateStamp,
+  providerRowText,
+  rollbackConfirmMessage,
+  rollbackPointDetail,
+  rollbackPointLabel,
+  rollbackPromptInput,
+  rollbackSummary,
+  startConfirmMessage,
+  upstreamPromptInput,
+  upstreamProviderRows,
+  upstreamSummary,
+  visibleFeatures,
+} from "./UpstreamUpdatesSection.logic";
+
+const todayStamp = () => localDateStamp(new Date());
+const nowIso = () => new Date().toISOString();
+
+function reportFailure(title: string, error: unknown) {
+  toastManager.add(
+    stackedThreadToast({
+      type: "error",
+      title,
+      description: error instanceof Error ? error.message : String(error),
+    }),
+  );
+}
+
+/** Checks the T3 Code source checkout against upstream and starts, on request, the thread that merges it. */
+export function UpstreamUpdatesSection() {
+  const environmentId = usePrimaryEnvironmentId();
+  if (environmentId === null) return null;
+  return <UpstreamUpdatesRows environmentId={environmentId} />;
+}
+
+function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const navigate = useNavigate();
+  const environment = useEnvironment(environmentId);
+  const settings = useEnvironmentSettings(environmentId);
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const projects = useProjects();
+  const canCheck = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
+  const canStart = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const checkUpstream = useAtomCommand(upstreamUpdatesCheck, { reportFailure: false });
+  const listRollbackPoints = useAtomCommand(upstreamUpdatesRollbackPoints, {
+    reportFailure: false,
+  });
+  const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
+    reportFailure: false,
+  });
+  const [status, setStatus] = useState<UpstreamUpdateStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [rollback, setRollback] = useState<UpstreamRollbackPoints | null>(null);
+  const [listing, setListing] = useState(false);
+
+  const projectFor = (source: UpstreamUpdateSource | null) =>
+    source === null
+      ? null
+      : (projects.find(
+          (candidate) =>
+            candidate.environmentId === environmentId && candidate.id === source.projectId,
+        ) ?? null);
+  const project = projectFor(status?.source ?? null);
+  const rollbackProject = projectFor(rollback?.source ?? null);
+  const providerRows = upstreamProviderRows(
+    providerInstanceEntriesFor(providers, settings, project?.id ?? null),
+  );
+
+  const check = async () => {
+    if (checking) return;
+    setChecking(true);
+    const result = await checkUpstream({ environmentId, input: {} });
+    setChecking(false);
+    if (result._tag === "Success") {
+      setStatus(result.value);
+      setExpanded(false);
+    } else if (!isAtomCommandInterrupted(result)) {
+      reportFailure("Could not check upstream", squashAtomCommandFailure(result));
+    }
+  };
+
+  /** Confirms, then opens a new thread in the source project with a fixed first message. */
+  const launchThread = async (launch: {
+    readonly project: NonNullable<typeof project>;
+    readonly title: string;
+    readonly prompt: string;
+    readonly confirmMessage: string;
+    readonly failureTitle: string;
+  }) => {
+    const modelSelection = scheduledTaskDefaultModel(
+      settings,
+      launch.project,
+      providerInstanceEntriesFor(providers, settings, launch.project.id),
+    );
+    if (modelSelection === null) {
+      reportFailure("No model available", "Set up a provider and model, then try again.");
+      return;
+    }
+    setStarting(true);
+    try {
+      const confirmed = await ensureLocalApi().dialogs.confirm(launch.confirmMessage, {
+        initialFocus: "cancel",
+      });
+      if (!confirmed) return;
+      const threadId = newThreadId();
+      const createdAt = nowIso();
+      const runtimeMode =
+        clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, "full-access") ??
+        "full-access";
+      const result = await startThreadTurn({
+        environmentId,
+        input: {
+          threadId,
+          message: {
+            messageId: newMessageId(),
+            role: "user",
+            text: launch.prompt,
+            attachments: [],
+          },
+          modelSelection,
+          runtimeMode,
+          interactionMode: DEFAULT_INTERACTION_MODE,
+          bootstrap: {
+            createThread: {
+              projectId: launch.project.id,
+              title: launch.title,
+              modelSelection,
+              runtimeMode,
+              interactionMode: DEFAULT_INTERACTION_MODE,
+              branch: null,
+              worktreePath: null,
+              createdAt,
+            },
+          },
+          createdAt,
+        },
+      });
+      if (result._tag === "Success") {
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+        });
+      } else if (!isAtomCommandInterrupted(result)) {
+        reportFailure(launch.failureTitle, squashAtomCommandFailure(result));
+      }
+    } catch (error) {
+      reportFailure(launch.failureTitle, error);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const startUpdateThread = async () => {
+    if (starting || status === null || project === null) return;
+    const promptInput = upstreamPromptInput(status, providerRows, todayStamp());
+    if (promptInput === null) return;
+    await launchThread({
+      project,
+      title: upstreamUpdateThreadTitle(promptInput.date),
+      prompt: buildUpstreamUpdatePrompt(promptInput),
+      confirmMessage: startConfirmMessage(status),
+      failureTitle: "Could not start the update thread",
+    });
+  };
+
+  const showRollbackPoints = async () => {
+    if (listing) return;
+    setListing(true);
+    const result = await listRollbackPoints({ environmentId, input: {} });
+    setListing(false);
+    if (result._tag === "Success") {
+      setRollback(result.value);
+    } else if (!isAtomCommandInterrupted(result)) {
+      reportFailure("Could not list rollback points", squashAtomCommandFailure(result));
+    }
+  };
+
+  const startRollbackThread = async (point: UpstreamRollbackPoint) => {
+    if (starting || rollback === null || rollbackProject === null) return;
+    const promptInput = rollbackPromptInput(rollback, point, todayStamp());
+    if (promptInput === null) return;
+    await launchThread({
+      project: rollbackProject,
+      title: upstreamRollbackThreadTitle(point.tag),
+      prompt: buildUpstreamRollbackPrompt(promptInput),
+      confirmMessage: rollbackConfirmMessage(rollback, point),
+      failureTitle: "Could not start the go-back thread",
+    });
+  };
+
+  const shownFeatures = status === null ? [] : visibleFeatures(status.features, expanded);
+  const hiddenCount = status === null ? 0 : status.featureCount - shownFeatures.length;
+
+  return (
+    <SettingsSection id="upstream-updates" title="Upstream updates">
+      <SettingsRow
+        {...searchableSetting("upstream-updates")}
+        description={
+          status === null ? (
+            "Compares your T3 Code source checkout with upstream. Nothing runs until you start the update thread."
+          ) : (
+            <>
+              {upstreamSummary(status)} Checked <RelativeTime timestamp={status.checkedAt} />.
+            </>
+          )
+        }
+        control={
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={checking || !canCheck}
+              onClick={() => void check()}
+            >
+              {checking ? "Checking…" : "Check now"}
+            </Button>
+            <Button
+              size="sm"
+              disabled={!canStartUpdateThread(status) || !canStart || starting || project === null}
+              onClick={() => void startUpdateThread()}
+            >
+              Start update thread
+            </Button>
+          </div>
+        }
+      >
+        {status !== null && shownFeatures.length > 0 ? (
+          <div className="mt-3 flex flex-col gap-1.5 text-xs">
+            {shownFeatures.map((feature) => (
+              <div key={feature.key} className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate">
+                  {feature.title}
+                  {feature.prNumber === null ? "" : ` (#${feature.prNumber})`}
+                </span>
+                <span className="shrink-0 text-muted-foreground">{featureDetail(feature)}</span>
+              </div>
+            ))}
+            {hiddenCount > 0 || expanded ? (
+              <div>
+                <Button size="sm" variant="ghost" onClick={() => setExpanded((value) => !value)}>
+                  {expanded ? "Show fewer" : `Show all ${status.features.length}`}
+                </Button>
+                {status.featureCount > status.features.length ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    {status.featureCount - status.features.length} smaller features not listed.
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </SettingsRow>
+      <SettingsRow
+        title="Go back"
+        description={
+          rollback === null ? (
+            "Go back to a rollback point the update thread made before an earlier merge. Listing is read-only; going back starts a thread that asks first."
+          ) : (
+            <>
+              {rollbackSummary(rollback)} Listed <RelativeTime timestamp={rollback.checkedAt} />.
+            </>
+          )
+        }
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={listing || !canCheck}
+            onClick={() => void showRollbackPoints()}
+          >
+            {listing ? "Loading…" : rollback === null ? "Go back…" : "Refresh list"}
+          </Button>
+        }
+      >
+        {rollback !== null && rollback.points.length > 0 ? (
+          <div className="mt-3 flex flex-col gap-1.5 text-xs">
+            {rollback.points.map((point) => (
+              <div key={point.tag} className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate">
+                  {rollbackPointLabel(point)}
+                  <span className="text-muted-foreground"> {rollbackPointDetail(point)}</span>
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    !canStartRollbackThread(rollback, point) ||
+                    !canStart ||
+                    starting ||
+                    rollbackProject === null
+                  }
+                  onClick={() => void startRollbackThread(point)}
+                >
+                  Go back
+                </Button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </SettingsRow>
+      {providerRows.map((row) => (
+        <SettingsRow
+          key={row.instanceId}
+          title={row.label}
+          description={providerRowText(row)}
+          status={row.behind ? "Update available" : undefined}
+        />
+      ))}
+    </SettingsSection>
+  );
+}

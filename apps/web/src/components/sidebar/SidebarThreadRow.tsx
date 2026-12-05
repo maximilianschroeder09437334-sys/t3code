@@ -37,6 +37,7 @@ import {
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ScopedThreadRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -47,6 +48,7 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  ChevronRightIcon,
   CircleDashedIcon,
   ClockIcon,
   GitBranchIcon,
@@ -594,6 +596,50 @@ function WaitingOnStatusButton(props: {
   );
 }
 
+export interface SidebarChainPredecessor {
+  readonly environmentId: EnvironmentId;
+  readonly id: ThreadId;
+  readonly title: string;
+}
+
+/** A successor chain is one row: its earlier threads fold under the head until the chevron opens them. */
+function SidebarChainPredecessors(props: {
+  predecessors: ReadonlyArray<SidebarChainPredecessor>;
+  onOpen: (threadRef: ScopedThreadRef) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const count = props.predecessors.length;
+  return (
+    <div className="pl-3 text-2xs text-muted-foreground" data-testid="sidebar-chain-predecessors">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`${open ? "Hide" : "Show"} ${count} earlier ${count === 1 ? "thread" : "threads"}`}
+        onClick={() => setOpen((current) => !current)}
+        className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-accent hover:text-foreground"
+      >
+        <ChevronRightIcon aria-hidden className={cn("size-3", open && "rotate-90")} />
+        {count + 1} threads
+      </button>
+      {open ? (
+        <ul className="ml-2 border-l border-border/70 pl-2">
+          {props.predecessors.map((previous) => (
+            <li key={previous.id}>
+              <button
+                type="button"
+                className="block w-full truncate py-0.5 text-left hover:text-foreground"
+                onClick={() => props.onOpen(scopeThreadRef(previous.environmentId, previous.id))}
+              >
+                {previous.title}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
@@ -613,6 +659,8 @@ type SidebarThreadRowProps = {
   wokeAt: string | null;
   /** The live successor's title when this thread is superseded. */
   supersededByTitle?: string | null;
+  /** Earlier threads of this row's successor chain; they nest under it instead of listing. */
+  chainPredecessors?: ReadonlyArray<SidebarChainPredecessor> | undefined;
   isActive: boolean;
   // Set on the active row only; scrolls it into view when a reveal is owed.
   revealRef?: ((row: HTMLElement, threadKey: string) => (() => void) | undefined) | undefined;
@@ -1598,6 +1646,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           </TooltipTrigger>
           {detailsTooltip}
         </Tooltip>
+        {props.chainPredecessors !== undefined && props.chainPredecessors.length > 0 ? (
+          <SidebarChainPredecessors
+            predecessors={props.chainPredecessors}
+            onOpen={onThreadActivate}
+          />
+        ) : null}
       </li>
     );
   }
@@ -1764,6 +1818,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         </TooltipTrigger>
         {detailsTooltip}
       </Tooltip>
+      {props.chainPredecessors !== undefined && props.chainPredecessors.length > 0 ? (
+        <SidebarChainPredecessors
+          predecessors={props.chainPredecessors}
+          onOpen={onThreadActivate}
+        />
+      ) : null}
     </li>
   );
 });

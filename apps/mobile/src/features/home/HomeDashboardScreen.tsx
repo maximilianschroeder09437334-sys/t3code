@@ -4,18 +4,21 @@ import {
   countHomeDashboardRows,
   deriveHomeParkedThreads,
   filterHomeDashboardRows,
+  homeChainEntryLabel,
+  homeChainToggleLabel,
   type HomeDashboardSection,
 } from "@t3tools/client-runtime/state/homeDashboard";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  EnvironmentMachineKind,
-  ProjectId,
-  ProviderApprovalDecision,
-  ThreadId,
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type EnvironmentMachineKind,
+  type ProjectId,
+  type ProviderApprovalDecision,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -51,6 +54,9 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { composerDraftHasUserContent, useComposerDraft } from "../../state/use-composer-drafts";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
+import { useEnvironmentScope } from "../../state/session";
+import { useThreadUserInput } from "../../state/use-selected-thread-requests";
+import { PendingUserInputForm } from "../threads/PendingUserInputForm";
 import type { SavedRemoteConnection } from "../../lib/connection";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
@@ -158,10 +164,12 @@ export function HomeDashboardScreen(props: {
   readonly onLayoutChange: (layout: HomeLayout) => void;
   /** The workspace list header: brand, search and filter menu (Android's app bar). */
   readonly header: ReactNode;
-  /** The project pills and the Checklist pill, plus on iOS the environment menu, which the native toolbar does not hold. */
+  /** The project pills, plus on iOS the environment menu, which the native toolbar does not hold. */
   readonly filters: ReactNode;
-  /** The checklist section the Checklist pill turns on, listed above the threads; null when off. */
+  /** The checklist section the Checklist item in the counts row turns on, listed above the threads; null when off. */
   readonly checklist?: ReactNode;
+  readonly showChecklist: boolean;
+  readonly onShowChecklistChange: (show: boolean) => void;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   /** A row's pull request chip opens that pull request, or the thread's list of them. */
   readonly onOpenThreadPullRequests: (
@@ -312,6 +320,27 @@ export function HomeDashboardScreen(props: {
             </Text>
           </Pressable>
         ))}
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityLabel="Show the checklist"
+        accessibilityState={{ checked: props.showChecklist }}
+        onPress={() => props.onShowChecklistChange(!props.showChecklist)}
+        className="flex-row items-center gap-1"
+      >
+        {counts.needs + counts.waiting + counts.done + counts.wrapped + counts.running > 0 ? (
+          <Text className="text-xs text-foreground">·</Text>
+        ) : null}
+        <SymbolView
+          name="checkmark.circle"
+          size={12}
+          tintColorClassName={props.showChecklist ? "accent-primary" : "accent-icon-muted"}
+        />
+        <Text
+          className={`text-xs text-foreground ${props.showChecklist ? "font-semibold underline" : ""}`}
+        >
+          Checklist
+        </Text>
+      </Pressable>
     </View>
   );
 
@@ -343,6 +372,8 @@ export function HomeDashboardScreen(props: {
       waitingThread={row.waitingThread}
       waitingOnNeedsYou={row.waitingOnNeedsYou === true}
       waitingCount={row.waitingCount}
+      predecessors={row.predecessors}
+      onOpenPredecessor={props.onOpenThread}
       onOpenWaitingThread={
         row.waitingThread ? () => props.onOpenThread(row.waitingThread!) : undefined
       }
@@ -563,6 +594,9 @@ function HomeDashboardRow(props: {
   readonly waitingThread?: EnvironmentThreadShell;
   readonly waitingOnNeedsYou: boolean;
   readonly waitingCount?: number;
+  /** Threads this row continues; the row folds them under an "N threads" toggle. */
+  readonly predecessors: ReadonlyArray<EnvironmentThreadShell>;
+  readonly onOpenPredecessor: (thread: EnvironmentThreadShell) => void;
   readonly onOpenWaitingThread?: () => void;
   readonly now: string;
   readonly actions: HomeThreadActions;
@@ -601,6 +635,8 @@ function HomeDashboardRow(props: {
     Date.parse(thread.lastVisitedAt) >=
       Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
+  const [chainOpen, setChainOpen] = useState(false);
+  const chainLabel = homeChainToggleLabel(props);
   const sidebarSurface = useHomeSidebarSurface();
   const screenColor =
     StyleSheet.flatten(useResolveClassNames(sidebarSurface ? "bg-drawer" : "bg-screen"))
@@ -725,6 +761,26 @@ function HomeDashboardRow(props: {
                       : "threads waiting on this"}
                   </Text>
                 ) : null}
+                {chainLabel === null ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${chainLabel} in this chain`}
+                    accessibilityState={{ expanded: chainOpen }}
+                    onPress={(event) => {
+                      event.stopPropagation();
+                      setChainOpen((open) => !open);
+                    }}
+                    className="flex-row items-center gap-1 rounded-md border border-border px-1.5 py-px"
+                  >
+                    <SymbolView
+                      name={chainOpen ? "chevron.up" : "chevron.down"}
+                      size={9}
+                      tintColorClassName="accent-icon-muted"
+                      type="monochrome"
+                    />
+                    <Text className="text-2xs text-foreground-muted">{chainLabel}</Text>
+                  </Pressable>
+                )}
                 {props.hasQueuedMessages ? <QueuedMessageIcon selected={props.selected} /> : null}
                 {thread.pinnedAt != null ? (
                   <SymbolView
@@ -801,6 +857,30 @@ function HomeDashboardRow(props: {
                   ) : null}
                 </View>
               ) : null}
+              {chainOpen ? (
+                <View className="gap-0.5 border-t border-border pt-2">
+                  {props.predecessors.map((previous) => {
+                    const entry = homeChainEntryLabel(previous);
+                    return (
+                      <Pressable
+                        key={previous.id}
+                        accessibilityRole="link"
+                        accessibilityLabel={`Open ${entry.text}`}
+                        onPress={(event) => {
+                          event.stopPropagation();
+                          close();
+                          props.onOpenPredecessor(previous);
+                        }}
+                        className="py-1 active:opacity-70"
+                      >
+                        <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                          {entry.text}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
             </Pressable>
           </HomeThreadActionMenu>
         )}
@@ -819,14 +899,15 @@ function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }
   const respondApproval = useAtomCommand(threadEnvironment.respondToApproval, {
     reportFailure: false,
   });
-  const respondInput = useAtomCommand(threadEnvironment.respondToUserInput, {
-    reportFailure: false,
-  });
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
-  const [answers, setAnswers] = useState<Record<string, string | ReadonlyArray<string>>>({});
   const approval = pending?.approvals[0];
-  const input = pending?.userInputs[0];
+  const userInput = useThreadUserInput(props.thread, pending?.userInputs ?? []);
+  const input = userInput.activePendingUserInput;
+  const canOperateThread = useEnvironmentScope(
+    props.thread.environmentId,
+    AuthOrchestrationOperateScope,
+  );
   const approve = async (decision: ProviderApprovalDecision) => {
     if (!approval) return;
     const result = await respondApproval({
@@ -842,48 +923,6 @@ function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }
       setRejecting(false);
       setReason("");
     }
-  };
-  const submitAnswers = async (values: Record<string, string | ReadonlyArray<string>>) => {
-    if (!input) return;
-    const completed = Object.fromEntries(
-      input.questions.map((question) => [
-        question.id,
-        values[question.id] ?? question.initialAnswer ?? (question.multiSelect ? [] : ""),
-      ]),
-    );
-    if (
-      input.questions.some((question) => {
-        if (question.required === false) return false;
-        const answer = completed[question.id];
-        return typeof answer === "string"
-          ? answer.trim().length === 0
-          : !answer || answer.length === 0;
-      })
-    )
-      return;
-    const result = await respondInput({
-      environmentId: props.thread.environmentId,
-      input: { threadId: props.thread.id, requestId: input.requestId, answers: completed },
-    });
-    if (result._tag === "Success") setAnswers({});
-  };
-  const chooseAnswer = (
-    questionId: string,
-    value: string,
-    multiSelect: boolean,
-    submitImmediately: boolean,
-  ) => {
-    const current = answers[questionId];
-    const nextValue = multiSelect
-      ? Array.isArray(current)
-        ? current.includes(value)
-          ? current.filter((item) => item !== value)
-          : [...current, value]
-        : [value]
-      : value;
-    const next = { ...answers, [questionId]: nextValue };
-    setAnswers(next);
-    if (submitImmediately) void submitAnswers(next);
   };
   return (
     <>
@@ -927,47 +966,21 @@ function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }
           </View>
         </View>
       ) : input ? (
-        <View className="gap-2">
-          {input.questions.map((question) => (
-            <View key={question.id} className="gap-1">
-              <Text className="text-sm text-foreground">{question.question}</Text>
-              <View className="flex-row flex-wrap gap-2">
-                {question.options.map((option) => (
-                  <Pressable
-                    key={option.value ?? option.label}
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      selected: Array.isArray(answers[question.id])
-                        ? answers[question.id]?.includes(option.value ?? option.label)
-                        : answers[question.id] === (option.value ?? option.label),
-                    }}
-                    onPress={() =>
-                      chooseAnswer(
-                        question.id,
-                        option.value ?? option.label,
-                        question.multiSelect === true,
-                        input.questions.length === 1 && question.multiSelect !== true,
-                      )
-                    }
-                    className="rounded-lg border border-border px-3 py-2"
-                  >
-                    <Text className="text-xs text-foreground">{option.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          ))}
-          {input.questions.length > 1 ||
-          input.questions.some((question) => question.multiSelect) ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void submitAnswers(answers)}
-              className="self-start rounded-lg bg-primary px-3 py-2"
-            >
-              <Text className="text-xs text-primary-foreground">Send answer</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <PendingUserInputForm
+          inFlow
+          environmentId={props.thread.environmentId}
+          threadId={props.thread.id}
+          workspaceRoot={null}
+          canOperateThread={canOperateThread}
+          pendingUserInput={input}
+          drafts={userInput.activePendingUserInputDrafts}
+          answers={userInput.activePendingUserInputAnswers}
+          respondingUserInputId={userInput.respondingUserInputId}
+          onSelectOption={userInput.onSelectUserInputOption}
+          onChangeCustomAnswer={userInput.onChangeUserInputCustomAnswer}
+          onSubmit={userInput.onSubmitUserInput}
+          onDismiss={userInput.onDismissUserInput}
+        />
       ) : null}
     </>
   );

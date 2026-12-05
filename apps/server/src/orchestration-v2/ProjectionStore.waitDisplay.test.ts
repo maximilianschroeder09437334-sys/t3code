@@ -16,6 +16,7 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
+  RuntimeRequestId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -932,5 +933,197 @@ it.effect(
         h.id("s"),
         "an idle sender with no open run is trimmed",
       );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+/** Every server-derived home* field a client reads (HomeView, the sidebar, notifications, the phone). */
+const homeFieldsOf = (shell: OrchestrationV2ThreadShell) => ({
+  homeFirstNextStep: shell.homeFirstNextStep,
+  homeNeedsYou: shell.homeNeedsYou,
+  homeAskText: shell.homeAskText,
+  homeDoneText: shell.homeDoneText,
+  homeHandedOff: shell.homeHandedOff,
+  homeDashboardSection: shell.homeDashboardSection,
+  homeWaitingOn: shell.homeWaitingOn,
+});
+
+const reportItem = (
+  h: { readonly id: (name: string) => ThreadId; readonly runId: (n: string, o: number) => RunId },
+  name: string,
+  ordinal: number,
+  text: string,
+  at: DateTime.Utc,
+) =>
+  ({
+    id: TurnItemId.make(`item:${name}:report:${ordinal}`),
+    threadId: h.id(name),
+    runId: h.runId(name, ordinal),
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 10,
+    status: "completed",
+    title: null,
+    startedAt: at,
+    completedAt: at,
+    updatedAt: at,
+    type: "assistant_message",
+    phase: "final_answer",
+    messageId: MessageId.make(`message:${name}:report:${ordinal}`),
+    text,
+    streaming: false,
+  }) as unknown as OrchestrationV2TurnItem;
+
+it.effect(
+  "snapshot and single-thread shells carry the same home fields as the in-memory shell",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness("home-fields");
+      // A completed report that asks Maxi for something.
+      yield* h.createThread("asks");
+      yield* h.startRun("asks", 1);
+      yield* h.message("asks", 1);
+      yield* h.putItem(
+        reportItem(
+          h,
+          "asks",
+          1,
+          "All done.\n\n**Next steps in order**\n1. Maxi: review the fix.\n",
+          h.at,
+        ),
+      );
+      yield* h.endRun("asks", 1, "completed");
+      yield* h.assertShells("asks", homeFieldsOf, {
+        homeFirstNextStep: "Maxi: review the fix.",
+        homeNeedsYou: true,
+        homeAskText: "review the fix.",
+        homeDoneText: "All done.",
+        homeHandedOff: false,
+        homeDashboardSection: "needs",
+        homeWaitingOn: null,
+      });
+
+      // A completed report that waits on another thread.
+      const link = "https://app.t3.codes/threads/environment-1/thread:target";
+      yield* h.createThread("waits");
+      yield* h.startRun("waits", 1);
+      yield* h.message("waits", 1);
+      yield* h.putItem(
+        reportItem(
+          h,
+          "waits",
+          1,
+          `Handed over.\n\n**Next steps in order**\n1. T3: WAIT on [Target thread](${link})\n`,
+          h.at,
+        ),
+      );
+      yield* h.endRun("waits", 1, "completed");
+      yield* h.assertShells("waits", homeFieldsOf, {
+        homeFirstNextStep: `T3: WAIT on [Target thread](${link.replace(":target", "%3Atarget")})`,
+        homeNeedsYou: false,
+        homeAskText: null,
+        homeDoneText: "Handed over.",
+        homeHandedOff: false,
+        homeDashboardSection: "waiting",
+        homeWaitingOn: {
+          title: "Target thread",
+          environmentId: EnvironmentId.make("environment-1"),
+          threadId: ThreadId.make("thread:target"),
+        },
+      });
+
+      // The report's wait is a registered auto-wait only once the server writes its table row; the
+      // in-memory shell reads the report alone, the SQL ones the table.
+      const waiting = yield* h.shells("waits");
+      assert.isTrue(waiting.memory.homeAutoWaitActive);
+      assert.isFalse(waiting.single?.homeAutoWaitActive);
+      assert.isFalse(waiting.listed?.homeAutoWaitActive);
+
+      // A run still working with a question open: the question text, not a generic ask.
+      yield* h.createThread("question");
+      yield* h.startRun("question", 1);
+      yield* h.message("question", 1);
+      const requestId = RuntimeRequestId.make("request:home-fields:question");
+      const nodeId = NodeId.make("node:home-fields:question:1");
+      yield* h.store.apply({
+        id: EventId.make("event:home-fields:request"),
+        type: "runtime-request.updated",
+        threadId: h.id("question"),
+        runId: h.runId("question", 1),
+        occurredAt: h.at,
+        payload: {
+          id: requestId,
+          nodeId,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: h.at,
+          resolvedAt: null,
+        },
+      } as never);
+      yield* h.putItem({
+        id: TurnItemId.make("item:home-fields:question"),
+        threadId: h.id("question"),
+        runId: h.runId("question", 1),
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 5,
+        status: "waiting",
+        title: null,
+        startedAt: h.at,
+        completedAt: null,
+        updatedAt: h.at,
+        requestId,
+        type: "user_input_request",
+        questions: [
+          {
+            id: "target",
+            header: "Target",
+            question: "Deploy to staging or production?",
+            options: [{ label: "Staging", description: "Safe" }],
+          },
+        ],
+      } as never);
+      yield* h.assertShells("question", homeFieldsOf, {
+        homeFirstNextStep: null,
+        homeNeedsYou: true,
+        homeAskText: "Deploy to staging or production?",
+        homeDoneText: null,
+        homeHandedOff: false,
+        homeDashboardSection: "needs",
+        homeWaitingOn: null,
+      });
+
+      // Answering the question clears the ask on every shell path.
+      yield* h.store.apply({
+        id: EventId.make("event:home-fields:request-resolved"),
+        type: "runtime-request.updated",
+        threadId: h.id("question"),
+        runId: h.runId("question", 1),
+        occurredAt: h.at,
+        payload: {
+          id: requestId,
+          nodeId,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "resolved",
+          responseCapability: { type: "message" },
+          createdAt: h.at,
+          resolvedAt: h.at,
+        },
+      } as never);
+      const answered = yield* h.shells("question");
+      for (const shell of [answered.memory, answered.single, answered.listed]) {
+        assert.isNull(shell?.homeAskText);
+        assert.notStrictEqual(shell?.homeDashboardSection, "needs");
+      }
     }).pipe(Effect.provide(layerTest)),
 );

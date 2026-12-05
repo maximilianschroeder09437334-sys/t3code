@@ -306,6 +306,30 @@ export function scopeProject(
 
 export type PendingSubagentRequest = "approval" | "user_input";
 
+const HOME_SHELL_FIELD_KEYS = [
+  "homeFirstNextStep",
+  "homeNeedsYou",
+  "homeAskText",
+  "homeDoneText",
+  "homeHandedOff",
+  "homeDashboardSection",
+  "homeAutoWaitActive",
+  "homeAutoWaitCycle",
+  "homeWaitingCount",
+  "homeWaitingOn",
+] as const satisfies ReadonlyArray<keyof OrchestrationV2ThreadShell>;
+
+/** The server-derived home* fields a shell carries; older servers omit them, so absent stays absent. */
+export function homeShellFields(
+  thread: OrchestrationV2ThreadShell,
+): Pick<EnvironmentThreadShell, (typeof HOME_SHELL_FIELD_KEYS)[number]> {
+  const fields: Record<string, unknown> = {};
+  for (const key of HOME_SHELL_FIELD_KEYS) {
+    if (thread[key] !== undefined) fields[key] = thread[key];
+  }
+  return fields as Pick<EnvironmentThreadShell, (typeof HOME_SHELL_FIELD_KEYS)[number]>;
+}
+
 export function presentThreadShell(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
@@ -363,9 +387,7 @@ export function presentThreadShell(
     ...(thread.latestRunSenderThreadId === undefined
       ? {}
       : { latestRunSenderThreadId: thread.latestRunSenderThreadId }),
-    ...(thread.homeFirstNextStep === undefined
-      ? {}
-      : { homeFirstNextStep: thread.homeFirstNextStep }),
+    ...homeShellFields(thread),
     latestUserMessageAt: nullableIso(thread.latestUserMessageAt),
     ...(thread.latestUserAuthoredMessageAt === undefined
       ? {}

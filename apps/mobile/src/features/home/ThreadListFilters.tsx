@@ -18,7 +18,7 @@ import type {
 
 /**
  * Home's filter row: the environment menu (where the native toolbar has none), the project
- * pills and the Checklist pill. Project pills are multi-select and a selected one glows; "All"
+ * pills. Project pills are multi-select and a selected one glows; "All"
  * selects every project and clears them on a second tap.
  */
 export function ThreadListFilters(props: {
@@ -30,10 +30,8 @@ export function ThreadListFilters(props: {
   readonly showEnvironmentMenu: boolean;
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly selectedProjectKeys: ReadonlyArray<string>;
-  readonly showChecklist: boolean;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectKeysChange: (projectKeys: ReadonlyArray<string>) => void;
-  readonly onShowChecklistChange: (show: boolean) => void;
   /** List padding the scroller bleeds through so pills start where row content does. */
   readonly gutter: number;
 }) {
@@ -119,16 +117,6 @@ export function ThreadListFilters(props: {
           }
         />
       ))}
-      <Chip
-        label="Checklist"
-        accessibilityLabel="Show the checklist"
-        icon="checkmark.circle"
-        selected={props.showChecklist}
-        selectedStyle="glow"
-        glass
-        colorScheme={themeAppearance}
-        onPress={() => props.onShowChecklistChange(!props.showChecklist)}
-      />
       {props.selectedEnvironmentId !== null || props.selectedProjectKeys.length > 0 ? (
         <Pressable
           accessibilityRole="button"

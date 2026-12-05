@@ -1,7 +1,6 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   threadHeldLabel,
-  threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
@@ -78,7 +77,11 @@ import { HomeSnoozeMenu } from "./HomeSnoozeMenu";
 import { HomeParkedSections } from "./HomeParkedSections";
 import { HomeChecklist } from "./HomeChecklist";
 import { SidebarUsage } from "../sidebar/SidebarUsage";
-import { deriveHomeParkedThreads } from "@t3tools/client-runtime/state/homeDashboard";
+import {
+  deriveHomeParkedThreads,
+  homeChainEntryLabel,
+  homeChainToggleLabel,
+} from "@t3tools/client-runtime/state/homeDashboard";
 import {
   countHomeRows,
   deriveHomeRows,
@@ -119,6 +122,8 @@ const projectSelectionSchema = Schema.Array(Schema.String);
 const NO_PROJECTS: ReadonlyArray<string> = [];
 const SHOW_CHECKLIST_STORAGE_KEY = "t3code:home-show-checklist:v1";
 const SHOW_FINISHED_CHECKLIST_STORAGE_KEY = "t3code:home-checklist-show-finished:v1";
+const CHECKLIST_VIEW_STORAGE_KEY = "t3code:home-checklist-view:v1";
+const checklistViewSchema = Schema.Literals(["now", "workstream"]);
 
 function projectKeyOf(project: EnvironmentProject): string {
   return scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
@@ -171,6 +176,11 @@ export function HomeView() {
     SHOW_FINISHED_CHECKLIST_STORAGE_KEY,
     false,
     Schema.Boolean,
+  );
+  const [checklistView, setChecklistView] = useLocalStorage(
+    CHECKLIST_VIEW_STORAGE_KEY,
+    "now",
+    checklistViewSchema,
   );
   const [query, setQuery] = useState("");
   const [questionTextByThread, setQuestionTextByThread] = useState<Record<string, string>>({});
@@ -368,6 +378,21 @@ export function HomeView() {
               <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
               <p className="mt-1 text-sm text-muted-foreground">
                 <HomeCountSummary counts={counts} doneLabel="done since you looked" />
+                {homeCountSegments(counts, { done: "done since you looked" }).length > 0
+                  ? " · "
+                  : null}
+                <button
+                  type="button"
+                  aria-pressed={showChecklist}
+                  onClick={() => setShowChecklist(!showChecklist)}
+                  className={cn(
+                    "inline-flex items-center gap-1 align-bottom underline-offset-2 hover:underline",
+                    showChecklist ? "font-medium text-foreground underline" : "text-foreground",
+                  )}
+                >
+                  <ListChecksIcon className="size-3.5" aria-hidden="true" />
+                  Checklist
+                </button>
               </p>
             </div>
             <label className="flex h-8 w-full max-w-58 items-center gap-2 rounded-lg border border-border/70 bg-background px-2.5 text-sm text-muted-foreground focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring sm:w-58">
@@ -410,13 +435,6 @@ export function HomeView() {
                   otherRowsCount,
                 )
               : null}
-            {pill({
-              key: "checklist",
-              label: "Checklist",
-              icon: <ListChecksIcon className="size-4" />,
-              selected: showChecklist,
-              onToggle: () => setShowChecklist(!showChecklist),
-            })}
           </div>
         </div>
       </header>
@@ -428,6 +446,8 @@ export function HomeView() {
               projectTitles={selectedProjectTitles}
               showFinished={checklistShowFinished}
               onShowFinishedChange={setChecklistShowFinished}
+              mode={checklistView}
+              onModeChange={setChecklistView}
               threads={threads}
               onOpenThread={(thread) =>
                 void router.navigate({
@@ -681,7 +701,7 @@ function HomeRowCard({
     thread.goal?.objective ??
     (row.section === "running" ? (thread.latestRun?.providerStartingLabel ?? null) : null);
   const chainToggle =
-    row.predecessors.length > 0 ? (
+    homeChainToggleLabel(row) !== null ? (
       <button
         type="button"
         aria-expanded={chainOpen}
@@ -689,7 +709,7 @@ function HomeRowCard({
         className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/70 px-1.5 py-px text-2xs text-muted-foreground hover:bg-accent hover:text-foreground"
       >
         <LayersIcon className="size-3" aria-hidden="true" />
-        {row.predecessors.length + 1} threads
+        {homeChainToggleLabel(row)}
         <ChevronDownIcon className={cn("size-3", chainOpen && "rotate-180")} aria-hidden="true" />
       </button>
     ) : null;
@@ -793,24 +813,27 @@ function HomeRowCard({
       )}
       {chainOpen ? (
         <ul className="mt-2 space-y-0.5 border-t border-border/70 pt-2 text-xs text-muted-foreground">
-          {row.predecessors.map((previous) => (
-            <li key={previous.id}>
-              <button
-                type="button"
-                className="py-0.5 text-left hover:text-foreground"
-                onClick={() => onOpen(previous)}
-              >
-                {previous.supersededBy != null && threadRuntimeIsActive(previous.runtime) ? (
-                  <span className="inline-flex items-center gap-1">
-                    <LoaderCircleIcon className="size-3" aria-hidden="true" />
-                    {previous.title} · finishing
-                  </span>
-                ) : (
-                  <>{previous.title} · settled by successor</>
-                )}
-              </button>
-            </li>
-          ))}
+          {row.predecessors.map((previous) => {
+            const entry = homeChainEntryLabel(previous);
+            return (
+              <li key={previous.id}>
+                <button
+                  type="button"
+                  className="py-0.5 text-left hover:text-foreground"
+                  onClick={() => onOpen(previous)}
+                >
+                  {entry.finishing ? (
+                    <span className="inline-flex items-center gap-1">
+                      <LoaderCircleIcon className="size-3" aria-hidden="true" />
+                      {entry.text}
+                    </span>
+                  ) : (
+                    <>{entry.text}</>
+                  )}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </article>

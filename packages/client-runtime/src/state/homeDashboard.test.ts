@@ -10,6 +10,8 @@ import {
   formatHomeParkedTime,
   HOME_SETTLED_PAGE_SIZE,
   filterHomeDashboardRows,
+  homeChainEntryLabel,
+  homeChainToggleLabel,
   homeCountSegments,
   homeSettledTotal,
 } from "./homeDashboard.ts";
@@ -248,14 +250,45 @@ describe("Home dashboard helpers", () => {
     ["settled", { settledOverride: "settled" }],
     ["snoozed", { snoozedUntil: "2026-11-22T00:00:00.000Z" }],
   ])(
-    "keeps a superseded thread out of the rows and in Settled when its successor is %s",
-    (_name, s) => {
+    "keeps a chain as one row: the %s head lists in its own section with the predecessor nested",
+    (kind, s) => {
       const threads = [thread("p", superseded("s")), thread("s", s)];
       const now = "2026-11-21T12:00:00.000Z";
       expect(deriveHomeDashboardRows({ projects: [project], now, threads })).toEqual([]);
-      expect(deriveHomeParkedThreads({ threads, now }).settled.map((t) => t.id)).toContain("p");
+      const parked = deriveHomeParkedThreads({ threads, now });
+      const listed = kind === "settled" ? parked.settled : parked.snoozed;
+      expect(listed.map((t) => t.id)).toEqual(["s"]);
+      expect([...parked.settled, ...parked.snoozed].some((t) => t.id === "p")).toBe(false);
+      expect(
+        parked.predecessorsByKey.get(`${environmentId}:s`)?.map((previous) => previous.id),
+      ).toEqual(["p"]);
     },
   );
+
+  it("counts a chain once whatever its members' own state, and never lists settled members", () => {
+    const now = "2026-11-21T12:00:00.000Z";
+    const threads = [
+      thread("ws: p0", {
+        settledOverride: "settled",
+        updatedAt: "2026-11-20T08:00:00.000Z",
+        ...superseded("ws: p1"),
+      }),
+      thread("ws: p1", {
+        updatedAt: "2026-11-20T09:00:00.000Z",
+        snoozedUntil: "2026-11-22T00:00:00.000Z",
+        ...superseded("ws: s"),
+      }),
+      thread("ws: s", { settledOverride: "settled", settledAt: "2026-11-20T00:00:00.000Z" }),
+    ];
+    const parked = deriveHomeParkedThreads({ threads, now });
+    expect(parked.settled.map((t) => t.id)).toEqual(["ws: s"]);
+    expect(parked.snoozed).toEqual([]);
+    expect(parked.predecessorsByKey.get(`${environmentId}:ws: s`)?.map((t) => t.id)).toEqual([
+      "ws: p1",
+      "ws: p0",
+    ]);
+    expect(deriveHomeDashboardRows({ projects: [project], now, threads })).toEqual([]);
+  });
 
   it("gives an unsettled predecessor (supersededBy null again) a normal row", () => {
     const rows = deriveHomeDashboardRows({
@@ -316,7 +349,7 @@ describe("deriveHomeParkedThreads", () => {
     expect(parked.settled).toEqual([]);
   });
 
-  it("counts a thread with a live successor as settled, as the Chats list does", () => {
+  it("leaves a thread with a live successor out of both lists: its head carries it", () => {
     const parked = deriveHomeParkedThreads({
       now,
       threads: [
@@ -327,7 +360,8 @@ describe("deriveHomeParkedThreads", () => {
         thread("removed", { archivedAt: "2026-11-02T00:00:00.000Z" }),
       ],
     });
-    expect(parked.settled.map((item) => item.id)).toEqual(["first"]);
+    expect(parked.settled).toEqual([]);
+    expect(parked.snoozed).toEqual([]);
   });
 
   it("lists a thread that is both snoozed and settled as snoozed only", () => {
@@ -370,5 +404,28 @@ describe("formatHomeParkedTime", () => {
     expect(label("2026-11-21T07:00:00.000Z")).toBe("settled 5h ago");
     expect(label("2026-11-11T12:00:00.000Z")).toBe("settled 10d ago");
     expect(label(null)).toBe("settled");
+  });
+});
+
+describe("Home chain labels", () => {
+  it("counts the row's thread together with its predecessors, and hides without a chain", () => {
+    expect(homeChainToggleLabel({ predecessors: [] })).toBeNull();
+    expect(homeChainToggleLabel({ predecessors: [thread("old-a"), thread("old-b")] })).toBe(
+      "3 threads",
+    );
+  });
+
+  it("marks a superseded thread that still runs as finishing, any other as settled", () => {
+    const supersededBy = { threadId: ThreadId.make("next"), at: "2026-11-21T10:00:00.000Z" };
+    const running = { status: "running", activeRunId: "run-1" };
+    expect(homeChainEntryLabel(thread("old", { supersededBy, runtime: running }))).toEqual({
+      finishing: true,
+      text: "old · finishing",
+    });
+    expect(homeChainEntryLabel(thread("old", { supersededBy, runtime: null }))).toEqual({
+      finishing: false,
+      text: "old · settled by successor",
+    });
+    expect(homeChainEntryLabel(thread("same-stream", { runtime: running })).finishing).toBe(false);
   });
 });

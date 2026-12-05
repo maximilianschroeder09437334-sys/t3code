@@ -1,4 +1,5 @@
 import { ChecklistError, ChecklistSetHiddenInput, ChecklistSnapshot } from "./checklist.ts";
+import { UpstreamRollbackPoints, UpstreamUpdateStatus } from "./upstreamUpdates.ts";
 import { WebPushSubscription, WebPushInfo, WebPushError } from "./webPush.ts";
 import { ProjectId } from "./baseSchemas.ts";
 import { HookRuntimeOverview } from "./hookAutomation.ts";
@@ -679,6 +680,8 @@ export const WS_METHODS = {
   subscribeDeviceState: "subscribeDeviceState",
   subscribeChecklist: "subscribeChecklist",
   checklistSetHidden: "checklist.setHidden",
+  upstreamUpdatesCheck: "upstreamUpdates.check",
+  upstreamUpdatesRollbackPoints: "upstreamUpdates.rollbackPoints",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -1977,6 +1980,18 @@ const WsChecklistSetHiddenRpc = Rpc.make(WS_METHODS.checklistSetHidden, {
   error: Schema.Union([ChecklistError, EnvironmentAuthorizationError]),
 });
 
+const WsUpstreamUpdatesCheckRpc = Rpc.make(WS_METHODS.upstreamUpdatesCheck, {
+  payload: Schema.Struct({}),
+  success: UpstreamUpdateStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsUpstreamUpdatesRollbackPointsRpc = Rpc.make(WS_METHODS.upstreamUpdatesRollbackPoints, {
+  payload: Schema.Struct({}),
+  success: UpstreamRollbackPoints,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -2497,6 +2512,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeDeviceStateRpc,
   WsSubscribeChecklistRpc,
   WsChecklistSetHiddenRpc,
+  WsUpstreamUpdatesCheckRpc,
+  WsUpstreamUpdatesRollbackPointsRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

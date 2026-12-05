@@ -34,6 +34,10 @@ import type {
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { Atom } from "effect/reactivity";
+import {
+  makeThreadPredecessorsAtom,
+  type ThreadPredecessorEntry,
+} from "@t3tools/client-runtime/state/thread-predecessors";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";
 import { environmentPresentations } from "./presentation";
@@ -152,6 +156,18 @@ export function useThreadShellsForProjectRefs(
 
 export function useProject(ref: ScopedProjectRef | null): EnvironmentProject | null {
   return useAtomValue(ref === null ? EMPTY_PROJECT_ATOM : environmentProjects.projectAtom(ref));
+}
+
+const threadPredecessorsAtom = makeThreadPredecessorsAtom(environmentThreadShells.threadShellsAtom);
+const EMPTY_PREDECESSORS_ATOM = Atom.make<ReadonlyArray<ThreadPredecessorEntry>>(
+  Object.freeze([]),
+).pipe(Atom.withLabel("web-thread-predecessors:empty"));
+
+/** Earlier threads of a thread's successor chain; re-renders only when that chain changes. */
+export function useThreadPredecessors(
+  ref: ScopedThreadRef | null,
+): ReadonlyArray<ThreadPredecessorEntry> {
+  return useAtomValue(ref === null ? EMPTY_PREDECESSORS_ATOM : threadPredecessorsAtom(ref));
 }
 
 export function useThreadShell(ref: ScopedThreadRef | null): EnvironmentThreadShell | null {

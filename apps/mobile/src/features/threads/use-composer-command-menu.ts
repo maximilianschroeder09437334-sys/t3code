@@ -106,6 +106,8 @@ export function buildComposerSlashCommandItems(input: {
   /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
   readonly offersFreshSession?: boolean;
   readonly offersSideChat?: boolean;
+  /** `/notes` opens the thread's saved notes; only a sent thread has any. */
+  readonly offersNotes?: boolean;
   readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
 }): ComposerCommandItem[] {
   const query = input.query.toLowerCase();
@@ -120,6 +122,16 @@ export function buildComposerSlashCommandItems(input: {
         },
       ]
     : [];
+
+  if (input.offersNotes && "notes".includes(query)) {
+    items.push({
+      id: "cmd:notes",
+      type: "slash-command",
+      command: "notes",
+      label: "/notes",
+      description: "Show the notes agents saved on this thread",
+    });
+  }
 
   // Providers expand commands only at the start of a message. T3 commands
   // change local state and do not have this restriction, except `/clear`.
@@ -151,6 +163,7 @@ export function buildComposerSlashCommandItems(input: {
   for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
     if (!command.name.toLowerCase().includes(query)) continue;
     if (command.name === "clear" && input.offersFreshSession) continue;
+    if (command.name === "notes" && input.offersNotes) continue;
     if (command.name === "compact" && !input.hasCompactableConversation) continue;
     if (command.name === USAGE_LIMITS_COMMAND.name && input.offersUsageLimits && !input.hasThread) {
       continue;
@@ -261,6 +274,7 @@ export function useComposerCommandMenu({
   modelProviders,
   onFreshSession,
   offersSideChat = false,
+  onOpenNotes,
 }: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
@@ -288,6 +302,8 @@ export function useComposerCommandMenu({
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
+  /** Opens the thread's notes; absent where `/notes` is unavailable. */
+  readonly onOpenNotes?: () => void;
 }) {
   const [localSelection, setLocalSelection] = useState(() => ({
     ownerKey,
@@ -394,6 +410,7 @@ export function useComposerCommandMenu({
         offersUsageLimits,
         offersFreshSession: onFreshSession !== undefined,
         offersSideChat,
+        offersNotes: onOpenNotes !== undefined,
         selectedProviderStatus: selectedProviderStatus
           ? {
               ...selectedProviderStatus,
@@ -639,6 +656,10 @@ export function useComposerCommandMenu({
     };
     if (item.type === "slash-command" && item.command === "model") {
       clearTriggerThen(onOpenModelPicker);
+      return;
+    }
+    if (item.type === "slash-command" && item.command === "notes" && onOpenNotes) {
+      clearTriggerThen(onOpenNotes);
       return;
     }
     if (item.type === "slash-command" && item.command === "clear" && onFreshSession) {

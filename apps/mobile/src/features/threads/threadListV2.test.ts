@@ -434,7 +434,7 @@ describe("buildThreadListV2Items", () => {
     expect(layout.settledCount).toBe(1);
   });
 
-  it("moves a superseded thread into the settled shelf while its successor is live", () => {
+  it("nests a superseded thread under its successor and lists it in no section or count", () => {
     const superseded = makeThread({
       id: ThreadId.make("superseded"),
       title: "Superseded",
@@ -444,7 +444,10 @@ describe("buildThreadListV2Items", () => {
     const build = (threads: EnvironmentThreadShell[]) =>
       buildThreadListV2Items({ threads, environmentId: null, searchQuery: "", now: NOW });
 
-    expect(build([superseded, successor]).settledCount).toBe(1);
+    const layout = build([superseded, successor]);
+    expect(layout.settledCount).toBe(0);
+    expect(layout.items.map((item) => item.thread.id)).toEqual(["successor"]);
+    expect(layout.items[0]?.predecessors?.map((thread) => thread.id)).toEqual(["superseded"]);
     expect(
       getThreadListV2OrderedSection({
         threads: [superseded, successor],
@@ -452,8 +455,39 @@ describe("buildThreadListV2Items", () => {
         now: NOW,
       }).map((thread) => thread.id),
     ).toEqual(["successor"]);
-    expect(build([superseded]).settledCount).toBe(0);
-    expect(build([{ ...superseded, supersededBy: null }, successor]).settledCount).toBe(0);
+    expect(build([superseded]).items.map((item) => item.thread.id)).toEqual(["superseded"]);
+    expect(build([{ ...superseded, supersededBy: null }, successor]).items).toHaveLength(2);
+  });
+
+  it("keeps a settled chain head in Settled with its predecessors nested, not counted", () => {
+    const earlier = makeThread({
+      id: ThreadId.make("earlier"),
+      title: "Earlier",
+      supersededBy: { threadId: ThreadId.make("middle"), at: DateTime.makeUnsafe(NOW) },
+    });
+    const middle = makeThread({
+      id: ThreadId.make("middle"),
+      title: "Middle",
+      settledOverride: "settled",
+      supersededBy: { threadId: ThreadId.make("head"), at: DateTime.makeUnsafe(NOW) },
+    });
+    const head = makeThread({
+      id: ThreadId.make("head"),
+      title: "Head",
+      settledOverride: "settled",
+    });
+    const layout = buildThreadListV2Items({
+      threads: [earlier, middle, head],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    expect(layout.settledCount).toBe(1);
+    expect(layout.items.map((item) => [item.thread.id, item.variant])).toEqual([["head", "slim"]]);
+    expect(layout.items[0]?.predecessors?.map((thread) => thread.id).sort()).toEqual([
+      "earlier",
+      "middle",
+    ]);
   });
 
   it("snooze hides a pinned thread and wake restores it to the pinned block", () => {
@@ -1901,5 +1935,39 @@ describe("queued messages keep a settled thread active", () => {
       ["settled", "slim"],
     ]);
     expect(layout.settledCount).toBe(1);
+  });
+
+  it("keeps a chain member with queued messages listed on its own", () => {
+    const member = makeThread({
+      id: ThreadId.make("member"),
+      title: "Member",
+      supersededBy: { threadId: ThreadId.make("head"), at: DateTime.makeUnsafe(NOW) },
+    });
+    const head = makeThread({ id: ThreadId.make("head"), title: "Head" });
+    const build = (queued: ReadonlySet<string>) =>
+      buildThreadListV2Items({
+        threads: [member, head],
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+        queuedThreadKeys: queued,
+      });
+    expect(build(new Set()).items.map((item) => item.thread.id)).toEqual(["head"]);
+    const queued = new Set([`${environmentId}:member`]);
+    expect(
+      build(queued)
+        .items.map((item) => item.thread.id)
+        .sort(),
+    ).toEqual(["head", "member"]);
+    expect(
+      getThreadListV2OrderedSection({
+        threads: [member, head],
+        section: "active",
+        now: NOW,
+        queuedThreadKeys: queued,
+      })
+        .map((thread) => thread.id)
+        .sort(),
+    ).toEqual(["head", "member"]);
   });
 });

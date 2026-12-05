@@ -235,6 +235,8 @@ export interface ThreadComposerProps {
   } | null;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
+  /** Opens the thread's saved notes (`/notes`); absent for a draft. */
+  readonly onOpenNotes?: () => void;
   readonly offersSideChat?: boolean;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
@@ -597,6 +599,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
+    ...(props.onOpenNotes === undefined ? {} : { onOpenNotes: props.onOpenNotes }),
     offersSideChat: props.offersSideChat === true,
   });
   const voiceInput = useVoiceInputController({

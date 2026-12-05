@@ -60,7 +60,7 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
     <div className="shrink-0" data-testid="sidebar-usage-overlay">
       <Link
         to="/usage"
-        title="Time until reset and percentage remaining. Open usage limits."
+        aria-label="Usage limits: time until reset and percentage remaining. Open usage limits."
         className={`pointer-events-auto flex flex-col gap-2 ${classes.link}`}
       >
         {rows.map(({ driver, window }) => {
