@@ -44,6 +44,13 @@ vi.mock("../../state/olderSettledShelf", () => ({
   },
   useOlderSettledShelfGrowth: () => undefined,
 }));
+vi.mock("../../state/use-composer-drafts", () => ({
+  useComposerDraft: () => null,
+  composerDraftHasUserContent: () => false,
+}));
+vi.mock("../../state/use-thread-outbox", () => ({ useQueuedThreadKeys: () => new Set() }));
+vi.mock("../threads/queued-message-icon", () => ({ QueuedMessageIcon: () => null }));
+vi.mock("../threads/ThreadDraftTag", () => ({ ThreadDraftTag: () => null }));
 vi.mock("../../state/use-thread-pr", () => ({ useThreadPr: () => null }));
 vi.mock("../threads/ThreadPrBadge", () => ({ ThreadPrBadge: () => null }));
 vi.mock("../threads/thread-search-match", () => ({ ThreadSearchMatchExcerpt: () => null }));

@@ -20,6 +20,10 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { ThreadPrBadge } from "../threads/ThreadPrBadge";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { useThreadPr } from "../../state/use-thread-pr";
+import { composerDraftHasUserContent, useComposerDraft } from "../../state/use-composer-drafts";
+import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
+import { QueuedMessageIcon } from "../threads/queued-message-icon";
+import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
@@ -35,6 +39,20 @@ interface ParkedShelfPaging {
   readonly loading: boolean;
   readonly failed: boolean;
   readonly retry: () => void;
+}
+
+/** The unsent-draft tag and queued-message icon the Chats list shows beside a row's title. */
+function ParkedRowMarks(props: { readonly thread: EnvironmentThreadShell }) {
+  const { thread } = props;
+  const draft = useComposerDraft(scopedThreadKey(thread.environmentId, thread.id));
+  const queued = useQueuedThreadKeys().has(scopedThreadKey(thread.environmentId, thread.id));
+  if (!composerDraftHasUserContent(draft) && !queued) return null;
+  return (
+    <>
+      {composerDraftHasUserContent(draft) ? <ThreadDraftTag /> : null}
+      {queued ? <QueuedMessageIcon /> : null}
+    </>
+  );
 }
 
 /** A snoozed row's pull request chip, as the Chats list's card rows show it. */
@@ -113,9 +131,12 @@ function ParkedGroup(props: {
                     "bg-thread-selected",
                 )}
               >
-                <Text numberOfLines={1} className="text-sm text-foreground">
-                  {thread.title}
-                </Text>
+                <View className="flex-row items-center gap-2">
+                  <Text numberOfLines={1} className="flex-1 text-sm text-foreground">
+                    {thread.title}
+                  </Text>
+                  <ParkedRowMarks thread={thread} />
+                </View>
                 {props.searchMatchByKey?.get(
                   threadSearchMatchKey({
                     environmentId: thread.environmentId,

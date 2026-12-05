@@ -1,0 +1,380 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import {
+  formatWorkingDurationLabel,
+  resolveThreadWorkingStartedAt,
+} from "@t3tools/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
+import { useCallback, useMemo, type ReactNode } from "react";
+import { Platform, Pressable, Text as RNText, useWindowDimensions, View } from "react-native";
+
+import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
+import {
+  ProviderIcon,
+  ProviderInstanceIcon,
+  providerInstanceNameLabel,
+} from "../../components/ProviderIcon";
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { cn } from "../../lib/cn";
+import { useUniwindTheme } from "../../lib/useUniwindTheme";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
+import type { ThreadListProvider } from "../../state/thread-list-environments";
+import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
+import type { ThreadRowProviderInstance } from "./thread-provider-instance";
+import {
+  getThreadListV2RowAppearance,
+  selectedThreadRowColors,
+} from "./thread-list-v2-row-appearance";
+import { ThreadPrBadge } from "./ThreadPrBadge";
+import { useVisibleSecondClock } from "./use-visible-second-clock";
+import {
+  resolveThreadListV2ProviderDrivers,
+  resolveThreadListV2RowStatus,
+  resolveThreadListV2Status,
+  threadHasUnseenCompletion,
+  type ThreadListV2Status,
+} from "./threadListV2";
+
+export interface StatusLabel {
+  // Null when the icon and timer carry the status on their own.
+  readonly label: string | null;
+  readonly icon: AppSymbolName;
+  readonly className: string;
+  readonly iconTintClassName: string;
+}
+export const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLabel>> = {
+  approval: {
+    label: "Approval",
+    icon: "exclamationmark.shield",
+    className: "text-warning-foreground",
+    iconTintClassName: "accent-warning-foreground",
+  },
+  input: {
+    label: "Input",
+    icon: "questionmark.bubble",
+    className: "text-warning-foreground",
+    iconTintClassName: "accent-warning-foreground",
+  },
+  request: {
+    label: "Request",
+    icon: "person.crop.circle",
+    className: "text-warning-foreground",
+    iconTintClassName: "accent-warning-foreground",
+  },
+  working: {
+    label: null,
+    icon: "circle.dashed",
+    className: "text-adaptive-sky-600-400",
+    iconTintClassName: "accent-adaptive-sky-600-400",
+  },
+  waiting: {
+    label: null,
+    icon: "circle.dashed.inset.filled",
+    className: "text-adaptive-sky-600-400",
+    iconTintClassName: "accent-adaptive-sky-600-400",
+  },
+  failed: {
+    label: "Failed",
+    icon: "exclamationmark.circle",
+    className: "text-danger-foreground",
+    iconTintClassName: "accent-danger-foreground",
+  },
+  limited: {
+    label: "Limited",
+    icon: "exclamationmark.circle",
+    className: "text-adaptive-sky-600-400",
+    iconTintClassName: "accent-adaptive-sky-600-400",
+  },
+};
+export const DONE_STATUS_LABEL: StatusLabel = {
+  label: "Done",
+  icon: "checkmark.circle",
+  className: "text-adaptive-emerald-700-300",
+  iconTintClassName: "accent-adaptive-emerald-700-300",
+};
+
+// DM Sans has no tabular figures, so a ticking timer in it reflows the row every second.
+const TABULAR_DURATION_STYLE = {
+  fontFamily: Platform.OS === "ios" ? "System" : "sans-serif",
+  fontWeight: "700",
+  fontVariant: ["tabular-nums"],
+} as const;
+
+export function ThreadListV2Duration(props: {
+  readonly environmentId: EnvironmentId;
+  readonly startedAt: string | null;
+  readonly leadingSpace: boolean;
+}) {
+  const startedAtMs = Date.parse(props.startedAt ?? "");
+  const nowMs = useVisibleSecondClock(Number.isFinite(startedAtMs));
+  if (!Number.isFinite(startedAtMs)) return null;
+  return (
+    <>
+      {props.leadingSpace ? " " : null}
+      <RNText style={TABULAR_DURATION_STYLE}>
+        {formatWorkingDurationLabel(toServerClock(props.environmentId, nowMs) - startedAtMs)}
+      </RNText>
+    </>
+  );
+}
+
+/** What a thread row says about its state: the status label, Woke, and unread completion. */
+export function resolveThreadRowStatusDisplay(
+  thread: Parameters<typeof resolveThreadListV2RowStatus>[0] & Pick<EnvironmentThreadShell, "goal">,
+  wokeAt: string | null,
+) {
+  const status = resolveThreadListV2RowStatus(thread);
+  const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
+  const workingLabel = STATUS_LABEL_BY_STATUS[status];
+  const showsWoke = status === "ready" && wokeAt !== null;
+  const statusLabel =
+    (status === "working" && workingLabel !== undefined && thread.goal?.status === "active"
+      ? { ...workingLabel, label: "Goal" }
+      : workingLabel) ?? (isUnread ? DONE_STATUS_LABEL : undefined);
+  return { status, isUnread, showsWoke, statusLabel };
+}
+
+/** Marks a thread's Woke notice seen, so its row stops showing it. */
+export function useAcknowledgeThreadWoke(thread: EnvironmentThreadShell, wokeAt: string | null) {
+  const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
+  return useCallback(() => {
+    if (wokeAt === null) return;
+    void visitThread({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id, visitedAt: wokeAt },
+    });
+  }, [wokeAt, thread.environmentId, thread.id, visitThread]);
+}
+
+/**
+ * The right end of a thread row's title line: Woke (tap dismisses it), else the status label with
+ * its running or waiting timer, else `fallback` (the row's time label).
+ */
+export function ThreadRowStatusBadge(props: {
+  readonly thread: EnvironmentThreadShell;
+  readonly selected: boolean;
+  readonly wokeAt: string | null;
+  readonly onAcknowledgeWoke: () => void;
+  readonly fallback: ReactNode;
+}) {
+  const { thread, selected } = props;
+  const { status, showsWoke, statusLabel } = resolveThreadRowStatusDisplay(thread, props.wokeAt);
+  if (showsWoke) {
+    return (
+      <Pressable
+        className="-m-2.5 flex-row items-center gap-1 p-2.5"
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss Woke notification"
+        onPress={props.onAcknowledgeWoke}
+        onLongPress={() => undefined}
+        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      >
+        <SymbolView
+          name="bell.badge"
+          size={13}
+          tintColorClassName={
+            selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
+          }
+          type="monochrome"
+          weight="semibold"
+        />
+        <Text
+          className={cn(
+            "text-xs font-t3-bold",
+            selected ? selectedThreadRowColors.foregroundClassName : "text-warning-foreground",
+          )}
+        >
+          Woke
+        </Text>
+      </Pressable>
+    );
+  }
+  if (!statusLabel) return props.fallback;
+  return (
+    <View className="flex-row items-center gap-1">
+      <SymbolView
+        name={statusLabel.icon}
+        size={13}
+        tintColorClassName={
+          selected ? selectedThreadRowColors.iconTintClassName : statusLabel.iconTintClassName
+        }
+        type="monochrome"
+        weight="semibold"
+      />
+      <Text
+        className={cn(
+          "text-xs font-t3-bold",
+          selected ? selectedThreadRowColors.foregroundClassName : statusLabel.className,
+        )}
+      >
+        {statusLabel.label}
+        {status === "working" ? (
+          <ThreadListV2Duration
+            environmentId={thread.environmentId}
+            startedAt={resolveThreadWorkingStartedAt(thread)}
+            leadingSpace={statusLabel.label !== null}
+          />
+        ) : status === "waiting" ? (
+          <ThreadListV2Duration
+            environmentId={thread.environmentId}
+            startedAt={thread.latestRun?.completedAt ?? null}
+            leadingSpace={statusLabel.label !== null}
+          />
+        ) : null}
+      </Text>
+    </View>
+  );
+}
+
+/** A row's provider: the drivers it has used, the icon of the current one and its name. */
+export function useThreadRowProviderDisplay(
+  thread: EnvironmentThreadShell,
+  providers: ReadonlyArray<ThreadListProvider> | undefined,
+  providerInstance: ThreadRowProviderInstance | null,
+) {
+  const { providerDrivers, providerIconUrl } = useMemo(() => {
+    const provider = providers?.find(
+      (candidate) =>
+        candidate.instanceId ===
+        (thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId),
+    );
+    return {
+      providerDrivers: resolveThreadListV2ProviderDrivers(thread, providers),
+      providerIconUrl: provider?.iconUrl,
+    };
+  }, [thread, providers]);
+  const providerNameLabel = providerInstance
+    ? providerInstanceNameLabel({
+        provider: providerInstance.driverKind,
+        iconUrl: providerIconUrl,
+        displayName: providerInstance.displayName,
+        showBadge: providerInstance.showBadge,
+      })
+    : null;
+  return { providerDrivers, providerIconUrl, providerNameLabel };
+}
+
+/**
+ * The line under a thread row's title: the failure that stopped it or the environment it runs
+ * in, then its pull request chip and its provider.
+ */
+export function ThreadRowMetaLine(props: {
+  readonly thread: EnvironmentThreadShell;
+  readonly selected: boolean;
+  readonly pane?: "screen" | "sidebar";
+  readonly environmentLabel: string | null;
+  readonly environmentMachine?: EnvironmentMachineKind;
+  readonly providerInstance: ThreadRowProviderInstance | null;
+  readonly providers: ReadonlyArray<ThreadListProvider> | undefined;
+  readonly pr: ThreadPrPresentation | null;
+  readonly onOpenPullRequests: () => void;
+  /** Left padding that lines the text up under a title with a leading project icon. */
+  readonly indent?: number;
+}) {
+  const { thread, selected, providerInstance } = props;
+  const { fontScale } = useWindowDimensions();
+  const machineIconSize = useScaledTextRole("label").fontSize * fontScale;
+  const theme = useUniwindTheme();
+  const rowAppearance = getThreadListV2RowAppearance(theme, props.pane === "sidebar", selected);
+  const rawStatus = resolveThreadListV2Status(thread);
+  const status = resolveThreadListV2RowStatus(thread);
+  const { providerDrivers, providerIconUrl, providerNameLabel } = useThreadRowProviderDisplay(
+    thread,
+    props.providers,
+    providerInstance,
+  );
+  return (
+    <View className="mt-1 flex-row items-center gap-2" style={{ paddingLeft: props.indent ?? 0 }}>
+      {(rawStatus === "failed" || rawStatus === "limited") && thread.runtime?.lastError ? (
+        <Text
+          className={cn(
+            "flex-1 text-xs",
+            selected
+              ? selectedThreadRowColors.mutedForegroundClassName
+              : status === "limited"
+                ? "text-warning-foreground"
+                : "text-danger-foreground",
+          )}
+          numberOfLines={1}
+        >
+          {thread.runtime.lastError}
+        </Text>
+      ) : props.environmentLabel ? (
+        <View className="min-w-0 flex-1 flex-row items-center gap-1">
+          {props.environmentMachine ? (
+            <EnvironmentMachineSymbol
+              kind={props.environmentMachine}
+              size={machineIconSize}
+              tintColorClassName={
+                selected
+                  ? selectedThreadRowColors.mutedIconTintClassName
+                  : rowAppearance.tertiaryIconTintClassName
+              }
+            />
+          ) : null}
+          <Text
+            className={cn(
+              "shrink text-xs",
+              selected
+                ? selectedThreadRowColors.mutedForegroundClassName
+                : rowAppearance.tertiaryForegroundClassName,
+            )}
+            numberOfLines={1}
+          >
+            {props.environmentLabel}
+          </Text>
+        </View>
+      ) : (
+        <View className="flex-1" />
+      )}
+      {props.pr ? (
+        <ThreadPrBadge
+          pr={props.pr}
+          onPress={props.onOpenPullRequests}
+          mutedIconTintClassName={rowAppearance.mutedIconTintClassName}
+        />
+      ) : null}
+      {providerInstance ? (
+        <View className="flex-row items-center">
+          {providerDrivers.slice(0, -1).map(
+            (driver, index) => (
+              /* oxlint-disable react/no-array-index-key -- Provider history can repeat a driver; these decorative icons have no local state. */ <View
+                key={`${driver}:${index}`}
+                className="-mr-1 opacity-30"
+              >
+                <ProviderIcon provider={driver} size={12} />
+              </View>
+            ) /* oxlint-enable react/no-array-index-key */,
+          )}
+          <ProviderInstanceIcon
+            iconUrl={providerIconUrl}
+            provider={providerInstance.driverKind}
+            size={14}
+            displayName={providerInstance.displayName}
+            accentColor={providerInstance.accentColor}
+            showBadge={providerInstance.showBadge}
+            surfaceColor={rowAppearance.providerIconSurfaceColor}
+          />
+          {providerNameLabel ? (
+            <Text
+              className={cn(
+                "ml-1.5 text-xs",
+                selected
+                  ? selectedThreadRowColors.mutedForegroundClassName
+                  : rowAppearance.tertiaryForegroundClassName,
+              )}
+              ellipsizeMode="middle"
+              numberOfLines={1}
+              style={{ maxWidth: 140 }}
+            >
+              {providerNameLabel}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}

@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import type {
   EnvironmentId,
+  EnvironmentMachineKind,
   ProjectId,
   ProviderApprovalDecision,
   ThreadId,
@@ -55,7 +56,20 @@ import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { ThreadListV2PendingRow } from "../threads/thread-list-v2-items";
 import { setHomeComposerOpen } from "../threads/new-task-flow-state";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
-import { ThreadPrBadge } from "../threads/ThreadPrBadge";
+import {
+  ThreadRowMetaLine,
+  ThreadRowStatusBadge,
+  resolveThreadRowStatusDisplay,
+  useAcknowledgeThreadWoke,
+} from "../threads/ThreadRowDetails";
+import { shouldRecedeThreadRow } from "../threads/thread-row-emphasis";
+import { QueuedMessageIcon } from "../threads/queued-message-icon";
+import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
+import {
+  useThreadRowProviderInstanceResolver,
+  type ThreadRowProviderInstance,
+} from "../threads/thread-provider-instance";
+import type { ThreadListProvider } from "../../state/thread-list-environments";
 import { useThreadPr } from "../../state/use-thread-pr";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
@@ -65,6 +79,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-search";
 import {
   resolveThreadListV2SnoozeMenuSelection,
+  resolveThreadListV2WokeAt,
   resolveThreadListV2SnoozePresets,
 } from "../threads/threadListV2";
 import { olderSettledScopes } from "../threads/useThreadListV2";
@@ -175,8 +190,15 @@ export function HomeDashboardScreen(props: {
   const selectedThreadKey = activeNewTask ? null : sidebarRowThreadKey;
   const [section, setSection] = useState<HomeDashboardSection | "all">("all");
   const [composerHeight, setComposerHeight] = useState(0);
-  const { snoozePresetsByEnvironmentId, settlementEnvironmentIds, machineByEnvironmentId } =
-    useAtomValue(threadListEnvironmentsAtom);
+  const {
+    snoozePresetsByEnvironmentId,
+    settlementEnvironmentIds,
+    machineByEnvironmentId,
+    providersByEnvironmentId,
+  } = useAtomValue(threadListEnvironmentsAtom);
+  const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
+  const queuedThreadKeys = useQueuedThreadKeys();
+  const showEnvironmentLabel = Object.keys(props.savedConnectionsById).length > 1;
   // One pending row's swipe actions open at a time.
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const { environmentId, projectRefs } = props;
@@ -307,6 +329,18 @@ export function HomeDashboardScreen(props: {
       now={now}
       actions={props.threadActions}
       snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
+      environmentLabel={
+        showEnvironmentLabel
+          ? (props.savedConnectionsById[row.thread.environmentId]?.environmentLabel ?? null)
+          : null
+      }
+      environmentMachine={machineByEnvironmentId.get(row.thread.environmentId)}
+      providers={providersByEnvironmentId.get(row.thread.environmentId)}
+      providerInstance={resolveProviderInstance(row.thread)}
+      hasQueuedMessages={queuedThreadKeys.has(
+        scopedThreadKey(row.thread.environmentId, row.thread.id),
+      )}
+      wokeAt={resolveThreadListV2WokeAt(row.thread, { now })}
       searchMatch={props.searchMatchByKey.get(
         threadSearchMatchKey({ environmentId: row.thread.environmentId, threadId: row.thread.id }),
       )}
@@ -347,7 +381,6 @@ export function HomeDashboardScreen(props: {
   const projectByKey = new Map(
     props.projects.map((project) => [scopedProjectKey(project.environmentId, project.id), project]),
   );
-  const showEnvironmentLabel = Object.keys(props.savedConnectionsById).length > 1;
   const pendingSection =
     props.pendingTasks.length === 0 ? null : (
       <View className="gap-2">
@@ -509,6 +542,13 @@ function HomeDashboardRow(props: {
   readonly now: string;
   readonly actions: HomeThreadActions;
   readonly snoozePresets: Parameters<typeof resolveThreadListV2SnoozePresets>[0]["presets"];
+  /** The environment's name, when several are connected. */
+  readonly environmentLabel: string | null;
+  readonly environmentMachine: EnvironmentMachineKind | undefined;
+  readonly providers: ReadonlyArray<ThreadListProvider> | undefined;
+  readonly providerInstance: ThreadRowProviderInstance | null;
+  readonly hasQueuedMessages: boolean;
+  readonly wokeAt: string | null;
   readonly searchMatch: EnvironmentThreadSearchMatch | undefined;
   readonly searchQuery: string;
   readonly selected: boolean;
@@ -523,6 +563,12 @@ function HomeDashboardRow(props: {
   const draft = useComposerDraft(scopedThreadKey(thread.environmentId, thread.id));
   const hasUnsentDraft = composerDraftHasUserContent(draft);
   const pr = useThreadPr(thread);
+  const acknowledgeWoke = useAcknowledgeThreadWoke(thread, props.wokeAt);
+  // Working and waiting rows sit back, as in the Chats list.
+  const recede = shouldRecedeThreadRow({
+    status: resolveThreadRowStatusDisplay(thread, props.wokeAt).status,
+    selected: props.selected,
+  });
   const hasSeenDone =
     props.section === "done" &&
     thread.lastVisitedAt != null &&
@@ -619,6 +665,7 @@ function HomeDashboardRow(props: {
                 close();
                 props.onOpen();
               }}
+              style={recede ? { opacity: 0.55 } : undefined}
               className={cn(
                 "gap-2 rounded-xl border px-3 py-3",
                 props.selected ? "border-transparent bg-thread-selected" : "border-border bg-card",
@@ -637,6 +684,7 @@ function HomeDashboardRow(props: {
                     props.selected
                       ? selectedThreadRowColors.foregroundClassName
                       : "text-foreground",
+                    thread.titleRegeneration != null && "opacity-55",
                   )}
                 >
                   {title}
@@ -650,11 +698,28 @@ function HomeDashboardRow(props: {
                       : "threads waiting on this"}
                   </Text>
                 ) : null}
-                <Text
-                  className={`${hasSeenDone ? "text-foreground-muted" : sectionColor[props.section]} text-xs`}
-                >
-                  {props.timeLabel(thread, props.section, props.now)}
-                </Text>
+                {props.hasQueuedMessages ? <QueuedMessageIcon selected={props.selected} /> : null}
+                {thread.pinnedAt != null ? (
+                  <SymbolView
+                    name="pin"
+                    size={11}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                ) : null}
+                <ThreadRowStatusBadge
+                  thread={thread}
+                  selected={props.selected}
+                  wokeAt={props.wokeAt}
+                  onAcknowledgeWoke={acknowledgeWoke}
+                  fallback={
+                    <Text
+                      className={`${hasSeenDone ? "text-foreground-muted" : sectionColor[props.section]} text-xs`}
+                    >
+                      {props.timeLabel(thread, props.section, props.now)}
+                    </Text>
+                  }
+                />
               </View>
               {props.searchMatch ? (
                 <ThreadSearchMatchExcerpt
@@ -663,18 +728,20 @@ function HomeDashboardRow(props: {
                   selected={props.selected}
                 />
               ) : null}
-              {pr ? (
-                <View className="flex-row items-center justify-end gap-2">
-                  <ThreadPrBadge
-                    pr={pr}
-                    onPress={() => {
-                      close();
-                      props.onOpenPullRequests(thread, pr);
-                    }}
-                    mutedIconTintClassName="accent-foreground-muted"
-                  />
-                </View>
-              ) : null}
+              <ThreadRowMetaLine
+                thread={thread}
+                selected={props.selected}
+                pane={sidebarSurface ? "sidebar" : "screen"}
+                environmentLabel={props.environmentLabel}
+                environmentMachine={props.environmentMachine}
+                providerInstance={props.providerInstance}
+                providers={props.providers}
+                pr={pr}
+                onOpenPullRequests={() => {
+                  close();
+                  if (pr) props.onOpenPullRequests(thread, pr);
+                }}
+              />
               {/* Only rows that need you read the thread's requests; that subscribes to the thread. */}
               {props.section === "needs" ? <HomeDashboardRequest thread={thread} /> : null}
               {props.section === "needs" && thread.homeAskText ? (
