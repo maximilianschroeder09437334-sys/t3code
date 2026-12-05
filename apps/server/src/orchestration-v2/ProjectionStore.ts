@@ -1897,7 +1897,11 @@ export function threadShellFromProjection(
   }
   const pendingRequestItem = pendingRuntimeRequest
     ? projection.turnItems
-        .filter((item) => "requestId" in item && item.requestId === pendingRuntimeRequest.id)
+        .filter(
+          (item) =>
+            (item.type === "user_input_request" || item.type === "approval_request") &&
+            item.requestId === pendingRuntimeRequest.id,
+        )
         .toSorted((left, right) => right.ordinal - left.ordinal)[0]
     : undefined;
   const pendingRequestAskText =

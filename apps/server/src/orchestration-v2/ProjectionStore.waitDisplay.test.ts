@@ -1100,5 +1100,30 @@ it.effect(
         homeDashboardSection: "needs",
         homeWaitingOn: null,
       });
+
+      // Answering the question clears the ask on every shell path.
+      yield* h.store.apply({
+        id: EventId.make("event:home-fields:request-resolved"),
+        type: "runtime-request.updated",
+        threadId: h.id("question"),
+        runId: h.runId("question", 1),
+        occurredAt: h.at,
+        payload: {
+          id: requestId,
+          nodeId,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "resolved",
+          responseCapability: { type: "message" },
+          createdAt: h.at,
+          resolvedAt: h.at,
+        },
+      } as never);
+      const answered = yield* h.shells("question");
+      for (const shell of [answered.memory, answered.single, answered.listed]) {
+        assert.isNull(shell?.homeAskText);
+        assert.notStrictEqual(shell?.homeDashboardSection, "needs");
+      }
     }).pipe(Effect.provide(layerTest)),
 );
