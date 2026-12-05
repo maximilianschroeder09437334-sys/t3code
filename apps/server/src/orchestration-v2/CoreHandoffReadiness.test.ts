@@ -1,4 +1,7 @@
 import * as TestClock from "effect/testing/TestClock";
+import * as Duration from "effect/Duration";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
 import * as SourceControlProviders from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -39,7 +42,11 @@ import * as Sessions from "./ProviderSessionManager.ts";
 import * as Projects from "./ProjectStore.ts";
 import * as Outbox from "./EffectOutbox.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { queryHandoffReadiness, summarizeHandoffReadiness } from "./CoreHandoffReadiness.ts";
+import {
+  HANDOFF_READINESS_READ_TIMEOUT,
+  queryHandoffReadiness,
+  summarizeHandoffReadiness,
+} from "./CoreHandoffReadiness.ts";
 import { handoffId } from "./CoreHandoff.ts";
 
 const sourceId = ThreadId.make("readiness-source");
@@ -243,11 +250,14 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
     "child-change",
     "active-child",
     "jobs",
+    "stale-roster",
+    "live-roster",
     "approval",
     "queued",
     "provider-missing",
     "probe-missing",
     "probe-error",
+    "probe-hang",
     "terminal-array-missing",
     "child-array-missing",
     "terminal-missing",
@@ -258,6 +268,7 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
     Effect.gen(function* () {
       const fixture = yield* gitFixture();
       const driver = yield* Driver.GitVcsDriver;
+      const probeStarts = yield* Queue.unbounded<void>();
       const capRunId = RunId.make("readiness-cap");
       const threadId = ThreadId.make(`readiness-source-${scenario}`);
       let records = recordsFor(fixture.cwd, threadId),
@@ -531,6 +542,14 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
               runs: scenario === "active-child" ? [run] : [],
             } as never;
           if (scenario === "missing-array") return { ...records, runs: undefined } as never;
+          if (scenario === "stale-roster" || scenario === "live-roster")
+            return {
+              ...records,
+              providerThreads: records.providerThreads.map((provider) => ({
+                ...provider,
+                pendingBackgroundTasks: [{ kind: "command", taskId: "ended-task" }],
+              })),
+            } as never;
           if (scenario === "unborn-checkpoint-change")
             return {
               ...records,
@@ -661,7 +680,13 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
                               ? undefined
                               : scenario === "probe-error"
                                 ? Effect.die("fixture probe failure")
-                                : Effect.succeed(scenario === "jobs"),
+                                : scenario === "probe-hang"
+                                  ? Queue.offer(probeStarts, undefined).pipe(
+                                      Effect.andThen(Effect.never),
+                                    )
+                                  : Effect.succeed(
+                                      scenario === "jobs" || scenario === "live-roster",
+                                    ),
                           hasPendingBackgroundWorkForThread: () => Effect.succeed(false),
                         } as never,
                       }),
@@ -677,7 +702,29 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
             ),
           ),
         );
-      const result = yield* observe();
+      // Advance the clock only once the live probe has started, so the real Git reads before it
+      // never hit their own timeout; each observation pass parks on the probe once.
+      const result =
+        scenario === "probe-hang"
+          ? yield* Effect.gen(function* () {
+              const fiber = yield* observe().pipe(Effect.forkChild);
+              while (true) {
+                const next = yield* Effect.raceFirst(
+                  Queue.take(probeStarts).pipe(Effect.as("probe" as const)),
+                  Fiber.await(fiber).pipe(Effect.as("done" as const)),
+                );
+                if (next === "done") return yield* Fiber.join(fiber);
+                yield* TestClock.adjust(
+                  Duration.sum(HANDOFF_READINESS_READ_TIMEOUT, Duration.seconds(1)),
+                );
+              }
+            })
+          : yield* observe();
+      if (scenario === "probe-hang")
+        assert.isTrue(
+          JSON.stringify(result.before).includes("Live probe timed out"),
+          "probe timeout is recorded",
+        );
       assert.isFalse(result.expectedGenerationMatches);
       assert.isFalse(result.transferAuthorized);
       assert.isTrue(result.observationalOnly);
@@ -713,6 +760,7 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
           "dirty",
           "active-child",
           "jobs",
+          "live-roster",
           "approval",
           "queued",
           "run-change",
@@ -725,6 +773,7 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
           "provider-missing",
           "probe-missing",
           "probe-error",
+          "probe-hang",
           "terminal-array-missing",
           "child-array-missing",
           "terminal-missing",

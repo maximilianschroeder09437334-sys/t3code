@@ -483,6 +483,76 @@ it.effect("keeps requeueing a failed claim while the database is locked", () =>
   }),
 );
 
+it.effect("releases a hung handoff attempt after the timeout and schedules a retry", () =>
+  Effect.gen(function* () {
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const effectId = "core-handoff:thread:effect-worker-restart";
+    const workerId = "worker-handoff-hang";
+    const claimedEffect: EffectOutbox.OrchestrationEffectV2 = {
+      id: effectId,
+      commandId: CommandId.make(effectId),
+      threadId,
+      request: {
+        type: "thread.handoff",
+        handoff: {
+          goal: "Finish",
+          decisions: [],
+          state: { branch: null, commits: [], verified: [] },
+          deadEnds: [],
+          next: "Review",
+          pointers: [],
+        },
+        projectId: ProjectId.make("project:effect-worker-restart"),
+        sourceThreadId: threadId,
+        successorThreadId: ThreadId.make(`${effectId}:successor`),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        worktreePath: null,
+        branch: null,
+      },
+      status: "running",
+      attemptCount: 1,
+      availableAt: now,
+      leaseOwner: workerId,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      lastError: null,
+    };
+    const retries = yield* Ref.make<ReadonlyArray<{ readonly error: string }>>([]);
+    const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
+      claimNext: () => Effect.succeedSome(claimedEffect),
+      get: () => Effect.succeedSome(claimedEffect),
+      awaitCancellation: () => Effect.never,
+      clearCancellation: () => Effect.void,
+      retry: ({ error }) => Ref.update(retries, (all) => [...all, { error }]).pipe(Effect.as(true)),
+    });
+    const layerExecutor = Layer.succeed(
+      EffectWorker.OrchestrationEffectExecutorV2,
+      EffectWorker.OrchestrationEffectExecutorV2.of({ execute: () => Effect.never }),
+    );
+    const layerWorker = EffectWorker.layerWithOptions({ workerId }).pipe(
+      Layer.provide(Layer.merge(layerOutbox, layerExecutor)),
+    );
+
+    const workerFiber = yield* EffectWorker.OrchestrationEffectWorkerV2.pipe(
+      Effect.flatMap((worker) => worker.runOnce()),
+      Effect.provide(layerWorker),
+      Effect.forkChild,
+    );
+    yield* TestClock.adjust(
+      Duration.millis(Duration.toMillis(EffectWorker.HANDOFF_EXECUTION_TIMEOUT) - 1),
+    );
+    assert.deepEqual(yield* Ref.get(retries), []);
+    yield* TestClock.adjust(Duration.millis(1));
+    yield* Fiber.join(workerFiber);
+
+    const [retry] = yield* Ref.get(retries);
+    assert.include(retry?.error ?? "", "Timed out");
+  }),
+);
+
 it.effect.each([
   { name: "requeue", request: { type: "provider-runtime.continue", sourceRunId: runId } },
   { name: "terminalize", request: { type: "provider-turn.start", runId } },

@@ -78,6 +78,7 @@ const layer = McpHttpServer.layerHandoffToolkit.pipe(
         Effect.succeed({
           thread: { ...shells.get(id), branch: "feature", worktreePath: "/workspace" },
           turnItems: [],
+          runs: [],
         } as never),
     }),
   ),
@@ -156,6 +157,15 @@ it.layer(layer)("t3_handoff_submit", (it) => {
         const spoofed = yield* call({ ...handoff, threadId: otherId }).pipe(Effect.flip);
         assert.instanceOf(spoofed, McpSchema.InvalidParams);
         assert.isFalse((yield* call(handoff)).isError);
+        // An absent or null branch means the thread's own branch, so it matches the stored request.
+        const { branch: _branch, ...stateWithoutBranch } = handoff.state;
+        assert.isFalse((yield* call({ ...handoff, state: stateWithoutBranch })).isError);
+        assert.isFalse(
+          (yield* call({ ...handoff, state: { ...handoff.state, branch: null } })).isError,
+        );
+        assert.isTrue(
+          (yield* call({ ...handoff, state: { ...handoff.state, branch: "other" } })).isError,
+        );
         const outbox = yield* EffectOutbox.EffectOutboxV2;
         const own = yield* outbox.get(`core-handoff:${callerId}`);
         assert.isTrue(Option.isSome(own));

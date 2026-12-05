@@ -10,6 +10,7 @@ import {
   type HandoffProviderObservation,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -61,6 +62,10 @@ export interface HandoffReaders {
   readonly getThreadEventSequence: (id: ThreadId) => Effect.Effect<number, Error>;
 }
 
+// Each read or live probe gets its own limit, so one stuck check turns into an "unknown" (manual
+// review) instead of eating the whole thread.handoff execution timeout on every retry.
+export const HANDOFF_READINESS_READ_TIMEOUT = Duration.seconds(20);
+
 export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")(function* (
   sourceThreadId: ThreadId,
   expectedGeneration: string | undefined,
@@ -89,6 +94,14 @@ export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")
       manualReview: string[] = [];
     const read = <A, E>(label: string, effect: Effect.Effect<A, E>) =>
       effect.pipe(
+        Effect.timeoutOrElse({
+          duration: HANDOFF_READINESS_READ_TIMEOUT,
+          orElse: () =>
+            Effect.sync(() => {
+              unknowns.push(`${label}: read timed out`);
+              return null;
+            }),
+        }),
         Effect.catchCause(() => {
           unknowns.push(`${label}: read failed`);
           return Effect.succeed(null);
@@ -305,8 +318,6 @@ export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")
       if (records.providerThreads.length === 0)
         unknowns.push(`${records.thread.id}: no provider thread coverage`);
       for (const provider of records.providerThreads) {
-        if (provider.status === "active" || (provider.pendingBackgroundTasks?.length ?? 0) > 0)
-          blockers.push(`${provider.id}: active provider or background tasks`);
         const result =
           provider.providerSessionId === null
             ? null
@@ -327,6 +338,14 @@ export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")
           effect === undefined
             ? Effect.succeed(null)
             : effect.pipe(
+                Effect.timeoutOrElse({
+                  duration: HANDOFF_READINESS_READ_TIMEOUT,
+                  orElse: () =>
+                    Effect.sync(() => {
+                      errors.push("Live probe timed out");
+                      return null;
+                    }),
+                }),
                 Effect.catchCause(() => {
                   errors.push("Live probe failed");
                   return Effect.succeed(null);
@@ -336,6 +355,14 @@ export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")
         const threadProbe = yield* probe(
           entry?.runtime.hasPendingBackgroundWorkForThread?.(provider, { includeSubagents: true }),
         );
+        // A live session that reports no pending work outranks a stored roster, which can keep
+        // ids of tasks that ended while no event was recorded.
+        const rosterStale = sessionProbe === false && threadProbe === false;
+        if (
+          provider.status === "active" ||
+          (!rosterStale && (provider.pendingBackgroundTasks?.length ?? 0) > 0)
+        )
+          blockers.push(`${provider.id}: active provider or background tasks`);
         const supported =
           provider.driver === "codex" ||
           provider.driver === "claude" ||

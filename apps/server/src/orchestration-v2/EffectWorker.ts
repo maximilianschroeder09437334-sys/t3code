@@ -843,27 +843,38 @@ export const layerExecutor: Layer.Layer<
 );
 
 // A running effect blocks later work on its thread and its lease is never reclaimed in-process,
-// so a stop that hangs must give up and fall through to the normal retry/fail path.
+// so a stop or handoff that hangs must give up and fall through to the normal retry/fail path.
+// Handoff retries are safe: delivery keys every command on the request and re-reads receipts.
 const DELEGATED_TASKS_STOP_TIMEOUT = Duration.seconds(30);
+export const HANDOFF_EXECUTION_TIMEOUT = Duration.minutes(2);
+
+const executionTimeout = (type: EffectOutbox.OrchestrationEffectV2["request"]["type"]) =>
+  type === "delegated-tasks.stop"
+    ? DELEGATED_TASKS_STOP_TIMEOUT
+    : type === "thread.handoff"
+      ? HANDOFF_EXECUTION_TIMEOUT
+      : undefined;
 
 const boundExecution =
   (effect: EffectOutbox.OrchestrationEffectV2) =>
-  (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) =>
-    effect.request.type === "delegated-tasks.stop"
-      ? execution.pipe(
+  (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) => {
+    const duration = executionTimeout(effect.request.type);
+    return duration === undefined
+      ? execution
+      : execution.pipe(
           Effect.timeoutOrElse({
-            duration: DELEGATED_TASKS_STOP_TIMEOUT,
+            duration,
             orElse: () =>
               Effect.fail(
                 new OrchestrationEffectExecutionError({
                   effectId: effect.id,
                   effectType: effect.request.type,
-                  cause: `Timed out after ${Duration.format(DELEGATED_TASKS_STOP_TIMEOUT)}.`,
+                  cause: `Timed out after ${Duration.format(duration)}.`,
                 }),
               ),
           }),
-        )
-      : execution;
+        );
+  };
 
 export class OrchestrationEffectWorkerError extends Schema.TaggedError<OrchestrationEffectWorkerError>()(
   "OrchestrationEffectWorkerError",
