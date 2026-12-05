@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
+import { htmlPageStateKey } from "~/htmlPageStateStore";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
@@ -38,6 +39,7 @@ export function HtmlRenderFrame(props: {
   const [contentHeight, setContentHeight] = useState<number>();
   const height = htmlRenderFrameHeight(props.htmlRender, width, contentHeight);
   const fileName = htmlRenderFileName(title);
+  const stateKey = htmlPageStateKey(props.environmentId, attachmentId);
   const resource = {
     _tag: "attachment" as const,
     attachmentId,
@@ -74,6 +76,7 @@ export function HtmlRenderFrame(props: {
             src={src}
             title={title}
             threadRef={props.threadRef}
+            stateKey={stateKey}
             className="block size-full"
             onContentHeight={setContentHeight}
             onFullscreenChange={onFullscreenChange}
@@ -112,6 +115,7 @@ export function HtmlRenderFrame(props: {
               src={expandedSrc}
               htmlRender={props.htmlRender}
               threadRef={props.threadRef}
+              stateKey={stateKey}
               onClose={() => setExpandedSrc(null)}
             />
           ) : null}
