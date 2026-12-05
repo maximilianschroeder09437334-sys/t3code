@@ -82,6 +82,8 @@ export const SafeUpdateIntent = Schema.Struct({
   etaDeadline: Schema.optionalKey(Schema.String),
   targetAt: Schema.optionalKey(Schema.String),
   graceUntil: Schema.optionalKey(Schema.String),
+  /** New runs are held from quiescing; past this without release to the watchdog, the hold ends. */
+  holdUntil: Schema.optionalKey(Schema.String),
   threads: Schema.Array(InvolvedThread),
   watchdog: Schema.optionalKey(
     Schema.Struct({

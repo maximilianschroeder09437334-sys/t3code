@@ -20,6 +20,12 @@ export interface SafeUpdateLimits {
    */
   readonly armTimeoutMinutes: number;
   /**
+   * New runs are held only once the watchdog is armed. From then, if the update has not been
+   * released to the watchdog within this many minutes (threads not at a safe point, rollback no
+   * longer proven), the hold ends and the update is cancelled or failed; nothing is installed.
+   */
+  readonly holdCapMinutes: number;
+  /**
    * Margin on top of the longest wait before release (ETA round, cap, grace, arming): the
    * watchdog gives up when the server has not released it by then.
    */
@@ -52,6 +58,7 @@ export const defaults: SafeUpdateLimits = {
   graceMinutes: 15,
   pickupMinutes: 3,
   armTimeoutMinutes: 20,
+  holdCapMinutes: 5,
   goTimeoutMinutes: 10,
   closeStallMinutes: 5,
   verdictWaitMinutes: 4,
@@ -84,6 +91,7 @@ export const layer = Layer.effect(
         graceMinutes: limit("GRACE_MINUTES", defaults.graceMinutes),
         pickupMinutes: limit("PICKUP_MINUTES", defaults.pickupMinutes),
         armTimeoutMinutes: limit("ARM_TIMEOUT_MINUTES", defaults.armTimeoutMinutes),
+        holdCapMinutes: limit("HOLD_CAP_MINUTES", defaults.holdCapMinutes),
         goTimeoutMinutes: limit("GO_TIMEOUT_MINUTES", defaults.goTimeoutMinutes),
         closeStallMinutes: limit("CLOSE_STALL_MINUTES", defaults.closeStallMinutes),
         verdictWaitMinutes: limit("VERDICT_WAIT_MINUTES", defaults.verdictWaitMinutes),

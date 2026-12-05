@@ -284,7 +284,32 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         graceUntil: iso(
           Math.max(toMillis(intent.targetAt) ?? now, now) + limits.graceMinutes * MINUTE,
         ),
+        holdUntil: iso(now + limits.holdCapMinutes * MINUTE),
       },
+      now,
+    );
+  });
+
+  /**
+   * New runs are held only once the watchdog proved the rollback (the preflight passed), so
+   * threads keep working while it arms. Without that proof by the arm timeout, nothing was held
+   * and the update is cancelled.
+   */
+  const enterQuiescingWhenArmed = Effect.fn("SafeUpdateService.enterQuiescingWhenArmed")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    const status = yield* provide(Intent.readStatus(intent.id));
+    if (Intent.rollbackProven(intent, status)) return yield* enterQuiescing(intent, now);
+    const armDeadline =
+      Math.max(toMillis(intent.watchdog?.launchedAt) ?? now, toMillis(intent.targetAt) ?? 0) +
+      limits.armTimeoutMinutes * MINUTE;
+    if (now < armDeadline) return yield* persist(intent, now);
+    return yield* cancel(
+      intent,
+      observation,
+      `the watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min, so no runs were held.`,
       now,
     );
   });
@@ -434,7 +459,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       "eta_request",
       Intent.etaRequestText(intent),
     );
-    if (quiescent(observation)) return yield* enterQuiescing(next, now);
+    if (quiescent(observation)) return yield* enterQuiescingWhenArmed(next, observation, now);
     const waitingOn = next.threads.filter(
       (thread) =>
         thread.eta === undefined && observation.shells.get(thread.threadId)?.activeRunId != null,
@@ -472,7 +497,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       "save_point",
       Intent.savePointText(intent, targetAt, now),
     );
-    if (quiescent(observation)) return yield* enterQuiescing(next, now);
+    if (quiescent(observation)) return yield* enterQuiescingWhenArmed(next, observation, now);
     if (now < targetAt) return yield* persist(next, now);
     const reminded: Array<Intent.InvolvedThread> = [];
     for (const thread of next.threads) {
@@ -484,7 +509,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       reminded.push(delivered ? { ...thread, notice: "reminder" } : thread);
     }
     next = { ...next, threads: reminded };
-    return yield* enterQuiescing(next, now);
+    return yield* enterQuiescingWhenArmed(next, observation, now);
   });
 
   const quiesce = Effect.fn("SafeUpdateService.quiesce")(function* (
@@ -500,11 +525,15 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       Intent.savePointText(intent, targetAt, now),
     );
     if (!quiescent(observation)) {
-      if (now < (toMillis(next.graceUntil) ?? now)) return yield* persist(next, now);
+      const holdEnds = toMillis(next.holdUntil) ?? Number.POSITIVE_INFINITY;
+      if (now < Math.min(toMillis(next.graceUntil) ?? now, holdEnds))
+        return yield* persist(next, now);
       return yield* cancel(
         next,
         observation,
-        `threads were not at a safe point ${limits.graceMinutes} min after the save point: ${busyList(observation) || "thread state unreadable"}.`,
+        now >= holdEnds
+          ? `threads were not at a safe point ${limits.holdCapMinutes} min after new runs were held: ${busyList(observation) || "thread state unreadable"}.`
+          : `threads were not at a safe point ${limits.graceMinutes} min after the save point: ${busyList(observation) || "thread state unreadable"}.`,
         now,
       );
     }
@@ -613,18 +642,26 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       if (released._tag === "Success")
         return yield* persist({ ...intent, watchdog: { ...watchdog, goAt: iso(now) } }, now);
     }
+    const holdEnded = now >= (toMillis(intent.holdUntil) ?? Number.POSITIVE_INFINITY);
     if (
+      holdEnded ||
       now >=
-      (toMillis(watchdog.handedAt ?? watchdog.launchedAt) ?? now) +
-        limits.armTimeoutMinutes * MINUTE
+        (toMillis(watchdog.handedAt ?? watchdog.launchedAt) ?? now) +
+          limits.armTimeoutMinutes * MINUTE
     )
       return yield* startResuming(
         intent,
         {
           result: "failed",
-          detail: Intent.rollbackProven(intent, status)
-            ? `Threads did not stay at a safe point: ${busyList(observation) || "thread state unreadable"}.`
-            : `The watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min.`,
+          detail: `${
+            holdEnded
+              ? `The update did not proceed within ${limits.holdCapMinutes} min of holding new runs; they are released and nothing was installed. `
+              : ""
+          }${
+            Intent.rollbackProven(intent, status)
+              ? `Threads did not stay at a safe point: ${busyList(observation) || "thread state unreadable"}.`
+              : `The watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min.`
+          }`,
         },
         now,
       );
