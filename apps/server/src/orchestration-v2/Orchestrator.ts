@@ -94,7 +94,7 @@ import {
   admitTakeover,
   movesToSuccessor,
   successorPredecessorId,
-  successorProof,
+  takeoverReclaim,
   supersededRequestNotice,
   AutomaticTakeover,
   AutoTakeoverSettings,
@@ -16123,7 +16123,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
 
   /** The predecessor's tasks a takeover moves, by child, and the live work it leaves there. */
-  const readTakeoverTasks = Effect.fnUntraced(function* (predecessorThreadId: ThreadId) {
+  const readTakeoverTasks = Effect.fnUntraced(function* (
+    predecessorThreadId: ThreadId,
+    // A reclaim moves back only what that earlier takeover moved; the rest stays where it is.
+    reclaimFromTransferId?: string,
+  ) {
     const { subagents } = yield* projectionStore.getThreadRecords(predecessorThreadId, [
       "subagents",
     ]);
@@ -16158,6 +16162,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         leave(task, "child_unavailable");
         continue;
       }
+      if (
+        reclaimFromTransferId !== undefined &&
+        child.ownership?.transferId !== reclaimFromTransferId
+      )
+        continue;
       byChild.set(child.id, [...(byChild.get(child.id) ?? []), task]);
     }
     return { byChild, childThreadIds: [...byChild.keys()].toSorted(), notMigrated };
@@ -16299,9 +16308,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (successorRun === undefined || successorRun.rootNodeId === null)
       return yield* fail("takeover_successor_not_running");
     const successorRootNodeId = successorRun.rootNodeId;
-    const { byChild, childThreadIds } = yield* readTakeoverTasks(predecessor.id).pipe(
-      mapDispatchError(command),
-    );
+    const { byChild, childThreadIds } = yield* readTakeoverTasks(
+      predecessor.id,
+      admission.reclaim?.fromTransferId,
+    ).pipe(mapDispatchError(command));
     if (childThreadIds.some((id) => !(command.childThreadIds ?? []).includes(id)))
       return yield* fail("A child the takeover did not lock belongs to the predecessor.");
     const movedTaskIds = [...byChild.values()].flatMap((tasks) => tasks.map((task) => task.id));
@@ -16660,20 +16670,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       });
     }
-    yield* metadata({
-      ...predecessor,
-      continuedBy: { ...attempting, state: "effective", effectiveAt: now },
-      // Only a successor launched to replace it, or a manual call, folds it; automatic moves don't.
-      // Null means the user brought it back; a takeover does not fold it again.
-      ...(predecessor.supersededBy === undefined &&
-      (successor.succeeds?.threadId === predecessor.id || !(yield* AutomaticTakeover))
-        ? { supersededBy: { threadId: successor.id, at: now } }
-        : {}),
-    });
-    yield* metadata({
-      ...successor,
-      continues: { threadId: predecessor.id, transferId: command.transferId, at: now },
-    });
+    if (admission.reclaim !== undefined) {
+      // The takeover being undone leaves no live link: neither thread continues or folds the
+      // other. The records stay as `timed_out`, so attempt numbers (and with them command ids and
+      // receipts) keep counting up and a later real takeover of the same pair is not deduped away.
+      const { continues: _continues, ...unlinkedPredecessor } = predecessor;
+      const reclaimed = (record: NonNullable<OrchestrationV2AppThread["continuedBy"]>) => ({
+        ...record,
+        state: "timed_out" as const,
+        reason: "reclaimed",
+      });
+      yield* metadata({ ...unlinkedPredecessor, continuedBy: reclaimed(attempting) });
+      // Drop the fold key rather than writing null: null means "the user brought it back" and
+      // would stop a later real successor from folding it.
+      const { supersededBy: _supersededBy, ...unfoldedSuccessor } = successor;
+      yield* metadata({
+        ...(successor.supersededBy?.threadId === predecessor.id ? unfoldedSuccessor : successor),
+        ...(successor.continuedBy === undefined
+          ? {}
+          : { continuedBy: reclaimed(successor.continuedBy) }),
+      });
+    } else {
+      yield* metadata({
+        ...predecessor,
+        continuedBy: { ...attempting, state: "effective", effectiveAt: now },
+        // Only a successor launched to replace it, or a manual call, folds it; automatic moves don't.
+        // Null means the user brought it back; a takeover does not fold it again.
+        ...(predecessor.supersededBy === undefined &&
+        (successor.succeeds?.threadId === predecessor.id || !(yield* AutomaticTakeover))
+          ? { supersededBy: { threadId: successor.id, at: now } }
+          : {}),
+      });
+      yield* metadata({
+        ...successor,
+        continues: { threadId: predecessor.id, transferId: command.transferId, at: now },
+      });
+    }
     return {
       ...(plansDelivery ? { updateDelegatedCompletionOnlyRunId: successorRun.id } : {}),
       rebindDelegatedTaskOnlyRunIds: reboundRunIds,
@@ -19217,9 +19249,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               outcome: takeoverFailure("takeover_conflict", "The takeover attempt was replaced."),
             };
           // Step 3: the predecessor's tasks change only under its lock, so this set is stable.
-          const { childThreadIds } = yield* readTakeoverTasks(predecessorThreadId).pipe(
-            Effect.mapError(projectionError),
-          );
+          const successorThread = yield* projectionStore
+            .getThread(successorThreadId)
+            .pipe(Effect.mapError(projectionError));
+          const { childThreadIds } = yield* readTakeoverTasks(
+            predecessorThreadId,
+            takeoverReclaim(predecessor, successorThread)?.fromTransferId,
+          ).pipe(Effect.mapError(projectionError));
           const held = yield* [...childThreadIds, successorThreadId].reduceRight<
             Effect.Effect<Option.Option<Locked>, OrchestratorV2Error>
           >(
@@ -19294,7 +19330,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             })
             .pipe(Effect.mapError(projectionError));
           if (
-            successorProof(successor, predecessorThreadId) === undefined ||
+            successorPredecessorId(successor) !== predecessorThreadId ||
             successor.settledAt !== null ||
             successor.settledOverride === "settled" ||
             successor.archivedAt !== null ||
@@ -19570,7 +19606,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const successor = yield* projectionStore.getThread(successorThreadId);
     const predecessorThreadId = successorPredecessorId(successor);
     if (predecessorThreadId === undefined)
-      return yield* Effect.logDebug("Auto takeover skipped: not launched by a thread", {
+      return yield* Effect.logDebug("Auto takeover skipped: not launched as a successor", {
         successorThreadId,
       });
     const log = { predecessorThreadId, successorThreadId };

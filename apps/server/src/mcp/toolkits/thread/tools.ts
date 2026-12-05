@@ -197,7 +197,7 @@ const ThreadTransferTool = Tool.make("t3_thread_transfer", {
 const ThreadTakeoverTool = Tool.make("t3_thread_takeover", {
   ...commandTool,
   description:
-    "Successor only: move the app-owned subagents of the thread that launched this one here, so their results reach this thread. T3 runs this automatically when a launched successor starts; a manual call returns the same result. Native, PR-watch and command work stay there.",
+    "Successor only: move the app-owned subagents of the thread that launched this one here, so their results reach this thread. T3 runs this automatically only when a successor launched with `successorOf` starts; a plain launch moves nothing. Calling it yourself is a deliberate handoff from the thread that launched you, and returns the same result. Reclaim: if the thread you launched took over your subagents without being your successor, call this with that thread as `predecessorThreadId` to take back the subagents it received from you (not the ones it started itself) and drop the link between you; the result lists what moved. Native, PR-watch and command work stay there.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     predecessorThreadId: ThreadId,
