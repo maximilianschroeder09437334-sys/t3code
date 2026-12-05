@@ -41,6 +41,7 @@ import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pend
 import {
   setUserInputDraftCustomAnswer,
   setUserInputDraftOption,
+  userInputDraftAtom,
   userInputDraftsByRequestKeyAtom,
 } from "./user-input-drafts";
 import { appAtomRegistry } from "./atom-registry";
@@ -132,10 +133,21 @@ export function useThreadUserInput(
     threadEnvironment.dismissUserInput,
     "thread user input dismissal",
   );
-  const userInputDraftsByRequestKey = useAtomValue(userInputDraftsByRequestKeyAtom);
   const userInputResponsesInFlight = useRef(new Set<string>());
   const [respondingUserInputId, setRespondingUserInputId] = useState<RuntimeRequestId | null>(null);
   const activePendingUserInput = activePendingUserInputs[0] ?? null;
+  // Only this request's draft: typing in another card's note must not re-render this one.
+  const activeRequestDraft = useAtomValue(
+    userInputDraftAtom(
+      activePendingUserInput && selectedThreadShell
+        ? userInputDraftKey(
+            selectedThreadShell.environmentId,
+            selectedThreadShell.id,
+            activePendingUserInput.requestId,
+          )
+        : "",
+    ),
+  );
   const questionServerConfigs = useServerConfigs();
   const attachmentDrafts = useAtomValue(
     questionAttachmentDraftsAtom(
@@ -149,16 +161,7 @@ export function useThreadUserInput(
   // Suggested answers are shown until the user edits them; only edits are stored.
   const activePendingUserInputAnswerDrafts =
     activePendingUserInput && selectedThreadShell
-      ? seedUserInputDraftAnswers(
-          activePendingUserInput.questions,
-          userInputDraftsByRequestKey[
-            userInputDraftKey(
-              selectedThreadShell.environmentId,
-              selectedThreadShell.id,
-              activePendingUserInput.requestId,
-            )
-          ] ?? {},
-        )
+      ? seedUserInputDraftAnswers(activePendingUserInput.questions, activeRequestDraft)
       : {};
   const activePendingUserInputDrafts =
     activePendingUserInput && selectedThreadShell

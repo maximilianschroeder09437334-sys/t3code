@@ -21,6 +21,19 @@ export const userInputDraftsByRequestKeyAtom = Atom.make<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
 >({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:user-input-drafts"));
 
+const EMPTY_REQUEST_DRAFT: Record<string, PendingUserInputDraftAnswer> = {};
+
+/**
+ * One request's draft. Writes replace only the edited request's entry, so a Home card reading its
+ * own key does not re-render while another card's note is typed.
+ */
+export const userInputDraftAtom = Atom.family((requestKey: string) =>
+  Atom.make(
+    (get): Record<string, PendingUserInputDraftAnswer> =>
+      get(userInputDraftsByRequestKeyAtom)[requestKey] ?? EMPTY_REQUEST_DRAFT,
+  ),
+);
+
 // Writes start from the suggested answer the user was looking at.
 function seededDraft(
   drafts: Record<string, PendingUserInputDraftAnswer> | undefined,

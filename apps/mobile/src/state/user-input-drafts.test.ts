@@ -14,6 +14,7 @@ import { appAtomRegistry } from "./atom-registry";
 import {
   setUserInputDraftCustomAnswer,
   setUserInputDraftOption,
+  userInputDraftAtom,
   userInputDraftsByRequestKeyAtom,
 } from "./user-input-drafts";
 
@@ -88,4 +89,16 @@ it("keeps drafts of different requests and threads apart", () => {
   expect(
     isPendingUserInputOptionSelected(single, draftsSeenBySurface(otherKey).scope, "Narrow"),
   ).toBe(false);
+});
+
+it("keeps one request's draft unchanged while another request's draft is edited", () => {
+  const otherKey = userInputDraftKey(environmentId, threadId, "request-2" as RuntimeRequestId);
+  setUserInputDraftOption(requestKey, single, "Narrow");
+  const before = appAtomRegistry.get(userInputDraftAtom(requestKey));
+
+  setUserInputDraftCustomAnswer(otherKey, single, "typed in another card");
+
+  expect(appAtomRegistry.get(userInputDraftAtom(requestKey))).toBe(before);
+  expect(appAtomRegistry.get(userInputDraftAtom(otherKey))).not.toBe(before);
+  expect(appAtomRegistry.get(userInputDraftAtom(""))).toEqual({});
 });
