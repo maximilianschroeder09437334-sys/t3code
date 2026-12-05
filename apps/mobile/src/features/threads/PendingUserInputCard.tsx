@@ -159,20 +159,14 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   };
   const cardAnimatedStyle = useAnimatedStyle(() => {
     const progress = cardProgress.value;
-    const travel = Platform.OS === "android" ? cardCoverage.value : cardHeight.value;
+    // Android lays the card out in flow (no travel); it only fades in when expanded.
+    if (Platform.OS === "android") return { maxHeight: maxHeight.value, opacity: progress };
     return {
       maxHeight: maxHeight.value,
-      opacity:
-        Platform.OS === "android"
-          ? Math.min(1, (progress * cardHeight.value) / Math.max(1, cardHeight.value - travel))
-          : 1,
-      transform: [{ translateY: (1 - progress) * travel }],
+      opacity: 1,
+      transform: [{ translateY: (1 - progress) * cardHeight.value }],
     };
   });
-  // Android hit-tests inside the parent; its height is also the space the card takes below the feed.
-  const androidBoundsStyle = useAnimatedStyle(() => ({
-    paddingTop: cardCoverage.value * cardProgress.value,
-  }));
   const overlayHeightStyle = useAnimatedStyle(() => ({ height: maxHeight.value }));
 
   const stopButton = props.onStopThread ? (
@@ -403,11 +397,15 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       ) : null}
     </Animated.View>
   );
+  if (Platform.OS === "android") {
+    // Android only delivers touches inside a parent's bounds. The card used to sit in an absolute
+    // overlay taller than its parent, so most of it was untouchable whenever the measured coverage
+    // lagged. Showing exactly one of bar or card in flow makes the parent always as tall as what
+    // it shows.
+    return props.collapsed ? bar : card;
+  }
   return (
-    <Animated.View
-      className="relative"
-      style={Platform.OS === "android" ? androidBoundsStyle : undefined}
-    >
+    <Animated.View className="relative">
       {bar}
       <Animated.View
         pointerEvents={props.collapsed ? "none" : "box-none"}
