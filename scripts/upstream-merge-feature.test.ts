@@ -112,6 +112,35 @@ describe("applyFeature", () => {
     }
   });
 
+  it("keeps our file when both sides added the same path", () => {
+    const repo = makeRepo();
+    try {
+      withBase(repo, { "base.txt": "base\n" });
+      const sha = onUp(repo, () => {
+        repo.write("new.txt", "upstream added\n");
+        return repo.commit("feat: add new (#12)");
+      });
+      repo.write("new.txt", "ours added\n");
+      repo.commit("ours add");
+      const { entry } = applyFeature(
+        runGit,
+        repo.dir,
+        { feature: "f", commits: [sha] },
+        "ship",
+        NOW,
+      );
+      assert.strictEqual(
+        NodeFS.readFileSync(NodePath.join(repo.dir, "new.txt"), "utf8"),
+        "ours added\n",
+      );
+      assert.strictEqual(entry.droppedFiles.length, 1);
+      assert.strictEqual(entry.droppedFiles[0]!.path, "new.txt");
+      assert.strictEqual(repo.git("status", "--porcelain"), "");
+    } finally {
+      cleanup(repo);
+    }
+  });
+
   it("keeps our side on a content conflict and still applies the clean files", () => {
     const repo = makeRepo();
     try {

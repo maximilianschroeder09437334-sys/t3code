@@ -103,7 +103,8 @@ export function parseRollbackTags(stdout: string): ReadonlyArray<ParsedRollbackT
   for (const line of stdout.split(/\r?\n/)) {
     const [tag = "", createdAt = "", objectName = "", peeled = ""] = line.split(TAG_FIELD_MARK);
     const commit = (peeled.trim() === "" ? objectName : peeled).trim();
-    if (tag.trim() === "" || commit === "") continue;
+    // Tags land in the rollback prompt's shell commands: skip names with shell-special characters.
+    if (tag.trim() === "" || commit === "" || !SAFE_BRANCH.test(tag.trim())) continue;
     tags.push({
       tag: tag.trim(),
       commit,

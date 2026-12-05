@@ -421,13 +421,14 @@ export function dryRunFeature(
 ): FeatureRun {
   const scratch = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-upstream-dry-"));
   const tree = NodePath.join(scratch, "tree");
-  gitOrThrow(git, repo, ["worktree", "add", "--detach", tree, "HEAD"]);
   try {
+    gitOrThrow(git, repo, ["worktree", "add", "--detach", tree, "HEAD"]);
     return applyFeature(git, tree, input, null, now);
   } finally {
     git(repo, ["worktree", "remove", "--force", tree]);
-    git(repo, ["worktree", "prune"]);
+    // Delete the folder before pruning so a failed `worktree remove` leaves no stale entry.
     NodeFS.rmSync(scratch, { recursive: true, force: true });
+    git(repo, ["worktree", "prune"]);
   }
 }
 
@@ -466,7 +467,10 @@ export function renderChangeListMarkdown(list: ChangeList): string {
       lines.push("Nothing dropped: no conflicts, upstream's version of every file is in.", "");
       continue;
     }
-    lines.push("Upstream's version was dropped, ours kept, in these files:", "");
+    lines.push(
+      "Upstream's conflicting changes were dropped (ours kept) in these files; its non-conflicting changes in them were applied. The stat is upstream's whole change to the file:",
+      "",
+    );
     for (const file of entry.droppedFiles) {
       lines.push(
         `- \`${file.path}\`: ${statText(file.upstream)}, ${REASON_TEXT[file.reason]} (upstream ${file.commit.slice(0, 10)})`,

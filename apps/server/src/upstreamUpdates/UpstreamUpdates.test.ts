@@ -302,6 +302,9 @@ describe("UpstreamUpdates.rollbackPoints", () => {
       ["pre-upstream-weird", "treeobj", null],
     ]);
     expect(parseRollbackTags("")).toEqual([]);
+    expect(
+      parseRollbackTags("pre-upstream-$(x)\u001f2026-12-05T00:00:00Z\u001fabc123\u001f"),
+    ).toEqual([]);
   });
 
   it.effect("lists matching tags with the commits since each, read-only and without fetching", () =>
