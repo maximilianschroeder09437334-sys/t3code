@@ -54,6 +54,18 @@ describe("html page state store", () => {
     expect(store.has("b")).toBe(true);
   });
 
+  it("keeps all pages under 1 MB together, dropping the least recently used", () => {
+    const store = createHtmlPageStateStore(null);
+    const big = typed("x".repeat(200 * 1024));
+    for (let n = 0; n < 5; n++) store.write(`k${n}`, big);
+    store.read("k0");
+    store.write("k5", big);
+    expect(store.has("k0")).toBe(true);
+    expect(store.has("k1")).toBe(false);
+    expect(store.has("k2")).toBe(true);
+    expect(store.has("k5")).toBe(true);
+  });
+
   it("forgets a page whose state went back to empty", () => {
     const store = createHtmlPageStateStore(null);
     store.write("a", typed("A"));

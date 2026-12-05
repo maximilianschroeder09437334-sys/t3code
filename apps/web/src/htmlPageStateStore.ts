@@ -4,6 +4,8 @@ import { useSyncExternalStore } from "react";
 const STORAGE_KEY = "t3code:html-page-state:v1";
 const MAX_DOCUMENTS = 50;
 const MAX_STATE_JSON_LENGTH = 256 * 1024;
+/** All pages together; localStorage holds ~5 MB for the whole app. */
+const MAX_TOTAL_JSON_LENGTH = 1024 * 1024;
 const PERSIST_DEBOUNCE_MS = 500;
 
 type StateStorage = Pick<Storage, "getItem" | "setItem">;
@@ -37,7 +39,27 @@ function loadDocuments(storage: StateStorage | null): Array<[string, HtmlRenderP
 
 /** Least recently used pages drop first; a page over the size cap loses its state instead. */
 export function createHtmlPageStateStore(storage: StateStorage | null) {
-  const documents = new Map(loadDocuments(storage));
+  const documents = new Map<string, HtmlRenderPageState>();
+  const sizes = new Map<string, number>();
+  let totalSize = 0;
+  const forget = (key: string) => {
+    documents.delete(key);
+    totalSize -= sizes.get(key) ?? 0;
+    sizes.delete(key);
+  };
+  const remember = (key: string, state: HtmlRenderPageState, size: number) => {
+    forget(key);
+    documents.set(key, state);
+    sizes.set(key, size);
+    totalSize += size;
+    for (const oldest of documents.keys()) {
+      if (documents.size <= MAX_DOCUMENTS && totalSize <= MAX_TOTAL_JSON_LENGTH) break;
+      forget(oldest);
+    }
+  };
+  for (const [key, state] of loadDocuments(storage)) {
+    remember(key, state, JSON.stringify(state).length);
+  }
   const resets = new Map<string, number>();
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -62,25 +84,19 @@ export function createHtmlPageStateStore(storage: StateStorage | null) {
     read(key: string): HtmlRenderPageState | undefined {
       const state = documents.get(key);
       if (state === undefined) return undefined;
-      documents.delete(key);
-      documents.set(key, state);
+      remember(key, state, sizes.get(key) ?? 0);
       schedulePersist();
       return state;
     },
     write(key: string, state: HtmlRenderPageState) {
-      documents.delete(key);
-      if (!isEmptyState(state) && JSON.stringify(state).length <= MAX_STATE_JSON_LENGTH) {
-        documents.set(key, state);
-        for (const oldest of documents.keys()) {
-          if (documents.size <= MAX_DOCUMENTS) break;
-          documents.delete(oldest);
-        }
-      }
+      forget(key);
+      const size = isEmptyState(state) ? 0 : JSON.stringify(state).length;
+      if (size > 0 && size <= MAX_STATE_JSON_LENGTH) remember(key, state, size);
       schedulePersist();
     },
     /** Forgets the page's state and tells its mounted frames to reload clean. */
     reset(key: string) {
-      documents.delete(key);
+      forget(key);
       resets.set(key, (resets.get(key) ?? 0) + 1);
       schedulePersist();
       for (const listener of listeners) listener();
