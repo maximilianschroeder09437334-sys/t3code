@@ -6,6 +6,7 @@ import {
   type ServerProvider,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -26,6 +27,14 @@ import {
   exhaustedUsageWindow,
   paceOf,
   paceRemainingPercent,
+  plannedPaceOf,
+  plannedPaceRemainingPercent,
+  plannedResetAt,
+  resetPlanAt,
+  resetPlanPatch,
+  canPlanResetAt,
+  suggestedPlannedAt,
+  suggestedResetCredits,
   usesChatGptSharing,
   resolveNewThreadModelSelection,
 } from "./usageLimits.ts";
@@ -294,6 +303,133 @@ describe("pace", () => {
     expect(paceOf(window, now)).toBe("under");
     expect(paceOf({ ...window, usedPercent: 62 }, now)).toBe("on");
     expect(paceOf({ ...window, usedPercent: 80 }, now)).toBe("ahead");
+  });
+});
+
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+
+describe("planned reset pace", () => {
+  const hour = 3_600_000;
+  // A week that started 4 days ago and resets in 3 days.
+  const weekly = {
+    id: "seven_day",
+    kind: "weekly",
+    label: "Weekly",
+    usedPercent: 50,
+    windowDurationMins: 7 * 24 * 60,
+    resetsAt: iso(now + 72 * hour),
+  } as const;
+
+  it("spreads the remaining quota up to the planned reset", () => {
+    // Even pace: 3 of 7 days left. Planned in 24 h: 24 of (96 + 24) h left.
+    expect(paceRemainingPercent(weekly, now)).toBe(43);
+    expect(plannedPaceRemainingPercent(weekly, now + 24 * hour, now)).toBe(20);
+    expect(plannedPaceRemainingPercent(weekly, now + 72 * hour, now)).toBe(43);
+    expect(plannedPaceOf(weekly, now + 24 * hour, now)).toBe("under");
+    expect(plannedPaceOf({ ...weekly, usedPercent: 80 }, now + 24 * hour, now)).toBe("on");
+    expect(plannedPaceOf({ ...weekly, usedPercent: 95 }, now + 24 * hour, now)).toBe("ahead");
+  });
+
+  it("ignores a planned time outside the current window or without window data", () => {
+    expect(plannedPaceRemainingPercent(weekly, now - hour, now)).toBeNull();
+    expect(plannedPaceRemainingPercent(weekly, now, now)).toBeNull();
+    expect(plannedPaceRemainingPercent(weekly, now + 73 * hour, now)).toBeNull();
+    expect(plannedPaceOf(weekly, now + 73 * hour, now)).toBeNull();
+    const { windowDurationMins: _duration, ...noDuration } = weekly;
+    expect(plannedPaceRemainingPercent(noDuration, now + hour, now)).toBeNull();
+    const { resetsAt: _resetsAt, ...noReset } = weekly;
+    expect(plannedPaceRemainingPercent(noReset, now + hour, now)).toBeNull();
+  });
+
+  it("applies a plan to the weekly window until it passes", () => {
+    const plan = { plannedAt: iso(now + hour) };
+    expect(plannedResetAt(weekly, plan, now)).toBe(now + hour);
+    expect(plannedResetAt(weekly, plan, now + hour)).toBeNull();
+    expect(plannedResetAt({ ...weekly, kind: "session" }, plan, now)).toBeNull();
+    expect(plannedResetAt(weekly, undefined, now)).toBeNull();
+    // Passed a day ago: cleared. Passed an hour ago: another device may have just replaced it.
+    const stale = { plannedAt: iso(now - 25 * hour) };
+    const recent = { plannedAt: iso(now - hour) };
+    expect(resetPlanPatch({ old: stale, recent, plan }, "plan", null, now)).toEqual({
+      old: null,
+      plan: null,
+    });
+    expect(resetPlanPatch({ old: stale }, "next", plan, now)).toEqual({ old: null, next: plan });
+  });
+
+  it("drops a plan once its window has reset, and plans only inside the window", () => {
+    const planned = resetPlanAt(weekly, now + hour, "c1");
+    expect(planned).toEqual({
+      creditId: "c1",
+      plannedAt: iso(now + hour),
+      windowResetsAt: weekly.resetsAt,
+    });
+    expect(plannedResetAt(weekly, planned, now)).toBe(now + hour);
+    // Drift of a few minutes in the reported reset keeps the plan.
+    expect(
+      plannedResetAt({ ...weekly, resetsAt: iso(now + 72 * hour + 60_000) }, planned, now),
+    ).toBe(now + hour);
+    // A credit was used: the window now resets a week from now.
+    expect(plannedResetAt({ ...weekly, resetsAt: iso(now + 168 * hour) }, planned, now)).toBeNull();
+    expect(canPlanResetAt(weekly, now + hour, now)).toBe(true);
+    expect(canPlanResetAt(weekly, now + 72 * hour, now)).toBe(true);
+    expect(canPlanResetAt(weekly, now + 73 * hour, now)).toBe(false);
+    expect(canPlanResetAt(weekly, now - hour, now)).toBe(false);
+    expect(canPlanResetAt(weekly, Number.NaN, now)).toBe(false);
+  });
+
+  it("suggests credits that expire before halfway through the next window", () => {
+    // The next window runs to now + 72 h + 168 h; halfway is now + 156 h.
+    const credits = {
+      availableCount: 3,
+      options: [
+        {
+          creditId: "soon",
+          label: "Soon",
+          description: "d",
+          availableCount: 1,
+          expiresAt: iso(now + 100 * hour),
+        },
+        {
+          creditId: "late",
+          label: "Late",
+          description: "d",
+          availableCount: 1,
+          expiresAt: iso(now + 157 * hour),
+        },
+        {
+          creditId: "gone",
+          label: "Gone",
+          description: "d",
+          availableCount: 1,
+          expiresAt: iso(now - hour),
+        },
+        {
+          creditId: "empty",
+          label: "Empty",
+          description: "d",
+          availableCount: 0,
+          expiresAt: iso(now + hour),
+        },
+      ],
+    };
+    expect(suggestedResetCredits(credits, weekly, now).map((credit) => credit.creditId)).toEqual([
+      "soon",
+    ]);
+    expect(
+      suggestedResetCredits(
+        { availableCount: 1, nextExpiresAt: iso(now + 24 * hour) },
+        weekly,
+        now,
+      ),
+    ).toEqual([{ creditId: undefined, expiresAt: iso(now + 24 * hour) }]);
+    expect(suggestedResetCredits(credits, { ...weekly, kind: "session" }, now)).toEqual([]);
+    const soon = { creditId: "soon", expiresAt: iso(now + 100 * hour) };
+    expect(suggestedPlannedAt(soon, weekly, now)).toBe(iso(now + 36 * hour));
+    expect(suggestedPlannedAt({ ...soon, expiresAt: iso(now + 2 * hour) }, weekly, now)).toBe(
+      iso(now + 2 * hour),
+    );
+    expect(suggestedPlannedAt({ ...soon, expiresAt: iso(now) }, weekly, now)).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 import {
   AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   type EnvironmentId,
   type ProviderConsumeResetCreditOutcome,
   ProviderConsumeResetCreditInput,
@@ -7,6 +8,7 @@ import {
   ServerProviderResetCredits,
   ServerProviderUsageWindow,
   UsageProviderKind,
+  type UsageResetPlan,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -21,6 +23,7 @@ import {
   remainingPercent,
   type ResetCreditChoice,
   resetCreditChoices,
+  resetPlanPatch,
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
@@ -43,6 +46,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { ResetPlanner } from "./ResetPlanner";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 
@@ -282,6 +286,38 @@ export function useResetCredit(environmentId: EnvironmentId) {
   return { canManageProviders, choice, confirming, setConfirming, confirm, busy, status, redeem };
 }
 
+/** The shared plan for where this account's reset credit will be used; the server keeps it for every device. */
+export function useResetPlan(environmentId: EnvironmentId, accountKey: string) {
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const plans = settings?.usageResetPlans ?? {};
+
+  const save = async (plan: UsageResetPlan | null) => {
+    if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+    setBusy(true);
+    setFailed(false);
+    const result = await update({
+      environmentId,
+      input: { patch: { usageResetPlans: resetPlanPatch(plans, accountKey, plan, Date.now()) } },
+    });
+    setBusy(false);
+    setFailed(result._tag !== "Success");
+  };
+
+  return {
+    plan: plans[accountKey] as UsageResetPlan | undefined,
+    supported: config?.environment.capabilities.usageResetPlans === true,
+    canWrite,
+    busy,
+    failed,
+    save,
+  };
+}
+
 /** Require confirmation because redemption spends credits. Mount outside popovers, which stack above
  * dialogs and unmount on close. */
 export function ResetCreditDialog({
@@ -420,6 +456,7 @@ export function UsageLimitsSection({
                 {resetCreditSummaryLines(credits, now).map((summary) => (
                   <span key={summary}>{summary}</span>
                 ))}
+                <ResetPlanner account={account} now={now} />
               </div>
             );
           })}

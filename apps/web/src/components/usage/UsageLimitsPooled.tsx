@@ -12,10 +12,14 @@ import {
   type LimitPoolMember,
   type LimitPoolWindow,
   paceRemainingPercent,
+  plannedPaceOf,
+  plannedPaceRemainingPercent,
+  plannedResetAt,
   remainingPercent,
   type ResetCreditChoice,
   resetCreditChoices,
 } from "@t3tools/shared/usageLimits";
+import type { UsageResetPlan } from "@t3tools/contracts";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
@@ -41,7 +45,14 @@ import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import {
+  PaceIcon,
+  ResetCreditDialog,
+  barColor,
+  usePaceMark,
+  useResetCredit,
+  useResetPlan,
+} from "./UsageLimits";
 
 function accountInitials(email: string): string {
   const [local = "", domain = ""] = email.split("@");
@@ -134,6 +145,7 @@ function SegmentPopover({
   reset,
   now,
   redeem,
+  plan,
   onRedeem,
 }: {
   readonly account: LimitAccount;
@@ -141,11 +153,16 @@ function SegmentPopover({
   readonly reset: LimitPoolWindow["resets"][number] | undefined;
   readonly now: number;
   readonly redeem: ReturnType<typeof useResetCredit> | null;
+  readonly plan: UsageResetPlan | undefined;
   readonly onRedeem: (choice: ResetCreditChoice) => void;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const remaining = remainingPercent(window);
   const timeLeft = paceRemainingPercent(window, now);
+  const plannedAt = plannedResetAt(window, plan, now);
+  const plannedLeft =
+    plannedAt === null ? null : plannedPaceRemainingPercent(window, plannedAt, now);
+  const plannedPace = plannedAt === null ? null : plannedPaceOf(window, plannedAt, now);
   const resetsIn = formatResetsIn(window, now);
   const where =
     account.environments.length > 0
@@ -189,6 +206,15 @@ function SegmentPopover({
           </Row>
         ) : null}
         {timeLeft !== null ? <Row label="Even pace">{timeLeft}% left by now</Row> : null}
+        {plannedAt !== null && plannedLeft !== null && plan ? (
+          <Row label="Planned pace">
+            <span className="inline-flex items-center gap-1.5">
+              {plannedLeft}% left by now (reset at{" "}
+              {formatUpcomingTimestamp(plan.plannedAt, timestampFormat, now)})
+              {plannedPace ? <PaceIcon pace={plannedPace} /> : null}
+            </span>
+          </Row>
+        ) : null}
         {reset && reset.restoresPercent > 0 ? (
           <Row label="Restores">+{reset.restoresPercent}% of pool</Row>
         ) : null}
@@ -294,20 +320,21 @@ function PoolSegment({
   return account.redeem ? (
     <RedeemableSegment account={account} redeemAt={account.redeem} {...props} />
   ) : (
-    <SegmentTriggers account={account} redeem={null} {...props} />
+    <SegmentTriggers account={account} redeem={null} plan={undefined} {...props} />
   );
 }
 
 function RedeemableSegment({
   redeemAt,
   ...props
-}: Omit<Parameters<typeof SegmentTriggers>[0], "redeem"> & {
+}: Omit<Parameters<typeof SegmentTriggers>[0], "redeem" | "plan"> & {
   readonly redeemAt: NonNullable<LimitAccount["redeem"]>;
 }) {
   const redeem = useResetCredit(redeemAt.environmentId);
+  const { plan } = useResetPlan(redeemAt.environmentId, props.account.key);
   return (
     <>
-      <SegmentTriggers redeem={redeem} {...props} />
+      <SegmentTriggers redeem={redeem} plan={plan} {...props} />
       <ResetCreditDialog
         open={redeem.confirming}
         onOpenChange={redeem.setConfirming}
@@ -331,6 +358,7 @@ function SegmentTriggers({
   window,
   reset,
   redeem,
+  plan,
   refillPercent,
   color,
   now,
@@ -344,10 +372,13 @@ function SegmentTriggers({
   readonly showAccountName: boolean;
 }) {
   const popover = use(SegmentPopoverContext) ?? undefined;
-  const payload: SegmentPayload = { account, window, reset, redeem };
+  const payload: SegmentPayload = { account, window, reset, redeem, plan };
   const remaining = remainingPercent(window);
   const timeLeft = paceRemainingPercent(window, now);
   const [segmentRef, paceMark] = usePaceMark(timeLeft);
+  const plannedAt = plannedResetAt(window, plan, now);
+  const plannedLeft =
+    plannedAt === null ? null : plannedPaceRemainingPercent(window, plannedAt, now);
   const resetsIn = formatResetsIn(window, now);
   const credits = account.limits.resetCredits?.availableCount ?? 0;
   return (
@@ -391,6 +422,13 @@ function SegmentTriggers({
             aria-hidden
             className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
             style={paceMark.tick}
+          />
+        ) : null}
+        {paceMark && plannedLeft !== null ? (
+          <span
+            aria-hidden
+            className="absolute inset-y-1 w-0.5 -translate-x-1/2 rounded-full border border-dashed border-foreground bg-transparent"
+            style={{ left: `clamp(3px, ${plannedLeft}%, calc(100% - 3px))` }}
           />
         ) : null}
         <span

@@ -640,9 +640,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             enabled: true,
           },
         };
+        const plan = { creditId: "weekly", plannedAt: "2026-12-07T08:00:00.000Z" };
         const saved = yield* serverSettings.updateSettings({
           usageModelAliases,
           usageLimitSources,
+          usageResetPlans: { "env:claude": plan, "env:codex": plan },
         });
         const updated = yield* serverSettings.updateSettings({
           storageCleanup: { worktreeSettledAfterDays: 0, worktreeKeepWhen: "any-local-files" },
@@ -652,12 +654,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.deepStrictEqual(persisted.usagePriceOverrides, { "example-model": prices });
         assert.deepStrictEqual(persisted.usageModelAliases, usageModelAliases);
         assert.deepStrictEqual(persisted.usageLimitSources, usageLimitSources);
+        assert.deepStrictEqual(persisted.usageResetPlans, {
+          "env:claude": plan,
+          "env:codex": plan,
+        });
         assert.equal(persisted.storageCleanup.worktreeSettledAfterDays, 0);
         assert.equal(persisted.storageCleanup.worktreeKeepWhen, "any-local-files");
 
-        yield* serverSettings.updateSettings({ usagePriceOverrides: { "example-model": null } });
+        yield* serverSettings.updateSettings({
+          usagePriceOverrides: { "example-model": null },
+          usageResetPlans: { "env:claude": null },
+        });
         const restored = yield* readPersisted;
         assert.deepStrictEqual(restored.usagePriceOverrides, {});
+        assert.deepStrictEqual(restored.usageResetPlans, { "env:codex": plan });
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );

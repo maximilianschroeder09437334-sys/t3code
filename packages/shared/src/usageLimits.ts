@@ -16,6 +16,7 @@ import {
   type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshot,
   type UsageLimitSourceSnapshots,
+  type UsageResetPlan,
 } from "@t3tools/contracts";
 
 import * as DateTime from "effect/DateTime";
@@ -754,6 +755,154 @@ function paceOfShares(usedPercent: number, elapsed: number): LimitPace {
   if (gap > 5) return "ahead";
   if (gap < -5) return "under";
   return "on";
+}
+
+/** Presets for planning a reset credit, in hours from now. */
+export const RESET_PLAN_PRESET_HOURS: readonly number[] = [1, 3, 7, 12, 24];
+
+/**
+ * Planned reset time inside this window, or null when the plan does not apply: only weekly
+ * windows are planned, and a plan that has passed or falls after the real reset is ignored.
+ */
+export function plannedResetAt(
+  window: ServerProviderUsageWindow,
+  plan: UsageResetPlan | undefined,
+  now: number,
+): number | null {
+  if (!plan || window.kind !== "weekly") return null;
+  const resetsAt = resetMillis(window);
+  const planned = Date.parse(plan.plannedAt);
+  if (resetsAt === null || !Number.isFinite(planned) || planned <= now || planned > resetsAt) {
+    return null;
+  }
+  if (plan.windowResetsAt !== undefined) {
+    // A different reset time means the window rolled over or a credit was already used.
+    const planWindow = Date.parse(plan.windowResetsAt);
+    if (!Number.isFinite(planWindow) || Math.abs(planWindow - resetsAt) > RESET_PLAN_WINDOW_SLACK) {
+      return null;
+    }
+  }
+  return planned;
+}
+
+// Providers report a window's reset with some drift between readings.
+const RESET_PLAN_WINDOW_SLACK = HOUR;
+// Another device may have just replaced a passed plan; only clear plans that passed long ago.
+const RESET_PLAN_CLEAR_AFTER = DAY;
+
+/** Whether a reset can be planned at this time: after now and no later than the window's reset. */
+export function canPlanResetAt(
+  window: ServerProviderUsageWindow,
+  atMs: number,
+  now: number,
+): boolean {
+  const resetsAt = resetMillis(window);
+  return resetsAt !== null && Number.isFinite(atMs) && atMs > now && atMs <= resetsAt;
+}
+
+/** The plan to store for a reset at `atMs`, tied to this window so a later window ignores it. */
+export function resetPlanAt(
+  window: ServerProviderUsageWindow,
+  atMs: number,
+  creditId: string | undefined,
+): UsageResetPlan {
+  return {
+    ...(creditId === undefined ? {} : { creditId }),
+    plannedAt: DateTime.formatIso(DateTime.makeUnsafe(atMs)),
+    ...(window.resetsAt === undefined ? {} : { windowResetsAt: window.resetsAt }),
+  };
+}
+
+// The window effectively ends at the planned reset, so the quota left is spread up to it.
+function plannedElapsedShare(
+  window: ServerProviderUsageWindow,
+  plannedAt: number,
+  now: number,
+): number | null {
+  const resetsAt = resetMillis(window);
+  if (resetsAt === null || window.windowDurationMins === undefined) return null;
+  if (window.windowDurationMins <= 0 || plannedAt <= now || plannedAt > resetsAt) return null;
+  const start = resetsAt - window.windowDurationMins * MINUTE;
+  if (plannedAt <= start) return null;
+  return Math.max(0, Math.min(1, (now - start) / (plannedAt - start)));
+}
+
+export function plannedPaceRemainingPercent(
+  window: ServerProviderUsageWindow,
+  plannedAt: number,
+  now: number,
+): number | null {
+  const elapsed = plannedElapsedShare(window, plannedAt, now);
+  return elapsed === null ? null : Math.round((1 - elapsed) * 100);
+}
+
+export function plannedPaceOf(
+  window: ServerProviderUsageWindow,
+  plannedAt: number,
+  now: number,
+): LimitPace | null {
+  const elapsed = plannedElapsedShare(window, plannedAt, now);
+  return elapsed === null ? null : paceOfShares(window.usedPercent, elapsed);
+}
+
+export interface SuggestedResetCredit {
+  readonly creditId: string | undefined;
+  readonly expiresAt: string;
+}
+
+/** Credits that expire before about halfway through the next window are worth using in this one. */
+export function suggestedResetCredits(
+  credits: ServerProviderResetCredits | undefined,
+  window: ServerProviderUsageWindow,
+  now: number,
+): ReadonlyArray<SuggestedResetCredit> {
+  const resetsAt = resetMillis(window);
+  if (!credits || window.kind !== "weekly" || resetsAt === null) return [];
+  if (window.windowDurationMins === undefined || window.windowDurationMins <= 0) return [];
+  const cutoff = resetsAt + (window.windowDurationMins * MINUTE) / 2;
+  const candidates: SuggestedResetCredit[] = credits.options
+    ? credits.options.flatMap((option) =>
+        option.availableCount > 0 && option.expiresAt
+          ? [{ creditId: option.creditId, expiresAt: option.expiresAt }]
+          : [],
+      )
+    : credits.availableCount > 0 && credits.nextExpiresAt
+      ? [{ creditId: credits.nextCreditId, expiresAt: credits.nextExpiresAt }]
+      : [];
+  return candidates.filter((credit) => {
+    const expires = Date.parse(credit.expiresAt);
+    return Number.isFinite(expires) && expires > now && expires < cutoff;
+  });
+}
+
+/** Where a confirmed suggestion lands: halfway through what is left of the window, never past the credit's expiry. */
+export function suggestedPlannedAt(
+  suggestion: SuggestedResetCredit,
+  window: ServerProviderUsageWindow,
+  now: number,
+): string | null {
+  const resetsAt = resetMillis(window);
+  const expires = Date.parse(suggestion.expiresAt);
+  if (resetsAt === null || resetsAt <= now || !Number.isFinite(expires) || expires <= now) {
+    return null;
+  }
+  const halfway = Math.ceil((now + (resetsAt - now) / 2) / MINUTE) * MINUTE;
+  return DateTime.formatIso(DateTime.makeUnsafe(Math.min(halfway, expires, resetsAt)));
+}
+
+/** One plan write that also clears this account's plan or any plan whose time has passed. */
+export function resetPlanPatch(
+  plans: Readonly<Record<string, UsageResetPlan>>,
+  accountKey: string,
+  plan: UsageResetPlan | null,
+  now: number,
+): Record<string, UsageResetPlan | null> {
+  const patch: Record<string, UsageResetPlan | null> = {};
+  for (const [key, existing] of Object.entries(plans)) {
+    if (!(Date.parse(existing.plannedAt) + RESET_PLAN_CLEAR_AFTER > now)) patch[key] = null;
+  }
+  patch[accountKey] = plan;
+  return patch;
 }
 
 export function formatDuration(ms: number): string {
