@@ -46,7 +46,7 @@ export function AppBar(barProps: AppBarProps) {
 }
 
 // Only a bar with search registers for hardware back: its focus check needs a navigation
-// context, and sheet headers such as Arrange threads render outside one.
+// context, and sheet headers such as Reorder threads render outside one.
 function SearchableAppBar(props: AppBarProps & { readonly search: AppBarSearch }) {
   const { search } = props;
   const [searchOpen, setSearchOpen] = useState(false);

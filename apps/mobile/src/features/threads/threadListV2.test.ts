@@ -132,7 +132,7 @@ describe("layoutThreadListV2RowMenuActions", () => {
       "more",
     ]);
     expect(nested.at(-1)?.subactions?.map((action) => action.id)).toEqual([
-      "arrange-menu",
+      "reorder-menu",
       "rename",
       "regenerate-title",
       "turn-into-project",
@@ -141,7 +141,7 @@ describe("layoutThreadListV2RowMenuActions", () => {
     ]);
     expect(leafIds(nested).toSorted()).toEqual(leafIds(flat).toSorted());
 
-    // Slim rows only offer "Arrange threads…", which needs no submenu of its own.
+    // Slim rows only offer "Drag to reorder…", which needs no submenu of its own.
     const slim = layoutThreadListV2RowMenuActions({
       ...full,
       reorder: actions("arrange"),

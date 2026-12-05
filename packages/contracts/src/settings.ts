@@ -1377,7 +1377,7 @@ const DEFAULT_CHECKLIST_FILE = "~/.codex/state/checklist.json";
 export const DEFAULT_UPSTREAM_UPDATE_REMOTE_URL = "https://github.com/pingdotgg/t3code";
 export const DEFAULT_UPSTREAM_UPDATE_BRANCH = "main";
 export const DEFAULT_UPSTREAM_UPDATE_FEATURE_CAP = 25;
-export const MAX_UPSTREAM_UPDATE_FEATURE_CAP = 200;
+const MAX_UPSTREAM_UPDATE_FEATURE_CAP = 200;
 /** Tags the update thread leaves before a merge; the Go back list shows tags matching this glob. */
 export const DEFAULT_UPSTREAM_ROLLBACK_TAG_PATTERN = "pre-upstream-*";
 
