@@ -11,8 +11,11 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
   COLLAPSED_FEATURE_COUNT,
   canStartRollbackThread,
+  behindBadge,
   canStartUpdateThread,
+  isUpstreamStatusFresh,
   localDateStamp,
+  mergeButtonLabel,
   providerRowText,
   rollbackConfirmMessage,
   rollbackPointDate,
@@ -71,6 +74,13 @@ const entry = (
   }) as unknown as ProviderInstanceEntry;
 
 describe("upstream updates section logic", () => {
+  it("treats a stored status as fresh for 10 minutes only", () => {
+    const checked = Date.parse("2026-12-05T10:00:00.000Z");
+    expect(isUpstreamStatusFresh(status(), checked + 9 * 60_000)).toBe(true);
+    expect(isUpstreamStatusFresh(status(), checked + 10 * 60_000)).toBe(false);
+    expect(isUpstreamStatusFresh(status({ checkedAt: "not a date" }), checked)).toBe(false);
+  });
+
   it("summarizes every state", () => {
     expect(upstreamSummary(status())).toBe(
       "2400 upstream commits / 7 features behind, 12 ours ahead.",
@@ -94,6 +104,21 @@ describe("upstream updates section logic", () => {
     expect(canStartUpdateThread(status({ behind: 0 }))).toBe(false);
     expect(canStartUpdateThread(status({ source: null }))).toBe(false);
     expect(canStartUpdateThread(null)).toBe(false);
+  });
+
+  it("labels the merge button with the commit count and shows the behind badge only when behind", () => {
+    expect(mergeButtonLabel(status({ behind: 14 }))).toBe("Merge 14 commits");
+    expect(mergeButtonLabel(status({ behind: 1 }))).toBe("Merge 1 commit");
+    expect(mergeButtonLabel(status({ behind: 0 }))).toBe("Up to date");
+    expect(mergeButtonLabel(null)).toBe("Merge");
+    for (const state of ["no_source_checkout", "check_failed"] as const) {
+      expect(mergeButtonLabel(status({ state, behind: 0, source: null }))).toBe("Merge");
+      expect(canStartUpdateThread(status({ state, source: null }))).toBe(false);
+    }
+    expect(behindBadge(status({ behind: 14 }))).toBe("14 behind");
+    expect(behindBadge(status({ behind: 0 }))).toBeUndefined();
+    expect(behindBadge(status({ state: "check_failed", behind: 0 }))).toBeUndefined();
+    expect(behindBadge(null)).toBeUndefined();
   });
 
   it("reads provider versions from the server's advisory without claiming unchecked ones are current", () => {

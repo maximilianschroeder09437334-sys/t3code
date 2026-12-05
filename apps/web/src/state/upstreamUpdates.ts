@@ -8,6 +8,11 @@ export const upstreamUpdatesCheck = createEnvironmentRpcCommand(connectionAtomRu
   tag: WS_METHODS.upstreamUpdatesCheck,
 });
 
+export const upstreamUpdatesCached = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:upstream-updates:cached",
+  tag: WS_METHODS.upstreamUpdatesCached,
+});
+
 export const upstreamUpdatesRollbackPoints = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:upstream-updates:rollback-points",
   tag: WS_METHODS.upstreamUpdatesRollbackPoints,

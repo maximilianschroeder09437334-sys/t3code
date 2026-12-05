@@ -245,6 +245,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeChecklist]: "checklist",
   [WS_METHODS.checklistSetHidden]: "checklist",
   [WS_METHODS.upstreamUpdatesCheck]: "upstreamUpdates",
+  [WS_METHODS.upstreamUpdatesCached]: "upstreamUpdates",
   [WS_METHODS.upstreamUpdatesRollbackPoints]: "upstreamUpdates",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",

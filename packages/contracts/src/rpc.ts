@@ -689,6 +689,7 @@ export const WS_METHODS = {
   subscribeChecklist: "subscribeChecklist",
   checklistSetHidden: "checklist.setHidden",
   upstreamUpdatesCheck: "upstreamUpdates.check",
+  upstreamUpdatesCached: "upstreamUpdates.cached",
   upstreamUpdatesRollbackPoints: "upstreamUpdates.rollbackPoints",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
@@ -2010,6 +2011,13 @@ const WsUpstreamUpdatesCheckRpc = Rpc.make(WS_METHODS.upstreamUpdatesCheck, {
   error: EnvironmentAuthorizationError,
 });
 
+/** The last status the server's own check stored; null before the first check. Never fetches. */
+const WsUpstreamUpdatesCachedRpc = Rpc.make(WS_METHODS.upstreamUpdatesCached, {
+  payload: Schema.Struct({}),
+  success: Schema.NullOr(UpstreamUpdateStatus),
+  error: EnvironmentAuthorizationError,
+});
+
 const WsUpstreamUpdatesRollbackPointsRpc = Rpc.make(WS_METHODS.upstreamUpdatesRollbackPoints, {
   payload: Schema.Struct({}),
   success: UpstreamRollbackPoints,
@@ -2540,6 +2548,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeChecklistRpc,
   WsChecklistSetHiddenRpc,
   WsUpstreamUpdatesCheckRpc,
+  WsUpstreamUpdatesCachedRpc,
   WsUpstreamUpdatesRollbackPointsRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,

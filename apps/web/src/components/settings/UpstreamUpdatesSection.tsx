@@ -21,7 +21,7 @@ import {
   upstreamUpdateThreadTitle,
 } from "@t3tools/shared/upstreamUpdatePrompt";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { ensureLocalApi } from "../../localApi";
@@ -32,7 +32,11 @@ import { useProjects } from "../../state/entities";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
-import { upstreamUpdatesCheck, upstreamUpdatesRollbackPoints } from "../../state/upstreamUpdates";
+import {
+  upstreamUpdatesCached,
+  upstreamUpdatesCheck,
+  upstreamUpdatesRollbackPoints,
+} from "../../state/upstreamUpdates";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -44,10 +48,13 @@ import { searchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
 import {
+  behindBadge,
   canStartRollbackThread,
   canStartUpdateThread,
   featureDetail,
+  isUpstreamStatusFresh,
   localDateStamp,
+  mergeButtonLabel,
   providerRowText,
   rollbackConfirmMessage,
   rollbackPointDetail,
@@ -91,6 +98,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
   const canCheck = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
   const canStart = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const checkUpstream = useAtomCommand(upstreamUpdatesCheck, { reportFailure: false });
+  const readCachedStatus = useAtomCommand(upstreamUpdatesCached, { reportFailure: false });
   const listRollbackPoints = useAtomCommand(upstreamUpdatesRollbackPoints, {
     reportFailure: false,
   });
@@ -116,6 +124,28 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
   const providerRows = upstreamProviderRows(
     providerInstanceEntriesFor(providers, settings, project?.id ?? null),
   );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the server's stored status from the environment each time the section opens
+  useEffect(() => {
+    if (!canCheck) return;
+    let cancelled = false;
+    void readCachedStatus({ environmentId, input: {} }).then(async (result) => {
+      if (cancelled || result._tag !== "Success") return;
+      const cached = result.value;
+      // A check the user started meanwhile is newer than the stored one.
+      if (cached !== null) setStatus((current) => current ?? cached);
+      if (cached !== null && isUpstreamStatusFresh(cached, Date.now())) return;
+      // Missing or old: check again so a merge since the last automatic check shows up.
+      setChecking(true);
+      const fresh = await checkUpstream({ environmentId, input: {} });
+      setChecking(false);
+      if (cancelled) return;
+      if (fresh._tag === "Success") setStatus(fresh.value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canCheck, checkUpstream, environmentId, readCachedStatus]);
 
   const check = async () => {
     if (checking) return;
@@ -246,9 +276,10 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
     <SettingsSection id="upstream-updates" title="Upstream updates">
       <SettingsRow
         {...searchableSetting("upstream-updates")}
+        status={behindBadge(status)}
         description={
           status === null ? (
-            "Compares your T3 Code source checkout with upstream. Nothing runs until you start the update thread."
+            "Compares your T3 Code source checkout with upstream. The server checks on its own; nothing is merged until you start the update thread."
           ) : (
             <>
               {upstreamSummary(status)} Checked <RelativeTime timestamp={status.checkedAt} />.
@@ -270,7 +301,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
               disabled={!canStartUpdateThread(status) || !canStart || starting || project === null}
               onClick={() => void startUpdateThread()}
             >
-              Start update thread
+              {mergeButtonLabel(status)}
             </Button>
           </div>
         }
