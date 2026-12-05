@@ -57,6 +57,7 @@ import {
 } from "react";
 
 import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
+import { htmlFileStateKey, isHtmlFilePath } from "~/htmlPageStateStore";
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
@@ -293,6 +294,11 @@ export function WorkspaceBrowserPreview(props: {
       documentId={`${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`}
       title={props.title}
       pdf={pdf}
+      htmlStateKey={
+        isHtmlFilePath(props.title)
+          ? htmlFileStateKey(props.environmentId, props.workspaceRoot, props.title)
+          : undefined
+      }
     />
   );
 }

@@ -1061,6 +1061,7 @@ describe("AssetAccess", () => {
 
       expect(yield* resolveAsset(token, "report.html")).toEqual({
         kind: "file",
+        pageState: true,
         path: canonicalHtmlPath,
       });
       expect(yield* resolveAsset(token, "report.css")).toEqual({

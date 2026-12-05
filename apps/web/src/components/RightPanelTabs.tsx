@@ -61,7 +61,13 @@ import {
 } from "react";
 
 import { isElectron } from "~/env";
-import { hasHtmlPageState, htmlPageStateKey, resetHtmlPageState } from "~/htmlPageStateStore";
+import {
+  hasHtmlPageState,
+  htmlFileStateKey,
+  htmlPageStateKey,
+  isHtmlFilePath,
+  resetHtmlPageState,
+} from "~/htmlPageStateStore";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import type { RightPanelSurface } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
@@ -120,6 +126,8 @@ export interface RightPanelTabsProps {
   layoutControls?: ReactNode;
   surfaces: readonly RightPanelSurface[];
   environmentId: EnvironmentId | null;
+  /** Lets a workspace HTML tab find its saved page state. */
+  workspaceRoot?: string | null | undefined;
   activeSurfaceId: string | null;
   pendingSurfaceIds: ReadonlySet<string>;
   previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
@@ -213,9 +221,16 @@ const SURFACE_UNAVAILABLE_HINTS = {
 function htmlPageStateKeyOfSurface(
   surface: RightPanelSurface,
   environmentId: EnvironmentId | null,
+  workspaceRoot: string | null | undefined,
 ): string | null {
-  return surface.kind === "file" && surface.attachment?.htmlRender === true && environmentId
-    ? htmlPageStateKey(environmentId, surface.attachment.id)
+  if (surface.kind !== "file" || !environmentId) return null;
+  if (surface.attachment !== undefined) {
+    return surface.attachment.htmlRender === true
+      ? htmlPageStateKey(environmentId, surface.attachment.id)
+      : null;
+  }
+  return workspaceRoot && isHtmlFilePath(surface.relativePath)
+    ? htmlFileStateKey(environmentId, workspaceRoot, surface.relativePath)
     : null;
 }
 
@@ -1199,7 +1214,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     if (surface.kind === "file" && surface.attachment === undefined) {
       items.push({ id: "copy-path", label: "Copy path" });
     }
-    const pageStateKey = htmlPageStateKeyOfSurface(surface, props.environmentId);
+    const pageStateKey = htmlPageStateKeyOfSurface(
+      surface,
+      props.environmentId,
+      props.workspaceRoot,
+    );
     if (pageStateKey !== null && hasHtmlPageState(pageStateKey)) {
       items.push({ id: "reset-page-state", label: "Reset page state" });
     }
@@ -1245,7 +1264,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
         }
         break;
       case "reset-page-state": {
-        const key = htmlPageStateKeyOfSurface(surface, props.environmentId);
+        const key = htmlPageStateKeyOfSurface(surface, props.environmentId, props.workspaceRoot);
         if (key !== null) resetHtmlPageState(key);
         break;
       }

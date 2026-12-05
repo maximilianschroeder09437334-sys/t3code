@@ -20,6 +20,12 @@ const isEmptyState = (state: HtmlRenderPageState) =>
 export const htmlPageStateKey = (environmentId: string, attachmentId: string) =>
   `html:${environmentId}:${attachmentId}`;
 
+export const isHtmlFilePath = (path: string) => /\.html?$/i.test(path);
+
+/** A workspace file's page state; the path is relative to its workspace so projects stay apart. */
+export const htmlFileStateKey = (environmentId: string, workspaceRoot: string, path: string) =>
+  `html-file:${environmentId}:${workspaceRoot}:${path}`;
+
 function loadDocuments(storage: StateStorage | null): Array<[string, HtmlRenderPageState]> {
   try {
     const parsed: unknown = JSON.parse(storage?.getItem(STORAGE_KEY) ?? "null");
@@ -27,9 +33,18 @@ function loadDocuments(storage: StateStorage | null): Array<[string, HtmlRenderP
     const documents: Array<[string, HtmlRenderPageState]> = [];
     for (const entry of parsed.docs) {
       if (!Array.isArray(entry) || typeof entry[0] !== "string" || !isRecord(entry[1])) continue;
-      const { f, s, c } = entry[1];
-      if (isRecord(f) && isRecord(s))
-        documents.push([entry[0], c === undefined ? { f, s } : { f, s, c }]);
+      const { f, s, c, h } = entry[1];
+      if (isRecord(f) && isRecord(s)) {
+        documents.push([
+          entry[0],
+          {
+            f,
+            s,
+            ...(c === undefined ? {} : { c }),
+            ...(typeof h === "string" ? { h } : {}),
+          },
+        ]);
+      }
     }
     return documents.slice(-MAX_DOCUMENTS);
   } catch {

@@ -377,6 +377,8 @@ export interface HtmlRenderPageState {
   readonly f: Readonly<Record<string, unknown>>;
   readonly s: Readonly<Record<string, unknown>>;
   readonly c?: unknown;
+  /** Content hash of the file the state was saved against, for workspace files that can change. */
+  readonly h?: string;
 }
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
@@ -390,9 +392,14 @@ export function readHtmlRenderPageState(data: unknown): HtmlRenderPageState | un
   }
   const { v, state } = params;
   if (v !== 1 || !isPlainRecord(state)) return undefined;
-  const { f, s, c } = state;
+  const { f, s, c, h } = state;
   if (!isPlainRecord(f) || !isPlainRecord(s)) return undefined;
-  return c === undefined ? { f, s } : { f, s, c };
+  return {
+    f,
+    s,
+    ...(c === undefined ? {} : { c }),
+    ...(typeof h === "string" ? { h } : {}),
+  };
 }
 
 export function htmlRenderPageStateRestoreMessage(state: HtmlRenderPageState) {
@@ -437,25 +444,28 @@ const BOOTSTRAP_SCRIPT = `(function(){var s=document.getElementById("t3-theme"),
 
 // Page-side state: record what the reader changed and re-apply it when the host sends it back.
 // Fields are keyed by id, then name, then DOM path; secrets and <meta name="t3-state" content="off"> are skipped.
-const STATE_SCRIPT = `(function(){if(window.parent===window)return;var M=${JSON.stringify(STATE_CHANGED_METHOD)},R=${JSON.stringify(STATE_RESTORE_METHOD)},FIELD=/^(INPUT|TEXTAREA|SELECT)$/,tm,last='{"f":{},"s":{}}',dirty=false,apply_=false,quiet=true,got=false,sc={},cu,cb=[],ed=[],rs,dn={};
+const stateScript = (
+  fileHash?: string,
+) => `(function(FH){if(window.parent===window)return;var M=${JSON.stringify(STATE_CHANGED_METHOD)},R=${JSON.stringify(STATE_RESTORE_METHOD)},FIELD=/^(INPUT|TEXTAREA|SELECT)$/,tm,last='{"f":{},"s":{}}',dirty=false,apply_=false,quiet=true,got=false,sc={},cu,cb=[],ed=[],rs,dn={};
 function off(){var m=document.querySelector('meta[name="t3-state"]');return!!m&&/^off$/i.test(m.getAttribute("content")||"");}
 function skip(e){var t=e.type||"";return t==="password"||t==="file"||t==="hidden"||(e.getAttribute("autocomplete")||"").toLowerCase().split(" ").some(function(x){return x==="off"||x==="one-time-code"||x.indexOf("cc-")===0;});}
 function key(e){var p=[],n,t=e.type;if(e.id)return"#"+e.id;n=e.getAttribute("name");if(n&&FIELD.test(e.tagName)&&(t==="radio"||t==="checkbox"||document.getElementsByName(n).length===1))return"n"+JSON.stringify([n,t==="radio"||t==="checkbox"?e.value:null]);for(;e&&e!==document.body&&e!==document.documentElement&&e.parentElement;e=e.parentElement)p.unshift(e.localName+":"+Array.prototype.indexOf.call(e.parentElement.children,e));return"p"+p.join(">");}
 function find(k){var h=k.charAt(0),e,l,i,a,s;try{if(h==="#")return document.getElementById(k.slice(1));if(h==="n"){a=JSON.parse(k.slice(1));l=document.getElementsByName(a[0]);for(i=0;i<l.length;i++)if(FIELD.test(l[i].tagName)&&(a[1]===null||l[i].value===a[1]))return l[i];return null;}if(h==="p"){e=document.body;s=k.slice(1).split(">");for(i=0;e&&i<s.length;i++){a=s[i].split(":");e=e.children[+a[1]];if(!e||e.localName!==a[0])return null;}return e;}}catch(x){}return null;}
 function snap(){var f={},l=document.querySelectorAll("input,textarea,select"),c=0,i,e,v,d,j;for(i=0;i<l.length&&c<500;i++){e=l[i];if(skip(e))continue;if(e.type==="checkbox"||e.type==="radio"){if(e.checked!==e.defaultChecked){f[key(e)]=e.checked;c++;}}else if(e.localName==="select"){d=-1;for(j=0;j<e.options.length;j++)if(e.options[j].defaultSelected&&d<0)d=j;if(!e.multiple&&d<0)d=0;if(e.multiple?Array.prototype.some.call(e.options,function(o){return o.selected!==o.defaultSelected;}):e.selectedIndex!==d){f[key(e)]=Array.prototype.filter.call(e.options,function(o){return o.selected;}).map(function(o){return o.value;});c++;}}else if(e.value!==e.defaultValue){f[key(e)]=e.value;c++;}}for(i=0;i<ed.length&&c<500;i++)if(ed[i].isConnected&&ed[i].isContentEditable){f[key(ed[i])]=ed[i].innerHTML;c++;}return{f:f,s:sc,c:cu};}
-function send(){var st,j;clearTimeout(tm);if(off())return;try{st=snap();j=JSON.stringify(st);}catch(x){return;}if(j===last)return;last=j;window.parent.postMessage({jsonrpc:"2.0",method:M,params:{v:1,state:st}},"*");}
+function send(){var st,j;clearTimeout(tm);if(off())return;try{st=snap();j=JSON.stringify(st);}catch(x){return;}if(j===last)return;last=j;if(FH!==undefined)st.h=FH;window.parent.postMessage({jsonrpc:"2.0",method:M,params:{v:1,state:st}},"*");}
 function sched(){clearTimeout(tm);tm=setTimeout(send,300);}
 function fire(e,n){e.dispatchEvent(new Event("input",{bubbles:true}));if(n)e.dispatchEvent(new Event("change",{bubbles:true}));}
 function put(e,v){if(FIELD.test(e.tagName)){if(skip(e))return;if(e.type==="checkbox"||e.type==="radio"){if(typeof v!=="boolean")return;e.checked=v;}else if(e.localName==="select"){if(!Array.isArray(v)||!Array.prototype.some.call(e.options,function(o){return v.indexOf(o.value)>-1;}))return;Array.prototype.forEach.call(e.options,function(o){o.selected=v.indexOf(o.value)>-1;});}else if(typeof v==="string"&&e.value!==v)e.value=v;else return;}else if(e.isContentEditable&&typeof v==="string"&&e.innerHTML!==v)e.innerHTML=v;else return;fire(e,true);}
 function restore(){var k,e,x,y;if(!rs)return;apply_=true;try{for(k in rs.f)if(Object.prototype.hasOwnProperty.call(rs.f,k)&&!dn["f"+k]&&(e=find(k))){dn["f"+k]=1;try{put(e,rs.f[k]);}catch(z){}}for(k in rs.s)if(Object.prototype.hasOwnProperty.call(rs.s,k)&&Array.isArray(rs.s[k])&&!dn["s"+k]){x=+rs.s[k][0]||0;y=+rs.s[k][1]||0;if(k==="@"){window.scrollTo(x,y);if(Math.abs(window.scrollX-x)<=1&&Math.abs(window.scrollY-y)<=1)dn["s@"]=1;}else if((e=find(k))){e.scrollLeft=x;e.scrollTop=y;if(Math.abs(e.scrollLeft-x)<=1&&Math.abs(e.scrollTop-y)<=1)dn["s"+k]=1;}}}finally{apply_=false;}}
 function call(f){try{f(cu);}catch(x){}}
+function ids(o){var r={},k;for(k in o)if(Object.prototype.hasOwnProperty.call(o,k)&&(k.charAt(0)==="#"||k.charAt(0)==="n"))r[k]=o[k];return r;}
 document.addEventListener("input",function(e){var t=e.target,r;if(apply_)return;if(e.isTrusted)dirty=true;if(t&&t.isContentEditable&&!FIELD.test(t.tagName)){for(r=t;r.parentElement&&r.parentElement.isContentEditable;)r=r.parentElement;if(ed.indexOf(r)<0)ed.push(r);}sched();},true);
 document.addEventListener("change",function(){if(!apply_)sched();},true);
 document.addEventListener("scroll",function(e){var t=e.target,k,x,y;if(quiet||apply_)return;if(t===document){k="@";x=window.scrollX;y=window.scrollY;}else if(t&&t.nodeType===1){k=key(t);x=t.scrollLeft;y=t.scrollTop;}else return;if(x||y)sc[k]=[Math.round(x),Math.round(y)];else delete sc[k];sched();},true);
 window.addEventListener("pagehide",send);
 document.addEventListener("visibilitychange",function(){if(document.visibilityState==="hidden")send();});
-window.addEventListener("message",function(e){var d=e.data,p=d&&d.params,s=p&&p.state;if(e.source!==window.parent||!d||d.jsonrpc!=="2.0"||d.method!==R||!p||p.v!==1||!s||typeof s!=="object"||!s.f||typeof s.f!=="object"||!s.s||typeof s.s!=="object"||off())return;rs=s;sc=JSON.parse(JSON.stringify(s.s));if(s.c!==undefined)cu=s.c;got=true;quiet=true;dirty=false;dn={};restore();setTimeout(function(){if(!dirty)restore();quiet=false;},350);if(cu!==undefined)cb.slice().forEach(call);});
-var t3=window.t3=window.t3||{};t3.saveState=function(o){cu=o;sched();};t3.onRestore=function(f){if(typeof f!=="function")return;cb.push(f);if(got&&cu!==undefined)call(f);};quiet=false;})();`;
+window.addEventListener("message",function(e){var d=e.data,p=d&&d.params,s=p&&p.state;if(e.source!==window.parent||!d||d.jsonrpc!=="2.0"||d.method!==R||!p||p.v!==1||!s||typeof s!=="object"||!s.f||typeof s.f!=="object"||!s.s||typeof s.s!=="object"||off())return;if(FH!==undefined&&typeof s.h==="string"&&s.h!==FH)s={f:ids(s.f),s:ids(s.s),c:s.c};rs=s;sc=JSON.parse(JSON.stringify(s.s));if(s.c!==undefined)cu=s.c;got=true;quiet=true;dirty=false;dn={};restore();setTimeout(function(){if(!dirty)restore();quiet=false;},350);if(cu!==undefined)cb.slice().forEach(call);});
+var t3=window.t3=window.t3||{};t3.saveState=function(o){cu=o;sched();};t3.onRestore=function(f){if(typeof f!=="function")return;cb.push(f);if(got&&cu!==undefined)call(f);};quiet=false;})(${JSON.stringify(fileHash)});`;
 
 function bootstrapMarkup(markup: string): string {
   const dark = htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark");
@@ -467,7 +477,7 @@ function bootstrapMarkup(markup: string): string {
       ? ""
       : '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style id="t3-theme">${defaultCss}</style>`,
-    `<script>${BOOTSTRAP_SCRIPT}${STATE_SCRIPT}</script>`,
+    `<script>${BOOTSTRAP_SCRIPT}${stateScript()}</script>`,
   ].join("");
 }
 
@@ -517,4 +527,20 @@ export function injectHtmlRenderBootstrap(html: string): string {
     return `${html.slice(0, at)}<head>${markup}</head>${html.slice(at)}`;
   }
   return `<!doctype html><head>${markup}</head>${html}`;
+}
+
+/**
+ * Adds only the page-state script to a workspace file, leaving its own look alone. The hash
+ * names this version of the file: when it differs from the saved one, only fields found by
+ * id or name come back, since a position may point at something else now.
+ */
+export function injectHtmlPageState(html: string, fileHash: string): string {
+  const scan = blankNonMarkup(html);
+  const markup = `<script>${stateScript(fileHash)}</script>`;
+  const anchor =
+    /<head(?:\s(?:[^"'>]|"[^"]*"|'[^']*')*)?>/i.exec(scan) ??
+    /<html(?:\s(?:[^"'>]|"[^"]*"|'[^']*')*)?>/i.exec(scan) ??
+    /^\s*<!doctype[^>]*>/i.exec(scan);
+  const at = anchor === null ? 0 : anchor.index + anchor[0].length;
+  return html.slice(0, at) + markup + html.slice(at);
 }

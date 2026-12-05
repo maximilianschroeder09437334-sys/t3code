@@ -1,7 +1,9 @@
+import * as NodeVM from "node:vm";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   htmlRenderPageStateRestoreMessage,
+  injectHtmlPageState,
   injectHtmlRenderBootstrap,
   readHtmlRenderPageState,
   readHtmlRenderImageRequest,
@@ -45,6 +47,92 @@ describe("page state bridge", () => {
       method: "t3/notifications/state-restore",
       params: { v: 1, state },
     });
+  });
+});
+
+describe("workspace page state", () => {
+  const scriptOf = (html: string) => /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+
+  it("adds only the state script, with the file hash, leaving the page's look alone", () => {
+    const injected = injectHtmlPageState(
+      "<!doctype html><html><head><title>x</title></head><body><textarea></textarea></body></html>",
+      "abc123",
+    );
+    expect(injected).not.toContain("t3-theme");
+    expect(injected).not.toContain("<style");
+    expect(injected.indexOf("<script>")).toBe(injected.indexOf("<head>") + "<head>".length);
+    expect(scriptOf(injected)).toContain('"abc123"');
+    expect(() => new Function(scriptOf(injected))).not.toThrow();
+  });
+
+  it("goes in without head or doctype changes, and never inside a comment", () => {
+    expect(injectHtmlPageState("<p>hi</p>", "h").startsWith("<script>")).toBe(true);
+    const docOnly = injectHtmlPageState("<!doctype html><p>hi</p>", "h");
+    expect(docOnly.startsWith("<!doctype html><script>")).toBe(true);
+    expect(docOnly).not.toContain("<head>");
+    const commented = injectHtmlPageState("<!-- <head> --><html><body>x</body></html>", "h");
+    expect(commented.indexOf("<script>")).toBe(commented.indexOf("<html>") + "<html>".length);
+  });
+
+  it("restores everything for the same file and only id/name fields once the file changed", () => {
+    const applied: string[] = [];
+    let onMessage: ((event: unknown) => void) | undefined;
+    const parent = {};
+    const field = (key: string) => ({
+      tagName: "INPUT",
+      type: "text",
+      value: "",
+      getAttribute: () => null,
+      dispatchEvent: () => {
+        applied.push(key);
+        return true;
+      },
+    });
+    const document = {
+      addEventListener: () => undefined,
+      querySelector: () => null,
+      getElementById: (id: string) => field(`#${id}`),
+      getElementsByName: (name: string) => [field(`n${name}`)],
+      body: { children: [{ localName: "input", ...field("p") }] },
+    };
+    const window = {
+      parent,
+      addEventListener: (type: string, handler: (event: unknown) => void) => {
+        if (type === "message") onMessage = handler;
+      },
+      scrollTo: () => {
+        applied.push("scroll");
+      },
+    };
+    const state = (h: string) => ({
+      data: {
+        jsonrpc: "2.0",
+        method: "t3/notifications/state-restore",
+        params: {
+          v: 1,
+          state: {
+            f: { "#id": "a", 'n["name",null]': "b", "pinput:0": "c" },
+            s: { "@": [0, 50] },
+            h,
+          },
+        },
+      },
+      source: parent,
+    });
+    const run = (savedHash: string) => {
+      applied.length = 0;
+      NodeVM.runInNewContext(scriptOf(injectHtmlPageState("<html><head></head></html>", "new")), {
+        window,
+        document,
+        Event: function Event() {},
+        setTimeout: () => 0,
+        clearTimeout: () => undefined,
+      });
+      onMessage?.(state(savedHash));
+      return [...new Set(applied)].toSorted();
+    };
+    expect(run("new")).toEqual(["#id", "nname", "p", "scroll"]);
+    expect(run("old")).toEqual(["#id", "nname"]);
   });
 });
 

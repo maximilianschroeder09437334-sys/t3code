@@ -146,6 +146,7 @@ export function BrowserDocumentFrame(props: {
   readonly htmlStateKey?: string | undefined;
 }) {
   const key = props.documentKey ?? props.src;
+  const stateReset = useHtmlPageStateReset(props.htmlStateKey);
   return props.pdf ? (
     <PdfDocument
       key={props.documentId ?? key}
@@ -163,17 +164,54 @@ export function BrowserDocumentFrame(props: {
       className="min-h-0 flex-1"
     />
   ) : (
-    <FileDocument key={key} src={props.src} title={props.title} />
+    <FileDocument
+      key={`${key}:${stateReset}`}
+      src={props.src}
+      title={props.title}
+      stateKey={props.htmlStateKey}
+    />
   );
 }
 
 // URL renewals must not discard form input or scroll; a new key mounts a fresh document.
-function FileDocument(props: { readonly src: string; readonly title: string }) {
+function FileDocument(props: {
+  readonly src: string;
+  readonly title: string;
+  readonly stateKey?: string | undefined;
+}) {
   const [src] = useState(props.src);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  // A second load means the page navigated or reloaded, and what it reports is no longer this file's.
+  const loads = useRef(0);
+  const { stateKey } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the sandboxed page's state reports on its window
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (frame === null || stateKey === undefined) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frame.contentWindow || loads.current !== 1) return;
+      const pageState = readHtmlRenderPageState(event.data);
+      if (pageState !== undefined) writeHtmlPageState(stateKey, pageState);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [stateKey]);
   return (
     <iframe
+      ref={frameRef}
       src={src}
       title={props.title}
+      onLoad={() => {
+        loads.current += 1;
+        const saved =
+          stateKey === undefined || loads.current !== 1 ? undefined : readHtmlPageState(stateKey);
+        if (saved !== undefined) {
+          frameRef.current?.contentWindow?.postMessage(
+            htmlRenderPageStateRestoreMessage(saved),
+            "*",
+          );
+        }
+      }}
       className="min-h-0 flex-1 border-0"
       style={{ backgroundColor: "Canvas" }}
       sandbox="allow-scripts allow-forms allow-popups allow-downloads"

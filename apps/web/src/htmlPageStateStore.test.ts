@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createHtmlPageStateStore, htmlPageStateKey } from "./htmlPageStateStore";
+import {
+  createHtmlPageStateStore,
+  htmlFileStateKey,
+  htmlPageStateKey,
+  isHtmlFilePath,
+} from "./htmlPageStateStore";
 
 const memoryStorage = (initial?: string) => {
   const values = new Map<string, string>();
@@ -16,6 +21,25 @@ const typed = (value: string) => ({ f: { "#name": value }, s: {} });
 describe("html page state store", () => {
   it("keys a page by environment and attachment", () => {
     expect(htmlPageStateKey("env-1", "thread-abc.html")).toBe("html:env-1:thread-abc.html");
+  });
+
+  it("keys a workspace file by environment, workspace and relative path", () => {
+    expect(htmlFileStateKey("env-1", "C:/work/a", "docs/index.html")).toBe(
+      "html-file:env-1:C:/work/a:docs/index.html",
+    );
+    expect(htmlFileStateKey("env-1", "C:/work/b", "docs/index.html")).not.toBe(
+      htmlFileStateKey("env-1", "C:/work/a", "docs/index.html"),
+    );
+    expect(["a/b.HTML", "c.htm"].every(isHtmlFilePath)).toBe(true);
+    expect(["a.html.txt", "a.pdf"].some(isHtmlFilePath)).toBe(false);
+  });
+
+  it("keeps the file hash a workspace page was saved against", () => {
+    const storage = memoryStorage();
+    const store = createHtmlPageStateStore(storage);
+    store.write("k", { ...typed("A"), h: "abc123" });
+    store.flush();
+    expect(createHtmlPageStateStore(storage).read("k")).toEqual({ ...typed("A"), h: "abc123" });
   });
 
   it("persists in least-recently-used order and reloads it", () => {
