@@ -29,11 +29,11 @@ export interface UpstreamUpdatePromptInput {
   readonly providers: ReadonlyArray<UpstreamPromptProvider>;
 }
 
-export const SURVEY_BATCH_SIZE = 4;
+const SURVEY_BATCH_SIZE = 4;
 
 /** Path of the ours-wins helper from the root of a staging worktree. */
-export const MERGE_HELPER_SCRIPT = "scripts/upstream-merge-feature.ts";
-export const CHANGE_LIST_FILE_PREFIX = "upstream-change-list-";
+const MERGE_HELPER_SCRIPT = "scripts/upstream-merge-feature.ts";
+const CHANGE_LIST_FILE_PREFIX = "upstream-change-list-";
 
 function helperCommand(input: UpstreamUpdatePromptInput): string {
   return `node ${MERGE_HELPER_SCRIPT} --repo . --branch upstream-merge-${input.date} --feature "<feature title>" --change-list "<staging folder>/${CHANGE_LIST_FILE_PREFIX}${input.date}.json" --pr <pull request number> --upstream-ref ${input.remoteName}/${input.branch}`;
