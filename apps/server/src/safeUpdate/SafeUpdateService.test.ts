@@ -358,6 +358,134 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
     );
   });
 
+  describe("ready build", () => {
+    const setup = Effect.fn("test.readyBuildSetup")(function* (
+      initial: ReadonlyArray<OrchestrationV2ThreadShell>,
+      manifest: Record<string, unknown> | null = {},
+    ) {
+      const h = yield* harness(initial);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = path.join(h.baseDir, "ready");
+      yield* fs.makeDirectory(dir, { recursive: true });
+      const placed = path.join(dir, "T3-Code-9.9.9-x64.exe");
+      yield* fs.copyFile(h.installerPath, placed);
+      yield* fs.writeFileString(path.join(dir, "notes.txt"), "not an installer");
+      if (manifest !== null)
+        yield* fs.writeFileString(
+          path.join(dir, "ready-update.json"),
+          JSON.stringify({
+            installerPath: "T3-Code-9.9.9-x64.exe",
+            sha256: h.sha256,
+            version: TARGET,
+            sourceHead: "abc123",
+            builtAt: "2026-12-05T10:00:00.000Z",
+            ...manifest,
+          }),
+        );
+      const server = yield* h.boot(FROM, { readyUpdateDir: Option.some(dir) });
+      return { h, server, dir, placed };
+    });
+
+    it.effect(
+      "offers the build the manifest describes, resolving its installer in the folder",
+      () =>
+        Effect.gen(function* () {
+          const { h, server, placed } = yield* setup([]);
+          const ready = Option.getOrThrow(yield* server.service.readyBuild);
+          expect(ready).toMatchObject({
+            installerPath: placed,
+            sha256: h.sha256,
+            version: TARGET,
+            sourceHead: "abc123",
+            builtAt: "2026-12-05T10:00:00.000Z",
+          });
+        }),
+    );
+
+    it.effect("offers nothing without a manifest or a configured folder", () =>
+      Effect.gen(function* () {
+        const missing = yield* setup([], null);
+        expect(Option.isNone(yield* missing.server.service.readyBuild)).toBe(true);
+        const refused = yield* missing.server.service.installReady.pipe(Effect.flip);
+        expect(refused.reason).toContain("No ready build");
+        const unconfigured = yield* harness([]);
+        const { service } = yield* unconfigured.boot(FROM);
+        expect(Option.isNone(yield* service.readyBuild)).toBe(true);
+      }),
+    );
+
+    it.effect(
+      "ignores a malformed manifest, a version not newer, an installer outside the folder",
+      () =>
+        Effect.gen(function* () {
+          const outside = (yield* harness([])).installerPath;
+          for (const manifest of [
+            { sha256: "not-a-hash" },
+            { version: FROM },
+            { version: "9.9.7" },
+            { version: "../evil" },
+            { installerPath: "gone.exe" },
+            { installerPath: "../T3-Code-9.9.9-x64.exe" },
+            { installerPath: outside },
+            { installerPath: "notes.txt" },
+          ]) {
+            const { server } = yield* setup([], manifest);
+            expect(Option.isNone(yield* server.service.readyBuild)).toBe(true);
+          }
+        }),
+    );
+
+    it.effect("queues the ready build for the user with no issuing thread", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* setup([running(A)]);
+        const queued = yield* server.service.installReady;
+        expect(queued).toMatchObject({ targetVersion: TARGET, phase: "queued" });
+        const intent = yield* h.pending;
+        expect(intent.issuingThreadId).toBeUndefined();
+        expect(intent.issuerTitle).toBe("T3 Code Settings");
+        expect(h.launched).toHaveLength(1);
+        yield* server.service.step;
+        expect(h.sent.filter((m) => m.threadId === A).map(kindOf)).toEqual(["eta_request"]);
+      }),
+    );
+
+    it.effect("refuses while an update is already running", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* setup([running(ISSUER)]);
+        yield* server.service.installReady;
+        const refused = yield* server.service.installReady.pipe(Effect.flip);
+        expect(refused.reason).toContain("already queued");
+        expect(h.launched).toHaveLength(1);
+      }),
+    );
+
+    it.effect("records only one of two installs started at the same time", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* setup([running(ISSUER)]);
+        const results = yield* Effect.forEach(
+          [server.service.installReady, server.service.installReady],
+          Effect.result,
+          { concurrency: "unbounded" },
+        );
+        expect(results.filter((r) => r._tag === "Success")).toHaveLength(1);
+        const refused = results.find((r) => r._tag === "Failure");
+        expect(refused?._tag === "Failure" && refused.failure.reason).toContain("already queued");
+        expect(h.launched).toHaveLength(1);
+      }),
+    );
+
+    it.effect("checks the installer's hash again when the install starts", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* setup([], { sha256: "0".repeat(64) });
+        expect(Option.isSome(yield* server.service.readyBuild)).toBe(true);
+        const refused = yield* server.service.installReady.pipe(Effect.flip);
+        expect(refused.reason).toContain("SHA-256 mismatch");
+        expect(h.launched).toHaveLength(0);
+      }),
+    );
+  });
+
   describe("ETA round", () => {
     it.effect("aims at the largest ETA, capped, and broadcasts the save point once", () =>
       Effect.gen(function* () {

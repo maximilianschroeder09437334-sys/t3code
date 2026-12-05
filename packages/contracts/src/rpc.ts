@@ -1,5 +1,10 @@
 import { ChecklistError, ChecklistSetHiddenInput, ChecklistSnapshot } from "./checklist.ts";
 import { UpstreamRollbackPoints, UpstreamUpdateStatus } from "./upstreamUpdates.ts";
+import {
+  SafeUpdateInstallError,
+  SafeUpdateInstallReadyResult,
+  SafeUpdateReadyBuildResult,
+} from "./safeUpdate.ts";
 import { WebPushSubscription, WebPushInfo, WebPushError } from "./webPush.ts";
 import { ProjectId } from "./baseSchemas.ts";
 import { HookRuntimeOverview } from "./hookAutomation.ts";
@@ -691,6 +696,8 @@ export const WS_METHODS = {
   upstreamUpdatesCheck: "upstreamUpdates.check",
   upstreamUpdatesCached: "upstreamUpdates.cached",
   upstreamUpdatesRollbackPoints: "upstreamUpdates.rollbackPoints",
+  safeUpdateReadyBuild: "safeUpdate.readyBuild",
+  safeUpdateInstallReady: "safeUpdate.installReady",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2024,6 +2031,18 @@ const WsUpstreamUpdatesRollbackPointsRpc = Rpc.make(WS_METHODS.upstreamUpdatesRo
   error: EnvironmentAuthorizationError,
 });
 
+const WsSafeUpdateReadyBuildRpc = Rpc.make(WS_METHODS.safeUpdateReadyBuild, {
+  payload: Schema.Struct({}),
+  success: SafeUpdateReadyBuildResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsSafeUpdateInstallReadyRpc = Rpc.make(WS_METHODS.safeUpdateInstallReady, {
+  payload: Schema.Struct({}),
+  success: SafeUpdateInstallReadyResult,
+  error: Schema.Union([SafeUpdateInstallError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -2550,6 +2569,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsUpstreamUpdatesCheckRpc,
   WsUpstreamUpdatesCachedRpc,
   WsUpstreamUpdatesRollbackPointsRpc,
+  WsSafeUpdateReadyBuildRpc,
+  WsSafeUpdateInstallReadyRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

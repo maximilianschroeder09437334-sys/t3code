@@ -119,6 +119,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
 import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
+import { ReadyUpdateSection } from "./ReadyUpdateSection";
 import { UpstreamUpdatesSection } from "./UpstreamUpdatesSection";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
@@ -2408,6 +2409,8 @@ export function AboutSettingsPanel() {
           />
         )}
       </SettingsSection>
+
+      <ReadyUpdateSection />
 
       <UpstreamUpdatesSection />
 

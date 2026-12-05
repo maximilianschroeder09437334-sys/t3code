@@ -31,6 +31,7 @@ import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
   AcpRegistryOperationError,
   ChecklistError,
+  SafeUpdateInstallError,
   CommandId,
   authScopeResponse,
   AuthAccessStreamError,
@@ -3484,6 +3485,28 @@ export const layerWsRpc = (
         [WS_METHODS.upstreamUpdatesCheck]: (_input) => upstreamUpdates.check(),
         [WS_METHODS.upstreamUpdatesCached]: (_input) => upstreamUpdates.cached,
         [WS_METHODS.upstreamUpdatesRollbackPoints]: (_input) => upstreamUpdates.rollbackPoints(),
+        [WS_METHODS.safeUpdateReadyBuild]: (_input) =>
+          Option.isNone(safeUpdate)
+            ? Effect.succeed({ build: null })
+            : safeUpdate.value.readyBuild.pipe(
+                Effect.map((ready) => ({
+                  build: Option.match(ready, {
+                    onNone: () => null,
+                    onSome: ({ version, sourceHead, builtAt }) => ({
+                      version,
+                      builtAt,
+                      ...(sourceHead === undefined ? {} : { sourceHead }),
+                    }),
+                  }),
+                })),
+              ),
+        [WS_METHODS.safeUpdateInstallReady]: (_input) =>
+          Option.isNone(safeUpdate)
+            ? Effect.fail(new SafeUpdateInstallError({ message: "Safe update is not available." }))
+            : safeUpdate.value.installReady.pipe(
+                Effect.map(({ targetVersion }) => ({ targetVersion })),
+                Effect.mapError((error) => new SafeUpdateInstallError({ message: error.reason })),
+              ),
         [WS_METHODS.subscribeChecklist]: (_input) => checklistSnapshotStream(checklistFileSettings),
         [WS_METHODS.checklistSetHidden]: (input) =>
           checklistFileSettings.pipe(

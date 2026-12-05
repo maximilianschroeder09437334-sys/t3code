@@ -1,0 +1,67 @@
+import { AuthEnvironmentMaintainScope, type EnvironmentId } from "@t3tools/contracts";
+import { readyUpdateModel, updateVersionLabel } from "@t3tools/client-runtime/state/safe-update";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { AsyncResult } from "effect/reactivity";
+import { useState } from "react";
+
+import * as Dialog from "../../components/ui/Dialog";
+import { readyUpdateBuild, readyUpdateInstall } from "../../state/readyUpdate";
+import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+
+/** The server's safe-update status and version, as the phone already receives them. */
+interface ReadyUpdateServerConfig {
+  readonly environment: { readonly serverVersion: string };
+  readonly safeUpdate?: Parameters<typeof readyUpdateModel>[0]["safeUpdate"];
+}
+
+/** The phone only calls the RPC: the PC does the install. Asks first, as Settings does on the PC. */
+export function useReadyUpdate(
+  environmentId: EnvironmentId | null,
+  serverConfig: ReadyUpdateServerConfig | null,
+) {
+  const query = useEnvironmentQuery(
+    environmentId === null ? null : readyUpdateBuild({ environmentId, input: {} }),
+  );
+  const canInstall = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
+  const install = useAtomCommand(readyUpdateInstall, { reportFailure: false });
+  const [installing, setInstalling] = useState(false);
+  const model = readyUpdateModel({
+    build: query.data?.build,
+    serverVersion: serverConfig?.environment.serverVersion,
+    safeUpdate: serverConfig?.safeUpdate,
+    canInstall,
+  });
+
+  const requestInstall = () => {
+    if (environmentId === null || model.state !== "ready" || installing) return;
+    Dialog.alert(
+      `Install ${updateVersionLabel(model.version)}?`,
+      "T3 restarts on your PC once every thread has reached a save point. Running threads are asked how long they need, and new runs are held until the update is done.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Install update",
+          onPress: () => {
+            setInstalling(true);
+            void install({ environmentId, input: {} })
+              .then((result) => {
+                if (AsyncResult.isFailure(result)) {
+                  const error = squashAtomCommandFailure(result);
+                  Dialog.alert(
+                    "Could not install update",
+                    error instanceof Error ? error.message : "The request failed.",
+                  );
+                }
+                query.refresh();
+              })
+              .finally(() => setInstalling(false));
+          },
+        },
+      ],
+    );
+  };
+
+  return { model, installing, install: requestInstall };
+}

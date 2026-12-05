@@ -33,6 +33,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.upstreamUpdatesCheck]: AuthEnvironmentMaintainScope,
   [WS_METHODS.upstreamUpdatesCached]: AuthEnvironmentMaintainScope,
   [WS_METHODS.upstreamUpdatesRollbackPoints]: AuthEnvironmentMaintainScope,
+  // Installing restarts T3 and every thread with it, as the agent-only t3_safe_update does.
+  [WS_METHODS.safeUpdateInstallReady]: AuthEnvironmentMaintainScope,
   [WS_METHODS.hooksApprove]: AuthSettingsWriteScope,
   [WS_METHODS.hooksUpdateDraft]: AuthSettingsWriteScope,
   [WS_METHODS.webPushPrepare]: AuthOrchestrationReadScope,
