@@ -7,6 +7,8 @@ import type {
 
 /** Typing is pushed once the field has been quiet this long; option taps go out at once. */
 export const USER_INPUT_NOTE_DEBOUNCE_MS = 300;
+/** A sent field ignores remote answers until the server echoes it back, or for at most this long. */
+export const USER_INPUT_ECHO_TIMEOUT_MS = 5_000;
 
 export interface UserInputDraftTarget {
   readonly environmentId: EnvironmentId;
@@ -56,6 +58,12 @@ function shareableAnswer(answer: UserInputDraftAnswer): UserInputDraftAnswer {
   };
 }
 
+interface AwaitedEcho {
+  readonly target: UserInputDraftTarget;
+  readonly answer: UserInputDraftAnswer;
+  readonly cancel: () => void;
+}
+
 interface PendingWrite {
   readonly target: UserInputDraftTarget;
   answer: UserInputDraftAnswer;
@@ -72,6 +80,11 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   const snapshots = new Map<EnvironmentId, UserInputDraftsSnapshot>();
   const writes = new Map<string, PendingWrite>();
   const inFlight = new Map<string, number>();
+  // Accepted writes whose echo has not arrived: the snapshot held when the ack lands can predate
+  // the write, and applying it would put another device's older answer back for good.
+  const awaitingEcho = new Map<string, AwaitedEcho>();
+  const lastSent = new Map<string, number>();
+  let sendSequence = 0;
   const focused = new Set<string>();
   // Requests each thread still waits on, as announced by thread sync; absent until announced.
   const pendingRequests = new Map<string, ReadonlySet<string>>();
@@ -84,7 +97,41 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   };
 
   const isBusy = (key: string) =>
-    writes.has(key) || (inFlight.get(key) ?? 0) > 0 || focused.has(key);
+    writes.has(key) || (inFlight.get(key) ?? 0) > 0 || awaitingEcho.has(key) || focused.has(key);
+
+  const echoArrived = (snapshot: UserInputDraftsSnapshot, echo: AwaitedEcho) => {
+    const draft = snapshot.drafts.find(
+      (candidate) =>
+        candidate.threadId === echo.target.threadId &&
+        candidate.requestId === echo.target.requestId,
+    );
+    const entry = draft?.questions[echo.target.questionId];
+    return entry?.sourceId === ports.sourceId && sameAnswer(entry.answer, echo.answer);
+  };
+
+  function releaseEcho(key: string): void {
+    awaitingEcho.get(key)?.cancel();
+    awaitingEcho.delete(key);
+  }
+
+  function awaitEcho(key: string, target: UserInputDraftTarget, answer: UserInputDraftAnswer) {
+    releaseEcho(key);
+    const echo: AwaitedEcho = {
+      target,
+      answer,
+      cancel: ports.schedule(() => {
+        if (awaitingEcho.get(key) !== echo) return;
+        awaitingEcho.delete(key);
+        reconcile(target.environmentId);
+      }, USER_INPUT_ECHO_TIMEOUT_MS),
+    };
+    const snapshot = snapshots.get(target.environmentId);
+    if (snapshot && echoArrived(snapshot, echo)) {
+      echo.cancel();
+      return;
+    }
+    awaitingEcho.set(key, echo);
+  }
 
   function reconcile(environmentId: EnvironmentId): void {
     const snapshot = snapshots.get(environmentId);
@@ -117,12 +164,25 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     write.cancel?.();
     writes.delete(key);
     inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
-    void ports.push(write.target, write.answer).finally(() => {
-      const remaining = (inFlight.get(key) ?? 1) - 1;
-      if (remaining === 0) inFlight.delete(key);
-      else inFlight.set(key, remaining);
-      reconcile(write.target.environmentId);
-    });
+    const sequence = ++sendSequence;
+    lastSent.set(key, sequence);
+    const answer = write.answer;
+    void ports
+      .push(write.target, answer)
+      .then(
+        () => {
+          // Only the newest send for a field waits for its echo; older acks may land later.
+          if (lastSent.get(key) === sequence) awaitEcho(key, write.target, answer);
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        if (lastSent.get(key) === sequence) lastSent.delete(key);
+        const remaining = (inFlight.get(key) ?? 1) - 1;
+        if (remaining === 0) inFlight.delete(key);
+        else inFlight.set(key, remaining);
+        reconcile(write.target.environmentId);
+      });
   }
 
   return {
@@ -186,6 +246,11 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           clearing.delete(clearKey);
         }
       }
+      for (const [key, echo] of awaitingEcho) {
+        if (echo.target.environmentId === environmentId && echoArrived(snapshot, echo)) {
+          releaseEcho(key);
+        }
+      }
       reconcile(environmentId);
     },
 
@@ -204,6 +269,15 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
         ) {
           write.cancel?.();
           writes.delete(key);
+        }
+      }
+      for (const [key, echo] of awaitingEcho) {
+        if (
+          echo.target.environmentId === environmentId &&
+          echo.target.threadId === threadId &&
+          !pendingRequestIds.includes(echo.target.requestId)
+        ) {
+          releaseEcho(key);
         }
       }
       reconcile(environmentId);

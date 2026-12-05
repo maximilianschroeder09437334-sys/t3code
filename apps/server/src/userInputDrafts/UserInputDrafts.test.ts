@@ -1,10 +1,18 @@
 import { assert, it } from "@effect/vitest";
-import { ThreadId, type UserInputDraft, type UserInputDraftSetInput } from "@t3tools/contracts";
+import {
+  type OrchestrationV2DomainEvent,
+  ThreadId,
+  type UserInputDraft,
+  type UserInputDraftSetInput,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as UserInputDrafts from "./UserInputDrafts.ts";
 
 const threadId = ThreadId.make("thread:drafts");
@@ -99,7 +107,90 @@ it.layer(UserInputDrafts.layer)("UserInputDrafts", (it) => {
       yield* drafts.clear({ threadId, requestId: "fresh" });
     }),
   );
+
+  it.effect("drops expired drafts before a new subscriber's first snapshot", () =>
+    Effect.gen(function* () {
+      const drafts = yield* UserInputDrafts.UserInputDrafts;
+      yield* drafts.set(write({ requestId: "abandoned" }));
+      yield* TestClock.adjust(UserInputDrafts.USER_INPUT_DRAFT_TTL_MS + 1);
+      assert.deepStrictEqual(yield* readSnapshot, []);
+    }),
+  );
+
+  it.effect("ignores new questions past the per-draft cap and oversized answers", () =>
+    Effect.gen(function* () {
+      const drafts = yield* UserInputDrafts.UserInputDrafts;
+      for (let index = 0; index <= UserInputDrafts.USER_INPUT_DRAFT_MAX_QUESTIONS; index++) {
+        yield* drafts.set(write({ requestId: "capped", questionId: `q-${index}` }));
+      }
+      const huge = "x".repeat(15_000);
+      for (let index = 0; index < 5; index++) {
+        yield* drafts.set(
+          write({ requestId: "big", questionId: `note-${index}`, answer: { customAnswer: huge } }),
+        );
+      }
+      const snapshot = yield* readSnapshot;
+      const capped = snapshot.find((draft) => draft.requestId === "capped");
+      assert.strictEqual(
+        Object.keys(capped?.questions ?? {}).length,
+        UserInputDrafts.USER_INPUT_DRAFT_MAX_QUESTIONS,
+      );
+      // Existing questions still update once the draft is full.
+      yield* drafts.set(
+        write({ requestId: "capped", questionId: "q-0", answer: { customAnswer: "edited" } }),
+      );
+      const updated = (yield* readSnapshot).find((draft) => draft.requestId === "capped");
+      assert.strictEqual(updated?.questions["q-0"]?.answer.customAnswer, "edited");
+      const big = snapshot.find((draft) => draft.requestId === "big");
+      assert.strictEqual(Object.keys(big?.questions ?? {}).length, 4);
+      assert.isTrue(JSON.stringify(big).length <= UserInputDrafts.USER_INPUT_DRAFT_MAX_BYTES);
+      yield* drafts.clear({ threadId, requestId: "capped" });
+      yield* drafts.clear({ threadId, requestId: "big" });
+    }),
+  );
 });
+
+it.effect("the server clears a draft once its request stops pending", () =>
+  Effect.gen(function* () {
+    const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+    const requestEvent = (id: string, status: string, kind = "user_input") =>
+      ({
+        type: "runtime-request.updated",
+        threadId,
+        payload: { id, kind, status },
+      }) as unknown as OrchestrationV2DomainEvent;
+    yield* Effect.gen(function* () {
+      const drafts = yield* UserInputDrafts.UserInputDrafts;
+      yield* UserInputDrafts.clearResolvedDrafts;
+      yield* drafts.set(write({ requestId: "answered" }));
+      yield* drafts.set(write({ requestId: "approval" }));
+      yield* drafts.set(write({ requestId: "waiting" }));
+      yield* Queue.offer(events, requestEvent("waiting", "pending"));
+      yield* Queue.offer(events, requestEvent("approval", "resolved", "approval"));
+      yield* Queue.offer(events, requestEvent("answered", "resolved"));
+      const [remaining] = yield* drafts.changes.pipe(
+        Stream.filter((snapshot) => !snapshot.drafts.some((d) => d.requestId === "answered")),
+        Stream.take(1),
+        Stream.runCollect,
+      );
+      assert.deepStrictEqual(
+        remaining?.drafts.map((draft) => draft.requestId),
+        ["approval", "waiting"],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        UserInputDrafts.layer.pipe(
+          Layer.merge(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              streamDomainEvents: Stream.fromQueue(events),
+            }),
+          ),
+        ),
+      ),
+    );
+  }),
+);
 
 it("pruning keeps the newest drafts once over the cap", () => {
   const base = Date.parse("2026-12-05T00:00:00.000Z");

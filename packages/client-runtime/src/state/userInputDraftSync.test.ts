@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   createUserInputDraftSync,
+  USER_INPUT_ECHO_TIMEOUT_MS,
   USER_INPUT_NOTE_DEBOUNCE_MS,
   type UserInputDraftTarget,
 } from "./userInputDraftSync.ts";
@@ -63,8 +64,7 @@ function setup() {
     /** The server acknowledges every write sent so far. */
     async acknowledge() {
       finishers.splice(0).forEach((finish) => finish());
-      await Promise.resolve();
-      await Promise.resolve();
+      for (let tick = 0; tick < 6; tick++) await Promise.resolve();
     },
   };
 }
@@ -162,6 +162,33 @@ describe("applying remote drafts", () => {
     sync.receive(environmentId, snapshot(ME, { selectedOptionValues: ["Wide"] }));
     await acknowledge();
     expect(local.get("note")).toEqual({ selectedOptionValues: ["Wide"] });
+  });
+
+  it("keeps its own write when the ack lands before the server's echo", async () => {
+    const { sync, local, acknowledge } = setup();
+    local.set("note", { selectedOptionValues: ["Wide"] });
+    sync.localEdit(target, { selectedOptionValues: ["Wide"] }, "option");
+    // The phone's earlier answer is still the newest snapshot when the ack arrives.
+    sync.receive(environmentId, snapshot("phone", { selectedOptionValues: ["Narrow"] }));
+    await acknowledge();
+    expect(local.get("note")).toEqual({ selectedOptionValues: ["Wide"] });
+    sync.receive(environmentId, snapshot(ME, { selectedOptionValues: ["Wide"] }));
+    expect(local.get("note")).toEqual({ selectedOptionValues: ["Wide"] });
+    // Once the echo is in, a later answer from the phone applies again.
+    sync.receive(environmentId, snapshot("phone", { selectedOptionValues: ["Later"] }));
+    expect(local.get("note")).toEqual({ selectedOptionValues: ["Later"] });
+  });
+
+  it("stops waiting for an echo that never comes", async () => {
+    const { sync, local, acknowledge, advance } = setup();
+    local.set("note", { selectedOptionValues: ["Wide"] });
+    sync.localEdit(target, { selectedOptionValues: ["Wide"] }, "option");
+    sync.receive(environmentId, snapshot("phone", { selectedOptionValues: ["Narrow"] }));
+    await acknowledge();
+    advance(USER_INPUT_ECHO_TIMEOUT_MS - 1);
+    expect(local.get("note")).toEqual({ selectedOptionValues: ["Wide"] });
+    advance(1);
+    expect(local.get("note")).toEqual({ selectedOptionValues: ["Narrow"] });
   });
 
   it("flushes an unsent edit when the field loses focus", () => {
