@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { usageLimitHistoryGroups } from "./usageLimitHistory.ts";
+import { usageCycleGroups, usageLimitHistoryGroups } from "./usageLimitHistory.ts";
 
 const entry = (
   recordedAt: string,
@@ -54,6 +54,48 @@ describe("usageLimitHistoryGroups", () => {
     expect(groups.map((group) => group.title)).toEqual([
       "me@example.com · Weekly · Laptop",
       "me@example.com · Weekly · This PC",
+    ]);
+  });
+});
+
+describe("usageCycleGroups", () => {
+  it("derives each account window's cycles, tagged with the window kind", () => {
+    const groups = usageCycleGroups(
+      [
+        part("env-a", "This PC", [
+          entry("2026-12-01T10:00:00.000Z", "weekly", 30, { resetsAt: "2026-12-05T10:00:00.000Z" }),
+          entry("2026-12-05T10:05:00.000Z", "weekly", 1, { resetsAt: "2026-12-12T10:00:00.000Z" }),
+          entry("2026-12-05T11:00:00.000Z", "session", 10),
+        ]),
+      ],
+      Date.parse("2026-12-06T00:00:00.000Z"),
+    );
+    expect(
+      groups.map((group) => [group.kind, group.cycles.map((cycle) => cycle.usedPercent)]),
+    ).toEqual([
+      ["session", [10]],
+      ["weekly", [1, 30]],
+    ]);
+    expect(groups.every((group) => group.ownsProviderTotals)).toBe(true);
+  });
+
+  it("does not give provider totals to one of several accounts or environments", () => {
+    const groups = usageCycleGroups(
+      [
+        part("env-a", "This PC", [
+          entry("2026-12-01T10:00:00.000Z", "weekly", 30),
+          entry("2026-12-01T10:00:00.000Z", "weekly", 5, { accountId: "other" }),
+        ]),
+        part("env-b", "Laptop", [
+          entry("2026-12-01T10:00:00.000Z", "weekly", 8, { provider: "claudeAgent" }),
+        ]),
+      ],
+      Date.parse("2026-12-06T00:00:00.000Z"),
+    );
+    expect(groups.map((group) => [group.provider, group.ownsProviderTotals]).sort()).toEqual([
+      ["claudeAgent", true],
+      ["codex", false],
+      ["codex", false],
     ]);
   });
 });

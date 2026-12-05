@@ -51,38 +51,41 @@ export function UsageLimitHistorySection({
               <div className="truncate border-b border-border py-2 pl-2 text-xs text-muted-foreground">
                 {group.title}
               </div>
-              <table className="w-full text-sm">
-                <tbody>
-                  {shown.map((entry) => (
-                    <tr
-                      key={`${entry.recordedAt}:${entry.usedPercent}`}
-                      className="border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums"
-                    >
-                      <td className="py-2 pl-2 text-left">
-                        {formatDateTimeShort(entry.recordedAt)}
-                      </td>
-                      <td className="hidden py-2 pl-4 text-left sm:table-cell">
-                        {entry.plan ?? ""}
-                      </td>
-                      <td className="py-2 pl-4 text-foreground">
-                        {Math.round(entry.usedPercent)}%
-                      </td>
-                      <td className="py-2 pl-4">
-                        {entry.resetsAt === undefined
-                          ? ""
-                          : `resets ${formatDateTimeShort(entry.resetsAt)}`}
-                      </td>
-                      <td className="w-px py-2 pr-2 pl-4 text-right">
-                        {entry.earlyReset ? (
-                          <Badge variant="warning" size="sm">
-                            early reset
-                          </Badge>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {/* Scrolls inside the card, so a narrow tablet keeps every column. */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <tbody>
+                    {shown.map((entry) => (
+                      <tr
+                        key={`${entry.recordedAt}:${entry.usedPercent}`}
+                        className="border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums"
+                      >
+                        <td className="py-2 pl-2 text-left">
+                          {formatDateTimeShort(entry.recordedAt)}
+                        </td>
+                        <td className="hidden py-2 pl-4 text-left sm:table-cell">
+                          {entry.plan ?? ""}
+                        </td>
+                        <td className="py-2 pl-4 text-foreground">
+                          {Math.round(entry.usedPercent)}%
+                        </td>
+                        <td className="py-2 pl-4">
+                          {entry.resetsAt === undefined
+                            ? ""
+                            : `resets ${formatDateTimeShort(entry.resetsAt)}`}
+                        </td>
+                        <td className="w-px py-2 pr-2 pl-4 text-right">
+                          {entry.earlyReset ? (
+                            <Badge variant="warning" size="sm">
+                              early reset
+                            </Badge>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               {group.entries.length > USAGE_LIMIT_HISTORY_PREVIEW_ROWS ? (
                 <Button
                   className="self-start"

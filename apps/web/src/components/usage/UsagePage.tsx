@@ -78,6 +78,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { ChatUsageSection } from "./ChatUsageSection";
+import { UsageCyclesSection } from "./UsageCyclesSection";
 import { UsageLimitHistorySection } from "./UsageLimitHistorySection";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
@@ -748,7 +749,7 @@ function UsageOverview({
           {message}
         </p>
       ))}
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+      <section className="grid gap-6 xl:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           <div className="flex flex-col gap-1">
             <p
@@ -924,7 +925,7 @@ function UsageOverview({
 
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-medium text-foreground">Totals</h2>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 md:grid-cols-5">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 sm:grid-cols-3 lg:grid-cols-5">
           <Metric
             loading={loadingPartial}
             label="Processed tokens"
@@ -955,7 +956,7 @@ function UsageOverview({
 
       {merged.totalTokens > 0 ? (
         <section
-          className={cn("grid gap-x-12 gap-y-8 lg:grid-cols-2", figureClass(loadingPartial))}
+          className={cn("grid gap-x-12 gap-y-8 xl:grid-cols-2", figureClass(loadingPartial))}
         >
           {estimates !== null ? (
             // Each provider has its own pool, so its shares never add to another provider's.
@@ -1179,6 +1180,11 @@ function UsageOverview({
 
       <ChatUsageSection
         window={shownWindow}
+        environments={selectedEnvironments.filter(
+          (environment) => environment.isConnected && environment.canReadDiagnostics,
+        )}
+      />
+      <UsageCyclesSection
         environments={selectedEnvironments.filter(
           (environment) => environment.isConnected && environment.canReadDiagnostics,
         )}
@@ -1546,7 +1552,7 @@ function UsageProviderFilter({
 function UsageSkeleton() {
   return (
     <>
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+      <section className="grid gap-6 xl:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-1">
             <Skeleton className="h-10 w-36" />
@@ -1583,7 +1589,7 @@ function UsageSkeleton() {
         />
       </section>
 
-      <section className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
+      <section className="grid gap-x-12 gap-y-8 xl:grid-cols-2">
         <div className="flex flex-col gap-2.5">
           <Skeleton className="h-5 w-28" />
           <Skeleton className="h-2" />
@@ -1604,7 +1610,7 @@ function UsageSkeleton() {
 
 function MetricSkeletons({ labels }: { readonly labels: readonly string[] }) {
   return (
-    <div className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 md:grid-cols-5">
+    <div className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 sm:grid-cols-3 lg:grid-cols-5">
       {labels.map((label) => (
         <div key={label} className="flex flex-col gap-0.5">
           <span className="text-xs text-muted-foreground">{label}</span>

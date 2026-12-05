@@ -1,6 +1,7 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ChatUsageSection } from "./ChatUsageSection";
+import { UsageCyclesSection } from "./UsageCyclesSection";
 import { UsageLimitHistorySection } from "./UsageLimitHistorySection";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
@@ -361,6 +362,12 @@ function UsageScreen(props: {
                         <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
                         <ChatUsageSection
                           window={window}
+                          environments={selectedEnvironments.filter(
+                            (environment) =>
+                              environment.isConnected && environment.canReadDiagnostics,
+                          )}
+                        />
+                        <UsageCyclesSection
                           environments={selectedEnvironments.filter(
                             (environment) =>
                               environment.isConnected && environment.canReadDiagnostics,

@@ -5,6 +5,7 @@ import type {
   UsageLimitHistoryInput,
   UsageSummaryInput,
 } from "@t3tools/contracts";
+import { deriveUsageCycles, type UsageCycle } from "@t3tools/shared/usageCycles";
 import { Atom } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
@@ -100,5 +101,66 @@ export function usageLimitHistoryKey(
   return JSON.stringify({
     environments: environments.map(({ environmentId, label }) => ({ environmentId, label })),
     input: usageLimitHistoryInput(window),
+  });
+}
+
+/** Cycles need the whole retained history, not the page's period. */
+const USAGE_CYCLE_HISTORY_LIMIT = 4000;
+
+export type UsageCycleKind = "weekly" | "session" | "other";
+
+interface UsageCycleGroup {
+  readonly key: string;
+  readonly title: string;
+  readonly provider: string;
+  readonly kind: UsageCycleKind;
+  /**
+   * The only account of its provider in view. Daily totals are per provider, so with several
+   * accounts or environments they cannot be attributed to one cycle.
+   */
+  readonly ownsProviderTotals: boolean;
+  /** Newest first. */
+  readonly cycles: readonly UsageCycle[];
+}
+
+function usageCycleKind(windowKind: UsageLimitHistoryEntry["windowKind"]): UsageCycleKind {
+  return windowKind === "weekly" || windowKind === "session" ? windowKind : "other";
+}
+
+/** Per-environment history for cycles; read it with the same atom as the limit history. */
+export function usageCycleHistoryKey(
+  environments: readonly UsageLimitHistoryEnvironment[],
+): string {
+  return JSON.stringify({
+    environments: environments.map(({ environmentId, label }) => ({ environmentId, label })),
+    input: { limit: USAGE_CYCLE_HISTORY_LIMIT } satisfies UsageLimitHistoryInput,
+  });
+}
+
+/** One group per account window with its cycles, the most recently changed first. */
+export function usageCycleGroups(
+  parts: readonly EnvironmentUsageLimitHistory[],
+  nowMs: number,
+): readonly UsageCycleGroup[] {
+  const groups = usageLimitHistoryGroups(parts);
+  const accountsByProvider = new Map<string, Set<string>>();
+  for (const group of groups) {
+    const first = group.entries[0]!;
+    // The group key is environment:provider:account:window; drop the window.
+    const account = group.key.slice(0, group.key.length - first.windowId.length - 1);
+    const accounts = accountsByProvider.get(first.provider) ?? new Set<string>();
+    accounts.add(account);
+    accountsByProvider.set(first.provider, accounts);
+  }
+  return groups.map((group) => {
+    const first = group.entries[0]!;
+    return {
+      key: group.key,
+      title: group.title,
+      provider: first.provider,
+      kind: usageCycleKind(first.windowKind),
+      ownsProviderTotals: accountsByProvider.get(first.provider)?.size === 1,
+      cycles: deriveUsageCycles(group.entries, nowMs),
+    };
   });
 }

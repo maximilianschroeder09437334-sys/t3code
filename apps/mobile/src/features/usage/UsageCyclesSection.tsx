@@ -1,0 +1,155 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  createUsageLimitHistoryAtom,
+  usageCycleGroups,
+  usageCycleHistoryKey,
+  type UsageCycleKind,
+  type UsageLimitHistoryEnvironment,
+} from "@t3tools/client-runtime/state/usage-limit-history";
+import { usageForCycle, usageProviderOfDriver, type UsageCycle } from "@t3tools/shared/usageCycles";
+import {
+  formatDateTimeShort,
+  formatTokens,
+  formatUsd,
+  makeWindow,
+} from "@t3tools/shared/usageFormat";
+import { useMemo, useState } from "react";
+import { View } from "react-native";
+
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { serverEnvironment } from "../../state/server";
+import { useUsage } from "../../state/usage";
+import { SettingsSection } from "../settings/components/SettingsSection";
+
+const usageLimitHistoryAtom = createUsageLimitHistoryAtom(serverEnvironment);
+
+const CYCLE_PREVIEW_ROWS = 6;
+const USAGE_DAYS = 90;
+const KIND_OPTIONS = [
+  { value: "weekly", label: "Weekly" },
+  { value: "session", label: "5-hour" },
+  { value: "other", label: "Other" },
+] as const;
+
+function period(cycle: UsageCycle) {
+  const start = formatDateTimeShort(new Date(cycle.startMs).toISOString());
+  if (cycle.current) return `${start} · so far`;
+  return `${start} – ${formatDateTimeShort(new Date(cycle.endMs).toISOString())}`;
+}
+
+export function UsageCyclesSection(props: {
+  readonly environments: readonly UsageLimitHistoryEnvironment[];
+}) {
+  const [kind, setKind] = useState<UsageCycleKind>("weekly");
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // Fixed, so the window keeps one cache key; cycles older than the usage window show no totals.
+  const [window] = useState(() => makeWindow(USAGE_DAYS));
+  const environmentKey = props.environments.map(({ environmentId }) => environmentId).join(",");
+  const environmentIds = useMemo(
+    () => new Set(environmentKey === "" ? [] : (environmentKey.split(",") as EnvironmentId[])),
+    [environmentKey],
+  );
+  const { merged } = useUsage(window, environmentIds);
+  const { parts, waiting, failed } = useAtomValue(
+    usageLimitHistoryAtom(usageCycleHistoryKey(props.environments)),
+  );
+  // The server's read time, so render stays pure.
+  const nowMs = Math.max(0, ...parts.map(({ history }) => Date.parse(history.readAt) || 0));
+  const groups = usageCycleGroups(parts, nowMs).filter((group) => group.kind === kind);
+
+  return (
+    <SettingsSection title="Cycles">
+      <View className="p-4">
+        <SegmentedControl
+          options={KIND_OPTIONS}
+          selected={kind}
+          onSelect={setKind}
+          size="compact"
+        />
+      </View>
+      {groups.length === 0 ? (
+        <Text className="p-4 text-base text-foreground-muted">
+          {failed
+            ? "Cycles could not be read."
+            : waiting
+              ? "Reading cycles…"
+              : "No cycles recorded for this window kind."}
+        </Text>
+      ) : (
+        groups.map((group) => {
+          const open = expanded.has(group.key);
+          const shown = open ? group.cycles : group.cycles.slice(0, CYCLE_PREVIEW_ROWS);
+          const provider = group.ownsProviderTotals ? usageProviderOfDriver(group.provider) : null;
+          return (
+            <View key={group.key} className="border-t border-border-subtle p-4">
+              <Text className="pb-1 text-sm text-foreground-muted" numberOfLines={1}>
+                {group.title}
+              </Text>
+              {shown.map((cycle) => {
+                const usage = usageForCycle(cycle, provider, merged.daily, window);
+                const chips = [
+                  cycle.planChanged
+                    ? cycle.previousPlan === undefined
+                      ? "plan changed"
+                      : `plan changed from ${cycle.previousPlan}`
+                    : null,
+                  cycle.endedEarly ? "reset used" : null,
+                ].filter((chip) => chip !== null);
+                return (
+                  <View key={cycle.key} className="gap-0.5 py-1.5">
+                    <View className="flex-row items-center gap-3">
+                      <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
+                        {period(cycle)}
+                      </Text>
+                      <Text className="text-base tabular-nums text-foreground">
+                        {Math.round(cycle.usedPercent)}%
+                      </Text>
+                    </View>
+                    <View className="h-1.5 overflow-hidden rounded-full bg-border-subtle">
+                      <View
+                        className="h-full rounded-full bg-foreground"
+                        style={{ width: `${Math.min(100, cycle.usedPercent)}%` }}
+                      />
+                    </View>
+                    <Text className="text-sm text-foreground-muted" numberOfLines={1}>
+                      {[
+                        usage ? `${formatTokens(usage.totalTokens)} tokens` : "no totals",
+                        usage ? formatUsd(usage.costUsd) : null,
+                        cycle.plan,
+                        ...chips,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                  </View>
+                );
+              })}
+              {group.cycles.length > CYCLE_PREVIEW_ROWS ? (
+                <Button
+                  tone="text"
+                  size="compact"
+                  label={
+                    open ? "Show less" : `Show more (${group.cycles.length - CYCLE_PREVIEW_ROWS})`
+                  }
+                  onPress={() => {
+                    const next = new Set(expanded);
+                    if (open) next.delete(group.key);
+                    else next.add(group.key);
+                    setExpanded(next);
+                  }}
+                />
+              ) : null}
+            </View>
+          );
+        })
+      )}
+      <Text className="border-t border-border-subtle p-4 text-sm text-foreground-muted">
+        Tokens and API-equivalent cost count whole days, each for the cycle holding its midday, over
+        the last {USAGE_DAYS} days.
+      </Text>
+    </SettingsSection>
+  );
+}
