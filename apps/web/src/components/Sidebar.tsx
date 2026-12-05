@@ -376,6 +376,9 @@ interface SidebarThreadPartitionInput {
   // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
   // tracker's expiry version are inputs: a new key repartitions.
   readonly clockKey: string;
+  /** Chain maps depend on the threads only, so the minute tick keeps them stable. */
+  readonly successorByThreadKey: ReadonlyMap<string, EnvironmentThreadShell>;
+  readonly chainPredecessorsByHeadKey: ReadonlyMap<string, ReadonlyArray<EnvironmentThreadShell>>;
 }
 
 function scrollSidebarToTop(content: HTMLElement | null) {
@@ -492,8 +495,12 @@ function useSidebarThreads(input: {
   const settledVisibleCount =
     settledTail.scopeKey === projectScopeKey ? settledTail.count : SETTLED_TAIL_INITIAL_COUNT;
 
+  const successorByThreadKey = resolveLiveSuccessorsByThreadKey(threads);
+  const chainPredecessorsByHeadKey = resolveChainPredecessorsByHeadKey(threads);
   const partition = partitionSidebarThreads({
     threads,
+    successorByThreadKey,
+    chainPredecessorsByHeadKey,
     scopedProjectKeys,
     delegatedUnderParent,
     serverConfigs,
@@ -641,9 +648,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   } = input;
   const preciseNow = new Date().toISOString();
   const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent);
-  const successorByThreadKey = resolveLiveSuccessorsByThreadKey(threads);
-  const chainPredecessorsByHeadKey = resolveChainPredecessorsByHeadKey(threads);
+  const { successorByThreadKey, chainPredecessorsByHeadKey } = input;
+  const visibleKeys = new Set(visible.map(threadShellKey));
   // A successor chain is one row: members nest under the head and never list on their own.
+  // A head outside the current filter has no row, so its members list normally then.
   const chainMembers: EnvironmentThreadShell[] = [];
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
@@ -664,7 +672,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   for (const thread of visible) {
     const configLoaded = serverConfigs.has(thread.environmentId);
     const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-    if (configLoaded && successorByThreadKey.has(threadKey)) {
+    const head = successorByThreadKey.get(threadKey);
+    if (configLoaded && head !== undefined && visibleKeys.has(threadShellKey(head))) {
       chainMembers.push(thread);
       continue;
     }

@@ -1936,4 +1936,38 @@ describe("queued messages keep a settled thread active", () => {
     ]);
     expect(layout.settledCount).toBe(1);
   });
+
+  it("keeps a chain member with queued messages listed on its own", () => {
+    const member = makeThread({
+      id: ThreadId.make("member"),
+      title: "Member",
+      supersededBy: { threadId: ThreadId.make("head"), at: DateTime.makeUnsafe(NOW) },
+    });
+    const head = makeThread({ id: ThreadId.make("head"), title: "Head" });
+    const build = (queued: ReadonlySet<string>) =>
+      buildThreadListV2Items({
+        threads: [member, head],
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+        queuedThreadKeys: queued,
+      });
+    expect(build(new Set()).items.map((item) => item.thread.id)).toEqual(["head"]);
+    const queued = new Set([`${environmentId}:member`]);
+    expect(
+      build(queued)
+        .items.map((item) => item.thread.id)
+        .sort(),
+    ).toEqual(["head", "member"]);
+    expect(
+      getThreadListV2OrderedSection({
+        threads: [member, head],
+        section: "active",
+        now: NOW,
+        queuedThreadKeys: queued,
+      })
+        .map((thread) => thread.id)
+        .sort(),
+    ).toEqual(["head", "member"]);
+  });
 });
