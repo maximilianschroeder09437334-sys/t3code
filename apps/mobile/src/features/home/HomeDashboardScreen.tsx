@@ -17,7 +17,8 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   BackHandler,
   Platform,
@@ -38,7 +39,10 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { composerDraftHasUserContent, useComposerDraft } from "../../state/use-composer-drafts";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
+import type { SavedRemoteConnection } from "../../lib/connection";
+import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
+import { ThreadListV2PendingRow } from "../threads/thread-list-v2-items";
 import { setHomeComposerOpen } from "../threads/new-task-flow-state";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import {
@@ -109,6 +113,11 @@ export function HomeDashboardScreen(props: {
     readonly projectId: ProjectId;
   }> | null;
   readonly searchQuery: string;
+  /** Tasks not sent yet (drafts and queued sends), listed above the rows as in the Chats list. */
+  readonly pendingTasks: ReadonlyArray<PendingNewTask>;
+  readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
+  readonly onSelectPendingTask: (pendingTask: PendingNewTask) => void;
+  readonly onDeletePendingTask: (pendingTask: PendingNewTask) => void;
   /** Grouped by section and project, or one list with the newest first. */
   readonly layout: HomeLayout;
   readonly onLayoutChange: (layout: HomeLayout) => void;
@@ -133,9 +142,10 @@ export function HomeDashboardScreen(props: {
   const contentTopInset = useContentTopInset();
   const [section, setSection] = useState<HomeDashboardSection | "all">("all");
   const [composerHeight, setComposerHeight] = useState(0);
-  const { snoozePresetsByEnvironmentId, settlementEnvironmentIds } = useAtomValue(
-    threadListEnvironmentsAtom,
-  );
+  const { snoozePresetsByEnvironmentId, settlementEnvironmentIds, machineByEnvironmentId } =
+    useAtomValue(threadListEnvironmentsAtom);
+  // One pending row's swipe actions open at a time.
+  const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const { environmentId, projectRefs } = props;
   const shelfScopes = useMemo(
     () => olderSettledScopes({ environmentId, projectRefs, settlementEnvironmentIds }),
@@ -285,6 +295,50 @@ export function HomeDashboardScreen(props: {
         </View>
       );
     });
+  const handleSwipeableWillOpen = (methods: SwipeableMethods) => {
+    if (openSwipeableRef.current !== methods) openSwipeableRef.current?.close();
+    openSwipeableRef.current = methods;
+  };
+  const handleSwipeableClose = (methods: SwipeableMethods) => {
+    if (openSwipeableRef.current === methods) openSwipeableRef.current = null;
+  };
+  const projectByKey = new Map(
+    props.projects.map((project) => [scopedProjectKey(project.environmentId, project.id), project]),
+  );
+  const showEnvironmentLabel = Object.keys(props.savedConnectionsById).length > 1;
+  const pendingSection =
+    props.pendingTasks.length === 0 ? null : (
+      <View className="gap-2">
+        <Text className="text-sm font-semibold text-foreground-secondary">
+          Unsent {props.pendingTasks.length}
+        </Text>
+        <View className="overflow-hidden rounded-xl">
+          {props.pendingTasks.map((pendingTask) => (
+            <ThreadListV2PendingRow
+              key={pendingTask.key}
+              pendingTask={pendingTask}
+              project={
+                projectByKey.get(
+                  scopedProjectKey(pendingTask.environmentId, pendingTask.projectId),
+                ) ?? null
+              }
+              environmentLabel={
+                showEnvironmentLabel
+                  ? (props.savedConnectionsById[pendingTask.environmentId]?.environmentLabel ??
+                    null)
+                  : null
+              }
+              environmentMachine={machineByEnvironmentId.get(pendingTask.environmentId)}
+              showPendingDivider={false}
+              onSelectPendingTask={props.onSelectPendingTask}
+              onDeletePendingTask={props.onDeletePendingTask}
+              onSwipeableClose={handleSwipeableClose}
+              onSwipeableWillOpen={handleSwipeableWillOpen}
+            />
+          ))}
+        </View>
+      </View>
+    );
   const pinnedSection =
     pinnedRows.length === 0 ? null : (
       <View className="gap-2">
@@ -325,13 +379,14 @@ export function HomeDashboardScreen(props: {
         )}
         {props.filters}
         {layoutToggle}
-        {visible.length === 0 && pinnedRows.length === 0 ? (
+        {visible.length === 0 && pinnedRows.length === 0 && props.pendingTasks.length === 0 ? (
           <Text className="py-8 text-center text-sm text-foreground-muted">
             {searching
               ? `No threads matching "${props.searchQuery.trim()}".`
               : "Nothing needs you right now."}
           </Text>
         ) : null}
+        {pendingSection}
         {pinnedSection}
         {props.layout === "recent" ? (
           <View className="gap-2">

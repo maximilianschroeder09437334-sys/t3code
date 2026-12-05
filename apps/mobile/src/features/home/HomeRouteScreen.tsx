@@ -214,6 +214,10 @@ export function HomeRouteScreen() {
         environmentId={selectedEnvironmentId}
         projectRefs={projectRefs}
         searchQuery={searchQuery}
+        pendingTasks={pendingTasks}
+        savedConnectionsById={savedConnectionsById}
+        onSelectPendingTask={openPendingTask}
+        onDeletePendingTask={confirmDeletePendingTask}
         layout={listOptions.homeLayout}
         onLayoutChange={setHomeLayout}
         header={listHeader}
