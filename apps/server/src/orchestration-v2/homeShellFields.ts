@@ -1,0 +1,142 @@
+// The server-derived home* shell fields (Home, sidebar, notifications and the phone read them).
+// One derivation shared by the in-memory shell builder and the SQL one, so a snapshot and an
+// incremental shell read give the same values.
+import {
+  firstHomeNextStepText,
+  parseHomeActionableMaxiStep,
+  parseHomeNextStep,
+  type HomeNextStep,
+} from "@t3tools/shared/homeNextStep";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type {
+  OrchestrationV2PendingRuntimeRequestSummary,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
+import type { ThreadGuestShare } from "@t3tools/contracts";
+
+const HOME_TEXT_LIMIT = 280;
+
+export interface HomeShellInput {
+  /** Final answers of the current report run, newest first; empty when no report is current. */
+  readonly reportTexts: ReadonlyArray<string>;
+  readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  /** The pending request card's question or approval prompt, untrimmed. */
+  readonly pendingRequestAskText: string | null | undefined;
+  /** The newest pending guest message's text, untrimmed. */
+  readonly guestRequestAskText: string | null | undefined;
+  readonly pendingGuestMessageCount: number;
+  readonly hasActivityRun: boolean;
+  readonly blockedOnThreadWait: boolean;
+  readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
+  /** The latest run's handoff to a successor was released or started. */
+  readonly handedOff: boolean;
+}
+
+export type HomeShellFields = Pick<
+  OrchestrationV2ThreadShell,
+  | "homeFirstNextStep"
+  | "homeNeedsYou"
+  | "homeAskText"
+  | "homeDoneText"
+  | "homeHandedOff"
+  | "homeDashboardSection"
+  | "homeAutoWaitActive"
+  | "homeWaitingOn"
+> & {
+  /** First report step that parses; the wait state reads it, clients do not. */
+  readonly parsedNextStep: HomeNextStep;
+};
+
+const WAIT_STEP_LINK = /^T3:\s+\[[^\]]+\]\(https:\/\/app\.t3\.codes\/threads\/[^)]+\):/iu;
+
+export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
+  const report = input.reportTexts[0] ?? null;
+  let parsed: HomeNextStep = null;
+  for (const text of input.reportTexts) {
+    parsed = parseHomeNextStep(text);
+    if (parsed !== null) break;
+  }
+  const reportAsk = report === null ? null : parseHomeActionableMaxiStep(report);
+  const rawFirstStep = report === null ? null : firstHomeNextStepText(report);
+  const doneText =
+    report === null
+      ? null
+      : (report
+          .split(/\r?\n/u)
+          .map((line) => line.trim())
+          .find(Boolean)
+          ?.slice(0, HOME_TEXT_LIMIT) ?? null);
+  const request = input.pendingRuntimeRequest;
+  const askText =
+    reportAsk ??
+    input.pendingRequestAskText?.trim().slice(0, HOME_TEXT_LIMIT) ??
+    input.guestRequestAskText?.trim().slice(0, HOME_TEXT_LIMIT) ??
+    (request?.kind === "user_input"
+      ? "Answer a question"
+      : request !== null && request.kind !== "auth_refresh"
+        ? "Approval needed"
+        : input.pendingGuestMessageCount > 0
+          ? "Guest request"
+          : null);
+  const needsYou =
+    askText !== null ||
+    (request !== null && request.kind !== "auth_refresh") ||
+    input.pendingGuestMessageCount > 0;
+  const waitingOnChild = (input.pendingBackgroundTasks ?? []).some(
+    (task) => task.kind === "subagent" && task.awaited === true && task.childThreadId != null,
+  );
+  const section: HomeShellFields["homeDashboardSection"] = needsYou
+    ? "needs"
+    : (parsed?.kind === "wait" && !input.hasActivityRun) ||
+        input.blockedOnThreadWait ||
+        waitingOnChild
+      ? "waiting"
+      : input.hasActivityRun
+        ? "running"
+        : "done";
+  return {
+    parsedNextStep: parsed,
+    homeFirstNextStep:
+      parsed?.kind === "needs"
+        ? `Maxi: ${parsed.text}`
+        : parsed?.kind === "wait"
+          ? `T3: WAIT on [${parsed.title}](https://app.t3.codes/threads/${encodeURIComponent(parsed.environmentId)}/${encodeURIComponent(parsed.threadId)})`
+          : parsed?.kind === "none"
+            ? "Maxi: nothing needed right now."
+            : rawFirstStep != null && WAIT_STEP_LINK.test(rawFirstStep)
+              ? rawFirstStep
+              : null,
+    homeNeedsYou: needsYou,
+    homeAskText: askText,
+    homeDoneText: doneText,
+    homeHandedOff: input.handedOff,
+    homeDashboardSection: section,
+    homeAutoWaitActive:
+      parsed?.kind === "wait" && !input.blockedOnThreadWait && !input.hasActivityRun,
+    homeWaitingOn:
+      parsed?.kind === "wait"
+        ? {
+            title: parsed.title,
+            environmentId: EnvironmentId.make(parsed.environmentId),
+            threadId: ThreadId.make(parsed.threadId),
+          }
+        : null,
+  };
+}
+
+/** The fields a shell carries: everything except the parsed step the wait state reads. */
+export function homeShellFieldsOf({
+  parsedNextStep: _parsedNextStep,
+  ...fields
+}: HomeShellFields): Omit<HomeShellFields, "parsedNextStep"> {
+  return fields;
+}
+
+/** Text of the newest pending guest message, untrimmed. */
+export function guestRequestAskTextOf(
+  guestShare: ThreadGuestShare | null | undefined,
+): string | undefined {
+  return guestShare?.messages
+    .filter((message) => message.status === "pending")
+    .toSorted((left, right) => right.submittedAt.localeCompare(left.submittedAt))[0]?.text;
+}

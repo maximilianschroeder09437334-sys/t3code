@@ -92,12 +92,13 @@ import {
   deriveThreadWaitState,
   type ThreadWaitState,
 } from "@t3tools/shared/orchestrationV2WaitState";
+import { isHomeReportCurrent } from "@t3tools/shared/homeNextStep";
 import {
-  firstHomeNextStepText,
-  isHomeReportCurrent,
-  parseHomeActionableMaxiStep,
-  parseHomeNextStep,
-} from "@t3tools/shared/homeNextStep";
+  deriveHomeShellFields,
+  guestRequestAskTextOf,
+  homeShellFieldsOf,
+  type HomeShellFields,
+} from "./homeShellFields.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -1826,17 +1827,6 @@ export function threadShellFromProjection(
       (left, right) =>
         DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
     )[0]?.updatedAt;
-  const lastCompletedReport = lastCompletedRun
-    ? projection.turnItems
-        .filter((item) => item.runId === lastCompletedRun.id)
-        .toSorted((left, right) => right.ordinal - left.ordinal)
-        .find(
-          (item) =>
-            item.type === "assistant_message" &&
-            !item.streaming &&
-            (item.phase === undefined || item.phase === "final_answer"),
-        )
-    : undefined;
   const homeReportIsCurrent =
     lastCompletedRun !== null &&
     isHomeReportCurrent({
@@ -1849,36 +1839,19 @@ export function threadShellFromProjection(
       latestUserMessageAt:
         latestUserAuthoredAt === undefined ? null : DateTime.toEpochMillis(latestUserAuthoredAt),
     });
-  const parsedHomeNextStep =
+  const homeReportTexts =
     homeReportIsCurrent && lastCompletedRun
-      ? (projection.turnItems
+      ? projection.turnItems
           .filter((item) => item.runId === lastCompletedRun.id)
           .toSorted((left, right) => right.ordinal - left.ordinal)
           .flatMap((item) =>
             item.type === "assistant_message" &&
             !item.streaming &&
             (item.phase === undefined || item.phase === "final_answer")
-              ? [parseHomeNextStep(item.text)]
+              ? [item.text]
               : [],
           )
-          .find((step) => step !== null) ?? null)
-      : null;
-  const homeReportAskText =
-    homeReportIsCurrent && lastCompletedReport?.type === "assistant_message"
-      ? parseHomeActionableMaxiStep(lastCompletedReport.text)
-      : null;
-  const homeDoneText =
-    homeReportIsCurrent && lastCompletedReport?.type === "assistant_message"
-      ? (lastCompletedReport.text
-          .split(/\r?\n/u)
-          .map((line) => line.trim())
-          .find(Boolean)
-          ?.slice(0, 280) ?? null)
-      : null;
-  const rawHomeFirstStep =
-    homeReportIsCurrent && lastCompletedReport?.type === "assistant_message"
-      ? firstHomeNextStepText(lastCompletedReport.text)
-      : null;
+      : [];
   const activityRun =
     runs.filter(isActivityRunForShell).toSorted((left, right) => right.ordinal - left.ordinal)[0] ??
     null;
@@ -1933,20 +1906,7 @@ export function threadShellFromProjection(
       : pendingRequestItem?.type === "approval_request"
         ? (pendingRequestItem.prompt ?? pendingRequestItem.reason)
         : null;
-  const guestRequestAskText = projection.thread.guestShare?.messages
-    .filter((message) => message.status === "pending")
-    .toSorted((left, right) => right.submittedAt.localeCompare(left.submittedAt))[0]?.text;
-  const homeAskText =
-    homeReportAskText ??
-    pendingRequestAskText?.trim().slice(0, 280) ??
-    guestRequestAskText?.trim().slice(0, 280) ??
-    (pendingRuntimeRequest?.kind === "user_input"
-      ? "Answer a question"
-      : pendingRuntimeRequest !== null && pendingRuntimeRequest.kind !== "auth_refresh"
-        ? "Approval needed"
-        : pendingGuestMessageCount(projection.thread.guestShare) > 0
-          ? "Guest request"
-          : null);
+  const guestRequestAskText = guestRequestAskTextOf(projection.thread.guestShare);
   let notificationRun = latestRun;
   for (
     let depth = 0;
@@ -1984,21 +1944,24 @@ export function threadShellFromProjection(
     runs,
     pullRequests: projection.thread.pullRequests,
   });
-  const homeNeedsYou =
-    homeAskText !== null ||
-    (pendingRuntimeRequest !== null && pendingRuntimeRequest.kind !== "auth_refresh") ||
-    pendingGuestMessageCount(projection.thread.guestShare) > 0;
   const blockedOnThreadWait = deriveBlockedOnThreadWait({
     activeRun,
     turnItems: projection.turnItems,
   });
-  const homeWaitingOnChild = pendingBackgroundTasks.some(
-    (task) => task.kind === "subagent" && task.awaited === true && task.childThreadId != null,
-  );
-  const homeHandedOff =
-    projection.thread.handoffTransfer?.runId === latestRun?.id &&
-    (projection.thread.handoffTransfer?.state === "released" ||
-      projection.thread.handoffTransfer?.state === "started");
+  const home = deriveHomeShellFields({
+    reportTexts: homeReportTexts,
+    pendingRuntimeRequest,
+    pendingRequestAskText,
+    guestRequestAskText,
+    pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
+    hasActivityRun: activityRun !== null,
+    blockedOnThreadWait,
+    pendingBackgroundTasks,
+    handedOff:
+      projection.thread.handoffTransfer?.runId === latestRun?.id &&
+      (projection.thread.handoffTransfer?.state === "released" ||
+        projection.thread.handoffTransfer?.state === "started"),
+  });
   const waitState = deriveThreadWaitState({
     activeRun,
     hasActivityRun: activityRun !== null,
@@ -2006,24 +1969,15 @@ export function threadShellFromProjection(
     turnItems: projection.turnItems,
     pendingBackgroundTasks,
     providerSessionStatus: providerSession?.status ?? null,
-    reportWait: parsedHomeNextStep?.kind === "wait" ? parsedHomeNextStep : null,
-    handoffSuccessorThreadId: homeHandedOff
+    reportWait: home.parsedNextStep?.kind === "wait" ? home.parsedNextStep : null,
+    handoffSuccessorThreadId: home.homeHandedOff
       ? (projection.thread.handoffTransfer?.successorThreadId ?? null)
       : null,
-    needsYou: homeNeedsYou,
+    needsYou: home.homeNeedsYou === true,
     archivedOrDeleted:
       projection.thread.archivedAt !== null || projection.thread.deletedAt !== null,
     settled: projection.thread.settledOverride === "settled",
   });
-  const homeDashboardSection = homeNeedsYou
-    ? "needs"
-    : (parsedHomeNextStep?.kind === "wait" && activityRun === null) ||
-        blockedOnThreadWait ||
-        homeWaitingOnChild
-      ? "waiting"
-      : activityRun !== null
-        ? "running"
-        : "done";
   return {
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
@@ -2076,34 +2030,7 @@ export function threadShellFromProjection(
       ),
     latestRunBackgroundWake:
       latestRun != null && isBackgroundWakeRunForShell(latestRun, projection),
-    homeFirstNextStep:
-      parsedHomeNextStep?.kind === "needs"
-        ? `Maxi: ${parsedHomeNextStep.text}`
-        : parsedHomeNextStep?.kind === "wait"
-          ? `T3: WAIT on [${parsedHomeNextStep.title}](https://app.t3.codes/threads/${encodeURIComponent(parsedHomeNextStep.environmentId)}/${encodeURIComponent(parsedHomeNextStep.threadId)})`
-          : parsedHomeNextStep?.kind === "none"
-            ? "Maxi: nothing needed right now."
-            : rawHomeFirstStep != null &&
-                /^T3:\s+\[[^\]]+\]\(https:\/\/app\.t3\.codes\/threads\/[^)]+\):/iu.test(
-                  rawHomeFirstStep,
-                )
-              ? rawHomeFirstStep
-              : null,
-    homeNeedsYou,
-    homeAskText,
-    homeDoneText,
-    homeHandedOff,
-    homeDashboardSection,
-    homeAutoWaitActive:
-      parsedHomeNextStep?.kind === "wait" && !blockedOnThreadWait && activityRun === null,
-    homeWaitingOn:
-      parsedHomeNextStep?.kind === "wait"
-        ? {
-            title: parsedHomeNextStep.title,
-            environmentId: EnvironmentId.make(parsedHomeNextStep.environmentId),
-            threadId: ThreadId.make(parsedHomeNextStep.threadId),
-          }
-        : null,
+    ...homeShellFieldsOf(home),
     activeRunId: activeRun?.id ?? null,
     blockedOnThreadWait,
     waitingOn: [...waitState.waitingOn],
@@ -2254,6 +2181,8 @@ type ShellThreadState = {
   readonly blockedOnThreadWait: boolean;
   /** Absent for reads that never build shells. */
   readonly waitState?: ThreadWaitState;
+  /** Server-derived home* fields; absent for reads that never build shells. */
+  readonly home?: HomeShellFields;
   readonly activityRunStatus: ShellActivityRunStatus | null;
   readonly activityRunStartedAt: DateTime.Utc | null;
   readonly lastError: string | null;
@@ -2387,6 +2316,8 @@ type ShellWaitSessionRow = {
 
 type ShellWaitRows = {
   readonly reportRows: ReadonlyArray<PayloadRow & { readonly run_id: string }>;
+  /** Question or approval cards of pending runtime requests, by the request they belong to. */
+  readonly requestCardRows: ReadonlyArray<PayloadRow & { readonly runtime_request_id: string }>;
   readonly sessionRows: ReadonlyArray<ShellWaitSessionRow>;
 };
 
@@ -2394,6 +2325,8 @@ type ShellWaitRows = {
 type ShellWaitInputs = {
   /** Final answers of each completed latest run, newest first. */
   readonly reportTextsByRunId: ReadonlyMap<string, ReadonlyArray<string>>;
+  /** Question or approval prompt of each pending runtime request, untrimmed. */
+  readonly requestAskTextById: ReadonlyMap<string, string>;
   readonly sessionsByThreadId: ReadonlyMap<string, ReadonlyArray<ShellWaitSessionRow>>;
 };
 
@@ -2406,19 +2339,18 @@ const PROVIDER_SESSION_STATUSES = new Set<string>([
   "error",
 ]);
 
-function shellWaitStateFromRow(input: {
+function shellHomeFromRow(input: {
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
   readonly latestRunCompletedAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
-  readonly activeRun: { readonly id: RunId; readonly status: "running" } | null;
   readonly hasActivityRun: boolean;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly blockedOnThreadWait: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly waitInputs: ShellWaitInputs;
-}): ThreadWaitState {
+}): HomeShellFields {
   // Same currency rule as the in-memory shell's isHomeReportCurrent.
   const reportIsCurrent =
     input.latestRunStatus === "completed" &&
@@ -2427,17 +2359,40 @@ function shellWaitStateFromRow(input: {
     (input.latestUserAuthoredMessageAt === null ||
       DateTime.toEpochMillis(input.latestUserAuthoredMessageAt) <=
         DateTime.toEpochMillis(input.latestRunCompletedAt));
-  const reports =
-    reportIsCurrent && input.latestRunId !== null
-      ? (input.waitInputs.reportTextsByRunId.get(input.latestRunId) ?? [])
-      : [];
-  const report = reports[0] ?? null;
-  // Like the in-memory shell: the first final answer (newest first) that parses.
-  let parsed: ReturnType<typeof parseHomeNextStep> = null;
-  for (const text of reports) {
-    parsed = parseHomeNextStep(text);
-    if (parsed !== null) break;
-  }
+  const handoff = input.thread.handoffTransfer;
+  return deriveHomeShellFields({
+    reportTexts:
+      reportIsCurrent && input.latestRunId !== null
+        ? (input.waitInputs.reportTextsByRunId.get(input.latestRunId) ?? [])
+        : [],
+    pendingRuntimeRequest: input.pendingRuntimeRequest,
+    pendingRequestAskText:
+      input.pendingRuntimeRequest === null
+        ? null
+        : (input.waitInputs.requestAskTextById.get(input.pendingRuntimeRequest.id) ?? null),
+    guestRequestAskText: guestRequestAskTextOf(input.thread.guestShare),
+    pendingGuestMessageCount: pendingGuestMessageCount(input.thread.guestShare),
+    hasActivityRun: input.hasActivityRun,
+    blockedOnThreadWait: input.blockedOnThreadWait,
+    pendingBackgroundTasks: input.pendingBackgroundTasks,
+    handedOff:
+      handoff !== undefined &&
+      handoff.runId === input.latestRunId &&
+      (handoff.state === "released" || handoff.state === "started"),
+  });
+}
+
+function shellWaitStateFromRow(input: {
+  readonly thread: OrchestrationV2ThreadProjection["thread"];
+  readonly latestRunId: RunId | null;
+  readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
+  readonly activeRun: { readonly id: RunId; readonly status: "running" } | null;
+  readonly hasActivityRun: boolean;
+  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
+  readonly home: HomeShellFields;
+  readonly waitInputs: ShellWaitInputs;
+}): ThreadWaitState {
   const session =
     (input.waitInputs.sessionsByThreadId.get(input.thread.id) ?? [])
       .filter((row) => row.provider_instance_id === input.thread.providerInstanceId)
@@ -2455,19 +2410,10 @@ function shellWaitStateFromRow(input: {
       session !== null && PROVIDER_SESSION_STATUSES.has(session.status)
         ? (session.status as OrchestrationV2ProviderSessionStatus)
         : null,
-    reportWait: parsed?.kind === "wait" ? parsed : null,
+    reportWait: input.home.parsedNextStep?.kind === "wait" ? input.home.parsedNextStep : null,
     handoffSuccessorThreadId:
-      handoff !== undefined &&
-      handoff.runId === input.latestRunId &&
-      (handoff.state === "released" || handoff.state === "started")
-        ? handoff.successorThreadId
-        : null,
-    // Same sources as the in-memory shell's homeNeedsYou.
-    needsYou:
-      (report !== null && parseHomeActionableMaxiStep(report) !== null) ||
-      (input.pendingRuntimeRequest !== null &&
-        input.pendingRuntimeRequest.kind !== "auth_refresh") ||
-      pendingGuestMessageCount(input.thread.guestShare) > 0,
+      input.home.homeHandedOff === true && handoff !== undefined ? handoff.successorThreadId : null,
+    needsYou: input.home.homeNeedsYou === true,
     archivedOrDeleted: input.thread.archivedAt !== null || input.thread.deletedAt !== null,
     settled: input.thread.settledOverride === "settled",
   });
@@ -2543,6 +2489,7 @@ function shellFromState(input: {
     latestRunBackgroundWake: input.state.latestRunBackgroundWake,
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
+    ...(input.state.home === undefined ? {} : homeShellFieldsOf(input.state.home)),
     ...(input.state.waitState === undefined
       ? {}
       : {
@@ -8874,6 +8821,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 AND COALESCE(json_extract(payload_json, '$.phase'), 'final_answer') = 'final_answer'
               ORDER BY run_id, ordinal DESC
             `;
+      // Only threads with a pending request have a card to read.
+      const requestThreadIds = rows.flatMap((row) =>
+        row.pending_request_payload_json === null ? [] : [row.thread_id],
+      );
+      const requestCardRows =
+        requestThreadIds.length === 0
+          ? []
+          : yield* sql<PayloadRow & { readonly runtime_request_id: string }>`
+              SELECT request.runtime_request_id, item.payload_json
+              FROM orchestration_v2_projection_runtime_requests AS request
+              JOIN orchestration_v2_projection_turn_items AS item
+                ON item.node_id = request.node_id
+                AND item.type IN ('user_input_request', 'approval_request')
+              WHERE request.thread_id IN (SELECT value FROM json_each(${encodeIdList(requestThreadIds)}))
+                AND request.status = 'pending'
+              ORDER BY item.ordinal DESC
+            `;
       const sessionRows =
         threadIds.length === 0
           ? []
@@ -8882,7 +8846,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               FROM orchestration_v2_projection_provider_sessions
               WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
             `;
-      return { reportRows, sessionRows } satisfies ShellWaitRows;
+      return { reportRows, requestCardRows, sessionRows } satisfies ShellWaitRows;
     });
 
     const shellWaitInputsFromRows = Effect.fnUntraced(function* (rows: ShellWaitRows) {
@@ -8902,13 +8866,36 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           reportTextsByRunId.set(row.run_id, texts);
         }
       }
+      // Newest card first, like the in-memory shell's `requestId` match.
+      const requestAskTextById = new Map<string, string>();
+      for (const row of rows.requestCardRows) {
+        if (requestAskTextById.has(row.runtime_request_id)) continue;
+        const item = yield* decodeTurnItemPayload(row.payload_json).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (
+          (item?.type !== "user_input_request" && item?.type !== "approval_request") ||
+          item.requestId !== row.runtime_request_id
+        ) {
+          continue;
+        }
+        const text =
+          item.type === "user_input_request"
+            ? item.questions[0]?.question
+            : (item.prompt ?? item.reason);
+        if (text !== undefined) requestAskTextById.set(row.runtime_request_id, text);
+      }
       const sessionsByThreadId = new Map<string, Array<ShellWaitSessionRow>>();
       for (const row of rows.sessionRows) {
         const existing = sessionsByThreadId.get(row.thread_id) ?? [];
         existing.push(row);
         sessionsByThreadId.set(row.thread_id, existing);
       }
-      return { reportTextsByRunId, sessionsByThreadId } satisfies ShellWaitInputs;
+      return {
+        reportTextsByRunId,
+        requestAskTextById,
+        sessionsByThreadId,
+      } satisfies ShellWaitInputs;
     });
 
     const runMapsByThreadId = (input: {
@@ -9370,25 +9357,46 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           row.activity_run_status === "starting" ||
           row.activity_run_status === "running" ||
           row.activity_run_status === "waiting";
-        const waitState =
+        const blockedOnThreadWait = deriveBlockedOnThreadWait({
+          activeRun:
+            row.active_run_id === null || row.active_run_status !== "running"
+              ? null
+              : { id: RunId.make(row.active_run_id), status: "running" },
+          turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
+        });
+        const home =
           waitInputs === undefined
             ? undefined
-            : shellWaitStateFromRow({
+            : shellHomeFromRow({
                 thread,
                 latestRunId,
                 latestRunStatus,
                 latestRunCompletedAt,
                 latestUserAuthoredMessageAt,
+                hasActivityRun,
+                blockedOnThreadWait,
+                pendingBackgroundTasks,
+                pendingRuntimeRequest,
+                waitInputs,
+              });
+        const waitState =
+          waitInputs === undefined || home === undefined
+            ? undefined
+            : shellWaitStateFromRow({
+                thread,
+                latestRunId,
+                latestRunStatus,
                 activeRun: activeRunForWait,
                 hasActivityRun,
                 turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
                 pendingBackgroundTasks,
-                pendingRuntimeRequest,
+                home,
                 waitInputs,
               });
         return {
           thread,
           ...(waitState === undefined ? {} : { waitState }),
+          ...(home === undefined ? {} : { home }),
           latestRunId,
           latestRunStatus,
           latestRunRequestedAt,
@@ -9403,13 +9411,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           latestRunStopRequested,
           latestRunBackgroundWake,
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
-          blockedOnThreadWait: deriveBlockedOnThreadWait({
-            activeRun:
-              row.active_run_id === null || row.active_run_status !== "running"
-                ? null
-                : { id: RunId.make(row.active_run_id), status: "running" },
-            turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
-          }),
+          blockedOnThreadWait,
           activityRunStartedAt:
             row.activity_run_started_at === null
               ? null
