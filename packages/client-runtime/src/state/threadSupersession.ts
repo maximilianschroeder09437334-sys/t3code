@@ -84,3 +84,57 @@ export function resolveChainPredecessorsByHeadKey<
   }
   return grouped;
 }
+
+/**
+ * Every earlier thread of the chain that leads into `active`, nearest predecessor first (newest
+ * first). Works for a head and for a member in the middle of a chain. Archived and deleted threads
+ * end a branch of the walk, the way they end a chain. Siblings that share a successor list the
+ * one created last first.
+ */
+export function resolveThreadPredecessors<
+  T extends SupersessionShell & {
+    readonly environmentId: EnvironmentId;
+    readonly createdAt?: string | undefined;
+  },
+>(
+  threads: ReadonlyArray<T>,
+  active: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
+): ReadonlyArray<T> {
+  const predecessorsBySuccessorKey = new Map<string, T[]>();
+  for (const thread of threads) {
+    if (thread.environmentId !== active.environmentId) continue;
+    if (thread.supersededBy == null || thread.archivedAt != null || thread.deletedAt != null) {
+      continue;
+    }
+    const key = scopedThreadKey({
+      environmentId: thread.environmentId,
+      threadId: thread.supersededBy.threadId,
+    });
+    const members = predecessorsBySuccessorKey.get(key);
+    if (members === undefined) predecessorsBySuccessorKey.set(key, [thread]);
+    else members.push(thread);
+  }
+  if (predecessorsBySuccessorKey.size === 0) return [];
+  const result: T[] = [];
+  const seen = new Set<ThreadId>([active.threadId]);
+  let level: ReadonlyArray<ThreadId> = [active.threadId];
+  while (level.length > 0) {
+    const next: ThreadId[] = [];
+    for (const threadId of level) {
+      const members = predecessorsBySuccessorKey.get(
+        scopedThreadKey({ environmentId: active.environmentId, threadId }),
+      );
+      if (members === undefined) continue;
+      const ordered = members
+        .filter((member) => !seen.has(member.id))
+        .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+      for (const member of ordered) {
+        seen.add(member.id);
+        result.push(member);
+        next.push(member.id);
+      }
+    }
+    level = next;
+  }
+  return result;
+}

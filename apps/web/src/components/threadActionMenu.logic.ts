@@ -5,6 +5,7 @@ export type ThreadActionMenuId =
   | "mute"
   | "unmute"
   | "find"
+  | "show-predecessors"
   | "new-thread-on-branch"
   | "filter-by-project"
   | "turn-into-project"
@@ -72,6 +73,8 @@ export function buildDraftActionMenuItems(options: {
 export interface ThreadActionMenuState {
   readonly canOperate: boolean;
   readonly canFind?: boolean;
+  /** Earlier threads of this thread's chain; the menu item only shows when there are some. */
+  readonly predecessorCount?: number | undefined;
   readonly branch: string | null;
   readonly projectFilter: {
     readonly label: string;
@@ -105,6 +108,7 @@ export interface ThreadActionMenuState {
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
     "find",
+    "show-predecessors",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -123,6 +127,9 @@ export function buildThreadActionMenuItems(
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: "Find in thread", icon: "text-search" }]
+      : []),
+    ...((state.predecessorCount ?? 0) > 0
+      ? [{ id: "show-predecessors" as const, label: "Show predecessors" }]
       : []),
     ...(state.branch
       ? [

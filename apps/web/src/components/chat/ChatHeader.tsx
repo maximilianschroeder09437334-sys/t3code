@@ -11,6 +11,11 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
+import {
+  NO_PREDECESSORS_LABEL,
+  threadPredecessorEntries,
+  threadTitlePrimaryAction,
+} from "@t3tools/client-runtime/state/thread-predecessors";
 import { ChevronDownIcon, HomeIcon } from "lucide-react";
 import {
   memo,
@@ -23,10 +28,12 @@ import {
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
 import { MiddleTruncate } from "../ui/middle-truncate";
+import { Popover, PopoverPopup } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
+import { useThreadShells } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
@@ -200,15 +207,32 @@ export const ChatHeader = memo(function ChatHeader({
       }
     });
   };
+  const threadShells = useThreadShells(isServerThread);
+  const predecessors = threadPredecessorEntries(threadShells, {
+    environmentId: activeThreadEnvironmentId,
+    threadId: activeThreadId,
+  });
+  const [predecessorsOpenFor, setPredecessorsOpenFor] = useState<string | null>(null);
+  const titleButtonRef = useRef<HTMLButtonElement>(null);
+  const activeThreadKey = `${activeThreadEnvironmentId}:${activeThreadId}`;
+  // Tied to the thread it opened for, so it closes itself when the header moves to another thread.
+  const predecessorsOpen = predecessors.length > 0 && predecessorsOpenFor === activeThreadKey;
   const { openMenu, closeMenu } = useThreadActionMenu({
     threadRef: isServerThread ? activeThreadRef : null,
     projectCwd: activeProjectCwd,
     onStartRename: startRename,
     onFind: onFindInThread,
     canShareWithGuest,
+    predecessorCount: predecessors.length,
+    onShowPredecessors: () => setPredecessorsOpenFor(activeThreadKey),
   });
-  const openMenuFromTitle = (event: ReactMouseEvent<HTMLButtonElement>) => {
+  // Click or Enter/Space lists the earlier threads; with none it opens the options, so it is never dead.
+  const handleTitleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
     if (isTrailingDoubleClick(event.detail)) return;
+    if (threadTitlePrimaryAction(predecessors.length) === "predecessors") {
+      setPredecessorsOpenFor((current) => (current === activeThreadKey ? null : activeThreadKey));
+      return;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     openMenu({ x: rect.left, y: rect.bottom + 4 });
   };
@@ -217,26 +241,31 @@ export const ChatHeader = memo(function ChatHeader({
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if ((event.target as HTMLElement).closest("[data-thread-title-chevron]") !== null) return;
     closeMenu();
+    setPredecessorsOpenFor(null);
     startRename();
   };
   const handleHeaderContextMenu = (event: ReactMouseEvent) => {
     if (renamingTitle !== null) return;
     if (!isServerThread && onOpenProjectSettings === undefined) return;
     event.preventDefault();
+    // Shift+F10 and the context-menu key report no pointer position; anchor those to the title.
+    const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+    const titleRect = fromKeyboard ? titleButtonRef.current?.getBoundingClientRect() : undefined;
+    const position = titleRect
+      ? { x: titleRect.left, y: titleRect.bottom + 4 }
+      : { x: event.clientX, y: event.clientY };
     if (!isServerThread) {
       const api = readLocalApi();
       if (!api) return;
       void api.contextMenu
-        .show([{ id: "project-settings", label: "Project settings", icon: "settings" }], {
-          x: event.clientX,
-          y: event.clientY,
-        })
+        .show([{ id: "project-settings", label: "Project settings", icon: "settings" }], position)
         .then((action) => {
           if (action === "project-settings") onOpenProjectSettings?.();
         });
       return;
     }
-    openMenu({ x: event.clientX, y: event.clientY });
+    setPredecessorsOpenFor(null);
+    openMenu(position);
   };
   const handleRenameKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -368,10 +397,16 @@ export const ChatHeader = memo(function ChatHeader({
               <TooltipTrigger
                 render={
                   <button
+                    ref={titleButtonRef}
                     type="button"
-                    aria-label={`Thread actions for ${activeThreadTitle}`}
-                    aria-haspopup="menu"
-                    onClick={openMenuFromTitle}
+                    aria-label={
+                      predecessors.length > 0
+                        ? `Earlier threads for ${activeThreadTitle}`
+                        : `Thread actions for ${activeThreadTitle}`
+                    }
+                    aria-haspopup={predecessors.length > 0 ? "dialog" : "menu"}
+                    aria-expanded={predecessors.length > 0 ? predecessorsOpen : undefined}
+                    onClick={handleTitleClick}
                     onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
                     className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   />
@@ -404,6 +439,48 @@ export const ChatHeader = memo(function ChatHeader({
               <TooltipPopup side="top">{activeThreadTitle}</TooltipPopup>
             </Tooltip>
           )}
+          {renamingTitle === null && isServerThread ? (
+            <Popover
+              open={predecessorsOpen}
+              onOpenChange={(open, details) => {
+                // A press on the title is its own toggle; closing here too would reopen it on click.
+                const target = details.event.target;
+                if (!open && target instanceof Node && titleButtonRef.current?.contains(target)) {
+                  return;
+                }
+                setPredecessorsOpenFor(open ? activeThreadKey : null);
+              }}
+            >
+              <PopoverPopup
+                anchor={titleButtonRef}
+                align="start"
+                width="md"
+                padding="compact"
+                data-testid="thread-predecessors-popover"
+              >
+                <ul aria-label="Earlier threads" className="flex w-full flex-col text-sm">
+                  {predecessors.length === 0 ? (
+                    <li className="px-1 py-1 text-muted-foreground">{NO_PREDECESSORS_LABEL}</li>
+                  ) : (
+                    predecessors.map((entry) => (
+                      <li key={entry.threadId}>
+                        <button
+                          type="button"
+                          className="block w-full truncate rounded-sm px-1 py-1 text-left hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                          onClick={() => {
+                            setPredecessorsOpenFor(null);
+                            onOpenThread(entry.threadId);
+                          }}
+                        >
+                          {entry.text}
+                        </button>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              </PopoverPopup>
+            </Popover>
+          ) : null}
           {renamingTitle === null && isServerThread ? (
             <ThreadWaitingPill waiter={activeThreadRef} />
           ) : null}

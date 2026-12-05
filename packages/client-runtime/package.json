@@ -419,6 +419,10 @@
       "types": "./src/state/threadSupersession.ts",
       "default": "./src/state/threadSupersession.ts"
     },
+    "./state/thread-predecessors": {
+      "types": "./src/state/threadPredecessors.ts",
+      "default": "./src/state/threadPredecessors.ts"
+    },
     "./state/thread-settled": {
       "types": "./src/state/threadSettled.ts",
       "default": "./src/state/threadSettled.ts"

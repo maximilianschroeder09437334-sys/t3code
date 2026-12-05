@@ -17,7 +17,12 @@ import {
   runAfterModalDismiss,
 } from "./threadHeader.logic";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useSideChats } from "../../state/entities";
+import {
+  NO_PREDECESSORS_LABEL,
+  threadPredecessorEntries,
+  threadTitlePrimaryAction,
+} from "@t3tools/client-runtime/state/thread-predecessors";
+import { useSideChats, useThreadShells } from "../../state/entities";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import {
@@ -58,7 +63,9 @@ export function ThreadHeader(props: {
   const openHome = useOpenHome();
   const insets = useSafeAreaInsets();
   const isAndroid = Platform.OS === "android";
-  const [sheet, setSheet] = useState<"details" | "surfaces" | "surface-list" | null>(null);
+  const [sheet, setSheet] = useState<
+    "details" | "surfaces" | "surface-list" | "predecessors" | null
+  >(null);
   const [skipDismissAnimation, setSkipDismissAnimation] = useState(false);
   const [pendingDismissedAction, setPendingDismissedAction] = useState<(() => void) | null>(null);
   const threadRef = {
@@ -66,6 +73,7 @@ export function ThreadHeader(props: {
     threadId: ThreadId.make(String(props.gitControls.threadId)),
   };
   const sideChats = useSideChats(threadRef);
+  const predecessors = threadPredecessorEntries(useThreadShells(), threadRef);
   const surfaceKey = `${String(threadRef.environmentId)}:${String(threadRef.threadId)}`;
   const surfaceTabs = useMobileSidePanelTabs(surfaceKey);
   const openLinkedThread = useOpenLinkedThread();
@@ -166,6 +174,27 @@ export function ThreadHeader(props: {
     dismiss();
     props.onOpenGitInspector();
   };
+  // Android's title is the only one that takes touches: tap lists earlier threads, long-press opens
+  // the options sheet. iOS has a native title, so both live in the Thread details sheet there.
+  const titleContent = isAndroid ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${props.title}. ${predecessors.length > 0 ? "Show earlier threads" : "Thread details"}`}
+      onPress={() =>
+        setSheet(
+          threadTitlePrimaryAction(predecessors.length) === "predecessors"
+            ? "predecessors"
+            : "details",
+        )
+      }
+      onLongPress={() => setSheet("details")}
+      className="active:opacity-70"
+    >
+      <AppText textRole="title" numberOfLines={1} className="text-header-foreground">
+        {props.title}
+      </AppText>
+    </Pressable>
+  ) : undefined;
   const surfaceRow = (label: string, icon: string, onPress?: () => void, reason?: string) => (
     <Pressable
       key={label}
@@ -334,9 +363,11 @@ export function ThreadHeader(props: {
           <AppText className="text-lg font-semibold text-foreground">
             {sheet === "details"
               ? "Thread details"
-              : sheet === "surface-list"
-                ? "Open a surface"
-                : "Surfaces"}
+              : sheet === "predecessors"
+                ? "Earlier threads"
+                : sheet === "surface-list"
+                  ? "Open a surface"
+                  : "Surfaces"}
           </AppText>
           <Pressable
             accessibilityRole="button"
@@ -419,6 +450,14 @@ export function ThreadHeader(props: {
                     mergeBackItem.subtitle,
                   )
                 : null}
+              {predecessors.length > 0
+                ? surfaceRow(
+                    `Show predecessors · ${predecessors.length}`,
+                    "bubble.left",
+                    () => setSheet("predecessors"),
+                    "Earlier threads this one continues",
+                  )
+                : null}
               {surfaceRow(
                 `Previous agents · ${props.previousAgentCount ?? 0}`,
                 "person.2",
@@ -454,6 +493,22 @@ export function ThreadHeader(props: {
                 </View>
               </View>
             </>
+          ) : sheet === "predecessors" ? (
+            predecessors.length === 0 ? (
+              <AppText className="px-4 py-6 text-center text-sm text-foreground-muted">
+                {NO_PREDECESSORS_LABEL}
+              </AppText>
+            ) : (
+              predecessors.map((entry) =>
+                surfaceRow(entry.text, "bubble.left", () => {
+                  dismiss();
+                  openLinkedThread({
+                    environmentId: String(entry.environmentId),
+                    threadId: String(entry.threadId),
+                  });
+                }),
+              )
+            )
           ) : sheet === "surface-list" ? (
             <>
               {surfaceRow("Thread details", "list.number", () => setSheet("details"))}
@@ -510,6 +565,7 @@ export function ThreadHeader(props: {
     <>
       <AppBar
         title={props.title}
+        titleContent={titleContent}
         subtitle={props.subtitle}
         onBackToList={goBack}
         onCompose={props.draft ? undefined : startNewTask}

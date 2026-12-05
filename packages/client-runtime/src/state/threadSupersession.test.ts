@@ -4,6 +4,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   resolveChainPredecessorsByHeadKey,
   resolveLiveSuccessorsByThreadKey,
+  resolveThreadPredecessors,
 } from "./threadSupersession.ts";
 
 const environmentId = EnvironmentId.make("environment-test");
@@ -79,5 +80,38 @@ describe("chain head and predecessors", () => {
     expect(resolveChainPredecessorsByHeadKey([shell("p", supersededBy("gone"))]).size).toBe(0);
     const archived = shell("old", { ...supersededBy("s"), archivedAt: "2026-11-21T00:00:00.000Z" });
     expect(resolveChainPredecessorsByHeadKey([archived, shell("s")]).size).toBe(0);
+  });
+});
+
+describe("resolveThreadPredecessors", () => {
+  const active = (id: string) => ({ environmentId, threadId: ThreadId.make(id) });
+  const ids = (list: ReadonlyArray<{ readonly id: string }>) => list.map((thread) => thread.id);
+
+  it("lists a head's earlier threads nearest first, and a middle member's own earlier ones", () => {
+    const threads = [shell("p0", supersededBy("p1")), shell("p1", supersededBy("s")), shell("s")];
+    expect(ids(resolveThreadPredecessors(threads, active("s")))).toEqual(["p1", "p0"]);
+    expect(ids(resolveThreadPredecessors(threads, active("p1")))).toEqual(["p0"]);
+  });
+
+  it("is empty for the first thread of a chain and for a thread with no chain", () => {
+    const threads = [shell("p0", supersededBy("s")), shell("s"), shell("alone")];
+    expect(resolveThreadPredecessors(threads, active("p0"))).toEqual([]);
+    expect(resolveThreadPredecessors(threads, active("alone"))).toEqual([]);
+    expect(resolveThreadPredecessors([], active("s"))).toEqual([]);
+  });
+
+  it("puts the newest of two sibling predecessors first and skips archived ones", () => {
+    const threads = [
+      shell("old", { ...supersededBy("s"), createdAt: "2026-12-01T00:00:00.000Z" }),
+      shell("new", { ...supersededBy("s"), createdAt: "2026-12-02T00:00:00.000Z" }),
+      shell("gone", { ...supersededBy("s"), archivedAt: "2026-12-03T00:00:00.000Z" }),
+      shell("s"),
+    ];
+    expect(ids(resolveThreadPredecessors(threads, active("s")))).toEqual(["new", "old"]);
+  });
+
+  it("terminates on a supersession cycle", () => {
+    const threads = [shell("a", supersededBy("b")), shell("b", supersededBy("a"))];
+    expect(ids(resolveThreadPredecessors(threads, active("a")))).toEqual(["b"]);
   });
 });

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildThreadActionMenuItems,
+  threadActionRequiresOperate,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -92,4 +96,18 @@ it("offers unmute by default and mute after a thread opts into routine updates",
       (item) => item.id === "unmute",
     )?.disabled,
   ).toBe(true);
+});
+
+describe("show-predecessors menu item", () => {
+  it("shows Show predecessors only when the thread has earlier threads", () => {
+    const ids = (predecessorCount?: number) =>
+      buildThreadActionMenuItems({ ...baseState, predecessorCount }).map((item) => item.id);
+    expect(ids(2)).toContain("show-predecessors");
+    expect(ids(0)).not.toContain("show-predecessors");
+    expect(ids(undefined)).not.toContain("show-predecessors");
+  });
+
+  it("keeps Show predecessors available to read-only clients", () => {
+    expect(threadActionRequiresOperate("show-predecessors")).toBe(false);
+  });
 });
