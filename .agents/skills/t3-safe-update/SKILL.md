@@ -82,10 +82,11 @@ Settings (About) and a composer banner offer "Install update" for a built instal
 calling `t3_safe_update`. Set `T3CODE_SAFE_UPDATE_READY_DIR` to a folder, then after a verified
 desktop build run
 `node scripts/write-ready-update-manifest.ts --installer <T3-Code-x.y.z-x64.exe>` (version and
-source head come from the `artifact-verification.json` beside or above the installer). It writes
-`ready-update.json` there; the button shows while its version differs from the running one. The
-click runs this same flow with the user as issuer, and the installer's hash is checked again at
-queue time.
+source head come from the `artifact-verification.json` beside or above the installer). It copies
+the installer into that folder (replacing the previous ready one) and writes `ready-update.json`
+there; the button shows while that version is newer than the running one, and only for an `.exe`
+inside the folder. The click runs this same flow with the user as issuer, and the installer's hash
+is checked again at queue time.
 
 ## Remotely
 

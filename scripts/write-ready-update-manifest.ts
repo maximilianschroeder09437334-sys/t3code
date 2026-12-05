@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off
 // Marks a verified desktop installer as the ready build that Settings' "Install update" offers.
-// It writes `ready-update.json` into the folder named by T3CODE_SAFE_UPDATE_READY_DIR (or --dir).
+// It copies the installer into the folder named by T3CODE_SAFE_UPDATE_READY_DIR (or --dir), which
+// the server only offers installers from, and writes `ready-update.json` beside it.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -43,21 +44,45 @@ export function writeReadyUpdateManifest(input: {
   const sourceHead =
     input.sourceHead ??
     (typeof verification.sourceHead === "string" ? verification.sourceHead : undefined);
+  const dir = NodePath.resolve(input.dir);
+  NodeFS.mkdirSync(dir, { recursive: true });
+  const target = NodePath.join(dir, READY_UPDATE_MANIFEST);
+  const previous = readPreviousInstaller(target, dir);
+  const fileName = NodePath.basename(installerPath);
+  const placed = NodePath.join(dir, fileName);
+  if (NodePath.relative(placed, installerPath) !== "") {
+    NodeFS.copyFileSync(installerPath, `${placed}.tmp`);
+    NodeFS.renameSync(`${placed}.tmp`, placed);
+  }
   const manifest = {
-    installerPath,
-    sha256: NodeCrypto.createHash("sha256")
-      .update(NodeFS.readFileSync(installerPath))
-      .digest("hex"),
+    installerPath: fileName,
+    sha256: NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(placed)).digest("hex"),
     version,
     ...(sourceHead === undefined ? {} : { sourceHead }),
     builtAt: (input.now ?? new Date()).toISOString(),
   };
-  NodeFS.mkdirSync(input.dir, { recursive: true });
-  const target = NodePath.join(input.dir, READY_UPDATE_MANIFEST);
   const temp = `${target}.${process.pid}.tmp`;
   NodeFS.writeFileSync(temp, `${JSON.stringify(manifest, null, 2)}\n`);
   NodeFS.renameSync(temp, target);
+  // The folder keeps only the ready build: drop the installer the replaced manifest offered.
+  if (previous !== undefined && previous !== placed) NodeFS.rmSync(previous, { force: true });
   return { target, manifest };
+}
+
+/** The installer the existing manifest offers, if it lies inside `dir`. */
+function readPreviousInstaller(target: string, dir: string): string | undefined {
+  if (!NodeFS.existsSync(target)) return undefined;
+  try {
+    const { installerPath } = JSON.parse(NodeFS.readFileSync(target, "utf8"));
+    if (typeof installerPath !== "string") return undefined;
+    const resolved = NodePath.resolve(dir, installerPath);
+    const relative = NodePath.relative(dir, resolved);
+    return relative === "" || relative.startsWith("..") || NodePath.isAbsolute(relative)
+      ? undefined
+      : resolved;
+  } catch {
+    return undefined;
+  }
 }
 
 if (import.meta.main) {

@@ -927,15 +927,20 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     function* (input) {
       if (host.platform !== "win32")
         return yield* failWith("t3_safe_update installs desktop builds on Windows hosts only.");
-      const pending = yield* provide(Intent.readPending()).pipe(
-        Effect.mapError((cause) =>
-          failWith("An unreadable update record is pending; nothing was queued.", cause),
-        ),
-      );
-      if (Option.isSome(pending) && !Intent.isTerminal(pending.value.phase))
-        return yield* failWith(
-          `Another T3 Code update (to ${pending.value.targetVersion}) is already ${pending.value.phase.replace("_", " ")}.`,
+      // Checked once up front (cheap fail before hashing) and again under journalLock right before
+      // the intent is recorded, so two concurrent enqueues cannot both pass.
+      const ensureNoneInFlight = Effect.gen(function* () {
+        const pending = yield* provide(Intent.readPending()).pipe(
+          Effect.mapError((cause) =>
+            failWith("An unreadable update record is pending; nothing was queued.", cause),
+          ),
         );
+        if (Option.isSome(pending) && !Intent.isTerminal(pending.value.phase))
+          return yield* failWith(
+            `Another T3 Code update (to ${pending.value.targetVersion}) is already ${pending.value.phase.replace("_", " ")}.`,
+          );
+      });
+      yield* ensureNoneInFlight;
       if (!PLAIN_VERSION.test(input.targetVersion))
         return yield* failWith(`targetVersion "${input.targetVersion}" is not a plain version.`);
       const watchdogScript = Option.getOrUndefined(limits.watchdogScript);
@@ -993,6 +998,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       };
       yield* journalLock.withPermits(1)(
         Effect.gen(function* () {
+          yield* ensureNoneInFlight;
           yield* provide(Intent.withWriter((lease) => Intent.record(intent, lease)));
           const launched = yield* launchWatchdog(intent, watchdogScript).pipe(Effect.result);
           if (launched._tag === "Failure") {

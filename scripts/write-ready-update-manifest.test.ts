@@ -25,7 +25,7 @@ describe("writeReadyUpdateManifest", () => {
       now: new Date("2026-12-05T10:00:00.000Z"),
     });
     expect(manifest).toEqual({
-      installerPath: installer,
+      installerPath: "T3-Code-1.2.3-x64.exe",
       sha256: NodeCrypto.createHash("sha256").update("installer").digest("hex"),
       version: "1.2.3-fork.1",
       sourceHead: "abc123",
@@ -34,6 +34,23 @@ describe("writeReadyUpdateManifest", () => {
     expect(
       JSON.parse(NodeFS.readFileSync(NodePath.join(dir, "ready-update.json"), "utf8")),
     ).toEqual(manifest);
+    expect(NodeFS.readFileSync(NodePath.join(dir, "T3-Code-1.2.3-x64.exe"), "utf8")).toBe(
+      "installer",
+    );
+  });
+
+  it("replaces the previous ready installer in the folder", () => {
+    using stage = tempDir();
+    const dir = NodePath.join(stage.path, "ready");
+    for (const version of ["1.0.0", "1.0.1"]) {
+      const installer = NodePath.join(stage.path, `T3-Code-${version}-x64.exe`);
+      NodeFS.writeFileSync(installer, version);
+      writeReadyUpdateManifest({ installer, dir });
+    }
+    expect(NodeFS.readdirSync(dir).toSorted()).toEqual([
+      "T3-Code-1.0.1-x64.exe",
+      "ready-update.json",
+    ]);
   });
 
   it("falls back to the installer file name and refuses a missing installer", () => {

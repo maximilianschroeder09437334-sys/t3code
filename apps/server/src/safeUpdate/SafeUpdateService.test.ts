@@ -368,11 +368,14 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       const path = yield* Path.Path;
       const dir = path.join(h.baseDir, "ready");
       yield* fs.makeDirectory(dir, { recursive: true });
+      const placed = path.join(dir, "T3-Code-9.9.9-x64.exe");
+      yield* fs.copyFile(h.installerPath, placed);
+      yield* fs.writeFileString(path.join(dir, "notes.txt"), "not an installer");
       if (manifest !== null)
         yield* fs.writeFileString(
           path.join(dir, "ready-update.json"),
           JSON.stringify({
-            installerPath: h.installerPath,
+            installerPath: "T3-Code-9.9.9-x64.exe",
             sha256: h.sha256,
             version: TARGET,
             sourceHead: "abc123",
@@ -381,21 +384,23 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
           }),
         );
       const server = yield* h.boot(FROM, { readyUpdateDir: Option.some(dir) });
-      return { h, server, dir };
+      return { h, server, dir, placed };
     });
 
-    it.effect("offers the build the manifest describes, resolving a relative installer path", () =>
-      Effect.gen(function* () {
-        const { h, server } = yield* setup([], { installerPath: "../T3-Code-9.9.9-x64.exe" });
-        const ready = Option.getOrThrow(yield* server.service.readyBuild);
-        expect(ready).toMatchObject({
-          installerPath: h.installerPath,
-          sha256: h.sha256,
-          version: TARGET,
-          sourceHead: "abc123",
-          builtAt: "2026-12-05T10:00:00.000Z",
-        });
-      }),
+    it.effect(
+      "offers the build the manifest describes, resolving its installer in the folder",
+      () =>
+        Effect.gen(function* () {
+          const { h, server, placed } = yield* setup([]);
+          const ready = Option.getOrThrow(yield* server.service.readyBuild);
+          expect(ready).toMatchObject({
+            installerPath: placed,
+            sha256: h.sha256,
+            version: TARGET,
+            sourceHead: "abc123",
+            builtAt: "2026-12-05T10:00:00.000Z",
+          });
+        }),
     );
 
     it.effect("offers nothing without a manifest or a configured folder", () =>
@@ -410,18 +415,25 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
-    it.effect("ignores a malformed manifest, the running version and a missing installer", () =>
-      Effect.gen(function* () {
-        for (const manifest of [
-          { sha256: "not-a-hash" },
-          { version: FROM },
-          { version: "../evil" },
-          { installerPath: "gone.exe" },
-        ]) {
-          const { server } = yield* setup([], manifest);
-          expect(Option.isNone(yield* server.service.readyBuild)).toBe(true);
-        }
-      }),
+    it.effect(
+      "ignores a malformed manifest, a version not newer, an installer outside the folder",
+      () =>
+        Effect.gen(function* () {
+          const outside = (yield* harness([])).installerPath;
+          for (const manifest of [
+            { sha256: "not-a-hash" },
+            { version: FROM },
+            { version: "9.9.7" },
+            { version: "../evil" },
+            { installerPath: "gone.exe" },
+            { installerPath: "../T3-Code-9.9.9-x64.exe" },
+            { installerPath: outside },
+            { installerPath: "notes.txt" },
+          ]) {
+            const { server } = yield* setup([], manifest);
+            expect(Option.isNone(yield* server.service.readyBuild)).toBe(true);
+          }
+        }),
     );
 
     it.effect("queues the ready build for the user with no issuing thread", () =>
@@ -444,6 +456,21 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* server.service.installReady;
         const refused = yield* server.service.installReady.pipe(Effect.flip);
         expect(refused.reason).toContain("already queued");
+        expect(h.launched).toHaveLength(1);
+      }),
+    );
+
+    it.effect("records only one of two installs started at the same time", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* setup([running(ISSUER)]);
+        const results = yield* Effect.forEach(
+          [server.service.installReady, server.service.installReady],
+          Effect.result,
+          { concurrency: "unbounded" },
+        );
+        expect(results.filter((r) => r._tag === "Success")).toHaveLength(1);
+        const refused = results.find((r) => r._tag === "Failure");
+        expect(refused?._tag === "Failure" && refused.failure.reason).toContain("already queued");
         expect(h.launched).toHaveLength(1);
       }),
     );
