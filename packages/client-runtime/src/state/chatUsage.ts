@@ -1,0 +1,115 @@
+import type {
+  ChatUsage,
+  ChatUsageInput,
+  ChatUsageTotals,
+  EnvironmentId,
+  UsageSummaryInput,
+} from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+
+import type { createServerEnvironmentAtoms } from "./server.ts";
+
+export const CHAT_USAGE_PREVIEW_ROWS = 8;
+const CHAT_USAGE_THREAD_LIMIT = 50;
+
+export interface ChatUsageRow {
+  readonly key: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly totals: ChatUsageTotals;
+}
+
+export interface EnvironmentChatUsage {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly usage: ChatUsage;
+}
+
+export interface ChatUsageEnvironment {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}
+
+/** The period matches the page's: its hour window, else local midnight of its first day up to local midnight after its last day. */
+export function chatUsageInput(window: UsageSummaryInput): ChatUsageInput {
+  // @effect-diagnostics-next-line globalDate:off
+  const dayAfterLast = new Date(`${window.untilDay}T00:00:00`);
+  dayAfterLast.setDate(dayAfterLast.getDate() + 1);
+  return {
+    // @effect-diagnostics-next-line globalDate:off
+    sinceTime: window.sinceTime ?? new Date(`${window.sinceDay}T00:00:00`).toISOString(),
+    untilTime: window.untilTime ?? dayAfterLast.toISOString(),
+    threadLimit: CHAT_USAGE_THREAD_LIMIT,
+  };
+}
+
+/** Merges environments into one list, largest first; names the environment only when several report. */
+export function chatUsageRows(
+  parts: readonly EnvironmentChatUsage[],
+  by: "chat" | "project",
+): readonly ChatUsageRow[] {
+  const multiple = parts.length > 1;
+  const rows = parts.flatMap(({ environmentId, label, usage }): ChatUsageRow[] => {
+    const environmentDetail = multiple ? [label] : [];
+    if (by === "project") {
+      return usage.projects.map((project) => ({
+        key: `${environmentId}:${project.projectId}`,
+        title: project.title || "Untitled project",
+        detail: [
+          `${project.threads} ${project.threads === 1 ? "chat" : "chats"}`,
+          ...environmentDetail,
+        ].join(" · "),
+        totals: project.totals,
+      }));
+    }
+    const projectTitles = new Map(
+      usage.projects.map((project) => [project.projectId, project.title]),
+    );
+    return usage.threads.map((thread) => ({
+      key: `${environmentId}:${thread.threadId}`,
+      title: thread.title || "Untitled chat",
+      detail: [projectTitles.get(thread.projectId) ?? "", ...environmentDetail]
+        .filter((part) => part !== "")
+        .join(" · "),
+      totals: thread.totals,
+    }));
+  });
+  // Hermes lacks toSorted.
+  return [...rows].sort((a, b) => b.totals.totalTokens - a.totals.totalTokens);
+}
+
+/** Per-environment chat usage for one period; the key is the JSON of `{ environments, input }`. */
+export function createChatUsageAtom(
+  server: Pick<ReturnType<typeof createServerEnvironmentAtoms>, "chatUsage">,
+) {
+  return Atom.family((key: string) =>
+    Atom.make((get) => {
+      const { environments, input } = JSON.parse(key) as {
+        environments: readonly ChatUsageEnvironment[];
+        input: ChatUsageInput;
+      };
+      const parts: EnvironmentChatUsage[] = [];
+      let waiting = false;
+      let failed = false;
+      for (const { environmentId, label } of environments) {
+        const result = get(server.chatUsage({ environmentId, input }));
+        waiting ||= result.waiting;
+        failed ||= result._tag === "Failure";
+        const usage = AsyncResult.getOrElse(result, () => null);
+        if (usage !== null) parts.push({ environmentId, label, usage });
+      }
+      return { parts, waiting, failed };
+    }),
+  );
+}
+
+export function chatUsageKey(
+  environments: readonly ChatUsageEnvironment[],
+  window: UsageSummaryInput,
+): string {
+  return JSON.stringify({
+    environments: environments.map(({ environmentId, label }) => ({ environmentId, label })),
+    input: chatUsageInput(window),
+  });
+}
