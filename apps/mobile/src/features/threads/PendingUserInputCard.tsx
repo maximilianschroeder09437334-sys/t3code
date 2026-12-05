@@ -378,7 +378,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       <Button
         label="Submit answers"
         fullWidth
-        tone={allAnswered ? "primary" : "secondary"}
+        tone={allAnswered ? "primary" : "neutral"}
         disabled={!props.canOperateThread || responseDisabled || !allAnswered}
         onPress={() => void props.onSubmit()}
       />

@@ -12,7 +12,8 @@ export interface ButtonProps {
   readonly disabled?: boolean;
   readonly accessibilityHint?: string;
   readonly loading?: boolean;
-  readonly tone?: "primary" | "secondary" | "danger" | "text" | "contrast";
+  /** `neutral` is a grey, inactive look for a primary action that cannot be taken yet. */
+  readonly tone?: "primary" | "secondary" | "danger" | "text" | "contrast" | "neutral";
   readonly fullWidth?: boolean;
   readonly size?: "default" | "compact";
 }
@@ -21,6 +22,7 @@ const TONE_CLASS_NAMES = {
   contrast: ["bg-foreground", "text-screen"],
   primary: ["bg-primary", "text-primary-foreground"],
   secondary: ["bg-secondary", "text-secondary-foreground"],
+  neutral: ["bg-border", "text-foreground-muted"],
   danger: ["bg-danger", "text-danger-foreground"],
   text: ["bg-transparent", "text-primary-text"],
 } as const;
@@ -40,7 +42,7 @@ export function Button(props: ButtonProps) {
         "flex-row items-center justify-center gap-2 rounded-full active:opacity-70",
         props.size === "compact" ? "min-h-10 px-5" : "min-h-12 px-6",
         props.fullWidth ? "w-full" : "self-start",
-        disabled ? "bg-subtle-strong" : containerClassName,
+        disabled && props.tone !== "neutral" ? "bg-subtle-strong" : containerClassName,
       )}
     >
       {props.loading ? (

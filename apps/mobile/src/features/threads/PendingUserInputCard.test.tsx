@@ -318,7 +318,7 @@ it("renders a note field for every question", () => {
 it("keeps Submit disabled until every question has an option or a note", async () => {
   using screen = mountSurvey();
   expect(screen.submit().hasAttribute("disabled")).toBe(true);
-  expect(screen.submit().getAttribute("data-tone")).toBe("secondary");
+  expect(screen.submit().getAttribute("data-tone")).toBe("neutral");
   expect(screen.container.textContent).toContain("0 of 4 answered");
 
   await screen.press(screen.option("q1 option 1"));

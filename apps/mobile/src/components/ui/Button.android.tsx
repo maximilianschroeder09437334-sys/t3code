@@ -24,7 +24,11 @@ export function Button(props: ButtonProps) {
   const { scale, mediumIconSize } = useAndroidControlSizing();
   const tone = props.tone ?? "secondary";
   const Component =
-    tone === "text" ? TextButton : tone === "secondary" ? FilledTonalButton : ComposeButton;
+    tone === "text"
+      ? TextButton
+      : tone === "secondary" || tone === "neutral"
+        ? FilledTonalButton
+        : ComposeButton;
   const containerColor =
     tone === "contrast"
       ? colors["--color-foreground"]
@@ -34,7 +38,9 @@ export function Button(props: ButtonProps) {
           ? colors["--color-danger"]
           : tone === "text"
             ? "#00000000"
-            : colors["--color-secondary"];
+            : tone === "neutral"
+              ? colors["--color-border"]
+              : colors["--color-secondary"];
   const contentColor =
     tone === "contrast"
       ? colors["--color-screen"]
@@ -44,7 +50,9 @@ export function Button(props: ButtonProps) {
           ? colors["--color-danger-foreground"]
           : tone === "text"
             ? colors["--color-primary-text"]
-            : colors["--color-secondary-foreground"];
+            : tone === "neutral"
+              ? colors["--color-foreground-muted"]
+              : colors["--color-secondary-foreground"];
   return (
     <View
       accessible
@@ -77,7 +85,9 @@ export function Button(props: ButtonProps) {
             colors={{
               containerColor,
               contentColor,
-              disabledContainerColor: colors["--color-subtle-strong"],
+              // Neutral keeps its own grey when disabled; the shared disabled colour equals --color-secondary in several themes.
+              disabledContainerColor:
+                tone === "neutral" ? containerColor : colors["--color-subtle-strong"],
               disabledContentColor: colors["--color-foreground-muted"],
             }}
           >
