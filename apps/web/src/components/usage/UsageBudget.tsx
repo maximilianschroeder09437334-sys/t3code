@@ -3,6 +3,7 @@ import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
   budgetStatus,
   parseTokenLimit,
+  tokenLimitInputText,
   USAGE_BUDGET_PRESETS,
   type UsageBudgetScope,
   usageBudgetInput,
@@ -189,7 +190,7 @@ function BudgetEditor({
   readonly onSave: (limitTokens: number) => void;
   readonly onCancel: () => void;
 }) {
-  const [text, setText] = useState(initial === null ? "" : formatTokens(initial));
+  const [text, setText] = useState(initial === null ? "" : tokenLimitInputText(initial));
   const parsed = parseTokenLimit(text);
   return (
     <div className="flex flex-wrap items-center gap-1">
@@ -202,7 +203,7 @@ function BudgetEditor({
         value={text}
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && parsed !== null) onSave(parsed);
+          if (event.key === "Enter" && !busy && parsed !== null) onSave(parsed);
           if (event.key === "Escape") onCancel();
         }}
       />

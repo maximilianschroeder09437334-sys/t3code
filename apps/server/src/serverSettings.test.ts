@@ -681,6 +681,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         // The newest entries survive the cap.
         assert.deepStrictEqual(Object.keys(restored.usageBudgets).slice(0, 1), ["project:p2"]);
         assert.equal(Object.keys(restored.usageBudgets).length, MAX_USAGE_BUDGETS);
+        // Editing the oldest budget keeps it; the next oldest is dropped instead.
+        yield* serverSettings.updateSettings({
+          usageBudgets: {
+            "project:p2": { limitTokens: 20 },
+            "project:p999": { limitTokens: 10 },
+          },
+        });
+        const edited = (yield* readPersisted).usageBudgets;
+        assert.deepStrictEqual(edited["project:p2"], { limitTokens: 20 });
+        assert.equal(edited["project:p3"], undefined);
+        assert.equal(Object.keys(edited).length, MAX_USAGE_BUDGETS);
         assert.deepStrictEqual(restored.usagePriceOverrides, {});
         assert.deepStrictEqual(restored.usageResetPlans, { "env:codex": plan });
       }),

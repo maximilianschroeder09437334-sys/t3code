@@ -3,6 +3,7 @@ import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
   budgetStatus,
   parseTokenLimit,
+  tokenLimitInputText,
   USAGE_BUDGET_PRESETS,
   type UsageBudgetScope,
   usageBudgetInput,
@@ -177,7 +178,9 @@ function BudgetEditor(props: {
   readonly onSave: (limitTokens: number) => void;
   readonly onCancel: () => void;
 }) {
-  const [text, setText] = useState(props.initial === null ? "" : formatTokens(props.initial));
+  const [text, setText] = useState(
+    props.initial === null ? "" : tokenLimitInputText(props.initial),
+  );
   const parsed = parseTokenLimit(text);
   return (
     <View className="gap-2">

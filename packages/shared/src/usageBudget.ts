@@ -27,15 +27,28 @@ export function budgetStatus(
   };
 }
 
-/** Reads "250000", "500k" or "1.5M" as a whole token count; null when it is not a positive amount. */
+const TOKEN_UNITS = { b: 1_000_000_000, m: 1_000_000, k: 1_000 } as const;
+
+/** Reads "250000", "500k", "1.5M" or "2B" as a whole token count; null when it is not a positive amount. */
 export function parseTokenLimit(text: string): number | null {
-  const match = /^(\d+(?:\.\d+)?)\s*([kKmM]?)$/.exec(text.trim().replaceAll(",", ""));
+  const match = /^(\d+(?:\.\d+)?)\s*([kKmMbB]?)$/.exec(text.trim().replaceAll(",", ""));
   if (!match) return null;
   const unit = match[2]?.toLowerCase();
-  const tokens = Math.round(
-    Number(match[1]) * (unit === "m" ? 1_000_000 : unit === "k" ? 1_000 : 1),
-  );
+  const scale = unit === "b" || unit === "m" || unit === "k" ? TOKEN_UNITS[unit] : 1;
+  const tokens = Math.round(Number(match[1]) * scale);
   return Number.isSafeInteger(tokens) && tokens >= 1 ? tokens : null;
+}
+
+/** The editor's starting text: short when that is exact, so saving unchanged keeps the limit. */
+export function tokenLimitInputText(limitTokens: number): string {
+  for (const [unit, scale] of [
+    ["B", TOKEN_UNITS.b],
+    ["M", TOKEN_UNITS.m],
+    ["k", TOKEN_UNITS.k],
+  ] as const) {
+    if (limitTokens >= scale && limitTokens % scale === 0) return `${limitTokens / scale}${unit}`;
+  }
+  return String(limitTokens);
 }
 
 /**

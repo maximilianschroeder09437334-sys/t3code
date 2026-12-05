@@ -653,9 +653,17 @@ export function applyServerSettingsPatch(
     ...(usageBudgetsPatch !== undefined
       ? {
           usageBudgets: Object.fromEntries(
-            Object.entries(mergeSettingsEntries(current.usageBudgets, usageBudgetsPatch)).slice(
-              -MAX_USAGE_BUDGETS,
-            ),
+            // Edited keys move to the end, so the cap drops the least recently edited budgets.
+            Object.entries(
+              mergeSettingsEntries(
+                Object.fromEntries(
+                  Object.entries(current.usageBudgets).filter(
+                    ([key]) => !(key in usageBudgetsPatch),
+                  ),
+                ),
+                usageBudgetsPatch,
+              ),
+            ).slice(-MAX_USAGE_BUDGETS),
           ),
         }
       : {}),

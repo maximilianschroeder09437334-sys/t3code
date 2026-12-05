@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   budgetStatus,
   parseTokenLimit,
+  tokenLimitInputText,
   usageBudgetInput,
   usageBudgetKey,
   usageBudgetTotal,
@@ -31,6 +32,15 @@ describe("parseTokenLimit", () => {
     expect(parseTokenLimit("0")).toBeNull();
     expect(parseTokenLimit("abc")).toBeNull();
     expect(parseTokenLimit("")).toBeNull();
+    expect(parseTokenLimit("2B")).toBe(2_000_000_000);
+  });
+
+  it("starts the editor with text that saves back to the same limit", () => {
+    for (const limit of [1, 999, 1_234_567, 500_000, 2_000_000, 3_000_000_000, 1_500_000]) {
+      expect(parseTokenLimit(tokenLimitInputText(limit))).toBe(limit);
+    }
+    expect(tokenLimitInputText(2_000_000)).toBe("2M");
+    expect(tokenLimitInputText(1_234_567)).toBe("1234567");
   });
 });
 
