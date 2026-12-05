@@ -83,7 +83,7 @@ export const submitHandoff = Effect.fn("CoreHandoff.submit")(function* (
   sourceThreadId: ThreadId,
   input: HandoffInput,
 ) {
-  const handoff = yield* decodeHandoff(input).pipe(
+  const submitted = yield* decodeHandoff(input).pipe(
     Effect.mapError(() =>
       refuse("Invalid handoff; the complete payload must fit in 6000 characters."),
     ),
@@ -104,10 +104,14 @@ export const submitHandoff = Effect.fn("CoreHandoff.submit")(function* (
     thread.linkOrigin !== undefined
   )
     return yield* refuse("This source thread cannot submit a local core handoff.");
-  if (thread.branch !== handoff.state.branch)
+  if (submitted.state.branch != null && thread.branch !== submitted.state.branch)
     return yield* refuse(
       `The handoff branch must match the source thread's known branch; expected "${thread.branch}".`,
     );
+  const handoff: HandoffInput = {
+    ...submitted,
+    state: { ...submitted.state, branch: thread.branch },
+  };
   let target: HandoffRequest["target"];
   if (handoff.target !== undefined && handoff.target.type !== "same") {
     const projectsOwner = yield* Effect.serviceOption(Projects.ProjectStoreV2);

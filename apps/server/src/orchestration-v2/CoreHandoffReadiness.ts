@@ -305,8 +305,6 @@ export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")
       if (records.providerThreads.length === 0)
         unknowns.push(`${records.thread.id}: no provider thread coverage`);
       for (const provider of records.providerThreads) {
-        if (provider.status === "active" || (provider.pendingBackgroundTasks?.length ?? 0) > 0)
-          blockers.push(`${provider.id}: active provider or background tasks`);
         const result =
           provider.providerSessionId === null
             ? null
@@ -336,6 +334,14 @@ export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")
         const threadProbe = yield* probe(
           entry?.runtime.hasPendingBackgroundWorkForThread?.(provider, { includeSubagents: true }),
         );
+        // A live session that reports no pending work outranks a stored roster, which can keep
+        // ids of tasks that ended while no event was recorded.
+        const rosterStale = sessionProbe === false && threadProbe === false;
+        if (
+          provider.status === "active" ||
+          (!rosterStale && (provider.pendingBackgroundTasks?.length ?? 0) > 0)
+        )
+          blockers.push(`${provider.id}: active provider or background tasks`);
         const supported =
           provider.driver === "codex" ||
           provider.driver === "claude" ||

@@ -243,6 +243,8 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
     "child-change",
     "active-child",
     "jobs",
+    "stale-roster",
+    "live-roster",
     "approval",
     "queued",
     "provider-missing",
@@ -531,6 +533,14 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
               runs: scenario === "active-child" ? [run] : [],
             } as never;
           if (scenario === "missing-array") return { ...records, runs: undefined } as never;
+          if (scenario === "stale-roster" || scenario === "live-roster")
+            return {
+              ...records,
+              providerThreads: records.providerThreads.map((provider) => ({
+                ...provider,
+                pendingBackgroundTasks: [{ kind: "command", taskId: "ended-task" }],
+              })),
+            } as never;
           if (scenario === "unborn-checkpoint-change")
             return {
               ...records,
@@ -661,7 +671,7 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
                               ? undefined
                               : scenario === "probe-error"
                                 ? Effect.die("fixture probe failure")
-                                : Effect.succeed(scenario === "jobs"),
+                                : Effect.succeed(scenario === "jobs" || scenario === "live-roster"),
                           hasPendingBackgroundWorkForThread: () => Effect.succeed(false),
                         } as never,
                       }),
@@ -713,6 +723,7 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
           "dirty",
           "active-child",
           "jobs",
+          "live-roster",
           "approval",
           "queued",
           "run-change",

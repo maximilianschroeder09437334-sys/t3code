@@ -18,7 +18,8 @@ export const HandoffInput = Schema.Struct({
     Schema.Struct({ decision: TrimmedNonEmptyString, why: TrimmedNonEmptyString }),
   ),
   state: Schema.Struct({
-    branch: Schema.NullOr(TrimmedNonEmptyString),
+    // Omitted or null means "the thread's current branch"; the server fills it in.
+    branch: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
     commits: Schema.Array(TrimmedNonEmptyString),
     verified: Schema.Array(TrimmedNonEmptyString),
   }),
