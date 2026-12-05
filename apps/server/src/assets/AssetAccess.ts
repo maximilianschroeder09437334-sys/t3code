@@ -55,6 +55,7 @@ import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import { currentReadyApk } from "../safeUpdate/SafeUpdateReadyApk.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { toWslDrivePath } from "../workspace/wslDrivePath.ts";
@@ -174,6 +175,13 @@ const AssetClaimsSchema = Schema.Union([
     threadId: ThreadId,
     itemId: TurnItemId,
     index: Schema.Number,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("ready-apk"),
+    /** The offer this URL was minted for; a replaced APK no longer serves under it. */
+    sha256: Schema.String,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -542,6 +550,31 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
   },
 );
 
+const signAssetClaims = Effect.fnUntraced(function* (claims: AssetClaims) {
+  const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
+  const signer = yield* AssetSigner.AssetSigner;
+  const signature = yield* signer.sign(encodedPayload);
+  return `${encodedPayload}.${signature}`;
+});
+
+/** A signed download URL for the ready APK, or none when nothing is on offer. */
+export const issueReadyApkUrl = Effect.fn("AssetAccess.issueReadyApkUrl")(function* () {
+  const path = yield* Path.Path;
+  const ready = yield* currentReadyApk;
+  if (Option.isNone(ready)) return Option.none();
+  const expiresAt = (yield* Clock.currentTimeMillis) + ASSET_TOKEN_TTL_MS;
+  const token = yield* signAssetClaims({
+    version: 1,
+    kind: "ready-apk",
+    sha256: ready.value.sha256,
+    expiresAt,
+  });
+  return Option.some({
+    relativeUrl: `${ASSET_ROUTE_PREFIX}/${token}/${encodeURIComponent(path.basename(ready.value.apkPath))}`,
+    expiresAt,
+  });
+});
+
 export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;
@@ -875,14 +908,9 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       Math.ceil(expiresAt / HTML_ATTACHMENT_TOKEN_BUCKET_MS) * HTML_ATTACHMENT_TOKEN_BUCKET_MS;
     claims = { ...claims, expiresAt };
   }
-  const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
-  const signer = yield* AssetSigner.AssetSigner;
-  const signature = yield* signer
-    .sign(encodedPayload)
-    .pipe(
-      Effect.mapError((cause) => new AssetSigningKeyLoadError({ resource: input.resource, cause })),
-    );
-  const token = `${encodedPayload}.${signature}`;
+  const token = yield* signAssetClaims(claims).pipe(
+    Effect.mapError((cause) => new AssetSigningKeyLoadError({ resource: input.resource, cause })),
+  );
   return {
     relativeUrl: `${ASSET_ROUTE_PREFIX}/${token}/${encodeURIComponent(fileName)}`,
     expiresAt,
@@ -937,6 +965,20 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
           ...(claims.fileName !== undefined ? { fileName: claims.fileName } : {}),
           ...(claims.mimeType !== undefined ? { mimeType: claims.mimeType } : {}),
           ...(claims.renderIntent === "mcp-app" ? { renderIntent: "mcp-app" as const } : {}),
+        } satisfies ResolvedAsset)
+      : null;
+  }
+
+  if (claims.kind === "ready-apk") {
+    const ready = yield* currentReadyApk;
+    const path = yield* Path.Path;
+    return Option.isSome(ready) && ready.value.sha256 === claims.sha256
+      ? ({
+          kind: "file",
+          path: ready.value.apkPath,
+          download: true,
+          fileName: path.basename(ready.value.apkPath),
+          mimeType: "application/vnd.android.package-archive",
         } satisfies ResolvedAsset)
       : null;
   }

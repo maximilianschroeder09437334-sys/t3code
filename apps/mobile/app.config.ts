@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - config runs under Node before the app exists.
+import * as NodeChildProcess from "node:child_process";
+
 import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
@@ -31,6 +34,23 @@ const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 const observeEndpointUrl = repoEnv.T3CODE_RELAY_URL?.trim()
   ? new URL("/v1/mobile/observe", repoEnv.T3CODE_RELAY_URL.trim()).toString()
   : "https://observe.invalid";
+
+// The phone compares this with the build the PC offers (apps/server safeUpdate/SafeUpdateReadyApk).
+// Every Maxi build shares one version code, so the commit is the identity. Without one, no update is offered.
+function resolveApkBuildId() {
+  const fromEnv = repoEnv.T3CODE_APK_BUILD_ID?.trim();
+  if (fromEnv) return fromEnv;
+  try {
+    return NodeChildProcess.execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    }).trim();
+  } catch {
+    return undefined;
+  }
+}
+const apkBuildId = isMaxiAndroidBuild ? resolveApkBuildId() : undefined;
 
 const fromRepoRoot = (relativePath: string) => `../../${relativePath}`;
 const androidAdaptiveForeground = "./assets/android-icon-foreground.png";
@@ -329,6 +349,8 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: true,
     // expo-sensors declares this for its pedometer, which the app does not use.
     blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
+    // Lets the app hand a downloaded update to the package installer; only the sideloaded build updates itself.
+    ...(isMaxiAndroidBuild ? { permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] } : {}),
     intentFilters: [
       {
         action: "VIEW",
@@ -485,6 +507,7 @@ const config: ExpoConfig = {
       process.env.T3CODE_FEATURE_SECRETS?.trim().toLowerCase() ?? "",
     ),
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    ...(apkBuildId === undefined ? {} : { apkBuildId, apkBuiltAt: new Date().toISOString() }),
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },

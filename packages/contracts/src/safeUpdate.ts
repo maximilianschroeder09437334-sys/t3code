@@ -26,3 +26,35 @@ export class SafeUpdateInstallError extends Schema.TaggedError<SafeUpdateInstall
   "SafeUpdateInstallError",
   { message: Schema.String },
 ) {}
+
+const Sha256Hex = Schema.String.check(Schema.isPattern(/^[0-9a-fA-F]{64}$/));
+
+/** An Android build waiting to be downloaded by the phone app. Holds no server path. */
+export const SafeUpdateReadyApk = Schema.Struct({
+  /** The git commit the APK was built from; the running app embeds its own to compare. */
+  buildId: TrimmedNonEmptyString,
+  versionName: TrimmedNonEmptyString,
+  versionCode: Schema.Int,
+  sha256: Sha256Hex,
+  sizeBytes: Schema.Int,
+  builtAt: IsoDateTime,
+});
+export type SafeUpdateReadyApk = typeof SafeUpdateReadyApk.Type;
+
+export const SafeUpdateReadyApkResult = Schema.Struct({
+  /** Null when no ready APK folder is configured or its manifest is unusable. */
+  apk: Schema.NullOr(SafeUpdateReadyApk),
+});
+export type SafeUpdateReadyApkResult = typeof SafeUpdateReadyApkResult.Type;
+
+export const SafeUpdateReadyApkDownloadResult = Schema.Struct({
+  /** A signed asset URL; resolve it against the environment's HTTP base URL. */
+  relativeUrl: TrimmedNonEmptyString,
+  expiresAt: Schema.Number,
+});
+export type SafeUpdateReadyApkDownloadResult = typeof SafeUpdateReadyApkDownloadResult.Type;
+
+export class SafeUpdateReadyApkError extends Schema.TaggedError<SafeUpdateReadyApkError>()(
+  "SafeUpdateReadyApkError",
+  { message: Schema.String },
+) {}

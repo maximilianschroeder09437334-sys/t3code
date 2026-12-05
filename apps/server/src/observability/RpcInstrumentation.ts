@@ -249,6 +249,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.upstreamUpdatesRollbackPoints]: "upstreamUpdates",
   [WS_METHODS.safeUpdateReadyBuild]: "safeUpdate",
   [WS_METHODS.safeUpdateInstallReady]: "safeUpdate",
+  [WS_METHODS.safeUpdateReadyApk]: "safeUpdate",
+  [WS_METHODS.safeUpdateReadyApkDownload]: "safeUpdate",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",

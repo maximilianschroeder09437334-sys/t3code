@@ -3,6 +3,9 @@ import { UpstreamRollbackPoints, UpstreamUpdateStatus } from "./upstreamUpdates.
 import {
   SafeUpdateInstallError,
   SafeUpdateInstallReadyResult,
+  SafeUpdateReadyApkDownloadResult,
+  SafeUpdateReadyApkError,
+  SafeUpdateReadyApkResult,
   SafeUpdateReadyBuildResult,
 } from "./safeUpdate.ts";
 import { WebPushSubscription, WebPushInfo, WebPushError } from "./webPush.ts";
@@ -698,6 +701,8 @@ export const WS_METHODS = {
   upstreamUpdatesRollbackPoints: "upstreamUpdates.rollbackPoints",
   safeUpdateReadyBuild: "safeUpdate.readyBuild",
   safeUpdateInstallReady: "safeUpdate.installReady",
+  safeUpdateReadyApk: "safeUpdate.readyApk",
+  safeUpdateReadyApkDownload: "safeUpdate.readyApkDownload",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2043,6 +2048,18 @@ const WsSafeUpdateInstallReadyRpc = Rpc.make(WS_METHODS.safeUpdateInstallReady, 
   error: Schema.Union([SafeUpdateInstallError, EnvironmentAuthorizationError]),
 });
 
+const WsSafeUpdateReadyApkRpc = Rpc.make(WS_METHODS.safeUpdateReadyApk, {
+  payload: Schema.Struct({}),
+  success: SafeUpdateReadyApkResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsSafeUpdateReadyApkDownloadRpc = Rpc.make(WS_METHODS.safeUpdateReadyApkDownload, {
+  payload: Schema.Struct({}),
+  success: SafeUpdateReadyApkDownloadResult,
+  error: Schema.Union([SafeUpdateReadyApkError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -2571,6 +2588,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsUpstreamUpdatesRollbackPointsRpc,
   WsSafeUpdateReadyBuildRpc,
   WsSafeUpdateInstallReadyRpc,
+  WsSafeUpdateReadyApkRpc,
+  WsSafeUpdateReadyApkDownloadRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

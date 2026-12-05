@@ -14,6 +14,7 @@ import {
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@t3tools/shared/projectFavicon";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import { describe, expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -34,7 +35,13 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  issueReadyApkUrl,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -186,6 +193,54 @@ describe("AssetAccess", () => {
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     );
   });
+
+  it.effect("serves the ready APK as a ranged download, and only the offer it was minted for", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ready-apk-asset-" });
+      const writeManifest = (sha256: string) =>
+        fs.writeFileString(
+          path.join(dir, "ready-apk.json"),
+          JSON.stringify({
+            apkPath: "app.apk",
+            sha256,
+            buildId: "abc123",
+            versionName: "2.2.9",
+            versionCode: 17,
+            builtAt: "2026-12-05T10:00:00.000Z",
+          }),
+        );
+      yield* fs.writeFileString(path.join(dir, "app.apk"), "apk-bytes-0123");
+      yield* writeManifest("a".repeat(64));
+      const env = ConfigProvider.layer(
+        ConfigProvider.fromEnv({ env: { T3CODE_SAFE_UPDATE_READY_APK_DIR: dir } }),
+      );
+
+      yield* Effect.gen(function* () {
+        const minted = yield* issueReadyApkUrl();
+        if (minted._tag !== "Some") throw new Error("Expected a download URL");
+        const suffix = minted.value.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+        const separator = suffix.indexOf("/");
+        expect(suffix.slice(separator + 1)).toBe("app.apk");
+        expect(minted.value.relativeUrl).not.toContain(dir);
+        const token = suffix.slice(0, separator);
+        const asset = yield* resolveAsset(token, "app.apk");
+        if (asset?.kind !== "file") throw new Error("Expected the APK file");
+        const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset, "bytes=4-8"));
+        expect(response.status).toBe(206);
+        expect(response.headers.get("content-range")).toBe("bytes 4-8/14");
+        expect(response.headers.get("content-disposition")).toContain('filename="app.apk"');
+        expect(yield* Effect.promise(() => response.text())).toBe("bytes");
+        expect(yield* resolveAsset(`${token}tampered`, "app.apk")).toBeNull();
+
+        yield* writeManifest("b".repeat(64));
+        expect(yield* resolveAsset(token, "app.apk")).toBeNull();
+        yield* fs.remove(path.join(dir, "ready-apk.json"));
+        expect((yield* issueReadyApkUrl())._tag).toBe("None");
+      }).pipe(Effect.provide(env));
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
 
   it.effect("serves an image a tool returned inline from the stored item", () =>
     Effect.gen(function* () {

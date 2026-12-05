@@ -9,6 +9,7 @@ const CONFIG_ENV_KEYS = [
   "APP_VARIANT",
   "T3CODE_IOS_PERSONAL_TEAM",
   "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID",
+  "T3CODE_APK_BUILD_ID",
   "T3CODE_MAXI_ANDROID",
   "T3CODE_MOBILE_UPDATES_ENABLED",
   "T3CODE_MOBILE_VERSION",
@@ -134,4 +135,18 @@ it("pins the Maxi Android build without touching iOS", async () => {
   expect(config.ios?.bundleIdentifier).toBe("com.t3tools.t3code");
   expect(config.ios?.buildNumber).toBeUndefined();
   expect(config.scheme).toEqual(["t3code-maxi", "t3code"]);
+});
+
+it("lets only the Maxi Android build install its own updates, and tells it which build it is", async () => {
+  const maxi = await loadConfig("production", {
+    T3CODE_MAXI_ANDROID: "1",
+    T3CODE_APK_BUILD_ID: "abc123",
+  });
+  expect(maxi.android?.permissions).toEqual(["android.permission.REQUEST_INSTALL_PACKAGES"]);
+  expect(maxi.extra).toMatchObject({ apkBuildId: "abc123" });
+  expect(Date.parse(String(maxi.extra?.apkBuiltAt))).not.toBeNaN();
+
+  const store = await loadConfig("production", { T3CODE_APK_BUILD_ID: "abc123" });
+  expect(store.android?.permissions).toBeUndefined();
+  expect(store.extra?.apkBuildId).toBeUndefined();
 });

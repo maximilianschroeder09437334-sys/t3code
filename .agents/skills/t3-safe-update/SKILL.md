@@ -121,3 +121,14 @@ copy over the install directory
 
 Send IPA/APK artifacts to a phone with Taildrop:
 `scripts/safe-update/send-mobile-build.ps1 -Device <tailnet device name> -Path <file or folder>`.
+
+### Publishing an APK for the phone's own update
+
+The Maxi Android app (`T3CODE_MAXI_ANDROID=1`) shows "Update available" when the PC offers a build other
+than the one it was built from, downloads it over its connection, checks its SHA-256 and opens the Android
+installer. Set `T3CODE_SAFE_UPDATE_READY_APK_DIR` on the server to a folder, then after a verified build run
+`node scripts/write-ready-apk-manifest.ts --apk <app-release.apk>` (`--dir`, `--build-id`, `--version-name`,
+`--version-code` override the env folder, `git rev-parse HEAD` and `app.config.ts`). It copies the APK there,
+writes `ready-apk.json` and deletes the APK the previous manifest offered. Build the APK from the commit you
+publish: the app embeds `git rev-parse HEAD` (or `T3CODE_APK_BUILD_ID`) at build time, and signing must stay
+the same key or Android refuses the update. A build with no embedded id offers nothing.
