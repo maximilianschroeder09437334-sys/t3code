@@ -3474,6 +3474,7 @@ export const layerWsRpc = (
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
         [WS_METHODS.upstreamUpdatesCheck]: (_input) => upstreamUpdates.check(),
+        [WS_METHODS.upstreamUpdatesRollbackPoints]: (_input) => upstreamUpdates.rollbackPoints(),
         [WS_METHODS.subscribeChecklist]: (_input) => checklistSnapshotStream(checklistFileSettings),
         [WS_METHODS.checklistSetHidden]: (input) =>
           checklistFileSettings.pipe(

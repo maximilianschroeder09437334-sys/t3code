@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { UpstreamUpdateStatus } from "./upstreamUpdates.ts";
+import { UpstreamRollbackPoints, UpstreamUpdateStatus } from "./upstreamUpdates.ts";
 
 const decode = Schema.decodeUnknownSync(UpstreamUpdateStatus);
 
@@ -72,5 +72,27 @@ describe("UpstreamUpdateStatus", () => {
         ],
       }),
     ).toThrow();
+  });
+});
+
+describe("UpstreamRollbackPoints", () => {
+  const decodePoints = Schema.decodeUnknownSync(UpstreamRollbackPoints);
+  it("decodes rollback points and rejects a negative commit count", () => {
+    const base = {
+      state: "ok",
+      checkedAt: "2026-12-05T10:00:00.000Z",
+      tagPattern: "pre-upstream-*",
+      currentBranch: "ship",
+      source: null,
+      message: null,
+    };
+    const point = {
+      tag: "pre-upstream-2026-12-04",
+      commit: "abc",
+      createdAt: null,
+      commitsSince: 3,
+    };
+    expect(decodePoints({ ...base, points: [point] }).points[0]?.commitsSince).toBe(3);
+    expect(() => decodePoints({ ...base, points: [{ ...point, commitsSince: -1 }] })).toThrow();
   });
 });

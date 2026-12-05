@@ -31,6 +31,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
   // A check fetches the upstream remote into the checkout, so it is more than a read.
   [WS_METHODS.upstreamUpdatesCheck]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.upstreamUpdatesRollbackPoints]: AuthEnvironmentMaintainScope,
   [WS_METHODS.hooksApprove]: AuthSettingsWriteScope,
   [WS_METHODS.hooksUpdateDraft]: AuthSettingsWriteScope,
   [WS_METHODS.webPushPrepare]: AuthOrchestrationReadScope,

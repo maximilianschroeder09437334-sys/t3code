@@ -50,3 +50,28 @@ export const UpstreamUpdateStatus = Schema.Struct({
   message: Schema.NullOr(Schema.String),
 });
 export type UpstreamUpdateStatus = typeof UpstreamUpdateStatus.Type;
+
+/** One tag the update thread left before a merge, and how far the checkout has moved since. */
+export const UpstreamRollbackPoint = Schema.Struct({
+  tag: Schema.String,
+  /** The commit the tag points at, peeled through annotated tags. */
+  commit: Schema.String,
+  createdAt: Schema.NullOr(IsoDateTime),
+  /** Commits on the checkout's HEAD that are not in the tag (`tag..HEAD`): what going back loses. */
+  commitsSince: NonNegativeInt,
+});
+export type UpstreamRollbackPoint = typeof UpstreamRollbackPoint.Type;
+
+/** Read-only: lists local tags, never fetches or changes anything. `state` follows the check. */
+export const UpstreamRollbackPoints = Schema.Struct({
+  state: UpstreamUpdateState,
+  checkedAt: IsoDateTime,
+  tagPattern: Schema.String,
+  /** Branch checked out in the source checkout, or null when detached. */
+  currentBranch: Schema.NullOr(Schema.String),
+  source: Schema.NullOr(UpstreamUpdateSource),
+  /** Newest first, at most the server's cap. */
+  points: Schema.Array(UpstreamRollbackPoint),
+  message: Schema.NullOr(Schema.String),
+});
+export type UpstreamRollbackPoints = typeof UpstreamRollbackPoints.Type;

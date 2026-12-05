@@ -1,8 +1,11 @@
 import {
+  DEFAULT_UPSTREAM_ROLLBACK_TAG_PATTERN,
   DEFAULT_UPSTREAM_UPDATE_BRANCH,
   DEFAULT_UPSTREAM_UPDATE_FEATURE_CAP,
   DEFAULT_UPSTREAM_UPDATE_REMOTE_URL,
   type ProjectId,
+  type UpstreamRollbackPoint,
+  type UpstreamRollbackPoints,
   type UpstreamUpdateSource,
   type UpstreamUpdateStatus,
 } from "@t3tools/contracts";
@@ -38,6 +41,8 @@ export interface UpstreamUpdateSettings {
   readonly remoteUrl: string;
   readonly branch: string;
   readonly featureCap: number;
+  /** Glob for the tags the Go back list shows, relative to `refs/tags/`. */
+  readonly rollbackTagPattern: string;
 }
 
 export interface UpstreamProject {
@@ -55,6 +60,12 @@ const LOG_MAX_OUTPUT_BYTES = 32_000_000;
 // The branch ends up in git arguments, so it may not start like an option or hold odd characters.
 const SAFE_BRANCH = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
 
+/** Most rollback points listed; older tags are not counted against HEAD. */
+export const MAX_ROLLBACK_POINTS = 20;
+const TAG_FIELD_MARK = "";
+// The pattern ends up in git arguments, so it may not start like an option or use odd characters.
+const SAFE_TAG_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._/*?-]*$/;
+
 const REMOTE_LINE = /^(\S+)\t(.+?) \((?:fetch|push)\)/;
 
 /** Name of the first remote in `git remote -v` output whose URL is the same repository as `remoteUrl`. */
@@ -71,6 +82,35 @@ export function findRemoteName(remoteVerbose: string, remoteUrl: string): string
 export function parseAheadBehind(stdout: string): { ahead: number; behind: number } | null {
   const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(stdout);
   return match ? { ahead: Number(match[1]), behind: Number(match[2]) } : null;
+}
+
+export interface ParsedRollbackTag {
+  readonly tag: string;
+  readonly commit: string;
+  readonly createdAt: string | null;
+}
+
+/** Reads `for-each-ref` output made with `ROLLBACK_TAG_FORMAT`, in the order git printed it. */
+export const ROLLBACK_TAG_FORMAT = [
+  "%(refname:short)",
+  "%(creatordate:iso-strict)",
+  "%(objectname)",
+  "%(*objectname)",
+].join("%1f");
+
+export function parseRollbackTags(stdout: string): ReadonlyArray<ParsedRollbackTag> {
+  const tags: ParsedRollbackTag[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const [tag = "", createdAt = "", objectName = "", peeled = ""] = line.split(TAG_FIELD_MARK);
+    const commit = (peeled.trim() === "" ? objectName : peeled).trim();
+    if (tag.trim() === "" || commit === "") continue;
+    tags.push({
+      tag: tag.trim(),
+      commit,
+      createdAt: createdAt.trim() === "" ? null : createdAt.trim(),
+    });
+  }
+  return tags;
 }
 
 export interface UpstreamUpdatesDependencies {
@@ -204,7 +244,80 @@ export function makeUpstreamUpdates(deps: UpstreamUpdatesDependencies) {
     return outcome;
   });
 
-  return { check };
+  const rollbackPoints = Effect.fn("UpstreamUpdates.rollbackPoints")(function* () {
+    const settings = yield* deps.settings;
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    const base = {
+      checkedAt,
+      tagPattern: settings.rollbackTagPattern,
+      currentBranch: null,
+      points: [] as ReadonlyArray<UpstreamRollbackPoint>,
+    };
+    const result = (value: UpstreamRollbackPoints) => value;
+    if (!SAFE_TAG_PATTERN.test(settings.rollbackTagPattern)) {
+      return result({
+        ...base,
+        state: "check_failed",
+        source: null,
+        message: `"${settings.rollbackTagPattern}" is not a tag pattern this list can use.`,
+      });
+    }
+    const source = yield* findSource(settings.remoteUrl);
+    if (source === null) {
+      return result({
+        ...base,
+        state: "no_source_checkout",
+        source: null,
+        message: `No project has a git remote at ${settings.remoteUrl}. Add a T3 Code source checkout to see rollback points.`,
+      });
+    }
+    const cwd = source.workspaceRoot;
+    const run = (args: ReadonlyArray<string>) =>
+      deps.git({ cwd, args, timeoutMs: COUNT_TIMEOUT_MS });
+    return yield* Effect.gen(function* () {
+      const listed = yield* run([
+        "for-each-ref",
+        "--sort=-creatordate",
+        `--format=${ROLLBACK_TAG_FORMAT}`,
+        `refs/tags/${settings.rollbackTagPattern}`,
+      ]);
+      if (listed.code !== 0) {
+        return result({
+          ...base,
+          state: "check_failed",
+          source,
+          message: `Could not list tags: ${listed.stderr.trim() || `exit code ${listed.code}`}`,
+        });
+      }
+      const branch = yield* run(["rev-parse", "--abbrev-ref", "HEAD"]);
+      const branchName = branch.code === 0 ? branch.stdout.trim() : "";
+      const points: UpstreamRollbackPoint[] = [];
+      for (const tag of parseRollbackTags(listed.stdout).slice(0, MAX_ROLLBACK_POINTS)) {
+        const counted = yield* run(["rev-list", "--count", `${tag.commit}..HEAD`]);
+        const commitsSince = counted.code === 0 ? Number(counted.stdout.trim()) : Number.NaN;
+        // A tag on something that is not a commit, or not reachable here, cannot be gone back to.
+        if (!Number.isInteger(commitsSince) || commitsSince < 0) continue;
+        points.push({ ...tag, commitsSince });
+      }
+      return result({
+        ...base,
+        state: "ok",
+        source,
+        currentBranch: branchName === "" || branchName === "HEAD" ? null : branchName,
+        points,
+        message: null,
+      });
+    }).pipe(
+      Effect.catchTags({
+        UpstreamGitError: (error) =>
+          Effect.succeed(
+            result({ ...base, state: "check_failed", source, message: error.message }),
+          ),
+      }),
+    );
+  });
+
+  return { check, rollbackPoints };
 }
 
 export type UpstreamUpdates = ReturnType<typeof makeUpstreamUpdates>;
@@ -250,11 +363,13 @@ export const makeLiveUpstreamUpdates = Effect.fn("UpstreamUpdates.makeLive")(fun
         remoteUrl: settings.upstreamUpdateRemoteUrl,
         branch: settings.upstreamUpdateBranch,
         featureCap: settings.upstreamUpdateFeatureCap,
+        rollbackTagPattern: settings.upstreamRollbackTagPattern,
       })),
       Effect.orElseSucceed(() => ({
         remoteUrl: DEFAULT_UPSTREAM_UPDATE_REMOTE_URL,
         branch: DEFAULT_UPSTREAM_UPDATE_BRANCH,
         featureCap: DEFAULT_UPSTREAM_UPDATE_FEATURE_CAP,
+        rollbackTagPattern: DEFAULT_UPSTREAM_ROLLBACK_TAG_PATTERN,
       })),
     ),
   });

@@ -551,6 +551,7 @@ describe("upstream update settings", () => {
       upstreamUpdateRemoteUrl: "https://github.com/pingdotgg/t3code",
       upstreamUpdateBranch: "main",
       upstreamUpdateFeatureCap: 25,
+      upstreamRollbackTagPattern: "pre-upstream-*",
     });
     expect(() => decodeServerSettings({ upstreamUpdateFeatureCap: 0 })).toThrow();
     expect(decodeServerSettingsPatch({ upstreamUpdateFeatureCap: 200 })).toEqual({

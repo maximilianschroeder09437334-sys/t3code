@@ -6,7 +6,10 @@ import type { ProjectId } from "@t3tools/contracts";
 import {
   findRemoteName,
   makeUpstreamUpdates,
+  MAX_ROLLBACK_POINTS,
   parseAheadBehind,
+  parseRollbackTags,
+  ROLLBACK_TAG_FORMAT,
   UpstreamGitError,
   type UpstreamGitResult,
   type UpstreamGitRunner,
@@ -118,6 +121,7 @@ describe("UpstreamUpdates.check", () => {
       remoteUrl: "https://github.com/pingdotgg/t3code",
       branch: "main",
       featureCap,
+      rollbackTagPattern: "pre-upstream-*",
     });
 
   const harness = (
@@ -244,10 +248,161 @@ describe("UpstreamUpdates.check", () => {
           remoteUrl: "https://github.com/pingdotgg/t3code",
           branch: "--upload-pack=x",
           featureCap: 5,
+          rollbackTagPattern: "pre-upstream-*",
         }),
       });
       expect((yield* service.check()).state).toBe("check_failed");
       expect(calls).toEqual([]);
+    }),
+  );
+});
+
+describe("UpstreamUpdates.rollbackPoints", () => {
+  const project = (id: string, workspaceRoot: string) =>
+    ({ id: id as ProjectId, title: id, workspaceRoot, archivedAt: null }) satisfies UpstreamProject;
+  const ok = (stdout: string): UpstreamGitResult => ({ code: 0, stdout, stderr: "" });
+  const US = "\u001f";
+  const TAGS = [
+    `pre-upstream-2026-12-04${US}2026-12-04T08:00:00+01:00${US}tagobj1${US}c111`,
+    `pre-upstream-2026-11-20${US}2026-11-20T08:00:00+01:00${US}c222${US}`,
+    `pre-upstream-weird${US}${US}treeobj${US}`,
+  ].join("\n");
+
+  const make = (
+    respond: (args: ReadonlyArray<string>) => UpstreamGitResult | UpstreamGitError,
+    pattern = "pre-upstream-*",
+  ) => {
+    const calls: Array<ReadonlyArray<string>> = [];
+    const service = makeUpstreamUpdates({
+      git: ({ cwd, args }) => {
+        calls.push(args);
+        if (args[0] === "remote") {
+          return Effect.succeed(
+            ok(cwd === "C:/fork" ? "up\thttps://github.com/pingdotgg/t3code (fetch)\n" : ""),
+          );
+        }
+        const result = respond(args);
+        return isGitError(result) ? Effect.fail(result) : Effect.succeed(result);
+      },
+      listProjects: Effect.succeed([project("fork", "C:/fork")]),
+      settings: Effect.succeed({
+        remoteUrl: "https://github.com/pingdotgg/t3code",
+        branch: "main",
+        featureCap: 5,
+        rollbackTagPattern: pattern,
+      }),
+    });
+    return { service, calls };
+  };
+
+  it("parses annotated and lightweight tags, newest first as git printed them", () => {
+    expect(parseRollbackTags(TAGS).map((t) => [t.tag, t.commit, t.createdAt])).toEqual([
+      ["pre-upstream-2026-12-04", "c111", "2026-12-04T08:00:00+01:00"],
+      ["pre-upstream-2026-11-20", "c222", "2026-11-20T08:00:00+01:00"],
+      ["pre-upstream-weird", "treeobj", null],
+    ]);
+    expect(parseRollbackTags("")).toEqual([]);
+  });
+
+  it.effect("lists matching tags with the commits since each, read-only and without fetching", () =>
+    Effect.gen(function* () {
+      const { service, calls } = make((args) => {
+        if (args[0] === "for-each-ref") return ok(TAGS);
+        if (args[0] === "rev-parse") return ok("feature-ship\n");
+        if (args[0] === "rev-list") {
+          return args[2] === "c111..HEAD"
+            ? ok("7\n")
+            : args[2] === "c222..HEAD"
+              ? ok("42\n")
+              : { code: 128, stdout: "", stderr: "fatal: not a commit" };
+        }
+        return ok("");
+      });
+      const result = yield* service.rollbackPoints();
+      expect(result).toMatchObject({
+        state: "ok",
+        tagPattern: "pre-upstream-*",
+        currentBranch: "feature-ship",
+        source: { projectId: "fork" },
+      });
+      expect(result.points).toEqual([
+        {
+          tag: "pre-upstream-2026-12-04",
+          commit: "c111",
+          createdAt: "2026-12-04T08:00:00+01:00",
+          commitsSince: 7,
+        },
+        {
+          tag: "pre-upstream-2026-11-20",
+          commit: "c222",
+          createdAt: "2026-11-20T08:00:00+01:00",
+          commitsSince: 42,
+        },
+      ]);
+      expect(calls.find((args) => args[0] === "for-each-ref")).toEqual([
+        "for-each-ref",
+        "--sort=-creatordate",
+        `--format=${ROLLBACK_TAG_FORMAT}`,
+        "refs/tags/pre-upstream-*",
+      ]);
+      expect(
+        calls.some((args) => ["fetch", "tag", "checkout", "reset"].includes(args[0] ?? "")),
+      ).toBe(false);
+    }),
+  );
+
+  it.effect("reports a detached HEAD, an empty list, a failed listing, and a bad pattern", () =>
+    Effect.gen(function* () {
+      const detached = make((args) => (args[0] === "rev-parse" ? ok("HEAD\n") : ok("")));
+      expect(yield* detached.service.rollbackPoints()).toMatchObject({
+        state: "ok",
+        currentBranch: null,
+        points: [],
+      });
+      const failed = make((args) =>
+        args[0] === "for-each-ref" ? { code: 128, stdout: "", stderr: "fatal: bad" } : ok(""),
+      );
+      expect(yield* failed.service.rollbackPoints()).toMatchObject({
+        state: "check_failed",
+        message: "Could not list tags: fatal: bad",
+      });
+      const spawn = make((args) =>
+        args[0] === "for-each-ref" ? new UpstreamGitError({ message: "timed out" }) : ok(""),
+      );
+      expect((yield* spawn.service.rollbackPoints()).message).toBe("timed out");
+      const bad = make(() => ok(""), "--delete");
+      expect(yield* bad.service.rollbackPoints()).toMatchObject({
+        state: "check_failed",
+        points: [],
+      });
+      expect(bad.calls).toEqual([]);
+    }),
+  );
+
+  it.effect("reports no source checkout, and caps how many tags it counts", () =>
+    Effect.gen(function* () {
+      const none = makeUpstreamUpdates({
+        git: () => Effect.succeed(ok("")),
+        listProjects: Effect.succeed([project("other", "C:/other")]),
+        settings: Effect.succeed({
+          remoteUrl: "https://github.com/pingdotgg/t3code",
+          branch: "main",
+          featureCap: 5,
+          rollbackTagPattern: "pre-upstream-*",
+        }),
+      });
+      expect(yield* none.rollbackPoints()).toMatchObject({
+        state: "no_source_checkout",
+        points: [],
+      });
+      const many = Array.from(
+        { length: MAX_ROLLBACK_POINTS + 5 },
+        (_, i) => `pre-upstream-${i}${US}2026-12-01T00:00:00Z${US}c${i}${US}`,
+      ).join("\n");
+      const capped = make((args) =>
+        args[0] === "for-each-ref" ? ok(many) : args[0] === "rev-list" ? ok("1\n") : ok("main\n"),
+      );
+      expect((yield* capped.service.rollbackPoints()).points).toHaveLength(MAX_ROLLBACK_POINTS);
     }),
   );
 });
