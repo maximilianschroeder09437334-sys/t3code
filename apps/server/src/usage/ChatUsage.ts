@@ -1,0 +1,177 @@
+import {
+  type ChatUsage as ChatUsageResult,
+  type ChatUsageByModel,
+  type ChatUsageByProject,
+  type ChatUsageByThread,
+  type ChatUsageInput,
+  type ChatUsageTotals,
+  ChatUsageReadError,
+} from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+
+export class ChatUsage extends Context.Service<
+  ChatUsage,
+  {
+    readonly read: (input: ChatUsageInput) => Effect.Effect<ChatUsageResult, ChatUsageReadError>;
+  }
+>()("t3/usage/ChatUsage") {}
+
+interface UsageRow {
+  readonly thread_id: string;
+  readonly project_id: string;
+  readonly thread_title: string;
+  readonly project_title: string | null;
+  readonly provider: string;
+  readonly model: string;
+  readonly turns: number;
+  readonly unreported_turns: number;
+  readonly input_tokens: number;
+  readonly cached_input_tokens: number;
+  readonly output_tokens: number;
+}
+
+type MutableTotals = { -readonly [K in keyof ChatUsageTotals]: ChatUsageTotals[K] };
+
+const emptyTotals = (): MutableTotals => ({
+  inputTokens: 0,
+  cachedInputTokens: 0,
+  outputTokens: 0,
+  totalTokens: 0,
+  turns: 0,
+  unreportedTurns: 0,
+});
+
+function addRow(totals: MutableTotals, row: UsageRow) {
+  totals.inputTokens += row.input_tokens;
+  totals.cachedInputTokens += row.cached_input_tokens;
+  totals.outputTokens += row.output_tokens;
+  totals.totalTokens += row.input_tokens + row.output_tokens;
+  totals.turns += row.turns;
+  totals.unreportedTurns += row.unreported_turns;
+}
+
+const byTotalDesc = (
+  a: { readonly totals: ChatUsageTotals },
+  b: { readonly totals: ChatUsageTotals },
+) => b.totals.totalTokens - a.totals.totalTokens;
+
+const normalizeTime = (value: string | undefined) =>
+  value === undefined
+    ? Effect.undefined
+    : Effect.fromOption(DateTime.make(value)).pipe(
+        Effect.map(DateTime.formatIso),
+        Effect.mapError(() => new ChatUsageReadError({ cause: `Invalid time: ${value}` })),
+      );
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const read = Effect.fn("ChatUsage.read")(function* (input: ChatUsageInput) {
+    const since = yield* normalizeTime(input.sinceTime);
+    const until = yield* normalizeTime(input.untilTime);
+    const sinceClause =
+      since === undefined
+        ? sql``
+        : sql`AND COALESCE(turn.started_at, turn.completed_at) >= ${since}`;
+    const untilClause =
+      until === undefined
+        ? sql``
+        : sql`AND COALESCE(turn.started_at, turn.completed_at) < ${until}`;
+
+    // Threads are inner-joined so every row has a project. One pass over provider turns, never turn items; local commands report no model work.
+    const rows = yield* sql<UsageRow>`
+      SELECT turn.thread_id AS thread_id,
+        thread.project_id AS project_id,
+        thread.title AS thread_title,
+        project.title AS project_title,
+        COALESCE(
+          json_extract(turn.payload_json, '$.nativeTurnRef.driver'),
+          thread.default_provider,
+          'unknown'
+        ) AS provider,
+        COALESCE(
+          json_extract(turn.payload_json, '$.model'),
+          json_extract(turn.payload_json, '$.turnTokenUsage.models[0]'),
+          'unknown'
+        ) AS model,
+        SUM(CASE WHEN json_extract(turn.payload_json, '$.turnTokenUsage.usageStatus') IN ('complete', 'partial') THEN 1 ELSE 0 END) AS turns,
+        SUM(CASE WHEN json_extract(turn.payload_json, '$.turnTokenUsage.usageStatus') IN ('complete', 'partial') THEN 0 ELSE 1 END) AS unreported_turns,
+        SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.inputTokens'), 0)) AS input_tokens,
+        SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.cachedInputTokens'), 0)) AS cached_input_tokens,
+        SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.outputTokens'), 0)) AS output_tokens
+      FROM orchestration_v2_projection_provider_turns AS turn
+      INNER JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = turn.thread_id
+      LEFT JOIN projection_projects AS project ON project.project_id = thread.project_id
+      WHERE COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.localCommand'), 0) = 0
+        ${sinceClause}
+        ${untilClause}
+      GROUP BY turn.thread_id, provider, model
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => new ChatUsageReadError({ cause })),
+    );
+
+    const threads = new Map<string, { row: UsageRow; totals: MutableTotals }>();
+    const projects = new Map<
+      string,
+      { row: UsageRow; totals: MutableTotals; threadIds: Set<string> }
+    >();
+    const models = new Map<string, { row: UsageRow; totals: MutableTotals }>();
+    for (const row of rows) {
+      const thread = threads.get(row.thread_id) ?? { row, totals: emptyTotals() };
+      threads.set(row.thread_id, thread);
+      addRow(thread.totals, row);
+      const project = projects.get(row.project_id) ?? {
+        row,
+        totals: emptyTotals(),
+        threadIds: new Set(),
+      };
+      projects.set(row.project_id, project);
+      addRow(project.totals, row);
+      project.threadIds.add(row.thread_id);
+      const modelKey = `${row.provider}|${row.model}`;
+      const model = models.get(modelKey) ?? { row, totals: emptyTotals() };
+      models.set(modelKey, model);
+      addRow(model.totals, row);
+    }
+
+    const sortedThreads = [...threads.values()]
+      .map(({ row, totals }): ChatUsageByThread => ({
+        threadId: row.thread_id,
+        projectId: row.project_id,
+        title: row.thread_title,
+        totals,
+      }))
+      .toSorted(byTotalDesc);
+    return {
+      readAt: DateTime.formatIso(yield* DateTime.now),
+      threads:
+        input.threadLimit === undefined ? sortedThreads : sortedThreads.slice(0, input.threadLimit),
+      threadCount: sortedThreads.length,
+      projects: [...projects.values()]
+        .map(({ row, totals, threadIds }): ChatUsageByProject => ({
+          projectId: row.project_id,
+          title: row.project_title ?? "",
+          threads: threadIds.size,
+          totals,
+        }))
+        .toSorted(byTotalDesc),
+      models: [...models.values()]
+        .map(({ row, totals }): ChatUsageByModel => ({
+          provider: row.provider,
+          model: row.model,
+          totals,
+        }))
+        .toSorted(byTotalDesc),
+    } satisfies ChatUsageResult;
+  });
+
+  return ChatUsage.of({ read });
+});
+
+export const layer = Layer.effect(ChatUsage, make);

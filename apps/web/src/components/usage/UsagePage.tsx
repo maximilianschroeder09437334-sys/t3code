@@ -77,6 +77,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
+import { ChatUsageSection } from "./ChatUsageSection";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -1020,6 +1021,13 @@ function UsageOverview({
           </div>
         )}
       </section>
+
+      <ChatUsageSection
+        window={shownWindow}
+        environments={selectedEnvironments.filter(
+          (environment) => environment.isConnected && environment.canReadDiagnostics,
+        )}
+      />
     </div>
   );
 }

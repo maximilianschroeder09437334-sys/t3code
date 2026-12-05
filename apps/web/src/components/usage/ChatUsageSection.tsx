@@ -1,0 +1,110 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { UsageSummaryInput } from "@t3tools/contracts";
+import {
+  CHAT_USAGE_PREVIEW_ROWS,
+  chatUsageKey,
+  chatUsageRows,
+  createChatUsageAtom,
+  type ChatUsageEnvironment,
+} from "@t3tools/client-runtime/state/chat-usage";
+import { formatCount, formatTokens } from "@t3tools/shared/usageFormat";
+import { useState } from "react";
+
+import { serverEnvironment } from "../../state/server";
+import { Button } from "../ui/button";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+
+const chatUsageAtom = createChatUsageAtom(serverEnvironment);
+
+export function ChatUsageSection({
+  window,
+  environments,
+}: {
+  readonly window: UsageSummaryInput;
+  readonly environments: readonly ChatUsageEnvironment[];
+}) {
+  const [by, setBy] = useState<"chat" | "project">("chat");
+  const [expanded, setExpanded] = useState(false);
+  const { parts, waiting, failed } = useAtomValue(
+    chatUsageAtom(chatUsageKey(environments, window)),
+  );
+  const rows = chatUsageRows(parts, by);
+  const shown = expanded ? rows : rows.slice(0, CHAT_USAGE_PREVIEW_ROWS);
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-medium text-foreground">Usage by</h2>
+        <ToggleGroup
+          aria-label="Usage by chat or project"
+          variant="segmented"
+          value={[by]}
+          onValueChange={(next) => {
+            const value = next[0];
+            if (value === "chat" || value === "project") {
+              setBy(value);
+              setExpanded(false);
+            }
+          }}
+        >
+          <Toggle value="chat">Chat</Toggle>
+          <Toggle value="project">Project</Toggle>
+        </ToggleGroup>
+      </div>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-border text-right text-xs text-muted-foreground">
+            <th className="w-full py-2 pl-2 text-left font-normal">
+              {by === "chat" ? "Chat" : "Project"}
+            </th>
+            <th className="hidden py-2 pl-6 font-normal sm:table-cell">Turns</th>
+            <th className="py-2 pr-2 pl-6 font-normal">Tokens</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.length === 0 ? (
+            <tr>
+              <td colSpan={3} className="py-6 text-center text-muted-foreground">
+                {failed
+                  ? "Chat usage could not be read."
+                  : waiting
+                    ? "Reading chat usage…"
+                    : "No chat activity in this window."}
+              </td>
+            </tr>
+          ) : (
+            shown.map((row) => (
+              <tr
+                key={row.key}
+                className="border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50"
+              >
+                <td className="max-w-0 py-2.5 pl-2 text-left whitespace-normal">
+                  <div className="truncate text-foreground">{row.title}</div>
+                  {row.detail === "" ? null : (
+                    <div className="truncate text-xs text-muted-foreground">{row.detail}</div>
+                  )}
+                </td>
+                <td className="hidden py-2.5 pl-6 sm:table-cell">
+                  {formatCount(row.totals.turns)}
+                </td>
+                <td className="py-2.5 pr-2 pl-6 text-foreground">
+                  {formatTokens(row.totals.totalTokens)}
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+      {rows.length > CHAT_USAGE_PREVIEW_ROWS ? (
+        <Button
+          className="self-start"
+          size="sm"
+          variant="ghost"
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Show less" : `Show more (${rows.length - CHAT_USAGE_PREVIEW_ROWS})`}
+        </Button>
+      ) : null}
+    </section>
+  );
+}

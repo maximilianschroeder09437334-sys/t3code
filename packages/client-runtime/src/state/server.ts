@@ -1546,6 +1546,11 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       },
     }),
+    chatUsage: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:chat-usage",
+      tag: WS_METHODS.serverGetChatUsage,
+      staleTimeMs: 60_000,
+    }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",
       tag: WS_METHODS.subscribeResourceTelemetry,
