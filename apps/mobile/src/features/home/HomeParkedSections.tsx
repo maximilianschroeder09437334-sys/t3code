@@ -11,6 +11,8 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { cn } from "../../lib/cn";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
 
@@ -39,6 +41,7 @@ function ParkedGroup(props: {
   readonly projectNames: ReadonlyMap<string, string>;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
   readonly actions: HomeThreadActions;
+  readonly selectedThreadKey?: string | null;
 }) {
   const { open, paging } = props;
   const visible = props.kind === "settled" ? props.threads.slice(0, props.shown) : props.threads;
@@ -75,7 +78,11 @@ function ParkedGroup(props: {
                 accessibilityRole="button"
                 accessibilityHint="Opens the thread. Long press for more actions."
                 onPress={() => props.onOpen(thread)}
-                className="gap-0.5 rounded-xl px-3 py-2 active:opacity-70"
+                className={cn(
+                  "gap-0.5 rounded-xl px-3 py-2 active:opacity-70",
+                  scopedThreadKey(thread.environmentId, thread.id) === props.selectedThreadKey &&
+                    "bg-thread-selected",
+                )}
               >
                 <Text numberOfLines={1} className="text-sm text-foreground">
                   {thread.title}
@@ -125,6 +132,8 @@ export function HomeParkedSections(props: {
   readonly projectNames: ReadonlyMap<string, string>;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
   readonly actions: HomeThreadActions;
+  /** The open thread's key in the iPad sidebar, so its row reads as selected. */
+  readonly selectedThreadKey?: string | null;
 }) {
   const [open, setOpen] = useState({ snoozed: false, settled: false });
   const [settledShown, setSettledShown] = useState(HOME_SETTLED_PAGE_SIZE);
@@ -154,6 +163,7 @@ export function HomeParkedSections(props: {
     projectNames: props.projectNames,
     onOpen: props.onOpen,
     actions: props.actions,
+    selectedThreadKey: props.selectedThreadKey,
   };
   return (
     <View className="gap-1 border-t border-border pt-3">

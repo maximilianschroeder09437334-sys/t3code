@@ -1,3 +1,4 @@
+import { cn } from "../../lib/cn";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -70,6 +71,8 @@ export function HomeComposer(props: {
   readonly onHeightChange: (height: number) => void;
   /** Shown above the project picker inside the opaque bottom layer (the usage bar). */
   readonly topAccessory?: ReactNode;
+  /** The surface Home paints: the iPad sidebar column is the drawer, everything else the screen. */
+  readonly surface?: "screen" | "drawer";
 }) {
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
@@ -269,13 +272,19 @@ export function HomeComposer(props: {
       >
         <ComposerPopoverHost hidden={false} popoverHeight={popoverHeight}>
           <View
-            className="absolute inset-x-0 bottom-0 bg-screen"
+            className={cn(
+              "absolute inset-x-0 bottom-0",
+              props.surface === "drawer" ? "bg-drawer" : "bg-screen",
+            )}
             onLayout={(event) => props.onHeightChange(event.nativeEvent.layout.height)}
           >
             {/* List rows scroll under this layer: opaque below, fading out at the top edge. */}
             <View
               pointerEvents="none"
-              className="absolute inset-x-0 bg-linear-to-b from-screen/0 to-screen"
+              className={cn(
+                "absolute inset-x-0 bg-linear-to-b",
+                props.surface === "drawer" ? "from-drawer/0 to-drawer" : "from-screen/0 to-screen",
+              )}
               style={{ top: -HOME_BOTTOM_FADE_HEIGHT, height: HOME_BOTTOM_FADE_HEIGHT }}
             />
             {props.topAccessory}

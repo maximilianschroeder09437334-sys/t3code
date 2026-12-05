@@ -18,11 +18,10 @@ import type {
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { use, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -33,6 +32,18 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import { cn } from "../../lib/cn";
+import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
+import {
+  useNativeColumnLayoutMetrics,
+  useNativeLayoutMetrics,
+} from "../../native/native-layout-metrics";
+import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
+import { useActiveNewTask } from "../../state/active-new-task";
+import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
+import { selectedThreadRowColors } from "../threads/thread-list-v2-row-appearance";
+import { HomeScrollView, useHomeSidebarSurface } from "./HomeScrollView";
+import { deriveHomeSurfaceLayout } from "./home-surface-layout";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -129,6 +140,24 @@ export function HomeDashboardScreen(props: {
   const now = useThreadListNow(props.threads);
   // The workspace header above (the T3 Code logo) is Home's title; iOS content starts below its transparent bar.
   const contentTopInset = useContentTopInset();
+  // On an iPad Home is the sidebar column: drawer surface, the column's insets and swipe width.
+  const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
+  const primaryColumn = use(NativePrimaryColumnContext);
+  const sidebarSurface = useHomeSidebarSurface();
+  const columnMetrics = useNativeColumnLayoutMetrics();
+  const screenMetrics = useNativeLayoutMetrics();
+  const { width: windowWidth } = useWindowDimensions();
+  const surfaceLayout = deriveHomeSurfaceLayout({
+    sidebarSurface,
+    platform: Platform.OS,
+    windowWidth,
+    columnWidth: columnMetrics?.width ?? null,
+    sideInsets: usesNativeWorkspaceColumns ? (columnMetrics ?? screenMetrics)?.safeArea : undefined,
+  });
+  // The open thread's row is highlighted in the sidebar; a new task being written selects none.
+  const activeNewTask = useActiveNewTask();
+  const sidebarRowThreadKey = useSidebarRowThreadKey(primaryColumn?.selectedThreadKey ?? null);
+  const selectedThreadKey = activeNewTask ? null : sidebarRowThreadKey;
   const [section, setSection] = useState<HomeDashboardSection | "all">("all");
   const [composerHeight, setComposerHeight] = useState(0);
   const { snoozePresetsByEnvironmentId, settlementEnvironmentIds, machineByEnvironmentId } =
@@ -263,6 +292,8 @@ export function HomeDashboardScreen(props: {
       now={now}
       actions={props.threadActions}
       snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
+      selected={scopedThreadKey(row.thread.environmentId, row.thread.id) === selectedThreadKey}
+      fullSwipeWidth={surfaceLayout.fullSwipeWidth}
       onOpen={() => props.onOpenThread(row.thread)}
       onSettle={() => props.onSettleThread(row.thread)}
       onSnooze={(until) => props.onSnoozeThread(row.thread, until)}
@@ -307,7 +338,15 @@ export function HomeDashboardScreen(props: {
           {props.pendingTasks.map((pendingTask) => (
             <ThreadListV2PendingRow
               key={pendingTask.key}
+              pane={sidebarSurface ? "sidebar" : "screen"}
               pendingTask={pendingTask}
+              selected={
+                activeNewTask?.pendingKey === pendingTask.key ||
+                (pendingTask.kind === "pending" &&
+                  scopedThreadKey(pendingTask.environmentId, pendingTask.message.threadId) ===
+                    selectedThreadKey)
+              }
+              fullSwipeWidth={surfaceLayout.fullSwipeWidth}
               project={
                 projectByKey.get(
                   scopedProjectKey(pendingTask.environmentId, pendingTask.projectId),
@@ -348,7 +387,7 @@ export function HomeDashboardScreen(props: {
   const { emptyState } = props;
   if (emptyState && (emptyState.loading || emptyState.showsAddEnvironment)) {
     return (
-      <View className="flex-1 bg-screen">
+      <View className={cn("flex-1", surfaceLayout.contentBackground)}>
         {props.header}
         <HomeEmptyStateView emptyState={emptyState} onAddConnection={props.onAddConnection} />
       </View>
@@ -356,12 +395,14 @@ export function HomeDashboardScreen(props: {
   }
 
   return (
-    <View className="flex-1 bg-screen">
+    <View className={cn("flex-1", surfaceLayout.contentBackground)}>
       {props.header}
-      <ScrollView
+      <HomeScrollView
         className="flex-1"
-        contentContainerClassName="gap-4 px-4"
+        contentContainerClassName="gap-4"
         contentContainerStyle={{
+          paddingLeft: surfaceLayout.paddingLeft,
+          paddingRight: surfaceLayout.paddingRight,
           paddingTop: Platform.OS === "android" ? 12 : contentTopInset + 12,
           paddingBottom: composerHeight + 16,
         }}
@@ -413,9 +454,11 @@ export function HomeDashboardScreen(props: {
           projectNames={projectNames}
           onOpen={props.onOpenThread}
           actions={props.threadActions}
+          selectedThreadKey={selectedThreadKey}
         />
-      </ScrollView>
+      </HomeScrollView>
       <HomeComposer
+        surface={surfaceLayout.surface}
         projects={props.projects}
         onThreadStarted={props.onOpenStartedThread}
         onHeightChange={setComposerHeight}
@@ -443,6 +486,9 @@ function HomeDashboardRow(props: {
   readonly now: string;
   readonly actions: HomeThreadActions;
   readonly snoozePresets: Parameters<typeof resolveThreadListV2SnoozePresets>[0]["presets"];
+  readonly selected: boolean;
+  /** The width a full swipe travels: the row's own width in the sidebar column. */
+  readonly fullSwipeWidth: number;
   readonly onOpen: () => void;
   readonly onSettle: () => Promise<boolean>;
   readonly onSnooze: (until: string) => Promise<boolean>;
@@ -456,9 +502,10 @@ function HomeDashboardRow(props: {
     Date.parse(thread.lastVisitedAt) >=
       Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
-  const { width: windowWidth } = useWindowDimensions();
+  const sidebarSurface = useHomeSidebarSurface();
   const screenColor =
-    StyleSheet.flatten(useResolveClassNames("bg-screen"))?.backgroundColor ?? "transparent";
+    StyleSheet.flatten(useResolveClassNames(sidebarSurface ? "bg-drawer" : "bg-screen"))
+      ?.backgroundColor ?? "transparent";
   const title = thread.title || "New thread";
   // The Chats list's swipe actions: Settle, and Snooze with its preset menu and Custom….
   const snoozePresets = resolveThreadListV2SnoozePresets({
@@ -510,7 +557,7 @@ function HomeDashboardRow(props: {
         threadTitle={title}
         backgroundColor={screenColor}
         fullSwipeAction="primary"
-        fullSwipeWidth={windowWidth - 32}
+        fullSwipeWidth={props.fullSwipeWidth}
         onDelete={() => {}}
         primaryAction={{
           accessibilityLabel: `Settle ${title}`,
@@ -545,7 +592,10 @@ function HomeDashboardRow(props: {
                 close();
                 props.onOpen();
               }}
-              className="gap-2 rounded-xl border border-border bg-card px-3 py-3"
+              className={cn(
+                "gap-2 rounded-xl border px-3 py-3",
+                props.selected ? "border-transparent bg-thread-selected" : "border-border bg-card",
+              )}
             >
               {props.projectName ? (
                 <Text numberOfLines={1} className="text-2xs text-foreground-muted">
@@ -553,7 +603,15 @@ function HomeDashboardRow(props: {
                 </Text>
               ) : null}
               <View className="flex-row items-center gap-2">
-                <Text numberOfLines={1} className="flex-1 text-sm font-semibold text-foreground">
+                <Text
+                  numberOfLines={1}
+                  className={cn(
+                    "flex-1 text-sm font-semibold",
+                    props.selected
+                      ? selectedThreadRowColors.foregroundClassName
+                      : "text-foreground",
+                  )}
+                >
                   {title}
                 </Text>
                 {hasUnsentDraft ? <ThreadDraftTag /> : null}
