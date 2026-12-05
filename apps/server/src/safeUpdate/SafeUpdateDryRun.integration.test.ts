@@ -311,7 +311,7 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
       }),
   });
   const orchestrator = Layer.mock(Orchestrator.OrchestratorV2)({
-    resumeQueuedRuns: Effect.succeed(0),
+    resumeQueuedRunsAfterUpdateHold: () => Effect.succeed(0),
   });
   const realHost = yield* SafeUpdateService.SafeUpdateHost.pipe(
     Effect.provide(

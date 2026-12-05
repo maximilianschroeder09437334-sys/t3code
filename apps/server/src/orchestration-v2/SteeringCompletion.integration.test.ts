@@ -17,6 +17,7 @@ import {
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -3150,6 +3151,93 @@ it.effect("queues a thread's first send while new runs are held", () =>
       yield* orchestrator.resumeQueuedRuns;
       yield* worker.drain();
       assert.deepEqual(started.map((turn) => turn.message.text).toSorted(), ["first", "prepared"]);
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(DispatchHold.layer))));
+  }),
+);
+
+it.effect("releases sends held through an update's restart and keeps agent notices held", () =>
+  Effect.gen(function* () {
+    const { events, started, layer, startFirstTurn } =
+      yield* nextTurnSelectionHarness("update-hold-restart");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const hold = yield* DispatchHold.DispatchHold;
+      const send = (
+        id: string,
+        fields: {
+          readonly dispatchMode:
+            | { readonly type: "queue_after_active" }
+            | { readonly type: "start_immediately" };
+          readonly createdBy: "user" | "agent";
+          readonly creationSource: "web" | "mcp";
+          readonly holdWhileIdle?: true;
+        },
+      ) =>
+        orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(id),
+            threadId,
+            messageId: MessageId.make(`message:${id}`),
+            text: id,
+            attachments: [],
+            modelSelection: runSelection,
+            ...fields,
+          })
+          .pipe(Effect.andThen(worker.drain()));
+      const fromUser = { createdBy: "user", creationSource: "web" } as const;
+      const runFor = (
+        projection: { readonly runs: ReadonlyArray<OrchestrationV2Run> },
+        id: string,
+      ) => projection.runs.find((run) => run.userMessageId === MessageId.make(`message:${id}`));
+      const threadId = yield* startFirstTurn;
+      // Queued behind the running turn before the update began.
+      yield* send("before", { dispatchMode: { type: "queue_after_active" }, ...fromUser });
+      yield* TestClock.adjust("1 second");
+      const updateBegan = yield* DateTime.now;
+      yield* hold.hold;
+      yield* finishTurn(events, threadId, started[0]!);
+      yield* worker.drain();
+      yield* send("during", { dispatchMode: { type: "start_immediately" }, ...fromUser });
+      yield* send("notice", {
+        dispatchMode: { type: "queue_after_active" },
+        holdWhileIdle: true,
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      const beforeRestart = yield* orchestrator.getThreadProjection(threadId);
+      assert.notEqual(runFor(beforeRestart, "during")?.queueHeld, true);
+      assert.deepInclude(runFor(beforeRestart, "notice"), { status: "queued", queueHeld: true });
+      // The update's restart: recovery holds every queued message.
+      const restartedAt = yield* DateTime.now;
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: beforeRestart.runs
+          .filter((run) => run.status === "queued" && run.queueHeld !== true)
+          .map((run) => ({
+            id: EventId.make(`restart:${run.id}`),
+            type: "run.updated" as const,
+            threadId,
+            runId: run.id,
+            occurredAt: restartedAt,
+            payload: { ...run, queueHeld: true },
+          })),
+      });
+      yield* hold.release;
+      // Resuming alone skips held runs: nothing would start.
+      assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
+      // Nobody sent anything since a later update began, so its end releases nothing.
+      yield* TestClock.adjust("1 second");
+      assert.equal(yield* orchestrator.resumeQueuedRunsAfterUpdateHold(yield* DateTime.now), 0);
+      assert.equal(yield* orchestrator.resumeQueuedRunsAfterUpdateHold(updateBegan), 1);
+      yield* worker.drain();
+      assert.deepEqual(
+        started.map((turn) => turn.message.text),
+        ["first", "before"],
+      );
+      const resumed = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepInclude(runFor(resumed, "during"), { status: "queued", queueHeld: false });
+      assert.deepInclude(runFor(resumed, "notice"), { status: "queued", queueHeld: true });
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(DispatchHold.layer))));
   }),
 );

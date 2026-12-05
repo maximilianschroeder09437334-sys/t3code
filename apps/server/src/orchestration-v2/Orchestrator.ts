@@ -432,6 +432,13 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  /**
+   * Ends an update's hold on run starts: releases what people sent from a client since
+   * `heldSince` (the update's restart holds it again), then resumes queues as resumeQueuedRuns.
+   */
+  readonly resumeQueuedRunsAfterUpdateHold: (
+    heldSince: DateTime.DateTime,
+  ) => Effect.Effect<number, OrchestratorV2Error>;
   /** Startup recovery; also re-seeds auto takeovers of successors that were already running. */
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   /** The successors whose auto takeover runs now; empty once each ended (success, skip, give-up). */
@@ -1156,6 +1163,19 @@ function worktreeSetupPending(
         (run.status === "failed" || run.status === "interrupted") &&
         run.workspacePreparation?.type === "worktree",
     )
+  );
+}
+
+/** A person's own send from a web or mobile client; scheduled prompts and agent notices are not. */
+function isUserClientSend(message: {
+  readonly createdBy?: OrchestrationV2Actor | undefined;
+  readonly creationSource?: string | undefined;
+  readonly scheduledTaskId?: unknown;
+}): boolean {
+  return (
+    message.createdBy === "user" &&
+    (message.creationSource === "web" || message.creationSource === "mobile") &&
+    message.scheduledTaskId === undefined
   );
 }
 
@@ -3629,6 +3649,69 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause,
         }),
     ),
+  );
+
+  // An update holds every run start and its restart holds whatever was still queued. What a
+  // person sent from a client once the update began was meant to run after it, so ending the hold
+  // releases those sends, and the person's earlier sends that such a send had released, in order.
+  // Agent notices and scheduled prompts keep their own holds.
+  const releaseUpdateHeldSends = Effect.fn("Orchestrator.releaseUpdateHeldSends")(function* (
+    threadId: ThreadId,
+    heldSinceMillis: number,
+  ) {
+    const held = yield* projectionStore.getHeldQueuedRuns(threadId);
+    const sentSince = (run: OrchestrationV2Run) =>
+      DateTime.toEpochMillis(run.requestedAt) >= heldSinceMillis;
+    if (!held.some(sentSince)) return;
+    const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "messages"], {
+      messageIds: held.map((run) => run.userMessageId),
+    });
+    if (worktreeSetupPending(projection)) return;
+    const userSends = new Set(
+      projection.messages.filter(isUserClientSend).map((message) => message.id),
+    );
+    const heldSends = held.filter((run) => userSends.has(run.userMessageId));
+    const lastSentSince = Math.max(-1, ...heldSends.filter(sentSince).map((run) => run.ordinal));
+    const released = heldSends.filter((run) => run.ordinal <= lastSentSince);
+    if (released.length === 0) return;
+    const now = yield* DateTime.now;
+    yield* writeSystemEvents(
+      released.map((run) => ({
+        type: "run.updated" as const,
+        threadId,
+        runId: run.id,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: { ...run, queueHeld: false },
+      })),
+    );
+  });
+
+  const resumeQueuedRunsAfterUpdateHold = Effect.fn("Orchestrator.resumeQueuedRunsAfterUpdateHold")(
+    function* (heldSince: DateTime.DateTime) {
+      const heldSinceMillis = DateTime.toEpochMillis(heldSince);
+      for (const threadId of yield* projectionStore.getRecoveryThreadIds("held-queued-runs")) {
+        yield* threadDispatch
+          .withLock(threadId, releaseUpdateHeldSends(threadId, heldSinceMillis))
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Failed to release sends held through an update", {
+                threadId,
+                cause,
+              }),
+            ),
+          );
+      }
+    },
+    Effect.mapError(
+      (cause) =>
+        new OrchestratorDispatchError({
+          commandId: CommandId.make("command:system:release-update-held-sends"),
+          commandType: "message.dispatch",
+          cause,
+        }),
+    ),
+    Effect.andThen(resumeQueuedRuns),
   );
 
   const dispatchDelegatedTaskCompletionDeliveryResolution = Effect.fn(
@@ -8147,10 +8230,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Provider failure or usage limits re-hold the queue.
     const worktreeSetupUnresolved = worktreeSetupPending(projection);
     const sentByUserFromClient =
-      command.steerFollowUpOfRunId === undefined &&
-      command.createdBy === "user" &&
-      (command.creationSource === "web" || command.creationSource === "mobile") &&
-      command.scheduledTaskId === undefined;
+      command.steerFollowUpOfRunId === undefined && isUserClientSend(command);
     const heldRunsToRelease =
       sentByUserFromClient && startsOrQueuesRun && !worktreeSetupUnresolved
         ? projection.runs.filter((run) => run.status === "queued" && run.queueHeld === true)
@@ -20113,6 +20193,7 @@ ${message.text}`,
 
   return OrchestratorV2.of({
     resumeQueuedRuns,
+    resumeQueuedRunsAfterUpdateHold,
     recoverDelegatedTasks: recoverDelegatedTasks.pipe(
       Effect.andThen(recoverAutoTakeovers.pipe(Effect.forkIn(autoTakeoverScope), Effect.asVoid)),
       Effect.andThen(

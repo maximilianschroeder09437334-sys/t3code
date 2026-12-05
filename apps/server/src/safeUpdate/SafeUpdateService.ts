@@ -221,12 +221,18 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         ),
       );
 
-  const releaseHold = hold.release.pipe(
-    Effect.andThen(orchestrator.resumeQueuedRuns),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("safe update: resuming held queues failed", { cause }),
-    ),
-  );
+  /** Ends the hold. The update's restart held what people sent since it began; that goes too. */
+  const releaseHold = (intent: Intent.SafeUpdateIntent) =>
+    hold.release.pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          orchestrator.resumeQueuedRunsAfterUpdateHold(DateTime.makeUnsafe(intent.createdAt)),
+        ),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("safe update: resuming held queues failed", { cause }),
+      ),
+    );
 
   const involve = (shell: Shell): Intent.InvolvedThread => ({
     threadId: shell.id,
@@ -290,7 +296,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     reason: string,
     now: number,
   ) {
-    yield* releaseHold;
+    yield* releaseHold(intent);
     for (const thread of intent.threads) {
       const steerRunId = observation.shells.get(thread.threadId)?.activeRunId ?? null;
       if (thread.threadId === intent.issuingThreadId) {
@@ -321,7 +327,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     outcome: { readonly result: Intent.UpdateOutcome; readonly detail: string },
     now: number,
   ) {
-    yield* releaseHold;
+    yield* releaseHold(intent);
     return yield* persist(
       {
         ...intent,

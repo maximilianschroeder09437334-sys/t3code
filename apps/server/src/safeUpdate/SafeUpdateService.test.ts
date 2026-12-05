@@ -137,11 +137,14 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
         return { sequence: 1, storedEvents: [] };
       }),
   });
+  const resumedSince: Array<string> = [];
   const orchestrator = Layer.mock(Orchestrator.OrchestratorV2)({
-    resumeQueuedRuns: Effect.sync(() => {
-      resumedQueues++;
-      return 0;
-    }),
+    resumeQueuedRunsAfterUpdateHold: (heldSince) =>
+      Effect.sync(() => {
+        resumedQueues++;
+        resumedSince.push(DateTime.formatIso(heldSince));
+        return 0;
+      }),
   });
   const host = Layer.succeed(
     SafeUpdateService.SafeUpdateHost,
@@ -241,6 +244,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     watchdogScript,
     readPlan,
     resumedQueues: () => resumedQueues,
+    resumedSince: () => resumedSince,
     boot,
     installerPath,
     sha256,
@@ -535,6 +539,8 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(JSON.parse(yield* h.read("closeClaim", intentId)).by).toBe("server");
         expect(yield* server.hold.isHeld).toBe(false);
         expect(h.resumedQueues()).toBe(1);
+        // Sends since the update began are released: they were held by its hold, not by a person.
+        expect(h.resumedSince()).toEqual([(yield* h.pending).createdAt]);
         const alert = h.sent.find((m) => m.threadId === ISSUER && kindOf(m) === "continue")!;
         expect(alert.notification?.outcome).toBe("failed");
         expect(alert.text).toContain("did not close T3 Code");
