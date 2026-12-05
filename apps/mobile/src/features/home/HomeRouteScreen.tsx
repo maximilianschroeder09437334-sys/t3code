@@ -1,7 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
-import { SidebarUsage } from "../usage/SidebarUsage";
-import { homeDashboardOpenAtom, setHomeDashboardOpen } from "./home-dashboard-open";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { uuidv4 } from "../../lib/uuid";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import { use } from "react";
@@ -23,8 +19,6 @@ import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
-import { AndroidHomeFabLayout } from "./AndroidHomeFab";
-import { HomeScreen } from "./HomeScreen";
 import { useHomeListOptions } from "./home-list-options";
 import {
   runWhenHomeCovered,
@@ -44,7 +38,6 @@ import { usePendingTaskListActions } from "./usePendingTaskListActions";
 import { useThreadListActions } from "./useThreadListActions";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
-import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
@@ -67,11 +60,8 @@ export function HomeRouteScreen() {
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
-  const selectTab = useSelectWorkspaceTab();
   const workspace = useWorkspaceTabs();
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const showHomeDashboard = useAtomValue(homeDashboardOpenAtom);
   const searchQuery =
     Platform.OS === "android"
       ? primarySidebarSearchQuery
@@ -112,7 +102,6 @@ export function HomeRouteScreen() {
     pinThread,
     unpinThread,
     setThreadAutoSettle,
-    moveThread,
     renameThread,
     regenerateThreadTitle,
     unsettleThread,
@@ -210,8 +199,18 @@ export function HomeRouteScreen() {
     />
   );
 
-  if (showHomeDashboard) {
+  if (layout.usesSplitView && !nativePrimaryColumn) {
     return (
+      <WorkspaceListEmptyDetail
+        hasConnections={catalogState.hasConnections}
+        onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+        onStartNewTask={startNewTask}
+      />
+    );
+  }
+
+  return (
+    <>
       <HomeDashboardScreen
         visible={visible}
         projects={projects}
@@ -253,7 +252,6 @@ export function HomeRouteScreen() {
             />
           ) : null
         }
-        onBack={() => setHomeDashboardOpen(false)}
         onOpenThread={handleSelectThread}
         onOpenStartedThread={(thread) =>
           selectThreadRoute({
@@ -278,80 +276,7 @@ export function HomeRouteScreen() {
           onNewThreadOnBranch: handleNewThreadOnBranch,
         }}
       />
-    );
-  }
-
-  if (layout.usesSplitView && !nativePrimaryColumn) {
-    return (
-      <WorkspaceListEmptyDetail
-        hasConnections={catalogState.hasConnections}
-        onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-        onStartNewTask={startNewTask}
-      />
-    );
-  }
-
-  return (
-    <AndroidHomeFabLayout
-      onStartNewTask={startNewTask}
-      footer={Platform.OS === "android" ? <SidebarUsage /> : undefined}
-    >
-      <>
-        {listHeader}
-
-        <HomeScreen
-          catalogState={catalogState}
-          environments={environments}
-          onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-          onArchiveThread={archiveThread}
-          onDeleteThread={confirmDeleteThread}
-          onSettleThread={settleThread}
-          onSnoozeThread={snoozeThread}
-          onUnsnoozeThread={unsnoozeThread}
-          onUnsettleThread={unsettleThread}
-          onPinThread={pinThread}
-          onUnpinThread={unpinThread}
-          onSetThreadAutoSettle={setThreadAutoSettle}
-          onMoveThread={moveThread}
-          onRenameThread={renameThread}
-          onRegenerateThreadTitle={regenerateThreadTitle}
-          onEnvironmentChange={setSelectedEnvironmentId}
-          onProjectChange={setSelectedProjectKey}
-          onOpenSettings={() => selectTab("settings")}
-          onSearchQueryChange={setSearchQuery}
-          onSelectThread={handleSelectThread}
-          onSelectPendingTask={openPendingTask}
-          onDeletePendingTask={confirmDeletePendingTask}
-          onNewThreadOnBranch={handleNewThreadOnBranch}
-          onNewThreadInProject={(project) => {
-            selectThreadRoute({
-              draft: {
-                requestId: uuidv4(),
-                environmentId: String(project.environmentId),
-                projectId: String(project.id),
-                title: project.title,
-              },
-            });
-          }}
-          onStartNewTask={startNewTask}
-          onOpenHome={() => setHomeDashboardOpen(true)}
-          delegatedUnderParent={delegatedUnderParent}
-          pendingTasks={pendingTasks}
-          projectGroupingMode={listOptions.projectGroupingMode}
-          projects={projects}
-          projectSortOrder={listOptions.projectSortOrder}
-          savedConnectionsById={savedConnectionsById}
-          searchQuery={searchQuery}
-          selectedEnvironmentId={selectedEnvironmentId}
-          selectedProjectKey={selectedProjectKey}
-          threads={threads}
-          visible={visible}
-        />
-        {Platform.OS !== "android" ? (
-          <SidebarUsage bottomInset={workspace?.bottomClearance ?? insets.bottom} />
-        ) : null}
-        <ThreadUndoNotice visible={visible} />
-      </>
-    </AndroidHomeFabLayout>
+      <ThreadUndoNotice visible={visible} />
+    </>
   );
 }

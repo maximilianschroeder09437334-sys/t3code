@@ -31,7 +31,7 @@ import {
 } from "./mobileSidePanelStore";
 import type { MobileSidePanelTabId, MobileSurfaceTabId } from "./mobileSidePanelStore";
 import { InlineSidePanelNavigator } from "./InlineSidePanelNavigator";
-import { useOpenHomeDashboard } from "../home/home-dashboard-open";
+import { useOpenHome } from "../home/open-home";
 
 export function ThreadHeader(props: {
   readonly title: string;
@@ -55,7 +55,7 @@ export function ThreadHeader(props: {
 }) {
   const goBack = useWorkspaceBackNavigation();
   const { startNewTask } = useAdaptiveWorkspaceLayout();
-  const openHome = useOpenHomeDashboard();
+  const openHome = useOpenHome();
   const insets = useSafeAreaInsets();
   const isAndroid = Platform.OS === "android";
   const [sheet, setSheet] = useState<"details" | "surfaces" | "surface-list" | null>(null);

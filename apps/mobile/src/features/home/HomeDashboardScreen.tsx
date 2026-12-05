@@ -18,9 +18,8 @@ import type {
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -85,25 +84,6 @@ const sectionTitle: Record<HomeDashboardSection, string> = {
   running: "Running",
 };
 
-function HomeBackButton(props: { readonly onBack: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Back to Chats"
-      onPress={props.onBack}
-      hitSlop={12}
-      className="py-1"
-    >
-      <SymbolView
-        name="arrow.left"
-        size={22}
-        tintColorClassName="accent-foreground"
-        type="monochrome"
-      />
-    </Pressable>
-  );
-}
-
 export function HomeDashboardScreen(props: {
   /** Whether Home is the route on screen; see `useHomeRouteVisible`. */
   readonly visible: boolean;
@@ -136,7 +116,6 @@ export function HomeDashboardScreen(props: {
   readonly header: ReactNode;
   /** iOS: the environment and project filter pills, which the native toolbar does not hold. */
   readonly filters: ReactNode;
-  readonly onBack: () => void;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   readonly onOpenStartedThread: (thread: {
     readonly environmentId: EnvironmentId;
@@ -148,8 +127,7 @@ export function HomeDashboardScreen(props: {
   readonly onSnoozeThread: (thread: EnvironmentThreadShell, until: string) => Promise<boolean>;
 }) {
   const now = useThreadListNow(props.threads);
-  // Android shows Home's title in the workspace app bar, right under the status bar, like Chats.
-  // iOS keeps it in the content, below the transparent native header.
+  // The workspace header above (the T3 Code logo) is Home's title; iOS content starts below its transparent bar.
   const contentTopInset = useContentTopInset();
   const [section, setSection] = useState<HomeDashboardSection | "all">("all");
   const [composerHeight, setComposerHeight] = useState(0);
@@ -193,16 +171,6 @@ export function HomeDashboardScreen(props: {
   const { pinned: pinnedRows, rest: visible } = splitHomePinnedRows(
     filterHomeDashboardRows(rows, section, "all"),
   );
-  const { onBack } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the Android hardware Back listener while Home is mounted, so Back closes Home
-  useEffect(() => {
-    // Android Back closes Home instead of leaving the app.
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      onBack();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [onBack]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the root new-task flow provider to serve the Home composer while Home is mounted
   useLayoutEffect(() => {
     setHomeComposerOpen(true);
@@ -402,17 +370,7 @@ export function HomeDashboardScreen(props: {
           if (hasRowsToLayOut && height > 0) settleLaunchSplashHomeRows();
         }}
       >
-        {Platform.OS === "android" ? (
-          summary
-        ) : (
-          <View className="flex-row items-center gap-3">
-            <HomeBackButton onBack={props.onBack} />
-            <View className="flex-1 gap-0.5">
-              <Text className="text-xl font-semibold text-foreground">Home</Text>
-              {summary}
-            </View>
-          </View>
-        )}
+        {summary}
         {props.filters}
         {layoutToggle}
         {visible.length === 0 && pinnedRows.length === 0 && props.pendingTasks.length === 0 ? (
