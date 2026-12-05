@@ -28,6 +28,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { deepMerge } from "./Struct.ts";
+import { MAX_USAGE_BUDGETS } from "./usageBudget.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection, readCustomModelEntries } from "./model.ts";
 import {
@@ -408,6 +409,7 @@ export function applyServerSettingsPatch(
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
     usageResetPlans: usageResetPlansPatch,
+    usageBudgets: usageBudgetsPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -646,6 +648,23 @@ export function applyServerSettingsPatch(
     ...(usageResetPlansPatch !== undefined
       ? {
           usageResetPlans: mergeSettingsEntries(current.usageResetPlans, usageResetPlansPatch),
+        }
+      : {}),
+    ...(usageBudgetsPatch !== undefined
+      ? {
+          usageBudgets: Object.fromEntries(
+            // Edited keys move to the end, so the cap drops the least recently edited budgets.
+            Object.entries(
+              mergeSettingsEntries(
+                Object.fromEntries(
+                  Object.entries(current.usageBudgets).filter(
+                    ([key]) => !(key in usageBudgetsPatch),
+                  ),
+                ),
+                usageBudgetsPatch,
+              ),
+            ).slice(-MAX_USAGE_BUDGETS),
+          ),
         }
       : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined

@@ -62,6 +62,22 @@ describe("chatUsageRows", () => {
     ]);
   });
 
+  it("names the budget each row is set against, none for the usage no chat includes", () => {
+    const part = {
+      ...local,
+      usage: { ...local.usage, other: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } },
+    };
+    expect(chatUsageRows([part], "chat").map((row) => row.budget)).toEqual([
+      { environmentId: local.environmentId, scope: "thread", id: "t1" },
+      { environmentId: local.environmentId, scope: "thread", id: "t2" },
+      null,
+    ]);
+    expect(chatUsageRows([part], "project").map((row) => row.budget)).toEqual([
+      { environmentId: local.environmentId, scope: "project", id: "p1" },
+      null,
+    ]);
+  });
+
   it("marks deleted chats and adds the usage no chat includes", () => {
     const part = {
       ...local,

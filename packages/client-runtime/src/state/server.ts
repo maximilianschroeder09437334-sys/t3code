@@ -1550,6 +1550,8 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:chat-usage",
       tag: WS_METHODS.serverGetChatUsage,
       staleTimeMs: 60_000,
+      // Budget bars stay open through turns; their input never changes, so poll while read.
+      refreshIntervalMs: 60_000,
     }),
     usageLimitHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:usage-limit-history",

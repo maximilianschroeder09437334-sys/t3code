@@ -18,6 +18,7 @@ import {
   UsageLimitSourceId,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
+import { MAX_USAGE_BUDGETS } from "@t3tools/shared/usageBudget";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -645,6 +646,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           usageModelAliases,
           usageLimitSources,
           usageResetPlans: { "env:claude": plan, "env:codex": plan },
+          usageBudgets: { "thread:t1": { limitTokens: 1_000_000 } },
         });
         const updated = yield* serverSettings.updateSettings({
           storageCleanup: { worktreeSettledAfterDays: 0, worktreeKeepWhen: "any-local-files" },
@@ -658,14 +660,38 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           "env:claude": plan,
           "env:codex": plan,
         });
+        assert.deepStrictEqual(persisted.usageBudgets, { "thread:t1": { limitTokens: 1_000_000 } });
         assert.equal(persisted.storageCleanup.worktreeSettledAfterDays, 0);
         assert.equal(persisted.storageCleanup.worktreeKeepWhen, "any-local-files");
 
         yield* serverSettings.updateSettings({
           usagePriceOverrides: { "example-model": null },
           usageResetPlans: { "env:claude": null },
+          usageBudgets: {
+            "thread:t1": null,
+            ...Object.fromEntries(
+              Array.from({ length: MAX_USAGE_BUDGETS + 2 }, (_, index) => [
+                `project:p${index}`,
+                { limitTokens: 10 },
+              ]),
+            ),
+          },
         });
         const restored = yield* readPersisted;
+        // The newest entries survive the cap.
+        assert.deepStrictEqual(Object.keys(restored.usageBudgets).slice(0, 1), ["project:p2"]);
+        assert.equal(Object.keys(restored.usageBudgets).length, MAX_USAGE_BUDGETS);
+        // Editing the oldest budget keeps it; the next oldest is dropped instead.
+        yield* serverSettings.updateSettings({
+          usageBudgets: {
+            "project:p2": { limitTokens: 20 },
+            "project:p999": { limitTokens: 10 },
+          },
+        });
+        const edited = (yield* readPersisted).usageBudgets;
+        assert.deepStrictEqual(edited["project:p2"], { limitTokens: 20 });
+        assert.equal(edited["project:p3"], undefined);
+        assert.equal(Object.keys(edited).length, MAX_USAGE_BUDGETS);
         assert.deepStrictEqual(restored.usagePriceOverrides, {});
         assert.deepStrictEqual(restored.usageResetPlans, { "env:codex": plan });
       }),

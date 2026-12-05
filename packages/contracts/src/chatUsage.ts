@@ -54,6 +54,8 @@ export const ChatUsageInput = Schema.Struct({
   untilTime: Schema.optional(TrimmedNonEmptyString),
   /** Caps `threads` only; `projects` and `models` always list everything. */
   threadLimit: Schema.optional(NonNegativeInt),
+  /** Counts only these threads; every total, `projects` and `models` included, covers just them. */
+  threadIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type ChatUsageInput = typeof ChatUsageInput.Type;
 

@@ -4,16 +4,20 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { UsageBudget } from "../usage/UsageBudget";
 import { AccountLimits, ResetCredits } from "../usage/UsageLimitsSection";
 
 export function ComposerUsageLimits({
   report,
   environmentId,
+  threadId,
   maxHeight,
   onClose,
 }: {
   readonly report: UsageLimitsReport;
   readonly environmentId: EnvironmentId;
+  /** Adds this thread's token budget below the limits. */
+  readonly threadId?: string;
   readonly maxHeight: number;
   readonly onClose: () => void;
 }) {
@@ -77,6 +81,11 @@ export function ComposerUsageLimits({
             {close}
           </View>
         ) : null}
+        {threadId === undefined ? null : (
+          <View className="border-t border-border-subtle px-4 py-3">
+            <UsageBudget environmentId={environmentId} scope="thread" id={threadId} />
+          </View>
+        )}
         {report.notices.map((notice) => (
           <Text
             key={notice}

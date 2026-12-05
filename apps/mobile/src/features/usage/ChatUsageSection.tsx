@@ -18,6 +18,7 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { cn } from "../../lib/cn";
 import { serverEnvironment } from "../../state/server";
 import { SettingsSection } from "../settings/components/SettingsSection";
+import { UsageBudget } from "./UsageBudget";
 
 const chatUsageAtom = createChatUsageAtom(serverEnvironment);
 
@@ -79,6 +80,9 @@ export function ChatUsageSection(props: {
                 <Text className="text-sm text-foreground-muted" numberOfLines={1}>
                   {[row.detail, row.deleted ? "deleted" : ""].filter(Boolean).join(" · ")}
                 </Text>
+              )}
+              {row.budget === null ? null : (
+                <UsageBudget {...row.budget} offerSet={row.budget.scope === "project"} />
               )}
             </View>
             <Text className="text-base tabular-nums text-foreground">

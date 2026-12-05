@@ -1,4 +1,5 @@
 import type {
+  EnvironmentId,
   ProviderInstanceId,
   ServerProvider,
   ServerProviderUsageWindow,
@@ -22,6 +23,7 @@ import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
+import { UsageBudget } from "../usage/UsageBudget";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
 const PACE_LABEL: Record<LimitPace, string> = {
@@ -38,6 +40,27 @@ export interface ThreadDetailsUsageInput {
 }
 
 type UsageTone = "error" | "warning" | null;
+
+/** The thread's warning-only token budget. Hidden where the server keeps no budgets. */
+export function ThreadDetailsBudget({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: string;
+}) {
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-budget-heading"
+      title="Token budget"
+      showHeading={false}
+    >
+      <div className="px-2.5">
+        <UsageBudget environmentId={environmentId} scope="thread" id={threadId} />
+      </div>
+    </ThreadDetailsSection>
+  );
+}
 
 /** The selected provider's limit windows. Each row reads as room left. */
 export function ThreadDetailsUsage({
