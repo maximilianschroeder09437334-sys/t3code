@@ -31,11 +31,15 @@ export interface ChatUsageEnvironment {
   readonly label: string;
 }
 
-/** The period starts where the page's does: its hour window, else local midnight of its first day. */
-function chatUsageInput(window: UsageSummaryInput): ChatUsageInput {
+/** The period matches the page's: its hour window, else local midnight of its first day up to local midnight after its last day. */
+export function chatUsageInput(window: UsageSummaryInput): ChatUsageInput {
+  // @effect-diagnostics-next-line globalDate:off
+  const dayAfterLast = new Date(`${window.untilDay}T00:00:00`);
+  dayAfterLast.setDate(dayAfterLast.getDate() + 1);
   return {
     // @effect-diagnostics-next-line globalDate:off
     sinceTime: window.sinceTime ?? new Date(`${window.sinceDay}T00:00:00`).toISOString(),
+    untilTime: window.untilTime ?? dayAfterLast.toISOString(),
     threadLimit: CHAT_USAGE_THREAD_LIMIT,
   };
 }

@@ -84,7 +84,21 @@ const make = Effect.gen(function* () {
         : sql`AND COALESCE(turn.started_at, turn.completed_at) < ${until}`;
 
     // Threads are inner-joined so every row has a project. One pass over provider turns, never turn items; local commands report no model work.
+    // Forks and imports can copy a provider turn into another thread; each native turn counts once, in its earliest row.
     const rows = yield* sql<UsageRow>`
+      WITH ranked AS (
+        SELECT turn.*,
+          json_extract(turn.payload_json, '$.nativeTurnRef.nativeId') AS native_id,
+          ROW_NUMBER() OVER (
+            PARTITION BY json_extract(turn.payload_json, '$.nativeTurnRef.driver'),
+              json_extract(turn.payload_json, '$.nativeTurnRef.nativeId')
+            ORDER BY turn.rowid
+          ) AS native_copy
+        FROM orchestration_v2_projection_provider_turns AS turn
+        WHERE COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.localCommand'), 0) = 0
+          ${sinceClause}
+          ${untilClause}
+      )
       SELECT turn.thread_id AS thread_id,
         thread.project_id AS project_id,
         thread.title AS thread_title,
@@ -104,12 +118,10 @@ const make = Effect.gen(function* () {
         SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.inputTokens'), 0)) AS input_tokens,
         SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.cachedInputTokens'), 0)) AS cached_input_tokens,
         SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.outputTokens'), 0)) AS output_tokens
-      FROM orchestration_v2_projection_provider_turns AS turn
+      FROM ranked AS turn
       INNER JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = turn.thread_id
       LEFT JOIN projection_projects AS project ON project.project_id = thread.project_id
-      WHERE COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.localCommand'), 0) = 0
-        ${sinceClause}
-        ${untilClause}
+      WHERE turn.native_id IS NULL OR turn.native_copy = 1
       GROUP BY turn.thread_id, provider, model
     `.pipe(
       NodeSqliteClient.readOnly,

@@ -10,6 +10,7 @@ const layer = ChatUsage.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMem
 
 interface SeedTurn {
   readonly id: string;
+  readonly nativeId?: string;
   readonly threadId: string;
   readonly startedAt: string | null;
   readonly driver?: string;
@@ -44,7 +45,13 @@ const seed = Effect.fn("seed")(function* (input: {
     const payload = JSON.stringify({
       ...(turn.driver === undefined
         ? {}
-        : { nativeTurnRef: { driver: turn.driver, nativeId: turn.id, strength: "strong" } }),
+        : {
+            nativeTurnRef: {
+              driver: turn.driver,
+              nativeId: turn.nativeId ?? turn.id,
+              strength: "strong",
+            },
+          }),
       ...(turn.model === undefined ? {} : { model: turn.model }),
       ...(turn.usage === undefined ? {} : { turnTokenUsage: turn.usage }),
     });
@@ -180,6 +187,57 @@ it.layer(layer)("ChatUsage", (it) => {
       );
       assert.strictEqual(early.threads[0]?.totals.totalTokens, 1200);
       assert.strictEqual(early.projects.length, 1);
+    }),
+  );
+
+  it.effect("counts a native turn copied into a fork once", () =>
+    Effect.gen(function* () {
+      yield* seed({
+        projects: [["pf", "Forked"]],
+        threads: [
+          ["orig", "pf", "Original"],
+          ["fork", "pf", "Fork"],
+        ],
+        turns: [
+          {
+            id: "fa",
+            threadId: "orig",
+            startedAt: "2026-12-04T10:00:00.000Z",
+            driver: "claude",
+            usage: complete(100, 0, 10),
+          },
+          {
+            id: "fa-copy",
+            nativeId: "fa",
+            threadId: "fork",
+            startedAt: "2026-12-04T10:00:00.000Z",
+            driver: "claude",
+            usage: complete(100, 0, 10),
+          },
+          {
+            id: "fb",
+            threadId: "fork",
+            startedAt: "2026-12-04T11:00:00.000Z",
+            driver: "claude",
+            usage: complete(5, 0, 5),
+          },
+        ],
+      });
+      const usage = yield* ChatUsage.ChatUsage;
+      const all = yield* usage.read({});
+      assert.deepStrictEqual(
+        all.threads
+          .filter((thread) => thread.projectId === "pf")
+          .map((thread) => [thread.threadId, thread.totals.totalTokens]),
+        [
+          ["orig", 110],
+          ["fork", 10],
+        ],
+      );
+      assert.strictEqual(
+        all.projects.find((project) => project.projectId === "pf")?.totals.totalTokens,
+        120,
+      );
     }),
   );
 

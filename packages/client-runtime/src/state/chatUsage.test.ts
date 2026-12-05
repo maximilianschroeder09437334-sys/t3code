@@ -1,7 +1,12 @@
-import { EnvironmentId, type ChatUsage, type ChatUsageTotals } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ChatUsage,
+  type ChatUsageTotals,
+  type UsageSummaryInput,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatUsageRows } from "./chatUsage.ts";
+import { chatUsageInput, chatUsageRows } from "./chatUsage.ts";
 
 const totals = (totalTokens: number): ChatUsageTotals => ({
   inputTokens: totalTokens,
@@ -64,5 +69,32 @@ describe("chatUsageRows", () => {
         ["Beta", "1 chat · Laptop"],
       ],
     );
+  });
+});
+
+const day = (value: string) => value as UsageSummaryInput["sinceDay"];
+
+describe("chatUsageInput", () => {
+  it("ends the range at local midnight after the last day", () => {
+    const input = chatUsageInput({
+      sinceDay: day("2026-11-30"),
+      untilDay: day("2026-12-02"),
+      timeZone: "UTC",
+    });
+    // @effect-diagnostics-next-line globalDate:off
+    expect(input.sinceTime).toBe(new Date("2026-11-30T00:00:00").toISOString());
+    // @effect-diagnostics-next-line globalDate:off
+    expect(input.untilTime).toBe(new Date("2026-12-03T00:00:00").toISOString());
+  });
+
+  it("keeps an explicit hour window", () => {
+    const input = chatUsageInput({
+      sinceDay: day("2026-12-01"),
+      untilDay: day("2026-12-01"),
+      timeZone: "UTC",
+      sinceTime: "2026-12-01T05:00:00.000Z",
+      untilTime: "2026-12-01T10:00:00.000Z",
+    });
+    expect(input.untilTime).toBe("2026-12-01T10:00:00.000Z");
   });
 });
