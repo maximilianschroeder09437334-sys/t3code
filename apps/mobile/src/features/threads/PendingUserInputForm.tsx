@@ -23,6 +23,7 @@ import {
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
 import { useLiveThreadLinkLabels } from "../../state/entities";
+import { userInputDraftSync } from "../../state/user-input-draft-sync";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
@@ -240,7 +241,18 @@ export function PendingUserInputForm(props: PendingUserInputFormProps) {
                 onChangeText={(value) =>
                   props.onChangeCustomAnswer(props.pendingUserInput.requestId, question.id, value)
                 }
-                onInputFocusChange={props.onInputFocusChange}
+                onInputFocusChange={(focused) => {
+                  userInputDraftSync.setFocused(
+                    {
+                      environmentId: props.environmentId,
+                      threadId: props.threadId,
+                      requestId: props.pendingUserInput.requestId,
+                      questionId: question.id,
+                    },
+                    focused,
+                  );
+                  props.onInputFocusChange?.(focused);
+                }}
                 thread={{ environmentId: props.environmentId, id: props.threadId }}
               />
             ) : null}

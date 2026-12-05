@@ -253,6 +253,7 @@ import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
 import { type ComposerPromptHistoryPosition } from "./composerPromptHistory";
 import { usePendingUserInputDraft } from "./usePendingThreadRequests";
+import { userInputDraftSync } from "../../state/userInputDraftSync";
 import type { PendingApproval, PendingUserInput, TimelineEntry } from "../../session-logic";
 import {
   resolveComposerDispatchMode,
@@ -1495,6 +1496,34 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     prompt,
     promptRef,
     resetComposerTrigger,
+  ]);
+
+  const focusedAnswerRequestId = pendingUserInputs[0]?.requestId ?? null;
+  const focusedAnswerQuestionId = activePendingProgress?.activeQuestion?.id ?? null;
+  // A focused answer keeps the text being typed when another device edits the same question.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the focused answer field to the draft sync, which lives outside React
+  useEffect(() => {
+    if (
+      !isComposerFocused ||
+      !activeThreadId ||
+      !focusedAnswerRequestId ||
+      !focusedAnswerQuestionId
+    )
+      return;
+    const target = {
+      environmentId,
+      threadId: activeThreadId,
+      requestId: focusedAnswerRequestId,
+      questionId: focusedAnswerQuestionId,
+    };
+    userInputDraftSync.setFocused(target, true);
+    return () => userInputDraftSync.setFocused(target, false);
+  }, [
+    isComposerFocused,
+    environmentId,
+    activeThreadId,
+    focusedAnswerRequestId,
+    focusedAnswerQuestionId,
   ]);
 
   const composerSessionKey = `${draftId ?? ""}:${activeThreadId ?? ""}:${isLiteralPendingAnswer}`;

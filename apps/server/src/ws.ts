@@ -208,6 +208,7 @@ import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
+import * as UserInputDrafts from "./userInputDrafts/UserInputDrafts.ts";
 import { resolveChecklistPaths, setChecklistHidden } from "./checklist/ChecklistFile.ts";
 import { checklistSnapshotStream } from "./checklist/ChecklistStream.ts";
 import { makeLiveUpstreamUpdates } from "./upstreamUpdates/UpstreamUpdates.ts";
@@ -1495,6 +1496,7 @@ export const layerWsRpc = (
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
+      const userInputDrafts = yield* UserInputDrafts.UserInputDrafts;
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3474,6 +3476,10 @@ export const layerWsRpc = (
         [WS_METHODS.deviceShutdown]: (input) => deviceService.shutdown(input),
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
+        [WS_METHODS.userInputDraftsSubscribe]: (_input) => userInputDrafts.changes,
+        [WS_METHODS.userInputDraftsSet]: (input) => userInputDrafts.set(input).pipe(Effect.as({})),
+        [WS_METHODS.userInputDraftsClear]: (input) =>
+          userInputDrafts.clear(input).pipe(Effect.as({})),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
         [WS_METHODS.upstreamUpdatesCheck]: (_input) => upstreamUpdates.check(),
         [WS_METHODS.upstreamUpdatesRollbackPoints]: (_input) => upstreamUpdates.rollbackPoints(),

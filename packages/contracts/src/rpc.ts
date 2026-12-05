@@ -435,6 +435,11 @@ import {
   ThreadNotesListResult,
   ThreadNotesMutationResult,
 } from "./threadNotes.ts";
+import {
+  UserInputDraftClearInput,
+  UserInputDraftSetInput,
+  UserInputDraftsSnapshot,
+} from "./userInputDrafts.ts";
 import { OrchestratorMcpFailure } from "./orchestratorMcp.ts";
 import {
   ActivityCheckIn,
@@ -470,6 +475,9 @@ export const WS_METHODS = {
   threadNotesRead: "threadNotes.read",
   threadNotesSave: "threadNotes.save",
   threadNotesDelete: "threadNotes.delete",
+  userInputDraftsSubscribe: "userInputDrafts.subscribe",
+  userInputDraftsSet: "userInputDrafts.set",
+  userInputDraftsClear: "userInputDrafts.clear",
   activityList: "activity.list",
   activitySubscribe: "activity.subscribe",
   activityCheckInGet: "activity.checkIn.get",
@@ -1592,6 +1600,22 @@ const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   error: Schema.Union([AssetAccessError, EnvironmentAuthorizationError]),
 });
 
+const WsUserInputDraftsSubscribeRpc = Rpc.make(WS_METHODS.userInputDraftsSubscribe, {
+  payload: Schema.Struct({}),
+  success: UserInputDraftsSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+const WsUserInputDraftsSetRpc = Rpc.make(WS_METHODS.userInputDraftsSet, {
+  payload: UserInputDraftSetInput,
+  success: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
+});
+const WsUserInputDraftsClearRpc = Rpc.make(WS_METHODS.userInputDraftsClear, {
+  payload: UserInputDraftClearInput,
+  success: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
+});
 const WsThreadNotesReadRpc = Rpc.make(WS_METHODS.threadNotesRead, {
   payload: ThreadNotesListInput,
   success: ThreadNotesListResult,
@@ -2449,6 +2473,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsThreadNotesReadRpc,
   WsThreadNotesSaveRpc,
   WsThreadNotesDeleteRpc,
+  WsUserInputDraftsSubscribeRpc,
+  WsUserInputDraftsSetRpc,
+  WsUserInputDraftsClearRpc,
   WsActivityListRpc,
   WsActivitySubscribeRpc,
   WsActivityCheckInGetRpc,
