@@ -50,6 +50,7 @@ import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmpty
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
 import { HomeDashboardScreen } from "./HomeDashboardScreen";
+import { deriveHomeEmptyState } from "./home-empty-state";
 
 export function HomeRouteScreen() {
   const nativePrimaryColumn = use(NativePrimaryColumnContext);
@@ -181,6 +182,10 @@ export function HomeRouteScreen() {
     contentMatchKeys: new Set(threadSearchMatchByKey.keys()),
     nowMs: Date.parse(listNow),
   });
+  // Nothing to list in any scope: say why (no environment, still loading, no projects).
+  const hasAnyThreads =
+    threads.some((thread) => thread.archivedAt === null) || pendingTasks.length > 0;
+  const homeEmptyState = hasAnyThreads ? null : deriveHomeEmptyState(catalogState, projects.length);
   const listHeader = (
     <WorkspaceListHeader
       accessibilityLabel="T3 Code, Threads"
@@ -216,6 +221,8 @@ export function HomeRouteScreen() {
         searchQuery={searchQuery}
         pendingTasks={pendingTasks}
         savedConnectionsById={savedConnectionsById}
+        emptyState={homeEmptyState}
+        onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
         onSelectPendingTask={openPendingTask}
         onDeletePendingTask={confirmDeletePendingTask}
         layout={listOptions.homeLayout}

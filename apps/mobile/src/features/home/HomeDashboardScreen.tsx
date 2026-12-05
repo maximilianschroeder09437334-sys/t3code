@@ -52,6 +52,8 @@ import {
 import { olderSettledScopes } from "../threads/useThreadListV2";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { HomeComposer } from "./HomeComposer";
+import { HomeEmptyStateView } from "./HomeEmptyStateView";
+import type { HomeEmptyState } from "./home-empty-state";
 import { HomeParkedSections } from "./HomeParkedSections";
 import { SidebarUsage } from "../usage/SidebarUsage";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
@@ -116,6 +118,12 @@ export function HomeDashboardScreen(props: {
   /** Tasks not sent yet (drafts and queued sends), listed above the rows as in the Chats list. */
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
+  /**
+   * Why there is nothing to list, or null once the environment has threads (or tasks) of any
+   * scope. A state that needs an environment replaces the rows and the composer.
+   */
+  readonly emptyState: HomeEmptyState | null;
+  readonly onAddConnection: () => void;
   readonly onSelectPendingTask: (pendingTask: PendingNewTask) => void;
   readonly onDeletePendingTask: (pendingTask: PendingNewTask) => void;
   /** Grouped by section and project, or one list with the newest first. */
@@ -354,6 +362,16 @@ export function HomeDashboardScreen(props: {
       </View>
     );
 
+  const { emptyState } = props;
+  if (emptyState && (emptyState.loading || emptyState.showsAddEnvironment)) {
+    return (
+      <View className="flex-1 bg-screen">
+        {props.header}
+        <HomeEmptyStateView emptyState={emptyState} onAddConnection={props.onAddConnection} />
+      </View>
+    );
+  }
+
   return (
     <View className="flex-1 bg-screen">
       {props.header}
@@ -383,7 +401,9 @@ export function HomeDashboardScreen(props: {
           <Text className="py-8 text-center text-sm text-foreground-muted">
             {searching
               ? `No threads matching "${props.searchQuery.trim()}".`
-              : "Nothing needs you right now."}
+              : emptyState
+                ? `${emptyState.title}. ${emptyState.detail}`
+                : "Nothing needs you right now."}
           </Text>
         ) : null}
         {pendingSection}
