@@ -144,7 +144,8 @@ it("lets only the Maxi Android build install its own updates, and tells it which
   });
   expect(maxi.android?.permissions).toEqual(["android.permission.REQUEST_INSTALL_PACKAGES"]);
   expect(maxi.extra).toMatchObject({ apkBuildId: "abc123" });
-  expect(Date.parse(String(maxi.extra?.apkBuiltAt))).not.toBeNaN();
+  // Not a commit here, so no time; a real build gets its commit's time, the same on every rebuild.
+  expect(maxi.extra?.apkBuiltAt).toBeUndefined();
 
   const store = await loadConfig("production", { T3CODE_APK_BUILD_ID: "abc123" });
   expect(store.android?.permissions).toBeUndefined();

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -103,6 +104,22 @@ describe("writeReadyApkManifest", () => {
         versionCode: 1,
       }),
     ).toThrow("Not an .apk");
+  });
+
+  it("dates a real commit by its commit time, the same one the APK embeds, and needs a build id", () => {
+    using stage = tempDir();
+    const apk = NodePath.join(stage.path, "app.apk");
+    NodeFS.writeFileSync(apk, "x");
+    const git = (args: ReadonlyArray<string>) =>
+      NodeChildProcess.execFileSync("git", [...args], {
+        encoding: "utf8",
+        windowsHide: true,
+      }).trim();
+    const head = git(["rev-parse", "HEAD"]);
+    const committedAt = new Date(git(["show", "-s", "--format=%cI", head])).toISOString();
+    const base = { apk, dir: stage.path, versionName: "1", versionCode: 1, now: new Date(0) };
+    expect(writeReadyApkManifest({ ...base, buildId: head }).manifest.builtAt).toBe(committedAt);
+    expect(() => writeReadyApkManifest({ ...base, buildId: " " })).toThrow("No build id");
   });
 });
 

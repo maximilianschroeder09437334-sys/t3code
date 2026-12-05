@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
 import { readyApkModel } from "@t3tools/client-runtime/state/safe-update";
@@ -21,6 +21,9 @@ function percent(fraction: number | null) {
   return fraction === null ? null : Math.floor(fraction * 100);
 }
 
+/** Once per app start: the banner and the Settings row share the cache file, so not per mount. */
+let staleUpdateRemoved = false;
+
 /**
  * The Android build the PC offers this app. Hidden on iOS and on builds that embedded no build id,
  * since without it the app cannot tell the offer from what it already runs.
@@ -39,6 +42,14 @@ export function useReadyApk(environmentId: EnvironmentId | null) {
   const requestUrl = useAtomCommand(readyApkDownloadUrl, { reportFailure: false });
   const [progress, setProgress] = useState<ApkUpdateProgress | null>(null);
   const model = readyApkModel({ offer: query.data?.apk, installed });
+
+  // The installer replaces the app without returning, so the ~100 MB download stays in the cache.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deletes a native cache file once per app start; no React state involved
+  useEffect(() => {
+    if (installed === null || staleUpdateRemoved) return;
+    staleUpdateRemoved = true;
+    void removeStaleApkUpdate();
+  }, [installed]);
 
   const update = () => {
     const offer = query.data?.apk;
@@ -69,6 +80,8 @@ export function useReadyApk(environmentId: EnvironmentId | null) {
           },
         );
         if (!outcome.ok) fail(outcome.message);
+      } catch (error) {
+        fail(error instanceof Error ? error.message : "The update failed.");
       } finally {
         setProgress(null);
         query.refresh();

@@ -35,17 +35,26 @@ function readAppConfigVersion(appConfig: string) {
   };
 }
 
-function gitHead() {
-  return NodeChildProcess.execFileSync("git", ["rev-parse", "HEAD"], {
-    encoding: "utf8",
-    windowsHide: true,
-  }).trim();
+/** When the commit was made, which the phone build embeds as its own build time (app.config.ts). */
+function commitTime(buildId: string) {
+  try {
+    const text = NodeChildProcess.execFileSync("git", ["show", "-s", "--format=%cI", buildId], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    }).trim();
+    const time = Date.parse(text);
+    return Number.isNaN(time) ? undefined : new Date(time);
+  } catch {
+    return undefined;
+  }
 }
 
 export function writeReadyApkManifest(input: {
   readonly apk: string;
   readonly dir: string;
-  readonly buildId?: string;
+  /** The id the APK embedded at build time; HEAD may have moved since, so there is no default. */
+  readonly buildId: string;
   readonly versionName?: string;
   readonly versionCode?: number;
   readonly now?: Date;
@@ -63,7 +72,9 @@ export function writeReadyApkManifest(input: {
   const versionCode = input.versionCode ?? fromConfig.versionCode;
   if (versionName === undefined || versionCode === undefined)
     throw new Error("No version: pass --version-name and --version-code.");
-  const buildId = input.buildId ?? gitHead();
+  const buildId = input.buildId.trim();
+  if (buildId === "")
+    throw new Error("No build id: pass --build-id <the commit the APK was built from>.");
   const dir = NodePath.resolve(input.dir);
   NodeFS.mkdirSync(dir, { recursive: true });
   const target = NodePath.join(dir, READY_APK_MANIFEST);
@@ -80,7 +91,8 @@ export function writeReadyApkManifest(input: {
     buildId,
     versionName,
     versionCode,
-    builtAt: (input.now ?? new Date()).toISOString(),
+    // The commit time keeps an older build from showing as an update to a newer one.
+    builtAt: (commitTime(buildId) ?? input.now ?? new Date()).toISOString(),
   };
   const temp = `${target}.${process.pid}.tmp`;
   NodeFS.writeFileSync(temp, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -117,15 +129,16 @@ if (import.meta.main) {
     },
   });
   const dir = values.dir ?? process.env.T3CODE_SAFE_UPDATE_READY_APK_DIR;
-  if (!values.apk || !dir)
+  const buildId = values["build-id"];
+  if (!values.apk || !dir || !buildId)
     throw new Error(
-      "Usage: write-ready-apk-manifest.ts --apk <app-release.apk> [--dir <ready folder>] [--build-id <git sha>] [--version-name <x.y.z>] [--version-code <n>]\n" +
-        "--dir defaults to T3CODE_SAFE_UPDATE_READY_APK_DIR; the build id defaults to `git rev-parse HEAD`, the version to app.config.ts.",
+      "Usage: write-ready-apk-manifest.ts --apk <app-release.apk> --build-id <git sha> [--dir <ready folder>] [--version-name <x.y.z>] [--version-code <n>]\n" +
+        "--build-id is the commit the APK was built from (T3CODE_APK_BUILD_ID, else HEAD at build time); --dir defaults to T3CODE_SAFE_UPDATE_READY_APK_DIR, the version to app.config.ts.",
     );
   const { target, manifest } = writeReadyApkManifest({
     apk: values.apk,
     dir,
-    ...(values["build-id"] === undefined ? {} : { buildId: values["build-id"] }),
+    buildId,
     ...(values["version-name"] === undefined ? {} : { versionName: values["version-name"] }),
     ...(values["version-code"] === undefined
       ? {}

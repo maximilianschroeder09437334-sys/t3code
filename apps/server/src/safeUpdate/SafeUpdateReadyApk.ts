@@ -49,11 +49,16 @@ export const readReadyApk = Effect.fn("SafeUpdateReadyApk.read")(function* (dir:
   const manifest = yield* decodeManifest(text.value).pipe(Effect.option);
   if (Option.isNone(manifest)) return Option.none<ReadyApk>();
   const { apkPath, sha256, ...rest } = manifest.value;
+  const isInside = (root: string, target: string) => {
+    const relative = path.relative(root, target);
+    return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+  };
   const root = path.resolve(dir);
   const resolved = path.resolve(root, apkPath);
-  const relative = path.relative(root, resolved);
-  const insideDir = relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
-  if (!insideDir || !/\.apk$/i.test(resolved)) return Option.none<ReadyApk>();
+  if (!isInside(root, resolved) || !/\.apk$/i.test(resolved)) return Option.none<ReadyApk>();
+  // A link inside the folder can point anywhere, so where both really are must match too.
+  const real = yield* Effect.all([fs.realPath(root), fs.realPath(resolved)]).pipe(Effect.option);
+  if (Option.isNone(real) || !isInside(...real.value)) return Option.none<ReadyApk>();
   const info = yield* fs.stat(resolved).pipe(Effect.option);
   if (Option.isNone(info) || info.value.type !== "File" || info.value.size === 0n)
     return Option.none<ReadyApk>();

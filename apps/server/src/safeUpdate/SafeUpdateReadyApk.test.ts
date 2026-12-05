@@ -105,6 +105,20 @@ describe("SafeUpdateReadyApk", () => {
       }),
     );
 
+    it.effect("refuses a link inside the folder that points to an APK outside it", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { dir, base } = yield* setup({ apkPath: "linked.apk" });
+        const linked = yield* fs
+          .symlink(path.join(base, "outside.apk"), path.join(dir, "linked.apk"))
+          .pipe(Effect.option);
+        // Windows without symlink rights cannot create the link; nothing to test there.
+        if (Option.isNone(linked)) return;
+        expect(Option.isNone(yield* ReadyApk.readReadyApk(dir))).toBe(true);
+      }),
+    );
+
     it.effect("reads the folder from the environment setting and treats blank as unset", () =>
       Effect.gen(function* () {
         const { dir } = yield* setup();
