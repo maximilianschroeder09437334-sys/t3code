@@ -97,6 +97,7 @@ describe("Now rows and merged reports", () => {
       1,
     ]);
     expect(flattenNowRows(tree).map((row) => row.item.id)).toEqual([1, 2]);
+    expect(flattenNowRows(tree).every((row) => !row.hasChildren)).toBe(true);
   });
 
   it("builds the Now view with the collapsed parent's running child and the quiet counts", () => {
@@ -113,7 +114,8 @@ describe("Now rows and merged reports", () => {
       chainSettled: (id) => id === "settled",
     });
     expect(view.kind === "now" && view.rows.map((row) => row.item.id)).toEqual([1, 2]);
-    expect(view.kind === "now" && formatQuietCounts(view.quiet)).toBe("2 to do");
+    // Parent 1 is on screen above its running child, so only item 3 is left out.
+    expect(view.kind === "now" && formatQuietCounts(view.quiet)).toBe("1 to do");
   });
 
   it("summarizes several environments into one row total and one quiet count", () => {

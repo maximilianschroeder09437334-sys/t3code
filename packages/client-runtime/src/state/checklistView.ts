@@ -81,11 +81,13 @@ export function countChecklistItems(items: ReadonlyArray<ChecklistItem>): Checkl
 /**
  * Counts of the items the Now view leaves out (to do, done, dropped) within the chosen projects.
  * Only items the By workstream list would show are counted: not hidden ones, not finished ones in a
- * settled chain, not items under a hidden parent.
+ * settled chain, not items under a hidden parent, and not items already on screen (`listedIds`, e.g. a
+ * to-do parent shown above its running child).
  */
 export function countOutsideNow(
   items: ReadonlyArray<ChecklistItem>,
   filter: Pick<ChecklistFilter, "projectTitles" | "chainSettled">,
+  listedIds: ReadonlySet<number> = new Set(),
 ): ChecklistCounts {
   const byId = new Map(items.map((item) => [item.id, item]));
   const listFilter: ChecklistFilter = { ...filter, showFinished: false };
@@ -93,6 +95,7 @@ export function countOutsideNow(
     items.filter(
       (item) =>
         !isNowChecklistItem(item) &&
+        !listedIds.has(item.id) &&
         isChecklistItemListed(item, listFilter) &&
         !isUnderHiddenItem(item, byId),
     ),
@@ -111,10 +114,13 @@ const NO_COLLAPSED: ReadonlySet<number> = new Set();
 
 /**
  * The Now view's rows. It ignores the collapse state of By workstream: a running child of a
- * to-do parent that was collapsed there must still show.
+ * to-do parent that was collapsed there must still show. Rows carry no collapse control
+ * (`hasChildren: false`), so a tap in Now cannot change the By workstream state.
  */
 export function flattenNowRows(nodes: ReadonlyArray<ChecklistNode>): ReadonlyArray<ChecklistRow> {
-  return flattenChecklistTree(nodes, NO_COLLAPSED);
+  return flattenChecklistTree(nodes, NO_COLLAPSED).map((row) =>
+    row.hasChildren ? { ...row, hasChildren: false } : row,
+  );
 }
 
 /** One environment's checklist as a view lists it. */
@@ -144,10 +150,15 @@ export function buildChecklistEnvironmentView(
       chainSettled,
       include: isNowChecklistItem,
     });
+    const rows = flattenNowRows(tree);
     return {
       kind: "now",
-      rows: flattenNowRows(tree),
-      quiet: countOutsideNow(items, { projectTitles, chainSettled }),
+      rows,
+      quiet: countOutsideNow(
+        items,
+        { projectTitles, chainSettled },
+        new Set(rows.map((row) => row.item.id)),
+      ),
     };
   }
   const tree = buildChecklistTree(items, {
