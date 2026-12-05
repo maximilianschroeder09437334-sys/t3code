@@ -26,6 +26,7 @@ interface UsageRow {
   readonly project_id: string;
   readonly thread_title: string;
   readonly project_title: string | null;
+  readonly deleted_at: string | null;
   readonly provider: string;
   readonly model: string;
   readonly turns: number;
@@ -33,6 +34,8 @@ interface UsageRow {
   readonly input_tokens: number;
   readonly cached_input_tokens: number;
   readonly output_tokens: number;
+  readonly other_input_tokens: number;
+  readonly other_output_tokens: number;
 }
 
 type MutableTotals = { -readonly [K in keyof ChatUsageTotals]: ChatUsageTotals[K] };
@@ -103,6 +106,7 @@ const make = Effect.gen(function* () {
         thread.project_id AS project_id,
         thread.title AS thread_title,
         project.title AS project_title,
+        thread.deleted_at AS deleted_at,
         COALESCE(
           json_extract(turn.payload_json, '$.nativeTurnRef.driver'),
           thread.default_provider,
@@ -117,7 +121,9 @@ const make = Effect.gen(function* () {
         SUM(CASE WHEN json_extract(turn.payload_json, '$.turnTokenUsage.usageStatus') IN ('complete', 'partial') THEN 0 ELSE 1 END) AS unreported_turns,
         SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.inputTokens'), 0)) AS input_tokens,
         SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.cachedInputTokens'), 0)) AS cached_input_tokens,
-        SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.outputTokens'), 0)) AS output_tokens
+        SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.outputTokens'), 0)) AS output_tokens,
+        SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.otherUsage.inputTokens'), 0)) AS other_input_tokens,
+        SUM(COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.otherUsage.outputTokens'), 0)) AS other_output_tokens
       FROM ranked AS turn
       INNER JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = turn.thread_id
       LEFT JOIN projection_projects AS project ON project.project_id = thread.project_id
@@ -134,7 +140,10 @@ const make = Effect.gen(function* () {
       { row: UsageRow; totals: MutableTotals; threadIds: Set<string> }
     >();
     const models = new Map<string, { row: UsageRow; totals: MutableTotals }>();
+    const other = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
     for (const row of rows) {
+      other.inputTokens += row.other_input_tokens;
+      other.outputTokens += row.other_output_tokens;
       const thread = threads.get(row.thread_id) ?? { row, totals: emptyTotals() };
       threads.set(row.thread_id, thread);
       addRow(thread.totals, row);
@@ -157,6 +166,7 @@ const make = Effect.gen(function* () {
         threadId: row.thread_id,
         projectId: row.project_id,
         title: row.thread_title,
+        ...(row.deleted_at === null ? {} : { deleted: true }),
         totals,
       }))
       .toSorted(byTotalDesc);
@@ -165,6 +175,9 @@ const make = Effect.gen(function* () {
       threads:
         input.threadLimit === undefined ? sortedThreads : sortedThreads.slice(0, input.threadLimit),
       threadCount: sortedThreads.length,
+      ...(other.inputTokens + other.outputTokens === 0
+        ? {}
+        : { other: { ...other, totalTokens: other.inputTokens + other.outputTokens } }),
       projects: [...projects.values()]
         .map(({ row, totals, threadIds }): ChatUsageByProject => ({
           projectId: row.project_id,

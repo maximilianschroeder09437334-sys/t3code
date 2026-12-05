@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatUsageInput, chatUsageRows } from "./chatUsage.ts";
+import { chatUsageHint, chatUsageInput, chatUsageRows } from "./chatUsage.ts";
 
 const totals = (totalTokens: number): ChatUsageTotals => ({
   inputTokens: totalTokens,
@@ -60,6 +60,30 @@ describe("chatUsageRows", () => {
       ["env-a:t1", "Alpha · This PC"],
       ["env-a:t2", "Alpha · This PC"],
     ]);
+  });
+
+  it("marks deleted chats and adds the usage no chat includes", () => {
+    const part = {
+      ...local,
+      usage: {
+        ...local.usage,
+        threads: [{ ...local.usage.threads[0]!, deleted: true }, local.usage.threads[1]!],
+        other: { inputTokens: 150, outputTokens: 50, totalTokens: 200 },
+      },
+    };
+    expect(
+      chatUsageRows([part], "chat").map((row) => [row.title, row.deleted, row.other, row.detail]),
+    ).toEqual([
+      ["Refactor", true, false, "Alpha"],
+      ["Other (compaction, subagents)", false, true, ""],
+      ["Untitled chat", false, false, "Alpha"],
+    ]);
+  });
+
+  it("says how many chats the server left out", () => {
+    expect(chatUsageHint([local])).toBeNull();
+    const capped = { ...local, usage: { ...local.usage, threadCount: 9 } };
+    expect(chatUsageHint([capped, remote])).toBe("Showing top 3 of 10 chats by tokens.");
   });
 
   it("lists projects with their chat count", () => {

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { UsageSummaryInput } from "@t3tools/contracts";
 import {
   CHAT_USAGE_PREVIEW_ROWS,
+  chatUsageHint,
   chatUsageKey,
   chatUsageRows,
   createChatUsageAtom,
@@ -29,6 +30,7 @@ export function ChatUsageSection({
     chatUsageAtom(chatUsageKey(environments, window)),
   );
   const rows = chatUsageRows(parts, by);
+  const hint = chatUsageHint(parts);
   const shown = expanded ? rows : rows.slice(0, CHAT_USAGE_PREVIEW_ROWS);
 
   return (
@@ -79,13 +81,21 @@ export function ChatUsageSection({
                 className="border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50"
               >
                 <td className="max-w-0 py-2.5 pl-2 text-left whitespace-normal">
-                  <div className="truncate text-foreground">{row.title}</div>
-                  {row.detail === "" ? null : (
-                    <div className="truncate text-xs text-muted-foreground">{row.detail}</div>
+                  <div
+                    className={
+                      row.deleted ? "truncate text-muted-foreground" : "truncate text-foreground"
+                    }
+                  >
+                    {row.title}
+                  </div>
+                  {row.detail === "" && !row.deleted ? null : (
+                    <div className="truncate text-xs text-muted-foreground">
+                      {[row.detail, row.deleted ? "deleted" : ""].filter(Boolean).join(" · ")}
+                    </div>
                   )}
                 </td>
                 <td className="hidden py-2.5 pl-6 sm:table-cell">
-                  {formatCount(row.totals.turns)}
+                  {row.other ? "" : formatCount(row.totals.turns)}
                 </td>
                 <td className="py-2.5 pr-2 pl-6 text-foreground">
                   {formatTokens(row.totals.totalTokens)}
@@ -95,6 +105,9 @@ export function ChatUsageSection({
           )}
         </tbody>
       </table>
+      {hint === null || by !== "chat" ? null : (
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      )}
       {rows.length > CHAT_USAGE_PREVIEW_ROWS ? (
         <Button
           className="self-start"

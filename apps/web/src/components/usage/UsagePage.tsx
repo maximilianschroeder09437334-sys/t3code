@@ -78,6 +78,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { ChatUsageSection } from "./ChatUsageSection";
+import { UsageLimitHistorySection } from "./UsageLimitHistorySection";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -1023,6 +1024,12 @@ function UsageOverview({
       </section>
 
       <ChatUsageSection
+        window={shownWindow}
+        environments={selectedEnvironments.filter(
+          (environment) => environment.isConnected && environment.canReadDiagnostics,
+        )}
+      />
+      <UsageLimitHistorySection
         window={shownWindow}
         environments={selectedEnvironments.filter(
           (environment) => environment.isConnected && environment.canReadDiagnostics,

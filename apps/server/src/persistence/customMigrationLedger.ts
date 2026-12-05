@@ -9,6 +9,7 @@ import HookAutomation from "./Migrations/082_HookAutomation.ts";
 import WebPushNotifications from "./Migrations/083_WebPushNotifications.ts";
 import ActivityLedger from "./Migrations/084_ActivityLedger.ts";
 import HomeAutoWaits from "./Migrations/097_HomeAutoWaits.ts";
+import UsageLimitHistory from "./Migrations/098_UsageLimitHistory.ts";
 
 // Maxi's own migrations live in a separate ledger so they never occupy an official migration id.
 // Ids 80-85 are the names of the files and of the rows the pre-merge build wrote into the official
@@ -20,6 +21,7 @@ export const customMigrationFiles = [
   [83, "WebPushNotifications"],
   [84, "ActivityLedger"],
   [97, "HomeAutoWaits"],
+  [98, "UsageLimitHistory"],
 ] as const;
 
 const runnableCustomMigrations = [
@@ -28,6 +30,7 @@ const runnableCustomMigrations = [
   [83, "WebPushNotifications", WebPushNotifications],
   [84, "ActivityLedger", ActivityLedger],
   [97, "HomeAutoWaits", HomeAutoWaits],
+  [98, "UsageLimitHistory", UsageLimitHistory],
 ] as const;
 
 type Probe =
@@ -250,6 +253,38 @@ const customEffects: Record<number, readonly Probe[]> = {
       table: "home_auto_waits",
       index: "home_auto_wait_target",
       columns: ["target_thread_id", "status"],
+    },
+  ],
+  98: [
+    {
+      kind: "table",
+      table: "usage_limit_history",
+      columns: [
+        col("id", "INTEGER", false, "", 1),
+        col("recorded_at", "TEXT"),
+        col("provider", "TEXT"),
+        col("account_id", "TEXT"),
+        col("account_label", "TEXT", false),
+        col("window_id", "TEXT"),
+        col("window_kind", "TEXT"),
+        col("window_label", "TEXT"),
+        col("plan", "TEXT", false),
+        col("used_percent", "REAL"),
+        col("resets_at", "TEXT", false),
+        col("early_reset", "INTEGER", true, "0"),
+      ],
+    },
+    {
+      kind: "index",
+      table: "usage_limit_history",
+      index: "usage_limit_history_window",
+      columns: ["provider", "account_id", "window_id", "id"],
+    },
+    {
+      kind: "index",
+      table: "usage_limit_history",
+      index: "usage_limit_history_recorded",
+      columns: ["recorded_at"],
     },
   ],
 };
@@ -501,7 +536,7 @@ export const validateCustomMigrationState = Effect.fn("customMigrationLedger.val
   }
   const legacy = recorded.filter((row) => row.origin === "legacy");
   const count = legacy.length;
-  const expectedIds = [80, 82, 83, 84, 97];
+  const expectedIds = [80, 82, 83, 84, 97, 98];
   const executed = recorded.filter((row) => row.origin !== "legacy");
   if (
     recorded.some(

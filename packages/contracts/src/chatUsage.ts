@@ -19,6 +19,8 @@ export const ChatUsageByThread = Schema.Struct({
   threadId: TrimmedNonEmptyString,
   projectId: TrimmedNonEmptyString,
   title: Schema.String,
+  /** The chat was deleted; its past usage still counts. */
+  deleted: Schema.optional(Schema.Boolean),
   totals: ChatUsageTotals,
 });
 export type ChatUsageByThread = typeof ChatUsageByThread.Type;
@@ -38,6 +40,14 @@ export const ChatUsageByModel = Schema.Struct({
 });
 export type ChatUsageByModel = typeof ChatUsageByModel.Type;
 
+/** Provider-ledger usage beyond the main agent, such as compaction and native subagents. */
+export const ChatUsageOther = Schema.Struct({
+  inputTokens: NonNegativeInt,
+  outputTokens: NonNegativeInt,
+  totalTokens: NonNegativeInt,
+});
+export type ChatUsageOther = typeof ChatUsageOther.Type;
+
 /** Turns are counted by their start time. Both bounds omitted means all time. */
 export const ChatUsageInput = Schema.Struct({
   sinceTime: Schema.optional(TrimmedNonEmptyString),
@@ -53,6 +63,8 @@ export const ChatUsage = Schema.Struct({
   threads: Schema.Array(ChatUsageByThread),
   /** All threads with usage, before `threadLimit`. */
   threadCount: NonNegativeInt,
+  /** Not in any chat's totals. Absent when none was reported. */
+  other: Schema.optional(ChatUsageOther),
   projects: Schema.Array(ChatUsageByProject),
   models: Schema.Array(ChatUsageByModel),
 });
