@@ -58,6 +58,12 @@ export function useLimitEstimates(input: {
   const { enabled, nowMs, refreshing, selectedEnvironmentIds } = input;
   // Fixed between refreshes so each window keeps one cache key.
   const [windows, setWindows] = useState(calibrationWindows);
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (enabled !== wasEnabled) {
+    setWasEnabled(enabled);
+    // Like web, the windows end when the view turns on, so cost since the screen opened counts.
+    if (enabled) setWindows(calibrationWindows());
+  }
   // Every environment, whatever the selection: an account's cost may sit in any of them.
   const daily = useUsage(windows.daily, null, enabled);
   const hourly = useUsage(windows.hourly, null, enabled);
