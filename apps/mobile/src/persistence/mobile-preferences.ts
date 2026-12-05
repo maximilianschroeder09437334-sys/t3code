@@ -15,6 +15,14 @@ import {
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import { ToolCallVisibility } from "@t3tools/contracts/settings";
+import {
+  ESTIMATE_PROVIDERS,
+  parseRememberedCalibrations,
+  type EstimateProvider,
+  type LimitMeasure,
+  type RememberedCalibrations,
+} from "@t3tools/shared/usageEstimate";
+import { parseAccountLedger, type AccountLedger } from "@t3tools/shared/usageLimitCalibration";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";
@@ -104,6 +112,18 @@ const ThreadProject = Schema.Struct({
 });
 const isThreadProject = Schema.is(ThreadProject);
 
+/** The Usage view's limit estimate settings and what it remembers between visits. */
+export interface UsageEstimatePreferences {
+  /** Which window the Usage view measures against; absent reads as weekly. */
+  readonly limitMeasure?: LimitMeasure;
+  /** Subscription plan per provider; absent means detect it. */
+  readonly plans?: { readonly [P in EstimateProvider]?: string };
+  /** Since when this device has seen each provider instance signed in to its account. */
+  readonly accounts?: AccountLedger;
+  /** Calibrations of earlier windows, the fallback while no window is open. */
+  readonly remembered?: RememberedCalibrations;
+}
+
 export interface Preferences {
   readonly navigationTabOrder?: readonly string[];
   readonly hiddenNavigationTabs?: readonly string[];
@@ -152,6 +172,7 @@ export interface Preferences {
   readonly threadListFilters?: ThreadListFilters;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
+  readonly usageEstimate?: UsageEstimatePreferences;
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -196,6 +217,22 @@ export class MobilePreferencesStore extends Context.Service<
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
+function sanitizeUsageEstimate(raw: UsageEstimatePreferences): UsageEstimatePreferences {
+  const plans: { [P in EstimateProvider]?: string } = {};
+  for (const provider of ESTIMATE_PROVIDERS) {
+    const plan = raw.plans?.[provider];
+    if (typeof plan === "string" && plan.length > 0) plans[provider] = plan;
+  }
+  return {
+    ...(raw.limitMeasure === "weekly" || raw.limitMeasure === "session"
+      ? { limitMeasure: raw.limitMeasure }
+      : {}),
+    plans,
+    accounts: parseAccountLedger(raw.accounts),
+    remembered: parseRememberedCalibrations(raw.remembered),
+  };
+}
+
 function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
     navigationTabOrder?: readonly string[];
@@ -237,6 +274,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListFilters?: ThreadListFilters;
     pullRequestListFilters?: PullRequestListPreferences;
     workspaceSelections?: WorkspaceSelections;
+    usageEstimate?: UsageEstimatePreferences;
   } = {};
 
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
@@ -402,6 +440,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (isWorkspaceSelections(parsed.workspaceSelections)) {
     preferences.workspaceSelections = parsed.workspaceSelections;
+  }
+  if (typeof parsed.usageEstimate === "object" && parsed.usageEstimate !== null) {
+    preferences.usageEstimate = sanitizeUsageEstimate(parsed.usageEstimate);
   }
   return preferences;
 }

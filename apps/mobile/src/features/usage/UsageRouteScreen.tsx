@@ -3,6 +3,13 @@ import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ChatUsageSection } from "./ChatUsageSection";
 import { UsageCyclesSection } from "./UsageCyclesSection";
 import { UsageLimitHistorySection } from "./UsageLimitHistorySection";
+import {
+  EstimateDetailsSection,
+  EstimateModelsSection,
+  EstimateProviderSection,
+  EstimateSummary,
+  EstimateTypeSection,
+} from "./UsageEstimateSections";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
 import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
@@ -50,12 +57,14 @@ import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitsPooled";
 import type { UsageChartMetric } from "./usageChartData";
+import { useLimitEstimates } from "./useLimitEstimates";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 
-type UsageView = UsageChartMetric | "limits";
+type UsageView = UsageChartMetric | "share" | "limits";
 const VIEW_OPTIONS = [
   { value: "cost", label: "Cost" },
   { value: "tokens", label: "Tokens" },
+  { value: "share", label: "Usage" },
   { value: "limits", label: "Limits" },
 ] as const satisfies readonly { value: UsageView; label: string }[];
 
@@ -95,7 +104,12 @@ function UsageScreen(props: {
     });
   }
   const { view } = selection;
-  const setView = (view: UsageView) => setSelection({ params: props.tabParam, view });
+  const [limitsNow, setLimitsNow] = useState(() => Date.now());
+  const setView = (view: UsageView) => {
+    // The Usage view calibrates against live limits, so it starts from a fresh clock.
+    if (view === "share" || view === "limits") setLimitsNow(Date.now());
+    setSelection({ params: props.tabParam, view });
+  };
   const [measuredWidth, setWidth] = useState(0);
   // A workspace pane knows its width in the render that resizes it; measuring lags a frame.
   const width = useWorkspaceSettledContentWidth() ?? measuredWidth;
@@ -114,10 +128,19 @@ function UsageScreen(props: {
     !headerOnly,
   );
   const isFocused = useIsFocused();
+  const showingShare = view === "share";
+  const [refreshingUsage, setRefreshingUsage] = useState(false);
+  const refreshingRef = useRef(false);
   const limits = useRefreshLimits(
     selectedEnvironmentIds,
-    isFocused && view === "limits" && !headerOnly,
+    isFocused && (view === "limits" || showingShare) && !headerOnly,
   );
+  const { estimates, refresh: refreshEstimates } = useLimitEstimates({
+    enabled: showingShare && !headerOnly,
+    nowMs: limitsNow,
+    refreshing: refreshingUsage,
+    selectedEnvironmentIds,
+  });
   const sourceMessages = usageSourceMessages(
     selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
   );
@@ -139,8 +162,6 @@ function UsageScreen(props: {
       }))
     : merged.daily;
 
-  const [refreshingUsage, setRefreshingUsage] = useState(false);
-  const refreshingRef = useRef(false);
   const showingLimits = view === "limits";
   const metric: UsageChartMetric = view === "tokens" ? "tokens" : "cost";
   const progress = usageProgress(selectedEnvironments, {
@@ -166,7 +187,17 @@ function UsageScreen(props: {
     }
     refreshingRef.current = true;
     setRefreshingUsage(true);
-    void refresh(nextWindow).finally(() => {
+    // The Usage view reads limits and calibration costs together, so neither lags the other.
+    void Promise.all([
+      refresh(nextWindow),
+      showingShare
+        ? limits
+            .refresh()
+            .catch(() => undefined)
+            .finally(() => setLimitsNow(Date.now()))
+        : undefined,
+      showingShare ? refreshEstimates() : undefined,
+    ]).finally(() => {
       refreshingRef.current = false;
       setRefreshingUsage(false);
     });
@@ -182,7 +213,18 @@ function UsageScreen(props: {
     isPast24Hours,
     timeZone: window.timeZone,
   };
-  const providers = <ProviderSection merged={merged} metric={metric} compact={wide} />;
+  const providers =
+    estimates === null ? (
+      <ProviderSection merged={merged} metric={metric} compact={wide} />
+    ) : (
+      <EstimateProviderSection merged={merged} estimates={estimates} />
+    );
+  const summary =
+    estimates === null ? (
+      <UsageSummary merged={merged} metric={metric} />
+    ) : (
+      <EstimateSummary merged={merged} estimates={estimates} />
+    );
 
   const showEnvironmentFilter = environments.length > 0 || selectedEnvironmentIds !== null;
   const selectEnvironment = (value: string) => {
@@ -334,7 +376,7 @@ function UsageScreen(props: {
                           <View className="flex-row gap-6">
                             <View className="w-72 gap-6">
                               <View className="rounded-[24px] border-continuous bg-grouped-card p-4">
-                                <UsageSummary merged={merged} metric={metric} />
+                                {summary}
                               </View>
                               {providers}
                             </View>
@@ -349,7 +391,7 @@ function UsageScreen(props: {
                           </View>
                         ) : (
                           <>
-                            <ChartCard {...chart} height={CHART_HEIGHT} />
+                            <ChartCard {...chart} height={CHART_HEIGHT} summary={summary} />
                             {providers}
                           </>
                         )}
@@ -358,8 +400,26 @@ function UsageScreen(props: {
                           isPast24Hours={isPast24Hours}
                           columns={width >= 900 ? 6 : wide ? 3 : 2}
                         />
-                        <CostSection merged={merged} wide={wide} />
-                        <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
+                        {estimates === null ? (
+                          <>
+                            <CostSection merged={merged} wide={wide} />
+                            <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
+                          </>
+                        ) : (
+                          <>
+                            <EstimateTypeSection
+                              merged={merged}
+                              estimates={estimates}
+                              environments={selectedEnvironments}
+                            />
+                            <EstimateModelsSection
+                              merged={merged}
+                              estimates={estimates}
+                              columns={wide ? 2 : 1}
+                            />
+                            <EstimateDetailsSection estimates={estimates} />
+                          </>
+                        )}
                         <ChatUsageSection
                           window={window}
                           environments={selectedEnvironments.filter(
@@ -445,6 +505,8 @@ function ChartCard(props: {
   readonly height: number;
   /** Replaces the summary when it sits beside the chart. */
   readonly title?: string;
+  /** Stands in for the cost or token summary above the chart. */
+  readonly summary?: ReactNode;
   /** Grows the chart past `height` to match a taller neighbouring column. */
   readonly fill?: boolean;
 }) {
@@ -468,7 +530,7 @@ function ChartCard(props: {
       {props.title ? (
         <Text className="text-sm font-t3-medium text-foreground">{props.title}</Text>
       ) : (
-        <UsageSummary merged={merged} metric={metric} />
+        (props.summary ?? <UsageSummary merged={merged} metric={metric} />)
       )}
 
       {props.fill ? (

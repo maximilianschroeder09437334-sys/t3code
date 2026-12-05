@@ -5,6 +5,7 @@
  * signed-out homes) since this browser first saw the account on each instance.
  */
 import {
+  ProviderDriverKind,
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
   type ServerProvider,
@@ -23,11 +24,24 @@ import {
   type LimitObservation,
   type ProviderLimitEstimate,
   type RememberedCalibrations,
-} from "@t3tools/shared/usageEstimate";
-import { isCompatibleUsageContractVersion, mergeUsage } from "@t3tools/shared/usageMerge";
+} from "./usageEstimate.ts";
+import { makeWindow } from "./usageFormat.ts";
+import { isCompatibleUsageContractVersion, mergeUsage } from "./usageMerge.ts";
 
-import type { EnvironmentUsageStatus } from "../../state/usage";
-import { PROVIDER_PRESENTATION } from "./usageProviders";
+/** What calibration reads of one environment's usage answer; each client's status has more. */
+export interface EnvironmentUsageStatus {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly isPending: boolean;
+  readonly canReadDiagnostics: boolean;
+  readonly error: string | null;
+  readonly summary: UsageSummary | null;
+}
+
+const ESTIMATE_DRIVER_KIND = {
+  claude: ProviderDriverKind.make("claudeAgent"),
+  codex: ProviderDriverKind.make("codex"),
+} as const satisfies Record<EstimateProvider, ProviderDriverKind>;
 
 export interface EnvironmentProviders {
   readonly environmentId: EnvironmentId;
@@ -63,7 +77,7 @@ function instancesOf(
   providers: readonly ServerProvider[],
   provider: EstimateProvider,
 ): readonly ServerProvider[] {
-  const driver = PROVIDER_PRESENTATION[provider].driverKind;
+  const driver = ESTIMATE_DRIVER_KIND[provider];
   // A signed-out instance has no account to compare.
   return providers.filter((entry) => entry.driver === driver && isSignedIn(entry));
 }
@@ -140,7 +154,7 @@ function pickAccount(
   const mixedAccounts = identities.size > 1;
   const ranked = candidates
     .map((candidate) => ({ ...candidate, observation: observationOf(candidate.server) }))
-    .toSorted((left, right) => {
+    .sort((left, right) => {
       // Prefer a successful reading, then the newest.
       const failed = Number(left.observation?.probeFailed ?? true);
       const otherFailed = Number(right.observation?.probeFailed ?? true);
@@ -200,7 +214,7 @@ function homesAttributed(
   provider: EstimateProvider,
   signedIn: number,
 ): boolean {
-  const driver = PROVIDER_PRESENTATION[provider].driverKind;
+  const driver = ESTIMATE_DRIVER_KIND[provider];
   const extraInstance = (environment.providers ?? []).some(
     (entry) => entry.driver === driver && !isSignedIn(entry),
   );
@@ -379,26 +393,77 @@ export function estimateLimits(input: {
   });
 }
 
+/** The cost windows calibration reads. Eight days reach back past the start of any open weekly window. */
+export function calibrationWindows(now: Date = new Date()) {
+  return { daily: makeWindow(8, now, "day"), hourly: makeWindow(1, now, "hour") };
+}
+
+/**
+ * Merges a ledger read back from storage into the one just stamped. Another tab or device may
+ * have seen the same account earlier; its stamp stays valid.
+ */
+export function mergeAccountLedgers(current: AccountLedger, stored: AccountLedger): AccountLedger {
+  const next: Record<string, LedgerEntry | undefined> = { ...current };
+  for (const [key, entry] of Object.entries(stored)) {
+    const own = next[key];
+    if (entry === undefined) continue;
+    if (own === undefined) next[key] = entry;
+    else if (own.account === entry.account && entry.sinceMs < own.sinceMs) next[key] = entry;
+  }
+  return next;
+}
+
+/**
+ * Identifies the settled calibrations worth remembering; it changes with each new reading or
+ * figure, and is "[]" when there is nothing to remember.
+ */
+export function calibrationRememberKey(
+  estimates: readonly ProviderLimitEstimate[],
+  refreshing: boolean,
+): string {
+  return JSON.stringify(
+    (refreshing ? [] : estimates.filter((estimate) => estimate.account !== null)).flatMap(
+      (estimate) =>
+        (["weekly", "session"] as const).flatMap((measureKey) => {
+          const rate = estimate.rates[measureKey];
+          return rate.basis === "calibrated"
+            ? [
+                estimate.provider,
+                measureKey,
+                estimate.account,
+                rate.observedAtMs,
+                rate.usdPerWindow,
+              ]
+            : [];
+        }),
+    ),
+  );
+}
+
 export const ACCOUNT_LEDGER_KEY = "t3code:usage-limit-accounts:v1";
+
+/** Keeps only well-formed entries, so a damaged store reads as an empty ledger. */
+export function parseAccountLedger(raw: unknown): AccountLedger {
+  if (typeof raw !== "object" || raw === null) return {};
+  const ledger: Record<string, LedgerEntry> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const entry = value as { readonly account?: unknown; readonly sinceMs?: unknown } | null;
+    if (
+      typeof entry?.account === "string" &&
+      entry.account.length > 0 &&
+      typeof entry.sinceMs === "number" &&
+      Number.isFinite(entry.sinceMs) &&
+      entry.sinceMs >= 0
+    ) {
+      ledger[key] = { account: entry.account, sinceMs: entry.sinceMs };
+    }
+  }
+  return ledger;
+}
 
 export function readAccountLedger(storage: Pick<Storage, "getItem"> | undefined): AccountLedger {
   try {
-    const raw: unknown = JSON.parse(storage?.getItem(ACCOUNT_LEDGER_KEY) ?? "{}");
-    if (typeof raw !== "object" || raw === null) return {};
-    const ledger: Record<string, LedgerEntry> = {};
-    for (const [key, value] of Object.entries(raw)) {
-      const entry = value as { readonly account?: unknown; readonly sinceMs?: unknown } | null;
-      if (
-        typeof entry?.account === "string" &&
-        entry.account.length > 0 &&
-        typeof entry.sinceMs === "number" &&
-        Number.isFinite(entry.sinceMs) &&
-        entry.sinceMs >= 0
-      ) {
-        ledger[key] = { account: entry.account, sinceMs: entry.sinceMs };
-      }
-    }
-    return ledger;
+    return parseAccountLedger(JSON.parse(storage?.getItem(ACCOUNT_LEDGER_KEY) ?? "{}"));
   } catch {
     return {};
   }

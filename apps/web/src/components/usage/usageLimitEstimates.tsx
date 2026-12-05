@@ -2,13 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, UsageProviderKind } from "@t3tools/contracts";
 import {
   ESTIMATE_PROVIDERS,
-  limitShare,
   rememberCalibrations,
   type EstimateProvider,
   type LimitMeasure,
   type ProviderLimitEstimate,
 } from "@t3tools/shared/usageEstimate";
-import { makeWindow } from "@t3tools/shared/usageFormat";
 import {
   createContext,
   use,
@@ -24,15 +22,17 @@ import { environmentPresentations } from "../../state/presentation";
 import { useUsage } from "../../state/usage";
 import type { ShareRates } from "./UsageProviderChart";
 import {
+  calibrationRememberKey,
+  calibrationWindows,
   estimateLimits,
+  mergeAccountLedgers,
   readAccountLedger,
   readRemembered,
   updateAccountLedger,
   writeAccountLedger,
   writeRemembered,
-  type AccountLedger,
   type EnvironmentProviders,
-} from "./usageLimitCalibration";
+} from "@t3tools/shared/usageLimitCalibration";
 
 export interface LimitEstimates {
   readonly measure: LimitMeasure;
@@ -55,28 +55,12 @@ export function useLimitEstimates(): LimitEstimates | null {
   return use(LimitEstimatesContext);
 }
 
-export function shareOf(
-  estimates: LimitEstimates,
-  provider: UsageProviderKind,
-  costUsd: number,
-  measure: LimitMeasure = estimates.measure,
-): number | null {
-  const estimate = estimates.byProvider.get(provider as EstimateProvider);
-  return estimate === undefined ? null : limitShare(costUsd, estimate.rates[measure]);
-}
-
 function browserStorage(): Storage | undefined {
   try {
     return globalThis.localStorage;
   } catch {
     return undefined;
   }
-}
-
-function calibrationWindows() {
-  const now = new Date();
-  // Eight days reach back past the start of any weekly window that is still open.
-  return { daily: makeWindow(8, now, "day"), hourly: makeWindow(1, now, "hour") };
 }
 
 const NO_HIDDEN: ReadonlySet<UsageProviderKind> = new Set();
@@ -138,15 +122,7 @@ function LimitEstimatesValue({
   const persistAccounts = useEffectEvent(() => {
     const storage = browserStorage();
     // Another tab may have seen the same account earlier; its stamp stays valid.
-    const next: Record<string, AccountLedger[string]> = { ...accounts };
-    for (const [key, entry] of Object.entries(readAccountLedger(storage))) {
-      const current = next[key];
-      if (entry === undefined) continue;
-      if (current === undefined) next[key] = entry;
-      else if (current.account === entry.account && entry.sinceMs < current.sinceMs) {
-        next[key] = entry;
-      }
-    }
+    const next = mergeAccountLedgers(accounts, readAccountLedger(storage));
     writeAccountLedger(storage, next);
     setSeenAccounts(next);
   });
@@ -170,16 +146,7 @@ function LimitEstimatesValue({
 
   // Only settled calibrations persist; the key changes with each new reading or figure.
   const toRemember = refreshing ? [] : estimates.filter((estimate) => estimate.account !== null);
-  const rememberKey = JSON.stringify(
-    toRemember.flatMap((estimate) =>
-      (["weekly", "session"] as const).flatMap((measureKey) => {
-        const rate = estimate.rates[measureKey];
-        return rate.basis === "calibrated"
-          ? [estimate.provider, measureKey, estimate.account, rate.observedAtMs, rate.usdPerWindow]
-          : [];
-      }),
-    ),
-  );
+  const rememberKey = calibrationRememberKey(estimates, refreshing);
   const persistCalibrations = useEffectEvent(() => {
     const storage = browserStorage();
     const stored = readRemembered(storage);

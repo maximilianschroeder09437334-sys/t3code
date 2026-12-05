@@ -1,18 +1,15 @@
-import {
-  SUBSCRIPTION_PLANS,
-  type LimitRate,
-  type ProviderLimitEstimate,
-} from "@t3tools/shared/usageEstimate";
+import { SUBSCRIPTION_PLANS, type LimitRate, type ProviderLimitEstimate } from "./usageEstimate.ts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { LimitEstimates } from "./usageLimitEstimates";
 import {
+  type LimitEstimateView,
   MEASURE_HEADING,
   missingShareLabel,
   modelShareColumns,
   rateBasisText,
+  shareOf,
   shareRowDetail,
-} from "./usageLimitText";
+} from "./usageLimitText.ts";
 
 const plan = (id: string) => SUBSCRIPTION_PLANS.find((entry) => entry.id === id)!;
 
@@ -25,12 +22,9 @@ function estimates(session: LimitRate, weekly: LimitRate = { basis: "public", us
     account: "email:codex:a",
     rates: { weekly, session },
   };
-  const value: LimitEstimates = {
+  const value: LimitEstimateView = {
     measure: "session",
     byProvider: new Map([["codex", estimate]]),
-    rates: new Map(),
-    onMeasureChange: () => {},
-    onPlanChange: () => {},
   };
   return { value, estimate };
 }
@@ -85,6 +79,18 @@ describe("missing limit states", () => {
     expect(text("accountHistory")).toContain("seen here for a whole window");
     // Early in a window a thin reading is normal and needs no note.
     expect(text("thin")).toBe("$700.00 API fills it, public estimate for ChatGPT Pro 200.");
+  });
+});
+
+describe("share of a limit", () => {
+  it("scales cost by the selected window and has no share without a figure", () => {
+    const { value } = estimates({ basis: "public", usdPerWindow: 10 });
+    expect(shareOf(value, "codex", 5)).toBe(0.5);
+    expect(shareOf(value, "codex", 5, "weekly")).toBeCloseTo(5 / 700);
+    expect(shareOf({ ...value, measure: "weekly" }, "codex", 5)).toBeCloseTo(5 / 700);
+    expect(shareOf(value, "claude", 5)).toBeNull();
+    const unknown = estimates({ basis: "unknown", usdPerWindow: null }).value;
+    expect(shareOf(unknown, "codex", 5)).toBeNull();
   });
 });
 

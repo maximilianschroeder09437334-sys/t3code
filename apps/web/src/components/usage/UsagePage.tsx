@@ -95,7 +95,6 @@ import {
 } from "@t3tools/shared/usageEstimate";
 import {
   LimitEstimatesScope,
-  shareOf,
   useLimitEstimates,
   type LimitEstimates,
   type LimitEstimatesHandle,
@@ -106,7 +105,8 @@ import {
   modelShareColumns,
   rateBasisText,
   shareRowDetail,
-} from "./usageLimitText";
+  shareOf,
+} from "@t3tools/shared/usageLimitText";
 import {
   costTypeSegments,
   limitShareSegments,

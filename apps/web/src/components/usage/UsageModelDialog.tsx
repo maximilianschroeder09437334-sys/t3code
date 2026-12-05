@@ -24,8 +24,8 @@ import {
   speedCostSegments,
   tokenTypeSegments,
 } from "./usageBreakdown";
-import { shareOf, useLimitEstimates } from "./usageLimitEstimates";
-import { missingShareLabel } from "./usageLimitText";
+import { useLimitEstimates } from "./usageLimitEstimates";
+import { missingShareLabel, shareOf } from "@t3tools/shared/usageLimitText";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 
 export interface UsageChartWindow {

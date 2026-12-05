@@ -439,6 +439,14 @@
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
     },
+    "./usageLimitCalibration": {
+      "types": "./src/usageLimitCalibration.ts",
+      "import": "./src/usageLimitCalibration.ts"
+    },
+    "./usageLimitText": {
+      "types": "./src/usageLimitText.ts",
+      "import": "./src/usageLimitText.ts"
+    },
     "./desktopAppControl": {
       "types": "./src/desktopAppControl.ts",
       "import": "./src/desktopAppControl.ts"

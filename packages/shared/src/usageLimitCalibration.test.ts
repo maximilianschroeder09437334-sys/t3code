@@ -11,16 +11,15 @@ import {
   rememberCalibrations,
   type ProviderLimitEstimate,
   type RememberedCalibrations,
-} from "@t3tools/shared/usageEstimate";
+} from "./usageEstimate.ts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { EnvironmentUsageStatus } from "../../state/usage";
-import type { LimitEstimates } from "./usageLimitEstimates";
 import {
   ACCOUNT_LEDGER_KEY,
   CALIBRATION_KEY,
   accountIdentity,
   estimateLimits,
+  mergeAccountLedgers,
   readAccountLedger,
   readRemembered,
   updateAccountLedger,
@@ -28,8 +27,9 @@ import {
   writeRemembered,
   type AccountLedger,
   type EnvironmentProviders,
-} from "./usageLimitCalibration";
-import { missingShareLabel, rateBasisText } from "./usageLimitText";
+  type EnvironmentUsageStatus,
+} from "./usageLimitCalibration.ts";
+import { missingShareLabel, rateBasisText, type LimitEstimateView } from "./usageLimitText.ts";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -161,7 +161,6 @@ function status(
     label: environmentId,
     isPending: options.isPending ?? answer === null,
     canReadDiagnostics: true,
-    isConnected: true,
     error: options.error ?? null,
     summary: answer,
   };
@@ -600,6 +599,25 @@ describe("transcript ownership", () => {
     expect(readAccountLedger(blocked)).toEqual({});
     expect(() => writeAccountLedger(blocked, ledger)).not.toThrow();
   });
+
+  it("keeps the earliest stamp of an account when merging a stored ledger", () => {
+    const merged = mergeAccountLedgers(
+      {
+        same: { account: "a", sinceMs: 50 },
+        switched: { account: "b", sinceMs: 50 },
+      },
+      {
+        same: { account: "a", sinceMs: 10 },
+        switched: { account: "a", sinceMs: 10 },
+        elsewhere: { account: "c", sinceMs: 20 },
+      },
+    );
+    expect(merged).toEqual({
+      same: { account: "a", sinceMs: 10 },
+      switched: { account: "b", sinceMs: 50 },
+      elsewhere: { account: "c", sinceMs: 20 },
+    });
+  });
 });
 
 describe("environments that answer with no cost", () => {
@@ -676,12 +694,9 @@ describe("mixed accounts never read as no limit", () => {
     expect(estimate.account).toBeNull();
     expect(estimate.rates.session.basis).not.toBe("noLimit");
     expect(estimate.rates.session).toMatchObject({ blocked: "mixedAccounts" });
-    const value: LimitEstimates = {
+    const value: LimitEstimateView = {
       measure: "session",
       byProvider: new Map([["codex", estimate]]),
-      rates: new Map(),
-      onMeasureChange: () => {},
-      onPlanChange: () => {},
     };
     expect(missingShareLabel(value, "codex")).not.toBe("No limit");
     const text = rateBasisText(estimate.rates.session, "session", estimate);
