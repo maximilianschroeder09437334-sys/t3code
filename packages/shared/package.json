@@ -427,6 +427,10 @@
       "types": "./src/usageFormat.ts",
       "import": "./src/usageFormat.ts"
     },
+    "./usageCycles": {
+      "types": "./src/usageCycles.ts",
+      "import": "./src/usageCycles.ts"
+    },
     "./usageEstimate": {
       "types": "./src/usageEstimate.ts",
       "import": "./src/usageEstimate.ts"

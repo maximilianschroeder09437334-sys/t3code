@@ -1,0 +1,180 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  createUsageLimitHistoryAtom,
+  usageCycleGroups,
+  usageCycleHistoryKey,
+  type UsageCycleKind,
+  type UsageLimitHistoryEnvironment,
+} from "@t3tools/client-runtime/state/usage-limit-history";
+import { usageForCycle, usageProviderOfDriver, type UsageCycle } from "@t3tools/shared/usageCycles";
+import {
+  formatDateTimeShort,
+  formatTokens,
+  formatUsd,
+  makeWindow,
+} from "@t3tools/shared/usageFormat";
+import { useState } from "react";
+
+import { serverEnvironment } from "../../state/server";
+import { useUsage } from "../../state/usage";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+
+const usageLimitHistoryAtom = createUsageLimitHistoryAtom(serverEnvironment);
+
+const CYCLE_PREVIEW_ROWS = 6;
+const USAGE_DAYS = 90;
+const KIND_LABEL: Record<UsageCycleKind, string> = {
+  weekly: "Weekly",
+  session: "5-hour",
+  other: "Other",
+};
+
+function period(cycle: UsageCycle) {
+  const start = formatDateTimeShort(new Date(cycle.startMs).toISOString());
+  if (cycle.current) return `${start} · so far`;
+  return `${start} – ${formatDateTimeShort(new Date(cycle.endMs).toISOString())}`;
+}
+
+export function UsageCyclesSection({
+  environments,
+}: {
+  readonly environments: readonly UsageLimitHistoryEnvironment[];
+}) {
+  const [kind, setKind] = useState<UsageCycleKind>("weekly");
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // Fixed, so the window keeps one cache key; cycles older than the usage window show no totals.
+  const [window] = useState(() => makeWindow(USAGE_DAYS));
+  const environmentKey = environments.map(({ environmentId }) => environmentId).join(",");
+  const environmentIds = new Set(
+    environmentKey === "" ? [] : (environmentKey.split(",") as EnvironmentId[]),
+  );
+  const { merged } = useUsage(window, environmentIds);
+  const { parts, waiting, failed } = useAtomValue(
+    usageLimitHistoryAtom(usageCycleHistoryKey(environments)),
+  );
+  // The server's read time, so render stays pure.
+  const nowMs = Math.max(0, ...parts.map(({ history }) => Date.parse(history.readAt) || 0));
+  const groups = usageCycleGroups(parts, nowMs).filter((group) => group.kind === kind);
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-medium text-foreground">Cycles</h2>
+        <ToggleGroup
+          aria-label="Window kind"
+          variant="segmented"
+          value={[kind]}
+          onValueChange={(next) => {
+            const value = next[0];
+            if (value === "weekly" || value === "session" || value === "other") setKind(value);
+          }}
+        >
+          {(Object.keys(KIND_LABEL) as UsageCycleKind[]).map((value) => (
+            <Toggle key={value} value={value}>
+              {KIND_LABEL[value]}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+      </div>
+      {groups.length === 0 ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          {failed
+            ? "Cycles could not be read."
+            : waiting
+              ? "Reading cycles…"
+              : "No cycles recorded for this window kind."}
+        </p>
+      ) : (
+        groups.map((group) => {
+          const open = expanded.has(group.key);
+          const shown = open ? group.cycles : group.cycles.slice(0, CYCLE_PREVIEW_ROWS);
+          const provider = usageProviderOfDriver(group.provider);
+          return (
+            <div key={group.key} className="flex flex-col">
+              <div className="truncate border-b border-border py-2 pl-2 text-xs text-muted-foreground">
+                {group.title}
+              </div>
+              {/* Scrolls inside the card, so a narrow tablet keeps every column. */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <tbody>
+                    {shown.map((cycle) => {
+                      const usage = usageForCycle(cycle, provider, merged.daily, window);
+                      return (
+                        <tr
+                          key={cycle.key}
+                          className="border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums"
+                        >
+                          <td className="py-2 pl-2 text-left">{period(cycle)}</td>
+                          <td className="py-2 pl-4">
+                            <div className="ml-auto flex items-center justify-end gap-2">
+                              <div
+                                aria-hidden
+                                className="h-1.5 w-16 overflow-hidden rounded-full bg-muted"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-primary"
+                                  style={{ width: `${Math.min(100, cycle.usedPercent)}%` }}
+                                />
+                              </div>
+                              <span className="w-10 text-foreground">
+                                {Math.round(cycle.usedPercent)}%
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-2 pl-4">
+                            {usage ? formatTokens(usage.totalTokens) : "n/a"}
+                          </td>
+                          <td className="py-2 pl-4">{usage ? formatUsd(usage.costUsd) : "n/a"}</td>
+                          <td className="py-2 pl-4 text-left">{cycle.plan ?? ""}</td>
+                          <td className="py-2 pr-2 pl-4 text-left">
+                            <div className="flex gap-1">
+                              {cycle.planChanged ? (
+                                <Badge variant="info" size="sm">
+                                  {cycle.previousPlan === undefined
+                                    ? "plan changed"
+                                    : `plan changed from ${cycle.previousPlan}`}
+                                </Badge>
+                              ) : null}
+                              {cycle.endedEarly ? (
+                                <Badge variant="warning" size="sm">
+                                  reset used
+                                </Badge>
+                              ) : null}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {group.cycles.length > CYCLE_PREVIEW_ROWS ? (
+                <Button
+                  className="self-start"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    const next = new Set(expanded);
+                    if (open) next.delete(group.key);
+                    else next.add(group.key);
+                    setExpanded(next);
+                  }}
+                >
+                  {open ? "Show less" : `Show more (${group.cycles.length - CYCLE_PREVIEW_ROWS})`}
+                </Button>
+              ) : null}
+            </div>
+          );
+        })
+      )}
+      <p className="text-xs text-muted-foreground">
+        Tokens and API-equivalent cost count whole days, each for the cycle holding its midday, over
+        the last {USAGE_DAYS} days.
+      </p>
+    </section>
+  );
+}
