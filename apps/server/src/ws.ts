@@ -30,6 +30,7 @@ import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
   AcpRegistryOperationError,
+  ChecklistError,
   CommandId,
   authScopeResponse,
   AuthAccessStreamError,
@@ -207,6 +208,8 @@ import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
+import { resolveChecklistPaths, setChecklistHidden } from "./checklist/ChecklistFile.ts";
+import { checklistSnapshotStream } from "./checklist/ChecklistStream.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -783,6 +786,7 @@ function toAuthAccessStreamEvent(
 }
 
 const isClientSurface = Schema.is(ClientSurface);
+const isChecklistError = Schema.is(ChecklistError);
 const isClientConnectionMethod = Schema.is(ClientConnectionMethod);
 const isClientDeviceType = Schema.is(ClientDeviceType);
 const isClientOs = Schema.is(ClientOs);
@@ -1553,6 +1557,14 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      // The Home checklist's files come from settings, read each time so a change applies live.
+      const checklistFileSettings = serverSettings.getSettings.pipe(
+        Effect.map((settings) => ({
+          checklistFile: settings.checklistFile,
+          boardFile: settings.boardFile,
+        })),
+        Effect.orElseSucceed(() => ({ checklistFile: "", boardFile: "" })),
+      );
       const hookRegistry = yield* HookRegistry.HookRegistry;
       const hookAutomation = yield* HookAutomation.HookAutomation;
       const webPush = yield* WebPushNotifications.WebPushNotifications;
@@ -3459,6 +3471,24 @@ export const layerWsRpc = (
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
+        [WS_METHODS.subscribeChecklist]: (_input) => checklistSnapshotStream(checklistFileSettings),
+        [WS_METHODS.checklistSetHidden]: (input) =>
+          checklistFileSettings.pipe(
+            Effect.flatMap((settings) =>
+              Effect.tryPromise({
+                try: () => setChecklistHidden(resolveChecklistPaths(settings), input),
+                catch: (cause) =>
+                  isChecklistError(cause)
+                    ? cause
+                    : new ChecklistError({
+                        reason: "write_failed",
+                        message:
+                          cause instanceof Error ? cause.message : "Could not write the checklist.",
+                      }),
+              }),
+            ),
+            Effect.map(() => ({})),
+          ),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>

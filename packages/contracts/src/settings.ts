@@ -1370,6 +1370,9 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
 });
 
+/** Where the Home checklist reads from unless the setting says otherwise. */
+export const DEFAULT_CHECKLIST_FILE = "~/.codex/state/checklist.json";
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1588,6 +1591,12 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Shared build checklist file the Home checklist reads; "~" is the home folder, empty turns the feature off. */
+  checklistFile: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHECKLIST_FILE)),
+  ),
+  /** Board file naming each workstream's current thread; empty means board.json next to the checklist file. */
+  boardFile: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -1973,6 +1982,8 @@ export const ServerSettingsPatch = Schema.Struct({
   reviewGuideModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   reviewGuideInstructions: Schema.optionalKey(TrimmedString),
   pullRequestMergeMethod: Schema.optionalKey(Schema.NullOr(PullRequestMergeMethod)),
+  checklistFile: Schema.optionalKey(TrimmedString),
+  boardFile: Schema.optionalKey(TrimmedString),
   observability: Schema.optionalKey(
     Schema.Struct({
       otlpTracesUrl: Schema.optionalKey(TrimmedString),
