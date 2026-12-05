@@ -5218,8 +5218,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           )
           SELECT active.thread_id, COALESCE(CASE WHEN json_valid(launched.payload_json) THEN
             launched.deleted_at IS NULL AND launched.archived_at IS NULL
-            AND COALESCE(json_extract(launched.payload_json, '$.succeeds.threadId'),
-              json_extract(launched.payload_json, '$.launchedBy.threadId')) IS NOT NULL
+            AND json_extract(launched.payload_json, '$.succeeds.threadId') IS NOT NULL
             AND json_extract(launched.payload_json, '$.settledAt') IS NULL
             AND json_extract(launched.payload_json, '$.settledOverride') IS NOT 'settled'
             AND EXISTS (SELECT 1 FROM orchestration_v2_projection_runs AS run

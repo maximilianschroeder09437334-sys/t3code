@@ -245,6 +245,8 @@ const seedThread = (input: {
   /** Launched with `successorOf` this thread. */
   readonly succeeds?: ThreadId;
   readonly createProject?: boolean;
+  /** Runs after the thread exists and before its run starts (a launch with `successorOf` needs P's lock to fold it). */
+  readonly afterCreate?: Effect.Effect<void, never, ThreadCommandExecutor.ThreadCommandExecutor>;
 }) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -291,6 +293,7 @@ const seedThread = (input: {
             },
           }),
     } as never);
+    if (input.afterCreate !== undefined) yield* input.afterCreate;
     const providerThreadId = ProviderThreadId.make(`provider:${input.threadId}`);
     const runId = RunId.make(`run:${input.threadId}`);
     const rootNodeId = NodeId.make(`root:${input.threadId}`);
@@ -3433,15 +3436,25 @@ const setupAuto = (
         (candidate) => candidate.childThreadId !== null,
       )!.childThreadId!;
     }
-    const release =
-      options.holdPredecessor === true ? yield* holdLocks([predecessor]) : Effect.void;
+    // A launch with `successorOf` folds P under its own lock, so P is held once S exists.
+    const holdAfterCreate = options.holdPredecessor === true && options.successorOf === true;
+    let release: Effect.Effect<void> = Effect.void;
+    if (options.holdPredecessor === true && !holdAfterCreate)
+      release = yield* holdLocks([predecessor]);
     yield* seedThread({
+      ...(holdAfterCreate
+        ? {
+            afterCreate: Effect.gen(function* () {
+              release = yield* holdLocks([predecessor]);
+            }),
+          }
+        : {}),
       threadId: successor,
       projectId,
       ...(options.launched === false ? {} : { launchedBy: options.coordinator ?? predecessor }),
       ...(options.successorOf === true ? { succeeds: predecessor } : {}),
     });
-    return { predecessor, successor, child: child!, release };
+    return { predecessor, successor, child: child!, release: Effect.suspend(() => release) };
   });
 
 it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (it) => {
@@ -3451,12 +3464,13 @@ it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (
         ThreadId.make("auto1-p"),
         ThreadId.make("auto1-s"),
       );
-      const { predecessor, successor, child } = yield* setupAuto("auto1");
+      const { predecessor, successor, child } = yield* setupAuto("auto1", { successorOf: true });
       assert.isTrue(Option.isSome(yield* effective), "the takeover became effective by itself");
       assert.equal(ownerOf(yield* thread(child)), successor);
-      assert.isUndefined(
-        (yield* thread(predecessor)).supersededBy,
-        "moving children folds nothing",
+      assert.equal(
+        (yield* thread(predecessor)).supersededBy?.threadId,
+        successor,
+        "folded by the launch with successorOf",
       );
       const transferId = (yield* thread(predecessor)).continuedBy!.transferId;
       // A later manual call returns the same effective transfer and moves nothing twice.
@@ -3482,33 +3496,59 @@ it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (
   it.effect("records nothing when the predecessor owns no children", () =>
     Effect.gen(function* () {
       const skipped = yield* autoLogged("Auto takeover skipped: the predecessor owns no children");
-      const { predecessor } = yield* setupAuto("auto2", { child: false });
+      const { predecessor, successor } = yield* setupAuto("auto2", {
+        child: false,
+        successorOf: true,
+      });
       assert.isTrue(yield* skipped);
       assert.isUndefined((yield* thread(predecessor)).continuedBy);
-      assert.isUndefined((yield* thread(predecessor)).supersededBy, "a plain launch folds nothing");
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor);
     }),
   );
 
-  it.effect("a launcher with children is neither folded nor settled by a plain launch", () =>
+  it.effect("a plain launch moves nothing: live and finished children stay with the launcher", () =>
     Effect.gen(function* () {
-      const effective = yield* takeoverEffective(
-        ThreadId.make("auto5-p"),
-        ThreadId.make("auto5-s"),
-      );
-      const { predecessor } = yield* setupAuto("auto5");
-      assert.isTrue(Option.isSome(yield* effective));
+      const skipped = yield* autoLogged("Auto takeover skipped: not launched as a successor");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { predecessor, successor, child } = yield* setupAuto("auto5");
+      assert.isTrue(yield* skipped);
+      // A second, finished child next to the live one.
+      const parent = (yield* orchestrator.getThreadProjection(predecessor)).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "delegated_task.request",
+        createdBy: "agent",
+        creationSource: "mcp",
+        commandId: CommandId.make("auto5-delegate-2"),
+        parentThreadId: predecessor,
+        parentRunId: parent.id,
+        parentNodeId: parent.rootNodeId!,
+        task: "Second job.",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        completionWake: "always",
+      });
+      const finished = (yield* orchestrator.getThreadProjection(predecessor)).subagents.find(
+        (task) => task.childThreadId !== null && task.childThreadId !== child,
+      )!.childThreadId!;
+      yield* finishChild(finished);
       const checked = yield* supersededChecked(predecessor);
       yield* endChildRun(predecessor);
       assert.isTrue(yield* checked);
       const launcher = yield* thread(predecessor);
+      assert.isUndefined(launcher.continuedBy, "nothing was taken over");
+      assert.isUndefined((yield* thread(successor)).continues);
       assert.isUndefined(launcher.supersededBy);
       assert.isNull(launcher.settledAt);
+      assert.equal(ownerOf(yield* thread(child)), predecessor);
+      assert.equal(ownerOf(yield* thread(finished)), predecessor);
+      assert.isUndefined((yield* thread(child)).ownership);
     }),
   );
 
   it.effect("leaves the children of a thread that did not launch the starting one", () =>
     Effect.gen(function* () {
-      const skipped = yield* autoLogged("Auto takeover skipped: not launched by a thread");
+      const skipped = yield* autoLogged("Auto takeover skipped: not launched as a successor");
       const { predecessor, child } = yield* setupAuto("auto3", { launched: false });
       assert.isTrue(yield* skipped);
       assert.isUndefined((yield* thread(predecessor)).continuedBy);
@@ -3522,6 +3562,7 @@ it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (
       const retrying = yield* autoLogged("Auto takeover retries while the predecessor is busy");
       const { predecessor, successor, child, release } = yield* setupAuto("auto4", {
         holdPredecessor: true,
+        successorOf: true,
       });
       assert.isTrue(yield* trying);
       // Past the try's deadline with the predecessor's lock held: it times out and waits to retry.
@@ -3534,6 +3575,106 @@ it.layer(layerAutoTest)("automatic takeover when a launched successor starts", (
       yield* TestClock.adjust("2 seconds");
       assert.isTrue(Option.isSome(yield* effective), "the retry took over");
       assert.equal(ownerOf(yield* thread(child)), successor);
+    }),
+  );
+});
+
+/** A delegated child of `parent`, started by `parent` itself. */
+const delegateFrom = (parent: ThreadId, commandId: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const run = (yield* orchestrator.getThreadProjection(parent)).runs[0]!;
+    const before = new Set(
+      (yield* orchestrator.getThreadProjection(parent)).subagents.map((task) => task.childThreadId),
+    );
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make(commandId),
+      parentThreadId: parent,
+      parentRunId: run.id,
+      parentNodeId: run.rootNodeId!,
+      task: "Own work.",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      completionWake: "always",
+    });
+    return (yield* orchestrator.getThreadProjection(parent)).subagents.find(
+      (task) => task.childThreadId !== null && !before.has(task.childThreadId),
+    )!.childThreadId!;
+  });
+
+it.layer(layerAutoTest)("reclaiming children a non-successor took over", (it) => {
+  it.effect("hands back what the thread was robbed of, keeps B's own, clears the link", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      // A plain launch of B by A, which owns child C.
+      const { predecessor: a, successor: b, child } = yield* setupAuto("rec1");
+      const own = yield* delegateFrom(b, "rec1-own");
+      // The old bug's state: B took over A's children through the launcher link (manual call).
+      const taken = yield* takeover(a, b);
+      assert.isTrue(taken.ok);
+      assert.equal(ownerOf(yield* thread(child)), b);
+      assert.equal((yield* thread(a)).continuedBy?.threadId, b);
+      assert.equal((yield* thread(b)).continues?.threadId, a);
+      const transferId = (yield* thread(a)).continuedBy!.transferId;
+      // A stranger cannot take B's work, a launcher's stranger neither.
+      const stranger = ThreadId.make("rec1-x");
+      yield* seedThread({ threadId: stranger, projectId: ProjectId.make("rec1-project") });
+      const refused = yield* takeover(b, stranger);
+      assert.isFalse(refused.ok);
+      assert.equal(ownerOf(yield* thread(child)), b);
+      // A reclaims.
+      const reclaimed = yield* takeover(b, a);
+      assert.isTrue(reclaimed.ok);
+      if (reclaimed.ok) {
+        assert.deepEqual(
+          reclaimed.result.migrated.map((entry) => entry.childThreadId),
+          [child],
+          "only the child B received moved back",
+        );
+      }
+      assert.equal(ownerOf(yield* thread(child)), a);
+      assert.equal(ownerOf(yield* thread(own)), b, "B's own child stays with B");
+      const after = {
+        a: yield* thread(a),
+        b: yield* thread(b),
+      };
+      assert.equal(after.a.continuedBy?.state, "timed_out", "no live link on A");
+      assert.equal(after.b.continuedBy?.state, "timed_out", "no live link on B");
+      assert.isUndefined(after.b.continues);
+      assert.isUndefined(after.a.continues);
+      assert.isNull(after.a.supersededBy ?? null, "A is no longer folded under B");
+      assert.isNull(after.b.supersededBy ?? null);
+      assert.notEqual((yield* thread(child)).ownership?.transferId, transferId);
+      // A holds a live task for C again; B's own task is untouched.
+      const aTasks = (yield* orchestrator.getThreadProjection(a)).subagents.filter(
+        (task) => task.childThreadId === child && task.transferredTo === undefined,
+      );
+      assert.equal(aTasks.length, 1);
+      const bOwn = (yield* orchestrator.getThreadProjection(b)).subagents.filter(
+        (task) => task.childThreadId === own,
+      );
+      assert.isTrue(bOwn.every((task) => task.transferredTo === undefined));
+      // Nothing left to reclaim, and a later real handoff is not blocked as a conflict.
+      const again = yield* takeover(b, a);
+      assert.isFalse(again.ok);
+      const handoff = yield* takeover(a, b);
+      assert.isTrue(handoff.ok, "a later takeover of A by B is not blocked as a conflict");
+    }),
+  );
+
+  it.effect("a real successor (successorOf) cannot be reclaimed from", () =>
+    Effect.gen(function* () {
+      const effective = yield* takeoverEffective(ThreadId.make("rec2-p"), ThreadId.make("rec2-s"));
+      const { predecessor, successor, child } = yield* setupAuto("rec2", { successorOf: true });
+      assert.isTrue(Option.isSome(yield* effective));
+      const reclaim = yield* takeover(successor, predecessor);
+      assert.isFalse(reclaim.ok);
+      assert.equal(ownerOf(yield* thread(child)), successor);
+      assert.equal((yield* thread(predecessor)).continuedBy?.threadId, successor);
     }),
   );
 });
@@ -3562,7 +3703,7 @@ it.layer(layerAutoTest)("automatic takeover keeps only in-flight successors in m
   it.effect("is empty after a success and after each skip", () =>
     Effect.gen(function* () {
       const succeeded = yield* autoTakeoverEnded(ThreadId.make("mem1-s"));
-      const { predecessor, successor, child } = yield* setupAuto("mem1");
+      const { predecessor, successor, child } = yield* setupAuto("mem1", { successorOf: true });
       // Only the moved child's rebound run may still run its own (skipped) check.
       const inFlight = yield* succeeded;
       assert.isTrue(
@@ -3571,7 +3712,7 @@ it.layer(layerAutoTest)("automatic takeover keeps only in-flight successors in m
       );
       assert.equal((yield* thread(predecessor)).continuedBy?.threadId, successor);
       const noChildren = yield* autoTakeoverEnded(ThreadId.make("mem2-s"));
-      yield* setupAuto("mem2", { child: false });
+      yield* setupAuto("mem2", { child: false, successorOf: true });
       assert.deepEqual(yield* noChildren, [], "after a skip");
       const notLaunched = yield* autoTakeoverEnded(ThreadId.make("mem3-s"));
       yield* setupAuto("mem3", { launched: false });
@@ -3586,6 +3727,7 @@ it.layer(layerAutoTest)("automatic takeover keeps only in-flight successors in m
       const trying = yield* autoLogged("Auto takeover trying");
       const { predecessor, child, release } = yield* setupAuto("mem4", {
         holdPredecessor: true,
+        successorOf: true,
       });
       assert.isTrue(yield* trying);
       // Five tries, each past its 30 s deadline, with 1 s spacing between them.
@@ -4391,7 +4533,7 @@ it.layer(NodeServices.layer)("automatic takeover after a restart", (it) => {
       const predecessor = ThreadId.make(`${name}-p`);
       const successor = ThreadId.make(`${name}-s`);
       // Process 1 dies before its auto takeover ran: modelled with the feature off there.
-      const child = yield* setupAuto(name).pipe(
+      const child = yield* setupAuto(name, { successorOf: true }).pipe(
         Effect.map((setup) => setup.child),
         Effect.provide(Layer.fresh(layerAutoFile(dbPath, autoTakeoverOff))),
       );
@@ -4492,9 +4634,11 @@ it.layer(NodeServices.layer)("automatic takeover after a restart", (it) => {
       Effect.gen(function* () {
         const dbPath = yield* databaseFile;
         yield* Effect.gen(function* () {
-          const settled = yield* setupAuto("seed-settled");
-          const archived = yield* setupAuto("seed-archived");
-          const live = yield* setupAuto("seed-live");
+          const settled = yield* setupAuto("seed-settled", { successorOf: true });
+          const archived = yield* setupAuto("seed-archived", { successorOf: true });
+          const live = yield* setupAuto("seed-live", { successorOf: true });
+          // A plain launch is no successor: recovery never seeds it.
+          const plain = yield* setupAuto("seed-plain");
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           // Persist the historical state under review: active runs can survive a settlement/restart.
           const mark = (id: ThreadId, archived = false) =>
@@ -4536,6 +4680,7 @@ it.layer(NodeServices.layer)("automatic takeover after a restart", (it) => {
           assert.include(eligible, live.successor);
           assert.notInclude(eligible, settled.successor);
           assert.notInclude(eligible, archived.successor);
+          assert.notInclude(eligible, plain.successor, "a plain launch is not seeded");
           const sql = yield* SqlClient.SqlClient;
           const plan =
             yield* sql`EXPLAIN QUERY PLAN SELECT DISTINCT thread_id FROM orchestration_v2_projection_runs
@@ -4577,7 +4722,9 @@ it.layer(NodeServices.layer)("automatic takeover after a restart", (it) => {
       const predecessor = ThreadId.make(`${name}-p`);
       const inProcess = <A, E>(body: Effect.Effect<A, E, ProcessServices>) =>
         body.pipe(Effect.provide(Layer.fresh(layerAutoFile(dbPath, autoTakeoverOff))));
-      const child = yield* inProcess(Effect.map(setupAuto(name), (setup) => setup.child));
+      const child = yield* inProcess(
+        Effect.map(setupAuto(name, { successorOf: true }), (setup) => setup.child),
+      );
       yield* inProcess(
         Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;

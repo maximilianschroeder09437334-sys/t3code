@@ -20,7 +20,7 @@ export type TakeoverRejection =
   | { readonly code: "takeover_conflict"; readonly message: string };
 
 export type TakeoverAdmission =
-  | { readonly ok: true; readonly transferId: string }
+  | { readonly ok: true; readonly transferId: string; readonly reclaim?: TakeoverReclaim }
   | ({ readonly ok: false } & TakeoverRejection);
 
 /** Stable across retries and restarts: one launch of S by P names one transfer. */
@@ -46,6 +46,31 @@ type ThreadRelations = Pick<
   | "continues"
 >;
 
+/**
+ * A reclaim: the successor hands back what an earlier takeover of the predecessor took from it.
+ * `fromTransferId` names that takeover; its children are the ones `ownership.transferId` carries.
+ */
+export interface TakeoverReclaim {
+  readonly fromTransferId: string;
+}
+
+/**
+ * The thread that was taken over names the thread that took over from it, and that thread was
+ * never its successor (`succeeds`): the takeover was not a handoff the caller asked for, so the
+ * caller may take its children back. A real successor (`succeeds`) is never reclaimed.
+ */
+export const takeoverReclaim = (
+  predecessor: Pick<OrchestrationV2AppThread, "id" | "succeeds" | "continues">,
+  successor: Pick<OrchestrationV2AppThread, "id" | "continuedBy">,
+): TakeoverReclaim | undefined =>
+  predecessor.continues?.threadId === successor.id &&
+  successor.continuedBy?.threadId === predecessor.id &&
+  successor.continuedBy.state === "effective" &&
+  successor.continuedBy.transferId === predecessor.continues.transferId &&
+  predecessor.succeeds?.threadId !== successor.id
+    ? { fromTransferId: predecessor.continues.transferId }
+    : undefined;
+
 const rejected = (code: TakeoverRejection["code"], message: string): TakeoverAdmission => ({
   ok: false,
   code,
@@ -63,8 +88,9 @@ export const admitTakeover = (input: {
   readonly predecessorUpstream: ReadonlyArray<ThreadId>;
 }): TakeoverAdmission => {
   const { predecessor, successor, now } = input;
+  const reclaim = takeoverReclaim(predecessor, successor);
   const proof = successorProof(successor, predecessor.id);
-  if (proof === undefined)
+  if (proof === undefined && reclaim === undefined)
     return rejected(
       "takeover_unproven",
       "This thread was neither launched by that thread nor launched as its successor (successorOf), so it cannot take over its work.",
@@ -104,11 +130,22 @@ export const admitTakeover = (input: {
       "takeover_conflict",
       `Thread ${continuedBy.threadId} ${continuedBy.state === "effective" ? "already took over" : "is taking over"} that thread.`,
     );
-  if (input.predecessorUpstream.includes(successor.id))
+  // Only a reclaim may name a thread that continues the caller: it undoes that very takeover.
+  if (reclaim === undefined && input.predecessorUpstream.includes(successor.id))
     return rejected("takeover_invalid", "That thread continues this one; takeovers cannot cycle.");
+  if (reclaim !== undefined)
+    return {
+      ok: true,
+      transferId: takeoverTransferId(
+        predecessor.id,
+        successor.id,
+        `reclaim:${reclaim.fromTransferId}`,
+      ),
+      reclaim,
+    };
   return {
     ok: true,
-    transferId: takeoverTransferId(predecessor.id, successor.id, proof.commandId),
+    transferId: takeoverTransferId(predecessor.id, successor.id, proof!.commandId),
   };
 };
 
@@ -123,10 +160,13 @@ export const successorProof = (
       ? successor.launchedBy
       : undefined;
 
-/** The predecessor a successor replaces: the one it `succeeds`, else the thread that launched it. */
-export const successorPredecessorId = (
-  successor: Pick<OrchestrationV2AppThread, "succeeds" | "launchedBy">,
-) => successor.succeeds?.threadId ?? successor.launchedBy?.threadId;
+/**
+ * The predecessor a successor replaces: only the thread it `succeeds` (a launch with `successorOf`).
+ * A plain launch names a launcher but replaces nothing, so it never takes over automatically; a
+ * manual `t3_thread_takeover` may still use the launcher link as proof.
+ */
+export const successorPredecessorId = (successor: Pick<OrchestrationV2AppThread, "succeeds">) =>
+  successor.succeeds?.threadId;
 
 /**
  * `successorOf` on a launch: the caller names itself, a thread it launched, or a thread it owns or

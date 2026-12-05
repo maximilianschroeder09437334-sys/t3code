@@ -182,3 +182,82 @@ it("refuses a predecessor another successor took over or is taking over, until i
   ])
     assert.isTrue(admit({ predecessor: { ...predecessor, ...record } }).ok);
 });
+
+it("names a predecessor to take over automatically only for a successorOf launch", () => {
+  assert.isUndefined(ThreadTakeover.successorPredecessorId(successor), "a plain launch names none");
+  const succeeds = {
+    threadId: predecessorId,
+    commandId: launchCommandId,
+    at: DateTime.makeUnsafe(0),
+  };
+  assert.equal(
+    ThreadTakeover.successorPredecessorId(thread(successorId, { succeeds })),
+    predecessorId,
+  );
+});
+
+// The old bug: a plain launch of B by A took A's children. A takes them back through the reclaim:
+// B (the "predecessor") continues A (the "successor", the caller), and B never succeeded A.
+const tookOver = (overrides: Partial<OrchestrationV2AppThread> = {}) => ({
+  taken: thread(predecessorId, {
+    continues: { threadId: successorId, transferId: "transfer", at: now },
+    ...overrides,
+  }),
+  caller: thread(successorId, {
+    continuedBy: { ...attempt(predecessorId, "effective", 0).continuedBy, attempt: 1 },
+  }),
+});
+
+it("admits a reclaim by the thread whose children a non-successor took, past the cycle guard", () => {
+  const { taken, caller } = tookOver();
+  const admitted = ThreadTakeover.admitTakeover({
+    predecessor: taken,
+    successor: caller,
+    now,
+    predecessorUpstream: [successorId],
+  });
+  assert.deepEqual(admitted, {
+    ok: true,
+    transferId: ThreadTakeover.takeoverTransferId(predecessorId, successorId, "reclaim:transfer"),
+    reclaim: { fromTransferId: "transfer" },
+  });
+});
+
+it("refuses a reclaim of a real successor, of a stranger, and of a takeover from another thread", () => {
+  const reclaim = (input: { taken: Relations; caller: Relations }) =>
+    ThreadTakeover.admitTakeover({
+      predecessor: input.taken,
+      successor: input.caller,
+      now,
+      predecessorUpstream: [successorId],
+    });
+  const real = tookOver({
+    succeeds: { threadId: successorId, commandId: launchCommandId, at: DateTime.makeUnsafe(0) },
+  });
+  assert.include(reclaim(real), { ok: false });
+  // A third thread that never launched or lost anything to the thread stays refused.
+  const stranger = thread(ThreadId.make("thread:stranger"));
+  assert.include(reclaim({ taken: tookOver().taken, caller: stranger }), {
+    ok: false,
+    code: "takeover_unproven",
+  });
+  // The takeover record must be the very one both threads name and must be effective.
+  const mismatched = tookOver();
+  assert.include(
+    reclaim({
+      taken: mismatched.taken,
+      caller: thread(successorId, { ...attempt(predecessorId, "attempting", 1_000_000) }),
+    }),
+    { ok: false, code: "takeover_unproven" },
+  );
+  // Without a reclaim, a thread that the caller's own successor continues is still a cycle.
+  assert.include(
+    ThreadTakeover.admitTakeover({
+      predecessor,
+      successor,
+      now,
+      predecessorUpstream: [successorId],
+    }),
+    { ok: false, code: "takeover_invalid" },
+  );
+});
