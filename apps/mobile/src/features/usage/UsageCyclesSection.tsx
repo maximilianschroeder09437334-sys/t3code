@@ -82,7 +82,7 @@ export function UsageCyclesSection(props: {
         groups.map((group) => {
           const open = expanded.has(group.key);
           const shown = open ? group.cycles : group.cycles.slice(0, CYCLE_PREVIEW_ROWS);
-          const provider = usageProviderOfDriver(group.provider);
+          const provider = group.ownsProviderTotals ? usageProviderOfDriver(group.provider) : null;
           return (
             <View key={group.key} className="border-t border-border-subtle p-4">
               <Text className="pb-1 text-sm text-foreground-muted" numberOfLines={1}>

@@ -91,7 +91,7 @@ export function UsageCyclesSection({
         groups.map((group) => {
           const open = expanded.has(group.key);
           const shown = open ? group.cycles : group.cycles.slice(0, CYCLE_PREVIEW_ROWS);
-          const provider = usageProviderOfDriver(group.provider);
+          const provider = group.ownsProviderTotals ? usageProviderOfDriver(group.provider) : null;
           return (
             <div key={group.key} className="flex flex-col">
               <div className="truncate border-b border-border py-2 pl-2 text-xs text-muted-foreground">

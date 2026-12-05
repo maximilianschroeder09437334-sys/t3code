@@ -12,6 +12,8 @@ import type { DailyTotals } from "./usageMerge.ts";
 const NEW_WINDOW_SHIFT_MS = 10 * 60_000;
 const SESSION_WINDOW_MS = 5 * 60 * 60_000;
 const WEEKLY_WINDOW_MS = 7 * 24 * 60 * 60_000;
+/** Daily totals cannot be split inside a day, so shorter cycles get no tokens or cost. */
+const DAY_MS = 24 * 60 * 60_000;
 /** Days belong to the cycle holding their local midday, so adjacent cycles never both count one. */
 const MIDDAY_HOUR = 12;
 
@@ -56,6 +58,9 @@ function millis(value: string | undefined): number | null {
 function startsNewCycle(previous: UsageLimitHistoryEntry, next: UsageLimitHistoryEntry): boolean {
   if (next.earlyReset) return true;
   const before = millis(previous.resetsAt);
+  // A reading taken after the previous reset belongs to a new cycle, even without its own reset.
+  const recorded = millis(next.recordedAt);
+  if (before !== null && recorded !== null && recorded >= before) return true;
   const after = millis(next.resetsAt);
   return before !== null && after !== null && after - before > NEW_WINDOW_SHIFT_MS;
 }
@@ -177,8 +182,8 @@ function localDayAndHour(ms: number, timeZone: string): { day: string; hour: num
 
 /**
  * Tokens and API-equivalent cost of one provider over a cycle, in whole days: each day counts
- * for the cycle holding its midday. Null when the provider has no usage totals or the cycle
- * starts before the totals do.
+ * for the cycle holding its midday. Null when the provider has no usage totals, the cycle is
+ * shorter than a day (a 5-hour window) or the cycle starts before the totals do.
  */
 export function usageForCycle(
   cycle: UsageCycle,
@@ -187,6 +192,7 @@ export function usageForCycle(
   coverage: { readonly sinceDay: string; readonly timeZone: string },
 ): CycleUsage | null {
   if (provider === null) return null;
+  if (cycle.windowKind === "session" || cycle.endMs - cycle.startMs < DAY_MS) return null;
   const start = localDayAndHour(cycle.startMs, coverage.timeZone);
   if (start.day < coverage.sinceDay) return null;
   const end = localDayAndHour(cycle.endMs, coverage.timeZone);

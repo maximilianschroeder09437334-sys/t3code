@@ -102,6 +102,17 @@ describe("deriveUsageCycles", () => {
     expect(open).toMatchObject({ startMs: resetAt, endedEarly: false, current: true });
   });
 
+  it("starts a new cycle for a reading after the reset even when it has no reset time", () => {
+    const cycles = deriveUsageCycles(
+      [
+        entry({ recordedAt: iso(WEEK0 + DAY), usedPercent: 40 }),
+        entry({ recordedAt: iso(WEEK0 + 7 * DAY + 60_000), usedPercent: 3, resetsAt: undefined }),
+      ],
+      WEEK0 + 8 * DAY,
+    );
+    expect(cycles.map((cycle) => cycle.usedPercent)).toEqual([3, 40]);
+  });
+
   it("treats a window whose reset passed with no newer reading as finished", () => {
     const [cycle] = deriveUsageCycles([entry({})], WEEK0 + 9 * DAY);
     expect(cycle).toMatchObject({ current: false, endMs: WEEK0 + 7 * DAY });
@@ -156,6 +167,18 @@ describe("usageForCycle", () => {
         coverage,
       ),
     ).toEqual({ totalTokens: 600, costUsd: 6 });
+  });
+
+  it("gives no figure for a cycle shorter than a day", () => {
+    const fiveHour = cycle({
+      windowId: "five_hour",
+      windowKind: "session",
+      startMs: Date.parse("2026-11-03T10:00:00Z"),
+      endMs: Date.parse("2026-11-03T15:00:00Z"),
+    });
+    expect(usageForCycle(fiveHour, "claude", daily, coverage)).toBeNull();
+    const cutShort = cycle({ endMs: Date.parse("2026-11-02T20:00:00Z"), endedEarly: true });
+    expect(usageForCycle(cutShort, "claude", daily, coverage)).toBeNull();
   });
 
   it("runs an open cycle to the latest day and gives no figure without totals", () => {

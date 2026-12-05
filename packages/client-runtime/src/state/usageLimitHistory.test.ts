@@ -76,5 +76,26 @@ describe("usageCycleGroups", () => {
       ["session", [10]],
       ["weekly", [1, 30]],
     ]);
+    expect(groups.every((group) => group.ownsProviderTotals)).toBe(true);
+  });
+
+  it("does not give provider totals to one of several accounts or environments", () => {
+    const groups = usageCycleGroups(
+      [
+        part("env-a", "This PC", [
+          entry("2026-12-01T10:00:00.000Z", "weekly", 30),
+          entry("2026-12-01T10:00:00.000Z", "weekly", 5, { accountId: "other" }),
+        ]),
+        part("env-b", "Laptop", [
+          entry("2026-12-01T10:00:00.000Z", "weekly", 8, { provider: "claudeAgent" }),
+        ]),
+      ],
+      Date.parse("2026-12-06T00:00:00.000Z"),
+    );
+    expect(groups.map((group) => [group.provider, group.ownsProviderTotals]).sort()).toEqual([
+      ["claudeAgent", true],
+      ["codex", false],
+      ["codex", false],
+    ]);
   });
 });

@@ -114,6 +114,11 @@ interface UsageCycleGroup {
   readonly title: string;
   readonly provider: string;
   readonly kind: UsageCycleKind;
+  /**
+   * The only account of its provider in view. Daily totals are per provider, so with several
+   * accounts or environments they cannot be attributed to one cycle.
+   */
+  readonly ownsProviderTotals: boolean;
   /** Newest first. */
   readonly cycles: readonly UsageCycle[];
 }
@@ -137,13 +142,24 @@ export function usageCycleGroups(
   parts: readonly EnvironmentUsageLimitHistory[],
   nowMs: number,
 ): readonly UsageCycleGroup[] {
-  return usageLimitHistoryGroups(parts).map((group) => {
+  const groups = usageLimitHistoryGroups(parts);
+  const accountsByProvider = new Map<string, Set<string>>();
+  for (const group of groups) {
+    const first = group.entries[0]!;
+    // The group key is environment:provider:account:window; drop the window.
+    const account = group.key.slice(0, group.key.length - first.windowId.length - 1);
+    const accounts = accountsByProvider.get(first.provider) ?? new Set<string>();
+    accounts.add(account);
+    accountsByProvider.set(first.provider, accounts);
+  }
+  return groups.map((group) => {
     const first = group.entries[0]!;
     return {
       key: group.key,
       title: group.title,
       provider: first.provider,
       kind: usageCycleKind(first.windowKind),
+      ownsProviderTotals: accountsByProvider.get(first.provider)?.size === 1,
       cycles: deriveUsageCycles(group.entries, nowMs),
     };
   });
