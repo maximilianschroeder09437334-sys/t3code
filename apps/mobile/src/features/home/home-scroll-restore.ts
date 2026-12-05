@@ -23,9 +23,21 @@ export function useHomeScrollRestore() {
     });
   };
   const contentHeight = useRef(0);
+  // Cancelling a search restores the offset while the short results are still laid out, which
+  // would clamp it to the top; the offset is applied again once the full list has grown back.
+  const pendingSearchRestore = useRef<number | null>(null);
+  const restorePendingSearchOffset = () => {
+    const saved = pendingSearchRestore.current;
+    if (saved === null) return;
+    scrollToSaved(saved, contentHeight.current);
+    if (contentHeight.current - viewportHeight.current >= saved)
+      pendingSearchRestore.current = null;
+  };
   useSearchScrollRestoration(workspace?.state.tabs.threads.searchMode, () => {
     const saved = workspace?.state.tabs.threads.scrollOffset;
-    if (saved !== undefined) scrollToSaved(saved, contentHeight.current);
+    if (saved === undefined) return;
+    pendingSearchRestore.current = saved;
+    restorePendingSearchOffset();
   });
   // The ref comes first and apart from the handlers, which read it only when they run.
   return [
@@ -39,6 +51,11 @@ export function useHomeScrollRestore() {
       },
       onContentSizeChange: (height: number) => {
         contentHeight.current = height;
+        // One retry only, so later list growth never moves a list the user has scrolled since.
+        if (pendingSearchRestore.current !== null && height > 0) {
+          restorePendingSearchOffset();
+          pendingSearchRestore.current = null;
+        }
         if (restoredInitial.current || height <= 0) return;
         restoredInitial.current = true;
         if (initialOffset > 0) scrollToSaved(initialOffset, height);

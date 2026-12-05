@@ -1,3 +1,4 @@
+import { useCallback, useLayoutEffect, useRef } from "react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 
@@ -39,13 +40,25 @@ export function useListedThreadJumpShortcuts(
   /** A list covered by another screen leaves the keys to it. */
   enabled = true,
 ) {
-  const jumpToThread = (command: HardwareKeyboardCommand) => {
-    const thread = listedThreadJumpTarget(threads, command);
-    if (thread !== null) onSelectThread(thread);
+  // The registry re-registers whenever the handler changes, and the list is rebuilt every
+  // render, so one stable handler reads the latest list instead.
+  const latest = useRef({ threads, onSelectThread });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the stable registry handler reading the latest rendered list
+  useLayoutEffect(() => {
+    latest.current = { threads, onSelectThread };
+  });
+  const jumpToThread = useCallback((command: HardwareKeyboardCommand) => {
+    const thread = listedThreadJumpTarget(latest.current.threads, command);
+    if (thread !== null) latest.current.onSelectThread(thread);
     return true;
-  };
-  useHardwareKeyboardCommand(enabled ? THREAD_JUMP_KEYBINDING_COMMANDS : [], jumpToThread);
+  }, []);
+  useHardwareKeyboardCommand(
+    enabled ? THREAD_JUMP_KEYBINDING_COMMANDS : NO_THREAD_JUMP_COMMANDS,
+    jumpToThread,
+  );
 }
+
+const NO_THREAD_JUMP_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 
 export function useThreadJumpShortcuts(
   items: ReadonlyArray<ThreadShortcutListItem>,
