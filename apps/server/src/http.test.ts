@@ -19,6 +19,7 @@ import { ASSET_ROUTE_PREFIX } from "./assets/AssetAccess.ts";
 import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "./assets/AttachmentUpload.ts";
 import { openMediaFile } from "./assets/MediaFile.ts";
 
+import { injectHtmlPageState } from "@t3tools/shared/htmlRender";
 import {
   injectMcpAppCsp,
   injectMcpAppCookieBootstrap,
@@ -92,6 +93,67 @@ describe("MCP app asset responses", () => {
       yield* fs.writeFileString(file, "x".repeat(MCP_APP_MAX_HTML_BYTES + 128 * 1024 + 1));
       const response = yield* assetFileResponse({ path: file, renderIntent: "mcp-app" });
       expect(response.status).toBe(413);
+    }).pipe(Effect.provide(layerFileResponse)),
+  );
+});
+
+describe("workspace page state asset responses", () => {
+  it.effect("adds the state script to workspace pages only", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-page-state-" });
+      const file = path.join(directory, "page.html");
+      const html = "<html><head><title>x</title></head><body><input id='a'></body></html>";
+      yield* fs.writeFileString(file, html);
+      const read = (asset: Parameters<typeof assetFileResponse>[0], method?: "HEAD") =>
+        Effect.gen(function* () {
+          const response = HttpServerResponse.toWeb(
+            yield* assetFileResponse(
+              asset,
+              asset.pageState && !asset.download ? "bytes=0-1" : undefined,
+              undefined,
+              method,
+            ),
+          );
+          return { response, text: yield* Effect.promise(() => response.text()) };
+        });
+
+      const plain = yield* read({ path: file });
+      expect(plain.text).toBe(html);
+
+      const withState = yield* read({ path: file, pageState: true });
+      expect(withState.response.status).toBe(200);
+      expect(withState.text).toBe(
+        injectHtmlPageState(html, withState.text.match(/\("([0-9a-f]{16})"\)/)?.[1] ?? ""),
+      );
+      expect(withState.response.headers.get("content-length")).toBe(
+        String(new TextEncoder().encode(withState.text).byteLength),
+      );
+      expect(withState.response.headers.get("content-security-policy")).toBe(
+        plain.response.headers.get("content-security-policy"),
+      );
+
+      const head = yield* read({ path: file, pageState: true }, "HEAD");
+      expect(head.text).toBe("");
+      expect(head.response.headers.get("content-length")).toBe(
+        withState.response.headers.get("content-length"),
+      );
+
+      yield* fs.writeFileString(file, `${html}<!-- edited -->`);
+      const edited = yield* read({ path: file, pageState: true });
+      expect(edited.text.match(/\("([0-9a-f]{16})"\)/)?.[1]).not.toBe(
+        withState.text.match(/\("([0-9a-f]{16})"\)/)?.[1],
+      );
+
+      // UTF-16 pages would be garbled by a decode and re-encode, so they stay unchanged.
+      yield* fs.writeFile(file, new Uint8Array([0xff, 0xfe, 0x3c, 0x00, 0x70, 0x00]));
+      const utf16 = yield* read({ path: file, pageState: true });
+      expect(utf16.text).not.toContain("<script>");
+
+      yield* fs.writeFileString(file, `${html}<!-- edited -->`);
+      const download = yield* read({ path: file, pageState: true, download: true });
+      expect(download.text).toBe(`${html}<!-- edited -->`);
     }).pipe(Effect.provide(layerFileResponse)),
   );
 });

@@ -209,6 +209,8 @@ export type ResolvedAsset =
       readonly mimeType?: string;
       readonly file?: OpenMediaFile;
       readonly renderIntent?: "mcp-app";
+      /** A workspace page that gets the state script, so typed values survive reopening. */
+      readonly pageState?: true;
     }
   | {
       readonly kind: "bytes";
@@ -1090,5 +1092,11 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     workspaceRoot: claims.workspaceRoot,
     relativePath: joinedRelativePath,
   });
-  return workspaceFile ? ({ kind: "file", path: workspaceFile } satisfies ResolvedAsset) : null;
+  return workspaceFile
+    ? ({
+        kind: "file",
+        path: workspaceFile,
+        ...(/\.html?$/i.test(workspaceFile) ? { pageState: true as const } : {}),
+      } satisfies ResolvedAsset)
+    : null;
 });
