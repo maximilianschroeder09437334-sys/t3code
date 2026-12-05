@@ -52,6 +52,7 @@ import { HomeParkedSections } from "./HomeParkedSections";
 import { SidebarUsage } from "../usage/SidebarUsage";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
 import { deriveMobileHomeRows } from "./homeDashboardRows";
+import { splitHomePinnedRows } from "./homePinned";
 import {
   homeAgeLabel,
   homeRecentLabel,
@@ -168,7 +169,9 @@ export function HomeDashboardScreen(props: {
     [props.projects],
   );
   const counts = countHomeDashboardRows(rows);
-  const visible = filterHomeDashboardRows(rows, section, "all");
+  const { pinned: pinnedRows, rest: visible } = splitHomePinnedRows(
+    filterHomeDashboardRows(rows, section, "all"),
+  );
   const { onBack } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the Android hardware Back listener while Home is mounted, so Back closes Home
   useEffect(() => {
@@ -265,6 +268,38 @@ export function HomeDashboardScreen(props: {
     />
   );
 
+  // One heading per project, in the order the rows first name it.
+  const renderProjectGroups = (
+    groupRows: ReadonlyArray<(typeof visible)[number]>,
+    group?: HomeDashboardSection,
+  ) =>
+    [...new Set(groupRows.map((row) => row.projectKey))].map((key) => {
+      const projectRows = groupRows.filter((row) => row.projectKey === key);
+      return (
+        <View key={key} className="gap-2">
+          <View className="flex-row items-center gap-1.5">
+            {projectIcon(key, 15)}
+            <Text className="text-xs text-foreground-secondary">{projectRows[0]?.projectName}</Text>
+          </View>
+          {projectRows.map((row) => renderRow(row, group ?? row.section, false))}
+        </View>
+      );
+    });
+  const pinnedSection =
+    pinnedRows.length === 0 ? null : (
+      <View className="gap-2">
+        <View className="flex-row items-center gap-1.5">
+          <SymbolView name="pin" size={13} tintColorClassName="accent-icon-muted" />
+          <Text className="text-sm font-semibold text-foreground-secondary">
+            Pinned {pinnedRows.length}
+          </Text>
+        </View>
+        {props.layout === "recent"
+          ? sortHomeRowsByRecency(pinnedRows).map((row) => renderRow(row, row.section, true))
+          : renderProjectGroups(pinnedRows)}
+      </View>
+    );
+
   return (
     <View className="flex-1 bg-screen">
       {props.header}
@@ -290,13 +325,14 @@ export function HomeDashboardScreen(props: {
         )}
         {props.filters}
         {layoutToggle}
-        {visible.length === 0 ? (
+        {visible.length === 0 && pinnedRows.length === 0 ? (
           <Text className="py-8 text-center text-sm text-foreground-muted">
             {searching
               ? `No threads matching "${props.searchQuery.trim()}".`
               : "Nothing needs you right now."}
           </Text>
         ) : null}
+        {pinnedSection}
         {props.layout === "recent" ? (
           <View className="gap-2">
             {sortHomeRowsByRecency(visible).map((row) => renderRow(row, row.section, true))}
@@ -311,20 +347,7 @@ export function HomeDashboardScreen(props: {
                   <Text className={`${sectionColor[group]} text-sm font-semibold`}>
                     {sectionTitle[group]} {groupRows.length}
                   </Text>
-                  {[...new Set(groupRows.map((row) => row.projectKey))].map((key) => {
-                    const projectRows = groupRows.filter((row) => row.projectKey === key);
-                    return (
-                      <View key={key} className="gap-2">
-                        <View className="flex-row items-center gap-1.5">
-                          {projectIcon(key, 15)}
-                          <Text className="text-xs text-foreground-secondary">
-                            {projectRows[0]?.projectName}
-                          </Text>
-                        </View>
-                        {projectRows.map((row) => renderRow(row, group, false))}
-                      </View>
-                    );
-                  })}
+                  {renderProjectGroups(groupRows, group)}
                 </View>
               );
             })}
