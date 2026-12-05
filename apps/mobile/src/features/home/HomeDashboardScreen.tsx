@@ -44,6 +44,7 @@ import { useActiveNewTask } from "../../state/active-new-task";
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { selectedThreadRowColors } from "../threads/thread-list-v2-row-appearance";
 import { HomeScrollView, useHomeSidebarSurface } from "./HomeScrollView";
+import { useHomeScrollRestore } from "./home-scroll-restore";
 import { deriveHomeSurfaceLayout } from "./home-surface-layout";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -195,6 +196,7 @@ export function HomeDashboardScreen(props: {
   const activeNewTask = useActiveNewTask();
   const sidebarRowThreadKey = useSidebarRowThreadKey(primaryColumn?.selectedThreadKey ?? null);
   const selectedThreadKey = activeNewTask ? null : sidebarRowThreadKey;
+  const [scrollRef, scroll] = useHomeScrollRestore();
   const [section, setSection] = useState<HomeDashboardSection | "all">("all");
   const [composerHeight, setComposerHeight] = useState(0);
   const {
@@ -468,7 +470,12 @@ export function HomeDashboardScreen(props: {
           paddingBottom: composerHeight + 16,
         }}
         keyboardShouldPersistTaps="handled"
+        ref={scrollRef}
+        onLayout={(event) => scroll.onLayout(event.nativeEvent.layout.height)}
+        onScroll={scroll.onScroll}
+        scrollEventThrottle={16}
         onContentSizeChange={(_width, height) => {
+          scroll.onContentSizeChange(height);
           if (hasRowsToLayOut && height > 0) settleLaunchSplashHomeRows();
         }}
       >
