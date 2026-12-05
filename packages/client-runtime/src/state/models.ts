@@ -130,6 +130,21 @@ export function threadRuntimeCanArchive(runtime: ThreadRuntimeSummary | null | u
   );
 }
 
+/**
+ * The neutral state of a thread whose queue holds only held runs: nothing is running or starting,
+ * so every client shows this label instead of Working or Thinking. A live run wins over it.
+ */
+export function heldQueueLabel(heldRunCount: number): `Held (${number})` | null {
+  return heldRunCount > 0 ? `Held (${heldRunCount})` : null;
+}
+
+export function threadHeldLabel(thread: {
+  readonly heldRunCount?: number | undefined;
+  readonly runtime?: ThreadStructureRuntime | null | undefined;
+}): `Held (${number})` | null {
+  return threadRuntimeIsActive(thread.runtime) ? null : heldQueueLabel(thread.heldRunCount ?? 0);
+}
+
 function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolean {
   return (
     status === "preparing" ||
@@ -193,6 +208,8 @@ export interface EnvironmentThreadShell {
   readonly pendingSubagentRequest?: PendingSubagentRequest | null;
   /** Guest messages waiting for the owner to send or dismiss. */
   readonly pendingGuestMessageCount?: number;
+  /** Queued runs held until the thread's next run; absent from older servers. */
+  readonly heldRunCount?: number;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: ReadonlyArray<
     NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>[number]
@@ -365,6 +382,7 @@ export function presentThreadShell(
         : null,
     pendingSubagentRequest,
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
+    heldRunCount: thread.heldRunCount ?? 0,
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     providerInstanceHistory: thread.providerInstanceHistory ?? [],

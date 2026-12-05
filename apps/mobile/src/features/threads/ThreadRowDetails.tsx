@@ -2,6 +2,7 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
+  threadHeldLabel,
 } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
@@ -96,6 +97,16 @@ export const DONE_STATUS_LABEL: StatusLabel = {
   iconTintClassName: "accent-adaptive-emerald-700-300",
 };
 
+/** Only held runs are queued: nothing runs, so the row is neutral instead of Working. */
+export function heldStatusLabel(label: string): StatusLabel {
+  return {
+    label,
+    icon: "pause",
+    className: "text-foreground-muted",
+    iconTintClassName: "accent-icon-muted",
+  };
+}
+
 // DM Sans has no tabular figures, so a ticking timer in it reflows the row every second.
 const TABULAR_DURATION_STYLE = {
   fontFamily: Platform.OS === "ios" ? "System" : "sans-serif",
@@ -123,17 +134,21 @@ export function ThreadListV2Duration(props: {
 
 /** What a thread row says about its state: the status label, Woke, and unread completion. */
 export function resolveThreadRowStatusDisplay(
-  thread: Parameters<typeof resolveThreadListV2RowStatus>[0] & Pick<EnvironmentThreadShell, "goal">,
+  thread: Parameters<typeof resolveThreadListV2RowStatus>[0] &
+    Pick<EnvironmentThreadShell, "goal" | "heldRunCount">,
   wokeAt: string | null,
 ) {
   const status = resolveThreadListV2RowStatus(thread);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
   const workingLabel = STATUS_LABEL_BY_STATUS[status];
+  const heldLabel = threadHeldLabel(thread);
   const showsWoke = status === "ready" && wokeAt !== null;
   const statusLabel =
     (status === "working" && workingLabel !== undefined && thread.goal?.status === "active"
       ? { ...workingLabel, label: "Goal" }
-      : workingLabel) ?? (isUnread ? DONE_STATUS_LABEL : undefined);
+      : workingLabel) ??
+    (isUnread ? DONE_STATUS_LABEL : undefined) ??
+    (status === "ready" && heldLabel !== null ? heldStatusLabel(heldLabel) : undefined);
   return { status, isUnread, showsWoke, statusLabel };
 }
 

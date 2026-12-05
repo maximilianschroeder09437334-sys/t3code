@@ -1,5 +1,6 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
+  threadHeldLabel,
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
@@ -31,6 +32,7 @@ import {
   LayersIcon,
   ListChecksIcon,
   LoaderCircleIcon,
+  PauseIcon,
   SearchIcon,
   SquarePenIcon,
 } from "lucide-react";
@@ -611,6 +613,16 @@ function HomeDraftTag() {
   );
 }
 
+/** A queue of only held runs: nothing runs, so the row says Held instead of looking busy. */
+function HomeHeldTag(props: { label: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-semibold text-muted-foreground">
+      <PauseIcon aria-hidden className="size-3 shrink-0" />
+      {props.label}
+    </span>
+  );
+}
+
 function HomeRowCard({
   itemKey,
   row,
@@ -663,6 +675,7 @@ function HomeRowCard({
         : row.section === "done" || row.section === "wrapped"
           ? CircleCheckIcon
           : LoaderCircleIcon;
+  const heldLabel = threadHeldLabel(thread);
   const title = thread.title || "New thread";
   const summary =
     thread.goal?.objective ??
@@ -729,6 +742,7 @@ function HomeRowCard({
             {providerIcon}
             <span className="min-w-0 truncate text-sm font-semibold text-foreground">{title}</span>
             {hasUnsentDraft ? <HomeDraftTag /> : null}
+            {heldLabel === null ? null : <HomeHeldTag label={heldLabel} />}
             {chainToggle}
             <span className="ml-auto" />
             {time}

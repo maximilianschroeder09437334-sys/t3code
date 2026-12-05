@@ -436,6 +436,23 @@ describe("resolveThreadStatusPill", () => {
     },
   };
 
+  it("shows a neutral Held label when only held runs are queued, and Working once one runs", () => {
+    const idleRuntime = { ...baseThread.runtime, status: "completed" as const, activeRunId: null };
+    const held = { ...baseThread, runtime: idleRuntime, heldRunCount: 3 };
+    expect(resolveThreadStatusPill({ thread: held })).toEqual({
+      label: "Held (3)",
+      colorClass: "text-muted-foreground",
+      dotClass: "bg-muted-foreground",
+      pulse: false,
+    });
+    expect(resolveSidebarThreadStatus(held)).toBe("ready");
+    expect(resolveThreadStatusPill({ thread: { ...held, heldRunCount: 0 } })).toBeNull();
+    expect(resolveThreadStatusPill({ thread: { ...baseThread, heldRunCount: 3 } })).toMatchObject({
+      label: "Working",
+      pulse: true,
+    });
+  });
+
   it("shows an active thread wait without a pulse and resumes Working when it ends", () => {
     const blocked = { ...baseThread, blockedOnThreadWait: true };
     expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");

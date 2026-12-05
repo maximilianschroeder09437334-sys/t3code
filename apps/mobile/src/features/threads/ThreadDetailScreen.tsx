@@ -1632,6 +1632,9 @@ function ThreadDetailBody(
                       });
                     }}
                     queuedCount={queuedCount}
+                    queuedHeld={
+                      queuedCount > 0 && (props.selectedThread.heldRunCount ?? 0) >= queuedCount
+                    }
                     onOpenQueue={() => {
                       Keyboard.dismiss();
                       navigation.navigate("ThreadQueue", {

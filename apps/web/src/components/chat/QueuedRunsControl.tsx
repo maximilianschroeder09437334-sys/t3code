@@ -1,4 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { heldQueueLabel } from "@t3tools/client-runtime/state/models";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import {
@@ -110,6 +111,14 @@ export function QueuedRunsControl({
   const workflow = projection ? deriveThreadQueueWorkflowState(projection) : null;
   const queued = workflow?.queuedRuns ?? [];
   const activeRun = workflow?.activeRun ?? null;
+  // With nothing running, held runs wait for the next one: the queue says Held, not busy.
+  const heldLabel =
+    activeRun === null
+      ? heldQueueLabel(
+          projection?.runs.filter((run) => run.status === "queued" && run.queueHeld === true)
+            .length ?? 0,
+        )
+      : null;
   // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
   const canSendRun = (freshContext: boolean) =>
     workflow?.canSendNow === true ||
@@ -239,6 +248,11 @@ export function QueuedRunsControl({
       <span className="sr-only" aria-live="polite">
         {items.length} queued
       </span>
+      {heldLabel === null ? null : (
+        <p className="text-end text-xs font-medium text-muted-foreground" data-thread-queue-held>
+          {heldLabel}
+        </p>
+      )}
       <ol className="flex flex-col items-end gap-3" id={queueListId}>
         {visibleItems.map((item, position) => {
           const previewText = isAttachmentOnlyBootstrapPrompt(item.text)

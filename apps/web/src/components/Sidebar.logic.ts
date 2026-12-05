@@ -1,6 +1,9 @@
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadWorkingStartedAt,
+  threadHeldLabel,
+} from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { isHomeWrappedUp } from "@t3tools/client-runtime/state/homeDashboard";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -651,7 +654,8 @@ export interface ThreadStatusPill {
     | "Awaiting Input"
     | "Guest Request"
     | "Waiting"
-    | "Plan Ready";
+    | "Plan Ready"
+    | `Held (${number})`;
   colorClass: string;
   dotClass: string;
   pulse: boolean;
@@ -664,6 +668,7 @@ type ThreadStatusInput = Pick<
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
   | "pendingGuestMessageCount"
+  | "heldRunCount"
   | "interactionMode"
   | "latestRun"
   | "runtime"
@@ -1328,6 +1333,17 @@ export function resolveThreadStatusPill(input: {
       label: "Completed",
       colorClass: "text-success-foreground",
       dotClass: "bg-success",
+      pulse: false,
+    };
+  }
+
+  // Only held runs are queued: nothing runs, so the pill is neutral and does not pulse.
+  const heldLabel = threadHeldLabel(thread);
+  if (heldLabel !== null) {
+    return {
+      label: heldLabel,
+      colorClass: "text-muted-foreground",
+      dotClass: "bg-muted-foreground",
       pulse: false,
     };
   }

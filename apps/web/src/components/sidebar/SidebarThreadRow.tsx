@@ -28,6 +28,7 @@ import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state
 import {
   formatWorkingDurationLabel,
   resolveThreadProviderStack,
+  threadHeldLabel,
 } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -51,6 +52,7 @@ import {
   GitBranchIcon,
   MessageCircleQuestionIcon,
   PinIcon,
+  PauseIcon,
   PinOffIcon,
   ShieldQuestionIcon,
   SquarePenIcon,
@@ -543,6 +545,7 @@ const TOP_STATUS_ICONS = {
   approval: ShieldQuestionIcon,
   failed: CircleAlertIcon,
   done: CircleCheckIcon,
+  held: PauseIcon,
   woke: AlarmClockIcon,
 } as const;
 
@@ -817,6 +820,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     isSelected,
   });
   // An open approval or question on the superseded thread outranks the superseded label.
+  // Only held runs are queued: nothing runs, so the row says so instead of Working.
+  const heldLabel = status === "ready" ? threadHeldLabel(thread) : null;
   const topStatus =
     props.supersededByTitle && status !== "approval" && status !== "input" && status !== "request"
       ? {
@@ -889,7 +894,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                               icon: "done" as const,
                               className: "text-success-foreground",
                             }
-                          : null;
+                          : heldLabel !== null
+                            ? {
+                                label: heldLabel,
+                                icon: "held" as const,
+                                className: "text-muted-foreground",
+                              }
+                            : null;
   const isWokeStatus = topStatus?.icon === "woke";
   // Waiting from a resolved wait opens what it waits on, so it stays clickable like Woke.
   const isWaitingOnStatus = status === "waiting" && wait?.waiting === true;
