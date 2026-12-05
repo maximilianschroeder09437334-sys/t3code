@@ -179,7 +179,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
     () =>
       props.reorderSupported === true
         ? [
-            { id: "arrange", title: "Arrange threads…", image: "line.3.horizontal" },
+            { id: "arrange", title: "Drag to reorder…", image: "line.3.horizontal" },
             {
               id: "move-up",
               title: "Move up",

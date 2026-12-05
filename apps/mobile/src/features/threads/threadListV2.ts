@@ -166,8 +166,8 @@ export function layoutThreadListV2RowMenuActions(input: {
         ...(input.reorder.length > 1
           ? [
               {
-                id: "arrange-menu",
-                title: "Arrange",
+                id: "reorder-menu",
+                title: "Reorder",
                 image: "arrow.up.arrow.down",
                 subactions: [...input.reorder],
               },

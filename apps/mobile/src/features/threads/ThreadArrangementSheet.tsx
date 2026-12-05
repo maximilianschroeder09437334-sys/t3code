@@ -396,9 +396,9 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
             <SafeAreaView style={{ flex: 1 }}>
               <SheetHeader
                 presentation="inline"
-                title="Arrange threads"
+                title="Reorder threads"
                 onClose={props.onClose}
-                accessibilityLabel="Close arrange threads"
+                accessibilityLabel="Close reorder threads"
               />
               <Text className="px-5 pb-3 text-sm text-foreground-muted">
                 Drag to reorder, pin, or settle. Changes save when you drop.
