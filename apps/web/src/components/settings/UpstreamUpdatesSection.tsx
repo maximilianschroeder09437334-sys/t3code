@@ -4,6 +4,9 @@ import {
   AuthOrchestrationOperateScope,
   clampManagedRuntimeMode,
   type EnvironmentId,
+  type UpstreamRollbackPoint,
+  type UpstreamRollbackPoints,
+  type UpstreamUpdateSource,
   type UpstreamUpdateStatus,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -12,7 +15,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  buildUpstreamRollbackPrompt,
   buildUpstreamUpdatePrompt,
+  upstreamRollbackThreadTitle,
   upstreamUpdateThreadTitle,
 } from "@t3tools/shared/upstreamUpdatePrompt";
 import { useNavigate } from "@tanstack/react-router";
@@ -27,7 +32,7 @@ import { useProjects } from "../../state/entities";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
-import { upstreamUpdatesCheck } from "../../state/upstreamUpdates";
+import { upstreamUpdatesCheck, upstreamUpdatesRollbackPoints } from "../../state/upstreamUpdates";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -39,16 +44,25 @@ import { searchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
 import {
+  canStartRollbackThread,
   canStartUpdateThread,
   featureDetail,
   localDateStamp,
   providerRowText,
+  rollbackConfirmMessage,
+  rollbackPointDetail,
+  rollbackPointLabel,
+  rollbackPromptInput,
+  rollbackSummary,
   startConfirmMessage,
   upstreamPromptInput,
   upstreamProviderRows,
   upstreamSummary,
   visibleFeatures,
 } from "./UpstreamUpdatesSection.logic";
+
+const todayStamp = () => localDateStamp(new Date());
+const nowIso = () => new Date().toISOString();
 
 function reportFailure(title: string, error: unknown) {
   toastManager.add(
@@ -77,6 +91,9 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
   const canCheck = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
   const canStart = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const checkUpstream = useAtomCommand(upstreamUpdatesCheck, { reportFailure: false });
+  const listRollbackPoints = useAtomCommand(upstreamUpdatesRollbackPoints, {
+    reportFailure: false,
+  });
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
@@ -84,14 +101,18 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [rollback, setRollback] = useState<UpstreamRollbackPoints | null>(null);
+  const [listing, setListing] = useState(false);
 
-  const project =
-    status?.source == null
+  const projectFor = (source: UpstreamUpdateSource | null) =>
+    source === null
       ? null
       : (projects.find(
           (candidate) =>
-            candidate.environmentId === environmentId && candidate.id === status.source?.projectId,
+            candidate.environmentId === environmentId && candidate.id === source.projectId,
         ) ?? null);
+  const project = projectFor(status?.source ?? null);
+  const rollbackProject = projectFor(rollback?.source ?? null);
   const providerRows = upstreamProviderRows(
     providerInstanceEntriesFor(providers, settings, project?.id ?? null),
   );
@@ -109,14 +130,18 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
     }
   };
 
-  const startUpdateThread = async () => {
-    if (starting || status === null || project === null) return;
-    const promptInput = upstreamPromptInput(status, providerRows, localDateStamp(new Date()));
-    if (promptInput === null) return;
+  /** Confirms, then opens a new thread in the source project with a fixed first message. */
+  const launchThread = async (launch: {
+    readonly project: NonNullable<typeof project>;
+    readonly title: string;
+    readonly prompt: string;
+    readonly confirmMessage: string;
+    readonly failureTitle: string;
+  }) => {
     const modelSelection = scheduledTaskDefaultModel(
       settings,
-      project,
-      providerInstanceEntriesFor(providers, settings, project.id),
+      launch.project,
+      providerInstanceEntriesFor(providers, settings, launch.project.id),
     );
     if (modelSelection === null) {
       reportFailure("No model available", "Set up a provider and model, then try again.");
@@ -124,13 +149,12 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
     }
     setStarting(true);
     try {
-      const confirmed = await ensureLocalApi().dialogs.confirm(startConfirmMessage(status), {
+      const confirmed = await ensureLocalApi().dialogs.confirm(launch.confirmMessage, {
         initialFocus: "cancel",
       });
       if (!confirmed) return;
       const threadId = newThreadId();
-      const title = upstreamUpdateThreadTitle(promptInput.date);
-      const createdAt = new Date().toISOString();
+      const createdAt = nowIso();
       const runtimeMode =
         clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, "full-access") ??
         "full-access";
@@ -141,7 +165,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
           message: {
             messageId: newMessageId(),
             role: "user",
-            text: buildUpstreamUpdatePrompt(promptInput),
+            text: launch.prompt,
             attachments: [],
           },
           modelSelection,
@@ -149,8 +173,8 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
           interactionMode: DEFAULT_INTERACTION_MODE,
           bootstrap: {
             createThread: {
-              projectId: project.id,
-              title,
+              projectId: launch.project.id,
+              title: launch.title,
               modelSelection,
               runtimeMode,
               interactionMode: DEFAULT_INTERACTION_MODE,
@@ -168,13 +192,51 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
           params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
         });
       } else if (!isAtomCommandInterrupted(result)) {
-        reportFailure("Could not start the update thread", squashAtomCommandFailure(result));
+        reportFailure(launch.failureTitle, squashAtomCommandFailure(result));
       }
     } catch (error) {
-      reportFailure("Could not start the update thread", error);
+      reportFailure(launch.failureTitle, error);
     } finally {
       setStarting(false);
     }
+  };
+
+  const startUpdateThread = async () => {
+    if (starting || status === null || project === null) return;
+    const promptInput = upstreamPromptInput(status, providerRows, todayStamp());
+    if (promptInput === null) return;
+    await launchThread({
+      project,
+      title: upstreamUpdateThreadTitle(promptInput.date),
+      prompt: buildUpstreamUpdatePrompt(promptInput),
+      confirmMessage: startConfirmMessage(status),
+      failureTitle: "Could not start the update thread",
+    });
+  };
+
+  const showRollbackPoints = async () => {
+    if (listing) return;
+    setListing(true);
+    const result = await listRollbackPoints({ environmentId, input: {} });
+    setListing(false);
+    if (result._tag === "Success") {
+      setRollback(result.value);
+    } else if (!isAtomCommandInterrupted(result)) {
+      reportFailure("Could not list rollback points", squashAtomCommandFailure(result));
+    }
+  };
+
+  const startRollbackThread = async (point: UpstreamRollbackPoint) => {
+    if (starting || rollback === null || rollbackProject === null) return;
+    const promptInput = rollbackPromptInput(rollback, point, todayStamp());
+    if (promptInput === null) return;
+    await launchThread({
+      project: rollbackProject,
+      title: upstreamRollbackThreadTitle(point.tag),
+      prompt: buildUpstreamRollbackPrompt(promptInput),
+      confirmMessage: rollbackConfirmMessage(rollback, point),
+      failureTitle: "Could not start the go-back thread",
+    });
   };
 
   const shownFeatures = status === null ? [] : visibleFeatures(status.features, expanded);
@@ -237,6 +299,54 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
                 ) : null}
               </div>
             ) : null}
+          </div>
+        ) : null}
+      </SettingsRow>
+      <SettingsRow
+        title="Go back"
+        description={
+          rollback === null ? (
+            "Go back to a rollback point the update thread made before an earlier merge. Listing is read-only; going back starts a thread that asks first."
+          ) : (
+            <>
+              {rollbackSummary(rollback)} Listed <RelativeTime timestamp={rollback.checkedAt} />.
+            </>
+          )
+        }
+        control={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={listing || !canCheck}
+            onClick={() => void showRollbackPoints()}
+          >
+            {listing ? "Loading…" : rollback === null ? "Go back…" : "Refresh list"}
+          </Button>
+        }
+      >
+        {rollback !== null && rollback.points.length > 0 ? (
+          <div className="mt-3 flex flex-col gap-1.5 text-xs">
+            {rollback.points.map((point) => (
+              <div key={point.tag} className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate">
+                  {rollbackPointLabel(point)}
+                  <span className="text-muted-foreground"> {rollbackPointDetail(point)}</span>
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    !canStartRollbackThread(rollback, point) ||
+                    !canStart ||
+                    starting ||
+                    rollbackProject === null
+                  }
+                  onClick={() => void startRollbackThread(point)}
+                >
+                  Go back
+                </Button>
+              </div>
+            ))}
           </div>
         ) : null}
       </SettingsRow>

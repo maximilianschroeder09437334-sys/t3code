@@ -7,3 +7,8 @@ export const upstreamUpdatesCheck = createEnvironmentRpcCommand(connectionAtomRu
   label: "environment-command:upstream-updates:check",
   tag: WS_METHODS.upstreamUpdatesCheck,
 });
+
+export const upstreamUpdatesRollbackPoints = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:upstream-updates:rollback-points",
+  tag: WS_METHODS.upstreamUpdatesRollbackPoints,
+});

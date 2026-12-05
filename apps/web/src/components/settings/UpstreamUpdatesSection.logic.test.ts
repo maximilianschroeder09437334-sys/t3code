@@ -1,12 +1,25 @@
-import type { ProjectId, UpstreamFeature, UpstreamUpdateStatus } from "@t3tools/contracts";
+import type {
+  ProjectId,
+  UpstreamFeature,
+  UpstreamRollbackPoint,
+  UpstreamRollbackPoints,
+  UpstreamUpdateStatus,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
   COLLAPSED_FEATURE_COUNT,
+  canStartRollbackThread,
   canStartUpdateThread,
   localDateStamp,
   providerRowText,
+  rollbackConfirmMessage,
+  rollbackPointDate,
+  rollbackPointDetail,
+  rollbackPointLabel,
+  rollbackPromptInput,
+  rollbackSummary,
   upstreamPromptInput,
   upstreamProviderRows,
   upstreamSummary,
@@ -115,5 +128,73 @@ describe("upstream updates section logic", () => {
       providers: [{ label: "claude", currentVersion: "2.0.0", latestVersion: null }],
     });
     expect(upstreamPromptInput(status({ behind: 0 }), providers, "2026-12-05")).toBeNull();
+  });
+});
+
+describe("go back (rollback points) logic", () => {
+  const point = (overrides: Partial<UpstreamRollbackPoint> = {}): UpstreamRollbackPoint => ({
+    tag: "pre-upstream-2026-12-04",
+    commit: "abc1234",
+    createdAt: "2026-12-04T08:00:00+01:00",
+    commitsSince: 37,
+    ...overrides,
+  });
+  const list = (overrides: Partial<UpstreamRollbackPoints> = {}): UpstreamRollbackPoints => ({
+    state: "ok",
+    checkedAt: "2026-12-05T10:00:00.000Z",
+    tagPattern: "pre-upstream-*",
+    currentBranch: "ship",
+    source: {
+      projectId: "p1" as ProjectId,
+      projectTitle: "T3",
+      workspaceRoot: "C:/t3",
+      remoteName: "up",
+    },
+    points: [point()],
+    message: null,
+    ...overrides,
+  });
+
+  it("labels a point with its date and says what going back loses", () => {
+    expect(rollbackPointDate(point())).toBe("2026-12-04");
+    expect(rollbackPointLabel(point())).toBe("pre-upstream-2026-12-04 (2026-12-04)");
+    expect(rollbackPointLabel(point({ createdAt: null }))).toBe("pre-upstream-2026-12-04");
+    expect(rollbackPointDetail(point())).toBe("Going back loses 37 commits.");
+    expect(rollbackPointDetail(point({ commitsSince: 1 }))).toBe("Going back loses 1 commit.");
+    expect(rollbackPointDetail(point({ commitsSince: 0 }))).toContain("nothing to lose");
+  });
+
+  it("summarises each list state", () => {
+    expect(rollbackSummary(list())).toBe("1 rollback point (pre-upstream-*).");
+    expect(rollbackSummary(list({ points: [] }))).toContain("No rollback points yet");
+    expect(rollbackSummary(list({ state: "no_source_checkout", source: null }))).toBe(
+      "No T3 source checkout found.",
+    );
+    expect(rollbackSummary(list({ state: "check_failed", message: "boom" }))).toBe("boom");
+  });
+
+  it("starts a thread only for an ok list with a source and something to lose", () => {
+    expect(canStartRollbackThread(list(), point())).toBe(true);
+    expect(canStartRollbackThread(list(), point({ commitsSince: 0 }))).toBe(false);
+    expect(canStartRollbackThread(null, point())).toBe(false);
+    expect(canStartRollbackThread(list({ source: null }), point())).toBe(false);
+    expect(canStartRollbackThread(list({ state: "check_failed" }), point())).toBe(false);
+  });
+
+  it("builds the prompt input and the confirm text from the list and the chosen point", () => {
+    expect(rollbackPromptInput(list(), point(), "2026-12-06")).toEqual({
+      date: "2026-12-06",
+      tag: "pre-upstream-2026-12-04",
+      tagCommit: "abc1234",
+      tagDate: "2026-12-04",
+      commitsSince: 37,
+      currentBranch: "ship",
+      workspaceRoot: "C:/t3",
+    });
+    expect(rollbackPromptInput(list({ source: null }), point(), "2026-12-06")).toBeNull();
+    const message = rollbackConfirmMessage(list(), point());
+    expect(message).toContain("go-back thread to pre-upstream-2026-12-04 (2026-12-04) in T3");
+    expect(message).toContain("Going back loses 37 commits.");
+    expect(message).toContain("Nothing is deleted or force-pushed.");
   });
 });

@@ -1,5 +1,13 @@
-import type { UpstreamFeature, UpstreamUpdateStatus } from "@t3tools/contracts";
-import type { UpstreamUpdatePromptInput } from "@t3tools/shared/upstreamUpdatePrompt";
+import type {
+  UpstreamFeature,
+  UpstreamRollbackPoint,
+  UpstreamRollbackPoints,
+  UpstreamUpdateStatus,
+} from "@t3tools/contracts";
+import type {
+  UpstreamRollbackPromptInput,
+  UpstreamUpdatePromptInput,
+} from "@t3tools/shared/upstreamUpdatePrompt";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
 
@@ -102,5 +110,67 @@ export function startConfirmMessage(status: UpstreamUpdateStatus): string {
     "",
     upstreamSummary(status),
     "It creates a new thread that asks you about each feature before changing anything. Nothing is installed or restarted.",
+  ].join("\n");
+}
+
+/** `YYYY-MM-DD` from git's ISO date, or null when the tag has none. */
+export function rollbackPointDate(point: UpstreamRollbackPoint): string | null {
+  return point.createdAt === null ? null : point.createdAt.slice(0, 10);
+}
+
+export function rollbackPointLabel(point: UpstreamRollbackPoint): string {
+  const date = rollbackPointDate(point);
+  return date === null ? point.tag : `${point.tag} (${date})`;
+}
+
+export function rollbackPointDetail(point: UpstreamRollbackPoint): string {
+  return point.commitsSince === 0
+    ? "Same as the current checkout, nothing to lose."
+    : `Going back loses ${plural(point.commitsSince, "commit")}.`;
+}
+
+export function rollbackSummary(result: UpstreamRollbackPoints): string {
+  if (result.state === "no_source_checkout") return "No T3 source checkout found.";
+  if (result.state === "check_failed") return result.message ?? "Could not list rollback points.";
+  if (result.points.length === 0) {
+    return `No rollback points yet. The update thread makes one (${result.tagPattern}) before it merges.`;
+  }
+  return `${plural(result.points.length, "rollback point")} (${result.tagPattern}).`;
+}
+
+/** A point can be gone back to only while the list names a source checkout to work from. */
+export function canStartRollbackThread(
+  result: UpstreamRollbackPoints | null,
+  point: UpstreamRollbackPoint,
+): boolean {
+  return result?.state === "ok" && result.source !== null && point.commitsSince > 0;
+}
+
+export function rollbackPromptInput(
+  result: UpstreamRollbackPoints,
+  point: UpstreamRollbackPoint,
+  date: string,
+): UpstreamRollbackPromptInput | null {
+  if (!canStartRollbackThread(result, point) || result.source === null) return null;
+  return {
+    date,
+    tag: point.tag,
+    tagCommit: point.commit,
+    tagDate: rollbackPointDate(point),
+    commitsSince: point.commitsSince,
+    currentBranch: result.currentBranch,
+    workspaceRoot: result.source.workspaceRoot,
+  };
+}
+
+export function rollbackConfirmMessage(
+  result: UpstreamRollbackPoints,
+  point: UpstreamRollbackPoint,
+): string {
+  return [
+    `Start a go-back thread to ${rollbackPointLabel(point)} in ${result.source?.projectTitle ?? "the source project"}?`,
+    "",
+    rollbackPointDetail(point),
+    "It creates a new thread that works on its own branch, lists what you would lose and asks you once before building or installing anything. Nothing is deleted or force-pushed.",
   ].join("\n");
 }
