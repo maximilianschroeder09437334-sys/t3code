@@ -1,13 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useResolveClassNames } from "uniwind";
+import { countOpenChecklistItems } from "@t3tools/client-runtime/state/checklist-view";
 import {
-  countHomeDashboardRows,
   deriveHomeParkedThreads,
-  filterHomeDashboardRows,
   homeChainEntryLabel,
   homeChainToggleLabel,
   type HomeDashboardSection,
 } from "@t3tools/client-runtime/state/homeDashboard";
+import {
+  buildHomeThreadTitleIndex,
+  deriveHomeSinceFeed,
+  homeContextLabel,
+  homeOnePageSection,
+  homeWaitingOnSubagentTitle,
+  resolveHomeOpenTarget,
+  type HomeOnePageSection,
+} from "@t3tools/client-runtime/state/homeOnePage";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -55,6 +63,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { composerDraftHasUserContent, useComposerDraft } from "../../state/use-composer-drafts";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useEnvironmentScope } from "../../state/session";
+import { useChecklistSnapshots } from "../../state/checklist";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useThreadUserInput } from "../../state/use-selected-thread-requests";
 import { PendingUserInputForm } from "../threads/PendingUserInputForm";
 import type { SavedRemoteConnection } from "../../lib/connection";
@@ -104,15 +114,17 @@ import {
   type HomeThreadReorder,
 } from "./HomeThreadActionMenu";
 import { deriveMobileHomeRows } from "./homeDashboardRows";
-import { groupHomeRowsByProject, homeVisibleThreads, HOME_SECTION_ORDER } from "./homeRowOrder";
 import { useListedThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
-import { splitHomePinnedRows } from "./homePinned";
+import { homeAgeLabel } from "./homeRowAge";
 import {
-  homeAgeLabel,
-  homeRecentLabel,
-  sortHomeRowsByRecency,
-  type HomeLayout,
-} from "./homeRowAge";
+  deriveHomeOnePageWithPins,
+  homeCardAccessibilityActions,
+  homeCardActionsVariant,
+} from "./homeOnePageRows";
+import { HomeCardActions } from "./HomeCardActions";
+import { HomeHeaderRow } from "./HomeHeaderRow";
+import { HomeSinceFeed } from "./HomeSinceFeed";
+import { HomeStepBar } from "./HomeStepBar";
 import { ThreadSwipeable } from "./thread-swipe-actions";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 
@@ -124,13 +136,24 @@ const sectionColor: Record<HomeDashboardSection, string> = {
   running: "text-adaptive-sky-600-400",
 };
 
-const sectionTitle: Record<HomeDashboardSection, string> = {
-  needs: "Needs you",
-  waiting: "Waiting",
-  done: "Done since you looked",
-  wrapped: "Wrapped up",
-  running: "Running",
+const blockColor: Record<HomeOnePageSection, string> = {
+  needs: "text-warning-foreground",
+  finished: "text-adaptive-emerald-600-400",
+  progress: "text-adaptive-sky-600-400",
+  running: "text-adaptive-sky-600-400",
+  wrapped: "text-foreground-muted",
 };
+
+const CONTEXT_TONE_COLOR = {
+  normal: "text-foreground-muted",
+  warn: "text-warning-foreground",
+  critical: "text-adaptive-rose-600-400",
+} as const;
+
+function clockLabel(iso: string): string {
+  const date = new Date(iso);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
 
 export function HomeDashboardScreen(props: {
   /** Whether Home is the route on screen; see `useHomeRouteVisible`. */
@@ -159,9 +182,11 @@ export function HomeDashboardScreen(props: {
   readonly onAddConnection: () => void;
   readonly onSelectPendingTask: (pendingTask: PendingNewTask) => void;
   readonly onDeletePendingTask: (pendingTask: PendingNewTask) => void;
-  /** Grouped by section and project, or one list with the newest first. */
-  readonly layout: HomeLayout;
-  readonly onLayoutChange: (layout: HomeLayout) => void;
+  /** The environments whose checklists feed the Checklist pill's count and the Since feed. */
+  readonly checklistEnvironmentIds: ReadonlyArray<EnvironmentId>;
+  /** The last "Mark seen" (ISO time); the Since feed lists what happened after it. */
+  readonly feedSeenAt: string | null;
+  readonly onMarkFeedSeen: () => void;
   /** The workspace list header: brand, search and filter menu (Android's app bar). */
   readonly header: ReactNode;
   /** The project pills, plus on iOS the environment menu, which the native toolbar does not hold. */
@@ -209,7 +234,6 @@ export function HomeDashboardScreen(props: {
   const sidebarRowThreadKey = useSidebarRowThreadKey(primaryColumn?.selectedThreadKey ?? null);
   const selectedThreadKey = activeNewTask ? null : sidebarRowThreadKey;
   const [scrollRef, scroll] = useHomeScrollRestore();
-  const [section, setSection] = useState<HomeDashboardSection | "all">("all");
   const [composerHeight, setComposerHeight] = useState(0);
   const {
     snoozePresetsByEnvironmentId,
@@ -254,14 +278,37 @@ export function HomeDashboardScreen(props: {
       ),
     [props.projects],
   );
-  const counts = countHomeDashboardRows(rows);
-  const { pinned: pinnedRows, rest: visible } = splitHomePinnedRows(
-    filterHomeDashboardRows(rows, section, "all"),
-    props.pinReorder.shownOrder,
+  // Pinned threads keep the user's own order in their own group above Needs you.
+  const onePage = deriveHomeOnePageWithPins(rows, props.pinReorder.shownOrder);
+  const pinnedRows = onePage.pinned;
+  const threadTitles = useMemo(() => buildHomeThreadTitleIndex(props.threads), [props.threads]);
+  const selectTab = useSelectWorkspaceTab();
+  const checklistSnapshots = useChecklistSnapshots(props.checklistEnvironmentIds);
+  const feedEntries = useMemo(
+    () =>
+      deriveHomeSinceFeed({
+        threads: props.threads,
+        checklist: checklistSnapshots.flatMap(({ environmentId, snapshot }) =>
+          snapshot?.state === "ok" ? snapshot.items.map((item) => ({ environmentId, item })) : [],
+        ),
+        seenAt: props.feedSeenAt,
+        now,
+        delegatedUnderParent: props.delegatedUnderParent,
+      }),
+    [checklistSnapshots, now, props.delegatedUnderParent, props.feedSeenAt, props.threads],
+  );
+  const openChecklistCount = checklistSnapshots.reduce(
+    (total, { snapshot }) =>
+      snapshot?.state === "ok" ? total + countOpenChecklistItems(snapshot.items) : total,
+    0,
   );
   // Hardware-keyboard jumps count the threads in the order they are drawn.
   useListedThreadJumpShortcuts(
-    homeVisibleThreads({ pinned: pinnedRows, rest: visible, layout: props.layout }),
+    [
+      ...pinnedRows,
+      ...onePage.needs.flatMap((group) => group.rows),
+      ...onePage.blocks.flatMap((block) => block.projects.flatMap((project) => project.rows)),
+    ].map((row) => row.thread),
     props.onOpenThread,
     props.visible,
   );
@@ -283,67 +330,6 @@ export function HomeDashboardScreen(props: {
     return hasRowsToLayOut ? holdLaunchSplashForHomeRows() : undefined;
   }, [hasRowsToLayOut]);
 
-  const layoutToggle = (
-    <View className="flex-row gap-1">
-      {(
-        [
-          { value: "grouped", label: "By project", icon: "folder" },
-          { value: "recent", label: "By time", icon: "clock" },
-        ] as const
-      ).map((option) => (
-        <Pressable
-          key={option.value}
-          accessibilityRole="button"
-          accessibilityLabel={`List ${option.label.toLowerCase()}`}
-          accessibilityState={{ selected: props.layout === option.value }}
-          onPress={() => props.onLayoutChange(option.value)}
-          className={`flex-row items-center gap-1 rounded-full border px-2.5 py-1 ${props.layout === option.value ? "border-foreground" : "border-border"}`}
-        >
-          <SymbolView name={option.icon} size={12} tintColorClassName="accent-icon-muted" />
-          <Text className="text-xs text-foreground">{option.label}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-
-  const summary = (
-    <View className="flex-row flex-wrap gap-x-1">
-      {(["needs", "waiting", "done", "wrapped", "running"] as const)
-        .filter((key) => counts[key] > 0)
-        .map((key, index) => (
-          <Pressable key={key} onPress={() => setSection(section === key ? "all" : key)}>
-            <Text
-              className={`${sectionColor[key]} text-xs ${section === key ? "font-semibold underline" : ""}`}
-            >
-              {index ? "· " : ""}
-              {counts[key]} {key === "needs" ? "need you" : key}
-            </Text>
-          </Pressable>
-        ))}
-      <Pressable
-        accessibilityRole="switch"
-        accessibilityLabel="Show the checklist"
-        accessibilityState={{ checked: props.showChecklist }}
-        onPress={() => props.onShowChecklistChange(!props.showChecklist)}
-        className="flex-row items-center gap-1"
-      >
-        {counts.needs + counts.waiting + counts.done + counts.wrapped + counts.running > 0 ? (
-          <Text className="text-xs text-foreground">·</Text>
-        ) : null}
-        <SymbolView
-          name="checkmark.circle"
-          size={12}
-          tintColorClassName={props.showChecklist ? "accent-primary" : "accent-icon-muted"}
-        />
-        <Text
-          className={`text-xs text-foreground ${props.showChecklist ? "font-semibold underline" : ""}`}
-        >
-          Checklist
-        </Text>
-      </Pressable>
-    </View>
-  );
-
   const projectIcon = (key: string, size: number) => {
     const project = props.projects.find(
       (item) => scopedProjectKey(item.environmentId, item.id) === key,
@@ -361,13 +347,19 @@ export function HomeDashboardScreen(props: {
       <SymbolView name="folder" size={size - 1} tintColorClassName="accent-icon-muted" />
     );
   };
-  const renderRow = (row: (typeof visible)[number], group: HomeDashboardSection, flat: boolean) => (
+  const renderRow = (
+    row: (typeof rows)[number],
+    block: HomeOnePageSection,
+    showProject: boolean,
+  ) => (
     <HomeDashboardRow
       key={row.thread.id}
       thread={row.thread}
-      section={group}
-      projectName={flat ? row.projectName : undefined}
-      timeLabel={flat ? homeRecentLabel : homeAgeLabel}
+      section={row.section}
+      block={block}
+      projectName={showProject ? row.projectName : undefined}
+      timeLabel={homeAgeLabel}
+      subagentTitle={homeWaitingOnSubagentTitle(row.thread, threadTitles)}
       waitingOn={row.waitingOn}
       waitingThread={row.waitingThread}
       waitingOnNeedsYou={row.waitingOnNeedsYou === true}
@@ -399,29 +391,54 @@ export function HomeDashboardScreen(props: {
       searchQuery={props.searchQuery}
       selected={scopedThreadKey(row.thread.environmentId, row.thread.id) === selectedThreadKey}
       fullSwipeWidth={surfaceLayout.fullSwipeWidth}
-      onOpen={() => props.onOpenThread(row.thread)}
+      onOpen={() => props.onOpenThread(resolveHomeOpenTarget(props.threads, row.thread))}
       onOpenPullRequests={props.onOpenThreadPullRequests}
       onSettle={() => props.onSettleThread(row.thread)}
       onSnooze={(until) => props.onSnoozeThread(row.thread, until)}
     />
   );
 
-  // One heading per project, in the order the rows first name it.
-  const renderProjectGroups = (
-    groupRows: ReadonlyArray<(typeof visible)[number]>,
-    group?: HomeDashboardSection,
-  ) =>
-    groupHomeRowsByProject(groupRows).map(({ key, rows: projectRows }) => {
-      return (
-        <View key={key} className="gap-2">
-          <View className="flex-row items-center gap-1.5">
-            {projectIcon(key, 15)}
-            <Text className="text-xs text-foreground-secondary">{projectRows[0]?.projectName}</Text>
-          </View>
-          {projectRows.map((row) => renderRow(row, group ?? row.section, false))}
+  const renderBlock = (section: HomeOnePageSection) => {
+    const block = onePage.blocks.find((candidate) => candidate.section === section);
+    if (block === undefined) return null;
+    return (
+      <View key={block.section} className="gap-3">
+        <View className="flex-row items-center gap-2">
+          <Text className={`${blockColor[block.section]} text-sm font-semibold`}>
+            {block.title}
+          </Text>
+          <Text className="rounded-md bg-subtle px-1.5 py-0.5 text-xs text-foreground-muted">
+            {block.count}
+          </Text>
         </View>
-      );
-    });
+        {/* One heading per project, in the order the rows first name it. */}
+        {block.projects.map(({ key, rows: projectRows }) => (
+          <View key={key} className="gap-2">
+            <View className="flex-row items-center gap-1.5">
+              {projectIcon(key, 15)}
+              <Text className="text-xs text-foreground-secondary">
+                {projectRows[0]?.projectName}
+              </Text>
+            </View>
+            {projectRows.map((row) => renderRow(row, block.section, false))}
+          </View>
+        ))}
+      </View>
+    );
+  };
+  const sinceFeed = (
+    <HomeSinceFeed
+      entries={feedEntries}
+      nowMs={Date.parse(now)}
+      seenLabel={props.feedSeenAt === null ? null : clockLabel(props.feedSeenAt)}
+      projectName={(thread) =>
+        projectNames.get(`${thread.environmentId}:${thread.projectId}`) ?? null
+      }
+      onOpen={(thread) => props.onOpenThread(resolveHomeOpenTarget(props.threads, thread))}
+      onMarkSeen={props.onMarkFeedSeen}
+    />
+  );
+
   const handleSwipeableWillOpen = (methods: SwipeableMethods) => {
     if (openSwipeableRef.current !== methods) openSwipeableRef.current?.close();
     openSwipeableRef.current = methods;
@@ -432,6 +449,19 @@ export function HomeDashboardScreen(props: {
   const projectByKey = new Map(
     props.projects.map((project) => [scopedProjectKey(project.environmentId, project.id), project]),
   );
+  const pinnedSection =
+    pinnedRows.length === 0 ? null : (
+      <View className="gap-2">
+        <View className="flex-row items-center gap-1.5">
+          <SymbolView name="pin" size={13} tintColorClassName="accent-icon-muted" />
+          <Text className="text-sm font-semibold text-foreground-secondary">
+            Pinned {pinnedRows.length}
+          </Text>
+        </View>
+        {/* Pinned rows keep the user's own order, so no block regroups or re-sorts them. */}
+        {pinnedRows.map((row) => renderRow(row, homeOnePageSection(row), true))}
+      </View>
+    );
   const pendingSection =
     props.pendingTasks.length === 0 ? null : (
       <View className="gap-2">
@@ -473,20 +503,6 @@ export function HomeDashboardScreen(props: {
         </View>
       </View>
     );
-  const pinnedSection =
-    pinnedRows.length === 0 ? null : (
-      <View className="gap-2">
-        <View className="flex-row items-center gap-1.5">
-          <SymbolView name="pin" size={13} tintColorClassName="accent-icon-muted" />
-          <Text className="text-sm font-semibold text-foreground-secondary">
-            Pinned {pinnedRows.length}
-          </Text>
-        </View>
-        {/* Pinned rows keep the user's own order, so neither layout regroups or re-sorts them. */}
-        {pinnedRows.map((row) => renderRow(row, row.section, true))}
-      </View>
-    );
-
   const { emptyState } = props;
   if (emptyState && (emptyState.loading || emptyState.showsAddEnvironment)) {
     return (
@@ -502,11 +518,11 @@ export function HomeDashboardScreen(props: {
       {props.header}
       <HomeScrollView
         className="flex-1"
-        contentContainerClassName="gap-4"
+        contentContainerClassName="gap-5"
         contentContainerStyle={{
           paddingLeft: surfaceLayout.paddingLeft,
           paddingRight: surfaceLayout.paddingRight,
-          paddingTop: Platform.OS === "android" ? 12 : contentTopInset + 12,
+          paddingTop: Platform.OS === "android" ? 8 : contentTopInset + 8,
           paddingBottom: composerHeight + 16,
         }}
         keyboardShouldPersistTaps="handled"
@@ -519,41 +535,55 @@ export function HomeDashboardScreen(props: {
           if (hasRowsToLayOut && height > 0) settleLaunchSplashHomeRows();
         }}
       >
-        {summary}
+        <HomeHeaderRow
+          openChecklistCount={openChecklistCount}
+          checklistOpen={props.showChecklist}
+          onToggleChecklist={() => props.onShowChecklistChange(!props.showChecklist)}
+          onOpenPullRequests={() => selectTab("pullRequests")}
+          onOpenUsage={() => selectTab("usage")}
+          onOpenSettings={() => selectTab("settings")}
+        />
         {props.filters}
         {props.checklist}
-        {layoutToggle}
-        {visible.length === 0 && pinnedRows.length === 0 && props.pendingTasks.length === 0 ? (
-          <Text className="py-8 text-center text-sm text-foreground-muted">
+        {rows.length === 0 && props.pendingTasks.length === 0 ? (
+          <Text className="py-4 text-center text-sm text-foreground-muted">
             {searching
               ? `No threads matching "${props.searchQuery.trim()}".`
               : emptyState
                 ? `${emptyState.title}. ${emptyState.detail}`
-                : "Nothing needs you right now."}
+                : "Nothing on Home right now."}
           </Text>
         ) : null}
         {pendingSection}
         {pinnedSection}
-        {props.layout === "recent" ? (
-          <View className="gap-2">
-            {sortHomeRowsByRecency(visible).map((row) => renderRow(row, row.section, true))}
-          </View>
-        ) : (
-          <>
-            {HOME_SECTION_ORDER.map((group) => {
-              const groupRows = visible.filter((row) => row.section === group);
-              if (groupRows.length === 0) return null;
-              return (
-                <View key={group} className="gap-2">
-                  <Text className={`${sectionColor[group]} text-sm font-semibold`}>
-                    {sectionTitle[group]} {groupRows.length}
+        {onePage.needs.length > 0 ? (
+          <View className="gap-3">
+            <View className="flex-row items-center gap-2">
+              <Text className={`${blockColor.needs} text-sm font-semibold`}>Needs you</Text>
+              <Text className="rounded-md bg-subtle px-1.5 py-0.5 text-xs text-foreground-muted">
+                {onePage.needs.reduce((total, group) => total + group.rows.length, 0)}
+              </Text>
+            </View>
+            {onePage.needs.map((group) => (
+              <View key={group.priority} className="gap-2">
+                <View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <Text className="rounded-full border border-warning/40 px-2 py-0.5 text-2xs font-semibold text-warning-foreground">
+                    {group.label}
                   </Text>
-                  {renderProjectGroups(groupRows, group)}
+                  <Text numberOfLines={1} className="min-w-0 shrink text-xs text-foreground-muted">
+                    {group.hint}
+                  </Text>
                 </View>
-              );
-            })}
-          </>
-        )}
+                {group.rows.map((row) => renderRow(row, "needs", true))}
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {renderBlock("finished")}
+        {sinceFeed}
+        {renderBlock("progress")}
+        {renderBlock("running")}
+        {renderBlock("wrapped")}
         <HomeParkedSections
           parked={parked}
           threads={props.threads}
@@ -568,13 +598,13 @@ export function HomeDashboardScreen(props: {
           searchQuery={props.searchQuery}
           onOpenPullRequests={props.onOpenThreadPullRequests}
         />
+        <SidebarUsage />
       </HomeScrollView>
       <HomeComposer
         surface={surfaceLayout.surface}
         projects={props.projects}
         onThreadStarted={props.onOpenStartedThread}
         onHeightChange={setComposerHeight}
-        topAccessory={<SidebarUsage />}
       />
     </View>
   );
@@ -583,6 +613,10 @@ export function HomeDashboardScreen(props: {
 function HomeDashboardRow(props: {
   readonly thread: EnvironmentThreadShell;
   readonly section: HomeDashboardSection;
+  /** The one-page block the card lists in. */
+  readonly block: HomeOnePageSection;
+  /** The subagent a running thread waits on, for its "Waiting on subagent" line. */
+  readonly subagentTitle: string | null;
   /** Shown above the title when rows from several projects share one list. */
   readonly projectName: string | undefined;
   readonly timeLabel: typeof homeAgeLabel;
@@ -642,6 +676,7 @@ function HomeDashboardRow(props: {
     StyleSheet.flatten(useResolveClassNames(sidebarSurface ? "bg-drawer" : "bg-screen"))
       ?.backgroundColor ?? "transparent";
   const title = thread.title || "New thread";
+  const contextLabel = homeContextLabel(thread);
   // The Chats list's swipe actions: Settle, and Snooze with its preset menu and Custom….
   const snoozePresets = resolveThreadListV2SnoozePresets({
     secondary: "snooze",
@@ -668,6 +703,7 @@ function HomeDashboardRow(props: {
     const selection = resolveThreadListV2SnoozeMenuSelection({
       event: nativeEvent.event,
       displayedPresets: snoozePresets,
+      // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
       now: new Date(),
       presets: props.snoozePresets,
     });
@@ -676,6 +712,8 @@ function HomeDashboardRow(props: {
       Dialog.alert("Could not snooze thread", "That snooze time has passed. Choose another time.");
     }
   };
+  const cardVariant = homeCardActionsVariant(props.block, thread);
+  const cardAccessibilityActions = homeCardAccessibilityActions(cardVariant, snoozeActions);
   return (
     <View collapsable={false}>
       {customSnoozeOpen ? (
@@ -724,163 +762,202 @@ function HomeDashboardRow(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityHint="Opens the thread. Swipe left for settle and snooze actions, long press for more."
+              // The card is one VoiceOver element, so Settle and Snooze are reached as its actions.
+              accessibilityActions={cardAccessibilityActions}
+              onAccessibilityAction={({ nativeEvent }) => {
+                if (nativeEvent.actionName === "settle") void props.onSettle();
+                else handleSnoozeAction({ nativeEvent: { event: nativeEvent.actionName } });
+              }}
               onPress={() => {
                 close();
                 props.onOpen();
               }}
               style={recede ? { opacity: 0.55 } : undefined}
               className={cn(
-                "gap-2 rounded-xl border px-3 py-3",
+                "flex-row items-start gap-3 rounded-xl border px-3 py-3",
                 props.selected ? "border-transparent bg-thread-selected" : "border-border bg-card",
               )}
             >
-              {props.projectName ? (
-                <Text numberOfLines={1} className="text-2xs text-foreground-muted">
-                  {props.projectName}
-                </Text>
-              ) : null}
-              <View className="flex-row items-center gap-2">
-                <Text
-                  numberOfLines={1}
-                  className={cn(
-                    "flex-1 text-sm font-semibold",
-                    props.selected
-                      ? selectedThreadRowColors.foregroundClassName
-                      : "text-foreground",
-                    thread.titleRegeneration != null && "opacity-55",
-                  )}
-                >
-                  {title}
-                </Text>
-                {hasUnsentDraft ? <ThreadDraftTag /> : null}
-                {props.waitingCount ? (
-                  <Text className="rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">
-                    {props.waitingCount}{" "}
-                    {props.waitingCount === 1
-                      ? "thread waiting on this"
-                      : "threads waiting on this"}
+              <View className="min-w-0 flex-1 gap-2">
+                {props.projectName ? (
+                  <Text numberOfLines={1} className="text-2xs text-foreground-muted">
+                    {props.projectName}
                   </Text>
                 ) : null}
-                {chainLabel === null ? null : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${chainLabel} in this chain`}
-                    accessibilityState={{ expanded: chainOpen }}
-                    onPress={(event) => {
-                      event.stopPropagation();
-                      setChainOpen((open) => !open);
-                    }}
-                    className="flex-row items-center gap-1 rounded-md border border-border px-1.5 py-px"
+                <View className="flex-row items-center gap-2">
+                  <Text
+                    numberOfLines={1}
+                    className={cn(
+                      "flex-1 text-sm font-semibold",
+                      props.selected
+                        ? selectedThreadRowColors.foregroundClassName
+                        : "text-foreground",
+                      thread.titleRegeneration != null && "opacity-55",
+                    )}
                   >
+                    {title}
+                  </Text>
+                  {hasUnsentDraft ? <ThreadDraftTag /> : null}
+                  {props.waitingCount ? (
+                    <Text className="rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">
+                      {props.waitingCount}{" "}
+                      {props.waitingCount === 1
+                        ? "thread waiting on this"
+                        : "threads waiting on this"}
+                    </Text>
+                  ) : null}
+                  {chainLabel === null ? null : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${chainLabel} in this chain`}
+                      accessibilityState={{ expanded: chainOpen }}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        setChainOpen((open) => !open);
+                      }}
+                      className="flex-row items-center gap-1 rounded-md border border-border px-1.5 py-px"
+                    >
+                      <SymbolView
+                        name={chainOpen ? "chevron.up" : "chevron.down"}
+                        size={9}
+                        tintColorClassName="accent-icon-muted"
+                        type="monochrome"
+                      />
+                      <Text className="text-2xs text-foreground-muted">{chainLabel}</Text>
+                    </Pressable>
+                  )}
+                  {contextLabel === null ? null : (
+                    <Text
+                      accessibilityLabel={`Context ${contextLabel.text} tokens`}
+                      className={`text-xs ${CONTEXT_TONE_COLOR[contextLabel.tone]}`}
+                    >
+                      {contextLabel.text}
+                    </Text>
+                  )}
+                  {props.hasQueuedMessages ? <QueuedMessageIcon selected={props.selected} /> : null}
+                  {thread.pinnedAt != null ? (
                     <SymbolView
-                      name={chainOpen ? "chevron.up" : "chevron.down"}
-                      size={9}
+                      name="pin"
+                      size={11}
                       tintColorClassName="accent-icon-muted"
                       type="monochrome"
                     />
-                    <Text className="text-2xs text-foreground-muted">{chainLabel}</Text>
-                  </Pressable>
-                )}
-                {props.hasQueuedMessages ? <QueuedMessageIcon selected={props.selected} /> : null}
-                {thread.pinnedAt != null ? (
-                  <SymbolView
-                    name="pin"
-                    size={11}
-                    tintColorClassName="accent-icon-muted"
-                    type="monochrome"
+                  ) : null}
+                  <ThreadRowStatusBadge
+                    thread={thread}
+                    selected={props.selected}
+                    wokeAt={props.wokeAt}
+                    onAcknowledgeWoke={acknowledgeWoke}
+                    fallback={
+                      <Text
+                        className={`${hasSeenDone ? "text-foreground-muted" : sectionColor[props.section]} text-xs`}
+                      >
+                        {props.timeLabel(thread, props.section, props.now)}
+                      </Text>
+                    }
+                  />
+                </View>
+                {props.searchMatch ? (
+                  <ThreadSearchMatchExcerpt
+                    match={props.searchMatch}
+                    query={props.searchQuery}
+                    selected={props.selected}
                   />
                 ) : null}
-                <ThreadRowStatusBadge
+                <ThreadRowMetaLine
                   thread={thread}
                   selected={props.selected}
-                  wokeAt={props.wokeAt}
-                  onAcknowledgeWoke={acknowledgeWoke}
-                  fallback={
-                    <Text
-                      className={`${hasSeenDone ? "text-foreground-muted" : sectionColor[props.section]} text-xs`}
-                    >
-                      {props.timeLabel(thread, props.section, props.now)}
-                    </Text>
-                  }
+                  pane={sidebarSurface ? "sidebar" : "screen"}
+                  environmentLabel={props.environmentLabel}
+                  environmentMachine={props.environmentMachine}
+                  providerInstance={props.providerInstance}
+                  providers={props.providers}
+                  pr={pr}
+                  onOpenPullRequests={() => {
+                    close();
+                    if (pr) props.onOpenPullRequests(thread, pr);
+                  }}
                 />
-              </View>
-              {props.searchMatch ? (
-                <ThreadSearchMatchExcerpt
-                  match={props.searchMatch}
-                  query={props.searchQuery}
-                  selected={props.selected}
-                />
-              ) : null}
-              <ThreadRowMetaLine
-                thread={thread}
-                selected={props.selected}
-                pane={sidebarSurface ? "sidebar" : "screen"}
-                environmentLabel={props.environmentLabel}
-                environmentMachine={props.environmentMachine}
-                providerInstance={props.providerInstance}
-                providers={props.providers}
-                pr={pr}
-                onOpenPullRequests={() => {
-                  close();
-                  if (pr) props.onOpenPullRequests(thread, pr);
-                }}
-              />
-              {/* Only rows that need you read the thread's requests; that subscribes to the thread. */}
-              {props.section === "needs" ? <HomeDashboardRequest thread={thread} /> : null}
-              {props.section === "needs" && thread.homeAskText ? (
-                <Text numberOfLines={2} className="text-sm font-medium text-foreground">
-                  {thread.homeAskText}
-                </Text>
-              ) : null}
-              {props.section === "waiting" && props.waitingOn ? (
-                <View className="flex-row items-center gap-1">
-                  <Text className="text-xs text-foreground-muted">Waiting on</Text>
-                  <Pressable
-                    accessibilityRole="link"
-                    onPress={(event) => {
-                      event.stopPropagation();
-                      if (props.waitingThread && props.onOpenWaitingThread) {
-                        close();
-                        props.onOpenWaitingThread();
-                      }
-                    }}
-                  >
-                    <Text className="text-xs text-primary-text underline">
-                      {props.waitingOn.title}
-                    </Text>
-                  </Pressable>
-                  {props.waitingOnNeedsYou ? (
-                    <Text className="text-xs text-warning-foreground">→ needs you</Text>
-                  ) : null}
-                  {thread.homeAutoWaitActive ? (
-                    <Text className="text-2xs text-foreground-muted">auto</Text>
-                  ) : null}
-                </View>
-              ) : null}
-              {chainOpen ? (
-                <View className="gap-0.5 border-t border-border pt-2">
-                  {props.predecessors.map((previous) => {
-                    const entry = homeChainEntryLabel(previous);
-                    return (
-                      <Pressable
-                        key={previous.id}
-                        accessibilityRole="link"
-                        accessibilityLabel={`Open ${entry.text}`}
-                        onPress={(event) => {
-                          event.stopPropagation();
+                {/* Only rows that need you read the thread's requests; that subscribes to the thread. */}
+                {props.block === "needs" ? <HomeDashboardRequest thread={thread} /> : null}
+                {props.block === "needs" && thread.homeAskText ? (
+                  <Text numberOfLines={2} className="text-sm font-medium text-foreground">
+                    {thread.homeAskText}
+                  </Text>
+                ) : null}
+                {props.section === "waiting" && props.waitingOn ? (
+                  <View className="flex-row items-center gap-1">
+                    <Text className="text-xs text-foreground-muted">Waiting on</Text>
+                    <Pressable
+                      accessibilityRole="link"
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        if (props.waitingThread && props.onOpenWaitingThread) {
                           close();
-                          props.onOpenPredecessor(previous);
-                        }}
-                        className="py-1 active:opacity-70"
-                      >
-                        <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                          {entry.text}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : null}
+                          props.onOpenWaitingThread();
+                        }
+                      }}
+                    >
+                      <Text className="text-xs text-primary-text underline">
+                        {props.waitingOn.title}
+                      </Text>
+                    </Pressable>
+                    {props.waitingOnNeedsYou ? (
+                      <Text className="text-xs text-warning-foreground">→ needs you</Text>
+                    ) : null}
+                    {thread.homeAutoWaitActive ? (
+                      <Text className="text-2xs text-foreground-muted">auto</Text>
+                    ) : null}
+                  </View>
+                ) : null}
+                {(props.block === "finished" || props.block === "wrapped") &&
+                thread.homeDoneText ? (
+                  <Text numberOfLines={3} className="text-xs text-foreground-muted">
+                    {thread.homeDoneText}
+                  </Text>
+                ) : null}
+                {props.block === "progress" ? <HomeStepBar thread={thread} /> : null}
+                {props.subagentTitle !== null ? (
+                  <Text numberOfLines={2} className="text-xs text-foreground-muted">
+                    Waiting on subagent {props.subagentTitle}
+                  </Text>
+                ) : null}
+                {chainOpen ? (
+                  <View className="gap-0.5 border-t border-border pt-2">
+                    {props.predecessors.map((previous) => {
+                      const entry = homeChainEntryLabel(previous);
+                      return (
+                        <Pressable
+                          key={previous.id}
+                          accessibilityRole="link"
+                          accessibilityLabel={`Open ${entry.text}`}
+                          onPress={(event) => {
+                            event.stopPropagation();
+                            close();
+                            props.onOpenPredecessor(previous);
+                          }}
+                          className="py-1 active:opacity-70"
+                        >
+                          <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                            {entry.text}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </View>
+              <HomeCardActions
+                variant={cardVariant}
+                title={title}
+                snoozeActions={snoozeActions}
+                onSnoozeAction={handleSnoozeAction}
+                onOpen={() => {
+                  close();
+                  props.onOpen();
+                }}
+                onSettle={() => void props.onSettle()}
+              />
             </Pressable>
           </HomeThreadActionMenu>
         )}

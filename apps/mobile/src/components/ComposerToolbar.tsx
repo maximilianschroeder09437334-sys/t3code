@@ -18,6 +18,7 @@ import { cn } from "../lib/cn";
 import { AppText as Text } from "./ui/AppText";
 import { SymbolView } from "./ui/AppSymbol";
 import { useAndroidControlSizing } from "./ui/useAndroidControlSizing";
+import { IS_NIGHTLY_STAGE, NightlySky } from "./NightlySky";
 
 const COMPOSER_TOOLBAR_GAP = 8;
 const COMPOSER_TOOLBAR_FADE_WIDTH = 18;
@@ -286,6 +287,8 @@ export function ComposerActionButton(props: {
   const { scale, smallIconSize } = useAndroidControlSizing();
   const circleSize = Math.round((props.size === "large" ? 44 : 30) * scale);
   const fadeIcon = props.disabled === true && props.variant !== "danger";
+  // The nightly build's send button wears the nightly sky, as the web's does.
+  const nightly = IS_NIGHTLY_STAGE && props.variant !== "danger" && props.disabled !== true;
   return (
     <Pressable
       accessibilityLabel={props.accessibilityLabel}
@@ -306,9 +309,12 @@ export function ComposerActionButton(props: {
             ? "bg-danger"
             : props.disabled
               ? "bg-foreground/12"
-              : "bg-primary",
+              : nightly
+                ? "overflow-hidden bg-[#151443]"
+                : "bg-primary",
         )}
       >
+        {nightly ? <NightlySky idPrefix="composer-send" stars={false} /> : null}
         {/* Fade the icon as one layer: a translucent tint, or opacity on a Tabler icon (which
             copies it onto every path), stacks where the SVG strokes overlap. */}
         <View
@@ -324,7 +330,9 @@ export function ComposerActionButton(props: {
                 ? "accent-danger-foreground"
                 : props.disabled
                   ? "accent-foreground"
-                  : "accent-primary-foreground"
+                  : nightly
+                    ? "accent-white"
+                    : "accent-primary-foreground"
             }
             type="monochrome"
           />
