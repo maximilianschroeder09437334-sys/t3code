@@ -29,6 +29,7 @@ import { claudeUsageReader } from "./claudeUsage.ts";
 import { makeClaudeScopedLimitNames } from "../claudeUsageLimits.ts";
 import * as ClaudeResetCredits from "../claudeResetCredits.ts";
 import * as ResetCreditCoordinator from "../resetCreditCoordinator.ts";
+import { readProviderStatusCache, resolveProviderStatusCachePath } from "../providerStatusCache.ts";
 import {
   checkClaudeProviderStatus,
   makePendingClaudeProvider,
@@ -67,6 +68,13 @@ const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
+/** After a failed credits read, re-check this soon instead of waiting for the next interval. */
+const RESET_CREDIT_RETRY_DELAYS = [
+  Duration.seconds(5),
+  Duration.seconds(15),
+  Duration.seconds(45),
+  Duration.minutes(2),
+];
 
 const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilitiesProbe => {
   const result = { ...capabilities };
@@ -110,7 +118,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const path = yield* Path.Path;
     // The server cwd is $HOME in packaged desktop builds, and `claude`
     // wrappers that scope themselves to their cwd refuse to run there.
-    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const { stateDir, providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
     const httpClient = yield* HttpClient.HttpClient;
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
@@ -270,6 +278,36 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.map((result) => result.capabilities),
     );
 
+    // Credits from before this start, for the same account, cover a first read that fails.
+    const rememberedCredits = yield* Effect.gen(function* () {
+      const cached = yield* readProviderStatusCache(
+        yield* resolveProviderStatusCachePath({ cacheDir: providerStatusCacheDir, instanceId }),
+      );
+      const organizationId = yield* ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath);
+      const credits = cached?.usageLimits?.resetCredits;
+      if (!credits || organizationId === undefined || cached?.auth.workspaceId !== organizationId) {
+        return undefined;
+      }
+      const { stale: _stale, ...lastKnown } = credits;
+      return lastKnown;
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const resolveResetCredits = yield* ClaudeResetCredits.makeClaudeResetCreditsResolver({
+      fetch: (version) =>
+        ClaudeResetCredits.fetchClaudeResetCredits(configDir, version).pipe(
+          Effect.provideService(HttpClient.HttpClient, httpClient),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        ),
+      // `snapshot` is built from this resolver, so name the type to keep inference from looping.
+      refresh: Effect.suspend((): Effect.Effect<unknown> => snapshot.refresh),
+      seed: rememberedCredits,
+      retryDelays: RESET_CREDIT_RETRY_DELAYS,
+    });
+
     const checkProvider = catalogService.refreshInBackground.pipe(
       Effect.andThen(
         modelCatalog.pipe(
@@ -281,12 +319,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               stateDir,
               catalog,
               scopedLimitNames,
-              (version) =>
-                ClaudeResetCredits.readClaudeResetCredits(configDir, version).pipe(
-                  Effect.provideService(HttpClient.HttpClient, httpClient),
-                  Effect.provideService(FileSystem.FileSystem, fileSystem),
-                  Effect.provideService(Path.Path, path),
-                ),
+              resolveResetCredits,
             ),
           ),
           Effect.tap((provider) =>

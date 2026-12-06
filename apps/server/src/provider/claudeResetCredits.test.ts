@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -169,6 +170,111 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
         Effect.provideService(HttpClient.HttpClient, respond(429, {})),
       );
       expect([darwin, limited]).toEqual([undefined, undefined]);
+    }),
+  );
+});
+
+describe("withoutExpiredResetCredits", () => {
+  const credits = {
+    availableCount: 2,
+    nextCreditId: "weekly_a",
+    nextExpiresAt: "2026-09-23T00:00:00.000Z",
+    options: [
+      {
+        creditId: "weekly_a",
+        label: "Weekly reset",
+        description: "Refills your weekly limit.",
+        availableCount: 1,
+        expiresAt: "2026-09-23T00:00:00.000Z",
+      },
+      {
+        creditId: "fable_a",
+        label: "Fable reset",
+        description: "Refills your Fable allowance.",
+        availableCount: 1,
+        expiresAt: "2027-03-09T07:59:00.000Z",
+      },
+    ],
+  };
+
+  it("keeps live credits and drops the ones that expired", () => {
+    expect(ClaudeResetCredits.withoutExpiredResetCredits(credits, NOW)).toEqual(credits);
+    expect(
+      ClaudeResetCredits.withoutExpiredResetCredits(credits, Date.parse("2026-09-24T00:00:00Z")),
+    ).toEqual({
+      availableCount: 1,
+      nextCreditId: "fable_a",
+      nextExpiresAt: "2027-03-09T07:59:00.000Z",
+      options: [credits.options[1]],
+    });
+    expect(
+      ClaudeResetCredits.withoutExpiredResetCredits(credits, Date.parse("2028-01-01T00:00:00Z")),
+    ).toBeUndefined();
+  });
+});
+
+effectIt.layer(NodeServices.layer)("makeClaudeResetCreditsResolver", (it) => {
+  const remembered = { availableCount: 2, nextCreditId: "grant_a" };
+  const build = (
+    fetches: Array<"fail" | "none" | { availableCount: number }>,
+    seed?: typeof remembered,
+  ) =>
+    Effect.gen(function* () {
+      let refreshes = 0;
+      const resolve = yield* ClaudeResetCredits.makeClaudeResetCreditsResolver({
+        fetch: () => {
+          const next = fetches.shift() ?? "fail";
+          return next === "fail"
+            ? Effect.fail("offline")
+            : Effect.succeed(next === "none" ? undefined : next);
+        },
+        refresh: Effect.sync(() => {
+          refreshes += 1;
+        }),
+        seed,
+        retryDelays: [1, 1, 1],
+      });
+      return { resolve, refreshes: () => refreshes };
+    });
+
+  it.effect(
+    "shows the credits from before the start, marked stale, when the first read fails",
+    () =>
+      Effect.gen(function* () {
+        const { resolve } = yield* build(["fail"], remembered);
+        expect(yield* resolve("2.1.0")).toEqual({ ...remembered, stale: true });
+      }),
+  );
+
+  it.effect("shows nothing only when Claude has no memory of credits or says there are none", () =>
+    Effect.gen(function* () {
+      const cold = yield* build(["fail"]);
+      expect(yield* cold.resolve("2.1.0")).toBeUndefined();
+      const cleared = yield* build([{ availableCount: 1 }, "none", "fail"], remembered);
+      expect(yield* cleared.resolve("2.1.0")).toEqual({ availableCount: 1 });
+      expect(yield* cleared.resolve("2.1.0")).toBeUndefined();
+      expect(yield* cleared.resolve("2.1.0")).toBeUndefined();
+    }),
+  );
+
+  it.effect("keeps the last good value through a failed read and takes the next good one", () =>
+    Effect.gen(function* () {
+      const { resolve } = yield* build([{ availableCount: 3 }, "fail", { availableCount: 2 }]);
+      expect(yield* resolve("2.1.0")).toEqual({ availableCount: 3 });
+      expect(yield* resolve("2.1.0")).toEqual({ availableCount: 3, stale: true });
+      expect(yield* resolve("2.1.0")).toEqual({ availableCount: 2 });
+    }),
+  );
+
+  it.effect("re-runs the provider check after a failed read until a read works", () =>
+    Effect.gen(function* () {
+      const { resolve, refreshes } = yield* build(["fail"], remembered);
+      yield* resolve("2.1.0");
+      for (let tick = 0; tick < 6; tick += 1) {
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("1 millis");
+      }
+      expect(refreshes()).toBe(3);
     }),
   );
 });

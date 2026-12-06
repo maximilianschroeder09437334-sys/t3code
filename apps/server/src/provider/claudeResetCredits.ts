@@ -5,11 +5,14 @@ import type {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 const API_BASE = "https://api.anthropic.com";
@@ -207,26 +210,105 @@ const withClaudeHeaders = (token: string, version: string) =>
     "user-agent": `claude-cli/${version} (external, cli)`,
   });
 
-export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
-  function* (configDir: string, version: string) {
-    const token = yield* readAccessToken(configDir);
-    if (!token) return undefined;
-    const client = yield* HttpClient.HttpClient;
-    const response = yield* client.execute(
-      HttpClientRequest.get(`${API_BASE}/api/oauth/usage`, {
-        urlParams: { cedar_ember: "1", skip_spend: "1" },
-      }).pipe(withClaudeHeaders(token, version)),
+/** Fails when Claude cannot be asked; `undefined` means it answered that there are no credits. */
+export const fetchClaudeResetCredits = Effect.fn("fetchClaudeResetCredits")(function* (
+  configDir: string,
+  version: string,
+) {
+  const token = yield* readAccessToken(configDir);
+  if (!token) return undefined;
+  const client = yield* HttpClient.HttpClient;
+  const response = yield* client.execute(
+    HttpClientRequest.get(`${API_BASE}/api/oauth/usage`, {
+      urlParams: { cedar_ember: "1", skip_spend: "1" },
+    }).pipe(withClaudeHeaders(token, version)),
+  );
+  const body = yield* HttpClientResponse.schemaBodyJson(UsageResponse)(
+    yield* HttpClientResponse.filterStatusOk(response),
+  );
+  return claudeResetCreditsToContract(
+    body.cedar_ember,
+    DateTime.toEpochMillis(yield* DateTime.now),
+  );
+}, Effect.timeout("10 seconds"));
+
+export const readClaudeResetCredits = (configDir: string, version: string) =>
+  fetchClaudeResetCredits(configDir, version).pipe(Effect.orElseSucceed(() => undefined));
+
+/** Drops credits whose expiry has passed, so a remembered value never offers a dead credit. */
+export function withoutExpiredResetCredits(
+  credits: ServerProviderResetCredits,
+  nowMs: number,
+): ServerProviderResetCredits | undefined {
+  const live = (expiresAt: string | undefined) =>
+    expiresAt === undefined || Date.parse(expiresAt) > nowMs;
+  if (!credits.options) return live(credits.nextExpiresAt) ? credits : undefined;
+  const options = credits.options.filter((option) => live(option.expiresAt));
+  const next = options.find((option) => option.creditId === credits.nextCreditId) ?? options[0];
+  if (!next) return undefined;
+  return {
+    availableCount: options.reduce((sum, option) => sum + option.availableCount, 0),
+    ...(next.expiresAt ? { nextExpiresAt: next.expiresAt } : {}),
+    nextCreditId: next.creditId,
+    options,
+  };
+}
+
+/**
+ * Remembers the last credits Claude reported. When Claude cannot be asked, the remembered credits
+ * are returned marked `stale` instead of nothing, and `refresh` re-runs the provider check on
+ * `retryDelays` until a read works. `seed` is the value kept from before a restart.
+ */
+export const makeClaudeResetCreditsResolver = Effect.fn("makeClaudeResetCreditsResolver")(
+  function* <E>(input: {
+    readonly fetch: (version: string) => Effect.Effect<ServerProviderResetCredits | undefined, E>;
+    readonly refresh: Effect.Effect<unknown>;
+    readonly seed?: ServerProviderResetCredits | undefined;
+    readonly retryDelays: ReadonlyArray<Duration.Input>;
+  }): Effect.fn.Return<
+    (version: string) => Effect.Effect<ServerProviderResetCredits | undefined>,
+    never,
+    Scope.Scope
+  > {
+    const scope = yield* Effect.scope;
+    const known = yield* Ref.make<ServerProviderResetCredits | undefined>(input.seed);
+    const upToDate = yield* Ref.make(true);
+    const retrying = yield* Ref.make(false);
+    const retryLoop = Effect.forEach(
+      input.retryDelays,
+      (delay) =>
+        Effect.sleep(delay).pipe(
+          Effect.andThen(Ref.get(upToDate)),
+          Effect.flatMap((done) => (done ? Effect.void : input.refresh)),
+        ),
+      { discard: true },
+    ).pipe(Effect.ignoreCause, Effect.ensuring(Ref.set(retrying, false)));
+    const startRetries = Ref.modify(retrying, (active) => [!active, true] as const).pipe(
+      Effect.flatMap((start) =>
+        start ? Effect.forkIn(retryLoop, scope).pipe(Effect.asVoid) : Effect.void,
+      ),
     );
-    const body = yield* HttpClientResponse.schemaBodyJson(UsageResponse)(
-      yield* HttpClientResponse.filterStatusOk(response),
-    );
-    return claudeResetCreditsToContract(
-      body.cedar_ember,
-      DateTime.toEpochMillis(yield* DateTime.now),
-    );
+    return Effect.fn("ClaudeResetCredits.resolve")(function* (
+      version: string,
+    ): Effect.fn.Return<ServerProviderResetCredits | undefined> {
+      const read = yield* input.fetch(version).pipe(
+        Effect.map((credits) => ({ ok: true as const, credits })),
+        Effect.orElseSucceed(() => ({ ok: false as const })),
+      );
+      if (read.ok) {
+        yield* Ref.set(known, read.credits);
+        yield* Ref.set(upToDate, true);
+        return read.credits;
+      }
+      yield* Ref.set(upToDate, false);
+      yield* startRetries;
+      const remembered = yield* Ref.get(known);
+      const stillValid = remembered
+        ? withoutExpiredResetCredits(remembered, DateTime.toEpochMillis(yield* DateTime.now))
+        : undefined;
+      return stillValid ? { ...stillValid, stale: true } : undefined;
+    });
   },
-  Effect.timeout("10 seconds"),
-  Effect.orElseSucceed(() => undefined),
 );
 
 export const readClaudeOauthAccount = (accountConfigPath: string) =>
