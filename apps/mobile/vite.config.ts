@@ -5,6 +5,8 @@ import "vite-plus/test/config";
 
 const reactTests = [
   "src/features/home/HomeChecklistSection.test.tsx",
+  "src/features/usage/SidebarUsage.test.tsx",
+  "src/features/home/HomeHeaderRow.test.tsx",
   "src/features/home/HomeOnePageParts.test.tsx",
   "src/features/home/HomeParkedSections.test.tsx",
   "src/features/home/HomeThreadActionMenu.test.tsx",
@@ -24,6 +26,7 @@ const reactTests = [
   "src/features/threads/thread-inspector-navigation.test.tsx",
   "src/features/diffs/nativeReviewDiffSurface.test.tsx",
   "src/features/pull-requests/usePullRequestDiff.test.tsx",
+  "src/components/ComposerActionButton.test.tsx",
   "src/components/ProjectFavicon.test.tsx",
   "src/components/ui/Dialog.android.test.tsx",
   "src/features/pull-requests/usePullRequestList.test.tsx",

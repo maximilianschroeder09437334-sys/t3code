@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   resetCreditAccountLabel,
+  resetCreditCountForWindow,
   resetCreditSummaryLines,
   resetCreditChoices,
   type LimitAccount,
@@ -2048,5 +2049,37 @@ describe("ChatGPT sharing presentation", () => {
         auth: { status: "unauthenticated", subscriptionSharing: true },
       }),
     ).toBe(false);
+  });
+});
+
+describe("resetCreditCountForWindow", () => {
+  const option = (label: string, availableCount: number) => ({
+    creditId: label,
+    label,
+    description: label,
+    availableCount,
+  });
+  const credits = {
+    availableCount: 4,
+    options: [
+      option("5-hour reset", 1),
+      option("Weekly reset", 2),
+      option("Fable reset", 3),
+      option("Full reset", 5),
+    ],
+  };
+  const bar = (kind: "session" | "weekly", label: string) => ({ kind, label });
+
+  it("counts each credit on the bar it refills", () => {
+    expect(resetCreditCountForWindow(credits, bar("weekly", "Weekly"))).toBe(2 + 5);
+    expect(resetCreditCountForWindow(credits, bar("weekly", "Weekly · Fable"))).toBe(3);
+    expect(resetCreditCountForWindow(credits, bar("session", "Session"))).toBe(1 + 5);
+    expect(resetCreditCountForWindow(credits, bar("weekly", "Weekly · Sonnet"))).toBe(0);
+  });
+
+  it("puts credits without a breakdown on the weekly bar only", () => {
+    expect(resetCreditCountForWindow({ availableCount: 4 }, bar("weekly", "Weekly"))).toBe(4);
+    expect(resetCreditCountForWindow({ availableCount: 4 }, bar("session", "Session"))).toBe(0);
+    expect(resetCreditCountForWindow(undefined, bar("weekly", "Weekly"))).toBe(0);
   });
 });

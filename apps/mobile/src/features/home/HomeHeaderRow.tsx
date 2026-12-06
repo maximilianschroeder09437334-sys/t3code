@@ -4,14 +4,15 @@ import { IS_NIGHTLY_STAGE, NightlySky } from "../../components/NightlySky";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
-import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 
-function HeaderIconButton(props: {
+/** A header shortcut to a section the tab bar does not offer. */
+export interface HomeHeaderShortcut {
   readonly label: string;
   readonly icon: AppSymbolName;
   readonly onPress: () => void;
-  readonly night: boolean;
-}) {
+}
+
+function HeaderIconButton(props: HomeHeaderShortcut & { readonly night: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -30,16 +31,15 @@ function HeaderIconButton(props: {
 }
 
 /**
- * Home's title row: "Home" (on the starry strip in the nightly build), the Checklist pill with its
- * open count, and the Pull requests, Usage and Settings buttons.
+ * Home's title row: "Home" (on the starry strip in the nightly build) and the Checklist pill with
+ * its open count. The tab bar already offers Chats, Pulls, Usage and Settings, so an icon button
+ * appears only for a section the bar leaves out (`shortcuts`, empty while the bar shows them all).
  */
 export function HomeHeaderRow(props: {
   readonly openChecklistCount: number;
   readonly checklistOpen: boolean;
   readonly onToggleChecklist: () => void;
-  readonly onOpenPullRequests: () => void;
-  readonly onOpenUsage: () => void;
-  readonly onOpenSettings: () => void;
+  readonly shortcuts?: ReadonlyArray<HomeHeaderShortcut>;
   /** Overrides the build's stage; tests use it. */
   readonly nightly?: boolean;
 }) {
@@ -86,24 +86,9 @@ export function HomeHeaderRow(props: {
           {props.openChecklistCount}
         </Text>
       </Pressable>
-      <HeaderIconButton
-        label="Pull requests"
-        icon={PullRequestGlyph.pullRequest}
-        onPress={props.onOpenPullRequests}
-        night={night}
-      />
-      <HeaderIconButton
-        label="Usage"
-        icon="chart.bar.xaxis"
-        onPress={props.onOpenUsage}
-        night={night}
-      />
-      <HeaderIconButton
-        label="Settings"
-        icon="gearshape"
-        onPress={props.onOpenSettings}
-        night={night}
-      />
+      {props.shortcuts?.map((shortcut) => (
+        <HeaderIconButton key={shortcut.label} {...shortcut} night={night} />
+      ))}
     </View>
   );
 }

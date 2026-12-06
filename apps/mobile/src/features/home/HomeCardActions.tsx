@@ -7,12 +7,15 @@ import { Menu } from "../../components/ui/Menu";
 import type { HomeCardActionsVariant } from "./homeOnePageRows";
 
 const BUTTON =
-  "min-h-8 flex-row items-center justify-center gap-1 rounded-lg border border-border px-2.5 py-1.5 active:opacity-70";
+  "h-9 flex-1 flex-row items-center justify-center gap-1 rounded-lg border border-border px-2 active:opacity-70";
+
+/** A button's share of the row: the Snooze menu's native wrapper takes it as a style. */
+const EQUAL_SHARE = { flex: 1 } as const;
 
 /**
- * A card's Open / Settle / Snooze, stacked in one column at the card's right so the text keeps the
- * width, and set apart from any survey options. `ask` has no Settle (a live question settles by
- * being answered); `open` is Open only.
+ * A card's Open / Settle / Snooze in one row under the card's text, equal width, so the title and
+ * body keep the whole card width. `ask` has no Settle (a live question settles by being answered);
+ * `open` is Open only.
  */
 export function HomeCardActions(props: {
   readonly variant: HomeCardActionsVariant;
@@ -23,16 +26,14 @@ export function HomeCardActions(props: {
   readonly onSettle: () => void;
 }) {
   return (
-    <View
-      accessibilityLabel="Card actions"
-      className="w-[84px] shrink-0 items-stretch gap-1.5 self-start"
-    >
+    <View accessibilityLabel="Card actions" className="flex-row items-stretch gap-2">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${props.title}`}
         onPress={props.onOpen}
         className={BUTTON}
       >
+        <SymbolView name="arrow.right" size={12} tintColorClassName="accent-icon-muted" />
         <Text className="text-xs font-medium text-foreground">Open</Text>
       </Pressable>
       {props.variant === "settle" ? (
@@ -50,6 +51,7 @@ export function HomeCardActions(props: {
         <Menu
           actions={[...props.snoozeActions]}
           onPressAction={props.onSnoozeAction}
+          style={EQUAL_SHARE}
           title="Snooze until"
         >
           <Pressable

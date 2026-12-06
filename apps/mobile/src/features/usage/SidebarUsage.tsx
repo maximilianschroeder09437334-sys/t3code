@@ -1,18 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNowMinuteMs } from "../../lib/clock";
 import {
-  resetCreditAccountLabel,
-  resetCreditSummaryLines,
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
   formatDuration,
   paceRemainingPercent,
+  poolWindowResetCredits,
 } from "@t3tools/shared/usageLimits";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { environmentPresentations } from "../../state/presentation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { ResetCreditBadge } from "./ResetCreditBadge";
 
 export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: number }) {
   const selectTab = useSelectWorkspaceTab();
@@ -24,7 +24,7 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
   const rows = pools.flatMap((pool) =>
     displayLimitWindows(pool).map((window) => ({ driver: pool.driver, window })),
   );
-  if (rows.length === 0 && !accounts.some((account) => account.limits.resetCredits)) return null;
+  if (rows.length === 0) return null;
   return (
     <Pressable
       style={{ marginBottom: bottomInset }}
@@ -52,9 +52,12 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
         return (
           <View key={`${driver}:${window.kind}:${window.id}`} className="gap-1">
             <View className="flex-row justify-between gap-2">
-              <Text className="shrink text-xs text-foreground-muted" numberOfLines={1}>
-                {`${driver === "codex" ? "Codex" : driver === "claudeAgent" ? "Claude" : driver} ${window.label}`}
-              </Text>
+              <View className="min-w-0 shrink flex-row items-center gap-2">
+                <Text className="shrink text-xs text-foreground-muted" numberOfLines={1}>
+                  {`${driver === "codex" ? "Codex" : driver === "claudeAgent" ? "Claude" : driver} ${window.label}`}
+                </Text>
+                <ResetCreditBadge count={poolWindowResetCredits(window)} />
+              </View>
               <Text className="text-xs font-t3-medium tabular-nums text-foreground">
                 {reset === undefined ? "" : `${formatDuration(Math.max(0, reset - now))} / `}
                 {Math.round(window.remainingPercent)}%{stale ? " stale" : ""}
@@ -75,20 +78,6 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
           </View>
         );
       })}
-      {accounts
-        .filter((account) => account.limits.resetCredits)
-        .map((account) => (
-          <View key={account.key} className="gap-1">
-            <Text className="text-xs text-foreground-muted">
-              {resetCreditAccountLabel(account)}
-            </Text>
-            {resetCreditSummaryLines(account.limits.resetCredits!, now).map((summary) => (
-              <Text key={summary} className="text-xs text-foreground-muted">
-                {summary}
-              </Text>
-            ))}
-          </View>
-        ))}
     </Pressable>
   );
 }

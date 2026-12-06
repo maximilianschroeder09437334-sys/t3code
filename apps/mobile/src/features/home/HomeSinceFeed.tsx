@@ -1,5 +1,10 @@
-import type { HomeFeedEntry, HomeFeedKind } from "@t3tools/client-runtime/state/homeOnePage";
+import {
+  HOME_FEED_COLLAPSED_COUNT,
+  type HomeFeedEntry,
+  type HomeFeedKind,
+} from "@t3tools/client-runtime/state/homeOnePage";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
@@ -43,6 +48,9 @@ export function HomeSinceFeed(props: {
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
   readonly onMarkSeen: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? props.entries : props.entries.slice(0, HOME_FEED_COLLAPSED_COUNT);
+  const hiddenCount = props.entries.length - shown.length;
   return (
     <View className="gap-1">
       <View className="flex-row items-center gap-2">
@@ -73,7 +81,7 @@ export function HomeSinceFeed(props: {
           <Text className="text-xs text-foreground-muted">
             Mark seen empties this list. No thread is settled or moved.
           </Text>
-          {props.entries.map((entry) => {
+          {shown.map((entry) => {
             const style = KIND_STYLE[entry.kind];
             const thread = entry.thread;
             const project = thread ? props.projectName(thread) : null;
@@ -103,6 +111,22 @@ export function HomeSinceFeed(props: {
               </Pressable>
             );
           })}
+          {props.entries.length > HOME_FEED_COLLAPSED_COUNT ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={expanded ? "Show less" : "Show more"}
+              accessibilityState={{ expanded }}
+              onPress={() => setExpanded((open) => !open)}
+              className="flex-row items-center justify-center gap-1.5 rounded-lg py-2 active:opacity-70"
+            >
+              <Text className="text-xs font-medium text-primary-text">
+                {expanded ? "Show less" : "Show more"}
+              </Text>
+              {expanded ? null : (
+                <Text className="text-xs text-foreground-muted">{hiddenCount} more</Text>
+              )}
+            </Pressable>
+          ) : null}
         </>
       )}
     </View>

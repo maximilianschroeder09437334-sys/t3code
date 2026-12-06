@@ -64,6 +64,7 @@ import { composerDraftHasUserContent, useComposerDraft } from "../../state/use-c
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useEnvironmentScope } from "../../state/session";
 import { useChecklistSnapshots } from "../../state/checklist";
+import { useHiddenNavigationTabs } from "../layout/workspace/navigation-tabs";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useThreadUserInput } from "../../state/use-selected-thread-requests";
 import { PendingUserInputForm } from "../threads/PendingUserInputForm";
@@ -122,7 +123,9 @@ import {
   homeCardActionsVariant,
 } from "./homeOnePageRows";
 import { HomeCardActions } from "./HomeCardActions";
+import { HomeCardTitle } from "./HomeCardTitle";
 import { HomeHeaderRow } from "./HomeHeaderRow";
+import { homeHeaderShortcuts } from "./homeHeaderShortcuts";
 import { HomeSinceFeed } from "./HomeSinceFeed";
 import { HomeStepBar } from "./HomeStepBar";
 import { ThreadSwipeable } from "./thread-swipe-actions";
@@ -283,6 +286,7 @@ export function HomeDashboardScreen(props: {
   const pinnedRows = onePage.pinned;
   const threadTitles = useMemo(() => buildHomeThreadTitleIndex(props.threads), [props.threads]);
   const selectTab = useSelectWorkspaceTab();
+  const hiddenTabs = useHiddenNavigationTabs();
   const checklistSnapshots = useChecklistSnapshots(props.checklistEnvironmentIds);
   const feedEntries = useMemo(
     () =>
@@ -539,9 +543,7 @@ export function HomeDashboardScreen(props: {
           openChecklistCount={openChecklistCount}
           checklistOpen={props.showChecklist}
           onToggleChecklist={() => props.onShowChecklistChange(!props.showChecklist)}
-          onOpenPullRequests={() => selectTab("pullRequests")}
-          onOpenUsage={() => selectTab("usage")}
-          onOpenSettings={() => selectTab("settings")}
+          shortcuts={homeHeaderShortcuts(hiddenTabs, selectTab)}
         />
         {props.filters}
         {props.checklist}
@@ -774,29 +776,24 @@ function HomeDashboardRow(props: {
               }}
               style={recede ? { opacity: 0.55 } : undefined}
               className={cn(
-                "flex-row items-start gap-3 rounded-xl border px-3 py-3",
+                "gap-3 rounded-xl border px-3 py-3",
                 props.selected ? "border-transparent bg-thread-selected" : "border-border bg-card",
               )}
             >
-              <View className="min-w-0 flex-1 gap-2">
+              <View className="min-w-0 gap-2">
                 {props.projectName ? (
                   <Text numberOfLines={1} className="text-2xs text-foreground-muted">
                     {props.projectName}
                   </Text>
                 ) : null}
-                <View className="flex-row items-center gap-2">
-                  <Text
-                    numberOfLines={1}
-                    className={cn(
-                      "flex-1 text-sm font-semibold",
-                      props.selected
-                        ? selectedThreadRowColors.foregroundClassName
-                        : "text-foreground",
-                      thread.titleRegeneration != null && "opacity-55",
-                    )}
-                  >
-                    {title}
-                  </Text>
+                <HomeCardTitle
+                  title={title}
+                  colorClassName={
+                    props.selected ? selectedThreadRowColors.foregroundClassName : "text-foreground"
+                  }
+                  regenerating={thread.titleRegeneration != null}
+                />
+                <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
                   {hasUnsentDraft ? <ThreadDraftTag /> : null}
                   {props.waitingCount ? (
                     <Text className="rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">

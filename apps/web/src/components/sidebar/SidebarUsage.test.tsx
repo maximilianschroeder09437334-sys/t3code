@@ -33,7 +33,7 @@ const session = {
   windowDurationMins: 300,
   resetsAt: "2026-09-03T14:00:00.000Z",
 };
-function setWindows(windows: unknown[], connection = "connected") {
+function setWindows(windows: unknown[], connection = "connected", resetCredits?: unknown) {
   state.presentations = new Map([
     [
       "test-env",
@@ -53,7 +53,7 @@ function setWindows(windows: unknown[], connection = "connected") {
               models: [],
               slashCommands: [],
               skills: [],
-              usageLimits: { checkedAt, windows },
+              usageLimits: { checkedAt, windows, ...(resetCredits ? { resetCredits } : {}) },
             },
           ],
         },
@@ -78,6 +78,18 @@ describe("offline sidebar usage fixture", () => {
     expect(html).toContain("Codex Session");
     expect(html).toContain("75% stale");
     expect(html).toContain("60% stale");
+  });
+  it("shows no reset text or account line, only a count badge on the weekly bar", () => {
+    setWindows([weekly, session], "connected", {
+      availableCount: 2,
+      nextExpiresAt: "2026-09-10T22:00:00.000Z",
+    });
+    const html = renderToStaticMarkup(createElement(SidebarUsage));
+    expect(html).not.toContain("expires");
+    expect(html).not.toContain("reset credits ·");
+    expect(html).not.toContain("redemption unavailable");
+    expect(html.match(/2 reset credits banked/g)).toHaveLength(1);
+    expect(html.indexOf("Codex Weekly")).toBeLessThan(html.indexOf("2 reset credits banked"));
   });
   it("shows no floating surface when no usage windows are reported", () => {
     setWindows([]);

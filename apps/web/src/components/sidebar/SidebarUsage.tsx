@@ -4,18 +4,17 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
+import { TicketIcon } from "lucide-react";
 import {
-  resetCreditAccountLabel,
-  resetCreditSummaryLines,
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
   formatDuration,
   paceRemainingPercent,
+  poolWindowResetCredits,
 } from "@t3tools/shared/usageLimits";
 import { environmentPresentations } from "../../state/presentation";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { SidebarResetCredits } from "../usage/SidebarResetCredits";
 
 const TONES = {
   sidebar: {
@@ -59,7 +58,7 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
   const rows = collectLimitPools(accounts, now).flatMap((pool) =>
     displayLimitWindows(pool).map((window) => ({ driver: pool.driver, window })),
   );
-  if (rows.length === 0 && !accounts.some((account) => account.limits.resetCredits)) return null;
+  if (rows.length === 0) return null;
   return (
     <div className="shrink-0" data-testid="sidebar-usage-overlay">
       <Link
@@ -69,6 +68,7 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
       >
         {rows.map(({ driver, window }) => {
           const reset = window.resets[0]?.at;
+          const credits = poolWindowResetCredits(window);
           const stale = window.members.some(({ account }) => {
             const checked = Date.parse(account.limits.checkedAt);
             return (
@@ -90,8 +90,20 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
               className="flex min-w-0 flex-col gap-1"
             >
               <div className="flex justify-between gap-2 text-xs">
-                <span className={`truncate ${classes.label}`}>
-                  {`${driver === "codex" ? "Codex" : driver} ${window.label}`}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className={`truncate ${classes.label}`}>
+                    {`${driver === "codex" ? "Codex" : driver} ${window.label}`}
+                  </span>
+                  {credits > 0 ? (
+                    <span
+                      role="img"
+                      aria-label={`${credits} reset ${credits === 1 ? "credit" : "credits"} banked`}
+                      className="inline-flex shrink-0 items-center gap-0.5 font-semibold"
+                    >
+                      <TicketIcon className="size-3" aria-hidden />
+                      {credits}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="shrink-0 tabular-nums">
                   {reset === undefined ? "" : `${formatDuration(reset - now)} / `}
@@ -114,22 +126,6 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
           );
         })}
       </Link>
-      {accounts.map((account) =>
-        account.limits.resetCredits && account.redeem ? (
-          <SidebarResetCredits
-            key={account.key}
-            account={{ ...account, redeem: account.redeem }}
-            now={now}
-          />
-        ) : account.limits.resetCredits ? (
-          <div key={account.key} className="px-1 py-2 text-xs text-muted-foreground">
-            <p>{resetCreditAccountLabel(account)} · redemption unavailable</p>
-            {resetCreditSummaryLines(account.limits.resetCredits, now).map((summary) => (
-              <p key={summary}>{summary}</p>
-            ))}
-          </div>
-        ) : null,
-      )}
     </div>
   );
 }

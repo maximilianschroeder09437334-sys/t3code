@@ -33,6 +33,7 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
 import { ResetPlanner, useResetPlan } from "./ResetPlanner";
+import { ResetCreditBadge } from "./ResetCreditBadge";
 import { ResetCredits } from "./UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 
@@ -438,10 +439,7 @@ function PoolWindowCard({
               {credits ? (
                 <>
                   {resetsIn ? <Text className="text-xs text-foreground-tertiary">·</Text> : null}
-                  <SymbolView name="ticket" size={13} tintColorClassName="accent-icon" />
-                  <Text className="text-xs font-t3-medium tabular-nums text-foreground">
-                    {credits}
-                  </Text>
+                  <ResetCreditBadge count={credits} />
                 </>
               ) : null}
             </View>

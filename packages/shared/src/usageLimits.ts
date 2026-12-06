@@ -1209,3 +1209,40 @@ export function resetCreditSummaryLines(
     );
   return [`${credits.availableCount} reset credits · ${expiry(credits.nextExpiresAt)}`];
 }
+
+/**
+ * The banked reset credits that would refill one usage bar, for the count badge on it: a Weekly
+ * credit on the weekly bar, a Fable credit on the Fable bar, a 5-hour credit on the session bar and
+ * a Full credit on both. Credits without a breakdown count on the weekly bar.
+ */
+export function resetCreditCountForWindow(
+  credits: ServerProviderResetCredits | undefined,
+  window: Pick<ServerProviderUsageWindow, "kind" | "label">,
+): number {
+  if (!credits) return 0;
+  const weekly = window.kind === "weekly";
+  const scoped = weekly && window.label.includes("·");
+  const fable = scoped && /fable/i.test(window.label);
+  const weeklyBar = weekly && !scoped;
+  if (!credits.options) return weeklyBar ? credits.availableCount : 0;
+  return credits.options.reduce((total, option) => {
+    const label = option.label.toLowerCase();
+    const refills = label.includes("fable")
+      ? fable
+      : label.includes("5-hour")
+        ? window.kind === "session"
+        : label.includes("full")
+          ? window.kind === "session" || weeklyBar
+          : weeklyBar;
+    return refills ? total + option.availableCount : total;
+  }, 0);
+}
+
+/** `resetCreditCountForWindow` summed over the accounts pooled into one bar. */
+export function poolWindowResetCredits(window: LimitPoolWindow): number {
+  return window.members.reduce(
+    (total, { account, window: member }) =>
+      total + resetCreditCountForWindow(account.limits.resetCredits, member),
+    0,
+  );
+}

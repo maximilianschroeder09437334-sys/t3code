@@ -175,6 +175,9 @@ type FeedThread = EnvironmentThreadShell;
 const HOME_FEED_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const HOME_FEED_MAX_ENTRIES = 30;
 
+/** How many Since-feed entries Home shows before "Show more". */
+export const HOME_FEED_COLLAPSED_COUNT = 5;
+
 export type HomeFeedKind = "finished" | "merged" | "failed" | "checklist";
 
 export interface HomeFeedEntry {

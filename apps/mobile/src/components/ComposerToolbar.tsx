@@ -286,9 +286,9 @@ export function ComposerActionButton(props: {
 }) {
   const { scale, smallIconSize } = useAndroidControlSizing();
   const circleSize = Math.round((props.size === "large" ? 44 : 30) * scale);
-  const fadeIcon = props.disabled === true && props.variant !== "danger";
-  // The nightly build's send button wears the nightly sky, as the web's does.
-  const nightly = IS_NIGHTLY_STAGE && props.variant !== "danger" && props.disabled !== true;
+  // The nightly build's send button wears the nightly sky, as the web's does; disabled it is dimmed.
+  const nightly = IS_NIGHTLY_STAGE && props.variant !== "danger";
+  const fadeIcon = props.disabled === true && props.variant !== "danger" && !nightly;
   return (
     <Pressable
       accessibilityLabel={props.accessibilityLabel}
@@ -307,10 +307,10 @@ export function ComposerActionButton(props: {
           "items-center justify-center rounded-full",
           props.variant === "danger"
             ? "bg-danger"
-            : props.disabled
-              ? "bg-foreground/12"
-              : nightly
-                ? "overflow-hidden bg-[#151443]"
+            : nightly
+              ? cn("overflow-hidden bg-[#151443]", props.disabled === true && "opacity-45")
+              : props.disabled
+                ? "bg-foreground/12"
                 : "bg-primary",
         )}
       >
@@ -328,10 +328,10 @@ export function ComposerActionButton(props: {
             tintColorClassName={
               props.variant === "danger"
                 ? "accent-danger-foreground"
-                : props.disabled
-                  ? "accent-foreground"
-                  : nightly
-                    ? "accent-white"
+                : nightly
+                  ? "accent-white"
+                  : props.disabled
+                    ? "accent-foreground"
                     : "accent-primary-foreground"
             }
             type="monochrome"

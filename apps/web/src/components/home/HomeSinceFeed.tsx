@@ -1,5 +1,10 @@
-import type { HomeFeedEntry, HomeFeedKind } from "@t3tools/client-runtime/state/homeOnePage";
+import {
+  HOME_FEED_COLLAPSED_COUNT,
+  type HomeFeedEntry,
+  type HomeFeedKind,
+} from "@t3tools/client-runtime/state/homeOnePage";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { useState } from "react";
 import { CircleCheckIcon, CircleXIcon, ListChecksIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
@@ -27,6 +32,9 @@ export function HomeSinceFeed(props: {
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
   readonly onMarkSeen: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? props.entries : props.entries.slice(0, HOME_FEED_COLLAPSED_COUNT);
+  const hiddenCount = props.entries.length - shown.length;
   return (
     <section aria-labelledby="home-since">
       <h2
@@ -53,7 +61,7 @@ export function HomeSinceFeed(props: {
             Mark seen empties this list. No thread is settled or moved.
           </p>
           <ul className="space-y-0.5">
-            {props.entries.map((entry) => {
+            {shown.map((entry) => {
               const { icon: Icon, className } = KIND_STYLE[entry.kind];
               const thread = entry.thread;
               return (
@@ -82,6 +90,22 @@ export function HomeSinceFeed(props: {
               );
             })}
           </ul>
+          {props.entries.length > HOME_FEED_COLLAPSED_COUNT ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              className="mt-1 w-full"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((open) => !open)}
+            >
+              {expanded ? "Show less" : "Show more"}
+              {expanded ? null : (
+                <span className="font-normal tabular-nums text-muted-foreground">
+                  {hiddenCount} more
+                </span>
+              )}
+            </Button>
+          ) : null}
         </>
       )}
     </section>
