@@ -7,28 +7,35 @@ import {
   ServerProvider,
   ServerProviderResetCredits,
   ServerProviderUsageWindow,
+  type ServerSettings,
   UsageProviderKind,
   type UsageResetPlan,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
-  resetCreditAccountLabel,
-  resetCreditSummaryLines,
   collectLimitAccounts,
+  formatResetMarkerLabel,
   formatResetsIn,
+  hasActiveSessionLimit,
   type LimitPace,
   paceOf,
   paceRemainingPercent,
+  plannedPaceRemainingPercent,
+  plannedResetAt,
   remainingPercent,
   type ResetCreditChoice,
   resetCreditChoices,
+  resetCreditCountForWindow,
   resetPlanPatch,
 } from "@t3tools/shared/usageLimits";
-import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
+import { GaugeIcon, TicketIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
+import { Atom } from "effect/reactivity";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
 import { observeResize } from "../../lib/observeResize";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
@@ -83,6 +90,79 @@ export function PaceIcon({ pace }: { readonly pace: LimitPace }) {
   );
 }
 
+/** Where a scheduled reset marks this window, or null when the plan does not reset this limit. */
+export function resetMarkerFor(
+  window: ServerProviderUsageWindow,
+  plan: UsageResetPlan | undefined,
+  credits: ServerProviderResetCredits | undefined,
+  now: number,
+): { readonly at: number; readonly percent: number; readonly label: string } | null {
+  const at = plannedResetAt(window, plan, now, credits);
+  if (at === null) return null;
+  const percent = plannedPaceRemainingPercent(window, at, now);
+  return percent === null ? null : { at, percent, label: formatResetMarkerLabel(at) };
+}
+
+/**
+ * The red scheduled-reset marker: a line across the bar and a label. `below` puts the label under the
+ * bar for compact rows. The parent must be `relative`.
+ */
+export function ResetMarker({
+  percent,
+  label,
+  below = false,
+}: {
+  readonly percent: number;
+  readonly label: string;
+  readonly below?: boolean;
+}) {
+  const at = Math.max(0, Math.min(100, percent));
+  const edge = at < 14 ? "start" : at > 86 ? "end" : "middle";
+  return (
+    <span
+      aria-hidden
+      data-testid="reset-marker"
+      className="pointer-events-none absolute inset-y-0 z-10 w-0"
+      style={{ left: `${at}%` }}
+    >
+      <span className="absolute -inset-y-1 -left-0.5 w-1 rounded-sm bg-error shadow-md ring-1 ring-background" />
+      <span
+        className={cn(
+          "absolute rounded-md bg-error px-1.5 py-0.75 text-2xs leading-none font-semibold whitespace-nowrap text-white tabular-nums",
+          below ? "top-[calc(100%+7px)]" : "bottom-[calc(100%+7px)]",
+          edge === "start"
+            ? "left-[-12px]"
+            : edge === "end"
+              ? "right-[-12px]"
+              : "left-0 -translate-x-1/2",
+        )}
+      >
+        {label}
+      </span>
+    </span>
+  );
+}
+
+/** Whether any connected account has a 5-hour limit running; the Usage page shows 5-hour views only then. */
+export function useFiveHourLimitActive(): boolean {
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = Date.parse(`${useNowMinute()}Z`);
+  return hasActiveSessionLimit(collectLimitAccounts(presentations), now);
+}
+
+const noSettingsAtom = Atom.make<ServerSettings | null>(null);
+
+/** The shared reset plan for an account, read the same way by the Usage page, sidebar and composer. */
+export function useAccountResetPlan(
+  environmentId: EnvironmentId | null | undefined,
+  accountKey: string,
+): UsageResetPlan | undefined {
+  const settings = useAtomValue(
+    environmentId ? serverEnvironment.settingsValueAtom(environmentId) : noSettingsAtom,
+  );
+  return settings?.usageResetPlans?.[accountKey] as UsageResetPlan | undefined;
+}
+
 // The tick sits in a transparent gap cut from the bar, clamped so it stays inside at 0% and 100%.
 // The gap is a clip-path slot rather than a mask: a mask composites its layer and re-antialiases
 // the bar's rounded ends, and the polygon reaches 1px past the box so only the slot edges clip.
@@ -125,10 +205,12 @@ function WindowBar({
   color,
   window,
   now,
+  marker,
 }: {
   readonly color: string;
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
+  readonly marker: ReturnType<typeof resetMarkerFor>;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const remaining = remainingPercent(window);
@@ -172,6 +254,7 @@ function WindowBar({
             style={paceMark.tick}
           />
         ) : null}
+        {marker ? <ResetMarker percent={marker.percent} label={marker.label} /> : null}
       </TooltipTrigger>
       <TooltipPopup side="top">
         <div className="flex flex-col gap-0.5">
@@ -199,12 +282,17 @@ export function LimitWindows({
   windows,
   now,
   compact = false,
+  credits,
+  plan,
 }: {
   readonly driver: ServerProvider["driver"];
   readonly accentColor?: string | undefined;
   readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
   readonly now: number;
   readonly compact?: boolean;
+  /** Banked reset credits and the shared reset plan: the same count and marker as the Usage page. */
+  readonly credits?: ServerProviderResetCredits | undefined;
+  readonly plan?: UsageResetPlan | undefined;
 }) {
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   return (
@@ -218,16 +306,37 @@ export function LimitWindows({
       {windows.map((window) => {
         const pace = paceOf(window, now);
         const resetsIn = formatResetsIn(window, now);
+        const marker = resetMarkerFor(window, plan, credits, now);
+        const bankedCredits = resetCreditCountForWindow(credits, window);
         return (
           <Fragment key={window.id}>
-            <span className="flex min-w-0 items-center gap-2 text-xs">
+            <span
+              className={cn("flex min-w-0 items-center gap-2 text-xs", marker && "self-end pb-1")}
+            >
               <span className="truncate text-muted-foreground">{window.label}</span>
+              {bankedCredits > 0 ? (
+                <span
+                  role="img"
+                  aria-label={`${bankedCredits} reset ${bankedCredits === 1 ? "credit" : "credits"} banked`}
+                  className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-foreground"
+                >
+                  <TicketIcon className="size-3" aria-hidden />
+                  {bankedCredits}
+                </span>
+              ) : null}
               <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
                 {remainingPercent(window)}% left
               </span>
             </span>
-            <WindowBar color={color} window={window} now={now} />
-            <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+            <div className={cn("min-w-0", marker && "pt-6")}>
+              <WindowBar color={color} window={window} now={now} marker={marker} />
+            </div>
+            <span
+              className={cn(
+                "flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums",
+                marker && "self-end pb-1",
+              )}
+            >
               {pace ? <PaceIcon pace={pace} /> : null}
               <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
             </span>
@@ -296,8 +405,8 @@ export function useResetPlan(environmentId: EnvironmentId, accountKey: string) {
   const [failed, setFailed] = useState(false);
   const plans = settings?.usageResetPlans ?? {};
 
-  const save = async (plan: UsageResetPlan | null) => {
-    if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+  const save = async (plan: UsageResetPlan | null): Promise<boolean> => {
+    if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return false;
     setBusy(true);
     setFailed(false);
     const result = await update({
@@ -306,6 +415,7 @@ export function useResetPlan(environmentId: EnvironmentId, accountKey: string) {
     });
     setBusy(false);
     setFailed(result._tag !== "Success");
+    return result._tag === "Success";
   };
 
   return {
@@ -448,27 +558,9 @@ export function UsageLimitsSection({
   return (
     <div className="flex flex-col gap-4">
       <UsageLimitsPooled presentations={selected} now={now} />
-      {creditAccounts.length > 0 ? (
-        <section aria-label="Reset credits" className="flex flex-col gap-2 text-xs">
-          <h3 className="font-medium">Reset credits</h3>
-          {creditAccounts.map((account) => {
-            const credits = account.limits.resetCredits!;
-            return (
-              <div key={account.key} className="flex flex-col gap-1 text-muted-foreground">
-                <span>{resetCreditAccountLabel(account)}</span>
-                {resetCreditSummaryLines(credits, now).map((summary) => (
-                  <span key={summary}>{summary}</span>
-                ))}
-                {credits.stale ? <span>{STALE_RESET_CREDITS_NOTE}</span> : null}
-                <ResetPlanner account={account} now={now} />
-              </div>
-            );
-          })}
-          <p className="text-muted-foreground">
-            Use the reset-credit button below the sidebar bars to choose a credit and confirm.
-          </p>
-        </section>
-      ) : null}
+      {creditAccounts.map((account) => (
+        <ResetPlanner key={account.key} account={account} now={now} />
+      ))}
     </div>
   );
 }

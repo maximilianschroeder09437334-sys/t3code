@@ -10,11 +10,14 @@ import {
   collectLimitPools,
   displayLimitWindows,
   formatDuration,
+  type LimitPoolWindow,
   paceRemainingPercent,
   poolWindowResetCredits,
 } from "@t3tools/shared/usageLimits";
 import { environmentPresentations } from "../../state/presentation";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { cn } from "../../lib/utils";
+import { ResetMarker, resetMarkerFor, useAccountResetPlan } from "../usage/UsageLimits";
 
 const TONES = {
   sidebar: {
@@ -31,6 +34,73 @@ const TONES = {
     fill: "bg-foreground",
   },
 } as const;
+
+function UsageRow({
+  driver,
+  window,
+  stale,
+  now,
+  classes,
+}: {
+  readonly driver: string;
+  readonly window: LimitPoolWindow;
+  readonly stale: boolean;
+  readonly now: number;
+  readonly classes: (typeof TONES)[keyof typeof TONES];
+}) {
+  const reset = window.resets[0]?.at;
+  const credits = poolWindowResetCredits(window);
+  const single = window.members.length === 1 ? window.members[0]! : null;
+  const pace = single ? paceRemainingPercent(single.window, now) : null;
+  // The same plan and credits the Usage page reads, so the marker and count match there.
+  const plan = useAccountResetPlan(
+    single?.account.redeem?.environmentId,
+    single?.account.key ?? "",
+  );
+  const marker = single
+    ? resetMarkerFor(single.window, plan, single.account.limits.resetCredits, now)
+    : null;
+  return (
+    <div className={cn("flex min-w-0 flex-col gap-1", marker && "pb-5")}>
+      <div className="flex justify-between gap-2 text-xs">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className={`truncate ${classes.label}`}>
+            {`${driver === "codex" ? "Codex" : driver} ${window.label}`}
+          </span>
+          {credits > 0 ? (
+            <span
+              role="img"
+              aria-label={`${credits} reset ${credits === 1 ? "credit" : "credits"} banked`}
+              className="inline-flex shrink-0 items-center gap-0.5 font-semibold"
+            >
+              <TicketIcon className="size-3" aria-hidden />
+              {credits}
+            </span>
+          ) : null}
+        </span>
+        <span className="shrink-0 tabular-nums">
+          {reset === undefined ? "" : `${formatDuration(reset - now)} / `}
+          {Math.round(window.remainingPercent)}%{stale ? " stale" : ""}
+        </span>
+      </div>
+      <div className="relative h-1.5">
+        <div className={`absolute inset-0 overflow-hidden rounded-full ${classes.track}`}>
+          <div
+            className={`h-full rounded-full ${classes.fill}`}
+            style={{ width: `${Math.max(0, Math.min(100, window.remainingPercent))}%` }}
+          />
+          {pace === null ? null : (
+            <div
+              className="absolute inset-y-0 w-0.5 bg-primary"
+              style={{ left: `${Math.max(0, Math.min(99, pace))}%` }}
+            />
+          )}
+        </div>
+        {marker ? <ResetMarker percent={marker.percent} label={marker.label} below /> : null}
+      </div>
+    </div>
+  );
+}
 
 export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeof TONES }) {
   const classes = TONES[tone];
@@ -67,8 +137,6 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
         className={`pointer-events-auto flex flex-col gap-2 ${classes.link}`}
       >
         {rows.map(({ driver, window }) => {
-          const reset = window.resets[0]?.at;
-          const credits = poolWindowResetCredits(window);
           const stale = window.members.some(({ account }) => {
             const checked = Date.parse(account.limits.checkedAt);
             return (
@@ -80,49 +148,15 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
               )
             );
           });
-          const pace =
-            window.members.length === 1
-              ? paceRemainingPercent(window.members[0]!.window, now)
-              : null;
           return (
-            <div
+            <UsageRow
               key={`${driver}:${window.kind}:${window.id}`}
-              className="flex min-w-0 flex-col gap-1"
-            >
-              <div className="flex justify-between gap-2 text-xs">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className={`truncate ${classes.label}`}>
-                    {`${driver === "codex" ? "Codex" : driver} ${window.label}`}
-                  </span>
-                  {credits > 0 ? (
-                    <span
-                      role="img"
-                      aria-label={`${credits} reset ${credits === 1 ? "credit" : "credits"} banked`}
-                      className="inline-flex shrink-0 items-center gap-0.5 font-semibold"
-                    >
-                      <TicketIcon className="size-3" aria-hidden />
-                      {credits}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  {reset === undefined ? "" : `${formatDuration(reset - now)} / `}
-                  {Math.round(window.remainingPercent)}%{stale ? " stale" : ""}
-                </span>
-              </div>
-              <div className={`relative h-1.5 overflow-hidden rounded-full ${classes.track}`}>
-                <div
-                  className={`h-full rounded-full ${classes.fill}`}
-                  style={{ width: `${Math.max(0, Math.min(100, window.remainingPercent))}%` }}
-                />
-                {pace === null ? null : (
-                  <div
-                    className="absolute inset-y-0 w-0.5 bg-primary"
-                    style={{ left: `${Math.max(0, Math.min(99, pace))}%` }}
-                  />
-                )}
-              </div>
-            </div>
+              driver={driver}
+              window={window}
+              stale={stale}
+              now={now}
+              classes={classes}
+            />
           );
         })}
       </Link>

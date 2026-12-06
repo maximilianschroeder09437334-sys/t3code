@@ -3,12 +3,20 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { SidebarUsage } from "./SidebarUsage";
 
-const state = vi.hoisted(() => ({ presentations: new Map<string, unknown>() }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => state.presentations }));
+const state = vi.hoisted(() => ({
+  presentations: new Map<string, unknown>(),
+  settings: { usageResetPlans: {} } as unknown,
+}));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (atom: { readonly isSettings?: boolean }) =>
+    atom?.isSettings ? state.settings : state.presentations,
+}));
 vi.mock("../../state/presentation", () => ({
   environmentPresentations: { presentationsWithProvidersAtom: {} },
 }));
-vi.mock("../../state/server", () => ({ serverEnvironment: { refreshProviders: {} } }));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { refreshProviders: {}, settingsValueAtom: () => ({ isSettings: true }) },
+}));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => () => Promise.resolve() }));
 vi.mock("../../hooks/useNowMinute", () => ({ useNowMinute: () => "2026-09-03T12:00" }));
 vi.mock("@tanstack/react-router", () => ({
@@ -90,6 +98,29 @@ describe("offline sidebar usage fixture", () => {
     expect(html).not.toContain("redemption unavailable");
     expect(html.match(/2 reset credits banked/g)).toHaveLength(1);
     expect(html.indexOf("Codex Weekly")).toBeLessThan(html.indexOf("2 reset credits banked"));
+  });
+  it("marks a scheduled reset only on the limit it resets, with that limit's credit count", () => {
+    const fable = { ...weekly, id: "fable", label: "Weekly · Fable", usedPercent: 10 };
+    const options = [
+      { creditId: "w", label: "Weekly reset", description: "d", availableCount: 1 },
+      { creditId: "f", label: "Fable reset", description: "d", availableCount: 1 },
+    ];
+    setWindows([weekly, fable, session], "connected", { availableCount: 2, options });
+    state.settings = {
+      usageResetPlans: {
+        "test-env:codex": {
+          creditId: "w",
+          plannedAt: "2026-09-04T12:00:00.000Z",
+          windowResetsAt: weekly.resetsAt,
+        },
+      },
+    };
+    const html = renderToStaticMarkup(createElement(SidebarUsage));
+    state.settings = { usageResetPlans: {} };
+    expect(html.match(/data-testid="reset-marker"/g)).toHaveLength(1);
+    expect(html.indexOf("Codex Weekly<")).toBeLessThan(html.indexOf("reset-marker"));
+    expect(html.indexOf("reset-marker")).toBeLessThan(html.indexOf("Codex Weekly · Fable"));
+    expect(html.match(/1 reset credit banked/g)).toHaveLength(2);
   });
   it("shows no floating surface when no usage windows are reported", () => {
     setWindows([]);

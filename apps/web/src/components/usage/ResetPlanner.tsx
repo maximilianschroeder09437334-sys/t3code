@@ -1,26 +1,30 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 import {
   canPlanResetAt,
+  formatPacePerHour,
+  formatResetStamp,
   type LimitAccount,
-  plannedPaceOf,
-  plannedPaceRemainingPercent,
+  midwayResetAt,
   plannedResetAt,
+  plannedResetPace,
+  RESET_PACE_LABEL,
+  RESET_PACE_MEANING,
   RESET_PLAN_PRESET_HOURS,
+  resetCreditExpiryMs,
   resetPlanAt,
-  suggestedPlannedAt,
-  suggestedResetCredits,
+  resetPlanTargetWindow,
 } from "@t3tools/shared/usageLimits";
 import { useState } from "react";
 
-import { usePrimarySettings } from "../../hooks/useSettings";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { DateTimeFields } from "../ui/date-time-fields";
-import { PaceIcon, useResetPlan } from "./UsageLimits";
+import { toastManager } from "../ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useResetPlan } from "./UsageLimits";
 
 const HOUR = 3_600_000;
 
-/** Picks which reset credit will be used and when; it only moves the planned pace line, T3 never redeems it. */
+/** Picks which reset credit will be used and when; it only moves the planned reset marker, T3 never redeems it. */
 export function ResetPlanner({
   account,
   now,
@@ -29,16 +33,16 @@ export function ResetPlanner({
   readonly now: number;
 }) {
   const redeem = account.redeem;
-  const weekly = account.limits.windows.find(
+  const windows = account.limits.windows.filter(
     (window): window is ServerProviderUsageWindow & { resetsAt: string } =>
       window.kind === "weekly" && window.resetsAt !== undefined,
   );
-  if (!redeem || !weekly) return null;
+  if (!redeem || windows.length === 0) return null;
   return (
     <ResetPlannerBody
       account={account}
       environmentId={redeem.environmentId}
-      weekly={weekly}
+      windows={windows}
       now={now}
     />
   );
@@ -47,82 +51,93 @@ export function ResetPlanner({
 function ResetPlannerBody({
   account,
   environmentId,
-  weekly,
+  windows,
   now,
 }: {
   readonly account: LimitAccount;
   readonly environmentId: Parameters<typeof useResetPlan>[0];
-  readonly weekly: ServerProviderUsageWindow;
+  readonly windows: ReadonlyArray<ServerProviderUsageWindow & { resetsAt: string }>;
   readonly now: number;
 }) {
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const { plan, supported, canWrite, busy, failed, save } = useResetPlan(
     environmentId,
     account.key,
   );
   const credits = account.limits.resetCredits;
   const options = credits?.options?.filter((option) => option.availableCount > 0) ?? [];
-  const suggestions = suggestedResetCredits(credits, weekly, now);
   const [pickedCreditId, setPickedCreditId] = useState<string | null>(null);
   const [customTime, setCustomTime] = useState("");
   if (!credits || credits.availableCount === 0 || !supported) return null;
 
-  const plannedAt = plannedResetAt(weekly, plan, now);
   const creditId =
     pickedCreditId ?? (options.length > 1 ? undefined : (options[0]?.creditId ?? undefined));
-  const creditLabel = (id: string | undefined) =>
-    id === undefined
-      ? null
-      : (credits.options?.find((option) => option.creditId === id)?.label ?? null);
-  const plannedPace = plannedAt === null ? null : plannedPaceOf(weekly, plannedAt, now);
-  const plannedLeft =
-    plannedAt === null ? null : plannedPaceRemainingPercent(weekly, plannedAt, now);
-  const planFor = (atMs: number, id: string | undefined) => save(resetPlanAt(weekly, atMs, id));
+  // A Weekly reset plans the weekly bar and a Fable reset the Fable bar.
+  const target = resetPlanTargetWindow(credits, creditId, windows);
+  const planWindow = resetPlanTargetWindow(credits, plan?.creditId, windows);
+  const plannedAt = planWindow ? plannedResetAt(planWindow, plan, now, credits) : null;
+  const pace =
+    planWindow && plannedAt !== null ? plannedResetPace(planWindow, plannedAt, now) : null;
+  const expiresAt = resetCreditExpiryMs(credits, creditId);
+  const midway = target ? midwayResetAt(target, expiresAt, now) : null;
+  const latest =
+    target === null ? null : Math.min(Date.parse(target.resetsAt), expiresAt ?? Number.MAX_VALUE);
+  const needsCredit = options.length > 1 && creditId === undefined;
+  const canPlanAt = (atMs: number) =>
+    target !== null && canPlanResetAt(target, atMs, now, expiresAt);
+  const planFor = async (atMs: number) => {
+    if (target === null) return;
+    const saved = await save(resetPlanAt(target, atMs, creditId));
+    if (saved) {
+      toastManager.add({
+        type: "success",
+        title: `Reset scheduled for ${formatResetStamp(atMs)}. All agents were told.`,
+      });
+    }
+  };
   const customMs = customTime === "" ? Number.NaN : Date.parse(customTime);
   const disabled = busy || !canWrite;
 
   return (
-    <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-      <span className="font-medium text-foreground">Plan reset</span>
-      {plannedAt !== null && plan ? (
+    <section
+      aria-label="Plan reset"
+      className="flex flex-col gap-1.5 text-xs text-muted-foreground"
+    >
+      <h3 className="font-medium text-foreground">Plan reset</h3>
+      {plannedAt !== null ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="tabular-nums">
-            Use {creditLabel(plan.creditId) ?? "a credit"} at{" "}
-            {formatUpcomingTimestamp(plan.plannedAt, timestampFormat, now)}
-            {plannedLeft === null ? "" : ` · planned pace ${plannedLeft}% left by now`}
+            Reset planned {formatResetStamp(plannedAt)}
+            {pace ? ` · ${formatPacePerHour(pace.ratePerHour)} to the reset` : ""}
           </span>
-          {plannedPace ? <PaceIcon pace={plannedPace} /> : null}
+          {pace?.status ? (
+            <Tooltip>
+              <TooltipTrigger render={<span className="font-medium text-foreground" />}>
+                {RESET_PACE_LABEL[pace.status]}
+              </TooltipTrigger>
+              <TooltipPopup side="top">{RESET_PACE_MEANING[pace.status]}</TooltipPopup>
+            </Tooltip>
+          ) : null}
           <Button size="xs" variant="outline" disabled={disabled} onClick={() => void save(null)}>
             Clear
           </Button>
         </div>
       ) : null}
-      {suggestions
-        .filter((suggestion) => plannedAt === null || suggestion.creditId !== plan?.creditId)
-        .map((suggestion) => {
-          const at = suggestedPlannedAt(suggestion, weekly, now);
-          return (
-            <div
-              key={suggestion.creditId ?? "next"}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1"
-            >
-              <span>
-                Suggested: {creditLabel(suggestion.creditId) ?? "credit"} expires{" "}
-                {formatUpcomingTimestamp(suggestion.expiresAt, timestampFormat, now)}
-              </span>
-              {at === null ? null : (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={disabled}
-                  onClick={() => void planFor(Date.parse(at), suggestion.creditId)}
-                >
-                  Confirm
-                </Button>
-              )}
-            </div>
-          );
-        })}
+      {midway !== null ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>
+            Suggested: {formatResetStamp(midway)}, midway through the period
+            {expiresAt !== null && midway === expiresAt ? " (the credit expires then)" : ""}
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={disabled || needsCredit}
+            onClick={() => void planFor(midway)}
+          >
+            Use suggestion
+          </Button>
+        </div>
+      ) : null}
       {options.length > 1 ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {options.map((option) => (
@@ -143,12 +158,8 @@ function ResetPlannerBody({
             key={hours}
             size="xs"
             variant="outline"
-            disabled={
-              disabled ||
-              (options.length > 1 && creditId === undefined) ||
-              !canPlanResetAt(weekly, now + hours * HOUR, now)
-            }
-            onClick={() => void planFor(Date.now() + hours * HOUR, creditId)}
+            disabled={disabled || needsCredit || !canPlanAt(now + hours * HOUR)}
+            onClick={() => void planFor(Date.now() + hours * HOUR)}
           >
             in {hours} h
           </Button>
@@ -159,25 +170,21 @@ function ResetPlannerBody({
           timeLabel="Planned reset time"
           className="w-64 max-w-full"
           min={new Date(now)}
-          {...(weekly.resetsAt === undefined ? {} : { max: new Date(Date.parse(weekly.resetsAt)) })}
+          {...(latest === null ? {} : { max: new Date(latest) })}
           value={customTime}
           onChange={setCustomTime}
         />
         <Button
           size="xs"
           variant="outline"
-          disabled={
-            disabled ||
-            !canPlanResetAt(weekly, customMs, now) ||
-            (options.length > 1 && creditId === undefined)
-          }
-          onClick={() => void planFor(customMs, creditId)}
+          disabled={disabled || needsCredit || !canPlanAt(customMs)}
+          onClick={() => void planFor(customMs)}
         >
           Confirm
         </Button>
       </div>
       {failed ? <span className="text-destructive">Could not save the plan.</span> : null}
-      <span>Only moves the planned pace line; nothing is redeemed until you use a credit.</span>
-    </div>
+      <span>Only moves the planned reset marker; nothing is redeemed until you use a credit.</span>
+    </section>
   );
 }

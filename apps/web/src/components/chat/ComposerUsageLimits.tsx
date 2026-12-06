@@ -8,7 +8,7 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
-import { LimitWindows, ResetCredits } from "../usage/UsageLimits";
+import { LimitWindows, ResetCredits, useAccountResetPlan } from "../usage/UsageLimits";
 import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
@@ -102,6 +102,34 @@ export function modelFallbackBannerItem({
   };
 }
 
+/** The bars with the same reset marker and credit count the Usage page shows for this account. */
+function AccountLimitWindows({
+  account,
+  environmentId,
+  now,
+}: {
+  readonly account: UsageLimitsReport["accounts"][number];
+  readonly environmentId: EnvironmentId;
+  readonly now: number;
+}) {
+  // Plans are keyed like the Usage page's accounts: environment and provider instance.
+  const plan = useAccountResetPlan(
+    account.instanceId ? environmentId : null,
+    `${environmentId}:${account.instanceId}`,
+  );
+  return (
+    <LimitWindows
+      compact
+      driver={account.driver}
+      accentColor={account.accentColor}
+      windows={account.limits.windows}
+      credits={account.limits.resetCredits}
+      plan={plan}
+      now={now}
+    />
+  );
+}
+
 function UsageLimitsBannerBody({
   report,
   environmentId,
@@ -129,13 +157,7 @@ function UsageLimitsBannerBody({
               {notice ? (
                 <span className="text-xs text-muted-foreground">{notice}</span>
               ) : (
-                <LimitWindows
-                  compact
-                  driver={account.driver}
-                  accentColor={account.accentColor}
-                  windows={account.limits.windows}
-                  now={now}
-                />
+                <AccountLimitWindows account={account} environmentId={environmentId} now={now} />
               )}
               {externalUsage ? (
                 <Button
