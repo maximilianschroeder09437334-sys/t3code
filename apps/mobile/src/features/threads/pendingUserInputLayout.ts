@@ -3,7 +3,7 @@ const PENDING_USER_INPUT_MIN_HEIGHT = 160;
 const PENDING_USER_INPUT_VERTICAL_GAP = 12;
 
 // The survey banner's header row, and web's cap on the question list (24rem or 40% of the screen).
-const SURVEY_HEADER_HEIGHT = 36;
+const SURVEY_HEADER_HEIGHT = 53;
 const SURVEY_BODY_MAX_HEIGHT = 384;
 const SURVEY_BODY_MIN_HEIGHT = 96;
 

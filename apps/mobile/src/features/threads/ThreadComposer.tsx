@@ -34,9 +34,7 @@ import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { I18nManager, Keyboard, Platform, Pressable, View, type ViewStyle } from "react-native";
-import { SymbolView } from "../../components/ui/AppSymbol";
-import { cn } from "../../lib/cn";
+import { I18nManager, Keyboard, Platform, View, type ViewStyle } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -75,6 +73,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
+import { SurveyActions } from "./SurveyActions";
 import {
   ComposerAttachmentStrip,
   ComposerAttachmentThumbnail,
@@ -150,7 +149,8 @@ function collapsedEditorInset(text: ScaledTextRole): number {
   return Math.max(0, Math.round(COLLAPSED_EDITOR_DEFAULT_INSET - shift));
 }
 
-function useCompactComposerEditor(text: ScaledTextRole, value: string) {
+/** `forceExpanded` is the survey's answer field: two lines of text over a toolbar, as on web, even while empty. */
+function useCompactComposerEditor(text: ScaledTextRole, value: string, forceExpanded = false) {
   const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
   const [compactWidth, setCompactWidth] = useState(0);
   const contentHeight = contentSize.height;
@@ -160,16 +160,21 @@ function useCompactComposerEditor(text: ScaledTextRole, value: string) {
   const inset =
     Platform.OS === "android" ? COLLAPSED_EDITOR_DEFAULT_INSET : collapsedEditorInset(text);
   const minimum = Math.max(INLINE_EDITOR_HEIGHT, Math.ceil(text.lineHeight) + 2 * inset);
+  // The survey's long placeholder wraps over two lines.
+  const expandedMinimum = forceExpanded
+    ? Math.max(minimum, Math.ceil(text.lineHeight) * 2 + 2 * inset)
+    : minimum;
   const height = Math.max(
-    minimum,
+    expandedMinimum,
     Math.min(text.lineHeight * 4 + 2 * inset, contentHeight + 2 * inset),
   );
   // A line that fits the expanded editor may still overflow its compact slot.
   // Compare its measured width too so widening cannot trigger a collapse loop.
   const isExpanded =
-    value.length > 0 &&
-    (contentHeight > text.lineHeight * 1.5 ||
-      (compactWidth > 0 && contentSize.width > compactWidth));
+    forceExpanded ||
+    (value.length > 0 &&
+      (contentHeight > text.lineHeight * 1.5 ||
+        (compactWidth > 0 && contentSize.width > compactWidth)));
   const compactRowHeight = Math.max(44, minimum);
   const isRTL = I18nManager.isRTL;
   const editorStyle = useAnimatedStyle(() => ({
@@ -338,56 +343,6 @@ const FOLLOW_UP_ACTION_SUBTITLE = {
   steer: "Interrupt what the agent is doing",
   restart: "Start the turn over with this message",
 } as const;
-
-// Web's phone-width survey actions: an outline back chevron and a primary pill.
-function SurveyActions(props: {
-  readonly survey: ThreadComposerSurvey;
-  readonly disabled: boolean;
-  /** The composer's send path, so the last typed letters are flushed before the survey moves on. */
-  readonly onAction: () => void;
-}) {
-  const { survey } = props;
-  return (
-    <View className="shrink-0 flex-row items-center">
-      {survey.onPrevious ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Previous question"
-          onPress={survey.onPrevious}
-          className="h-[44px] items-center justify-center px-1 active:opacity-70"
-        >
-          <View className="size-7 items-center justify-center rounded-full border border-border">
-            <SymbolView
-              name="chevron.left"
-              size={14}
-              tintColorClassName="accent-icon-subtle"
-              type="monochrome"
-            />
-          </View>
-        </Pressable>
-      ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={survey.actionLabel}
-        accessibilityState={{ disabled: props.disabled }}
-        disabled={props.disabled}
-        onPress={props.onAction}
-        className="h-[44px] justify-center px-1 active:opacity-70"
-      >
-        <View
-          className={cn(
-            "h-7 items-center justify-center rounded-full bg-primary px-3.5",
-            props.disabled && "opacity-45",
-          )}
-        >
-          <Text className="text-sm font-t3-medium text-primary-foreground">
-            {survey.actionLabel}
-          </Text>
-        </View>
-      </Pressable>
-    </View>
-  );
-}
 
 function SendActionButton(props: {
   readonly size?: "regular" | "large";
@@ -689,7 +644,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const surfacePaddingVertical = usesLargeControls ? 9 : floatingSidebarComposer ? 6 : 2;
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
-  const compactEditor = useCompactComposerEditor(bodyText, draftMessage);
+  const compactEditor = useCompactComposerEditor(bodyText, draftMessage, props.survey != null);
   const showsCompactDictation = isVoiceInputPresented;
   const isToolbarVisible = isVoiceInputPresented;
   const hasEditingAttachments =
@@ -1035,13 +990,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               compact
               hidden={showsCompactDictation}
             >
-              <ComposerAttachmentButton
-                size={usesLargeControls ? "large" : "regular"}
-                disabled={isSubmissionLocked}
-                supportsFiles={props.serverConfig !== null}
-                onPickMedia={props.onPickDraftMedia}
-                onPickFiles={props.onPickDraftFiles}
-              />
+              {survey ? null : (
+                <ComposerAttachmentButton
+                  size={usesLargeControls ? "large" : "regular"}
+                  disabled={isSubmissionLocked}
+                  supportsFiles={props.serverConfig !== null}
+                  onPickMedia={props.onPickDraftMedia}
+                  onPickFiles={props.onPickDraftFiles}
+                />
+              )}
               <Animated.View
                 className="min-w-0 flex-1"
                 onLayout={compactEditor.onEditorLayout}
@@ -1221,37 +1178,29 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               <View
                 className="min-w-0 shrink flex-row items-center"
                 style={
-                  compactEditor.isExpanded ? { flex: 1, justifyContent: "flex-end" } : undefined
+                  compactEditor.isExpanded
+                    ? { flex: 1, justifyContent: survey ? "space-between" : "flex-end" }
+                    : undefined
                 }
               >
                 {compactControl}
                 {modelControl}
-                <ComposerDictationStartAction
-                  size={usesLargeControls ? "large" : "regular"}
-                  state={voiceInput.state}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
-                  onStart={voiceInput.start}
-                  onCancel={voiceInput.cancel}
-                />
+                {survey ? null : (
+                  <ComposerDictationStartAction
+                    size={usesLargeControls ? "large" : "regular"}
+                    state={voiceInput.state}
+                    isAvailable={voiceInput.isAvailable}
+                    disabled={isSubmissionLocked}
+                    onStart={voiceInput.start}
+                    onCancel={voiceInput.cancel}
+                  />
+                )}
                 {survey ? (
-                  <>
-                    <SurveyActions
-                      survey={survey}
-                      disabled={!canSend}
-                      onAction={() => void handleSend()}
-                    />
-                    {props.canStopThread ? (
-                      <ComposerActionButton
-                        size={usesLargeControls ? "large" : "regular"}
-                        accessibilityLabel="Stop agent"
-                        icon="stop.fill"
-                        variant="danger"
-                        disabled={!props.canOperateThread}
-                        onPress={props.onStopThread}
-                      />
-                    ) : null}
-                  </>
+                  <SurveyActions
+                    survey={survey}
+                    disabled={!canSend}
+                    onAction={() => void handleSend()}
+                  />
                 ) : showStopAction ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}

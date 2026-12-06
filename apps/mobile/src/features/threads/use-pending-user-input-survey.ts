@@ -165,9 +165,9 @@ export function usePendingUserInputSurvey(input: {
       question === null
         ? null
         : !allowsNote
-          ? "Pick an option above"
+          ? "Choose an option above"
           : question.options.length > 0
-            ? "Add a note (optional)"
+            ? "Type your own answer, or leave this blank to use the selected option"
             : "Type your answer",
     // The composer's attachment actions, aimed at the open question's draft.
     onPickDraftMedia: async () => {

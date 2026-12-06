@@ -5,7 +5,7 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
-import { useEffect, useEffectEvent, useRef, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { Pressable, View } from "react-native";
 import Animated from "react-native-reanimated";
 
@@ -17,6 +17,8 @@ import { proseDirectionStyle, QuestionText } from "./PendingUserInputForm";
 
 /** How long a single-select pick shows before the survey moves on, as on web. */
 const AUTO_ADVANCE_DELAY_MS = 200;
+/** Web shows the question after "Survey waiting" only when the bar is this wide; on a phone it would shrink to one letter. */
+const QUESTION_PREVIEW_MIN_WIDTH = 440;
 
 export interface PendingUserInputCardProps {
   readonly environmentId: EnvironmentId;
@@ -48,6 +50,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const question = pendingUserInput.questions[props.questionIndex] ?? null;
   const canRespond = pendingUserInput.responseCapability !== "not_resumable";
   const disabled = responding || !canRespond;
+  const [wide, setWide] = useState(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const advance = useEffectEvent(props.onAdvance);
   const clearAdvanceTimer = () => {
@@ -87,8 +90,11 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   return (
     // Web's attached drawer: rounded on top only, drawn in the composer's colors, with no bottom
     // edge so it sits straight on the composer pill below it.
-    <View className="overflow-hidden rounded-t-2xl border border-b-0 border-composer-border bg-composer-surface px-1 pb-1 pt-1">
-      <View className="min-h-7 flex-row items-center pl-4 pr-1 py-0.5">
+    <View
+      className="overflow-hidden rounded-t-2xl border border-b-0 border-composer-border bg-composer-surface px-1 pb-1 pt-1"
+      onLayout={(event) => setWide(event.nativeEvent.layout.width >= QUESTION_PREVIEW_MIN_WIDTH)}
+    >
+      <View className="flex-row items-center pr-4">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
@@ -96,20 +102,24 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           }
           accessibilityState={{ expanded: !hidden }}
           onPress={() => props.onHiddenChange(!hidden)}
-          className="min-h-7 min-w-0 flex-1 flex-row items-center gap-1 py-1 active:opacity-70"
+          className="min-h-10 min-w-0 flex-1 flex-row items-center pl-6 active:opacity-70"
         >
           <View className="min-w-0 flex-1 flex-row items-center gap-1">
             {hidden ? (
               <>
                 <Text className="text-2xs font-t3-medium text-foreground">Survey waiting</Text>
-                <Text className="mx-1 text-2xs text-foreground-muted/40">·</Text>
-                <Text
-                  numberOfLines={1}
-                  className="min-w-0 flex-1 text-2xs text-foreground-muted"
-                  style={proseDirectionStyle(question.question, direction)}
-                >
-                  {question.question}
-                </Text>
+                {wide ? (
+                  <>
+                    <Text className="mx-1 text-2xs text-foreground-muted/40">·</Text>
+                    <Text
+                      numberOfLines={1}
+                      className="min-w-0 flex-1 text-2xs text-foreground-muted"
+                      style={proseDirectionStyle(question.question, direction)}
+                    >
+                      {question.question}
+                    </Text>
+                  </>
+                ) : null}
               </>
             ) : (
               <Text
@@ -127,7 +137,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             </Text>
           ) : null}
           {hidden ? (
-            <Text className="px-1.5 text-sm font-t3-medium text-foreground">Open</Text>
+            <Text className="px-2 text-2xs font-t3-medium text-foreground">Open</Text>
           ) : null}
           <View className="size-7 items-center justify-center">
             <SymbolView
@@ -216,7 +226,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                         </Text>
                         {description ? (
                           <Text
-                            className="text-3xs text-foreground-muted"
+                            className="text-3xs leading-4 text-foreground-muted"
                             style={proseDirectionStyle(description, direction)}
                           >
                             {description}

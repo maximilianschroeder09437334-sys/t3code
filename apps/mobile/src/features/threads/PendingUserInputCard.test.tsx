@@ -255,7 +255,8 @@ it("tucks into a bar without an X and opens again on press", async () => {
   using screen = mount({ hidden: true });
 
   expect(screen.text()).toContain("Survey waiting");
-  expect(screen.text()).toContain("Where should it go?");
+  // The bar has no measured width here, so it counts as a phone: the question stays out of it.
+  expect(screen.text()).not.toContain("Where should it go?");
   expect(screen.text()).toContain("Open");
   expect(screen.byLabel("Close survey without answering")).toBeNull();
   expect(screen.container.querySelector("[role=radio]")).toBeNull();
