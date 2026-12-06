@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   handoffFirstStepOwner,
+  handoffFirstStepWaitsOnUser,
   handoffNeedsUser,
   userRequestedFullStopHold,
   userRequestedPauseOrWait,
@@ -61,5 +62,20 @@ describe("continuation holds", () => {
   it("holds staged-file installation during Full Stop", () => {
     expect(userRequestedFullStopHold("Full Stop: prepare only.")).toBe(true);
     expect(userRequestedFullStopHold("Continue with staged validation.")).toBe(false);
+  });
+});
+
+describe("handoffFirstStepWaitsOnUser", () => {
+  it.each([
+    ["**Next steps in order**\n1. Maxi: Review the build.", true],
+    ["**Next steps in order**\n- Maxi: Review the build.\n- T3: Ship it.", true],
+    ["**Next steps in order**\n1. T3: Wait for Maxi to approve.", true],
+    ["**Next steps in order**\n1. T3: Once Maxi picks one, continue.", true],
+    ["**Next steps in order**\n1. Maxi: nothing needed right now.", false],
+    ["**Next steps in order**\n1. T3: Build the feature.\n2. Maxi: Review.", false],
+    ["**Next steps in order**\n1. Worker: Wait for Maxi.", false],
+    ["**What happened**\n- Maxi: waiting.", false],
+  ] as const)("flags only a first step that hands the work to Maxi", (text, expected) => {
+    expect(handoffFirstStepWaitsOnUser(text)).toBe(expected);
   });
 });

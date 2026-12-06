@@ -366,3 +366,130 @@ it.effect("steers a hook-blocked report with the hook rule and correction", () =
     }
   }),
 );
+
+const FAKE_WAIT_REPORT =
+  "**What happened**\n- Done: the build.\n\n**Next steps in order**\n1. Maxi: check the build and tell me to go on.";
+
+/** A completed run whose report waits on Maxi, optionally behind earlier continuations. */
+const fakeWaitHarness = (options: {
+  readonly name: string;
+  readonly originalText?: string;
+  readonly reportText?: string;
+  readonly pendingRequest?: boolean;
+  readonly priorContinuations?: number;
+}) => {
+  const threadId = ThreadId.make(`hook-fake-wait-${options.name}`);
+  const ids = Array.from({ length: (options.priorContinuations ?? 0) + 1 }, (_, index) =>
+    RunId.make(`hook-fake-wait-${options.name}-${index}`),
+  );
+  const originalId = MessageId.make(`hook-fake-wait-${options.name}-original`);
+  const runs = ids.map((id, index) => ({
+    id,
+    threadId,
+    status: "completed",
+    userMessageId: originalId,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6" },
+    ...(index === 0 ? {} : { hookContinuationOfRunId: ids[index - 1] }),
+  })) as unknown as OrchestrationV2ThreadProjection["runs"];
+  const sourceRunId = ids.at(-1)!;
+  const commands: Array<{ readonly text?: string }> = [];
+  const layer = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    getThreadRecords: (_thread, fields, filter) =>
+      Effect.succeed({
+        runs:
+          filter?.runIds === undefined ? [] : runs.filter((run) => filter.runIds!.includes(run.id)),
+        messages: filter?.messageIds?.includes(originalId)
+          ? [{ id: originalId, text: options.originalText ?? "Build the thing." }]
+          : [],
+        turnItems: (fields as ReadonlyArray<string>).includes("turnItems")
+          ? [
+              {
+                type: "assistant_message",
+                ordinal: 1,
+                runId: sourceRunId,
+                text: options.reportText ?? FAKE_WAIT_REPORT,
+              },
+            ]
+          : [],
+        runtimeRequests: options.pendingRequest === true ? [{ status: "pending" }] : [],
+      } as unknown as OrchestrationV2ThreadProjection),
+    dispatch: (command) => {
+      commands.push(command as { readonly text?: string });
+      return Effect.succeed({} as never);
+    },
+  });
+  return { threadId, sourceRunId, commands, layer };
+};
+
+it.effect("treats a first step that waits on Maxi, with no open survey, as agent work", () =>
+  Effect.gen(function* () {
+    const { threadId, sourceRunId, commands, layer } = fakeWaitHarness({ name: "continue" });
+    yield* continueHookRun({ threadId, sourceRunId }).pipe(Effect.provide(layer));
+    assert.lengthOf(commands, 1);
+    assert.include(commands[0]!.text, "so it is yours");
+    assert.include(commands[0]!.text, "AskUserQuestion");
+  }),
+);
+
+it.effect("leaves a first step that waits on Maxi alone while a survey is open", () =>
+  Effect.gen(function* () {
+    const { threadId, sourceRunId, commands, layer } = fakeWaitHarness({
+      name: "survey",
+      pendingRequest: true,
+    });
+    yield* continueHookRun({ threadId, sourceRunId }).pipe(Effect.provide(layer));
+    assert.lengthOf(commands, 0);
+  }),
+);
+
+it.effect("does not turn a Maxi wait into work after an explicit user Stop", () =>
+  Effect.gen(function* () {
+    const { threadId, sourceRunId, commands, layer } = fakeWaitHarness({
+      name: "stop",
+      originalText: "Stop. Wait for me.",
+    });
+    yield* continueHookRun({ threadId, sourceRunId }).pipe(Effect.provide(layer));
+    assert.lengthOf(commands, 0);
+  }),
+);
+
+it.effect("keeps a Maxi wait under a Full Stop for review", () =>
+  Effect.gen(function* () {
+    const { threadId, sourceRunId, commands, layer } = fakeWaitHarness({
+      name: "full-stop",
+      originalText: "Full stop: prepare the fix in staging.",
+    });
+    yield* continueHookRun({ threadId, sourceRunId }).pipe(Effect.provide(layer));
+    assert.lengthOf(commands, 0);
+  }),
+);
+
+it.effect("stops turning Maxi waits into work once the continuation cap is reached", () =>
+  Effect.gen(function* () {
+    const capped = fakeWaitHarness({ name: "cap", priorContinuations: 2 });
+    yield* continueHookRun({
+      threadId: capped.threadId,
+      sourceRunId: capped.sourceRunId,
+    }).pipe(Effect.provide(capped.layer));
+    assert.lengthOf(capped.commands, 0);
+    const allowed = fakeWaitHarness({ name: "below-cap", priorContinuations: 1 });
+    yield* continueHookRun({
+      threadId: allowed.threadId,
+      sourceRunId: allowed.sourceRunId,
+    }).pipe(Effect.provide(allowed.layer));
+    assert.lengthOf(allowed.commands, 1);
+  }),
+);
+
+it.effect("keeps the normal continuation prompt when the report needs nothing from Maxi", () =>
+  Effect.gen(function* () {
+    const { threadId, sourceRunId, commands, layer } = fakeWaitHarness({
+      name: "nothing-needed",
+      reportText: "**Next steps in order**\n1. Maxi: nothing needed right now.",
+    });
+    yield* continueHookRun({ threadId, sourceRunId }).pipe(Effect.provide(layer));
+    // The hook asked to continue, so the normal continuation prompt applies, not the wait one.
+    assert.lengthOf(commands, 1);
+    assert.notInclude(commands[0]!.text, "so it is yours");
+  }),
+);

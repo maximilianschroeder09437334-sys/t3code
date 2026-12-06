@@ -130,6 +130,7 @@ import { PULL_REQUEST_WATCH_WAKE_LIMIT } from "./pullRequestWatch.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import * as DispatchHold from "./DispatchHold.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -7499,6 +7500,30 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const projection = yield* orchestrator.getThreadProjection(threadId);
       assert.lengthOf(projection.runs, 2);
       assert.equal(projection.runs[1]?.hookContinuationOfRunId, source.id);
+    }),
+  );
+
+  it.effect("admits a hook correction while another run waits in a held queue", () =>
+    Effect.gen(function* () {
+      const { orchestrator, threadId, source, correction, heldNotice } =
+        yield* hookBlockedSource("held-queue");
+      yield* heldNotice;
+      const held = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.status === "queued",
+      );
+      assert.equal(held?.queueHeld, true);
+
+      yield* orchestrator.dispatch(correction);
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const continuation = projection.runs.find((run) => run.hookContinuationOfRunId === source.id);
+      assert.isDefined(continuation);
+      assert.notEqual(continuation?.queueHeld, true);
+      assert.equal(
+        projection.runs.find((run) => run.id === held?.id)?.queueHeld,
+        true,
+        "the held notice stays held behind the correction",
+      );
     }),
   );
 
@@ -16934,6 +16959,205 @@ it.layer(Layer.empty)(
             1,
           );
         }).pipe(Effect.provide(layerTransferTest), Effect.scoped),
+    );
+  },
+);
+
+// A turn-end hook block must always get its correction, even with other work queued or sends held.
+const hookBlockedSource = (name: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const threadId = ThreadId.make(`runtime-layer-hook-blocked-${name}`);
+    const projectId = ProjectId.make(`runtime-layer-hook-blocked-${name}-project`);
+    const now = yield* DateTime.now;
+    yield* seedProject({
+      projectId,
+      title: "Hook blocked",
+      workspaceRoot: process.cwd(),
+      defaultModelSelection: modelSelection,
+      createdAt: DateTime.formatIso(now),
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make(`hook-blocked-${name}-create`),
+      threadId,
+      projectId,
+      title: "Hook blocked",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make(`hook-blocked-${name}-user`),
+      threadId,
+      messageId: MessageId.make(`hook-blocked-${name}-user`),
+      text: "Write the requested report.",
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "start_immediately" },
+    });
+    const source = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    yield* eventSink.commitCommand({
+      commandId: CommandId.make(`hook-blocked-${name}-failed`),
+      threadId,
+      commandType: "provider-runtime.reconcile",
+      acceptedAt: now,
+      events: [
+        {
+          id: EventId.make(`hook-blocked-${name}-failed-run`),
+          type: "run.updated",
+          threadId,
+          runId: source.id,
+          occurredAt: now,
+          payload: { ...source, status: "failed", completedAt: now },
+        },
+        {
+          id: EventId.make(`hook-blocked-${name}-failure-item`),
+          type: "turn-item.updated",
+          threadId,
+          runId: source.id,
+          nodeId: source.rootNodeId!,
+          providerInstanceId: source.providerInstanceId,
+          occurredAt: now,
+          payload: makeProviderFailureTurnItem({
+            driver,
+            threadId,
+            runId: source.id,
+            nodeId: source.rootNodeId,
+            providerThreadId: ProviderThreadId.make(`hook-blocked-${name}-provider-thread`),
+            providerTurnId: ProviderTurnId.make(`hook-blocked-${name}-provider-turn`),
+            itemOrdinal: 100,
+            failure: {
+              code: "hook_blocked",
+              class: "unknown",
+              message: "Rewrite that reply now.",
+              retryable: false,
+            },
+            occurredAt: now,
+          }),
+        },
+      ],
+      effects: [],
+    });
+    const correction = {
+      type: "message.dispatch" as const,
+      createdBy: "agent" as const,
+      creationSource: "server" as const,
+      commandId: CommandId.make(`hook-blocked-${name}-correction`),
+      threadId,
+      messageId: MessageId.make(`hook-blocked-${name}-correction`),
+      text: "Correct the report.",
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "start_immediately" as const },
+      hookContinuationOfRunId: source.id,
+    };
+    const heldNotice = orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make(`hook-blocked-${name}-notice`),
+      threadId,
+      messageId: MessageId.make(`hook-blocked-${name}-notice`),
+      text: "Delegated task takeover result.",
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "queue_after_active" },
+      holdWhileIdle: true,
+    });
+    return { orchestrator, eventSink, threadId, source, correction, heldNotice };
+  });
+
+it.layer(layerTest.pipe(Layer.provideMerge(DispatchHold.layer)))(
+  "hook correction during an update hold",
+  (it) => {
+    it.effect(
+      "queues a hook correction during an update hold and releases it after the restart",
+      () =>
+        Effect.gen(function* () {
+          const { orchestrator, eventSink, threadId, source, correction, heldNotice } =
+            yield* hookBlockedSource("update-hold");
+          const hold = yield* DispatchHold.DispatchHold;
+          yield* heldNotice;
+          const updateBegan = DateTime.subtract(yield* DateTime.now, { seconds: 1 });
+          yield* hold.hold;
+
+          yield* orchestrator.dispatch(correction);
+
+          const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+            (run) => run.hookContinuationOfRunId === source.id,
+          );
+          assert.deepInclude(queued, { status: "queued" });
+          assert.notEqual(queued?.queueHeld, true);
+
+          // The update's restart holds every queued run; ending the hold must still release the correction.
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make("hook-blocked-update-hold-restart-hold"),
+                type: "run.updated" as const,
+                threadId,
+                runId: queued!.id,
+                occurredAt: yield* DateTime.now,
+                payload: { ...queued!, queueHeld: true },
+              },
+            ],
+          });
+          yield* hold.release;
+          yield* orchestrator.resumeQueuedRunsAfterUpdateHold(updateBegan);
+
+          const resumed = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+            (run) => run.id === queued!.id,
+          );
+          assert.notEqual(resumed?.queueHeld, true);
+          assert.notEqual(resumed?.status, "queued");
+        }),
+    );
+
+    it.effect("keeps a hook correction held when its hold began before the update", () =>
+      Effect.gen(function* () {
+        const { orchestrator, eventSink, threadId, source, correction, heldNotice } =
+          yield* hookBlockedSource("held-before-update");
+        const hold = yield* DispatchHold.DispatchHold;
+        yield* heldNotice;
+        yield* hold.hold;
+        yield* orchestrator.dispatch(correction);
+        const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.hookContinuationOfRunId === source.id,
+        );
+        assert.isDefined(queued);
+
+        // A Stop (or provider failure) held the correction; the update starts afterwards.
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("hook-blocked-held-before-update-stop-hold"),
+              type: "run.updated" as const,
+              threadId,
+              runId: queued!.id,
+              occurredAt: yield* DateTime.now,
+              payload: { ...queued!, queueHeld: true },
+            },
+          ],
+        });
+        const updateBegan = DateTime.add(yield* DateTime.now, { minutes: 1 });
+        yield* hold.release;
+        yield* orchestrator.resumeQueuedRunsAfterUpdateHold(updateBegan);
+
+        const after = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.id === queued!.id,
+        );
+        assert.equal(after?.queueHeld, true);
+        assert.equal(after?.status, "queued");
+      }),
     );
   },
 );
