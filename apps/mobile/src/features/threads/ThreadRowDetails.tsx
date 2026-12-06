@@ -288,6 +288,8 @@ export function ThreadRowMetaLine(props: {
   readonly onOpenPullRequests: () => void;
   /** Left padding that lines the text up under a title with a leading project icon. */
   readonly indent?: number;
+  /** Chips shown on the same line before the machine label, so the provider icon never gets a row of its own. */
+  readonly leading?: ReactNode;
 }) {
   const { thread, selected, providerInstance } = props;
   const { fontScale } = useWindowDimensions();
@@ -301,49 +303,61 @@ export function ThreadRowMetaLine(props: {
     props.providers,
     providerInstance,
   );
-  return (
-    <View className="mt-1 flex-row items-center gap-2" style={{ paddingLeft: props.indent ?? 0 }}>
-      {(rawStatus === "failed" || rawStatus === "limited") && thread.runtime?.lastError ? (
+  const primary =
+    (rawStatus === "failed" || rawStatus === "limited") && thread.runtime?.lastError ? (
+      <Text
+        className={cn(
+          "flex-1 text-xs",
+          selected
+            ? selectedThreadRowColors.mutedForegroundClassName
+            : status === "limited"
+              ? "text-warning-foreground"
+              : "text-danger-foreground",
+        )}
+        numberOfLines={1}
+      >
+        {thread.runtime.lastError}
+      </Text>
+    ) : props.environmentLabel ? (
+      <View className="min-w-0 flex-1 flex-row items-center gap-1">
+        {props.environmentMachine ? (
+          <EnvironmentMachineSymbol
+            kind={props.environmentMachine}
+            size={machineIconSize}
+            tintColorClassName={
+              selected
+                ? selectedThreadRowColors.mutedIconTintClassName
+                : rowAppearance.tertiaryIconTintClassName
+            }
+          />
+        ) : null}
         <Text
           className={cn(
-            "flex-1 text-xs",
+            "shrink text-xs",
             selected
               ? selectedThreadRowColors.mutedForegroundClassName
-              : status === "limited"
-                ? "text-warning-foreground"
-                : "text-danger-foreground",
+              : rowAppearance.tertiaryForegroundClassName,
           )}
           numberOfLines={1}
         >
-          {thread.runtime.lastError}
+          {props.environmentLabel}
         </Text>
-      ) : props.environmentLabel ? (
-        <View className="min-w-0 flex-1 flex-row items-center gap-1">
-          {props.environmentMachine ? (
-            <EnvironmentMachineSymbol
-              kind={props.environmentMachine}
-              size={machineIconSize}
-              tintColorClassName={
-                selected
-                  ? selectedThreadRowColors.mutedIconTintClassName
-                  : rowAppearance.tertiaryIconTintClassName
-              }
-            />
-          ) : null}
-          <Text
-            className={cn(
-              "shrink text-xs",
-              selected
-                ? selectedThreadRowColors.mutedForegroundClassName
-                : rowAppearance.tertiaryForegroundClassName,
-            )}
-            numberOfLines={1}
-          >
-            {props.environmentLabel}
-          </Text>
+      </View>
+    ) : (
+      <View className="flex-1" />
+    );
+  return (
+    <View
+      className={cn("flex-row items-center gap-2", props.leading ? null : "mt-1")}
+      style={{ paddingLeft: props.indent ?? 0 }}
+    >
+      {props.leading ? (
+        <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-1">
+          {props.leading}
+          {primary}
         </View>
       ) : (
-        <View className="flex-1" />
+        primary
       )}
       {props.pr ? (
         <ThreadPrBadge
