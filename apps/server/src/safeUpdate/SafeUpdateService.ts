@@ -417,8 +417,9 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     reason: string,
     now: number,
   ) {
-    // Without the update's hold there is nothing of its own to release.
-    if (yield* hold.isHeld) yield* releaseHold(intent);
+    // Always release: after a restart the in-memory hold flag is gone, but runs held
+    // before the restart are still parked and must resume.
+    yield* releaseHold(intent);
     for (const thread of intent.threads) {
       if (thread.threadId === intent.issuingThreadId) {
         yield* send(
