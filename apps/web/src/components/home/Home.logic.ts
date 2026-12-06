@@ -148,7 +148,7 @@ export function homeThreadWasStopped(thread: EnvironmentThreadShell): boolean {
   return status === "cancelled" || status === "interrupted" || status === "rolled_back";
 }
 
-function clockLabel(value: string | null | undefined, timeZone?: string): string | null {
+export function homeClockLabel(value: string | null | undefined, timeZone?: string): string | null {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
   return new Intl.DateTimeFormat(undefined, {
     hour: "2-digit",
@@ -185,7 +185,7 @@ export function formatHomeTimeLabel(
   if (status === "approval" || status === "input" || status === "request") {
     const since = thread.pendingUserInputAt ?? thread.latestRun?.completedAt ?? thread.updatedAt;
     const age = elapsedLabel(since, nowMs) ?? formatHomeDuration(0);
-    const at = isSameLocalDay(since, nowMs, timeZone) ? clockLabel(since, timeZone) : null;
+    const at = isSameLocalDay(since, nowMs, timeZone) ? homeClockLabel(since, timeZone) : null;
     return `waiting on you for ${age}${at ? ` since ${at}` : ""}`;
   }
   if (homeThreadWasStopped(thread)) {
