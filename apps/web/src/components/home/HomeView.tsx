@@ -82,6 +82,8 @@ import {
   homeOnePageSection,
   homeStepProgress,
   homeWaitingOnSubagentTitle,
+  isHomeAskMarkable,
+  partitionHomeNeedsRead,
   resolveHomeOpenTarget,
   type HomeOnePageSection,
 } from "@t3tools/client-runtime/state/homeOnePage";
@@ -198,7 +200,8 @@ export function HomeView() {
     lastUsedProjectKeySchema,
   );
   const router = useRouter();
-  const { settleThread } = useThreadActions();
+  const { settleThread, markThreadAsksRead } = useThreadActions();
+  const [readRowOpen, setReadRowOpen] = useState(false);
   const { scratchEnvironmentId, openScratchProject } = useScratchProject();
   const { environments } = useEnvironments();
   // Recognise the scratch ("No project") project from the server config even while the
@@ -346,7 +349,22 @@ export function HomeView() {
   const otherRowsCount = rows.filter((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY).length;
   const onePageRows = (section: HomeOnePageSection) =>
     visible.filter((row) => homeOnePageSection(row) === section);
-  const needsGroups = groupHomeNeedsByPriority(onePageRows("needs"));
+  const { unread: unreadNeedsRows, read: readNeedsRows } = partitionHomeNeedsRead(
+    onePageRows("needs"),
+  );
+  const needsGroups = groupHomeNeedsByPriority(unreadNeedsRows);
+  const markAsksRead = (targets: ReadonlyArray<HomeRow>) =>
+    void markThreadAsksRead(
+      targets.flatMap((row) =>
+        row.thread.homeAskKey == null
+          ? []
+          : [{ target: homeThreadRef(row.thread), askKey: row.thread.homeAskKey }],
+      ),
+    );
+  const markAsksUnread = (targets: ReadonlyArray<HomeRow>) =>
+    void markThreadAsksRead(
+      targets.map((row) => ({ target: homeThreadRef(row.thread), askKey: null })),
+    );
   const checklistSnapshots = useChecklistSnapshots(checklistEnvironmentIds);
   const feedEntries = deriveHomeSinceFeed({
     threads,
@@ -371,7 +389,7 @@ export function HomeView() {
       to: "/$environmentId/$threadId",
       params: { environmentId: thread.environmentId, threadId: thread.id },
     });
-  const renderCard = (row: HomeRow) => {
+  const renderCard = (row: HomeRow, readRow = false) => {
     const key = threadKey({ environmentId: row.thread.environmentId, threadId: row.thread.id });
     const provider = providersByEnvironment
       .get(row.thread.environmentId)
@@ -393,6 +411,12 @@ export function HomeView() {
         }
         onOpen={openThreadShell}
         onSettle={() => void settleThread(homeThreadRef(row.thread))}
+        markRead={
+          row.section === "needs" && !readRow && isHomeAskMarkable(row.thread)
+            ? (target) => markAsksRead([target])
+            : undefined
+        }
+        markUnread={readRow ? (target) => markAsksUnread([target]) : undefined}
         expanded={expandedItems[key] ?? deepLinkedItem === key}
         onExpandedChange={(open) => setExpandedItems((current) => ({ ...current, [key]: open }))}
       />
@@ -449,7 +473,7 @@ export function HomeView() {
                   <span className={`tabular-nums ${input.color}`}>{group.rows.length}</span>
                   {timing ? <span className="ml-auto tabular-nums">{timing}</span> : null}
                 </div>
-                <div className="space-y-2">{group.rows.map(renderCard)}</div>
+                <div className="space-y-2">{group.rows.map((row) => renderCard(row))}</div>
               </div>
             );
           })}
@@ -554,7 +578,7 @@ export function HomeView() {
               {search || projectsFiltered ? "Nothing matches." : "Nothing on Home right now."}
             </p>
           ) : null}
-          {needsGroups.length > 0 ? (
+          {needsGroups.length > 0 || readNeedsRows.length > 0 ? (
             <section aria-labelledby="home-needs">
               <h2
                 id="home-needs"
@@ -562,7 +586,7 @@ export function HomeView() {
               >
                 Needs you
                 <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
-                  {needsGroups.reduce((total, group) => total + group.rows.length, 0)}
+                  {unreadNeedsRows.length}
                 </span>
               </h2>
               <div className="space-y-3">
@@ -582,11 +606,45 @@ export function HomeView() {
                             oldest waiting {formatHomeDuration(age)}
                           </span>
                         ) : null}
+                        {group.priority === "p2" && group.rows.length >= 1 ? (
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            className={group.rows.length >= 2 ? "shrink-0" : "ml-auto shrink-0"}
+                            onClick={() => markAsksRead(group.rows)}
+                          >
+                            Mark all as read
+                          </Button>
+                        ) : null}
                       </div>
-                      <div className="space-y-2">{group.rows.map(renderCard)}</div>
+                      <div className="space-y-2">{group.rows.map((row) => renderCard(row))}</div>
                     </div>
                   );
                 })}
+                {readNeedsRows.length > 0 ? (
+                  <div data-home-read-row>
+                    <button
+                      type="button"
+                      aria-expanded={readRowOpen}
+                      onClick={() => setReadRowOpen((open) => !open)}
+                      className="flex min-h-6 w-full items-center gap-1.5 px-0.5 text-left text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <ChevronDownIcon
+                        aria-hidden="true"
+                        className={cn(
+                          "size-3.5 transition-transform",
+                          !readRowOpen && "-rotate-90",
+                        )}
+                      />
+                      Read ({readNeedsRows.length})
+                    </button>
+                    {readRowOpen ? (
+                      <div className="mt-1.5 space-y-2">
+                        {readNeedsRows.map((row) => renderCard(row, true))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             </section>
           ) : null}
@@ -707,11 +765,15 @@ function HomeRowCard({
   providerIcon,
   onOpen,
   onSettle,
+  markRead,
+  markUnread,
   expanded,
   onExpandedChange,
 }: {
   itemKey: string;
   row: HomeRow;
+  markRead?: ((row: HomeRow) => void) | undefined;
+  markUnread?: ((row: HomeRow) => void) | undefined;
   now: string;
   /** The subagent this thread waits on, when no resolved wait names a target. */
   subagentTitle: string | null;
@@ -793,7 +855,12 @@ function HomeRowCard({
       onKeyDown={(event) => {
         if (event.key === "Enter" && event.target === event.currentTarget) onOpen(thread);
       }}
-      className="@container cursor-pointer rounded-xl border border-border/70 px-3.5 py-3 outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      data-home-read={markUnread ? "true" : undefined}
+      className={cn(
+        "@container cursor-pointer rounded-xl border border-border/70 px-3.5 py-3 outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        // A read ask stays listed but recedes, like the other quiet rows.
+        markUnread && "opacity-55",
+      )}
     >
       {row.section === "needs" ? (
         <>
@@ -817,6 +884,8 @@ function HomeRowCard({
             thread={thread}
             askText={thread.homeAskText}
             onOpen={() => onOpen(thread)}
+            onMarkRead={markRead ? () => markRead(row) : undefined}
+            onMarkUnread={markUnread ? () => markUnread(row) : undefined}
             expanded={expanded}
             onExpandedChange={onExpandedChange}
           />
@@ -1112,12 +1181,18 @@ function HomeNeedsPanel({
   thread,
   askText,
   onOpen,
+  onMarkRead,
+  onMarkUnread,
   expanded,
   onExpandedChange,
 }: {
   thread: EnvironmentThreadShell;
   askText?: string | null | undefined;
   onOpen: () => void;
+  /** Set only for a "Blocked on your step" ask that is still unread. */
+  onMarkRead?: (() => void) | undefined;
+  /** Set only for a read ask in the Read row. */
+  onMarkUnread?: (() => void) | undefined;
   expanded: boolean;
   onExpandedChange: (open: boolean) => void;
 }) {
@@ -1442,7 +1517,13 @@ function HomeNeedsPanel({
         <span className="min-w-0 flex-1 text-base font-semibold leading-6 text-foreground @max-[40rem]:basis-full">
           {askText ?? thread.pendingSubagentRequest ?? "Waiting for your response"}
         </span>
-        <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />
+        <HomeCardActions
+          variant="ask"
+          threadRef={ref}
+          onOpen={onOpen}
+          {...(onMarkRead ? { onMarkRead } : {})}
+          {...(onMarkUnread ? { onMarkUnread } : {})}
+        />
         {detailsToggle}
       </div>
       {detailsPanel}

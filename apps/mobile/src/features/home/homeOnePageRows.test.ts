@@ -143,6 +143,52 @@ describe("homeCardAccessibilityActions", () => {
   });
 });
 
+describe("marking a blocked ask as read", () => {
+  const blocked = {
+    homeFirstNextStep: "Maxi: review the build",
+    homeAskKey: "run-1:abc",
+  } as never;
+
+  it("splits read asks off Needs you and keeps keyless asks open", () => {
+    const page = deriveHomeOnePage([
+      row("needs", { id: "unread", ...(blocked as object) } as never),
+      row("needs", { id: "read", ...(blocked as object), homeAskReadKey: "run-1:abc" } as never),
+      row("needs", {
+        id: "new-ask",
+        ...(blocked as object),
+        homeAskKey: "run-2:def",
+        homeAskReadKey: "run-1:abc",
+      } as never),
+      row("needs", { id: "no-key", homeFirstNextStep: "Maxi: review the build" } as never),
+    ]);
+    expect(page.readNeeds.map((r) => r.thread.id)).toEqual(["read"]);
+    expect(page.needs.flatMap((g) => g.rows.map((r) => r.thread.id)).sort()).toEqual([
+      "new-ask",
+      "no-key",
+      "unread",
+    ]);
+  });
+
+  it("picks the blocked/read variants and their accessibility actions", () => {
+    const unread = thread(blocked as object as Partial<EnvironmentThreadShell>);
+    const read = thread({
+      ...(blocked as object),
+      homeAskReadKey: "run-1:abc",
+    } as Partial<EnvironmentThreadShell>);
+    expect(homeCardActionsVariant("needs", unread)).toBe("blocked");
+    expect(homeCardActionsVariant("needs", read)).toBe("read");
+    expect(homeCardActionsVariant("needs", thread({ homeFirstNextStep: "Maxi: x" }))).toBe("open");
+    const snooze = [{ id: "snooze:1h", title: "In 1 hour" }];
+    expect(homeCardAccessibilityActions("blocked", snooze).map((a) => a.name)).toEqual([
+      "mark-read",
+      "snooze:1h",
+    ]);
+    expect(homeCardAccessibilityActions("read", snooze)).toEqual([
+      { name: "mark-unread", label: "Mark unread" },
+    ]);
+  });
+});
+
 describe("homeFeedAgeLabel", () => {
   it("counts minutes, hours and days", () => {
     const now = Date.parse("2026-12-06T12:00:00.000Z");

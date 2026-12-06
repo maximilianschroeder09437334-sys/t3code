@@ -576,6 +576,42 @@ it.effect("mark unread leaves a future snooze untouched", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("mark ask read stores the ask key on the thread and shell, and clears it again", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { threadId } = yield* completeAndSnoozeThread("mark-ask-read", 60);
+    assert.isNull((yield* projections.getThread(threadId)).homeAskReadKey ?? null);
+
+    yield* orchestrator.dispatch({
+      type: "thread.mark-ask-read",
+      commandId: CommandId.make("mark-ask-read-1"),
+      threadId,
+      askKey: "run-1:abc",
+    });
+    assert.equal((yield* projections.getThread(threadId)).homeAskReadKey, "run-1:abc");
+    assert.equal((yield* projections.getThreadShell(threadId))?.homeAskReadKey, "run-1:abc");
+
+    // A newer ask has a different key; reading it replaces the old one.
+    yield* orchestrator.dispatch({
+      type: "thread.mark-ask-read",
+      commandId: CommandId.make("mark-ask-read-2"),
+      threadId,
+      askKey: "run-2:def",
+    });
+    assert.equal((yield* projections.getThread(threadId)).homeAskReadKey, "run-2:def");
+
+    yield* orchestrator.dispatch({
+      type: "thread.mark-ask-read",
+      commandId: CommandId.make("mark-ask-unread"),
+      threadId,
+      askKey: null,
+    });
+    assert.isNull((yield* projections.getThread(threadId)).homeAskReadKey ?? null);
+    assert.isNull((yield* projections.getThreadShell(threadId))?.homeAskReadKey ?? null);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect(
   "dispatches metadata, queue resume and request controls without hydrating unrelated history",
   () =>

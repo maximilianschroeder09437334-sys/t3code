@@ -452,7 +452,10 @@ const make = Effect.gen(function* () {
       runId: thread.latestRunId,
       isChild: thread.lineage.relationshipToParent === "subagent",
       sideChat: !isListedThreadLineage(thread.lineage),
-      snoozed: shell?.snoozedUntil != null && DateTime.toEpochMillis(shell.snoozedUntil) > now,
+      // An ask the user marked as read stays quiet until the thread posts a new one.
+      snoozed:
+        (shell?.snoozedUntil != null && DateTime.toEpochMillis(shell.snoozedUntil) > now) ||
+        (shell?.homeAskKey != null && shell.homeAskReadKey === shell.homeAskKey),
       settled: shell?.settledOverride === "settled",
       needsYou: shellNeedsYou,
       askText: homeAsk,

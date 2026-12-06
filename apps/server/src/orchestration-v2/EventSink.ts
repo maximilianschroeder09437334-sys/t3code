@@ -551,6 +551,7 @@ const layerBase: Layer.Layer<
         case "thread.pin-reordered":
         case "thread.active-reordered":
         case "thread.tags-updated":
+        case "thread.ask-read-updated":
         case "thread.snoozed":
         case "thread.unsnoozed":
         case "thread.auto-settle-set":

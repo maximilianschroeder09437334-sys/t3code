@@ -46,6 +46,24 @@ describe("classifyHomeThreadNotification", () => {
     ).toMatchObject({ kind: "needs", body: "Review this build" });
   });
 
+  it("stays quiet for an ask marked as read until a new ask arrives", () => {
+    const ask = {
+      homeNeedsYou: true,
+      homeDashboardSection: "needs" as const,
+      homeAskText: "Review this build",
+      homeAskKey: "run-1:abc",
+    };
+    expect(
+      classifyHomeThreadNotification(thread({ ...ask, homeAskReadKey: "run-1:abc" }), 0),
+    ).toBeNull();
+    expect(
+      classifyHomeThreadNotification(
+        thread({ ...ask, homeAskKey: "run-2:def", homeAskReadKey: "run-1:abc" }),
+        0,
+      ),
+    ).toMatchObject({ kind: "needs" });
+  });
+
   it("ignores a stale ask while a newer run is active", () => {
     expect(
       classifyHomeThreadNotification(

@@ -313,6 +313,9 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const markThreadUnread = useMarkThreadUnread();
+  const markAskReadMutation = useOrchestrationCommand(threadEnvironment.markAskRead, {
+    reportFailure: false,
+  });
   const createProjectFromThread = useAtomCommand(projectEnvironment.createFromThread, {
     reportFailure: false,
   });
@@ -962,6 +965,49 @@ export function useThreadActions() {
     return result;
   };
 
+  /**
+   * Marks each thread's current "Blocked on your step" ask as read (askKey null marks it unread
+   * again). One command per thread; marking shows a single Undo toast for the whole batch.
+   */
+  const markThreadAsksRead = async (
+    items: ReadonlyArray<{ readonly target: ScopedThreadRef; readonly askKey: string | null }>,
+  ) => {
+    const results = await Promise.all(
+      items.map((item) =>
+        markAskReadMutation({
+          environmentId: item.target.environmentId,
+          input: { threadId: item.target.threadId, askKey: item.askKey },
+        }),
+      ),
+    );
+    const done = items.filter(
+      (item, index) => item.askKey !== null && results[index]?._tag === "Success",
+    );
+    if (done.length > 0) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "success",
+          title: done.length === 1 ? "Marked as read" : `Marked ${done.length} as read`,
+          timeout: 5_000,
+          actionProps: {
+            children: "Undo",
+            onClick: () => {
+              void Promise.all(
+                done.map((item) =>
+                  markAskReadMutation({
+                    environmentId: item.target.environmentId,
+                    input: { threadId: item.target.threadId, askKey: null },
+                  }),
+                ),
+              );
+            },
+          },
+        }),
+      );
+    }
+    return results;
+  };
+
   const runUndoPlan = (target: ScopedThreadRef, plan: ThreadUndo.ThreadUndoPlan) =>
     ThreadUndo.executeThreadUndo(
       plan,
@@ -1028,6 +1074,7 @@ export function useThreadActions() {
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,
+    markThreadAsksRead,
     setThreadAutoSettle,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({

@@ -63,6 +63,38 @@ export function groupHomeNeedsByPriority<T extends { readonly thread: Environmen
   })).filter((group) => group.rows.length > 0);
 }
 
+type HomeAskReadFields = Pick<
+  EnvironmentThreadShell,
+  | "hasPendingApprovals"
+  | "hasPendingUserInput"
+  | "pendingSubagentRequest"
+  | "pendingGuestMessageCount"
+  | "homeFirstNextStep"
+  | "runtime"
+  | "homeAskKey"
+  | "homeAskReadKey"
+>;
+
+/** Only a P2 "Blocked on your step" ask can be marked as read; P1 and P3 never can. */
+export function isHomeAskMarkable(thread: HomeAskReadFields): boolean {
+  return thread.homeAskKey != null && homeNeedsPriority(thread) === "p2";
+}
+
+/** The ask was marked read and the thread has not posted a new one since (the key changes then). */
+export function isHomeAskRead(thread: HomeAskReadFields): boolean {
+  return isHomeAskMarkable(thread) && thread.homeAskReadKey === thread.homeAskKey;
+}
+
+/** Needs-you rows split into those that still need attention and the quiet read ones. */
+export function partitionHomeNeedsRead<T extends { readonly thread: HomeAskReadFields }>(
+  rows: ReadonlyArray<T>,
+): { readonly unread: ReadonlyArray<T>; readonly read: ReadonlyArray<T> } {
+  return {
+    unread: rows.filter((row) => !isHomeAskRead(row.thread)),
+    read: rows.filter((row) => isHomeAskRead(row.thread)),
+  };
+}
+
 function ms(value: string | null | undefined): number {
   return Date.parse(value ?? "") || 0;
 }

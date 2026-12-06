@@ -16,6 +16,10 @@ export function HomeCardActions(props: {
   readonly threadRef: ScopedThreadRef;
   readonly onOpen: () => void;
   readonly onSettle?: () => void;
+  /** A "Blocked on your step" card: Open, Mark as read, Snooze. */
+  readonly onMarkRead?: () => void;
+  /** A read card: Open, Mark unread (no Snooze; it is already quiet). */
+  readonly onMarkUnread?: () => void;
 }) {
   const separated = props.variant !== "open";
   return (
@@ -37,7 +41,19 @@ export function HomeCardActions(props: {
           <CheckIcon /> Settle
         </Button>
       ) : null}
-      {props.variant === "open" ? null : <HomeSnoozeMenu threadRef={props.threadRef} />}
+      {props.onMarkRead ? (
+        <Button size="xs" variant="ghost" onClick={props.onMarkRead}>
+          Mark as read
+        </Button>
+      ) : null}
+      {props.onMarkUnread ? (
+        <Button size="xs" variant="ghost" onClick={props.onMarkUnread}>
+          Mark unread
+        </Button>
+      ) : null}
+      {props.variant === "open" || props.onMarkUnread ? null : (
+        <HomeSnoozeMenu threadRef={props.threadRef} />
+      )}
     </div>
   );
 }

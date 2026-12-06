@@ -189,6 +189,10 @@ export interface EnvironmentThreadShell {
   readonly homeFirstNextStep?: string | null;
   readonly homeNeedsYou?: boolean;
   readonly homeAskText?: string | null;
+  /** Stable key of the current "Blocked on your step" ask; null for P1 asks. */
+  readonly homeAskKey?: string | null;
+  /** The homeAskKey the user marked as read; the ask is read while it equals homeAskKey. */
+  readonly homeAskReadKey?: string | null;
   readonly homeDoneText?: string | null;
   readonly homeHandedOff?: boolean;
   readonly homeDashboardSection?: "needs" | "waiting" | "done" | "running";
@@ -314,6 +318,8 @@ const HOME_SHELL_FIELD_KEYS = [
   "homeFirstNextStep",
   "homeNeedsYou",
   "homeAskText",
+  "homeAskKey",
+  "homeAskReadKey",
   "homeDoneText",
   "homeHandedOff",
   "homeDashboardSection",

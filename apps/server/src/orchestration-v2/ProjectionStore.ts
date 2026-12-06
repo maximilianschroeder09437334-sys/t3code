@@ -1049,6 +1049,7 @@ export function applyToProjection(
       };
     case "thread.visited":
     case "thread.marked-unread":
+    case "thread.ask-read-updated":
       return {
         ...projection,
         thread: event.payload,
@@ -1983,6 +1984,7 @@ export function threadShellFromProjection(
     planSteps: homePlanItem?.type === "todo_list" ? homePlanItem.steps : null,
     contextTokens: homeUsage?.usedTokens ?? null,
     reportTexts: homeReportTexts,
+    reportRunId: latestRun?.id ?? null,
     pendingRuntimeRequest,
     pendingRequestAskText,
     guestRequestAskText,
@@ -2107,6 +2109,7 @@ export function threadShellFromProjection(
     supersededBy: projection.thread.supersededBy ?? null,
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
+    homeAskReadKey: projection.thread.homeAskReadKey ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
@@ -2417,6 +2420,7 @@ function shellHomeFromRow(input: {
       reportIsCurrent && input.latestRunId !== null
         ? (input.waitInputs.reportTextsByRunId.get(input.latestRunId) ?? [])
         : [],
+    reportRunId: input.latestRunId,
     pendingRuntimeRequest: input.pendingRuntimeRequest,
     pendingRequestAskText:
       input.pendingRuntimeRequest === null
@@ -2576,6 +2580,7 @@ function shellFromState(input: {
     supersededBy: input.state.thread.supersededBy ?? null,
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
+    homeAskReadKey: input.state.thread.homeAskReadKey ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
@@ -2759,6 +2764,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             case "thread.tags-updated":
             case "thread.visited":
             case "thread.marked-unread":
+            case "thread.ask-read-updated":
             case "thread.metadata-updated":
             case "thread.pull-request-synced":
             case "thread.runtime-mode-updated":
@@ -3584,6 +3590,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             event.type !== "thread.visited" &&
             event.type !== "thread.visit-recorded" &&
             event.type !== "thread.marked-unread" &&
+            event.type !== "thread.ask-read-updated" &&
             event.type !== "thread.metadata-updated" &&
             event.type !== "thread.pull-request-synced" &&
             event.type !== "thread.pull-request-link-updated" &&

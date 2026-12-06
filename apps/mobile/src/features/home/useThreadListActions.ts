@@ -223,6 +223,14 @@ export function useThreadListActions(): {
   readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly unsettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  /**
+   * Marks each thread's current "Blocked on your step" ask as read, or unread again when
+   * `read` is false. One command per thread.
+   */
+  readonly markAsksRead: (
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    read: boolean,
+  ) => Promise<boolean>;
   readonly pinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly unpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly setThreadAutoSettle: (
@@ -239,6 +247,9 @@ export function useThreadListActions(): {
   const executeAction = useThreadActionExecutor();
   const snoozeMutation = useAtomCommand(threadEnvironment.snooze, { reportFailure: false });
   const unsnoozeMutation = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
+  const markAskReadMutation = useAtomCommand(threadEnvironment.markAskRead, {
+    reportFailure: false,
+  });
   const pinMutation = useAtomCommand(threadEnvironment.pin, { reportFailure: false });
   const unpinMutation = useAtomCommand(threadEnvironment.unpin, { reportFailure: false });
   const setAutoSettleMutation = useAtomCommand(threadEnvironment.setAutoSettle, {
@@ -756,6 +767,32 @@ export function useThreadListActions(): {
   const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
     confirmThreadDeletion(executeAction, thread);
 
+  const markAsksRead = async (threads: ReadonlyArray<EnvironmentThreadShell>, read: boolean) => {
+    const targets = threads.map(liveThread).filter((thread) => !read || thread.homeAskKey != null);
+    if (targets.length === 0) return true;
+    selectionHaptic();
+    const results = await Promise.all(
+      targets.map((thread) =>
+        markAskReadMutation({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.id, askKey: read ? (thread.homeAskKey ?? null) : null },
+        }),
+      ),
+    );
+    const failure = results.find((result) => result._tag === "Failure");
+    if (failure?._tag === "Failure") {
+      const error = Cause.squash(failure.cause);
+      Dialog.alert(
+        read ? "Could not mark as read" : "Could not mark unread",
+        error instanceof Error && error.message.trim().length > 0
+          ? error.message
+          : "The thread could not be updated.",
+      );
+      return false;
+    }
+    return true;
+  };
+
   // `moveThread` looks up its own row, and refuses while a list holds older rows.
   return {
     archiveThread: (thread) => archiveThread(liveThread(thread)),
@@ -764,6 +801,7 @@ export function useThreadListActions(): {
     snoozeThread: (thread, snoozedUntil) => snoozeThread(liveThread(thread), snoozedUntil),
     unsnoozeThread: (thread) => unsnoozeThread(liveThread(thread)),
     unsettleThread: (thread) => unsettleThread(liveThread(thread)),
+    markAsksRead,
     pinThread: (thread) => pinThread(liveThread(thread)),
     unpinThread: (thread) => unpinThread(liveThread(thread)),
     setThreadAutoSettle: (thread, enabled) => setThreadAutoSettle(liveThread(thread), enabled),

@@ -638,6 +638,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  homeAskReadKey: Schema.optional(Schema.NullOr(Schema.String)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2178,6 +2179,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.pin-reordered",
       "thread.active-reordered",
       "thread.tags-updated",
+      "thread.ask-read-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.metadata-updated",
@@ -2446,6 +2448,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   /** Server-derived attention state shared by thread lists and notification clients. */
   homeNeedsYou: Schema.optional(Schema.Boolean),
   homeAskText: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Stable key of the current "Blocked on your step" ask; null for questions, approvals and the like. */
+  homeAskKey: Schema.optional(Schema.NullOr(Schema.String)),
   homeDoneText: Schema.optional(Schema.NullOr(Schema.String)),
   homeHandedOff: Schema.optional(Schema.Boolean),
   homeDashboardSection: Schema.optional(Schema.Literals(["needs", "waiting", "done", "running"])),
@@ -2509,6 +2513,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   supersededBy: Schema.optional(Schema.NullOr(OrchestrationV2ThreadSupersededBy)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** The homeAskKey the user marked as read; the ask counts as read while it still equals homeAskKey. */
+  homeAskReadKey: Schema.optional(Schema.NullOr(Schema.String)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3246,6 +3252,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.pin-reordered",
       "thread.active-reordered",
       "thread.tags-updated",
+      "thread.ask-read-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.pull-request-synced",
@@ -3557,6 +3564,13 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("thread.mark-unread"),
     commandId: CommandId,
     threadId: ThreadId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.mark-ask-read"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    /** The homeAskKey being marked read; null marks the ask unread again. */
+    askKey: Schema.NullOr(Schema.String),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.metadata.update"),

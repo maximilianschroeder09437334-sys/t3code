@@ -147,6 +147,7 @@ const encodeHandoff = Schema.encodeEffect(Schema.fromJsonString(HandoffInput));
 const inertCommands = new Set([
   "thread.visit",
   "thread.mark-unread",
+  "thread.mark-ask-read",
   "thread.pin",
   "thread.unpin",
   "thread.pin.reorder",
