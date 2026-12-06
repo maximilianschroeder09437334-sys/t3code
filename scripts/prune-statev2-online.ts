@@ -274,6 +274,17 @@ export async function pruneStatev2Online(
   };
   const idList = (ids: ReadonlyArray<string>) => JSON.stringify(ids);
   const IN_LIST = "IN (SELECT value FROM json_each(?))";
+  // Same obligations query, limited to a batch of source task ids, so one that opens mid-run is kept.
+  const OBLIGATION_SCOPE = "WHERE child_thread_id IS NOT NULL";
+  if (!TAKEOVER_OBLIGATIONS_SQL.includes(OBLIGATION_SCOPE)) {
+    throw new Error(
+      "TAKEOVER_OBLIGATIONS_SQL changed shape; update the per-batch obligations check",
+    );
+  }
+  const OWED_IN_BATCH_SQL = `SELECT DISTINCT source_task_id AS id FROM (${TAKEOVER_OBLIGATIONS_SQL.replace(
+    OBLIGATION_SCOPE,
+    `WHERE subagent_id ${IN_LIST} AND child_thread_id IS NOT NULL`,
+  )})`;
 
   // Plan: read-only on the real tables; the temp tables live in memory.
   const ageCutoff = new Date(Date.now() - options.minAgeMin * 60_000).toISOString();
@@ -310,12 +321,12 @@ export async function pruneStatev2Online(
     db.exec(`
       DROP TABLE IF EXISTS temp.repoint_sub; DROP TABLE IF EXISTS temp.repoint_run;
       CREATE TEMP TABLE repoint_sub AS
-        SELECT o.subagent_id AS id, st.keep_id AS keep_id
+        SELECT o.subagent_id AS id, st.keep_id AS keep_id, st.id AS old_id
         FROM orchestration_v2_projection_subagents AS o
         JOIN temp.stale AS st ON json_extract(o.payload_json, '$.transferredTo.taskId') = st.id
         WHERE o.subagent_id NOT IN (SELECT id FROM temp.stale);
       CREATE TEMP TABLE repoint_run AS
-        SELECT r.run_id AS id, st.keep_id AS keep_id
+        SELECT r.run_id AS id, st.keep_id AS keep_id, st.id AS old_id
         FROM orchestration_v2_projection_runs AS r
         JOIN temp.stale AS st ON json_extract(r.payload_json, '$.delegatedTaskId') = st.id;
     `);
@@ -400,14 +411,14 @@ export async function pruneStatev2Online(
            '$.transferredTo.threadId',
            (SELECT a.thread_id FROM orchestration_v2_projection_subagents AS a WHERE a.subagent_id = ?1),
            '$.transferredTo.taskId', ?1)
-         WHERE subagent_id = ?2 AND json_extract(payload_json, '$.transferredTo.taskId') <> ?1
+         WHERE subagent_id = ?2 AND json_extract(payload_json, '$.transferredTo.taskId') = ?3
            AND EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents AS a WHERE a.subagent_id = ?1)`,
       ],
       [
         "repoint-delegated-task-id",
         "repoint_run",
         `UPDATE orchestration_v2_projection_runs SET payload_json = json_set(payload_json, '$.delegatedTaskId', ?1)
-         WHERE run_id = ?2 AND json_extract(payload_json, '$.delegatedTaskId') <> ?1`,
+         WHERE run_id = ?2 AND json_extract(payload_json, '$.delegatedTaskId') = ?3`,
       ],
     ] as const) {
       let after = 0;
@@ -415,7 +426,7 @@ export async function pruneStatev2Online(
         `${name}${suffix}`,
         (size) =>
           all(
-            `SELECT rowid AS rid, id, keep_id FROM temp.${table} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+            `SELECT rowid AS rid, id, keep_id, old_id FROM temp.${table} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
             after,
             size,
           ),
@@ -423,7 +434,9 @@ export async function pruneStatev2Online(
           let changed = 0;
           const update = db.prepare(sql);
           for (const row of rows) {
-            changed += Number(update.run(String(row.keep_id), String(row.id)).changes);
+            changed += Number(
+              update.run(String(row.keep_id), String(row.id), String(row.old_id)).changes,
+            );
             after = num(row, "rid");
           }
           return { rows: changed, done: rows.length === 0 };
@@ -453,7 +466,7 @@ export async function pruneStatev2Online(
       },
       ({ count, from, through }) => {
         if (count === 0) return { rows: 0, done: true };
-        const valid = all(
+        let valid = all(
           `SELECT st.id AS id FROM temp.stale AS st
          JOIN orchestration_v2_projection_subagents AS s
            ON s.subagent_id = st.id AND s.updated_at = st.updated_at
@@ -465,6 +478,12 @@ export async function pruneStatev2Online(
           from,
           through,
         ).map((row) => String(row.id));
+        if (valid.length > 0) {
+          const owedNow = new Set(
+            all(OWED_IN_BATCH_SQL, idList(valid)).map((row) => String(row.id)),
+          );
+          if (owedNow.size > 0) valid = valid.filter((id) => !owedNow.has(id));
+        }
         let deleted = 0;
         if (valid.length > 0) {
           const ids = idList(valid);
