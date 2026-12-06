@@ -3716,6 +3716,136 @@ it.layer(layerAutoTest)("reclaiming children a non-successor took over", (it) =>
   );
 });
 
+/** Rows a thread holds for takeover anchors: their tasks, nodes and turn items. */
+const anchorRows = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const anchored = (id: string) => id.startsWith("takeover:");
+    return {
+      tasks: projection.subagents.filter((row) => anchored(row.id)).map((row) => String(row.id)),
+      nodes: projection.nodes.filter((row) => anchored(row.id)).map((row) => String(row.id)),
+      items: projection.turnItems.filter((row) => anchored(row.id)).map((row) => String(row.id)),
+    };
+  });
+
+it.layer(layerAutoTest)(
+  "a takeover moves an earlier takeover's anchor instead of copying it",
+  (it) => {
+    it.effect("keeps one anchor per child across a chain and a reclaim round trip", () =>
+      Effect.gen(function* () {
+        const { predecessor: a, successor: b, child } = yield* setupAuto("mv1");
+        const c = ThreadId.make("mv1-c");
+        yield* seedThread({ threadId: c, projectId: ProjectId.make("mv1-project"), launchedBy: b });
+        assert.isTrue((yield* takeover(a, b)).ok);
+        const anchorId = String((yield* thread(child)).ownership!.anchorTaskId);
+        assert.deepEqual(yield* anchorRows(b), {
+          tasks: [anchorId],
+          nodes: [anchorId],
+          items: [anchorId],
+        });
+        // B hands on to C: the anchor moves with the child, under the same id.
+        const chained = yield* takeover(b, c);
+        assert.isTrue(chained.ok);
+        assert.equal((yield* thread(child)).ownership?.anchorTaskId, anchorId);
+        assert.equal(ownerOf(yield* thread(child)), c);
+        assert.deepEqual(yield* anchorRows(c), {
+          tasks: [anchorId],
+          nodes: [anchorId],
+          items: [anchorId],
+        });
+        assert.deepEqual(yield* anchorRows(b), { tasks: [], nodes: [], items: [] });
+        if (chained.ok)
+          assert.deepEqual(chained.result.migrated, [
+            { childThreadId: child, taskId: NodeId.make(anchorId) },
+          ]);
+        // The result B and C report is repeatable: a second call answers the same.
+        const repeated = yield* takeover(b, c);
+        if (repeated.ok)
+          assert.deepEqual(repeated.result.migrated, [
+            { childThreadId: child, taskId: NodeId.make(anchorId) },
+          ]);
+      }),
+    );
+
+    it.effect("a reclaim and a later handoff reuse the one anchor", () =>
+      Effect.gen(function* () {
+        const { predecessor: a, successor: b, child } = yield* setupAuto("mv2");
+        assert.isTrue((yield* takeover(a, b)).ok);
+        const anchorId = String((yield* thread(child)).ownership!.anchorTaskId);
+        const countAnchors = Effect.gen(function* () {
+          const rows = yield* Effect.forEach([a, b], anchorRows);
+          return {
+            tasks: rows.flatMap((row) => row.tasks),
+            nodes: rows.flatMap((row) => row.nodes),
+            items: rows.flatMap((row) => row.items),
+          };
+        });
+        const once = { tasks: [anchorId], nodes: [anchorId], items: [anchorId] };
+        assert.deepEqual(yield* countAnchors, once);
+        // B hands the child back: the anchor returns to A under its id.
+        const reclaimed = yield* takeover(b, a);
+        assert.isTrue(reclaimed.ok);
+        assert.equal(ownerOf(yield* thread(child)), a);
+        assert.equal((yield* thread(child)).ownership?.anchorTaskId, anchorId);
+        assert.deepEqual(yield* anchorRows(a), once);
+        if (reclaimed.ok)
+          assert.deepEqual(reclaimed.result.migrated, [
+            { childThreadId: child, taskId: NodeId.make(anchorId) },
+          ]);
+        // A later handoff moves it again; the rows never multiply.
+        assert.isTrue((yield* takeover(a, b)).ok);
+        assert.deepEqual(yield* countAnchors, once);
+        assert.deepEqual(yield* anchorRows(b), once);
+      }),
+    );
+
+    it.effect("a delivered result on a moved anchor is not finalized or woken again", () =>
+      Effect.gen(function* () {
+        const { predecessor: a, successor: b, child } = yield* setupAuto("mv3");
+        const c = ThreadId.make("mv3-c");
+        yield* seedThread({ threadId: c, projectId: ProjectId.make("mv3-project"), launchedBy: b });
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        assert.isTrue((yield* takeover(a, b)).ok);
+        // The child's run reports to B's anchor; B receives the result before handing on.
+        yield* finishChild(child);
+        const received = (yield* orchestrator.getThreadProjection(b)).subagents.find(
+          (task) => task.childThreadId === child,
+        )!;
+        yield* orchestrator.dispatch({
+          type: "delegated_task.completion-delivery.acknowledge",
+          commandId: CommandId.make("mv3-ack"),
+          parentThreadId: b,
+          taskId: received.id,
+          observedByRunId: (yield* orchestrator.getThreadProjection(b)).runs[0]!.id,
+        });
+        assert.isTrue((yield* takeover(b, c)).ok);
+        const settled = (yield* orchestrator.getThreadProjection(c)).subagents.find(
+          (task) => task.childThreadId === child,
+        )!;
+        assert.equal(settled.completionDelivery?.state, "disposed");
+        const toC = Effect.map(
+          orchestrator.getThreadProjection(child),
+          (projection) =>
+            projection.contextTransfers.filter(
+              (transfer) => transfer.type === "subagent_result" && transfer.targetThreadId === c,
+            ).length,
+        );
+        // C holds the record that its anchor has the result, so recovery has nothing to finalize.
+        assert.equal(yield* toC, 1);
+        const runsBefore = (yield* orchestrator.getThreadProjection(c)).runs.length;
+        yield* orchestrator.recoverDelegatedTasks;
+        const after = (yield* orchestrator.getThreadProjection(c)).subagents.find(
+          (task) => task.childThreadId === child,
+        )!;
+        assert.deepEqual(after, settled);
+        assert.equal(yield* toC, 1);
+        assert.equal((yield* orchestrator.getThreadProjection(c)).runs.length, runsBefore);
+      }),
+    );
+  },
+);
+
 /** Started before an action: once `successor`'s auto takeover ended, the successors still in flight. */
 const autoTakeoverEnded = (successor: ThreadId) =>
   Effect.gen(function* () {
@@ -4899,6 +5029,32 @@ it.layer(layerMcpTest)("t3_thread_send from a moved child", (it) => {
       assert.deepEqual(yield* messagesFromD(e), ["Report to-e"]);
       assert.deepEqual(yield* messagesFromD(a), []);
       assert.deepEqual(yield* messagesFromD(b), []);
+    }),
+  );
+
+  it.effect("task ids from every former owner still resolve after the anchor moved on", () =>
+    Effect.gen(function* () {
+      const { a, b, c, d } = yield* setupMovedChild("mcp-alias");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const original = (yield* orchestrator.getThreadProjection(a)).subagents.find(
+        (task) => task.childThreadId === d,
+      )!;
+      const anchorId = (yield* thread(d)).ownership!.anchorTaskId;
+      assert.isTrue((yield* takeover(b, c)).ok, "B -> C");
+      for (const [owner, taskId] of [
+        [a, original.id],
+        [b, anchorId],
+        [c, anchorId],
+      ] as const)
+        assert.equal(
+          (yield* service.taskStatus(parentScope(owner), taskId)).childThreadId,
+          d,
+          `task_status ${taskId} from ${owner}`,
+        );
+      // The old holders never stop the child; the current owner's anchor is the live one.
+      const refused = yield* service.cancelTask(parentScope(b), { taskId: anchorId } as never);
+      assert.equal(refused.status, "transferred");
     }),
   );
 

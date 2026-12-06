@@ -1852,11 +1852,38 @@ const make = Effect.gen(function* () {
     taskId: NodeId,
   ) {
     let holder = { threadId, taskId };
+    let childThreadId: ThreadId | null = null;
     for (let hop = 0; hop < 8; hop++) {
       const task = (yield* loadTasks(holder.threadId, [holder.taskId])).find(
         (candidate) => candidate.id === holder.taskId && candidate.origin === "app_owned",
       );
+      if (task === undefined && hop === 0) {
+        // An anchor an earlier takeover gave this thread moved on with its child: a successor holds it.
+        let at = threadId;
+        for (let step = 0; step < 8; step++) {
+          const { thread } = yield* loadThreadRecords(at, []);
+          const next = thread.continuedBy;
+          if (next === undefined || next.state !== "effective") return undefined;
+          const held = (yield* loadTasks(next.threadId, [taskId])).some(
+            (candidate) => candidate.id === taskId && candidate.origin === "app_owned",
+          );
+          if (held) return { threadId: next.threadId, taskId };
+          at = next.threadId;
+        }
+        return undefined;
+      }
+      if (task === undefined && hop > 0 && childThreadId !== null) {
+        // A later takeover moved the anchor on with its child: the child names its holder now.
+        const { thread } = yield* threadManagement
+          .getThreadRecords(childThreadId, [])
+          .pipe(Effect.mapError(threadManagementFailure));
+        const ownership = thread.ownership;
+        return ownership === undefined
+          ? holder
+          : { threadId: ownership.ownerThreadId, taskId: ownership.anchorTaskId };
+      }
       if (task?.transferredTo === undefined) return hop === 0 ? undefined : holder;
+      childThreadId = task.childThreadId;
       holder = { threadId: task.transferredTo.threadId, taskId: task.transferredTo.taskId };
     }
     return holder;
@@ -1876,6 +1903,15 @@ const make = Effect.gen(function* () {
         candidate.origin === "app_owned" &&
         candidate.threadId === scope.thread.threadId,
     );
+    if (task === undefined) {
+      const holder = yield* movedTaskHolder(scope.thread.threadId, taskId);
+      if (holder !== undefined && holder.threadId !== scope.thread.threadId)
+        return yield* readTask(
+          { ...scope, thread: { ...scope.thread, threadId: holder.threadId } },
+          holder.taskId,
+          waitTimedOut,
+        );
+    }
     if (task === undefined || (task.childThreadId === null && task.remoteChild === undefined)) {
       return yield* failure(
         "task_not_found",
