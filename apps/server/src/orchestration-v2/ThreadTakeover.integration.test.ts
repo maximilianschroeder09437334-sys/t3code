@@ -1655,7 +1655,14 @@ it.layer(layerForwardTestWithQuestions)("thread takeover guard, forward and reco
         const s = yield* setup(`t15b-${second ? "t" : "s"}`);
         const t = second ? yield* seedSuccessorOf(s, "t15b-t") : undefined;
         const runId = yield* staleRouteResult(s);
-        if (t !== undefined) yield* takeover(s.successor, t);
+        if (t !== undefined) {
+          // The second commit rebinds C's run to T's anchor; that reaction runs on the event
+          // stream, possibly after the commit returns, and validates the owner 8 times too. Let it
+          // give up first, so the forward below is the only holder of the flips it counts.
+          const rebound = yield* flipOwnerEightTimes(s.child);
+          yield* takeover(s.successor, t);
+          if (yield* hasTakeover) yield* Deferred.await(rebound);
+        }
         const taskId = (yield* predecessorTask(s.predecessor, s.child)).id;
         // The owner flips on all 8 validations of the first forward execution, then settles.
         let flips = 0;
