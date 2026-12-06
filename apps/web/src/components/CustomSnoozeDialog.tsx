@@ -2,18 +2,14 @@ import { useEffect, useId, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { create } from "zustand";
 import {
-  localSnoozeDate,
-  localSnoozeTime,
   resolveCustomSnooze,
   type CustomSnoozeInput,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { Button } from "./ui/button";
-import { CalendarIcon, Settings2Icon } from "lucide-react";
-import { Calendar } from "./ui/calendar";
-import { weekStartsOn } from "../timestampFormat";
+import { Settings2Icon } from "lucide-react";
+import { DateTimeFields } from "./ui/date-time-fields";
+import { formatLocalDateTime } from "../lib/dateTimeFields";
 import { useNowMinute } from "../hooks/useNowMinute";
-import { Popover, PopoverTrigger, PopoverPopup } from "./ui/popover";
-import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Toggle, ToggleGroup } from "./ui/toggle-group";
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "./ui/select";
@@ -70,14 +66,14 @@ function CustomSnoozeDialog() {
   // Follows the clock so a dialog left open past midnight stops offering yesterday.
   const today = startOfLocalDay(Date.parse(`${nowMinute}Z`));
   const [mode, setMode] = useState<CustomSnoozeInput["mode"]>("date");
-  const [date, setDate] = useState(initial);
-  const [calendarOpen, setCalendarOpen] = useState(false);
-  const [time, setTime] = useState(localSnoozeTime(initial));
+  const [when, setWhen] = useState(() => formatLocalDateTime(initial));
   const [amount, setAmount] = useState("2");
   const [unit, setUnit] = useState<"minutes" | "hours" | "days">("hours");
   const [error, setError] = useState<string | null>(null);
   const input: CustomSnoozeInput =
-    mode === "date" ? { mode, date: localSnoozeDate(date), time } : { mode, amount, unit };
+    mode === "date"
+      ? { mode, date: when.slice(0, 10), time: when.slice(11) }
+      : { mode, amount, unit };
   return (
     <Dialog
       open
@@ -123,59 +119,18 @@ function CustomSnoozeDialog() {
               </ToggleGroup>
               <div className="flex flex-col gap-4">
                 {mode === "date" ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="flex min-w-0 flex-col gap-2">
-                      <Label htmlFor={`${id}-date`}>Date</Label>
-                      <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-                        <PopoverTrigger
-                          render={
-                            <Button
-                              id={`${id}-date`}
-                              variant="outline"
-                              className="w-full justify-between"
-                            />
-                          }
-                        >
-                          {date.toLocaleDateString(undefined, {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          })}
-                          <CalendarIcon className="size-4 text-muted-foreground" />
-                        </PopoverTrigger>
-                        <PopoverPopup align="start" aria-label="Choose snooze date">
-                          <Calendar
-                            mode="single"
-                            required
-                            selected={date}
-                            defaultMonth={date}
-                            {...(weekStartsOn === undefined ? {} : { weekStartsOn })}
-                            disabled={{ before: today }}
-                            onSelect={(selected) => {
-                              setDate(selected);
-                              setCalendarOpen(false);
-                              setError(null);
-                            }}
-                          />
-                        </PopoverPopup>
-                      </Popover>
-                    </div>
-                    <Label className="flex min-w-0 flex-col items-stretch" htmlFor={`${id}-time`}>
-                      Time
-                      <Input
-                        nativeInput
-                        id={`${id}-time`}
-                        className="h-9 sm:h-8"
-                        type="time"
-                        required
-                        value={time}
-                        onChange={(event) => {
-                          setTime(event.target.value);
-                          setError(null);
-                        }}
-                      />
-                    </Label>
-                  </div>
+                  <DateTimeFields
+                    labels
+                    idPrefix={id}
+                    value={when}
+                    min={today}
+                    dateLabel="Snooze date"
+                    timeLabel="Snooze time"
+                    onChange={(next) => {
+                      setWhen(next);
+                      setError(null);
+                    }}
+                  />
                 ) : (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <NumberField

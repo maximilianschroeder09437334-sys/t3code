@@ -28,7 +28,7 @@ import {
 } from "@t3tools/contracts";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import type { MenuAction } from "@react-native-menu/menu";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
+import { PickerDialog } from "../../components/ui/PickerDialog";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -1131,12 +1131,11 @@ function TaskForm({
                 />
               </Pressable>
               {timePickerOpen ? (
-                <DateTimePicker
+                <PickerDialog
                   value={timePickerValue(draft.schedule.timeOfDay)}
                   mode="time"
-                  display={Platform.OS === "ios" ? "spinner" : "default"}
                   onDismiss={() => setTimePickerOpen(false)}
-                  onValueChange={(_, selected) => {
+                  onConfirm={(selected) => {
                     const timeOfDay = `${String(selected.getHours()).padStart(2, "0")}:${String(selected.getMinutes()).padStart(2, "0")}`;
                     setDraft((current) => ({
                       ...current,
@@ -1221,14 +1220,12 @@ function TaskForm({
                     />
                   </Pressable>
                   {runAtPicker === field ? (
-                    <DateTimePicker
+                    <PickerDialog
                       value={runAt}
                       mode={field}
-                      display={Platform.OS === "ios" ? "spinner" : "default"}
                       onDismiss={() => setRunAtPicker(null)}
-                      onValueChange={(_, selected) => {
-                        // Android shows a dialog that closes on pick; iOS stays inline.
-                        if (Platform.OS === "android") setRunAtPicker(null);
+                      onConfirm={(selected) => {
+                        // Android closes its dialog itself on OK; iOS stays inline.
                         setDraft((current) => ({
                           ...current,
                           schedule: { ...current.schedule, runAt: selected.toISOString() },
