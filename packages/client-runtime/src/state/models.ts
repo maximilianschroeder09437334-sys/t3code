@@ -195,6 +195,10 @@ export interface EnvironmentThreadShell {
   readonly homeAutoWaitActive?: boolean;
   readonly homeAutoWaitCycle?: boolean;
   readonly homeWaitingCount?: number;
+  /** The running thread's todo list, for the step bar; absent from older servers. */
+  readonly homePlanSteps?: OrchestrationV2ThreadShell["homePlanSteps"];
+  /** Context tokens used by the running thread, for the context label; absent from older servers. */
+  readonly homeContextTokens?: number | null;
   readonly homeWaitingOn?: {
     readonly title: string;
     readonly environmentId: string;
@@ -317,6 +321,8 @@ const HOME_SHELL_FIELD_KEYS = [
   "homeAutoWaitCycle",
   "homeWaitingCount",
   "homeWaitingOn",
+  "homePlanSteps",
+  "homeContextTokens",
 ] as const satisfies ReadonlyArray<keyof OrchestrationV2ThreadShell>;
 
 /** The server-derived home* fields a shell carries; older servers omit them, so absent stays absent. */

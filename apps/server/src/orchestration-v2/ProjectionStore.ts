@@ -42,6 +42,7 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ShellThreadStatus,
+  OrchestrationV2HomePlanStep,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
@@ -1957,7 +1958,29 @@ export function threadShellFromProjection(
     activeRun,
     turnItems: projection.turnItems,
   });
+  const homePlanItem =
+    activityRun === null
+      ? undefined
+      : projection.turnItems
+          .filter((item) => item.runId === activityRun.id && item.type === "todo_list")
+          .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+  const homeUsage =
+    activityRun === null || projection.thread.activeProviderThreadId === null
+      ? undefined
+      : projection.providerTurns
+          .filter(
+            (turn) =>
+              turn.providerThreadId === projection.thread.activeProviderThreadId &&
+              turn.tokenUsage !== undefined,
+          )
+          .toSorted(
+            (left, right) =>
+              Date.parse(right.tokenUsage?.updatedAt ?? "") -
+              Date.parse(left.tokenUsage?.updatedAt ?? ""),
+          )[0]?.tokenUsage;
   const home = deriveHomeShellFields({
+    planSteps: homePlanItem?.type === "todo_list" ? homePlanItem.steps : null,
+    contextTokens: homeUsage?.usedTokens ?? null,
     reportTexts: homeReportTexts,
     pendingRuntimeRequest,
     pendingRequestAskText,
@@ -2330,6 +2353,12 @@ type ShellWaitRows = {
   /** Question or approval cards of pending runtime requests, by the request they belong to. */
   readonly requestCardRows: ReadonlyArray<PayloadRow & { readonly runtime_request_id: string }>;
   readonly sessionRows: ReadonlyArray<ShellWaitSessionRow>;
+  readonly planRows: ReadonlyArray<PayloadRow & { readonly thread_id: string }>;
+  readonly usageRows: ReadonlyArray<{
+    readonly thread_id: string;
+    readonly provider_thread_id: string;
+    readonly used_tokens: number | null;
+  }>;
 };
 
 /** What shell reads add for wait state: the latest completed report and provider sessions. */
@@ -2339,6 +2368,14 @@ type ShellWaitInputs = {
   /** Question or approval prompt of each pending runtime request, untrimmed. */
   readonly requestAskTextById: ReadonlyMap<string, string>;
   readonly sessionsByThreadId: ReadonlyMap<string, ReadonlyArray<ShellWaitSessionRow>>;
+  /** Todo list and context tokens of threads with a running run, for Home's progress. */
+  readonly progressByThreadId: ReadonlyMap<
+    string,
+    {
+      readonly planSteps: ReadonlyArray<OrchestrationV2HomePlanStep> | null;
+      readonly contextTokens: number | null;
+    }
+  >;
 };
 
 const PROVIDER_SESSION_STATUSES = new Set<string>([
@@ -2362,6 +2399,7 @@ function shellHomeFromRow(input: {
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly waitInputs: ShellWaitInputs;
 }): HomeShellFields {
+  const progress = input.waitInputs.progressByThreadId.get(input.thread.id);
   // Same currency rule as the in-memory shell's isHomeReportCurrent.
   const reportIsCurrent =
     input.latestRunStatus === "completed" &&
@@ -2372,6 +2410,8 @@ function shellHomeFromRow(input: {
         DateTime.toEpochMillis(input.latestRunCompletedAt));
   const handoff = input.thread.handoffTransfer;
   return deriveHomeShellFields({
+    planSteps: progress?.planSteps ?? null,
+    contextTokens: progress?.contextTokens ?? null,
     reportTexts:
       reportIsCurrent && input.latestRunId !== null
         ? (input.waitInputs.reportTextsByRunId.get(input.latestRunId) ?? [])
@@ -8873,7 +8913,57 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               FROM orchestration_v2_projection_provider_sessions
               WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
             `;
-      return { reportRows, requestCardRows, sessionRows } satisfies ShellWaitRows;
+      // Home's step bar and context label only read threads with a running run.
+      const runningRows = rows.filter(
+        (row) =>
+          row.latest_run_id !== null &&
+          (row.activity_run_status === "preparing" ||
+            row.activity_run_status === "starting" ||
+            row.activity_run_status === "running" ||
+            row.activity_run_status === "waiting"),
+      );
+      const planRows =
+        runningRows.length === 0
+          ? []
+          : yield* sql<PayloadRow & { readonly thread_id: string }>`
+              SELECT thread_id, payload_json
+              FROM orchestration_v2_projection_turn_items
+              WHERE run_id IN (SELECT value FROM json_each(${encodeIdList(runningRows.map((row) => row.latest_run_id!))}))
+                AND type = 'todo_list'
+              ORDER BY thread_id, ordinal DESC
+            `;
+      const activeProviderThreadIds = runningRows.flatMap((row) => {
+        try {
+          const id = (JSON.parse(row.payload_json) as { activeProviderThreadId?: unknown })
+            .activeProviderThreadId;
+          return typeof id === "string" ? [id] : [];
+        } catch {
+          return [];
+        }
+      });
+      const usageRows =
+        activeProviderThreadIds.length === 0
+          ? []
+          : yield* sql<{
+              readonly thread_id: string;
+              readonly provider_thread_id: string;
+              readonly used_tokens: number | null;
+            }>`
+              SELECT thread_id, provider_thread_id,
+                json_extract(payload_json, '$.tokenUsage.usedTokens') AS used_tokens,
+                MAX(julianday(json_extract(payload_json, '$.tokenUsage.updatedAt'))) AS used_at
+              FROM orchestration_v2_projection_provider_turns
+              WHERE provider_thread_id IN (SELECT value FROM json_each(${encodeIdList(activeProviderThreadIds)}))
+                AND json_extract(payload_json, '$.tokenUsage') IS NOT NULL
+              GROUP BY provider_thread_id
+            `;
+      return {
+        reportRows,
+        requestCardRows,
+        sessionRows,
+        planRows,
+        usageRows,
+      } satisfies ShellWaitRows;
     });
 
     const shellWaitInputsFromRows = Effect.fnUntraced(function* (rows: ShellWaitRows) {
@@ -8918,10 +9008,38 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         existing.push(row);
         sessionsByThreadId.set(row.thread_id, existing);
       }
+      const progressByThreadId = new Map<
+        string,
+        {
+          planSteps: ReadonlyArray<OrchestrationV2HomePlanStep> | null;
+          contextTokens: number | null;
+        }
+      >();
+      // Rows arrive newest first per thread, so the first todo list is the current one.
+      for (const row of rows.planRows) {
+        if (progressByThreadId.get(row.thread_id)?.planSteps != null) continue;
+        const item = yield* decodeTurnItemPayload(row.payload_json).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (item?.type !== "todo_list") continue;
+        const current = progressByThreadId.get(row.thread_id);
+        progressByThreadId.set(row.thread_id, {
+          planSteps: item.steps,
+          contextTokens: current?.contextTokens ?? null,
+        });
+      }
+      for (const row of rows.usageRows) {
+        const current = progressByThreadId.get(row.thread_id);
+        progressByThreadId.set(row.thread_id, {
+          planSteps: current?.planSteps ?? null,
+          contextTokens: row.used_tokens,
+        });
+      }
       return {
         reportTextsByRunId,
         requestAskTextById,
         sessionsByThreadId,
+        progressByThreadId,
       } satisfies ShellWaitInputs;
     });
 
