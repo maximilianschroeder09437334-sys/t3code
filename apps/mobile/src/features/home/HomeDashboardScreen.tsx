@@ -793,74 +793,6 @@ function HomeDashboardRow(props: {
                   }
                   regenerating={thread.titleRegeneration != null}
                 />
-                <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
-                  {hasUnsentDraft ? <ThreadDraftTag /> : null}
-                  {props.waitingCount ? (
-                    <Text className="rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">
-                      {props.waitingCount}{" "}
-                      {props.waitingCount === 1
-                        ? "thread waiting on this"
-                        : "threads waiting on this"}
-                    </Text>
-                  ) : null}
-                  {chainLabel === null ? null : (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${chainLabel} in this chain`}
-                      accessibilityState={{ expanded: chainOpen }}
-                      onPress={(event) => {
-                        event.stopPropagation();
-                        setChainOpen((open) => !open);
-                      }}
-                      className="flex-row items-center gap-1 rounded-md border border-border px-1.5 py-px"
-                    >
-                      <SymbolView
-                        name={chainOpen ? "chevron.up" : "chevron.down"}
-                        size={9}
-                        tintColorClassName="accent-icon-muted"
-                        type="monochrome"
-                      />
-                      <Text className="text-2xs text-foreground-muted">{chainLabel}</Text>
-                    </Pressable>
-                  )}
-                  {contextLabel === null ? null : (
-                    <Text
-                      accessibilityLabel={`Context ${contextLabel.text} tokens`}
-                      className={`text-xs ${CONTEXT_TONE_COLOR[contextLabel.tone]}`}
-                    >
-                      {contextLabel.text}
-                    </Text>
-                  )}
-                  {props.hasQueuedMessages ? <QueuedMessageIcon selected={props.selected} /> : null}
-                  {thread.pinnedAt != null ? (
-                    <SymbolView
-                      name="pin"
-                      size={11}
-                      tintColorClassName="accent-icon-muted"
-                      type="monochrome"
-                    />
-                  ) : null}
-                  <ThreadRowStatusBadge
-                    thread={thread}
-                    selected={props.selected}
-                    wokeAt={props.wokeAt}
-                    onAcknowledgeWoke={acknowledgeWoke}
-                    fallback={
-                      <Text
-                        className={`${hasSeenDone ? "text-foreground-muted" : sectionColor[props.section]} text-xs`}
-                      >
-                        {props.timeLabel(thread, props.section, props.now)}
-                      </Text>
-                    }
-                  />
-                </View>
-                {props.searchMatch ? (
-                  <ThreadSearchMatchExcerpt
-                    match={props.searchMatch}
-                    query={props.searchQuery}
-                    selected={props.selected}
-                  />
-                ) : null}
                 <ThreadRowMetaLine
                   thread={thread}
                   selected={props.selected}
@@ -870,11 +802,83 @@ function HomeDashboardRow(props: {
                   providerInstance={props.providerInstance}
                   providers={props.providers}
                   pr={pr}
+                  leading={
+                    <>
+                      {hasUnsentDraft ? <ThreadDraftTag /> : null}
+                      {props.waitingCount ? (
+                        <Text className="rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">
+                          {props.waitingCount}{" "}
+                          {props.waitingCount === 1
+                            ? "thread waiting on this"
+                            : "threads waiting on this"}
+                        </Text>
+                      ) : null}
+                      {chainLabel === null ? null : (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${chainLabel} in this chain`}
+                          accessibilityState={{ expanded: chainOpen }}
+                          onPress={(event) => {
+                            event.stopPropagation();
+                            setChainOpen((open) => !open);
+                          }}
+                          className="flex-row items-center gap-1 rounded-md border border-border px-1.5 py-px"
+                        >
+                          <SymbolView
+                            name={chainOpen ? "chevron.up" : "chevron.down"}
+                            size={9}
+                            tintColorClassName="accent-icon-muted"
+                            type="monochrome"
+                          />
+                          <Text className="text-2xs text-foreground-muted">{chainLabel}</Text>
+                        </Pressable>
+                      )}
+                      {contextLabel === null ? null : (
+                        <Text
+                          accessibilityLabel={`Context ${contextLabel.text} tokens`}
+                          className={`text-xs ${CONTEXT_TONE_COLOR[contextLabel.tone]}`}
+                        >
+                          {contextLabel.text}
+                        </Text>
+                      )}
+                      {props.hasQueuedMessages ? (
+                        <QueuedMessageIcon selected={props.selected} />
+                      ) : null}
+                      {thread.pinnedAt != null ? (
+                        <SymbolView
+                          name="pin"
+                          size={11}
+                          tintColorClassName="accent-icon-muted"
+                          type="monochrome"
+                        />
+                      ) : null}
+                      <ThreadRowStatusBadge
+                        thread={thread}
+                        selected={props.selected}
+                        wokeAt={props.wokeAt}
+                        onAcknowledgeWoke={acknowledgeWoke}
+                        fallback={
+                          <Text
+                            className={`${hasSeenDone ? "text-foreground-muted" : sectionColor[props.section]} text-xs`}
+                          >
+                            {props.timeLabel(thread, props.section, props.now)}
+                          </Text>
+                        }
+                      />
+                    </>
+                  }
                   onOpenPullRequests={() => {
                     close();
                     if (pr) props.onOpenPullRequests(thread, pr);
                   }}
                 />
+                {props.searchMatch ? (
+                  <ThreadSearchMatchExcerpt
+                    match={props.searchMatch}
+                    query={props.searchQuery}
+                    selected={props.selected}
+                  />
+                ) : null}
                 {/* Only rows that need you read the thread's requests; that subscribes to the thread. */}
                 {props.block === "needs" ? <HomeDashboardRequest thread={thread} /> : null}
                 {props.block === "needs" && thread.homeAskText ? (
