@@ -3676,7 +3676,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const held = yield* projectionStore.getHeldQueuedRuns(threadId);
     const sentSince = (run: OrchestrationV2Run) =>
       DateTime.toEpochMillis(run.requestedAt) >= heldSinceMillis;
-    if (!held.some(sentSince)) return;
+    // A hook correction queued during the update is the thread's own next turn: the restart's
+    // hold must not strand it, whoever else sent something.
+    const isHookContinuation = (run: OrchestrationV2Run) =>
+      run.hookContinuationOfRunId !== undefined;
+    if (!held.some((run) => sentSince(run) || isHookContinuation(run))) return;
     const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "messages"], {
       messageIds: held.map((run) => run.userMessageId),
     });
@@ -3686,7 +3690,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const heldSends = held.filter((run) => userSends.has(run.userMessageId));
     const lastSentSince = Math.max(-1, ...heldSends.filter(sentSince).map((run) => run.ordinal));
-    const released = heldSends.filter((run) => run.ordinal <= lastSentSince);
+    const released = held.filter(
+      (run) =>
+        isHookContinuation(run) ||
+        (userSends.has(run.userMessageId) && run.ordinal <= lastSentSince),
+    );
     if (released.length === 0) return;
     const now = yield* DateTime.now;
     yield* writeSystemEvents(
@@ -7391,7 +7399,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             latestRootProviderFailure(hookSource, projection.turnItems)?.code === "hook_blocked"
           )) ||
         latestExecutedRun(projection.runs)?.id !== hookSource.id ||
-        projection.runs.some((run) => run.status === "queued") ||
+        // A held queue waits for a person and a hook correction goes first, so neither
+        // may drop the continuation; only a queued run that is about to start supersedes it.
+        (hookSource.status === "completed" &&
+          projection.runs.some((run) => run.status === "queued" && run.queueHeld !== true)) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         projection.thread.settledOverride === "settled" ||
@@ -8434,11 +8445,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (heldRunsToRelease.length === 0 &&
           queueIsHeld &&
           !wakeSkipsHold &&
+          hookSource === undefined &&
           queuedRunStop?.skipsHeldQueue !== true)
           ? { queueHeld: true }
           : {}),
         queuePosition:
-          queuedRunStop !== undefined
+          queuedRunStop !== undefined || hookSource !== undefined
             ? 1
             : (steerFollowUpQueuePosition ?? nextQueuePosition(projection.runs)),
         requestedAt: now,

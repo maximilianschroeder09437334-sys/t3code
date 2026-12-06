@@ -2,8 +2,10 @@
 export const AGENT_STEP_PREFIX = "T3";
 const AGENT_STEP_OWNERS = new Set([AGENT_STEP_PREFIX.toLowerCase(), "codex"]);
 
-/** Extract the owner of the first explicit handoff step without interpreting its meaning. */
-export function handoffFirstStepOwner(text: string): "codex" | "maxi" | "other" | null {
+type FirstStep = { readonly owner: "codex" | "maxi" | "other"; readonly body: string };
+
+/** The first explicit handoff step, without interpreting its meaning. */
+function firstNextStep(text: string): FirstStep | null {
   let inFence = false;
   let inSteps = false;
   for (const raw of text.split(/\r?\n/)) {
@@ -23,10 +25,33 @@ export function handoffFirstStepOwner(text: string): "codex" | "maxi" | "other" 
     const step = /^(?:1[.)]|[-*])\s+(?:\*\*)?([^:\n*]+?)(?:\*\*)?:(?:\*\*)?(?:\s|$)/.exec(line);
     if (!step) return null;
     const owner = step[1]!.trim().toLowerCase();
-    if (AGENT_STEP_OWNERS.has(owner)) return "codex";
-    return owner === "maxi" ? owner : "other";
+    const body = line.slice(step[0].length).trim();
+    if (AGENT_STEP_OWNERS.has(owner)) return { owner: "codex", body };
+    return { owner: owner === "maxi" ? owner : "other", body };
   }
   return null;
+}
+
+/** Extract the owner of the first explicit handoff step without interpreting its meaning. */
+export function handoffFirstStepOwner(text: string): "codex" | "maxi" | "other" | null {
+  return firstNextStep(text)?.owner ?? null;
+}
+
+/**
+ * The first step hands the work to Maxi: a `Maxi:` step, or an agent step that only waits for
+ * him. "Nothing needed" is the normal way to end a finished task, not a wait. The caller
+ * decides whether a survey is open or the wait is a real T3 WAIT on another thread.
+ */
+export function handoffFirstStepWaitsOnUser(text: string): boolean {
+  const step = firstNextStep(text);
+  if (step === null || step.owner === "other") return false;
+  if (/\b(?:nothing|none|no action|not needed|no input)\b/i.test(step.body)) return false;
+  return (
+    step.owner === "maxi" ||
+    /\b(?:wait(?:ing)?\s+(?:for|on)|await(?:ing)?|blocked\s+(?:on|by)|until|once|after)\s+maxi\b/i.test(
+      step.body,
+    )
+  );
 }
 
 /** Conservatively leave a handoff alone when it explicitly asks the user to act. */

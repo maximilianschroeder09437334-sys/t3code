@@ -50,6 +50,7 @@ import * as HookStagingManager from "../hooks/HookStagingManager.ts";
 import {
   AGENT_STEP_PREFIX,
   handoffFirstStepOwner,
+  handoffFirstStepWaitsOnUser,
   handoffNeedsUser,
   userRequestedFullStopHold,
 } from "../hooks/HandoffNextStep.ts";
@@ -1164,6 +1165,13 @@ export const layer: Layer.Layer<
             files: installResult.success,
           });
         }
+        // A first step that waits on Maxi without an open survey or a real T3 WAIT belongs to the
+        // agent: the continuation tells it to do the work or ask a survey. The continuation
+        // itself rechecks open requests, Stop and its caps.
+        const agentOwnedUserWait =
+          !decision.continueWork &&
+          handoffFirstStepWaitsOnUser(finalText) &&
+          !handoffIsThreadWait(finalText);
         const stageWorkspaceRoot = decision.continueWork
           ? HookStagingManager.getActiveHookStageSession(input.threadId, input.runId)?.workspaceRoot
           : undefined;
@@ -1181,7 +1189,7 @@ export const layer: Layer.Layer<
         return rememberTurnHookResult(key, {
           allowed: true,
           messages: decision.messages,
-          ...(decision.continueWork ? { continueWork: true } : {}),
+          ...(decision.continueWork || agentOwnedUserWait ? { continueWork: true } : {}),
           ...(stageWorkspaceRoot === undefined ? {} : { stageWorkspaceRoot }),
         });
       });

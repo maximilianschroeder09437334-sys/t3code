@@ -7,12 +7,20 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
-import { AGENT_STEP_PREFIX, userRequestedPauseOrWait } from "../hooks/HandoffNextStep.ts";
+import {
+  AGENT_STEP_PREFIX,
+  handoffFirstStepWaitsOnUser,
+  userRequestedPauseOrWait,
+} from "../hooks/HandoffNextStep.ts";
+import { handoffIsThreadWait } from "../hooks/HandoffThreadRouting.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
 const MAX_HOOK_CONTINUATIONS = 2;
 const CONTINUE_PROMPT =
   "Your first next step is assigned to you. Continue the user's requested work now when possible. A Full Stop permits preparation and validation in staging only: do not install staged files, make live project edits, or deliver. Honor an explicit user Stop or pause, pending approvals, the selected permission mode, and genuine blockers. If you cannot proceed without the user, explain the concrete blocker. Keep staged changes and validate them before installation.";
+
+const USER_WAIT_PROMPT =
+  'Your first next step waits on Maxi, but no survey is open and no thread is waiting, so it is yours. Do the work yourself now: finish everything you can without him, including checks, builds and fixes. Only a real blocker (a decision, secret, approval or check only he can do) may wait, and it must be asked as a survey (AskUserQuestion), never written as a "Maxi:" step. Honor an explicit user Stop or pause, pending approvals and the selected permission mode. If everything is truly done, reply briefly and end with "Maxi: nothing needed right now."';
 
 /** Durable effects may replay: the message and command IDs are tied to the source run. */
 export const continueHookRun = Effect.fn("HookContinuation.continueHookRun")(
@@ -80,6 +88,26 @@ export const continueHookRun = Effect.fn("HookContinuation.continueHookRun")(
     });
     const originalMessage = original.messages.find((message) => message.id === root.userMessageId);
     if (!originalMessage || userRequestedPauseOrWait(originalMessage.text)) return;
+    // A completed report whose first step waits on Maxi is agent work unless a survey is open.
+    let userWait = false;
+    if (hookFailure === undefined) {
+      const reported = yield* threads.getThreadRecords(input.threadId, ["turnItems"], {
+        turnItemRunIds: [input.sourceRunId],
+      });
+      const finalText = (reported.turnItems ?? [])
+        .filter((item) => item.type === "assistant_message")
+        .toSorted((left, right) => left.ordinal - right.ordinal)
+        .at(-1)?.text;
+      userWait =
+        finalText !== undefined &&
+        handoffFirstStepWaitsOnUser(finalText) &&
+        !handoffIsThreadWait(finalText);
+      if (userWait) {
+        const requests = yield* threads.getThreadRecords(input.threadId, ["runtimeRequests"]);
+        if ((requests.runtimeRequests ?? []).some((request) => request.status === "pending"))
+          return;
+      }
+    }
     yield* threads.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(`command:hook-continuation:${input.sourceRunId}`),
@@ -87,7 +115,7 @@ export const continueHookRun = Effect.fn("HookContinuation.continueHookRun")(
       messageId,
       text:
         hookFailure === undefined
-          ? `${input.messages?.filter(Boolean).length ? `Hook feedback:\n${input.messages.filter(Boolean).join("\n")}\n\n` : ""}${CONTINUE_PROMPT}`
+          ? `${input.messages?.filter(Boolean).length ? `Hook feedback:\n${input.messages.filter(Boolean).join("\n")}\n\n` : ""}${userWait ? USER_WAIT_PROMPT : CONTINUE_PROMPT}`
           : `A turn-end hook blocked the previous output. Correct it to follow the hook's rule below.\n\nWhat went wrong:\n${input.messages?.filter(Boolean).join("\n") || (hookFailure.type === "error" ? hookFailure.failure.message : "")}\n\nRead the applicable AGENTS.md and fix the output. Agent steps start with ${AGENT_STEP_PREFIX}:. Route another chat as ${AGENT_STEP_PREFIX}: followed by its exact thread reference and task; use ${AGENT_STEP_PREFIX}: WAIT on for a real wait. Do not perform another thread's task, bypass approvals or resume stopped work.`,
       notification: {
         source: { kind: "system" },
