@@ -15,15 +15,10 @@ import { useState } from "react";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
+import { DateTimeFields } from "../ui/date-time-fields";
 import { PaceIcon, useResetPlan } from "./UsageLimits";
 
 const HOUR = 3_600_000;
-
-function toLocalInputValue(ms: number): string {
-  const date = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
-  return date.toISOString().slice(0, 16);
-}
 
 /** Picks which reset credit will be used and when; it only moves the planned pace line, T3 never redeems it. */
 export function ResetPlanner({
@@ -158,17 +153,15 @@ function ResetPlannerBody({
             in {hours} h
           </Button>
         ))}
-        <Input
-          type="datetime-local"
-          size="compact"
-          aria-label="Planned reset time"
-          className="w-44"
-          min={toLocalInputValue(now)}
-          {...(weekly.resetsAt === undefined
-            ? {}
-            : { max: toLocalInputValue(Date.parse(weekly.resetsAt)) })}
+        <DateTimeFields
+          size="xs"
+          dateLabel="Planned reset date"
+          timeLabel="Planned reset time"
+          className="w-64 max-w-full"
+          min={new Date(now)}
+          {...(weekly.resetsAt === undefined ? {} : { max: new Date(Date.parse(weekly.resetsAt)) })}
           value={customTime}
-          onChange={(event) => setCustomTime(event.target.value)}
+          onChange={setCustomTime}
         />
         <Button
           size="xs"

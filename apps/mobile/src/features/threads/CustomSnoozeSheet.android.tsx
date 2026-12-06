@@ -31,6 +31,7 @@ import { useEffect, useState } from "react";
 import { AppState, useWindowDimensions } from "react-native";
 
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
+import { pickerElementColors } from "../../components/ui/pickerColors";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import {
@@ -94,35 +95,7 @@ export function CustomSnoozeSheet(props: Props) {
     props.onSnooze(snoozedUntil);
     props.onClose();
   };
-  const pickerColors = {
-    containerColor: colors["--color-card-alt"],
-    titleContentColor: colors["--color-foreground-secondary"],
-    headlineContentColor: colors["--color-foreground"],
-    weekdayContentColor: colors["--color-foreground-secondary"],
-    subheadContentColor: colors["--color-foreground"],
-    navigationContentColor: colors["--color-foreground"],
-    yearContentColor: colors["--color-foreground"],
-    dayContentColor: colors["--color-foreground"],
-    currentYearContentColor: colors["--color-primary"],
-    selectedYearContainerColor: colors["--color-primary"],
-    selectedYearContentColor: colors["--color-primary-foreground"],
-    selectedDayContainerColor: colors["--color-primary"],
-    selectedDayContentColor: colors["--color-primary-foreground"],
-    todayContentColor: colors["--color-primary"],
-    todayDateBorderColor: colors["--color-primary"],
-    dividerColor: colors["--color-border"],
-    clockDialColor: colors["--color-secondary"],
-    clockDialSelectedContentColor: colors["--color-primary-foreground"],
-    clockDialUnselectedContentColor: colors["--color-secondary-foreground"],
-    selectorColor: colors["--color-primary"],
-    periodSelectorSelectedContainerColor: colors["--color-secondary"],
-    periodSelectorSelectedContentColor: colors["--color-secondary-foreground"],
-    periodSelectorUnselectedContentColor: colors["--color-foreground"],
-    timeSelectorSelectedContainerColor: colors["--color-secondary"],
-    timeSelectorSelectedContentColor: colors["--color-secondary-foreground"],
-    timeSelectorUnselectedContainerColor: colors["--color-card"],
-    timeSelectorUnselectedContentColor: colors["--color-foreground"],
-  };
+  const pickerColors = pickerElementColors(colors);
   return (
     // Recycled thread rows can detach a zero-sized native dialog host.
     <OverlayPortal>

@@ -123,6 +123,8 @@ import {
   type ScheduleMode,
   type WorkspaceMode,
 } from "./scheduledTasksSettings.logic";
+import { DateTimeFields } from "../ui/date-time-fields";
+import { TimeField } from "../ui/time-picker";
 import { Label } from "../ui/label";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../ui/menu";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
@@ -2153,35 +2155,28 @@ function ScheduledTaskEditorForm({
               </div>
             ) : draft.scheduleMode === "once" ? (
               <div className="flex items-center gap-2">
-                <Label htmlFor="scheduled-task-run-at">Run on</Label>
-                <Input
-                  type="datetime-local"
-                  id="scheduled-task-run-at"
-                  nativeInput
-                  className="w-56"
+                <Label htmlFor="scheduled-task-run-at-date">Run on</Label>
+                <DateTimeFields
+                  idPrefix="scheduled-task-run-at"
+                  className="w-80 max-w-full"
                   value={draft.runAt}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, runAt: event.target.value }))
-                  }
+                  onChange={(runAt) => setDraft((current) => ({ ...current, runAt }))}
                 />
               </div>
             ) : draft.scheduleMode === "fixed" ? (
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
                   <Label htmlFor="scheduled-task-time">Run at</Label>
-                  <Input
-                    type="time"
-                    id="scheduled-task-time"
-                    aria-describedby={
-                      runAtZone === undefined ? undefined : "scheduled-task-time-zone"
-                    }
-                    nativeInput
-                    className="w-32"
-                    value={draft.timeOfDay}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, timeOfDay: event.target.value }))
-                    }
-                  />
+                  <div className="w-36">
+                    <TimeField
+                      id="scheduled-task-time"
+                      {...(runAtZone === undefined
+                        ? {}
+                        : { "aria-describedby": "scheduled-task-time-zone" })}
+                      value={draft.timeOfDay}
+                      onChange={(timeOfDay) => setDraft((current) => ({ ...current, timeOfDay }))}
+                    />
+                  </div>
                   {runAtZone === undefined ? null : (
                     <span id="scheduled-task-time-zone" className="text-xs text-muted-foreground">
                       {runAtZone}
