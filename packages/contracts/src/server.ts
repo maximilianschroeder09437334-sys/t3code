@@ -705,6 +705,12 @@ export const SafeUpdateStatus = Schema.Struct({
   targetVersion: TrimmedNonEmptyString,
   /** Rounded to whole minutes; null while it cannot be told yet. */
   etaSeconds: Schema.NullOr(NonNegativeInt),
+  /**
+   * When T3 is expected back, to the whole minute. Sent before the server goes down, so clients
+   * can keep showing "back ~HH:MM" and a countdown while it is closed. Absent while unknown and
+   * from older servers.
+   */
+  backAt: Schema.optionalKey(IsoDateTime),
   /** When new runs started to be held; absent before that. */
   holdingSince: Schema.optionalKey(IsoDateTime),
   /**
@@ -716,6 +722,14 @@ export const SafeUpdateStatus = Schema.Struct({
   ),
 });
 export type SafeUpdateStatus = typeof SafeUpdateStatus.Type;
+
+/** Why the last update did not install, for the Details button of the "Update failed" notice. */
+export const SafeUpdateFailure = Schema.Struct({
+  targetVersion: TrimmedNonEmptyString,
+  /** What the watchdog and the server recorded; may be long and span lines. */
+  detail: Schema.String,
+});
+export type SafeUpdateFailure = typeof SafeUpdateFailure.Type;
 
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
@@ -788,6 +802,8 @@ export const ServerConfig = Schema.Struct({
    * before the server restarted until the new server's first event says otherwise.
    */
   safeUpdate: Schema.optional(SafeUpdateStatus),
+  /** Stream-only like `safeUpdate`: why the last update was rolled back or failed. */
+  safeUpdateFailure: Schema.optional(SafeUpdateFailure),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 
@@ -927,6 +943,8 @@ export type ServerConfigStreamUsageLimitSourcesUpdatedEvent =
 export const ServerConfigSafeUpdatePayload = Schema.Struct({
   /** Null once the update ended. */
   status: Schema.NullOr(SafeUpdateStatus),
+  /** Absent from older servers and while no update failed. */
+  failure: Schema.optionalKey(Schema.NullOr(SafeUpdateFailure)),
 });
 export type ServerConfigSafeUpdatePayload = typeof ServerConfigSafeUpdatePayload.Type;
 

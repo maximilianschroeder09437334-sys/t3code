@@ -5,6 +5,7 @@ import {
   CommandId,
   MessageId,
   type OrchestrationV2ThreadShell,
+  type SafeUpdateFailure,
   type SafeUpdateStatus,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -41,6 +42,16 @@ import { UPDATE_WATCHDOG_PS1 } from "./watchdogScript.ts";
 const isSafeUpdateError = Schema.is(Intent.SafeUpdateError);
 const MINUTE = 60_000;
 
+/** Steer failures that mean the message never landed, so a queued copy is the only copy. */
+const STEER_REFUSALS: ReadonlySet<string> = new Set([
+  // The turn ended (or another one started) between the snapshot and the steer.
+  "ThreadManagementNoSteerableRunError",
+  "ThreadManagementThreadNotInterruptibleError",
+  "OrchestratorCommandRejectedError",
+  "OrchestratorCommandPreviouslyRejectedError",
+]);
+const isSteerRefusal = (error: { readonly _tag: string }) => STEER_REFUSALS.has(error._tag);
+
 export interface SafeUpdateStartInput {
   /** Absent when the user started the update from Settings. */
   readonly issuingThreadId?: ThreadId;
@@ -64,12 +75,16 @@ export class SafeUpdateHost extends Context.Service<
     readonly platform: NodeJS.Platform;
     readonly defaultInstallDir: Option.Option<string>;
     readonly fileVersion: (file: string) => Effect.Effect<Option.Option<string>>;
+    /** Whether this server runs elevated; a Limited task cannot see or close an elevated T3. */
+    readonly isElevated: Effect.Effect<boolean>;
     readonly launchWatchdog: (input: WatchdogLaunch) => Effect.Effect<void, Intent.SafeUpdateError>;
   }
 >()("t3/safeUpdate/SafeUpdateService/SafeUpdateHost") {}
 
 export interface WatchdogLaunch {
   readonly taskName: string;
+  /** Highest when the server is elevated, so the watchdog can close it; Limited otherwise. */
+  readonly runLevel: "Limited" | "Highest";
   /** The embedded launcher. */
   readonly scriptFile: string;
   readonly planFile: string;
@@ -118,6 +133,8 @@ export class SafeUpdateService extends Context.Service<
     readonly consumePending: Effect.Effect<void>;
     /** What clients show of the running update: the current value first, then each change. */
     readonly statusChanges: Stream.Stream<SafeUpdateStatus | null>;
+    /** Why the last update was rolled back or failed; null before one did. */
+    readonly failureChanges: Stream.Stream<SafeUpdateFailure | null>;
   }
 >()("t3/safeUpdate/SafeUpdateService") {}
 
@@ -140,6 +157,7 @@ const sameStatus = (left: SafeUpdateStatus | null, right: SafeUpdateStatus | nul
     left.phase === right.phase &&
     left.targetVersion === right.targetVersion &&
     left.etaSeconds === right.etaSeconds &&
+    left.backAt === right.backAt &&
     left.holdingSince === right.holdingSince &&
     JSON.stringify(left.waitingFor) === JSON.stringify(right.waitingFor));
 
@@ -170,6 +188,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const journalLock = yield* Semaphore.make(1);
   const driving = yield* Ref.make(false);
   const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
+  const failureRef = yield* SubscriptionRef.make<SafeUpdateFailure | null>(null);
   const publishStatus = Effect.fn("SafeUpdateService.publishStatus")(function* (
     intent: Intent.SafeUpdateIntent | null,
     now: number,
@@ -187,6 +206,18 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           });
     const current = yield* SubscriptionRef.get(statusRef);
     if (!sameStatus(current, next)) yield* SubscriptionRef.set(statusRef, next);
+    // The reason outlives the update: the notice's Details button opens it after T3 is back.
+    const outcome = intent?.outcome;
+    if (
+      intent !== null &&
+      outcome !== undefined &&
+      (outcome.result === "rolled_back" || outcome.result === "failed")
+    ) {
+      const failure = { targetVersion: intent.targetVersion, detail: outcome.detail };
+      const previous = yield* SubscriptionRef.get(failureRef);
+      if (previous?.targetVersion !== failure.targetVersion || previous.detail !== failure.detail)
+        yield* SubscriptionRef.set(failureRef, failure);
+    }
   });
   const services = yield* Effect.context<
     ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
@@ -233,21 +264,34 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     waiting.map((thread) => `${thread.title} (${thread.reason})`).join(", ");
   const busyList = (observation: Observation) => listOf(busyThreads(observation));
 
+  /**
+   * A thread the update can reach: one mid-turn, or one whose only activity is live subagents or
+   * background jobs. A thread waiting on an approval answers nothing until a person acts.
+   */
+  const reachable = (shell: Shell) =>
+    shell.activeRunId !== null || (shell.pendingBackgroundTasks ?? []).length > 0;
+
   const send = (
     intent: Intent.SafeUpdateIntent,
     threadId: ThreadId,
     kind: string,
     text: string,
     outcome: "updated" | "completed" | "failed" = "updated",
+    /** The thread's shell when it may be mid-turn: the message then steers into that turn. */
+    live?: Shell,
   ) => {
     // A fresh ETA round after a postponement is a new set of messages, not a repeat of the first.
     const key = `${intent.id}:${kind}${(intent.round ?? 0) === 0 ? "" : `-r${intent.round}`}:${threadId}`;
-    return threads
-      .dispatch({
+    // Queued behind the turn, a notice is only read once that turn ends, which can be hours; a
+    // thread in the middle of a long turn never answered the ETA request. Notifications may only
+    // be queued (the orchestrator rejects a steered one), so a mid-turn thread gets a plain
+    // steered message instead, and the queued notification stays the fallback.
+    const queued = (suffix: string) =>
+      threads.dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`command:safe-update:${key}`),
+        commandId: CommandId.make(`command:safe-update:${key}${suffix}`),
         threadId,
-        messageId: MessageId.make(`message:safe-update:${key}`),
+        messageId: MessageId.make(`message:safe-update:${key}${suffix}`),
         text,
         notification: {
           source: { kind: "system" },
@@ -255,21 +299,48 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           summary: `T3 Code update to ${intent.targetVersion}`,
         },
         attachments: [],
-        // Notifications may only be queued; a steered one is rejected by the orchestrator. So a
-        // notice reaches a thread mid-turn only once that turn ends; the postponed wait covers
-        // the gap. Steering one in would need the orchestrator to accept steered notifications.
         dispatchMode: { type: "queue_after_active" },
         createdBy: "agent",
         creationSource: "server",
-      })
-      .pipe(
-        Effect.as(true),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("safe update: message not delivered", { threadId, kind, cause }).pipe(
-            Effect.as(false),
-          ),
+      });
+    const activeRunId = live?.activeRunId ?? null;
+    const delivery =
+      live === undefined || activeRunId === null
+        ? queued("")
+        : threads
+            .sendToThread({
+              projectId: live.projectId,
+              threadId,
+              commandId: CommandId.make(`command:safe-update:${key}`),
+              messageId: MessageId.make(`message:safe-update:${key}`),
+              expectedRunId: activeRunId,
+              text,
+              attachments: [],
+              mode: "steer",
+              createdBy: "agent",
+              creationSource: "server",
+            })
+            .pipe(
+              // Only a clear refusal means the steer never landed. Anything else (a timeout, a
+              // projection read after the accept) may have delivered it, so a queued copy would
+              // be a second one; it is reported as undelivered and the retry reuses this command
+              // id, which the orchestrator answers from its receipt.
+              Effect.catchIf(isSteerRefusal, (error) =>
+                Effect.logWarning("safe update: steering refused, queueing instead", {
+                  threadId,
+                  kind,
+                  reason: error._tag,
+                }).pipe(Effect.andThen(queued(":queued"))),
+              ),
+            );
+    return delivery.pipe(
+      Effect.as(true),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("safe update: message not delivered", { threadId, kind, cause }).pipe(
+          Effect.as(false),
         ),
-      );
+      ),
+    );
   };
 
   /** Ends the hold. The update's restart held what people sent since it began; that goes too. */
@@ -304,16 +375,16 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   ) {
     const known = new Set(intent.threads.map((thread) => thread.threadId));
     const joined = Array.from(observation.shells.values())
-      .filter((shell) => shell.activeRunId !== null && !known.has(shell.id))
+      .filter((shell) => reachable(shell) && !known.has(shell.id))
       .map(involve);
     const next: Array<Intent.InvolvedThread> = [];
     for (const thread of [...intent.threads, ...joined]) {
       const shell = observation.shells.get(thread.threadId);
       const due =
         shell !== undefined &&
-        shell.activeRunId !== null &&
+        reachable(shell) &&
         (thread.notice === undefined || NOTICE_ORDER[thread.notice] < NOTICE_ORDER[kind]);
-      const delivered = due && (yield* send(intent, thread.threadId, kind, text));
+      const delivered = due && (yield* send(intent, thread.threadId, kind, text, "updated", shell));
       next.push(delivered ? { ...thread, notice: kind } : thread);
     }
     return { ...intent, threads: next };
@@ -507,13 +578,29 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       ),
     );
     yield* fs.writeFileString(paths.script, UPDATE_WATCHDOG_PS1);
-    yield* host.launchWatchdog({
-      taskName: `T3CodeSafeUpdate-${intent.id}`,
-      scriptFile: paths.script,
-      planFile: paths.plan,
-      watchdogScript,
-      timeLimitMinutes: goTimeoutMinutes + 60,
-    });
+    // An elevated T3 can only be seen and closed by an elevated watchdog. This server is already
+    // elevated then, so registering the task as Highest needs no UAC prompt; if Windows still
+    // refuses, the failure surfaces here, before any thread is paused or asked for an ETA.
+    const elevated = yield* host.isElevated;
+    yield* host
+      .launchWatchdog({
+        taskName: `T3CodeSafeUpdate-${intent.id}`,
+        runLevel: elevated ? "Highest" : "Limited",
+        scriptFile: paths.script,
+        planFile: paths.plan,
+        watchdogScript,
+        timeLimitMinutes: goTimeoutMinutes + 60,
+      })
+      .pipe(
+        Effect.mapError((error) =>
+          elevated
+            ? failWith(
+                `T3 is running as administrator and the elevated update watchdog could not be registered (${error.message}). Restart T3 without administrator rights, or run the update from an elevated prompt.`,
+                error,
+              )
+            : error,
+        ),
+      );
   });
 
   /**
@@ -588,10 +675,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       Intent.etaRequestText(intent),
     );
     if (quiescent(observation)) return yield* enterQuiescingWhenArmed(next, observation, now);
-    const waitingOn = next.threads.filter(
-      (thread) =>
-        thread.eta === undefined && observation.shells.get(thread.threadId)?.activeRunId != null,
-    );
+    const waitingOn = next.threads.filter((thread) => {
+      const shell = observation.shells.get(thread.threadId);
+      return thread.eta === undefined && shell !== undefined && reachable(shell);
+    });
     if (waitingOn.length > 0 && now < (toMillis(next.etaDeadline) ?? now))
       return yield* persist(next, now);
     const latest = Math.max(
@@ -629,10 +716,19 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now < targetAt) return yield* persist(next, now);
     const reminded: Array<Intent.InvolvedThread> = [];
     for (const thread of next.threads) {
-      const active = observation.shells.get(thread.threadId)?.activeRunId != null;
+      const shell = observation.shells.get(thread.threadId);
+      const active = shell !== undefined && reachable(shell);
       const due = thread.eta === undefined && active && thread.notice !== "reminder";
       const delivered =
-        due && (yield* send(next, thread.threadId, "reminder", Intent.reminderText(next)));
+        due &&
+        (yield* send(
+          next,
+          thread.threadId,
+          "reminder",
+          Intent.reminderText(next),
+          "updated",
+          shell,
+        ));
       reminded.push(delivered ? { ...thread, notice: "reminder" } : thread);
     }
     next = { ...next, threads: reminded };
@@ -751,7 +847,17 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (Intent.rollbackProven(intent, status) && quiescent(observation)) {
       const released = yield* provide(Intent.requireRollbackSafety(intent)).pipe(
         Effect.andThen(
-          provide(Intent.withWriter((lease) => Intent.writeGo(intent.id, iso(now), lease))),
+          provide(
+            Intent.withWriter((lease) =>
+              Intent.writeGo(
+                intent.id,
+                iso(now),
+                lease,
+                // The same whole minute the status shows while the update saves.
+                iso(Math.ceil((now + limits.installEstimateMinutes * MINUTE) / MINUTE) * MINUTE),
+              ),
+            ),
+          ),
         ),
         Effect.result,
       );
@@ -1055,7 +1161,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       return {
         intentId: intent.id,
         phase: intent.phase,
-        message: `Update to ${input.targetVersion} queued. Every thread with an active run is asked for an ETA. Answer for this thread too with t3_update_eta { minutes, savePoint }, work to that save point (commit/push, stop background jobs and subagents) and end your turn. Nothing is interrupted; after the restart this thread is continued with the result.`,
+        message: `Update to ${input.targetVersion} queued. Every running thread, including ones with only live subagents or background jobs, is sent the ETA request as a visible message. Answer for this thread too with t3_update_eta { minutes, savePoint }, work to that save point (commit/push, stop background jobs and subagents) and end your turn. Nothing is interrupted; after the restart this thread is continued with the result.`,
       };
     },
     Effect.mapError((cause) =>
@@ -1164,6 +1270,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     step,
     consumePending,
     statusChanges: SubscriptionRef.changes(statusRef),
+    failureChanges: SubscriptionRef.changes(failureRef),
   });
 });
 
@@ -1212,6 +1319,18 @@ export const hostLayer = Layer.effect(
             Effect.orElseSucceed(() => Option.none<string>()),
           ),
       ),
+      isElevated: spawner
+        .string(
+          powershell(
+            "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+            {},
+          ),
+        )
+        .pipe(
+          Effect.map((output) => output.trim().toLowerCase() === "true"),
+          // Unknown reads as not elevated: the old Limited task, as before.
+          Effect.orElseSucceed(() => false),
+        ),
       // A Scheduled Task runs outside T3's process tree, so it survives T3 quitting. It runs in the
       // user's session (the watchdog relaunches T3 there) under a headless conhost: no window.
       launchWatchdog: Effect.fn("SafeUpdateHost.launchWatchdog")((input: WatchdogLaunch) =>
@@ -1223,7 +1342,9 @@ export const hostLayer = Layer.effect(
                 "$arg = '--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $env:T3_WATCHDOG_SCRIPT + '\" -PlanFile \"' + $env:T3_WATCHDOG_PLAN + '\" -WatchdogScript \"' + $env:T3_WATCHDOG_TARGET + '\"'",
                 "$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $arg",
                 "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes ([int]$env:T3_WATCHDOG_LIMIT_MINUTES))",
-                "Register-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK -Action $action -Settings $settings -Force | Out-Null",
+                // Limited cannot see or close an elevated T3, so an elevated server asks for Highest.
+                // A normal server keeps the default (Limited) registration it always used.
+                "if ($env:T3_WATCHDOG_RUN_LEVEL -eq 'Highest') { $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Highest; Register-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK -Action $action -Settings $settings -Principal $principal -Force | Out-Null } else { Register-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK -Action $action -Settings $settings -Force | Out-Null }",
                 "Start-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK",
               ].join("; "),
               {
@@ -1231,6 +1352,7 @@ export const hostLayer = Layer.effect(
                 T3_WATCHDOG_PLAN: input.planFile,
                 T3_WATCHDOG_TARGET: input.watchdogScript,
                 T3_WATCHDOG_TASK: input.taskName,
+                T3_WATCHDOG_RUN_LEVEL: input.runLevel,
                 T3_WATCHDOG_LIMIT_MINUTES: String(input.timeLimitMinutes),
               },
             ),

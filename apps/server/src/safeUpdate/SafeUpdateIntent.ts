@@ -187,8 +187,15 @@ const decodeStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(WatchdogSt
 });
 export const encodeStatus = Schema.encodeEffect(Schema.fromJsonString(WatchdogStatus));
 const encodePlan = Schema.encodeEffect(Schema.fromJsonString(WatchdogPlan));
+/** `go.json`: when the watchdog was released and, optionally, when T3 is expected back (ISO). */
 const encodeStamp = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Struct({ id: Schema.String, at: Schema.String })),
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.String,
+      at: Schema.String,
+      backAt: Schema.optionalKey(Schema.String),
+    }),
+  ),
 );
 const encodeAck = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Struct({ id: Schema.String, serverVersion: Schema.String })),
@@ -383,11 +390,16 @@ export const writeGo = Effect.fn("SafeUpdateIntent.writeGo")(function* (
   intentId: string,
   at: string,
   lease: WriterLease,
+  backAt?: string,
 ) {
   yield* checkLease(lease);
   const fs = yield* FileSystem.FileSystem;
   const files = yield* paths(intentId);
-  yield* fs.writeFileString(files.go, yield* encodeStamp({ id: intentId, at }), { flag: "wx" });
+  yield* fs.writeFileString(
+    files.go,
+    yield* encodeStamp({ id: intentId, at, ...(backAt === undefined ? {} : { backAt }) }),
+    { flag: "wx" },
+  );
 });
 
 const CloseClaim = Schema.fromJsonString(

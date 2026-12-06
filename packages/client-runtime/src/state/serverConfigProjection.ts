@@ -193,7 +193,19 @@ export function applyServerConfigProjection(
     case "safeUpdateUpdated":
       return Option.map(current, (projection) => {
         const safeUpdate = event.payload.status ?? undefined;
-        const { safeUpdate: _previous, ...rest } = projection.config;
+        const failure = event.payload.failure ?? undefined;
+        const {
+          safeUpdate: _previous,
+          safeUpdateFailure: _previousFailure,
+          ...base
+        } = projection.config;
+        const rest =
+          failure === undefined
+            ? base
+            : {
+                ...base,
+                safeUpdateFailure: reuseUnchanged(projection.config.safeUpdateFailure, failure),
+              };
         return {
           config:
             safeUpdate === undefined

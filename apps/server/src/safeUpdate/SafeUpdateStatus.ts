@@ -46,6 +46,14 @@ export function safeUpdateStatusOf(input: {
     phase,
     targetVersion: intent.targetVersion,
     etaSeconds: etaMillis === null ? null : wholeMinutes(etaMillis),
+    // The whole minute T3 is back, so the value changes once a minute like the ETA does.
+    ...(etaMillis === null
+      ? {}
+      : {
+          backAt: DateTime.formatIso(
+            DateTime.makeUnsafe(Math.ceil((nowMs + Math.max(0, etaMillis)) / MINUTE) * MINUTE),
+          ),
+        }),
     ...(held ? holdingSince : {}),
   });
 

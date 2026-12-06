@@ -206,6 +206,7 @@ import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
+import { safeUpdateBannerModel } from "@t3tools/client-runtime/state/safe-update";
 import { SafeUpdateBanner } from "./SafeUpdateBanner";
 import { ReadyUpdateBanner } from "../updates/ReadyUpdateBanner";
 import { ReadyApkBanner } from "../updates/ReadyApkBanner";
@@ -1858,11 +1859,16 @@ function ThreadDetailBody(
                         reportedModelSelection={reportedModelSelection}
                         editorRef={composerEditorRef}
                         placeholder={
-                          props.activePendingApproval
-                            ? props.activePendingApproval.supportsFeedback
-                              ? "Send feedback to decline this request"
-                              : "Send a message to decline and redirect the agent"
-                            : "Ask anything"
+                          safeUpdateBannerModel(
+                            props.serverConfig?.safeUpdate,
+                            props.connectionStateLabel === "connected",
+                          )?.kind === "restarting"
+                            ? "Waiting for T3..."
+                            : props.activePendingApproval
+                              ? props.activePendingApproval.supportsFeedback
+                                ? "Send feedback to decline this request"
+                                : "Send a message to decline and redirect the agent"
+                              : "Ask anything"
                         }
                         contentMaxWidth={contentMaxWidth}
                         draftControls={props.draftMode?.controls(draftViewportHeight)}

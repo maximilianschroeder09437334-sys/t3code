@@ -5,7 +5,10 @@ import {
   queuedRunEditBlockedReason,
 } from "@t3tools/client-runtime/queued-run-edit";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { safeUpdateHeldNote } from "@t3tools/client-runtime/state/safe-update";
+import {
+  safeUpdateClockLabel,
+  safeUpdateHeldNote,
+} from "@t3tools/client-runtime/state/safe-update";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -225,36 +228,48 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     >
       {workflow?.isHeld && queuedRuns.length > 0 ? (
         <View className="gap-2 py-3">
-          <Text className="text-sm text-foreground-muted">
-            {safeUpdateNote === null
-              ? "Queue paused"
-              : safeUpdateNote.minutes === null
-                ? "Sends after the update"
-                : `Sends after the update (about ${safeUpdateNote.minutes} min)`}
-          </Text>
-          <Button
-            label="Resume queue"
-            disabled={resuming || busyRunId !== null}
-            onPress={async () => {
-              if (busyRef.current) return;
-              busyRef.current = true;
-              setResuming(true);
-              const result = await resumeHeldQueue({
-                ...target,
-                input: { threadId: target.threadId },
-              });
-              busyRef.current = false;
-              setResuming(false);
-              // A usage limit holds the queue until the composer's Resume thread continues the run.
-              if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                const error = squashAtomCommandFailure(result);
-                Dialog.alert(
-                  "Could not resume queue",
-                  error instanceof Error ? error.message : "Try again.",
-                );
-              }
-            }}
-          />
+          {safeUpdateNote === null ? (
+            <Text className="text-sm text-foreground-muted">Queue paused</Text>
+          ) : (
+            <>
+              <Text className="text-sm font-t3-medium text-foreground">
+                {`Queued until T3 restarts (update to ${safeUpdateNote.versionLabel})`}
+              </Text>
+              <Text className="text-sm text-foreground-muted">
+                {safeUpdateNote.backAt !== null
+                  ? `Sends by itself after the update (~${safeUpdateClockLabel(safeUpdateNote.backAt)})`
+                  : safeUpdateNote.minutes === null
+                    ? "Sends by itself after the update"
+                    : `Sends by itself after the update (about ${safeUpdateNote.minutes} min)`}
+              </Text>
+            </>
+          )}
+          {/* A message held for the update sends by itself, so there is nothing to resume. */}
+          {safeUpdateNote !== null ? null : (
+            <Button
+              label="Resume queue"
+              disabled={resuming || busyRunId !== null}
+              onPress={async () => {
+                if (busyRef.current) return;
+                busyRef.current = true;
+                setResuming(true);
+                const result = await resumeHeldQueue({
+                  ...target,
+                  input: { threadId: target.threadId },
+                });
+                busyRef.current = false;
+                setResuming(false);
+                // A usage limit holds the queue until the composer's Resume thread continues the run.
+                if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+                  const error = squashAtomCommandFailure(result);
+                  Dialog.alert(
+                    "Could not resume queue",
+                    error instanceof Error ? error.message : "Try again.",
+                  );
+                }
+              }}
+            />
+          )}
         </View>
       ) : null}
       {editBlockedReason !== null && queuedRuns.length > 0 ? (
@@ -293,7 +308,8 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                   shouldOpenOnLongPress
                   style={{ flex: 1 }}
                   actions={[
-                    ...(workflow?.canPromoteToSteer || workflow?.canSendNow
+                    ...(safeUpdateNote === null &&
+                    (workflow?.canPromoteToSteer || workflow?.canSendNow)
                       ? [
                           {
                             id: "steer",
@@ -363,7 +379,8 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                     ) : null}
                   </Pressable>
                 </Menu>
-                {workflow?.canPromoteToSteer || workflow?.canSendNow ? (
+                {safeUpdateNote === null &&
+                (workflow?.canPromoteToSteer || workflow?.canSendNow) ? (
                   // Outside the edit row and full row height, so a near miss never opens the editor.
                   <Pressable
                     accessibilityRole="button"

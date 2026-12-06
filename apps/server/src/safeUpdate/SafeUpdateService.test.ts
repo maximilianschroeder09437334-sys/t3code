@@ -113,8 +113,41 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const sent: Array<Message> = [];
   const launched: Array<SafeUpdateService.WatchdogLaunch> = [];
   let launchFails = false;
+  // "refused": the turn ended before the steer. "unclear": it failed after it may have landed.
+  let steerFails: false | "refused" | "unclear" = false;
+  let elevated = false;
   let resumedQueues = 0;
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    // A steer into a running turn; recorded next to the queued messages, as a steer_active one.
+    sendToThread: (input) =>
+      steerFails === "refused"
+        ? Effect.fail(
+            new ThreadManagementService.ThreadManagementNoSteerableRunError({
+              threadId: input.threadId,
+              mode: "steer",
+            }),
+          )
+        : steerFails === "unclear"
+          ? Effect.fail(
+              new ThreadManagementService.ThreadManagementDurableRunProjectionError({
+                threadId: input.threadId,
+                messageId: input.messageId,
+              }),
+            )
+          : Effect.sync(() => {
+              sent.push({
+                type: "message.dispatch",
+                commandId: input.commandId,
+                threadId: input.threadId,
+                messageId: input.messageId,
+                text: input.text,
+                attachments: [],
+                dispatchMode: { type: "steer_active", targetRunId: input.expectedRunId! },
+                createdBy: input.createdBy,
+                creationSource: input.creationSource,
+              } as Message);
+              return {} as never;
+            }),
     listActiveShellIndex: () =>
       Effect.sync(() =>
         Array.from(shells.values(), (entry) => ({
@@ -153,6 +186,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
       platform: "win32",
       defaultInstallDir: Option.some(installDir),
       fileVersion: () => Effect.succeedSome(TARGET),
+      isElevated: Effect.sync(() => elevated),
       launchWatchdog: (input) =>
         launchFails
           ? Effect.fail(new Intent.SafeUpdateError({ reason: "Task Scheduler refused." }))
@@ -227,7 +261,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     );
   const exists = (file: "go" | "ack", id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.exists(files[file])));
-  const read = (file: "closeClaim", id: string) =>
+  const read = (file: "closeClaim" | "go", id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.readFileString(files[file])));
   const write = (file: "closeClaim" | "go", id: string, text: string) =>
     inServer(Intent.paths(id)).pipe(
@@ -250,6 +284,12 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     launched,
     failLaunch: () => {
       launchFails = true;
+    },
+    failSteer: (how: "refused" | "unclear" = "refused") => {
+      steerFails = how;
+    },
+    setElevated: (value: boolean) => {
+      elevated = value;
     },
     baseDir,
     watchdogScript,
@@ -494,8 +534,8 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* enqueue(h, service);
         expect(yield* service.step).toEqual(Option.some("collecting_eta"));
         expect(h.sent.map((m) => [m.threadId, kindOf(m), m.dispatchMode.type])).toEqual([
-          [A, "eta_request", "queue_after_active"],
-          [B, "eta_request", "queue_after_active"],
+          [A, "eta_request", "steer_active"],
+          [B, "eta_request", "steer_active"],
         ]);
         expect(h.sent[0]!.text).toContain(`queued by "Title ${ISSUER}"`);
         yield* service.reportEta({ threadId: A, minutes: 10, savePoint: "after tests" });
@@ -533,11 +573,97 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* TestClock.adjust(Duration.minutes(15));
         expect(yield* service.step).toEqual(Option.some("postponed"));
         expect(h.sent.filter((m) => kindOf(m) === "reminder").map((m) => m.threadId)).toEqual([B]);
-        expect(h.sent.every((m) => m.dispatchMode.type === "queue_after_active")).toBe(true);
+        expect(h.sent.every((m) => m.dispatchMode.type === "steer_active")).toBe(true);
         expect(yield* hold.isHeld).toBe(false);
       }),
     );
 
+    it.effect(
+      "steers the request into a running turn and queues it for subagent-only threads",
+      () =>
+        Effect.gen(function* () {
+          const subagentsOnly = shell(B, { pendingBackgroundTasks: [{}] as never });
+          const h = yield* harness([running(ISSUER), running(A), subagentsOnly]);
+          const { service } = yield* h.boot(FROM);
+          yield* enqueue(h, service);
+          expect(yield* service.step).toEqual(Option.some("collecting_eta"));
+          // Both threads got the request as a visible message: A steered mid-turn, B (no active
+          // run, only live subagents) queued so it wakes B instead of being skipped.
+          expect(h.sent.map((m) => [m.threadId, kindOf(m), m.dispatchMode.type])).toEqual([
+            [A, "eta_request", "steer_active"],
+            [B, "eta_request", "queue_after_active"],
+          ]);
+          // The round waits for B's reply too; the first ETA alone does not end it.
+          yield* service.reportEta({ threadId: A, minutes: 5, savePoint: "after tests" });
+          yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+          expect(yield* service.step).toEqual(Option.some("collecting_eta"));
+          yield* service.reportEta({ threadId: B, minutes: 5, savePoint: "subagents stopped" });
+          expect(yield* service.step).toEqual(Option.some("aligned_wait"));
+        }),
+    );
+
+    it.effect("does not queue a second copy when the steer failed after it may have landed", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        h.failSteer("unclear");
+        const { service } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        yield* service.step;
+        expect(h.sent.filter((m) => m.threadId === A)).toEqual([]);
+      }),
+    );
+
+    it.effect("falls back to a queued message when steering into the turn is refused", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        h.failSteer();
+        const { service } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        yield* service.step;
+        expect(h.sent.map((m) => [m.threadId, m.dispatchMode.type])).toEqual([
+          [A, "queue_after_active"],
+        ]);
+        expect(h.sent[0]!.commandId).toContain("eta_request");
+      }),
+    );
+  });
+
+  describe("elevated T3", () => {
+    it.effect("registers the watchdog as Highest when the server is elevated", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        h.setElevated(true);
+        const { service } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        expect(h.launched.map((launch) => launch.runLevel)).toEqual(["Highest"]);
+      }),
+    );
+
+    it.effect("registers the watchdog as Limited when the server is not elevated", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { service } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        expect(h.launched.map((launch) => launch.runLevel)).toEqual(["Limited"]);
+      }),
+    );
+
+    it.effect("refuses with the elevation named before any thread is asked", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        h.setElevated(true);
+        h.failLaunch();
+        const { service, hold } = yield* h.boot(FROM);
+        const refused = yield* enqueue(h, service).pipe(Effect.flip);
+        expect(refused.reason).toContain("running as administrator");
+        expect(refused.reason).toContain("Nothing was queued");
+        expect(h.sent).toHaveLength(0);
+        expect(yield* hold.isHeld).toBe(false);
+      }),
+    );
+  });
+
+  describe("ETA round (continued)", () => {
     it.effect("hands over at once when every thread is quiescent before the target", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER), running(A)]);
@@ -912,6 +1038,16 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* h.writeStatus(intentId, {});
         expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
         expect(yield* h.exists("go", intentId)).toBe(true);
+        // The release carries the whole minute T3 is expected back, for the closed-T3 toast.
+        const go = JSON.parse(yield* h.read("go", intentId)) as { at: string; backAt?: string };
+        const backAt = Date.parse(go.backAt ?? "");
+        expect(backAt % 60_000).toBe(0);
+        expect(backAt - Date.parse(go.at)).toBeGreaterThanOrEqual(
+          limits.installEstimateMinutes * 60_000,
+        );
+        expect(backAt - Date.parse(go.at)).toBeLessThan(
+          (limits.installEstimateMinutes + 1) * 60_000,
+        );
         yield* TestClock.adjust(Duration.minutes(limits.closeStallMinutes - 1));
         expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
         expect(yield* server.hold.isHeld).toBe(true);

@@ -3711,14 +3711,17 @@ export const layerWsRpc = (
               // the client held from a server that has since restarted.
               const safeUpdateUpdates =
                 input.safeUpdate === true && Option.isSome(safeUpdate)
-                  ? safeUpdate.value.statusChanges.pipe(
+                  ? Stream.zipLatest(
+                      safeUpdate.value.statusChanges,
+                      safeUpdate.value.failureChanges,
+                    ).pipe(
                       Stream.changesWith(
                         (previous, next) => JSON.stringify(previous) === JSON.stringify(next),
                       ),
-                      Stream.map((status) => ({
+                      Stream.map(([status, failure]) => ({
                         version: 1 as const,
                         type: "safeUpdateUpdated" as const,
-                        payload: { status },
+                        payload: { status, ...(failure === null ? {} : { failure }) },
                       })),
                     )
                   : Stream.empty;
