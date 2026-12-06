@@ -8,8 +8,10 @@ import {
   type HomeDashboardSection,
 } from "@t3tools/client-runtime/state/homeDashboard";
 import {
+  buildHomeThreadTitleIndex,
   deriveHomeSinceFeed,
   homeContextLabel,
+  homeOnePageSection,
   homeWaitingOnSubagentTitle,
   resolveHomeOpenTarget,
   type HomeOnePageSection,
@@ -114,7 +116,11 @@ import {
 import { deriveMobileHomeRows } from "./homeDashboardRows";
 import { useListedThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { homeAgeLabel } from "./homeRowAge";
-import { deriveHomeOnePage, homeCardActionsVariant } from "./homeOnePageRows";
+import {
+  deriveHomeOnePageWithPins,
+  homeCardAccessibilityActions,
+  homeCardActionsVariant,
+} from "./homeOnePageRows";
 import { HomeCardActions } from "./HomeCardActions";
 import { HomeHeaderRow } from "./HomeHeaderRow";
 import { HomeSinceFeed } from "./HomeSinceFeed";
@@ -272,7 +278,10 @@ export function HomeDashboardScreen(props: {
       ),
     [props.projects],
   );
-  const onePage = deriveHomeOnePage(rows);
+  // Pinned threads keep the user's own order in their own group above Needs you.
+  const onePage = deriveHomeOnePageWithPins(rows, props.pinReorder.shownOrder);
+  const pinnedRows = onePage.pinned;
+  const threadTitles = useMemo(() => buildHomeThreadTitleIndex(props.threads), [props.threads]);
   const selectTab = useSelectWorkspaceTab();
   const checklistSnapshots = useChecklistSnapshots(props.checklistEnvironmentIds);
   const feedEntries = useMemo(
@@ -296,6 +305,7 @@ export function HomeDashboardScreen(props: {
   // Hardware-keyboard jumps count the threads in the order they are drawn.
   useListedThreadJumpShortcuts(
     [
+      ...pinnedRows,
       ...onePage.needs.flatMap((group) => group.rows),
       ...onePage.blocks.flatMap((block) => block.projects.flatMap((project) => project.rows)),
     ].map((row) => row.thread),
@@ -349,7 +359,7 @@ export function HomeDashboardScreen(props: {
       block={block}
       projectName={showProject ? row.projectName : undefined}
       timeLabel={homeAgeLabel}
-      subagentTitle={homeWaitingOnSubagentTitle(row.thread, props.threads)}
+      subagentTitle={homeWaitingOnSubagentTitle(row.thread, threadTitles)}
       waitingOn={row.waitingOn}
       waitingThread={row.waitingThread}
       waitingOnNeedsYou={row.waitingOnNeedsYou === true}
@@ -439,6 +449,19 @@ export function HomeDashboardScreen(props: {
   const projectByKey = new Map(
     props.projects.map((project) => [scopedProjectKey(project.environmentId, project.id), project]),
   );
+  const pinnedSection =
+    pinnedRows.length === 0 ? null : (
+      <View className="gap-2">
+        <View className="flex-row items-center gap-1.5">
+          <SymbolView name="pin" size={13} tintColorClassName="accent-icon-muted" />
+          <Text className="text-sm font-semibold text-foreground-secondary">
+            Pinned {pinnedRows.length}
+          </Text>
+        </View>
+        {/* Pinned rows keep the user's own order, so no block regroups or re-sorts them. */}
+        {pinnedRows.map((row) => renderRow(row, homeOnePageSection(row), true))}
+      </View>
+    );
   const pendingSection =
     props.pendingTasks.length === 0 ? null : (
       <View className="gap-2">
@@ -493,23 +516,13 @@ export function HomeDashboardScreen(props: {
   return (
     <View className={cn("flex-1", surfaceLayout.contentBackground)}>
       {props.header}
-      <View style={{ paddingTop: Platform.OS === "android" ? 0 : contentTopInset }}>
-        <HomeHeaderRow
-          openChecklistCount={openChecklistCount}
-          checklistOpen={props.showChecklist}
-          onToggleChecklist={() => props.onShowChecklistChange(!props.showChecklist)}
-          onOpenPullRequests={() => selectTab("pullRequests")}
-          onOpenUsage={() => selectTab("usage")}
-          onOpenSettings={() => selectTab("settings")}
-        />
-      </View>
       <HomeScrollView
         className="flex-1"
         contentContainerClassName="gap-5"
         contentContainerStyle={{
           paddingLeft: surfaceLayout.paddingLeft,
           paddingRight: surfaceLayout.paddingRight,
-          paddingTop: 8,
+          paddingTop: Platform.OS === "android" ? 8 : contentTopInset + 8,
           paddingBottom: composerHeight + 16,
         }}
         keyboardShouldPersistTaps="handled"
@@ -522,6 +535,14 @@ export function HomeDashboardScreen(props: {
           if (hasRowsToLayOut && height > 0) settleLaunchSplashHomeRows();
         }}
       >
+        <HomeHeaderRow
+          openChecklistCount={openChecklistCount}
+          checklistOpen={props.showChecklist}
+          onToggleChecklist={() => props.onShowChecklistChange(!props.showChecklist)}
+          onOpenPullRequests={() => selectTab("pullRequests")}
+          onOpenUsage={() => selectTab("usage")}
+          onOpenSettings={() => selectTab("settings")}
+        />
         {props.filters}
         {props.checklist}
         {rows.length === 0 && props.pendingTasks.length === 0 ? (
@@ -534,6 +555,7 @@ export function HomeDashboardScreen(props: {
           </Text>
         ) : null}
         {pendingSection}
+        {pinnedSection}
         {onePage.needs.length > 0 ? (
           <View className="gap-3">
             <View className="flex-row items-center gap-2">
@@ -681,6 +703,7 @@ function HomeDashboardRow(props: {
     const selection = resolveThreadListV2SnoozeMenuSelection({
       event: nativeEvent.event,
       displayedPresets: snoozePresets,
+      // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
       now: new Date(),
       presets: props.snoozePresets,
     });
@@ -689,6 +712,8 @@ function HomeDashboardRow(props: {
       Dialog.alert("Could not snooze thread", "That snooze time has passed. Choose another time.");
     }
   };
+  const cardVariant = homeCardActionsVariant(props.block, thread);
+  const cardAccessibilityActions = homeCardAccessibilityActions(cardVariant, snoozeActions);
   return (
     <View collapsable={false}>
       {customSnoozeOpen ? (
@@ -737,6 +762,12 @@ function HomeDashboardRow(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityHint="Opens the thread. Swipe left for settle and snooze actions, long press for more."
+              // The card is one VoiceOver element, so Settle and Snooze are reached as its actions.
+              accessibilityActions={cardAccessibilityActions}
+              onAccessibilityAction={({ nativeEvent }) => {
+                if (nativeEvent.actionName === "settle") void props.onSettle();
+                else handleSnoozeAction({ nativeEvent: { event: nativeEvent.actionName } });
+              }}
               onPress={() => {
                 close();
                 props.onOpen();
@@ -917,7 +948,7 @@ function HomeDashboardRow(props: {
                 ) : null}
               </View>
               <HomeCardActions
-                variant={homeCardActionsVariant(props.block, thread)}
+                variant={cardVariant}
                 title={title}
                 snoozeActions={snoozeActions}
                 onSnoozeAction={handleSnoozeAction}

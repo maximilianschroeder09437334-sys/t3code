@@ -66,6 +66,21 @@ it("shows the step name on long press", async () => {
   expect(container.textContent).toContain("2. Build it");
 });
 
+it("shows the step name on tap and hides it on a second tap", async () => {
+  const thread = {
+    homePlanSteps: [
+      { text: "Plan it", status: "completed" },
+      { text: "Build it", status: "running" },
+    ],
+  } as never;
+  const container = await mount(<HomeStepBar thread={thread} />);
+  const second = container.querySelectorAll<HTMLElement>("[role=button]")[1]!;
+  await act(async () => second.click());
+  expect(container.textContent).toContain("2. Build it");
+  await act(async () => second.click());
+  expect(container.textContent).not.toContain("2. Build it");
+});
+
 it("offers Open, Settle and Snooze by variant", async () => {
   const props = {
     title: "T",

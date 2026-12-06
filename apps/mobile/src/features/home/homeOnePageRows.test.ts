@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   deriveHomeOnePage,
+  deriveHomeOnePageWithPins,
+  homeCardAccessibilityActions,
   homeCardActionsVariant,
   homeFeedAgeLabel,
   homeStepSegments,
@@ -103,6 +105,41 @@ describe("homeCardActionsVariant", () => {
     expect(homeCardActionsVariant("wrapped", thread())).toBe("settle");
     expect(homeCardActionsVariant("progress", thread())).toBe("open");
     expect(homeCardActionsVariant("needs", thread())).toBe("open");
+  });
+});
+
+describe("deriveHomeOnePageWithPins", () => {
+  it("lists a pinned thread only in the Pinned group, in the shown order", () => {
+    const rows = [
+      row("needs", { id: "ask", hasPendingUserInput: true } as never),
+      row("done", { id: "pin-a", pinnedAt: "2026-12-06T01:00:00.000Z" } as never),
+      row("running", { id: "pin-b", pinnedAt: "2026-12-06T02:00:00.000Z" } as never),
+    ];
+    const page = deriveHomeOnePageWithPins(rows, ["env-1:pin-b", "env-1:pin-a"]);
+    expect(page.pinned.map((pinned) => pinned.thread.id)).toEqual(["pin-b", "pin-a"]);
+    expect(page.needs.flatMap((group) => group.rows.map((r) => r.thread.id))).toEqual(["ask"]);
+    expect(page.blocks).toEqual([]);
+  });
+});
+
+describe("homeCardAccessibilityActions", () => {
+  const snooze = [
+    { id: "snooze:1h", title: "In 1 hour" },
+    { id: "snooze:custom", title: "Custom…" },
+    { title: "no id" },
+  ];
+
+  it("offers Settle and Snooze by variant; Open is the default activation", () => {
+    expect(homeCardAccessibilityActions("settle", snooze)).toEqual([
+      { name: "settle", label: "Settle" },
+      { name: "snooze:1h", label: "Snooze until In 1 hour" },
+      { name: "snooze:custom", label: "Snooze until Custom…" },
+    ]);
+    expect(homeCardAccessibilityActions("ask", snooze).map((action) => action.name)).toEqual([
+      "snooze:1h",
+      "snooze:custom",
+    ]);
+    expect(homeCardAccessibilityActions("open", snooze)).toEqual([]);
   });
 });
 
