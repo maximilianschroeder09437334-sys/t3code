@@ -7,6 +7,9 @@ const harness = vi.hoisted(() => ({
   enqueue: vi.fn<(message: unknown) => Promise<void>>(),
   alert: vi.fn(),
   clearDraft: vi.fn(),
+  dispatch: vi.fn(),
+  loadBranches: vi.fn(),
+  setWorkspaceMode: vi.fn(),
   updateFlow: vi.fn(),
   sendMessage: null as null | (() => Promise<string | null>),
   draft: { text: "Fix the build", attachments: [], context: undefined },
@@ -39,6 +42,13 @@ const flow = {
   workspaceCwd: "/repo",
   workspaceMode: "local",
   isGitRepoKnown: true,
+  isGitRepo: true,
+  availableBranches: [{ name: "main", current: true }],
+  branchesLoading: false,
+  startFromOrigin: false,
+  pullRequestReference: undefined,
+  loadBranches: harness.loadBranches,
+  setWorkspaceMode: harness.setWorkspaceMode,
   resolveWorkspaceSelection: () => ({ mode: "local" }),
   buildPendingTaskMessage: () => harness.message,
   setSubmitting: () => undefined,
@@ -65,7 +75,14 @@ vi.mock("../../components/ui/AppText", () => ({
 vi.mock("../../components/ui/Dialog", () => ({ alert: harness.alert }));
 vi.mock("@react-navigation/native", () => ({
   StackActions: { push: (name: string) => ({ type: "PUSH", name }) },
-  useNavigation: () => ({ dispatch: () => undefined }),
+  useNavigation: () => ({ dispatch: harness.dispatch }),
+}));
+vi.mock("../../components/ComposerToolbar", () => ({
+  ComposerInlineControl: (props: { label: string; onPress?: () => void }) => (
+    <button type="button" onClick={props.onPress}>
+      {props.label}
+    </button>
+  ),
 }));
 vi.mock("./HomeProjectPicker", () => ({ HomeProjectPicker: () => null }));
 vi.mock("../../lib/commandMetadata", () => ({
@@ -212,4 +229,30 @@ it("a send that finishes after leaving Home clears its draft but opens nothing",
   expect(harness.enqueue).toHaveBeenCalledTimes(1);
   expect(onThreadStarted).not.toHaveBeenCalled();
   expect(harness.clearDraft).toHaveBeenCalledWith("home-draft", expect.anything());
+});
+
+it("shows the git row above the composer and opens the branch picker or flips the workspace", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      <HomeComposer
+        projects={[project] as never}
+        onThreadStarted={() => undefined}
+        onHeightChange={() => undefined}
+      />,
+    ),
+  );
+  const buttons = [...container.querySelectorAll("button")];
+  expect(buttons.map((button) => button.textContent)).toEqual(["Current checkout", "main"]);
+  expect(harness.loadBranches).toHaveBeenCalledTimes(1);
+
+  act(() => buttons[1]!.click());
+  expect(harness.dispatch).toHaveBeenCalledWith({ type: "PUSH", name: "NewTaskBranch" });
+  act(() => buttons[0]!.click());
+  expect(harness.setWorkspaceMode).toHaveBeenCalledWith("worktree");
+  act(() => root.unmount());
+  container.remove();
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   fillNewTaskWorkspaceBranch,
+  resolveNewTaskBranchDisplay,
   resolveNewTaskBranchLabel,
   resolveNewTaskBranchWorktreePath,
   resolveNewTaskLocalWorkspaceSelection,
@@ -167,5 +168,43 @@ describe("fillNewTaskWorkspaceBranch", () => {
   it("keeps an explicit branch", () => {
     const selection = { mode: "worktree", branch: "release", worktreePath: null } as const;
     expect(fillNewTaskWorkspaceBranch({ ...base, selection })).toBe(selection);
+  });
+});
+
+describe("resolveNewTaskBranchDisplay", () => {
+  const input = {
+    availableBranches: [
+      { name: "main", isDefault: true },
+      { name: "feature", current: true },
+    ],
+    selectedBranchName: null,
+    currentCheckoutBranchName: "feature",
+    startFromOrigin: false,
+  } as const;
+
+  it("shows the current checkout in local mode and the current branch as a worktree base", () => {
+    expect(resolveNewTaskBranchDisplay({ ...input, workspaceMode: "local" })).toEqual({
+      branchName: "feature",
+      label: "feature",
+    });
+    expect(resolveNewTaskBranchDisplay({ ...input, workspaceMode: "worktree" })).toEqual({
+      branchName: "feature",
+      label: "From feature",
+    });
+  });
+
+  it("prefers the chosen branch and asks for one when none is known", () => {
+    expect(
+      resolveNewTaskBranchDisplay({ ...input, workspaceMode: "local", selectedBranchName: "main" })
+        .label,
+    ).toBe("main");
+    expect(
+      resolveNewTaskBranchDisplay({
+        ...input,
+        availableBranches: [],
+        currentCheckoutBranchName: null,
+        workspaceMode: "local",
+      }).label,
+    ).toBe("Choose branch");
   });
 });

@@ -2,6 +2,7 @@ import { sanitizeNewRefName } from "@t3tools/shared/git";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveSendEnvMode } from "@t3tools/shared/projectSettings";
 import type { ComposerDraftWorkspaceSelection } from "../../state/use-composer-drafts";
+import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
 
 type WorkspaceMode = "local" | "worktree";
 
@@ -178,4 +179,41 @@ export function resolveNewTaskDraftWorkspace(input: {
     projectCwd: input.projectCwd,
     worktreeDefaultSettled: selection?.mode !== undefined || input.defaultModeSettled,
   });
+}
+
+/** The branch a new task starts from, and its label, for the draft screen and Home's composer. */
+export function resolveNewTaskBranchDisplay(input: {
+  readonly availableBranches: ReadonlyArray<{
+    readonly name: string;
+    readonly current?: boolean;
+    readonly isDefault?: boolean;
+  }>;
+  readonly workspaceMode: WorkspaceMode;
+  readonly selectedBranchName: string | null;
+  readonly currentCheckoutBranchName: string | null;
+  readonly startFromOrigin: boolean;
+  readonly pullRequestReference?: string | undefined;
+}): { readonly branchName: string | null; readonly label: string } {
+  const availableCurrentBranchName =
+    input.availableBranches.find((branch) => branch.current)?.name ??
+    input.availableBranches.find((branch) => branch.isDefault)?.name ??
+    null;
+  const branchName = resolveProjectThreadCreationBranch({
+    workspaceMode: input.workspaceMode,
+    selectedBranch:
+      input.selectedBranchName ??
+      (input.workspaceMode === "worktree" ? availableCurrentBranchName : null),
+    currentCheckoutBranch: input.currentCheckoutBranchName,
+  });
+  return {
+    branchName,
+    label: resolveNewTaskBranchLabel({
+      branchName,
+      startFromOrigin: input.startFromOrigin,
+      workspaceMode: input.workspaceMode,
+      ...(input.pullRequestReference === undefined
+        ? {}
+        : { pullRequestReference: input.pullRequestReference }),
+    }),
+  };
 }
