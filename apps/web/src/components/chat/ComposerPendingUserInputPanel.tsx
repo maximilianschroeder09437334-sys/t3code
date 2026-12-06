@@ -354,7 +354,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       ) : null}
                     </div>
                     {index < 9 ? (
-                      <span className="flex h-5 w-7 shrink-0 items-center justify-center sm:w-6">
+                      <span className="flex h-5 w-6 shrink-0 items-center justify-center max-sm:hidden pointer-coarse:hidden">
                         <Kbd>{index + 1}</Kbd>
                       </span>
                     ) : null}

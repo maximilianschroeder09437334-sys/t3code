@@ -8,6 +8,7 @@ import { render } from "../../../test/render";
 import type { PendingUserInput } from "../../session-logic";
 import { ComposerBanner } from "./ComposerBanner";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerSurface } from "./ComposerSurface";
 
 // Set VITE_T3_PROOF_DIR (a folder inside the repo, which Vite may write to) to also save PNGs there.
@@ -77,12 +78,44 @@ function Scene(props: { readonly hidden: boolean }) {
           </ComposerBanner.Column>
         </ComposerBanner.Dock>
         <ComposerSurface.Main>
-          <div className="px-4 pt-3 pb-3 text-base text-muted-foreground">
-            {props.hidden
-              ? "Ask anything, or queue another message"
-              : "Type your own answer, or leave this blank to use the selected option"}
-            <div className="pt-2 text-xs">Opus 5.5</div>
-          </div>
+          {/* The prompt editor is a stand-in; the Next pill and its wrapper are ChatComposer's. */}
+          <form className="relative" onSubmit={(event) => event.preventDefault()}>
+            <div className="px-4 pt-3 pb-12 text-base text-muted-foreground">
+              {props.hidden
+                ? "Ask anything, or queue another message"
+                : "Type your own answer, or leave this blank to use the selected option"}
+            </div>
+            <div
+              data-chat-composer-mobile-pending-actions="true"
+              className="absolute bottom-0 right-0 flex items-center justify-end gap-1 px-2 pb-2"
+            >
+              <ComposerPrimaryActions
+                compact
+                canOperateThread
+                pendingAction={
+                  props.hidden
+                    ? null
+                    : {
+                        questionIndex: 0,
+                        isLastQuestion: false,
+                        canAdvance: false,
+                        isResponding: false,
+                        isComplete: false,
+                      }
+                }
+                isRunning={false}
+                canInterrupt={false}
+                isSendBusy={false}
+                sendDisabledReason={null}
+                isEnvironmentUnavailable={false}
+                isPreparingWorktree={false}
+                hasSendableContent={false}
+                preserveComposerFocusOnPointerDown
+                onPreviousPendingQuestion={vi.fn()}
+                onInterrupt={vi.fn()}
+              />
+            </div>
+          </form>
         </ComposerSurface.Main>
       </ComposerSurface.Shell>
     </div>
@@ -119,11 +152,20 @@ it.each([
   },
 );
 
-it("open survey at phone width has the header row and no dismiss on the hidden bar", async () => {
-  await page.viewport(390, 600);
+it.each([
+  { name: "phone", width: 390, badges: 0 },
+  { name: "desktop", width: 1000, badges: 3 },
+])("open survey at $name width shows $badges keyboard badges", async ({ name, width, badges }) => {
+  await page.viewport(width, 600);
   using _dark = darkTheme();
   await using screen = await render(<Scene hidden={false} />);
   await expect.element(screen.getByText("Export folder")).toBeVisible();
   await expect.element(screen.getByLabelText("Close survey without answering")).toBeVisible();
-  if (PROOF_DIR) await page.screenshot({ path: `${PROOF_DIR}/web-open-phone.png` });
+  await expect.element(screen.getByRole("button", { name: "Next" })).toBeVisible();
+  // The 1/2/3 shortcut badges are for keyboards: hidden on a phone, shown on desktop.
+  const visibleBadges = [...document.querySelectorAll("kbd")].filter(
+    (kbd) => getComputedStyle(kbd.parentElement!).display !== "none",
+  );
+  expect(visibleBadges).toHaveLength(badges);
+  if (PROOF_DIR) await page.screenshot({ path: `${PROOF_DIR}/web-open-${name}.png` });
 });
