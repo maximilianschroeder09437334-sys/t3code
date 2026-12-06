@@ -18,6 +18,7 @@ import {
   formatResetMarkerLabel,
   formatResetsIn,
   hasActiveSessionLimit,
+  showsLimitWindow,
   type LimitPace,
   paceOf,
   paceRemainingPercent,
@@ -303,46 +304,48 @@ export function LimitWindows({
           : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
       }
     >
-      {windows.map((window) => {
-        const pace = paceOf(window, now);
-        const resetsIn = formatResetsIn(window, now);
-        const marker = resetMarkerFor(window, plan, credits, now);
-        const bankedCredits = resetCreditCountForWindow(credits, window);
-        return (
-          <Fragment key={window.id}>
-            <span
-              className={cn("flex min-w-0 items-center gap-2 text-xs", marker && "self-end pb-1")}
-            >
-              <span className="truncate text-muted-foreground">{window.label}</span>
-              {bankedCredits > 0 ? (
-                <span
-                  role="img"
-                  aria-label={`${bankedCredits} reset ${bankedCredits === 1 ? "credit" : "credits"} banked`}
-                  className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-foreground"
-                >
-                  <TicketIcon className="size-3" aria-hidden />
-                  {bankedCredits}
+      {windows
+        .filter((window) => showsLimitWindow(window, now))
+        .map((window) => {
+          const pace = paceOf(window, now);
+          const resetsIn = formatResetsIn(window, now);
+          const marker = resetMarkerFor(window, plan, credits, now);
+          const bankedCredits = resetCreditCountForWindow(credits, window);
+          return (
+            <Fragment key={window.id}>
+              <span
+                className={cn("flex min-w-0 items-center gap-2 text-xs", marker && "self-end pb-1")}
+              >
+                <span className="truncate text-muted-foreground">{window.label}</span>
+                {bankedCredits > 0 ? (
+                  <span
+                    role="img"
+                    aria-label={`${bankedCredits} reset ${bankedCredits === 1 ? "credit" : "credits"} banked`}
+                    className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-foreground"
+                  >
+                    <TicketIcon className="size-3" aria-hidden />
+                    {bankedCredits}
+                  </span>
+                ) : null}
+                <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
+                  {remainingPercent(window)}% left
                 </span>
-              ) : null}
-              <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                {remainingPercent(window)}% left
               </span>
-            </span>
-            <div className={cn("min-w-0", marker && "pt-6")}>
-              <WindowBar color={color} window={window} now={now} marker={marker} />
-            </div>
-            <span
-              className={cn(
-                "flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums",
-                marker && "self-end pb-1",
-              )}
-            >
-              {pace ? <PaceIcon pace={pace} /> : null}
-              <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
-            </span>
-          </Fragment>
-        );
-      })}
+              <div className={cn("min-w-0", marker && "pt-6")}>
+                <WindowBar color={color} window={window} now={now} marker={marker} />
+              </div>
+              <span
+                className={cn(
+                  "flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums",
+                  marker && "self-end pb-1",
+                )}
+              >
+                {pace ? <PaceIcon pace={pace} /> : null}
+                <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
+              </span>
+            </Fragment>
+          );
+        })}
     </div>
   );
 }

@@ -87,6 +87,12 @@ describe("offline sidebar usage fixture", () => {
     expect(html).toContain("75% stale");
     expect(html).toContain("60% stale");
   });
+  it("hides the 5-hour bar when no 5-hour limit is running", () => {
+    setWindows([weekly, { ...session, resetsAt: "2026-09-03T11:00:00.000Z" }]);
+    const html = renderToStaticMarkup(createElement(SidebarUsage));
+    expect(html).toContain("Codex Weekly");
+    expect(html).not.toContain("Codex Session");
+  });
   it("shows no reset text or account line, only a count badge on the weekly bar", () => {
     setWindows([weekly, session], "connected", {
       availableCount: 2,

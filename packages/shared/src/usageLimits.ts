@@ -772,9 +772,9 @@ export function plannedResetAt(
 ): number | null {
   if (!plan || window.kind !== "weekly") return null;
   // A reset marks only the limit its credit refills: a Weekly credit not Weekly · Fable, and the reverse.
-  const options = plan.creditId === undefined ? undefined : credits?.options;
-  const creditLabel = options?.find((option) => option.creditId === plan.creditId)?.label ?? "";
-  if (!resetCreditRefillsWindow(creditLabel, window)) return null;
+  // A plan whose credit is gone (used or expired) marks nothing instead of falling back to Weekly.
+  const creditLabel = resetPlanCreditLabel(credits, plan.creditId);
+  if (creditLabel === null || !resetCreditRefillsWindow(creditLabel, window)) return null;
   const resetsAt = resetMillis(window);
   const planned = Date.parse(plan.plannedAt);
   if (resetsAt === null || !Number.isFinite(planned) || planned <= now || planned > resetsAt) {
@@ -863,12 +863,22 @@ export function plannedPaceOf(
 /** Whether any account has a 5-hour limit running now; the 5-hour views show only then. */
 export function hasActiveSessionLimit(accounts: readonly LimitAccount[], now: number): boolean {
   return accounts.some((account) =>
-    account.limits.windows.some((window) => {
-      if (window.kind !== "session") return false;
-      const resetsAt = resetMillis(window);
-      return resetsAt !== null && resetsAt > now;
-    }),
+    account.limits.windows.some(
+      (window) => window.kind === "session" && showsLimitWindow(window, now),
+    ),
   );
+}
+
+/** Whether a bar shows: every limit except a 5-hour one that is not running now. */
+export function showsLimitWindow(window: ServerProviderUsageWindow, now: number): boolean {
+  if (window.kind !== "session") return true;
+  const resetsAt = resetMillis(window);
+  return resetsAt !== null && resetsAt > now;
+}
+
+/** A pooled bar shows unless it is a 5-hour bar none of whose accounts has it running. */
+export function showsPoolWindow(window: LimitPoolWindow, now: number): boolean {
+  return window.kind !== "session" || window.members.some((m) => showsLimitWindow(m.window, now));
 }
 
 /** How far the measured burn rate may differ from the pace the reset allows and still count as on pace. */
@@ -958,7 +968,7 @@ export function formatResetStamp(atMs: number, timeZone?: string): string {
     minute: "2-digit",
     hourCycle: "h23",
     ...(timeZone ? { timeZone } : {}),
-  }).formatToParts(new Date(atMs));
+  }).formatToParts(DateTime.toDateUtc(DateTime.makeUnsafe(atMs)));
   const value = (type: (typeof RESET_STAMP_PARTS)[number]) =>
     parts.find((part) => part.type === type)?.value ?? "";
   return `${value("weekday")} ${value("day")} ${value("month")} ${value("hour")}:${value("minute")}`;
@@ -990,15 +1000,28 @@ export function resetCreditRefillsWindow(
   return weeklyBar;
 }
 
+/**
+ * The label of the credit a plan uses: "" for a plan without a credit (the Weekly bar), null when
+ * the plan names a credit that is no longer offered.
+ */
+function resetPlanCreditLabel(
+  credits: ServerProviderResetCredits | undefined,
+  creditId: string | undefined,
+): string | null {
+  // Without a known credit list the plan belongs to the plain Weekly bar.
+  const options = credits?.options;
+  if (creditId === undefined || options === undefined) return "";
+  return options.find((option) => option.creditId === creditId)?.label ?? null;
+}
+
 /** The weekly window a planned reset with this credit would reset, or null when none applies. */
 export function resetPlanTargetWindow<Window extends ServerProviderUsageWindow>(
   credits: ServerProviderResetCredits | undefined,
   creditId: string | undefined,
   windows: ReadonlyArray<Window>,
 ): (Window & { readonly resetsAt: string }) | null {
-  const option =
-    creditId === undefined ? undefined : credits?.options?.find((o) => o.creditId === creditId);
-  const label = option?.label ?? "";
+  const label = resetPlanCreditLabel(credits, creditId);
+  if (label === null) return null;
   const target = windows.find(
     (window): window is Window & { readonly resetsAt: string } =>
       window.kind === "weekly" &&

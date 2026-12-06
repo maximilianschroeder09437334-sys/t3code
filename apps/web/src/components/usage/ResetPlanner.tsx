@@ -90,7 +90,9 @@ function ResetPlannerBody({
     if (saved) {
       toastManager.add({
         type: "success",
-        title: `Reset scheduled for ${formatResetStamp(atMs)}. All agents were told.`,
+        title: `Reset scheduled for ${formatResetStamp(atMs)}.`,
+        // The board post is best effort on the server, so this does not promise delivery.
+        description: "A note goes to the agents' board.",
       });
     }
   };

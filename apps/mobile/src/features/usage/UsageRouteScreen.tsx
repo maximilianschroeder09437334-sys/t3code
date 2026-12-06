@@ -38,7 +38,7 @@ import {
   usageSourceMessages,
 } from "@t3tools/shared/usageFormat";
 import { use, useRef, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -594,7 +594,8 @@ function ChartCard(props: {
             <Text className="text-xs text-foreground-muted">No activity in this period.</Text>
           ) : null}
         </View>
-      ) : hasActivity ? (
+      ) : hasActivity && Platform.OS !== "ios" ? (
+        // The iOS chart (UsageDailyChart.ios.tsx) has no tap details, so only other platforms hint at it.
         <Text className="text-xs text-foreground-tertiary">Tap the graph for details.</Text>
       ) : null}
 

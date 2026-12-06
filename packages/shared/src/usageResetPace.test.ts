@@ -22,6 +22,7 @@ import {
   resetPaceStatus,
   resetPlanAt,
   resetPlanTargetWindow,
+  showsLimitWindow,
 } from "./usageLimits.ts";
 
 const HOUR = 3_600_000;
@@ -112,6 +113,13 @@ describe("reset marker per limit", () => {
     expect(resetPlanTargetWindow(credits, "f", [weekly])).toBeNull();
   });
 
+  it("marks nothing once the plan's credit is gone instead of falling back to Weekly", () => {
+    const gonePlan = resetPlanAt(fable, now + 10 * HOUR, "gone");
+    expect(plannedResetAt(weekly, gonePlan, now, credits)).toBeNull();
+    expect(plannedResetAt(fable, gonePlan, now, credits)).toBeNull();
+    expect(resetPlanTargetWindow(credits, "gone", [weekly, fable])).toBeNull();
+  });
+
   it("labels the marker with the weekday and time", () => {
     const at = Date.parse("2026-12-08T09:00:00Z");
     expect(formatResetStamp(at, "UTC")).toBe("Tue 8 Dec 09:00");
@@ -185,5 +193,13 @@ describe("5-hour limit visibility", () => {
     ).toBe(false);
     const { resetsAt: _r, ...unstarted } = session;
     expect(hasActiveSessionLimit([account([unstarted])], now)).toBe(false);
+  });
+
+  it("hides only 5-hour bars that are not running", () => {
+    expect(showsLimitWindow(weekly, now)).toBe(true);
+    expect(showsLimitWindow(session, now)).toBe(true);
+    expect(showsLimitWindow({ ...session, resetsAt: iso(now - 1) }, now)).toBe(false);
+    const { resetsAt: _r, ...unstarted } = session;
+    expect(showsLimitWindow(unstarted, now)).toBe(false);
   });
 });

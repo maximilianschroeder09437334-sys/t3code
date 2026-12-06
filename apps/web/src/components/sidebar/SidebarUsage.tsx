@@ -13,6 +13,7 @@ import {
   type LimitPoolWindow,
   paceRemainingPercent,
   poolWindowResetCredits,
+  showsPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import { environmentPresentations } from "../../state/presentation";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -126,7 +127,9 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
   }, [now, presentations]);
   const accounts = collectLimitAccounts(presentations);
   const rows = collectLimitPools(accounts, now).flatMap((pool) =>
-    displayLimitWindows(pool).map((window) => ({ driver: pool.driver, window })),
+    displayLimitWindows(pool)
+      .filter((window) => showsPoolWindow(window, now))
+      .map((window) => ({ driver: pool.driver, window })),
   );
   if (rows.length === 0) return null;
   return (
