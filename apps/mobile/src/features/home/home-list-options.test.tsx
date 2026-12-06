@@ -142,7 +142,19 @@ it("saves and restores the project pills and the checklist toggles", async () =>
   });
   act(() => controls!.setSelectedProjectKeys(["b"]));
   expect(controls!.options.selectedProjectKey).toBe("b");
+  // Mark seen persists its time, and the saved time restores.
+  act(() => controls!.setFeedSeenAt("2026-12-06T04:00:00.000Z"));
+  expect(harness.saved.at(-1)).toMatchObject({
+    threadListFilters: { feedSeenAt: "2026-12-06T04:00:00.000Z" },
+  });
   act(() => root.unmount());
+  const seen = await mount({
+    environmentId: null,
+    projectKey: null,
+    feedSeenAt: "2026-12-06T04:00:00.000Z",
+  });
+  expect(controls!.options.feedSeenAt).toBe("2026-12-06T04:00:00.000Z");
+  act(() => seen.unmount());
 
   // The saved view mode restores.
   const restored = await mount({
