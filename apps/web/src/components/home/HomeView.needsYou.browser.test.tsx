@@ -15,6 +15,27 @@ const state = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<unknown>,
 }));
 vi.mock("../ChatView", () => ({ default: () => null }));
+// One environment whose shared checklist has a to-do and a recently finished item.
+vi.mock("../../state/checklist", () => ({
+  useChecklistSnapshots: () => [
+    {
+      environmentId: "environment-test",
+      snapshot: {
+        state: "ok",
+        items: [
+          checklistItem(1, { title: "Write the guide", ws: "Docs-stream", status: "todo" }),
+          checklistItem(2, {
+            title: "Ship the header",
+            ws: "Docs-stream",
+            status: "done",
+            updated: Date.parse("2026-11-27T11:00:00.000Z") / 1000,
+          }),
+        ],
+      },
+    },
+  ],
+  setChecklistItemHidden: () => Promise.resolve(),
+}));
 // The real resolver over the test shells, with every environment connected.
 vi.mock("../../state/threadWaits", async () => {
   const { resolveThreadWaits, threadWaitKey } =
@@ -132,6 +153,19 @@ vi.mock("../../state/use-orchestration-command", () => ({
 }));
 
 const environmentId = EnvironmentId.make("environment-test");
+const checklistItem = (id: number, extra: Record<string, unknown>) => ({
+  id,
+  parent: null,
+  title: `item ${id}`,
+  ws: "A",
+  project: "T3 Code",
+  status: "todo",
+  note: "",
+  hidden: false,
+  updated: 1,
+  ownerThreadId: null,
+  ...extra,
+});
 const waitStep = (title: string, threadId: string) =>
   `T3: WAIT on [${title}](https://app.t3.codes/threads/${environmentId}/${threadId})`;
 const shell = (id: string, title: string, overrides: Record<string, unknown>) =>
@@ -187,7 +221,17 @@ function setup() {
       waitPhase: "waiting",
       waitingOn: [waitTarget("ci", "the CI decision")],
     }),
-    shell("lint", "Lint: still running", { waitPhase: "working", waitingOn: [] }),
+    shell("lint", "Lint: still running", {
+      homeDashboardSection: "running",
+      waitPhase: "working",
+      waitingOn: [],
+      homePlanSteps: [
+        { text: "Collect rules", status: "completed" },
+        { text: "Fix findings", status: "running" },
+        { text: "Re-run CI", status: "pending" },
+      ],
+      homeContextTokens: 182_000,
+    }),
     shell("bench", "Bench: compare", {
       homeDashboardSection: "waiting",
       waitPhase: "waiting",
@@ -224,5 +268,53 @@ it("lists Maxi's ask and marks only waits whose target needs Maxi", async () => 
   expect(lineText("the lint run", screen)).toMatch(/^Waiting on /u);
   expect(lineText("the lint run", screen)).not.toContain("needs you");
 
+  await expect.element(screen.getByText("P3 · When you have time")).toBeVisible();
+  await expect
+    .element(screen.getByRole("heading", { name: /Features in progress/u }))
+    .toBeVisible();
+  await expect.element(screen.getByText("182k")).toHaveClass("text-warning-foreground");
+
   if (PROOF_DIR) await page.screenshot({ path: `${PROOF_DIR}/3.1-home-needs-you-1280x800.png` });
+});
+
+it("shows a step name on hover and colours done, current and pending steps", async () => {
+  setup();
+  await page.viewport(1280, 800);
+  await using screen = await render(<HomeView />);
+
+  const done = screen.getByRole("listitem", { name: "Step 1: Collect rules" });
+  await expect.element(done).toHaveAttribute("data-step-state", "done");
+  await expect
+    .element(screen.getByRole("listitem", { name: "Step 2: Fix findings" }))
+    .toHaveAttribute("data-step-state", "now");
+  await expect
+    .element(screen.getByRole("listitem", { name: "Step 3: Re-run CI" }))
+    .toHaveAttribute("data-step-state", "pending");
+  await screen.getByRole("listitem", { name: "Step 3: Re-run CI" }).hover();
+  await expect.element(page.getByText("3. Re-run CI")).toBeVisible();
+});
+
+it("regroups the checklist popover by workstream", async () => {
+  localStorage.clear();
+  setup();
+  await page.viewport(1280, 800);
+  await using screen = await render(<HomeView />);
+
+  await screen.getByRole("button", { name: /^Checklist/u }).click();
+  await expect.element(page.getByText("Nothing is running or waiting on you.")).toBeVisible();
+  await page.getByRole("button", { name: "By workstream" }).click();
+  await expect.element(page.getByRole("button", { name: /Docs-stream/u })).toBeVisible();
+});
+
+// Last: Mark seen is stored in localStorage and would empty the feed for any later test.
+it("empties Since you last checked on Mark seen without touching threads", async () => {
+  localStorage.clear();
+  setup();
+  await page.viewport(1280, 800);
+  await using screen = await render(<HomeView />);
+
+  await expect.element(screen.getByRole("button", { name: /Ship the header/u })).toBeVisible();
+  await screen.getByRole("button", { name: "Mark seen" }).click();
+  await expect.element(screen.getByText(/Nothing new since/u)).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: /Needs you/u })).toBeVisible();
 });

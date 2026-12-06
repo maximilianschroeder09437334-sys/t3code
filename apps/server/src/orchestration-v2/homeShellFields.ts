@@ -15,6 +15,10 @@ import type {
 import type { ThreadGuestShare } from "@t3tools/contracts";
 
 const HOME_TEXT_LIMIT = 280;
+const HOME_PLAN_STEP_LIMIT = 12;
+const HOME_PLAN_STEP_TEXT_LIMIT = 80;
+// Home labels tokens in whole k; finer values would push a shell update on every token of drift.
+const HOME_CONTEXT_TOKEN_STEP = 1_000;
 
 export interface HomeShellInput {
   /** Final answers of the current report run, newest first; empty when no report is current. */
@@ -30,6 +34,13 @@ export interface HomeShellInput {
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   /** The latest run's handoff to a successor was released or started. */
   readonly handedOff: boolean;
+  /** The newest todo list of the running run, oldest step first; null when it has none. */
+  readonly planSteps?: ReadonlyArray<{
+    readonly text: string;
+    readonly status: "pending" | "running" | "completed";
+  }> | null;
+  /** Context tokens the active provider thread last reported; null when unknown. */
+  readonly contextTokens?: number | null;
 }
 
 export type HomeShellFields = Pick<
@@ -42,6 +53,8 @@ export type HomeShellFields = Pick<
   | "homeDashboardSection"
   | "homeAutoWaitActive"
   | "homeWaitingOn"
+  | "homePlanSteps"
+  | "homeContextTokens"
 > & {
   /** First report step that parses; the wait state reads it, clients do not. */
   readonly parsedNextStep: HomeNextStep;
@@ -94,8 +107,20 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
       : input.hasActivityRun
         ? "running"
         : "done";
+  const planSteps =
+    input.hasActivityRun && input.planSteps != null && input.planSteps.length > 0
+      ? input.planSteps.slice(0, HOME_PLAN_STEP_LIMIT).map((step) => ({
+          text: step.text.slice(0, HOME_PLAN_STEP_TEXT_LIMIT),
+          status: step.status,
+        }))
+      : null;
   return {
     parsedNextStep: parsed,
+    homePlanSteps: planSteps,
+    homeContextTokens:
+      input.hasActivityRun && input.contextTokens != null
+        ? Math.round(input.contextTokens / HOME_CONTEXT_TOKEN_STEP) * HOME_CONTEXT_TOKEN_STEP
+        : null,
     homeFirstNextStep:
       parsed?.kind === "needs"
         ? `Maxi: ${parsed.text}`

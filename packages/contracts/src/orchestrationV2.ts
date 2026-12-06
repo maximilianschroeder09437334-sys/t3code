@@ -2392,6 +2392,13 @@ export const OrchestrationV2WaitTarget = Schema.Struct({
 });
 export type OrchestrationV2WaitTarget = typeof OrchestrationV2WaitTarget.Type;
 
+/** One step of a running thread's todo list, as Home's step bar shows it. */
+export const OrchestrationV2HomePlanStep = Schema.Struct({
+  text: Schema.String,
+  status: Schema.Literals(["pending", "running", "completed"]),
+});
+export type OrchestrationV2HomePlanStep = typeof OrchestrationV2HomePlanStep.Type;
+
 export const OrchestrationV2WaitPhase = Schema.Literals(["working", "waiting", "needs", "ended"]);
 export type OrchestrationV2WaitPhase = typeof OrchestrationV2WaitPhase.Type;
 
@@ -2454,6 +2461,10 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
       }),
     ),
   ),
+  /** The running thread's todo list for Home's step bar; null when none runs or it has no list. */
+  homePlanSteps: Schema.optional(Schema.NullOr(Schema.Array(OrchestrationV2HomePlanStep))),
+  /** Context tokens the running thread's active provider thread used, for Home's context label. */
+  homeContextTokens: Schema.optional(Schema.NullOr(NonNegativeInt)),
   activeRunId: Schema.NullOr(RunId),
   activityRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   activityRunStatus: Schema.optional(

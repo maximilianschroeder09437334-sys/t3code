@@ -47,6 +47,10 @@
       "types": "./src/state/homeDashboard.ts",
       "default": "./src/state/homeDashboard.ts"
     },
+    "./state/homeOnePage": {
+      "types": "./src/state/homeOnePage.ts",
+      "default": "./src/state/homeOnePage.ts"
+    },
     "./device/stream": {
       "types": "./src/device/stream.ts",
       "default": "./src/device/stream.ts"

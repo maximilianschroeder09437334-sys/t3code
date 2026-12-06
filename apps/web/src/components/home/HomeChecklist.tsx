@@ -264,6 +264,8 @@ export function HomeChecklist(props: {
   readonly onModeChange: (mode: ChecklistViewMode) => void;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
+  /** Inside the header popover, which supplies the surface: no border of its own. */
+  readonly embedded?: boolean;
 }) {
   const { mode } = props;
   const snapshots = useChecklistSnapshots(props.environmentIds);
@@ -296,7 +298,10 @@ export function HomeChecklist(props: {
     </Button>
   );
   return (
-    <section aria-labelledby="home-checklist" className="rounded-xl border border-border/70 p-3">
+    <section
+      aria-labelledby="home-checklist"
+      className={cn("p-3", props.embedded !== true && "rounded-xl border border-border/70")}
+    >
       <div className="mb-1 flex items-center gap-2">
         <h2 id="home-checklist" className="text-sm font-semibold">
           Checklist

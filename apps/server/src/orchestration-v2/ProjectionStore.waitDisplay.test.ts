@@ -1127,3 +1127,73 @@ it.effect(
       }
     }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("both shell builders carry the running run's todo list and context tokens for Home", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness("progress");
+    const providerThreadId = ProviderThreadId.make("provider-thread:progress:owner");
+    yield* h.createThread("owner", null, { activeProviderThreadId: providerThreadId });
+    yield* h.startRun("owner", 1);
+    yield* h.message("owner", 1);
+    yield* h.attachSession("owner");
+    yield* h.setRoster("owner", []);
+    const todo = (id: string, ordinal: number, statuses: ReadonlyArray<string>) =>
+      h.putItem({
+        id: TurnItemId.make(`item:progress:${id}`),
+        threadId: h.id("owner"),
+        runId: h.runId("owner", 1),
+        nodeId: NodeId.make("node:progress:owner:1"),
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        status: "running",
+        title: null,
+        startedAt: h.at,
+        completedAt: null,
+        updatedAt: h.at,
+        type: "todo_list",
+        planId: `plan:progress:${id}`,
+        steps: statuses.map((status, index) => ({
+          id: `s${index}`,
+          text: `step ${index}`,
+          status,
+        })),
+      } as never);
+    const progressOf = (shell: OrchestrationV2ThreadShell) => ({
+      steps: shell.homePlanSteps?.map((step) => `${step.text}:${step.status}`) ?? null,
+      tokens: shell.homeContextTokens ?? null,
+    });
+    yield* h.assertShells("owner", progressOf, { steps: null, tokens: null });
+    yield* todo("first", 2, ["completed", "pending"]);
+    // A later todo list replaces the earlier one.
+    yield* todo("second", 3, ["completed", "running", "pending"]);
+    yield* h.store.apply({
+      id: EventId.make("event:progress:turn"),
+      type: "provider-turn.updated",
+      threadId: h.id("owner"),
+      driver,
+      occurredAt: h.at,
+      payload: {
+        id: "turn:progress:1",
+        providerThreadId,
+        nodeId: "node:progress:owner:1",
+        runAttemptId: null,
+        nativeTurnRef: null,
+        ordinal: 1,
+        status: "running",
+        startedAt: h.at,
+        completedAt: null,
+        tokenUsage: { usedTokens: 82_300, updatedAt: "2026-11-22T10:00:00.000Z" },
+      },
+    } as never);
+    yield* h.assertShells("owner", progressOf, {
+      steps: ["step 0:completed", "step 1:running", "step 2:pending"],
+      tokens: 82_000,
+    });
+    // Once the run ends the thread is no longer a feature in progress.
+    yield* h.endRun("owner", 1, "completed");
+    yield* h.assertShells("owner", progressOf, { steps: null, tokens: null });
+  }).pipe(Effect.provide(layerTest)),
+);

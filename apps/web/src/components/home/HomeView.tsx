@@ -1,8 +1,5 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  threadHeldLabel,
-  type EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/models";
+import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -29,13 +26,11 @@ import {
   FolderPlusIcon,
   HomeIcon,
   LayersIcon,
-  ListChecksIcon,
   LoaderCircleIcon,
   PauseIcon,
   SearchIcon,
   SquarePenIcon,
 } from "lucide-react";
-import { isElectron } from "../../env";
 import {
   LAST_USED_PROJECT_STORAGE_KEY,
   lastUsedProjectKeySchema,
@@ -67,15 +62,29 @@ import {
   ComboboxTrigger,
 } from "../ui/combobox";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ComposerControl } from "../chat/ComposerControl";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { HomeSnoozeMenu } from "./HomeSnoozeMenu";
 import { HomeParkedSections } from "./HomeParkedSections";
-import { HomeChecklist } from "./HomeChecklist";
+import { HomeHeaderBar } from "./HomeHeaderBar";
+import { HomeCardActions } from "./HomeCardActions";
+import { HomeSinceFeed } from "./HomeSinceFeed";
+import { HomeStepBar } from "./HomeStepBar";
+import { useChecklistSnapshots } from "../../state/checklist";
+import {
+  buildHomeThreadTitleIndex,
+  deriveHomeSinceFeed,
+  formatHomeContextTokens,
+  groupHomeNeedsByPriority,
+  homeContextLabel,
+  homeOnePageSection,
+  homeStepProgress,
+  homeWaitingOnSubagentTitle,
+  resolveHomeOpenTarget,
+  type HomeOnePageSection,
+} from "@t3tools/client-runtime/state/homeOnePage";
 import { SidebarUsage } from "../sidebar/SidebarUsage";
 import {
   deriveHomeParkedThreads,
@@ -88,6 +97,7 @@ import {
   formatHomeDuration,
   formatHomeTimeLabel,
   homeComposerProjectRef,
+  homeClockLabel,
   homeCountSegments,
   homeDurationMinutes,
   homeThreadWasStopped,
@@ -100,13 +110,6 @@ import {
 import ChatView from "../ChatView";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 
-const labels: Record<HomeSection, string> = {
-  needs: "Needs you",
-  waiting: "Waiting",
-  done: "Done since you looked",
-  wrapped: "Wrapped up",
-  running: "Running",
-};
 const sectionColors: Record<HomeSection, string> = {
   needs: "text-warning-foreground",
   waiting: "text-muted-foreground",
@@ -120,8 +123,9 @@ const OTHER_PROJECTS_KEY = "__other__";
 const PROJECT_SELECTION_STORAGE_KEY = "t3code:home-project-selection:v1";
 const projectSelectionSchema = Schema.Array(Schema.String);
 const NO_PROJECTS: ReadonlyArray<string> = [];
-const SHOW_CHECKLIST_STORAGE_KEY = "t3code:home-show-checklist:v1";
 const SHOW_FINISHED_CHECKLIST_STORAGE_KEY = "t3code:home-checklist-show-finished:v1";
+const feedSeenAtSchema = Schema.NullOr(Schema.String);
+const FEED_SEEN_STORAGE_KEY = "t3code:home-feed-seen-at:v1";
 const CHECKLIST_VIEW_STORAGE_KEY = "t3code:home-checklist-view:v1";
 const checklistViewSchema = Schema.Literals(["now", "workstream"]);
 
@@ -142,6 +146,7 @@ function shouldOpenFromRowClick(row: HTMLElement, target: EventTarget): boolean 
 export function HomeView() {
   const projects = useProjects();
   const threads = useVisibleThreadShells();
+  const threadTitles = buildHomeThreadTitleIndex(threads);
   const providersByEnvironment = useEnvironmentProviders();
   // The minute tick is a UTC "YYYY-MM-DDTHH:mm" string; without the zone, Date.parse reads it
   // as local time and every age shifts by the UTC offset.
@@ -167,11 +172,6 @@ export function HomeView() {
     NO_PROJECTS,
     projectSelectionSchema,
   );
-  const [showChecklist, setShowChecklist] = useLocalStorage(
-    SHOW_CHECKLIST_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
   const [checklistShowFinished, setChecklistShowFinished] = useLocalStorage(
     SHOW_FINISHED_CHECKLIST_STORAGE_KEY,
     false,
@@ -181,6 +181,11 @@ export function HomeView() {
     CHECKLIST_VIEW_STORAGE_KEY,
     "now",
     checklistViewSchema,
+  );
+  const [feedSeenAt, setFeedSeenAt] = useLocalStorage(
+    FEED_SEEN_STORAGE_KEY,
+    null,
+    feedSeenAtSchema,
   );
   const [query, setQuery] = useState("");
   const [questionTextByThread, setQuestionTextByThread] = useState<Record<string, string>>({});
@@ -245,7 +250,6 @@ export function HomeView() {
       .toLocaleLowerCase();
     return haystack.includes(search);
   });
-  const sectionRows = (section: HomeSection) => visible.filter((row) => row.section === section);
   const requestedItem = (router.state.location.search as { item?: unknown }).item;
   const deepLinkedItem = typeof requestedItem === "string" ? requestedItem : null;
 
@@ -340,9 +344,119 @@ export function HomeView() {
       : selectedPillProjects.map((project) => project.title);
   const checklistEnvironmentIds = [...new Set(environments.map((entry) => entry.environmentId))];
   const otherRowsCount = rows.filter((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY).length;
-  const sections = (["needs", "waiting", "done", "wrapped", "running"] as const)
-    .map((section) => ({ section, items: sectionRows(section) }))
-    .filter(({ items }) => items.length > 0);
+  const onePageRows = (section: HomeOnePageSection) =>
+    visible.filter((row) => homeOnePageSection(row) === section);
+  const needsGroups = groupHomeNeedsByPriority(onePageRows("needs"));
+  const checklistSnapshots = useChecklistSnapshots(checklistEnvironmentIds);
+  const feedEntries = deriveHomeSinceFeed({
+    threads,
+    checklist: checklistSnapshots.flatMap(({ environmentId, snapshot }) =>
+      snapshot?.state === "ok" ? snapshot.items.map((item) => ({ environmentId, item })) : [],
+    ),
+    seenAt: feedSeenAt,
+    now,
+    delegatedUnderParent,
+  }).filter((entry) => {
+    if (entry.thread === null) return true;
+    const key = scopedProjectKey(
+      scopeProjectRef(entry.thread.environmentId, entry.thread.projectId),
+    );
+    return projectSelectionIncludes(
+      projectSelection,
+      knownProjectKeys.has(key) ? key : OTHER_PROJECTS_KEY,
+    );
+  });
+  const openThreadShell = (thread: EnvironmentThreadShell) =>
+    void router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: thread.environmentId, threadId: thread.id },
+    });
+  const renderCard = (row: HomeRow) => {
+    const key = threadKey({ environmentId: row.thread.environmentId, threadId: row.thread.id });
+    const provider = providersByEnvironment
+      .get(row.thread.environmentId)
+      ?.find((entry) => entry.instanceId === row.thread.providerInstanceId);
+    return (
+      <HomeRowCard
+        key={key}
+        itemKey={key}
+        row={row}
+        now={now}
+        subagentTitle={homeWaitingOnSubagentTitle(row.thread, threadTitles)}
+        projectLabel={row.projectName}
+        providerIcon={
+          <ProviderInstanceIcon
+            driverKind={provider?.driver ?? ProviderDriverKind.make("codex")}
+            displayName={provider?.displayName ?? String(row.thread.providerInstanceId)}
+            size="compact"
+          />
+        }
+        onOpen={openThreadShell}
+        onSettle={() => void settleThread(homeThreadRef(row.thread))}
+        expanded={expandedItems[key] ?? deepLinkedItem === key}
+        onExpandedChange={(open) => setExpandedItems((current) => ({ ...current, [key]: open }))}
+      />
+    );
+  };
+  const renderBlock = (input: {
+    section: Exclude<HomeOnePageSection, "needs">;
+    label: string;
+    color: string;
+  }) => {
+    const items = onePageRows(input.section);
+    if (items.length === 0) return null;
+    const projectGroups: Array<{
+      project: EnvironmentProject | null;
+      rows: ReadonlyArray<HomeRow>;
+    }> = orderedProjects
+      .map((project) => ({
+        project: project as EnvironmentProject | null,
+        rows: items.filter((row) => row.projectKey === projectKeyOf(project)),
+      }))
+      .filter((group) => group.rows.length > 0);
+    const otherRows = items.filter((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY);
+    if (otherRows.length > 0) projectGroups.push({ project: null, rows: otherRows });
+    return (
+      <section key={input.section} aria-labelledby={`home-${input.section}`}>
+        <h2
+          id={`home-${input.section}`}
+          className={cn("mb-2 flex items-center gap-2 text-sm font-semibold", input.color)}
+        >
+          {input.label}
+          <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+            {items.length}
+          </span>
+        </h2>
+        <div className="space-y-3">
+          {projectGroups.map((group) => {
+            const project = group.project;
+            const age = Math.max(
+              ...group.rows.map((row) => homeDurationMinutes(row.thread, now, row.wait)),
+            );
+            const timing =
+              group.rows.length >= 2 && input.section === "running"
+                ? `longest running ${formatHomeDuration(age)}`
+                : null;
+            return (
+              <div key={project ? projectKeyOf(project) : OTHER_PROJECTS_KEY}>
+                <div className="mb-1.5 flex min-h-6 items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
+                  {project ? (
+                    <ProjectFavicon project={project} className="size-4 shrink-0" />
+                  ) : (
+                    <FolderIcon className="size-4 shrink-0" />
+                  )}
+                  <span>{project?.title ?? "Other projects"}</span>
+                  <span className={`tabular-nums ${input.color}`}>{group.rows.length}</span>
+                  {timing ? <span className="ml-auto tabular-nums">{timing}</span> : null}
+                </div>
+                <div className="space-y-2">{group.rows.map(renderCard)}</div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
 
   return (
     <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
@@ -365,12 +479,22 @@ export function HomeView() {
               />
             ))
         : null}
-      <WorkspacePageHeader electron={isElectron}>
-        <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
-          <HomeIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          Home
-        </span>
-      </WorkspacePageHeader>
+      <HomeHeaderBar
+        checklist={{
+          environmentIds: checklistEnvironmentIds,
+          projectTitles: selectedProjectTitles,
+          showFinished: checklistShowFinished,
+          onShowFinishedChange: setChecklistShowFinished,
+          mode: checklistView,
+          onModeChange: setChecklistView,
+          threads,
+          onOpenThread: (thread) =>
+            void router.navigate({
+              to: "/$environmentId/$threadId",
+              params: { environmentId: thread.environmentId, threadId: thread.id },
+            }),
+        }}
+      />
       <header className="shrink-0 px-6 pt-5">
         <div className="mx-auto w-full max-w-(--chat-content-max-width)">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -378,21 +502,6 @@ export function HomeView() {
               <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
               <p className="mt-1 text-sm text-muted-foreground">
                 <HomeCountSummary counts={counts} doneLabel="done since you looked" />
-                {homeCountSegments(counts, { done: "done since you looked" }).length > 0
-                  ? " · "
-                  : null}
-                <button
-                  type="button"
-                  aria-pressed={showChecklist}
-                  onClick={() => setShowChecklist(!showChecklist)}
-                  className={cn(
-                    "inline-flex items-center gap-1 align-bottom underline-offset-2 hover:underline",
-                    showChecklist ? "font-medium text-foreground underline" : "text-foreground",
-                  )}
-                >
-                  <ListChecksIcon className="size-3.5" aria-hidden="true" />
-                  Checklist
-                </button>
               </p>
             </div>
             <label className="flex h-8 w-full max-w-58 items-center gap-2 rounded-lg border border-border/70 bg-background px-2.5 text-sm text-muted-foreground focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring sm:w-58">
@@ -440,126 +549,72 @@ export function HomeView() {
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-44 pt-6 scrollbar-gutter-both">
         <div className="mx-auto w-full max-w-(--chat-content-max-width) space-y-7">
-          {showChecklist ? (
-            <HomeChecklist
-              environmentIds={checklistEnvironmentIds}
-              projectTitles={selectedProjectTitles}
-              showFinished={checklistShowFinished}
-              onShowFinishedChange={setChecklistShowFinished}
-              mode={checklistView}
-              onModeChange={setChecklistView}
-              threads={threads}
-              onOpenThread={(thread) =>
-                void router.navigate({
-                  to: "/$environmentId/$threadId",
-                  params: { environmentId: thread.environmentId, threadId: thread.id },
-                })
-              }
-            />
-          ) : null}
-          {sections.length === 0 ? (
+          {visible.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">
               {search || projectsFiltered ? "Nothing matches." : "Nothing on Home right now."}
             </p>
           ) : null}
-          {sections.map(({ section, items }) => {
-            const projectGroups: Array<{
-              project: EnvironmentProject | null;
-              rows: ReadonlyArray<HomeRow>;
-            }> = orderedProjects
-              .map((project) => ({
-                project: project as EnvironmentProject | null,
-                rows: items.filter((row) => row.projectKey === projectKeyOf(project)),
-              }))
-              .filter((group) => group.rows.length > 0);
-            const otherRows = items.filter((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY);
-            if (otherRows.length > 0) projectGroups.push({ project: null, rows: otherRows });
-            return (
-              <section key={section} aria-labelledby={`home-${section}`}>
-                <h2
-                  id={`home-${section}`}
-                  className={`mb-2 flex items-center gap-2 text-sm font-semibold ${sectionColors[section]}`}
-                >
-                  {labels[section]}
-                  <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
-                    {items.length}
-                  </span>
-                </h2>
-                <div className="space-y-3">
-                  {projectGroups.map((group) => {
-                    const project = group.project;
-                    const age = Math.max(
-                      ...group.rows.map((row) => homeDurationMinutes(row.thread, now, row.wait)),
-                    );
-                    const timing =
-                      group.rows.length >= 2 && (section === "needs" || section === "running")
-                        ? `${section === "needs" ? "oldest waiting" : "longest running"} ${formatHomeDuration(age)}`
-                        : null;
-                    const groupKey = project ? projectKeyOf(project) : OTHER_PROJECTS_KEY;
-                    return (
-                      <div key={groupKey}>
-                        <div className="mb-1.5 flex min-h-6 items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
-                          {project ? (
-                            <ProjectFavicon project={project} className="size-4 shrink-0" />
-                          ) : (
-                            <FolderIcon className="size-4 shrink-0" />
-                          )}
-                          <span>{project?.title ?? "Other projects"}</span>
-                          <span className={`tabular-nums ${sectionColors[section]}`}>
-                            {group.rows.length}
+          {needsGroups.length > 0 ? (
+            <section aria-labelledby="home-needs">
+              <h2
+                id="home-needs"
+                className="mb-2 flex items-center gap-2 text-sm font-semibold text-warning-foreground"
+              >
+                Needs you
+                <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+                  {needsGroups.reduce((total, group) => total + group.rows.length, 0)}
+                </span>
+              </h2>
+              <div className="space-y-3">
+                {needsGroups.map((group) => {
+                  const age = Math.max(
+                    ...group.rows.map((row) => homeDurationMinutes(row.thread, now, row.wait)),
+                  );
+                  return (
+                    <div key={group.priority} data-home-priority={group.priority}>
+                      <div className="mb-1.5 flex min-h-6 items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
+                        <span className="shrink-0 rounded-full border border-warning/32 bg-warning-surface px-2 py-0.5 text-2xs font-semibold text-warning-foreground">
+                          {group.label}
+                        </span>
+                        <span className="truncate">{group.hint}</span>
+                        {group.rows.length >= 2 ? (
+                          <span className="ml-auto shrink-0 tabular-nums">
+                            oldest waiting {formatHomeDuration(age)}
                           </span>
-                          {timing ? <span className="ml-auto tabular-nums">{timing}</span> : null}
-                        </div>
-                        <div className="space-y-2">
-                          {group.rows.map((row) => {
-                            const key = threadKey({
-                              environmentId: row.thread.environmentId,
-                              threadId: row.thread.id,
-                            });
-                            const provider = providersByEnvironment
-                              .get(row.thread.environmentId)
-                              ?.find((entry) => entry.instanceId === row.thread.providerInstanceId);
-                            const openThread = (thread: EnvironmentThreadShell) =>
-                              void router.navigate({
-                                to: "/$environmentId/$threadId",
-                                params: {
-                                  environmentId: thread.environmentId,
-                                  threadId: thread.id,
-                                },
-                              });
-                            return (
-                              <HomeRowCard
-                                key={key}
-                                itemKey={key}
-                                row={row}
-                                now={now}
-                                providerIcon={
-                                  <ProviderInstanceIcon
-                                    driverKind={
-                                      provider?.driver ?? ProviderDriverKind.make("codex")
-                                    }
-                                    displayName={
-                                      provider?.displayName ?? String(row.thread.providerInstanceId)
-                                    }
-                                    size="compact"
-                                  />
-                                }
-                                onOpen={openThread}
-                                onSettle={() => void settleThread(homeThreadRef(row.thread))}
-                                expanded={expandedItems[key] ?? deepLinkedItem === key}
-                                onExpandedChange={(open) =>
-                                  setExpandedItems((current) => ({ ...current, [key]: open }))
-                                }
-                              />
-                            );
-                          })}
-                        </div>
+                        ) : null}
                       </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
+                      <div className="space-y-2">{group.rows.map(renderCard)}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+          {renderBlock({
+            section: "finished",
+            label: "Finished, not looked at",
+            color: "text-success",
+          })}
+          <HomeSinceFeed
+            entries={feedEntries}
+            nowMs={Date.parse(now)}
+            seenLabel={feedSeenAt === null ? null : homeClockLabel(feedSeenAt)}
+            projectName={(thread) =>
+              parkedProjectNames.get(`${thread.environmentId}:${thread.projectId}`) ?? null
+            }
+            onOpen={(thread) => openThreadShell(resolveHomeOpenTarget(threads, thread))}
+            onMarkSeen={() => setFeedSeenAt(new Date().toISOString())}
+          />
+          {renderBlock({
+            section: "progress",
+            label: "Features in progress",
+            color: "text-info-foreground",
+          })}
+          {renderBlock({ section: "running", label: "Running", color: "text-info-foreground" })}
+          {renderBlock({
+            section: "wrapped",
+            label: "Wrapped up",
+            color: "text-muted-foreground",
           })}
           <HomeParkedSections
             parked={parked}
@@ -647,6 +702,8 @@ function HomeRowCard({
   itemKey,
   row,
   now,
+  subagentTitle,
+  projectLabel,
   providerIcon,
   onOpen,
   onSettle,
@@ -656,6 +713,9 @@ function HomeRowCard({
   itemKey: string;
   row: HomeRow;
   now: string;
+  /** The subagent this thread waits on, when no resolved wait names a target. */
+  subagentTitle: string | null;
+  projectLabel: string;
   providerIcon: ReactNode;
   onOpen: (thread: EnvironmentThreadShell) => void;
   onSettle: () => void;
@@ -697,7 +757,10 @@ function HomeRowCard({
           : LoaderCircleIcon;
   const heldLabel = threadHeldLabel(thread);
   const title = thread.title || "New thread";
+  const stepProgress = row.section === "running" ? homeStepProgress(thread) : null;
+  const contextLabel = stepProgress === null ? null : homeContextLabel(thread);
   const summary =
+    (row.section === "done" ? thread.homeDoneText : null) ??
     thread.goal?.objective ??
     (row.section === "running" ? (thread.latestRun?.providerStartingLabel ?? null) : null);
   const chainToggle =
@@ -730,13 +793,15 @@ function HomeRowCard({
       onKeyDown={(event) => {
         if (event.key === "Enter" && event.target === event.currentTarget) onOpen(thread);
       }}
-      className="cursor-pointer rounded-xl border border-border/70 px-3.5 py-3 outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="@container cursor-pointer rounded-xl border border-border/70 px-3.5 py-3 outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       {row.section === "needs" ? (
         <>
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             {providerIcon}
-            <span className="min-w-0 truncate">{title}</span>
+            <span className="min-w-0 truncate">
+              {projectLabel} · {title}
+            </span>
             {hasUnsentDraft ? <HomeDraftTag /> : null}
             {row.waitingCount ? (
               <span className="shrink-0 rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">
@@ -765,8 +830,19 @@ function HomeRowCard({
             {heldLabel === null ? null : <HomeHeldTag label={heldLabel} />}
             {chainToggle}
             <span className="ml-auto" />
-            {time}
+            {stepProgress ? (
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                step {stepProgress.current} of {stepProgress.total}
+              </span>
+            ) : (
+              time
+            )}
           </div>
+          {stepProgress ? (
+            <div className="mt-2">
+              <HomeStepBar progress={stepProgress} />
+            </div>
+          ) : null}
           <div className="mt-1 flex min-h-6 items-center gap-3 ps-6">
             {row.wait?.waiting === true ? (
               <HomeWaitingOnLine thread={thread} wait={row.wait} />
@@ -790,24 +866,45 @@ function HomeRowCard({
                   <span className="ml-1 text-muted-foreground">auto</span>
                 ) : null}
               </span>
-            ) : (
+            ) : subagentTitle !== null ? (
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                Waiting on subagent <span className="text-foreground">{subagentTitle}</span>
+              </span>
+            ) : stepProgress ? (
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                Now: {stepProgress.steps[stepProgress.current - 1]?.text}
+              </span>
+            ) : (
+              <span
+                className={cn(
+                  "min-w-0 flex-1 text-xs text-muted-foreground",
+                  row.section !== "done" && "truncate",
+                )}
+              >
                 {summary}
               </span>
             )}
-            <div className="flex shrink-0 items-center gap-1">
-              <Button size="xs" variant="ghost" onClick={() => onOpen(thread)}>
-                Open
-              </Button>
-              {row.section === "done" || row.section === "wrapped" ? (
-                <>
-                  <Button size="xs" variant="ghost" onClick={onSettle}>
-                    <CheckIcon /> Settle
-                  </Button>
-                  <HomeSnoozeMenu threadRef={homeThreadRef(thread)} />
-                </>
-              ) : null}
-            </div>
+            {contextLabel ? (
+              <span
+                aria-label={`Context ${formatHomeContextTokens(thread.homeContextTokens ?? 0)} tokens`}
+                className={cn(
+                  "shrink-0 text-xs tabular-nums",
+                  contextLabel.tone === "critical"
+                    ? "text-error-foreground"
+                    : contextLabel.tone === "warn"
+                      ? "text-warning-foreground"
+                      : "text-muted-foreground",
+                )}
+              >
+                {contextLabel.text}
+              </span>
+            ) : null}
+            <HomeCardActions
+              variant={row.section === "done" || row.section === "wrapped" ? "settle" : "open"}
+              threadRef={homeThreadRef(thread)}
+              onOpen={() => onOpen(thread)}
+              onSettle={onSettle}
+            />
           </div>
         </>
       )}
@@ -1170,10 +1267,7 @@ function HomeNeedsPanel({
           >
             Reject
           </Button>
-          <HomeSnoozeMenu threadRef={ref} />
-          <Button size="xs" variant="ghost" onClick={onOpen}>
-            Open
-          </Button>
+          <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />
           {detailsToggle}
         </div>
         {rejecting ? (
@@ -1209,10 +1303,7 @@ function HomeNeedsPanel({
       userInput.questions.length === 1 && userInput.questions[0]?.multiSelect !== true;
     const actions = (
       <>
-        <HomeSnoozeMenu threadRef={ref} />
-        <Button size="xs" variant="ghost" onClick={onOpen}>
-          Open
-        </Button>
+        <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />
         {detailsToggle}
       </>
     );
@@ -1351,10 +1442,7 @@ function HomeNeedsPanel({
         <span className="min-w-0 flex-1 text-base font-semibold leading-6 text-foreground">
           {askText ?? thread.pendingSubagentRequest ?? "Waiting for your response"}
         </span>
-        <HomeSnoozeMenu threadRef={ref} />
-        <Button size="xs" variant="ghost" onClick={onOpen}>
-          Open
-        </Button>
+        <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />
         {detailsToggle}
       </div>
       {detailsPanel}

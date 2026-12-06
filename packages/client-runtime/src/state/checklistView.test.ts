@@ -5,6 +5,7 @@ import { buildChecklistTree, flattenChecklistTree, type ChecklistFilter } from "
 import {
   checklistStatusLabel,
   countChecklistItems,
+  countOpenChecklistItems,
   countOutsideNow,
   EMPTY_CHECKLIST_COUNTS,
   formatQuietCounts,
@@ -259,5 +260,19 @@ describe("show more", () => {
     );
     expect(pageWorkstreamRows(group!, new Set(), 5).remaining).toBe(7);
     expect(pageWorkstreamRows(group!, new Set(), nextChecklistLimit(5)).remaining).toBe(0);
+  });
+});
+
+describe("countOpenChecklistItems", () => {
+  it("counts to do and running items, not done, dropped or hidden ones", () => {
+    expect(
+      countOpenChecklistItems([
+        item(1, { status: "todo" }),
+        item(2, { status: "doing" }),
+        item(3, { status: "done" }),
+        item(4, { status: "dropped" }),
+        item(5, { status: "todo", hidden: true }),
+      ]),
+    ).toBe(2);
   });
 });
