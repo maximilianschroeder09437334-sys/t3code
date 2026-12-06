@@ -75,4 +75,23 @@ describe("deriveHomeShellFields homeAskKey", () => {
     ).toBeNull();
     expect(deriveHomeShellFields(input()).homeAskKey).toBeNull();
   });
+
+  it("is null while a question, approval or guest ask is open next to a report Maxi step", () => {
+    const base = { reportTexts: [report("review A")], reportRunId: "run-1" };
+    expect(deriveHomeShellFields(input(base)).homeAskKey).not.toBeNull();
+    for (const open of [
+      { pendingRuntimeRequest: { kind: "user_input" } as never },
+      { pendingRuntimeRequest: { kind: "approval" } as never },
+      { pendingRequestAskText: "Approve?" },
+      { guestRequestAskText: "Guest asks" },
+      { pendingGuestMessageCount: 1 },
+    ]) {
+      expect(deriveHomeShellFields(input({ ...base, ...open })).homeAskKey).toBeNull();
+    }
+    expect(
+      deriveHomeShellFields(
+        input({ ...base, pendingRuntimeRequest: { kind: "auth_refresh" } as never }),
+      ).homeAskKey,
+    ).not.toBeNull();
+  });
 });
