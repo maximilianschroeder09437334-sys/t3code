@@ -3799,6 +3799,50 @@ it.layer(layerAutoTest)(
         assert.deepEqual(yield* anchorRows(b), once);
       }),
     );
+
+    it.effect("a delivered result on a moved anchor is not finalized or woken again", () =>
+      Effect.gen(function* () {
+        const { predecessor: a, successor: b, child } = yield* setupAuto("mv3");
+        const c = ThreadId.make("mv3-c");
+        yield* seedThread({ threadId: c, projectId: ProjectId.make("mv3-project"), launchedBy: b });
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        assert.isTrue((yield* takeover(a, b)).ok);
+        // The child's run reports to B's anchor; B receives the result before handing on.
+        yield* finishChild(child);
+        const received = (yield* orchestrator.getThreadProjection(b)).subagents.find(
+          (task) => task.childThreadId === child,
+        )!;
+        yield* orchestrator.dispatch({
+          type: "delegated_task.completion-delivery.acknowledge",
+          commandId: CommandId.make("mv3-ack"),
+          parentThreadId: b,
+          taskId: received.id,
+          observedByRunId: (yield* orchestrator.getThreadProjection(b)).runs[0]!.id,
+        });
+        assert.isTrue((yield* takeover(b, c)).ok);
+        const settled = (yield* orchestrator.getThreadProjection(c)).subagents.find(
+          (task) => task.childThreadId === child,
+        )!;
+        assert.equal(settled.completionDelivery?.state, "disposed");
+        const toC = Effect.map(
+          orchestrator.getThreadProjection(child),
+          (projection) =>
+            projection.contextTransfers.filter(
+              (transfer) => transfer.type === "subagent_result" && transfer.targetThreadId === c,
+            ).length,
+        );
+        // C holds the record that its anchor has the result, so recovery has nothing to finalize.
+        assert.equal(yield* toC, 1);
+        const runsBefore = (yield* orchestrator.getThreadProjection(c)).runs.length;
+        yield* orchestrator.recoverDelegatedTasks;
+        const after = (yield* orchestrator.getThreadProjection(c)).subagents.find(
+          (task) => task.childThreadId === child,
+        )!;
+        assert.deepEqual(after, settled);
+        assert.equal(yield* toC, 1);
+        assert.equal((yield* orchestrator.getThreadProjection(c)).runs.length, runsBefore);
+      }),
+    );
   },
 );
 

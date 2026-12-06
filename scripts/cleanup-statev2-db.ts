@@ -1,8 +1,11 @@
 // Shrinks a stopped statev2.sqlite into a new file; the input is opened read-only and never written.
+// It refuses to run while another process (T3) still has the input open.
 // node scripts/cleanup-statev2-db.ts <in> <out> [--keep-days 7] [--max-kb 8] [--head-kb 3] [--tail-kb 1]
 // Works on a backup copy: drops superseded takeover anchors, trims old tool output, VACUUM INTO <out>.
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
+
+import { TAKEOVER_OBLIGATIONS_SQL } from "../apps/server/src/orchestration-v2/takeoverRollbackPreflight.ts";
 
 type Row = Record<string, NodeSqlite.SQLOutputValue>;
 
@@ -61,6 +64,27 @@ const trimItem = (payloadJson: string): string | undefined => {
   return JSON.stringify(item);
 };
 
+/**
+ * A running T3 keeps `-wal`/`-shm` next to the file and holds locks on it, so taking the exclusive
+ * lock fails. Without sidecar files nothing has it open and the probe is skipped, leaving the input untouched.
+ */
+const assertNotInUse = (file: string) => {
+  if (!NodeFS.existsSync(`${file}-wal`) && !NodeFS.existsSync(`${file}-shm`)) return;
+  let probe: NodeSqlite.DatabaseSync | undefined;
+  try {
+    probe = new NodeSqlite.DatabaseSync(file);
+    probe.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; ROLLBACK");
+  } catch (cause) {
+    throw new Error(
+      `${file} is in use (is T3 still running?). Quit T3 completely and run this again.`,
+      { cause },
+    );
+  } finally {
+    probe?.close();
+  }
+};
+assertNotInUse(input);
+
 const t0 = Date.now();
 log("backup", { input, bytes: size(input) });
 const source = new NodeSqlite.DatabaseSync(input, { readOnly: true });
@@ -73,8 +97,12 @@ db.exec("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA temp_store 
 const before = tableCounts(db);
 log("counts-before", { before });
 
-// Superseded anchors: every `takeover:<transfer>:<child>` task except the child's current anchor.
+// Superseded anchors: every `takeover:<transfer>:<child>` task except the child's current anchor,
+// and except those that still owe a result to the current owner (open forward) or whose wake is
+// claimed: deleting them would lose the result.
 db.exec(`
+  CREATE TEMP TABLE owed AS SELECT DISTINCT source_task_id AS id FROM (${TAKEOVER_OBLIGATIONS_SQL});
+  CREATE UNIQUE INDEX temp.owed_id ON owed(id);
   CREATE TEMP TABLE keep_anchor AS
     SELECT thread_id AS child_id, json_extract(payload_json, '$.ownership.anchorTaskId') AS anchor_id
     FROM orchestration_v2_projection_threads
@@ -87,14 +115,18 @@ db.exec(`
     WHERE s.subagent_id >= 'takeover:' AND s.subagent_id < 'takeover;'
       AND s.subagent_id <> k.anchor_id
       AND json_extract(s.payload_json, '$.transferredTo') IS NOT NULL
-      AND s.completion_delivery_state IS NOT 'pending'
+      AND COALESCE(s.completion_delivery_state, '') NOT IN ('pending', 'claimed')
+      AND s.subagent_id NOT IN (SELECT id FROM owed)
       AND EXISTS (
         SELECT 1 FROM orchestration_v2_projection_subagents AS a WHERE a.subagent_id = k.anchor_id
       );
   CREATE UNIQUE INDEX temp.stale_id ON stale(id);
 `);
 const stale = Number((db.prepare("SELECT count(*) AS n FROM stale").get() as Row).n);
-log("stale-anchors", { stale });
+log("stale-anchors", {
+  stale,
+  keptOwed: Number((db.prepare("SELECT count(*) AS n FROM owed").get() as Row).n),
+});
 
 const run = (step: string, sql: string) => {
   const started = Date.now();
@@ -134,6 +166,16 @@ run(
 run(
   "delete-positions",
   "DELETE FROM orchestration_v2_turn_item_positions WHERE turn_item_id IN (SELECT id FROM stale)",
+);
+// A moved anchor leaves its position row on the thread it came from.
+run(
+  "delete-orphan-positions",
+  `DELETE FROM orchestration_v2_turn_item_positions AS p
+   WHERE p.turn_item_id >= 'takeover:' AND p.turn_item_id < 'takeover;'
+     AND NOT EXISTS (
+       SELECT 1 FROM orchestration_v2_projection_turn_items AS i
+       WHERE i.turn_item_id = p.turn_item_id AND i.thread_id = p.thread_id
+     )`,
 );
 run(
   "delete-turn-items",

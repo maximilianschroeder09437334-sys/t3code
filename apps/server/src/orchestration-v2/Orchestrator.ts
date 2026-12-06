@@ -16698,8 +16698,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           result: anchor.result,
         },
       });
-      if (resultRun !== undefined && !(reusedAnchor !== undefined && delivered)) {
+      if (resultRun !== undefined) {
         // The transfer finalize would write, so its dedupe and recovery see the result as recorded.
+        // A moved, already delivered anchor needs it too, or recovery finalizes it again.
         const resultTransferId = yield* idAllocator.allocate
           .contextTransfer({
             sourceThreadId: childThreadId,
