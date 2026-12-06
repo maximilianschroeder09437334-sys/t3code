@@ -1,4 +1,5 @@
 import * as HookAutomation from "../hooks/HookAutomation.ts";
+import * as UsageBudgetService from "../usage/UsageBudgetService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -607,7 +608,8 @@ const boxToolkitLayer = (thread: BoxThread, legacy = false) => {
       }),
     ),
     Layer.provide(
-      Layer.merge(
+      Layer.mergeAll(
+        Layer.mock(UsageBudgetService.UsageBudgetService)({}),
         Layer.mock(HookAutomation.HookAutomation)({
           emit: () => Effect.succeed({ allowed: true, messages: [] }),
         }),
@@ -810,7 +812,8 @@ const makeLaptop = (
       Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
       Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
       Layer.provide(
-        Layer.merge(
+        Layer.mergeAll(
+          Layer.mock(UsageBudgetService.UsageBudgetService)({}),
           Layer.mock(HookAutomation.HookAutomation)({
             emit: () => Effect.succeed({ allowed: true, messages: [] }),
           }),

@@ -10,6 +10,22 @@ export const ESTIMATE_PROVIDERS = ["claude", "codex"] as const;
 export type EstimateProvider = (typeof ESTIMATE_PROVIDERS)[number];
 export type LimitMeasure = "weekly" | "session";
 
+/**
+ * Plans chosen on this device that the server holds no copy of, as a settings patch; null when it
+ * has them all. The server sizes usage budgets by its own copy, which only a pick writes.
+ */
+export function plansMissingOnServer(
+  local: Readonly<Record<string, string | undefined>>,
+  server: Readonly<Record<string, string>>,
+): Partial<Record<EstimateProvider, string>> | null {
+  const missing: Partial<Record<EstimateProvider, string>> = {};
+  for (const provider of ESTIMATE_PROVIDERS) {
+    const plan = local[provider];
+    if (plan !== undefined && server[provider] === undefined) missing[provider] = plan;
+  }
+  return Object.keys(missing).length === 0 ? null : missing;
+}
+
 export interface SubscriptionPlan {
   readonly id: string;
   readonly provider: EstimateProvider;

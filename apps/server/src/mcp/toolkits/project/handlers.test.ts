@@ -41,6 +41,7 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as UsageBudgetService from "../../../usage/UsageBudgetService.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
@@ -933,6 +934,81 @@ it.effect("Auto can draft only an inactive hook for the caller's project", () =>
     });
     expect(created).toHaveLength(2);
     expect(created[0]?.projectId).toBe(harness.projectId);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("t3_usage_budget reads the calling thread's own chain, with or without a budget", () =>
+  Effect.gen(function* () {
+    const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
+    const threadId = ThreadId.make("thread-budget-read");
+    const asked: Array<string | undefined> = [];
+    let limitPercent: number | undefined = 3;
+    const dependencies = Layer.mergeAll(
+      harness.dependencies,
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: () =>
+          Effect.succeed({
+            id: threadId,
+            projectId: harness.projectId,
+            deletedAt: null,
+            archivedAt: null,
+            activeRunId: "run-budget-read",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            runtimeMode: "auto",
+            interactionMode: "default",
+          } as never),
+      }),
+      Layer.mock(UsageBudgetService.UsageBudgetService)({
+        status: (input) =>
+          Effect.sync(() => {
+            asked.push(input.threadId);
+            return {
+              budgets: [],
+              thread: {
+                key: "thread:root",
+                scope: "thread" as const,
+                id: "root",
+                ...(limitPercent === undefined ? {} : { limitPercent }),
+                usedPercent: 1.5,
+                estimate: "calibrated" as const,
+                byProvider: [{ provider: "claude", usedPercent: 1.5 }],
+                threadCount: 3,
+              },
+            };
+          }),
+      }),
+      Layer.succeed(McpInvocationContext.McpInvocationContext, {
+        environmentId: EnvironmentId.make("environment"),
+        requestNamespace: "thread:test",
+        thread: {
+          threadId,
+          providerSessionId: "provider-session",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        issuedAt: 0,
+        capabilities: new Set(["orchestration" as const]),
+      }),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const read = () =>
+      toolkit
+        .handle("t3_usage_budget", {})
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    expect((yield* read()).at(-1)?.result).toMatchObject({
+      summary: expect.stringContaining("1.5% of its 3.0% weekly budget, 50% of it (3 threads"),
+      status: { id: "root", limitPercent: 3 },
+    });
+    limitPercent = undefined;
+    expect((yield* read()).at(-1)?.result).toMatchObject({
+      summary: expect.stringContaining("No budget set. This chain has used 1.5%"),
+    });
+    expect(asked).toEqual([threadId, threadId]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

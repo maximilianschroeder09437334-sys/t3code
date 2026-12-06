@@ -8,6 +8,7 @@ import {
   parsePercentLimit,
   percentLimitInputText,
   usageBudgetKey,
+  usageBudgetNoticeThreshold,
 } from "./usageBudget.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
@@ -19,6 +20,27 @@ describe("budgetStatus", () => {
     expect(budgetStatus(9.9, 10).level).toBe("near");
     expect(budgetStatus(10, 10).level).toBe("over");
     expect(budgetStatus(25, 10)).toEqual({ ratio: 2.5, level: "over" });
+  });
+});
+
+describe("usageBudgetNoticeThreshold", () => {
+  it("steps at 50%, 80%, 100%, then every further 25% of the budget", () => {
+    const at = (used: number) => usageBudgetNoticeThreshold(used, 4);
+    expect([0, 1.9, 2, 3.1, 3.2, 3.99, 4, 4.99, 5, 5.9, 6, 7.9].map(at)).toEqual([
+      null,
+      null,
+      50,
+      50,
+      80,
+      80,
+      100,
+      100,
+      125,
+      125,
+      150,
+      175,
+    ]);
+    expect(usageBudgetNoticeThreshold(1, 0)).toBeNull();
   });
 });
 

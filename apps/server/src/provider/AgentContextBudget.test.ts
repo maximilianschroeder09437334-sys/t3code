@@ -3,6 +3,7 @@ import { ProviderSessionManagerV2 } from "../orchestration-v2/ProviderSessionMan
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { TerminalManager } from "../terminal/Manager.ts";
 import * as HookAutomation from "../hooks/HookAutomation.ts";
+import * as UsageBudgetService from "../usage/UsageBudgetService.ts";
 import * as ActivityLedger from "../activity/ActivityLedger.ts";
 import * as SafeUpdateService from "../safeUpdate/SafeUpdateService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -128,6 +129,7 @@ const codexAdditionalContext = () =>
 
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(Layer.mock(HookAutomation.HookAutomation)({})),
+  Layer.provide(Layer.mock(UsageBudgetService.UsageBudgetService)({})),
   Layer.provide(Layer.mock(ActivityLedger.ActivityLedger)({})),
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(toolHandlerServices),

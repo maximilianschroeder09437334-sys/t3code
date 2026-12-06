@@ -1,4 +1,5 @@
 import * as HookAutomation from "../hooks/HookAutomation.ts";
+import * as UsageBudgetService from "../usage/UsageBudgetService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -313,7 +314,8 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>, legacy = fa
         }),
       ),
       Layer.provide(
-        Layer.merge(
+        Layer.mergeAll(
+          Layer.mock(UsageBudgetService.UsageBudgetService)({}),
           Layer.mock(HookAutomation.HookAutomation)({
             emit: () => Effect.succeed({ allowed: true, messages: [] }),
           }),
@@ -417,6 +419,7 @@ const makeLaptop = Effect.gen(function* () {
       Layer.mergeAll(
         Layer.mock(ProviderRegistry.ProviderRegistry)({}),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+        Layer.mock(UsageBudgetService.UsageBudgetService)({}),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         Layer.mock(HookAutomation.HookAutomation)({
           emit: () => Effect.succeed({ allowed: true, messages: [] }),

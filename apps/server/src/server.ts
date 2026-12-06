@@ -5,6 +5,7 @@ import * as HookAutomation from "./hooks/HookAutomation.ts";
 import * as ActivityLedger from "./activity/ActivityLedger.ts";
 import * as ActivityLedgerReactor from "./activity/ActivityLedgerReactor.ts";
 import * as HookScheduler from "./scheduling/Scheduler.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
 import * as Random from "effect/Random";
@@ -220,6 +221,7 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as ChatUsage from "./usage/ChatUsage.ts";
+import * as UsageBudgetNotices from "./usage/UsageBudgetNotices.ts";
 import * as UsageBudgetService from "./usage/UsageBudgetService.ts";
 import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
@@ -882,6 +884,10 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
   ),
   ActivityLedgerReactor.layer,
+  // Notices go in through the same event sink the orchestrator commits to, by layer memoization.
+  UsageBudgetNotices.layer.pipe(
+    Layer.provide(Layer.merge(RuntimeLayer.layerEventSink, IdAllocator.layer)),
+  ),
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
