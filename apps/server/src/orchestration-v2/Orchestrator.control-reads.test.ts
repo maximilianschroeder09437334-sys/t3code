@@ -3167,7 +3167,7 @@ it.effect("keeps a live survey open as a waiting question when a normal message 
     assert.lengthOf(effects, 1);
     assert.equal(effects[0]?.providerSessionId, sessionId);
     const note = effects[0]?.answers?.folder;
-    assert.include(String(note), "Use the blue folder");
+    assert.notInclude(String(note), "Use the blue folder");
     assert.include(String(note), `requestId "${waitingId}"`);
     assert.equal(effects[0]?.answers?.color, "See the first answer.");
     assert.equal((yield* projections.getRuntimeRequest(threadId, requestId))?.status, "resolved");
@@ -3181,11 +3181,12 @@ it.effect("keeps a live survey open as a waiting question when a normal message 
       assert.lengthOf(waiting.item.questions, 2);
     }
 
+    // A Submit that raced the message still names the swapped-out id and reaches the waiting copy.
     yield* orchestrator.dispatch({
       type: "runtime-request.respond",
       commandId: CommandId.make("answer:survey-detach"),
       threadId,
-      requestId: waitingId,
+      requestId,
       answers: { folder: "Blue", color: "Red" },
     });
     const messages = (yield* projections.getThreadProjection(threadId)).messages;
@@ -3195,5 +3196,31 @@ it.effect("keeps a live survey open as a waiting question when a normal message 
       answer.text,
       "Answers to your earlier survey:\n\nWhich folder?\nBlue\n\nWhich color?\nRed",
     );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("closes the waiting copy when a close races the normal message", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projections, threadId, requestId } =
+      yield* seedLiveSurvey("survey-detach-close");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("message:survey-detach-close"),
+      threadId,
+      messageId: MessageId.make("message:survey-detach-close"),
+      text: "Use the blue folder",
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.user-input.dismiss",
+      commandId: CommandId.make("dismiss:survey-detach-close"),
+      threadId,
+      requestId,
+    });
+    const waitingId = RuntimeRequestId.make(`${requestId}:waiting`);
+    assert.equal((yield* projections.getRuntimeRequest(threadId, waitingId))?.status, "resolved");
   }).pipe(Effect.provide(layerTest)),
 );
