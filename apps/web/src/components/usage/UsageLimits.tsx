@@ -356,6 +356,8 @@ export function ResetCreditDialog({
   );
 }
 
+const STALE_RESET_CREDITS_NOTE = "Last known. Could not refresh just now; retrying.";
+
 export function ResetCredits({
   environmentId,
   input,
@@ -387,6 +389,7 @@ export function ResetCredits({
           ) : null}
         </div>
       ))}
+      {credits.stale ? <span>{STALE_RESET_CREDITS_NOTE}</span> : null}
       {status ? <span className="text-foreground">{status}</span> : null}
       <ResetCreditDialog
         open={confirming}
@@ -456,6 +459,7 @@ export function UsageLimitsSection({
                 {resetCreditSummaryLines(credits, now).map((summary) => (
                   <span key={summary}>{summary}</span>
                 ))}
+                {credits.stale ? <span>{STALE_RESET_CREDITS_NOTE}</span> : null}
                 <ResetPlanner account={account} now={now} />
               </div>
             );
