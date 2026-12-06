@@ -4988,6 +4988,32 @@ it.layer(layerMcpTest)("t3_thread_send from a moved child", (it) => {
     }),
   );
 
+  it.effect("task ids from every former owner still resolve after the anchor moved on", () =>
+    Effect.gen(function* () {
+      const { a, b, c, d } = yield* setupMovedChild("mcp-alias");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const original = (yield* orchestrator.getThreadProjection(a)).subagents.find(
+        (task) => task.childThreadId === d,
+      )!;
+      const anchorId = (yield* thread(d)).ownership!.anchorTaskId;
+      assert.isTrue((yield* takeover(b, c)).ok, "B -> C");
+      for (const [owner, taskId] of [
+        [a, original.id],
+        [b, anchorId],
+        [c, anchorId],
+      ] as const)
+        assert.equal(
+          (yield* service.taskStatus(parentScope(owner), taskId)).childThreadId,
+          d,
+          `task_status ${taskId} from ${owner}`,
+        );
+      // The old holders never stop the child; the current owner's anchor is the live one.
+      const refused = yield* service.cancelTask(parentScope(b), { taskId: anchorId } as never);
+      assert.equal(refused.status, "transferred");
+    }),
+  );
+
   it.effect("a takeover between the owner read and the dispatch sends to the new owner", () =>
     Effect.gen(function* () {
       const { a, b, c, d, send, messagesFromD } = yield* setupMovedChild("mcp-race");
