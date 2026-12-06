@@ -7,7 +7,7 @@ import { formatResetStamp } from "@t3tools/shared/usageLimits";
 import * as Effect from "effect/Effect";
 
 /** Who the board shows as the sender of a scheduled-reset notice. */
-export const RESET_PLAN_BOARD_FROM = "T3 usage";
+const RESET_PLAN_BOARD_FROM = "T3 usage";
 
 /** Where the agent board's CLI lives on this PC; `T3CODE_USAGE_BOARD_SCRIPT` overrides it, an empty value turns the post off. */
 const DEFAULT_BOARD_SCRIPT = "C:/Users/maximilian/.codex/guidance/global/tools/board.py";

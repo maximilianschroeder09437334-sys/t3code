@@ -984,7 +984,7 @@ export function formatResetMarkerLabel(atMs: number, timeZone?: string): string 
  * Whether a banked reset credit with this label refills this usage window: a Weekly credit the weekly
  * bar, a Fable credit the Fable bar, a 5-hour credit the session bar and a Full credit both of those.
  */
-export function resetCreditRefillsWindow(
+function resetCreditRefillsWindow(
   creditLabel: string,
   window: Pick<ServerProviderUsageWindow, "kind" | "label">,
 ): boolean {
