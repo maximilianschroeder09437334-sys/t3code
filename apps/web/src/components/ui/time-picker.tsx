@@ -77,6 +77,7 @@ function ClockDial(props: {
       aria-valuemin={step === "hour" ? 1 : 0}
       aria-valuemax={step === "hour" ? 12 : 59}
       aria-valuenow={current}
+      aria-valuetext={`${clock.hour12}:${pad2(clock.minute)} ${clock.pm ? "PM" : "AM"}`}
       data-slot="time-picker-dial"
       className="relative mx-auto aspect-square w-[calc(var(--cell-size)*6)] cursor-pointer touch-none select-none rounded-full bg-input/40 outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
       onKeyDown={onKeyDown}

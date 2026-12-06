@@ -124,8 +124,6 @@ function CustomSnoozeDialog() {
                     idPrefix={id}
                     value={when}
                     min={today}
-                    dateLabel="Snooze date"
-                    timeLabel="Snooze time"
                     onChange={(next) => {
                       setWhen(next);
                       setError(null);

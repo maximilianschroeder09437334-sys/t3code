@@ -155,7 +155,6 @@ function ResetPlannerBody({
         ))}
         <DateTimeFields
           size="xs"
-          idPrefix="planned-reset"
           dateLabel="Planned reset date"
           timeLabel="Planned reset time"
           className="w-64 max-w-full"

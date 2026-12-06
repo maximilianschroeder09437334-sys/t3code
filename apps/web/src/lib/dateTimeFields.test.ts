@@ -8,6 +8,7 @@ import {
   formatLocalDateTime,
   formatTimeOfDay,
   fromClockTime,
+  isLocalDateTime,
   parseLocalDateTime,
   parseTimeOfDay,
   toClockTime,
@@ -123,5 +124,28 @@ describe("date and time values", () => {
   it("fills in the missing half of an empty value", () => {
     expect(withLocalDate("", new Date(2026, 11, 9), "09:00")).toBe("2026-12-09T09:00");
     expect(withLocalTime("", "07:30", NOW)).toBe("2026-12-06T07:30");
+  });
+});
+
+// Clock-change days (Berlin: 29 Mar 2026 02:00 -> 03:00, 25 Oct 2026 03:00 -> 02:00). The
+// helpers work on the wall clock, so these hold in every time zone the tests run in.
+describe("clock-change days", () => {
+  it("keeps a time that the spring-forward night skips", () => {
+    expect(isLocalDateTime("2026-03-29T02:30")).toBe(true);
+    expect(parseLocalDateTime("2026-03-29T02:30")).not.toBeNull();
+    expect(withLocalTime("2026-03-29T02:30", "09:00", NOW)).toBe("2026-03-29T09:00");
+    expect(withLocalDate("2026-03-29T02:30", new Date(2026, 2, 30), "09:00")).toBe(
+      "2026-03-30T02:30",
+    );
+  });
+
+  it("moves +1 h on the fall-back night", () => {
+    expect(addMinutesToLocalDateTime("2026-10-25T02:30", 60, NOW)).toBe("2026-10-25T03:30");
+    expect(addMinutesToLocalDateTime("2026-10-25T01:30", 60, NOW)).toBe("2026-10-25T02:30");
+  });
+
+  it("moves +1 h across the spring-forward gap", () => {
+    expect(addMinutesToLocalDateTime("2026-03-29T01:30", 60, NOW)).toBe("2026-03-29T02:30");
+    expect(addMinutesToLocalDateTime("2026-03-29T02:30", 60, NOW)).toBe("2026-03-29T03:30");
   });
 });
