@@ -3716,6 +3716,92 @@ it.layer(layerAutoTest)("reclaiming children a non-successor took over", (it) =>
   );
 });
 
+/** Rows a thread holds for takeover anchors: their tasks, nodes and turn items. */
+const anchorRows = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const anchored = (id: string) => id.startsWith("takeover:");
+    return {
+      tasks: projection.subagents.filter((row) => anchored(row.id)).map((row) => String(row.id)),
+      nodes: projection.nodes.filter((row) => anchored(row.id)).map((row) => String(row.id)),
+      items: projection.turnItems.filter((row) => anchored(row.id)).map((row) => String(row.id)),
+    };
+  });
+
+it.layer(layerAutoTest)(
+  "a takeover moves an earlier takeover's anchor instead of copying it",
+  (it) => {
+    it.effect("keeps one anchor per child across a chain and a reclaim round trip", () =>
+      Effect.gen(function* () {
+        const { predecessor: a, successor: b, child } = yield* setupAuto("mv1");
+        const c = ThreadId.make("mv1-c");
+        yield* seedThread({ threadId: c, projectId: ProjectId.make("mv1-project"), launchedBy: b });
+        assert.isTrue((yield* takeover(a, b)).ok);
+        const anchorId = String((yield* thread(child)).ownership!.anchorTaskId);
+        assert.deepEqual(yield* anchorRows(b), {
+          tasks: [anchorId],
+          nodes: [anchorId],
+          items: [anchorId],
+        });
+        // B hands on to C: the anchor moves with the child, under the same id.
+        const chained = yield* takeover(b, c);
+        assert.isTrue(chained.ok);
+        assert.equal((yield* thread(child)).ownership?.anchorTaskId, anchorId);
+        assert.equal(ownerOf(yield* thread(child)), c);
+        assert.deepEqual(yield* anchorRows(c), {
+          tasks: [anchorId],
+          nodes: [anchorId],
+          items: [anchorId],
+        });
+        assert.deepEqual(yield* anchorRows(b), { tasks: [], nodes: [], items: [] });
+        if (chained.ok)
+          assert.deepEqual(chained.result.migrated, [
+            { childThreadId: child, taskId: NodeId.make(anchorId) },
+          ]);
+        // The result B and C report is repeatable: a second call answers the same.
+        const repeated = yield* takeover(b, c);
+        if (repeated.ok)
+          assert.deepEqual(repeated.result.migrated, [
+            { childThreadId: child, taskId: NodeId.make(anchorId) },
+          ]);
+      }),
+    );
+
+    it.effect("a reclaim and a later handoff reuse the one anchor", () =>
+      Effect.gen(function* () {
+        const { predecessor: a, successor: b, child } = yield* setupAuto("mv2");
+        assert.isTrue((yield* takeover(a, b)).ok);
+        const anchorId = String((yield* thread(child)).ownership!.anchorTaskId);
+        const countAnchors = Effect.gen(function* () {
+          const rows = yield* Effect.forEach([a, b], anchorRows);
+          return {
+            tasks: rows.flatMap((row) => row.tasks),
+            nodes: rows.flatMap((row) => row.nodes),
+            items: rows.flatMap((row) => row.items),
+          };
+        });
+        const once = { tasks: [anchorId], nodes: [anchorId], items: [anchorId] };
+        assert.deepEqual(yield* countAnchors, once);
+        // B hands the child back: the anchor returns to A under its id.
+        const reclaimed = yield* takeover(b, a);
+        assert.isTrue(reclaimed.ok);
+        assert.equal(ownerOf(yield* thread(child)), a);
+        assert.equal((yield* thread(child)).ownership?.anchorTaskId, anchorId);
+        assert.deepEqual(yield* anchorRows(a), once);
+        if (reclaimed.ok)
+          assert.deepEqual(reclaimed.result.migrated, [
+            { childThreadId: child, taskId: NodeId.make(anchorId) },
+          ]);
+        // A later handoff moves it again; the rows never multiply.
+        assert.isTrue((yield* takeover(a, b)).ok);
+        assert.deepEqual(yield* countAnchors, once);
+        assert.deepEqual(yield* anchorRows(b), once);
+      }),
+    );
+  },
+);
+
 /** Started before an action: once `successor`'s auto takeover ended, the successors still in flight. */
 const autoTakeoverEnded = (successor: ThreadId) =>
   Effect.gen(function* () {

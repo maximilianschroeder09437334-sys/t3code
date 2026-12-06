@@ -16321,13 +16321,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     for (const task of moved.toSorted(latestTaskFirst))
       if (!current.has(task.childThreadId)) current.set(task.childThreadId, task);
     const { notMigrated } = yield* readTakeoverTasks(predecessorThreadId);
+    const migrated = [...current].map(([childThreadId, task]) => ({
+      childThreadId,
+      taskId: task.transferredTo!.taskId,
+    }));
+    // An anchor an earlier takeover made moved with this one and left no record on the predecessor.
+    const continuedBy = (yield* projectionStore.getThread(predecessorThreadId)).continuedBy;
+    const successorId = continuedBy?.threadId;
+    const effectiveAt =
+      continuedBy?.state === "effective" && continuedBy.effectiveAt !== undefined
+        ? DateTime.toEpochMillis(continuedBy.effectiveAt)
+        : null;
+    if (successorId !== undefined) {
+      const { subagents: held } = yield* projectionStore.getThreadRecords(successorId, [
+        "subagents",
+      ]);
+      for (const task of held) {
+        if (
+          task.childThreadId === null ||
+          task.origin !== "app_owned" ||
+          current.has(task.childThreadId) ||
+          // The takeover stamped every anchor it wrote with its own commit time.
+          (effectiveAt !== null &&
+            (task.startedAt === null || DateTime.toEpochMillis(task.startedAt) !== effectiveAt))
+        )
+          continue;
+        const child = yield* projectionStore
+          .getThread(task.childThreadId)
+          .pipe(
+            Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
+          );
+        if (child?.ownership?.transferId !== transferId || child.ownership.anchorTaskId !== task.id)
+          continue;
+        migrated.push({ childThreadId: task.childThreadId, taskId: task.id });
+      }
+    }
     return {
       transferId,
       state: "effective",
-      migrated: [...current].map(([childThreadId, task]) => ({
-        childThreadId,
-        taskId: task.transferredTo!.taskId,
-      })),
+      migrated,
       // A task the move closed is disposed; only a result the predecessor received stays delivered.
       alreadyDeliveredToPredecessor: [...current.values()].filter(
         (task) =>
@@ -16519,13 +16551,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const laterStatus =
         laterOutcome === undefined ? null : delegatedTaskTerminalStatus(laterOutcome);
       const laterLive = laterRun !== undefined && laterStatus === null;
+      // An earlier takeover's anchor is moved to the successor under its own id, never copied again:
+      // each hop would otherwise add a task, node, turn item and transfer per child.
+      const reusedAnchor = tasks.find(
+        (task) =>
+          task.id === child.thread.ownership?.anchorTaskId && task.threadId === predecessor.id,
+      );
       const open = current.result === null || laterLive;
       const resultRun = open ? undefined : (laterRun ?? settledRun);
       const delivered =
         !open &&
         laterRun === undefined &&
         (current.completionDelivery?.state === "delivered" ||
-          current.completionDelivery?.state === "acknowledged");
+          current.completionDelivery?.state === "acknowledged" ||
+          // Nothing is owed on an anchor that was already settled for its owner.
+          (reusedAnchor === current && current.completionDelivery?.state === "disposed"));
       const laterResult =
         laterRun === undefined || laterOutcome === undefined || laterLive
           ? undefined
@@ -16564,7 +16604,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 result: laterResult?.text ?? null,
                 completedAt: laterRun.completedAt ?? now,
               };
-      const anchorKey = takeoverAnchorKey(command.transferId, childThreadId);
+      const anchorKey = reusedAnchor?.id ?? takeoverAnchorKey(command.transferId, childThreadId);
       const anchorId = NodeId.make(anchorKey);
       let anchor: OrchestrationV2Subagent = {
         ...current,
@@ -16658,7 +16698,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           result: anchor.result,
         },
       });
-      if (resultRun !== undefined) {
+      if (resultRun !== undefined && !(reusedAnchor !== undefined && delivered)) {
         // The transfer finalize would write, so its dedupe and recovery see the result as recorded.
         const resultTransferId = yield* idAllocator.allocate
           .contextTransfer({
@@ -16716,6 +16756,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       }
       for (const task of tasks) {
+        // The reused anchor already moved with the events above; no record is left behind for it.
+        if (task === reusedAnchor) continue;
         const transferredTo = {
           threadId: successor.id,
           taskId: anchorId,

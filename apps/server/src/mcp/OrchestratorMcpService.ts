@@ -1852,11 +1852,23 @@ const make = Effect.gen(function* () {
     taskId: NodeId,
   ) {
     let holder = { threadId, taskId };
+    let childThreadId: ThreadId | null = null;
     for (let hop = 0; hop < 8; hop++) {
       const task = (yield* loadTasks(holder.threadId, [holder.taskId])).find(
         (candidate) => candidate.id === holder.taskId && candidate.origin === "app_owned",
       );
+      if (task === undefined && hop > 0 && childThreadId !== null) {
+        // A later takeover moved the anchor on with its child: the child names its holder now.
+        const { thread } = yield* threadManagement
+          .getThreadRecords(childThreadId, [])
+          .pipe(Effect.mapError(threadManagementFailure));
+        const ownership = thread.ownership;
+        return ownership === undefined
+          ? holder
+          : { threadId: ownership.ownerThreadId, taskId: ownership.anchorTaskId };
+      }
       if (task?.transferredTo === undefined) return hop === 0 ? undefined : holder;
+      childThreadId = task.childThreadId;
       holder = { threadId: task.transferredTo.threadId, taskId: task.transferredTo.taskId };
     }
     return holder;
