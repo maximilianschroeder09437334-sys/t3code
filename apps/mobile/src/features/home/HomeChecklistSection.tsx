@@ -355,7 +355,7 @@ export function HomeChecklistSection(props: {
             ) : null
           ) : (
             <EnvironmentChecklist
-              key={section.environmentId}
+              key={`${section.environmentId}:${section.view.kind}`}
               environmentId={section.environmentId}
               view={section.view}
               threadsById={section.threadsById}
