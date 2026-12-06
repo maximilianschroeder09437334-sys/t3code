@@ -41,7 +41,7 @@ export interface PendingUserInputCardProps {
   readonly onDismiss: () => void;
 }
 
-/** The survey as the web composer draws it at phone width: a slim banner docked above the composer. */
+/** The survey as the web composer draws it at phone width: a drawer attached to the top of the composer. */
 export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const { pendingUserInput, hidden, responding } = props;
   const questionCount = pendingUserInput.questions.length;
@@ -85,8 +85,10 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   };
 
   return (
-    <View className="overflow-hidden rounded-2xl border border-border bg-card-alt">
-      <View className="min-h-7 flex-row items-center pl-4 pr-1 py-1">
+    // Web's attached drawer: rounded on top only, drawn in the composer's colors, with no bottom
+    // edge so it sits straight on the composer pill below it.
+    <View className="overflow-hidden rounded-t-2xl border border-b-0 border-composer-border bg-composer-surface px-1 pb-1 pt-1">
+      <View className="min-h-7 flex-row items-center pl-4 pr-1 py-0.5">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={

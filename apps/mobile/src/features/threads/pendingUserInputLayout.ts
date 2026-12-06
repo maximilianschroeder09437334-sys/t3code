@@ -7,6 +7,9 @@ const SURVEY_HEADER_HEIGHT = 36;
 const SURVEY_BODY_MAX_HEIGHT = 384;
 const SURVEY_BODY_MIN_HEIGHT = 96;
 
+/** The composer's 12px side gutter plus web's 22px drawer inset, so the drawer sits on the pill like web's. */
+export const SURVEY_DRAWER_SIDE_INSET = 34;
+
 export const ESTIMATED_KEYBOARD_HEIGHT = 336;
 
 export function derivePendingUserInputMaxHeight(input: {

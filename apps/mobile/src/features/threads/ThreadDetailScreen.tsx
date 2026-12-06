@@ -194,6 +194,7 @@ import {
   derivePendingUserInputMaxHeight,
   deriveSurveyBodyMaxHeight,
   ESTIMATED_KEYBOARD_HEIGHT,
+  SURVEY_DRAWER_SIDE_INSET,
 } from "./pendingUserInputLayout";
 import { usePendingUserInputSurvey } from "./use-pending-user-input-survey";
 import {
@@ -1692,44 +1693,50 @@ function ThreadDetailBody(
                         />
                       </Animated.View>
                     ) : null}
-                    {props.activePendingApproval || props.activePendingUserInput ? (
+                    {props.activePendingApproval ? (
                       <Animated.View
                         className="shrink-0 gap-3 px-4 pb-3"
                         entering={FadeInDown.duration(220)}
                         exiting={FadeOut.duration(140)}
                       >
-                        {props.activePendingApproval ? (
-                          <Animated.ScrollView
-                            key={props.activePendingApproval.requestId}
-                            style={approvalHeightStyle}
-                            keyboardShouldPersistTaps="handled"
-                            nestedScrollEnabled
-                          >
-                            <PendingApprovalCard
-                              canOperateThread={props.canOperateThread}
-                              approval={props.activePendingApproval}
-                              respondingApprovalId={props.respondingApprovalId}
-                              onRespond={props.onRespondToApproval}
-                            />
-                          </Animated.ScrollView>
-                        ) : null}
-                        {props.activePendingUserInput ? (
-                          <PendingUserInputCard
-                            environmentId={props.environmentId}
-                            threadId={props.selectedThread.id}
-                            workspaceRoot={props.threadCwd}
-                            pendingUserInput={props.activePendingUserInput}
-                            drafts={props.activePendingUserInputDrafts}
-                            questionIndex={survey.progress.questionIndex}
-                            hidden={survey.surveyHidden}
-                            responding={survey.responding}
-                            bodyHeightStyle={surveyBodyHeightStyle}
-                            onHiddenChange={survey.setHidden}
-                            onSelectOption={props.onSelectUserInputOption}
-                            onAdvance={survey.advance}
-                            onDismiss={() => void props.onDismissUserInput()}
+                        <Animated.ScrollView
+                          key={props.activePendingApproval.requestId}
+                          style={approvalHeightStyle}
+                          keyboardShouldPersistTaps="handled"
+                          nestedScrollEnabled
+                        >
+                          <PendingApprovalCard
+                            canOperateThread={props.canOperateThread}
+                            approval={props.activePendingApproval}
+                            respondingApprovalId={props.respondingApprovalId}
+                            onRespond={props.onRespondToApproval}
                           />
-                        ) : null}
+                        </Animated.ScrollView>
+                      </Animated.View>
+                    ) : null}
+                    {props.activePendingUserInput ? (
+                      // The survey is the composer's attached drawer: inset like web's, no gap above the pill.
+                      <Animated.View
+                        className="shrink-0"
+                        style={{ paddingHorizontal: SURVEY_DRAWER_SIDE_INSET }}
+                        entering={FadeInDown.duration(220)}
+                        exiting={FadeOut.duration(140)}
+                      >
+                        <PendingUserInputCard
+                          environmentId={props.environmentId}
+                          threadId={props.selectedThread.id}
+                          workspaceRoot={props.threadCwd}
+                          pendingUserInput={props.activePendingUserInput}
+                          drafts={props.activePendingUserInputDrafts}
+                          questionIndex={survey.progress.questionIndex}
+                          hidden={survey.surveyHidden}
+                          responding={survey.responding}
+                          bodyHeightStyle={surveyBodyHeightStyle}
+                          onHiddenChange={survey.setHidden}
+                          onSelectOption={props.onSelectUserInputOption}
+                          onAdvance={survey.advance}
+                          onDismiss={() => void props.onDismissUserInput()}
+                        />
                       </Animated.View>
                     ) : null}
                   </ComposerPanels>
@@ -1796,6 +1803,7 @@ function ThreadDetailBody(
                               : (survey.placeholder ?? "Ask anything")
                         }
                         survey={survey.composerSurvey}
+                        attachedDrawerAbove={props.activePendingUserInput !== null}
                         contentMaxWidth={contentMaxWidth}
                         draftControls={props.draftMode?.controls(draftViewportHeight)}
                         connectionState={props.connectionStateLabel}
@@ -1868,7 +1876,9 @@ function ThreadDetailBody(
                               }
                         }
                         bottomInset={composerBottomInset}
-                        onChangeDraftMessage={props.onChangeDraftMessage}
+                        onChangeDraftMessage={
+                          survey.surveyOpen ? survey.onChangeDraftText : props.onChangeDraftMessage
+                        }
                         onPickDraftMedia={
                           survey.surveyOpen ? survey.onPickDraftMedia : props.onPickDraftMedia
                         }

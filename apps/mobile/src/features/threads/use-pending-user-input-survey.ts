@@ -182,6 +182,10 @@ export function usePendingUserInputSurvey(input: {
       const target = attachmentTarget();
       if (target) pasteQuestionImages(target, uris);
     },
+    // Typing, voice and short pastes in the composer edit the open question's note, not the thread's draft.
+    onChangeDraftText: (text: string) => {
+      if (questionDraftKey !== null) setComposerDraftText(questionDraftKey, text);
+    },
     // A note is plain text, so a long paste stays in the field instead of becoming a file.
     onNativePasteText: async (paste: ComposerTextPaste) => {
       if (questionDraftKey === null) return;

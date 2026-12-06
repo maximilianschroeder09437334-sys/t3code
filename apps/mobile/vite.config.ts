@@ -43,6 +43,7 @@ const reactTests = [
   "src/components/ui/FilePreviewSession.test.tsx",
   "src/features/threads/UsageLimitRecoveryCard.test.tsx",
   "src/features/threads/PendingUserInputCard.test.tsx",
+  "src/features/threads/use-pending-user-input-survey.test.tsx",
   "src/features/threads/PendingUserInputForm.test.tsx",
   "src/components/ui/Button.test.tsx",
   "src/features/threads/QuestionAttachments.test.tsx",

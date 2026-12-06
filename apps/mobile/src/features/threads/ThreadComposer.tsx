@@ -227,6 +227,8 @@ export interface ThreadComposerSurvey {
 
 export interface ThreadComposerProps {
   readonly survey?: ThreadComposerSurvey | null;
+  /** A drawer (the survey card) is attached right above the pill. */
+  readonly attachedDrawerAbove?: boolean;
   readonly isDraft?: boolean;
   readonly canOperateThread: boolean;
   readonly placeholder: string;
@@ -341,6 +343,8 @@ const FOLLOW_UP_ACTION_SUBTITLE = {
 function SurveyActions(props: {
   readonly survey: ThreadComposerSurvey;
   readonly disabled: boolean;
+  /** The composer's send path, so the last typed letters are flushed before the survey moves on. */
+  readonly onAction: () => void;
 }) {
   const { survey } = props;
   return (
@@ -367,7 +371,7 @@ function SurveyActions(props: {
         accessibilityLabel={survey.actionLabel}
         accessibilityState={{ disabled: props.disabled }}
         disabled={props.disabled}
-        onPress={survey.onAction}
+        onPress={props.onAction}
         className="h-[44px] justify-center px-1 active:opacity-70"
       >
         <View
@@ -942,7 +946,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
       className="px-[12px]"
       style={{
-        paddingTop: 6,
+        // An attached survey drawer sits straight on the pill, with no gap between them.
+        paddingTop: props.attachedDrawerAbove ? 0 : 6,
         paddingBottom: (props.bottomInset ?? 0) + THREAD_COMPOSER_BOTTOM_GUTTER,
         backgroundColor:
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
@@ -1231,7 +1236,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 />
                 {survey ? (
                   <>
-                    <SurveyActions survey={survey} disabled={!canSend} />
+                    <SurveyActions
+                      survey={survey}
+                      disabled={!canSend}
+                      onAction={() => void handleSend()}
+                    />
                     {props.canStopThread ? (
                       <ComposerActionButton
                         size={usesLargeControls ? "large" : "regular"}
@@ -1313,7 +1322,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   />
                   {survey ? (
                     voicePresentation.showsSend ? (
-                      <SurveyActions survey={survey} disabled={!canSend} />
+                      <SurveyActions
+                        survey={survey}
+                        disabled={!canSend}
+                        onAction={() => void handleSend()}
+                      />
                     ) : null
                   ) : showStopAction ? (
                     <ComposerActionButton

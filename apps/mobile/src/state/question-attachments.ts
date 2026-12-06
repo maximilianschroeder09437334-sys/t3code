@@ -1,3 +1,4 @@
+import { surveyRootRequestId } from "@t3tools/client-runtime/state/pending-user-input";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "./atom-registry";
@@ -14,7 +15,8 @@ export function questionAttachmentDraftKey(
   requestId: string,
   questionId: string,
 ): string {
-  return `${questionAttachmentDraftPrefix(environmentId, threadId)}${encodeURIComponent(JSON.stringify([requestId, questionId]))}`;
+  // A waiting survey keeps its root id's attachments.
+  return `${questionAttachmentDraftPrefix(environmentId, threadId)}${encodeURIComponent(JSON.stringify([surveyRootRequestId(requestId), questionId]))}`;
 }
 export const questionAttachmentPreparationAtom = Atom.make<Record<string, number>>({}).pipe(
   Atom.keepAlive,
