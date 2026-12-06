@@ -255,7 +255,9 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           summary: `T3 Code update to ${intent.targetVersion}`,
         },
         attachments: [],
-        // Notifications may only be queued; a steered one is rejected by the orchestrator.
+        // Notifications may only be queued; a steered one is rejected by the orchestrator. So a
+        // notice reaches a thread mid-turn only once that turn ends; the postponed wait covers
+        // the gap. Steering one in would need the orchestrator to accept steered notifications.
         dispatchMode: { type: "queue_after_active" },
         createdBy: "agent",
         creationSource: "server",

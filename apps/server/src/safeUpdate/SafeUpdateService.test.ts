@@ -1143,6 +1143,43 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
+    it.effect("holds nothing after a restart in the hold window and resumes what was parked", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const first = yield* h.boot(FROM);
+        const intentId = yield* handOver(h, first);
+        expect(yield* first.hold.isHeld).toBe(true);
+        expect(h.resumedQueues()).toBe(0);
+        // T3 restarts before the watchdog was released: the in-memory hold is gone.
+        const second = yield* h.boot(FROM);
+        expect(yield* second.hold.isHeld).toBe(false);
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        expect(yield* second.hold.isHeld).toBe(false);
+        // Runs parked before the restart start again, counted from when the update began.
+        expect(h.resumedQueues()).toBe(1);
+        expect(h.resumedSince()).toEqual([(yield* h.pending).createdAt]);
+        expect(yield* h.exists("go", intentId)).toBe(false);
+        const resuming = yield* h.pending;
+        expect(resuming.phase).toBe("resuming");
+        expect(resuming.outcome?.result).toBe("failed");
+        expect(resuming.outcome?.detail).toContain("nothing was installed");
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        expect(h.sent.filter((m) => kindOf(m) === "continue").map((m) => m.threadId)).toEqual([
+          ISSUER,
+        ]);
+        yield* TestClock.adjust(Duration.seconds(10));
+        h.shells.set(
+          ISSUER,
+          shell(ISSUER, {
+            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+          }),
+        );
+        expect(yield* second.service.step).toEqual(Option.some("failed"));
+        expect(yield* second.hold.isHeld).toBe(false);
+        expect((yield* h.archived(intentId)).phase).toBe("failed");
+      }),
+    );
+
     it.effect("cancels an update the server restarted on before handing it over", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER), running(A)]);
