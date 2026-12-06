@@ -9,6 +9,7 @@ import {
   type ServerProvider,
   type ServerProviderResetCredits,
   type ServerProviderUsageWindow,
+  type UsageResetPlan,
 } from "@t3tools/contracts";
 import {
   type ResetCreditChoice,
@@ -18,6 +19,7 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  resetCreditCountForWindow,
 } from "@t3tools/shared/usageLimits";
 import { type ReactNode, useContext, useRef, useState } from "react";
 import { Atom } from "effect/reactivity";
@@ -36,11 +38,19 @@ import {
   limitsRefreshFailuresAtom,
   refreshEnvironmentLimits,
 } from "./usageLimitsRefresh";
+import { ResetCreditBadge } from "./ResetCreditBadge";
+import { ResetMarker, type ResetMarkerSpec, resetMarkerFor } from "./ResetMarker";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 
 const PACE_LABEL = { ahead: "ahead of pace", on: "on pace", under: "under pace" } as const;
 
 type Driver = ServerProvider["driver"];
+
+// A 5-hour bar shows only while its limit is running.
+function windowRunning(window: ServerProviderUsageWindow, now: number): boolean {
+  const resetsAt = window.resetsAt === undefined ? Number.NaN : Date.parse(window.resetsAt);
+  return Number.isFinite(resetsAt) && resetsAt > now;
+}
 
 function useBarColor(driver: Driver): string | null {
   const colors = useProviderColors();
@@ -52,8 +62,10 @@ function WindowRow(props: {
   readonly window: ServerProviderUsageWindow;
   readonly color: string | null;
   readonly now: number;
+  readonly marker?: ResetMarkerSpec | null;
+  readonly credits?: number;
 }) {
-  const { window, now } = props;
+  const { window, now, marker = null, credits = 0 } = props;
   const remaining = remainingPercent(window);
   const timeLeft = paceRemainingPercent(window, now);
   const pace = paceOf(window, now);
@@ -85,15 +97,18 @@ function WindowRow(props: {
     </View>
   );
   return (
-    <View className="gap-1">
+    <View className={marker ? "gap-1 pb-5" : "gap-1"}>
       <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="text-sm text-foreground">{window.label}</Text>
+        <View className="min-w-0 shrink flex-row items-center gap-2">
+          <Text className="text-sm text-foreground">{window.label}</Text>
+          <ResetCreditBadge count={credits} />
+        </View>
         <Text className="text-sm font-t3-medium tabular-nums text-foreground">
           {remaining}% left
         </Text>
       </View>
       <View
-        className="h-3 justify-center"
+        className="relative h-3 justify-center"
         onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
       >
         {tickX === null ? (
@@ -123,6 +138,7 @@ function WindowRow(props: {
             style={{ left: tickX - 1 }}
           />
         ) : null}
+        {marker ? <ResetMarker percent={marker.percent} label={marker.label} /> : null}
       </View>
       {pace || resetsIn ? (
         <View className="flex-row justify-between gap-3">
@@ -165,6 +181,8 @@ export function AccountLimits(props: {
   readonly detail: string | undefined;
   readonly limits: ServerProvider["usageLimits"];
   readonly now: number;
+  /** The shared reset plan for this account, so the bars show the same marker as the Usage page. */
+  readonly plan?: UsageResetPlan | undefined;
   readonly first: boolean;
   readonly dense?: boolean;
   readonly trailing?: ReactNode;
@@ -202,9 +220,18 @@ export function AccountLimits(props: {
         <Text className="text-sm text-foreground-muted">{notice}</Text>
       ) : (
         <View className="gap-3">
-          {limits.windows.map((window) => (
-            <WindowRow key={window.id} window={window} color={color} now={now} />
-          ))}
+          {limits.windows
+            .filter((window) => window.kind !== "session" || windowRunning(window, now))
+            .map((window) => (
+              <WindowRow
+                key={window.id}
+                window={window}
+                color={color}
+                now={now}
+                marker={resetMarkerFor(window, props.plan, limits.resetCredits, now)}
+                credits={resetCreditCountForWindow(limits.resetCredits, window)}
+              />
+            ))}
         </View>
       )}
       {externalUsage ? (

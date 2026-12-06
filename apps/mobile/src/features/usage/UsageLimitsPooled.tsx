@@ -4,9 +4,12 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
-  resetCreditAccountLabel,
+  formatPacePerHour,
+  formatResetStamp,
+  hasActiveSessionLimit,
+  plannedResetPace,
+  RESET_PACE_LABEL,
   resetCreditCountForWindow,
-  resetCreditSummaryLines,
   collectLimitAccounts,
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -15,8 +18,6 @@ import {
   displayLimitWindows,
   formatResetsIn,
   paceRemainingPercent,
-  plannedPaceOf,
-  plannedPaceRemainingPercent,
   plannedResetAt,
   remainingPercent,
   type LimitAccount,
@@ -33,7 +34,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
-import { ResetPlanner, useResetPlan } from "./ResetPlanner";
+import { ResetPlanner } from "./ResetPlanner";
+import { ResetMarker, type ResetMarkerSpec, resetMarkerFor } from "./ResetMarker";
+import { useAccountResetPlan } from "./useAccountResetPlan";
 import { ResetCreditBadge } from "./ResetCreditBadge";
 import { ResetCredits } from "./UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
@@ -77,11 +80,11 @@ function AccountChip({ email }: { readonly email: string }) {
 // Same gap-and-tick as the Limits rows: two clipped copies of the segment leave a see-through gap.
 function PaceGap({
   timeLeft,
-  plannedLeft = null,
+  marker = null,
   children,
 }: {
   readonly timeLeft: number | null;
-  readonly plannedLeft?: number | null;
+  readonly marker?: ResetMarkerSpec | null;
   readonly children: ReactNode;
 }) {
   const [width, setWidth] = useState(0);
@@ -119,12 +122,7 @@ function PaceGap({
           style={{ left: tickX - 1 }}
         />
       ) : null}
-      {tickX !== null && plannedLeft !== null ? (
-        <View
-          className="absolute top-1 bottom-1 w-0.5 rounded-full border border-foreground"
-          style={{ left: Math.min(Math.max((width * plannedLeft) / 100, 3), width - 3) - 1 }}
-        />
-      ) : null}
+      {marker ? <ResetMarker percent={marker.percent} label={marker.label} /> : null}
     </View>
   );
 }
@@ -172,12 +170,11 @@ function PlannedSegmentPaceGap({
   readonly timeLeft: number | null;
   readonly children: ReactNode;
 }) {
-  const { plan } = useResetPlan(environmentId, account.key);
-  const plannedAt = plannedResetAt(window, plan, now);
+  const plan = useAccountResetPlan(environmentId, account.key);
   return (
     <PaceGap
       timeLeft={timeLeft}
-      plannedLeft={plannedAt === null ? null : plannedPaceRemainingPercent(window, plannedAt, now)}
+      marker={resetMarkerFor(window, plan, account.limits.resetCredits, now)}
     >
       {children}
     </PaceGap>
@@ -293,7 +290,7 @@ function PoolWindowCard({
   );
   const bar = (
     <View
-      className="flex-row gap-1"
+      className="mb-3 flex-row gap-1"
       onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
     >
       {pool.columns.map((member, index) => {
@@ -490,6 +487,8 @@ export function UsageLimitsSection({
   const notices = collectLimitNotices(selected);
   const externalLinks = collectExternalUsageLinks(selected);
   const colors = useProviderColors();
+  // A 5-hour bar shows only while a 5-hour limit is running.
+  const fiveHourActive = hasActiveSessionLimit(accounts, now);
   return (
     <View className="gap-6">
       {pools.length === 0 &&
@@ -503,7 +502,10 @@ export function UsageLimitsSection({
         </Text>
       ) : null}
       {pools.map((pool) => {
-        const windows = displayLimitWindows(pool);
+        const windows = displayLimitWindows(pool).filter(
+          (window) => window.kind !== "session" || fiveHourActive,
+        );
+        if (windows.length === 0) return null;
         return (
           <Fragment key={pool.driver}>
             <View className="gap-3">
@@ -535,20 +537,6 @@ export function UsageLimitsSection({
           </Fragment>
         );
       })}
-      {accounts
-        .filter((account) => account.limits.resetCredits)
-        .map((account) => (
-          <View key={account.key} className="gap-1">
-            <Text className="text-xs text-foreground-muted">
-              {resetCreditAccountLabel(account)}
-            </Text>
-            {resetCreditSummaryLines(account.limits.resetCredits!, now).map((summary) => (
-              <Text key={summary} className="text-xs text-foreground-muted">
-                {summary}
-              </Text>
-            ))}
-          </View>
-        ))}
       {externalLinks.map((link) => (
         <View key={link.url} className="gap-3 rounded-xl border border-border-subtle p-4">
           <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>
@@ -608,23 +596,24 @@ function PlannedPaceRow({
   environmentId,
   accountKey,
   window,
+  credits,
   now,
 }: {
   readonly environmentId: EnvironmentId;
   readonly accountKey: string;
+  readonly credits: LimitAccount["limits"]["resetCredits"];
   readonly window: LimitPoolWindow["members"][number]["window"];
   readonly now: number;
 }) {
-  const { plan } = useResetPlan(environmentId, accountKey);
-  const plannedAt = plannedResetAt(window, plan, now);
-  const left = plannedAt === null ? null : plannedPaceRemainingPercent(window, plannedAt, now);
-  const pace = plannedAt === null ? null : plannedPaceOf(window, plannedAt, now);
-  if (plannedAt === null || left === null || !plan) return null;
+  const plan = useAccountResetPlan(environmentId, accountKey);
+  const plannedAt = plannedResetAt(window, plan, now, credits);
+  const pace = plannedAt === null ? null : plannedResetPace(window, plannedAt, now);
+  if (plannedAt === null) return null;
   return (
-    <Text className="text-sm text-foreground-muted">
-      Planned pace: {left}% left by now (reset at{" "}
-      {new Date(plan.plannedAt).toLocaleString(undefined, { timeStyle: "short" })})
-      {pace ? ` · ${PACE_LABEL[pace]}` : ""}
+    <Text className="text-sm tabular-nums text-foreground-muted">
+      Reset planned {formatResetStamp(plannedAt)}
+      {pace ? ` · ${formatPacePerHour(pace.ratePerHour)} to the reset` : ""}
+      {pace?.status ? ` · ${RESET_PACE_LABEL[pace.status]}` : ""}
     </Text>
   );
 }
@@ -646,9 +635,6 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
     ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
   const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
   const evenPace = window ? paceRemainingPercent(window, now) : null;
-  const weeklyWindow = account?.limits.windows.find(
-    (candidate) => candidate.kind === "weekly" && candidate.resetsAt !== undefined,
-  );
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
   const [revealed, setRevealed] = useState(false);
   return (
@@ -714,6 +700,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                 <PlannedPaceRow
                   environmentId={account.redeem.environmentId}
                   accountKey={account.key}
+                  credits={account.limits.resetCredits}
                   window={window}
                   now={now}
                 />
@@ -750,12 +737,11 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                 />
               </View>
             ) : null}
-            {account.redeem && account.limits.resetCredits && weeklyWindow ? (
+            {account.redeem && account.limits.resetCredits ? (
               <ResetPlanner
                 key={`plan:${account.key}`}
                 account={account}
                 environmentId={account.redeem.environmentId}
-                weekly={weeklyWindow}
                 now={now}
               />
             ) : null}

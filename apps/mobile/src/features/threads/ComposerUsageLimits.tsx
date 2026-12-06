@@ -1,11 +1,73 @@
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
+import type { ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { UsageBudget } from "../usage/UsageBudget";
 import { AccountLimits, ResetCredits } from "../usage/UsageLimitsSection";
+import { useAccountResetPlan } from "../usage/useAccountResetPlan";
+
+type ReportAccount = UsageLimitsReport["accounts"][number];
+
+/** One account's bars with the same reset marker and credit count the Usage page shows. */
+function ComposerAccountLimits({
+  account,
+  environmentId,
+  index,
+  now,
+  close,
+}: {
+  readonly account: ReportAccount;
+  readonly environmentId: EnvironmentId;
+  readonly index: number;
+  readonly now: number;
+  readonly close: ReactNode;
+}) {
+  // Plans are keyed like the Usage page's accounts: environment and provider instance.
+  const plan = useAccountResetPlan(
+    account.instanceId ? environmentId : null,
+    `${environmentId}:${account.instanceId}`,
+  );
+  const resetCreditInput =
+    account.resetCreditInput ??
+    (account.instanceId ? { instanceId: account.instanceId } : undefined);
+  const driverLabel = providerClients.get(account.driver)?.label ?? account.driver;
+  return (
+    <AccountLimits
+      dense
+      first={index === 0}
+      driver={account.driver}
+      accentColor={account.accentColor}
+      label={driverLabel}
+      instanceLabel={
+        account.instanceId
+          ? account.displayName?.trim() ||
+            (String(account.instanceId) !== String(account.driver)
+              ? account.instanceId
+              : driverLabel)
+          : account.label
+      }
+      detail={account.plan}
+      limits={account.limits}
+      plan={plan}
+      now={now}
+      trailing={index === 0 ? close : undefined}
+      footer={
+        resetCreditInput && account.limits.resetCredits ? (
+          <ResetCredits
+            dense
+            environmentId={environmentId}
+            input={resetCreditInput}
+            credits={account.limits.resetCredits}
+            now={now}
+          />
+        ) : undefined
+      }
+    />
+  );
+}
 
 export function ComposerUsageLimits({
   report,
@@ -36,45 +98,16 @@ export function ComposerUsageLimits({
   return (
     <View className="overflow-hidden rounded-[20px] border-continuous bg-card">
       <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={{ maxHeight }}>
-        {report.accounts.map((account, index) => {
-          const resetCreditInput =
-            account.resetCreditInput ??
-            (account.instanceId ? { instanceId: account.instanceId } : undefined);
-          const driverLabel = providerClients.get(account.driver)?.label ?? account.driver;
-          return (
-            <AccountLimits
-              key={account.id}
-              dense
-              first={index === 0}
-              driver={account.driver}
-              accentColor={account.accentColor}
-              label={driverLabel}
-              instanceLabel={
-                account.instanceId
-                  ? account.displayName?.trim() ||
-                    (String(account.instanceId) !== String(account.driver)
-                      ? account.instanceId
-                      : driverLabel)
-                  : account.label
-              }
-              detail={account.plan}
-              limits={account.limits}
-              now={now}
-              trailing={index === 0 ? close : undefined}
-              footer={
-                resetCreditInput && account.limits.resetCredits ? (
-                  <ResetCredits
-                    dense
-                    environmentId={environmentId}
-                    input={resetCreditInput}
-                    credits={account.limits.resetCredits}
-                    now={now}
-                  />
-                ) : undefined
-              }
-            />
-          );
-        })}
+        {report.accounts.map((account, index) => (
+          <ComposerAccountLimits
+            key={account.id}
+            account={account}
+            environmentId={environmentId}
+            index={index}
+            now={now}
+            close={close}
+          />
+        ))}
         {report.accounts.length === 0 ? (
           <View className="flex-row items-center gap-3 px-4 pt-3">
             <Text className="min-w-0 flex-1 text-base text-foreground">Usage limits</Text>
