@@ -34,7 +34,9 @@ import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { I18nManager, Keyboard, Platform, View, type ViewStyle } from "react-native";
+import { I18nManager, Keyboard, Platform, Pressable, View, type ViewStyle } from "react-native";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { cn } from "../../lib/cn";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -215,7 +217,16 @@ function useCompactComposerEditor(text: ScaledTextRole, value: string) {
   };
 }
 
+/** An open survey: the composer's text is the open question's note and its action moves the survey on. */
+export interface ThreadComposerSurvey {
+  readonly actionLabel: "Next" | "Submit";
+  readonly actionEnabled: boolean;
+  readonly onAction: () => void;
+  readonly onPrevious: (() => void) | null;
+}
+
 export interface ThreadComposerProps {
+  readonly survey?: ThreadComposerSurvey | null;
   readonly isDraft?: boolean;
   readonly canOperateThread: boolean;
   readonly placeholder: string;
@@ -325,6 +336,54 @@ const FOLLOW_UP_ACTION_SUBTITLE = {
   steer: "Interrupt what the agent is doing",
   restart: "Start the turn over with this message",
 } as const;
+
+// Web's phone-width survey actions: an outline back chevron and a primary pill.
+function SurveyActions(props: {
+  readonly survey: ThreadComposerSurvey;
+  readonly disabled: boolean;
+}) {
+  const { survey } = props;
+  return (
+    <View className="shrink-0 flex-row items-center">
+      {survey.onPrevious ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Previous question"
+          onPress={survey.onPrevious}
+          className="h-[44px] items-center justify-center px-1 active:opacity-70"
+        >
+          <View className="size-7 items-center justify-center rounded-full border border-border">
+            <SymbolView
+              name="chevron.left"
+              size={14}
+              tintColorClassName="accent-icon-subtle"
+              type="monochrome"
+            />
+          </View>
+        </Pressable>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={survey.actionLabel}
+        accessibilityState={{ disabled: props.disabled }}
+        disabled={props.disabled}
+        onPress={survey.onAction}
+        className="h-[44px] justify-center px-1 active:opacity-70"
+      >
+        <View
+          className={cn(
+            "h-7 items-center justify-center rounded-full bg-primary px-3.5",
+            props.disabled && "opacity-45",
+          )}
+        >
+          <Text className="text-sm font-t3-medium text-primary-foreground">
+            {survey.actionLabel}
+          </Text>
+        </View>
+      </Pressable>
+    </View>
+  );
+}
 
 function SendActionButton(props: {
   readonly size?: "regular" | "large";
@@ -645,13 +704,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.sendBlockedReason ??
     (pendingPastedTextAttachmentCount > 0 ? "Attaching pasted text" : null) ??
     attachmentBlockReason;
-  const canSend =
-    (props.canOperateThread || props.connectionState !== "connected") &&
-    hasContent &&
-    !contextImports[composerDraftKey] &&
-    !isSubmissionLocked &&
-    sendBlockedReason === null &&
-    !modelUnavailable;
+  const survey = props.survey ?? null;
+  const canSend = survey
+    ? survey.actionEnabled && !isSubmissionLocked && pendingPastedTextAttachmentCount === 0
+    : (props.canOperateThread || props.connectionState !== "connected") &&
+      hasContent &&
+      !contextImports[composerDraftKey] &&
+      !isSubmissionLocked &&
+      sendBlockedReason === null &&
+      !modelUnavailable;
 
   // A pending sheet presentation or focus restore has no composer left to act on.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount
@@ -698,6 +759,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onEditorFocusChange?.(false);
   };
   const handleSend = async (followUp?: ActiveTurnComposerAction) => {
+    if (survey) {
+      // The note is already in the answer draft; sending moves the survey on instead of sending a message.
+      if (canSend) {
+        await inputRef.current?.flushPendingInput();
+        survey.onAction();
+      }
+      return;
+    }
     if (
       isSubmissionLocked ||
       sendBlockedReason !== null ||
@@ -1106,11 +1175,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                         : undefined,
                     )
                   }
-                  submitTitle={sendPresentation.label}
+                  submitTitle={survey?.actionLabel ?? sendPresentation.label}
                   alternateSubmitTitle={
-                    sendPresentation.alternate === null
-                      ? sendPresentation.label
-                      : FOLLOW_UP_ACTION_LABEL[sendPresentation.alternate]
+                    survey
+                      ? survey.actionLabel
+                      : sendPresentation.alternate === null
+                        ? sendPresentation.label
+                        : FOLLOW_UP_ACTION_LABEL[sendPresentation.alternate]
                   }
                   {...compactEditor.editorProps}
                   textStyle={{
@@ -1158,7 +1229,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   onStart={voiceInput.start}
                   onCancel={voiceInput.cancel}
                 />
-                {showStopAction ? (
+                {survey ? (
+                  <>
+                    <SurveyActions survey={survey} disabled={!canSend} />
+                    {props.canStopThread ? (
+                      <ComposerActionButton
+                        size={usesLargeControls ? "large" : "regular"}
+                        accessibilityLabel="Stop agent"
+                        icon="stop.fill"
+                        variant="danger"
+                        disabled={!props.canOperateThread}
+                        onPress={props.onStopThread}
+                      />
+                    ) : null}
+                  </>
+                ) : showStopAction ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}
                     accessibilityLabel="Stop agent"
@@ -1226,7 +1311,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     onConfirm={voiceInput.stop}
                     onCancel={voiceInput.cancel}
                   />
-                  {showStopAction ? (
+                  {survey ? (
+                    voicePresentation.showsSend ? (
+                      <SurveyActions survey={survey} disabled={!canSend} />
+                    ) : null
+                  ) : showStopAction ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
                       accessibilityLabel="Stop agent"
