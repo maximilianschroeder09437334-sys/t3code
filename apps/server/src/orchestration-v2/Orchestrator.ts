@@ -3677,10 +3677,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const sentSince = (run: OrchestrationV2Run) =>
       DateTime.toEpochMillis(run.requestedAt) >= heldSinceMillis;
     // A hook correction queued during the update is the thread's own next turn: the restart's
-    // hold must not strand it, whoever else sent something.
-    const isHookContinuation = (run: OrchestrationV2Run) =>
-      run.hookContinuationOfRunId !== undefined;
-    if (!held.some((run) => sentSince(run) || isHookContinuation(run))) return;
+    // hold must not strand it, whoever else sent something. A correction held earlier (Stop,
+    // provider failure) or whose source a Stop reached keeps its hold.
+    const releasedCorrections = new Set<RunId>();
+    for (const run of held) {
+      if (
+        run.hookContinuationOfRunId !== undefined &&
+        sentSince(run) &&
+        !(yield* projectionStore.hasRunInterruptRequest(threadId, run.hookContinuationOfRunId))
+      ) {
+        releasedCorrections.add(run.id);
+      }
+    }
+    const isHookContinuation = (run: OrchestrationV2Run) => releasedCorrections.has(run.id);
+    if (!held.some(sentSince)) return;
     const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "messages"], {
       messageIds: held.map((run) => run.userMessageId),
     });

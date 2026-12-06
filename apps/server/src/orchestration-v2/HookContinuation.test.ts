@@ -453,6 +453,17 @@ it.effect("does not turn a Maxi wait into work after an explicit user Stop", () 
   }),
 );
 
+it.effect("keeps a Maxi wait under a Full Stop for review", () =>
+  Effect.gen(function* () {
+    const { threadId, sourceRunId, commands, layer } = fakeWaitHarness({
+      name: "full-stop",
+      originalText: "Full stop: prepare the fix in staging.",
+    });
+    yield* continueHookRun({ threadId, sourceRunId }).pipe(Effect.provide(layer));
+    assert.lengthOf(commands, 0);
+  }),
+);
+
 it.effect("stops turning Maxi waits into work once the continuation cap is reached", () =>
   Effect.gen(function* () {
     const capped = fakeWaitHarness({ name: "cap", priorContinuations: 2 });

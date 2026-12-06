@@ -17121,5 +17121,43 @@ it.layer(layerTest.pipe(Layer.provideMerge(DispatchHold.layer)))(
           assert.notEqual(resumed?.status, "queued");
         }),
     );
+
+    it.effect("keeps a hook correction held when its hold began before the update", () =>
+      Effect.gen(function* () {
+        const { orchestrator, eventSink, threadId, source, correction, heldNotice } =
+          yield* hookBlockedSource("held-before-update");
+        const hold = yield* DispatchHold.DispatchHold;
+        yield* heldNotice;
+        yield* hold.hold;
+        yield* orchestrator.dispatch(correction);
+        const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.hookContinuationOfRunId === source.id,
+        );
+        assert.isDefined(queued);
+
+        // A Stop (or provider failure) held the correction; the update starts afterwards.
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("hook-blocked-held-before-update-stop-hold"),
+              type: "run.updated" as const,
+              threadId,
+              runId: queued!.id,
+              occurredAt: yield* DateTime.now,
+              payload: { ...queued!, queueHeld: true },
+            },
+          ],
+        });
+        const updateBegan = DateTime.add(yield* DateTime.now, { minutes: 1 });
+        yield* hold.release;
+        yield* orchestrator.resumeQueuedRunsAfterUpdateHold(updateBegan);
+
+        const after = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.id === queued!.id,
+        );
+        assert.equal(after?.queueHeld, true);
+        assert.equal(after?.status, "queued");
+      }),
+    );
   },
 );

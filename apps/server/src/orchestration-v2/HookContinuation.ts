@@ -10,6 +10,7 @@ import * as DateTime from "effect/DateTime";
 import {
   AGENT_STEP_PREFIX,
   handoffFirstStepWaitsOnUser,
+  userRequestedFullStopHold,
   userRequestedPauseOrWait,
 } from "../hooks/HandoffNextStep.ts";
 import { handoffIsThreadWait } from "../hooks/HandoffThreadRouting.ts";
@@ -103,6 +104,8 @@ export const continueHookRun = Effect.fn("HookContinuation.continueHookRun")(
         handoffFirstStepWaitsOnUser(finalText) &&
         !handoffIsThreadWait(finalText);
       if (userWait) {
+        // A Full Stop ends at review, so its waits on Maxi are real.
+        if (userRequestedFullStopHold(originalMessage.text)) return;
         const requests = yield* threads.getThreadRecords(input.threadId, ["runtimeRequests"]);
         if ((requests.runtimeRequests ?? []).some((request) => request.status === "pending"))
           return;
