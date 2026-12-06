@@ -65,7 +65,10 @@ export function HomeSinceFeed(props: {
             accessibilityRole="button"
             accessibilityLabel="Mark seen"
             hitSlop={8}
-            onPress={props.onMarkSeen}
+            onPress={() => {
+              setExpanded(false);
+              props.onMarkSeen();
+            }}
             className="ml-auto rounded-md px-2 py-1 active:opacity-70"
           >
             <Text className="text-xs font-medium text-primary-text">Mark seen</Text>

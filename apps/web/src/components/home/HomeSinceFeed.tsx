@@ -46,7 +46,15 @@ export function HomeSinceFeed(props: {
           {props.entries.length}
         </span>
         {props.entries.length > 0 ? (
-          <Button size="xs" variant="ghost-muted" className="ml-auto" onClick={props.onMarkSeen}>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            className="ml-auto"
+            onClick={() => {
+              setExpanded(false);
+              props.onMarkSeen();
+            }}
+          >
             Mark seen
           </Button>
         ) : null}

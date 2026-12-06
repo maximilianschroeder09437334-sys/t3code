@@ -1221,6 +1221,7 @@ export function resetCreditCountForWindow(
 ): number {
   if (!credits) return 0;
   const weekly = window.kind === "weekly";
+  // Provider labels: scoped weekly bars are "Weekly · <model>" (e.g. "Weekly · Fable"); a renamed label falls back to 0.
   const scoped = weekly && window.label.includes("·");
   const fable = scoped && /fable/i.test(window.label);
   const weeklyBar = weekly && !scoped;

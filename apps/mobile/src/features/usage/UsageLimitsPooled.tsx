@@ -5,6 +5,7 @@ import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   resetCreditAccountLabel,
+  resetCreditCountForWindow,
   resetCreditSummaryLines,
   collectLimitAccounts,
   collectExternalUsageLinks,
@@ -305,7 +306,7 @@ function PoolWindowCard({
           );
         const { account, window } = member;
         const timeLeft = paceRemainingPercent(window, now);
-        const credits = account.limits.resetCredits?.availableCount ?? 0;
+        const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
         const resetsIn = formatResetsIn(window, now)?.replace("resets in ", "");
         return (
           <Pressable
@@ -393,7 +394,7 @@ function PoolWindowCard({
       {pool.columns.map(({ account, window }, index) => {
         if (!window) return null;
         const segmentColor = normalizeProviderAccentColor(account.accentColor) ?? color;
-        const credits = account.limits.resetCredits?.availableCount ?? 0;
+        const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
         const resetsIn = formatResetsIn(window, now);
         return (
           <Pressable
