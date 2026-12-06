@@ -1,20 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
-  budgetStatus,
-  parseTokenLimit,
-  tokenLimitInputText,
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  type UsageBudgetStatus,
+} from "@t3tools/contracts";
+import {
+  pickUsageBudgetStatus,
+  usageBudgetStatusInput,
+  usageBudgetSummary,
+} from "@t3tools/client-runtime/state/usage-budget";
+import {
+  parsePercentLimit,
+  percentLimitInputText,
   USAGE_BUDGET_PRESETS,
   type UsageBudgetScope,
-  usageBudgetInput,
   usageBudgetKey,
-  usageBudgetTotal,
 } from "@t3tools/shared/usageBudget";
-import { formatTokens } from "@t3tools/shared/usageFormat";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
-import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -30,30 +34,31 @@ function useUsageBudget(environmentId: EnvironmentId, scope: UsageBudgetScope, i
   const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const key = usageBudgetKey(scope, id);
-
-  const save = async (limitTokens: number | null) => {
-    if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return false;
-    setBusy(true);
-    setFailed(false);
-    const result = await update({
-      environmentId,
-      input: {
-        patch: { usageBudgets: { [key]: limitTokens === null ? null : { limitTokens } } },
-      },
-    });
-    setBusy(false);
-    setFailed(result._tag !== "Success");
-    return result._tag === "Success";
-  };
+  const ownKey = usageBudgetKey(scope, id);
+  const budgets = settings?.usageBudgets ?? {};
 
   return {
-    limit: (settings?.usageBudgets ?? {})[key]?.limitTokens ?? null,
+    ownLimit: budgets[ownKey]?.limitPercent ?? null,
+    budgets,
     supported: config?.environment.capabilities.usageBudgets === true,
     canWrite,
     busy,
     failed,
-    save,
+    /** A chain's budget lives under its root thread, which only the server status names. */
+    save: async (key: string, limitPercent: number | null) => {
+      if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return false;
+      setBusy(true);
+      setFailed(false);
+      const result = await update({
+        environmentId,
+        input: {
+          patch: { usageBudgets: { [key]: limitPercent === null ? null : { limitPercent } } },
+        },
+      });
+      setBusy(false);
+      setFailed(result._tag !== "Success");
+      return result._tag === "Success";
+    },
   };
 }
 
@@ -70,27 +75,50 @@ export function UsageBudget({
   /** Show "Set budget" while none is set; a list row offers it only where it already has a bar. */
   readonly offerSet?: boolean;
 }) {
-  const { limit, supported, canWrite, busy, failed, save } = useUsageBudget(
-    environmentId,
-    scope,
-    id,
+  const budget = useUsageBudget(environmentId, scope, id);
+  if (!budget.supported || (budget.ownLimit === null && !(budget.canWrite && offerSet))) {
+    return null;
+  }
+  return <UsageBudgetBody environmentId={environmentId} scope={scope} id={id} budget={budget} />;
+}
+
+function UsageBudgetBody({
+  environmentId,
+  scope,
+  id,
+  budget: { budgets, canWrite, busy, failed, save },
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly scope: UsageBudgetScope;
+  readonly id: string;
+  readonly budget: ReturnType<typeof useUsageBudget>;
+}) {
+  const result = useAtomValue(
+    serverEnvironment.usageBudgetStatus({
+      environmentId,
+      input: usageBudgetStatusInput(scope, id),
+    }),
   );
+  const status = pickUsageBudgetStatus(
+    AsyncResult.getOrElse(result, () => null),
+    scope,
+  );
+  // A chain stores its budget under its root thread; the status names it.
+  const key = status?.key ?? usageBudgetKey(scope, id);
+  const limit = budgets[key]?.limitPercent ?? null;
   const [editing, setEditing] = useState(false);
-  if (!supported || (limit === null && !(canWrite && offerSet))) return null;
-  const noun = scope === "thread" ? "budget" : "7-day budget";
+  const noun = scope === "thread" ? "budget" : "weekly budget";
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      {limit === null ? null : (
-        <BudgetMeter environmentId={environmentId} scope={scope} id={id} limit={limit} />
-      )}
+      <BudgetMeter scope={scope} status={status} limit={limit} />
       {editing ? (
         <BudgetEditor
           initial={limit}
           busy={busy}
           onCancel={() => setEditing(false)}
           onSave={async (next) => {
-            if (await save(next)) setEditing(false);
+            if (await save(key, next)) setEditing(false);
           }}
         />
       ) : canWrite ? (
@@ -99,7 +127,12 @@ export function UsageBudget({
             {limit === null ? `Set ${noun}` : "Change"}
           </Button>
           {limit === null ? null : (
-            <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => void save(null)}>
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={busy}
+              onClick={() => void save(key, null)}
+            >
               Clear
             </Button>
           )}
@@ -113,39 +146,22 @@ export function UsageBudget({
 }
 
 function BudgetMeter({
-  environmentId,
   scope,
-  id,
+  status,
   limit,
 }: {
-  readonly environmentId: EnvironmentId;
   readonly scope: UsageBudgetScope;
-  readonly id: string;
-  readonly limit: number;
+  readonly status: UsageBudgetStatus | null;
+  readonly limit: number | null;
 }) {
-  const nowMinute = useNowMinute();
-  const usage = useAtomValue(
-    serverEnvironment.chatUsage({
-      environmentId,
-      input: usageBudgetInput(scope, id, Date.parse(`${nowMinute}:00Z`)),
-    }),
-  );
-  const read = AsyncResult.getOrElse(usage, () => null);
-  const total = read === null ? null : usageBudgetTotal(read, scope, id);
-  const status = total === null ? null : budgetStatus(total, limit);
-  const tone = status?.level === "over" ? "error" : status?.level === "near" ? "warning" : null;
-  const label = scope === "thread" ? "Budget" : "7-day budget";
+  const summary = usageBudgetSummary(scope, status, limit);
+  const tone = summary.level === "over" ? "error" : summary.level === "near" ? "warning" : null;
+  const label = scope === "thread" ? "Budget" : "Weekly budget";
+  const text = [summary.text, summary.detail].filter(Boolean).join(" · ");
   return (
-    <div
-      className="flex min-w-0 flex-col gap-1 text-xs"
-      aria-label={
-        total === null
-          ? `${label}: ${formatTokens(limit)} tokens`
-          : `${label}: ${formatTokens(total)} of ${formatTokens(limit)} tokens`
-      }
-    >
+    <div className="flex min-w-0 flex-col gap-1 text-xs" aria-label={`${label}: ${text}`}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-muted-foreground">{label}</span>
+        <span className="text-muted-foreground">{limit === null ? "Usage" : label}</span>
         <span
           className={cn(
             "font-medium tabular-nums",
@@ -156,25 +172,27 @@ function BudgetMeter({
                 : "text-foreground/80",
           )}
         >
-          {total === null ? "…" : `${formatTokens(total)} of ${formatTokens(limit)} tokens`}
+          {text}
           {tone === "error" ? " · over" : tone === "warning" ? " · near" : ""}
         </span>
       </div>
-      <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
-        {status !== null && status.ratio > 0 ? (
-          <span
-            className={cn(
-              "absolute inset-y-0 left-0 rounded-full",
-              tone === "error"
-                ? "bg-error"
-                : tone === "warning"
-                  ? "bg-warning"
-                  : "bg-foreground/80",
-            )}
-            style={{ width: `max(${Math.min(100, status.ratio * 100)}%, 6px)` }}
-          />
-        ) : null}
-      </span>
+      {summary.ratio === null ? null : (
+        <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
+          {summary.ratio > 0 ? (
+            <span
+              className={cn(
+                "absolute inset-y-0 left-0 rounded-full",
+                tone === "error"
+                  ? "bg-error"
+                  : tone === "warning"
+                    ? "bg-warning"
+                    : "bg-foreground/80",
+              )}
+              style={{ width: `max(${Math.min(100, summary.ratio * 100)}%, 6px)` }}
+            />
+          ) : null}
+        </span>
+      )}
     </div>
   );
 }
@@ -187,18 +205,18 @@ function BudgetEditor({
 }: {
   readonly initial: number | null;
   readonly busy: boolean;
-  readonly onSave: (limitTokens: number) => void;
+  readonly onSave: (limitPercent: number) => void;
   readonly onCancel: () => void;
 }) {
-  const [text, setText] = useState(initial === null ? "" : tokenLimitInputText(initial));
-  const parsed = parseTokenLimit(text);
+  const [text, setText] = useState(initial === null ? "" : percentLimitInputText(initial));
+  const parsed = parsePercentLimit(text);
   return (
     <div className="flex flex-wrap items-center gap-1">
       <Input
         size="compact"
         inputMode="decimal"
-        aria-label="Token budget, such as 500k or 2M"
-        placeholder="e.g. 2M"
+        aria-label="Budget as a percent of the weekly limit, such as 5%"
+        placeholder="e.g. 5%"
         className="w-24"
         value={text}
         onChange={(event) => setText(event.currentTarget.value)}

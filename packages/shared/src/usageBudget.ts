@@ -1,25 +1,21 @@
-import type { ChatUsage, ChatUsageInput } from "@t3tools/contracts";
-
 export type UsageBudgetScope = "thread" | "project";
 export type UsageBudgetLevel = "ok" | "near" | "over";
 
 const USAGE_BUDGET_NEAR_RATIO = 0.8;
 const USAGE_BUDGET_OVER_RATIO = 1;
 export const MAX_USAGE_BUDGETS = 500;
-const HOUR_MS = 3_600_000;
-/** A project budget counts the last 7 days of turns. */
-const PROJECT_WINDOW_MS = 7 * 24 * HOUR_MS;
 
 /** Limits offered as one-tap presets next to the number input. */
-export const USAGE_BUDGET_PRESETS = ["500k", "1M", "5M", "20M"] as const;
+export const USAGE_BUDGET_PRESETS = ["1%", "3%", "5%", "10%", "25%"] as const;
 
+/** A thread budget is stored on the chain's root thread, so every successor finds the same one. */
 export const usageBudgetKey = (scope: UsageBudgetScope, id: string) => `${scope}:${id}`;
 
 export function budgetStatus(
-  totalTokens: number,
-  limitTokens: number,
+  usedPercent: number,
+  limitPercent: number,
 ): { readonly ratio: number; readonly level: UsageBudgetLevel } {
-  const ratio = limitTokens > 0 ? totalTokens / limitTokens : 0;
+  const ratio = limitPercent > 0 ? usedPercent / limitPercent : 0;
   return {
     ratio,
     level:
@@ -27,47 +23,21 @@ export function budgetStatus(
   };
 }
 
-const TOKEN_UNITS = { b: 1_000_000_000, m: 1_000_000, k: 1_000 } as const;
-
-/** Reads "250000", "500k", "1.5M" or "2B" as a whole token count; null when it is not a positive amount. */
-export function parseTokenLimit(text: string): number | null {
-  const match = /^(\d+(?:\.\d+)?)\s*([kKmMbB]?)$/.exec(text.trim().replaceAll(",", ""));
+/** Reads "10", "10%" or "2.5" as a percent of the weekly limit, one decimal; null unless above 0 and at most 100. */
+export function parsePercentLimit(text: string): number | null {
+  const match = /^(\d+(?:\.\d+)?)\s*%?$/.exec(text.trim());
   if (!match) return null;
-  const unit = match[2]?.toLowerCase();
-  const scale = unit === "b" || unit === "m" || unit === "k" ? TOKEN_UNITS[unit] : 1;
-  const tokens = Math.round(Number(match[1]) * scale);
-  return Number.isSafeInteger(tokens) && tokens >= 1 ? tokens : null;
+  const percent = Math.round(Number(match[1]) * 10) / 10;
+  return percent > 0 && percent <= 100 ? percent : null;
 }
 
-/** The editor's starting text: short when that is exact, so saving unchanged keeps the limit. */
-export function tokenLimitInputText(limitTokens: number): string {
-  for (const [unit, scale] of [
-    ["B", TOKEN_UNITS.b],
-    ["M", TOKEN_UNITS.m],
-    ["k", TOKEN_UNITS.k],
-  ] as const) {
-    if (limitTokens >= scale && limitTokens % scale === 0) return `${limitTokens / scale}${unit}`;
-  }
-  return String(limitTokens);
+/** The editor's starting text. */
+export function percentLimitInputText(limitPercent: number): string {
+  return `${limitPercent}%`;
 }
 
-/**
- * The usage read that holds a budget's total: a thread's all-time turns, or a project's last 7 days.
- * The project window start is floored to the hour so every row shares one cached read.
- */
-export function usageBudgetInput(
-  scope: UsageBudgetScope,
-  id: string,
-  nowMs: number,
-): ChatUsageInput {
-  if (scope === "thread") return { threadIds: [id] };
-  // @effect-diagnostics-next-line globalDate:off
-  const since = new Date(Math.floor((nowMs - PROJECT_WINDOW_MS) / HOUR_MS) * HOUR_MS);
-  return { sinceTime: since.toISOString() };
-}
-
-export function usageBudgetTotal(usage: ChatUsage, scope: UsageBudgetScope, id: string): number {
-  return scope === "thread"
-    ? (usage.threads.find((thread) => thread.threadId === id)?.totals.totalTokens ?? 0)
-    : (usage.projects.find((project) => project.projectId === id)?.totals.totalTokens ?? 0);
+/** "4.2%": one decimal, whole numbers from 10 up, and "<0.1%" for a trace. */
+export function formatBudgetPercent(percent: number): string {
+  if (percent > 0 && percent < 0.1) return "<0.1%";
+  return `${percent.toFixed(percent >= 10 ? 0 : 1)}%`;
 }

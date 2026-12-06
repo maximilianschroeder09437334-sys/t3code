@@ -44,6 +44,7 @@ import {
   createOverrideRateTable,
   isUnlistedModel,
   parseRateTable,
+  priceUsage,
   type RateTable,
 } from "./usagePricing.ts";
 import {
@@ -157,11 +158,21 @@ const decodeCachedSources = Schema.decodeUnknownOption(
   }),
 );
 
+/** Chat usage per model: input includes cached tokens, output includes reasoning. */
+export interface ModelTokenUsage {
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly outputTokens: number;
+}
+
 export class UsageService extends Context.Service<
   UsageService,
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
+    /** API-priced USD of token totals per model; a model with no known rate adds nothing. */
+    readonly estimateCostUsd: (rows: ReadonlyArray<ModelTokenUsage>) => Effect.Effect<number>;
   }
 >()("t3/usage/UsageService") {}
 
@@ -345,6 +356,36 @@ export const make = Effect.gen(function* () {
     Effect.map(pricing),
     Effect.withSpan("UsageService.refreshRates"),
   );
+
+  const estimateCostUsd = Effect.fn("UsageService.estimateCostUsd")(function* (
+    rows: ReadonlyArray<ModelTokenUsage>,
+  ) {
+    yield* ensureRates(false);
+    const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => null));
+    const overrides = createOverrideRateTable(settings?.usagePriceOverrides ?? {});
+    let total = 0;
+    for (const row of rows) {
+      // Cache writes are not reported per chat, so they price as plain input.
+      const cachedInputTokens = Math.min(row.cachedInputTokens, row.inputTokens);
+      total += priceUsage(
+        rates,
+        {
+          model: row.model,
+          totals: {
+            uncachedInputTokens: row.inputTokens - cachedInputTokens,
+            cachedInputTokens,
+            cacheCreationTokens: 0,
+            outputTokens: row.outputTokens,
+            reasoningTokens: 0,
+          },
+          speed: "standard",
+          reportedCostUsd: null,
+        },
+        overrides,
+      ).costUsd;
+    }
+    return total;
+  });
 
   const readSettings = settingsService.getSettings.pipe(
     Effect.catchCause(
@@ -1238,7 +1279,7 @@ export const make = Effect.gen(function* () {
     return yield* Deferred.await(deferred);
   });
 
-  return { readSummary, refreshRates, awaitPersisted } as const;
+  return { readSummary, refreshRates, estimateCostUsd, awaitPersisted } as const;
 });
 
 export const layer = Layer.effect(UsageService, make);
