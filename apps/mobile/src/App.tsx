@@ -37,6 +37,7 @@ import {
   installAgentNotificationNavigation,
   setAgentNotificationPathname,
 } from "./features/agent-awareness/notificationNavigation";
+import { installAndroidPushRegistration } from "./features/agent-awareness/androidPushRegistration";
 import { installHomeNotifications } from "./features/agent-awareness/homeNotifications";
 import {
   installAppShortcuts,
@@ -213,6 +214,7 @@ const appServiceDisposers = [
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),
   installHomeNotifications(appAtomRegistry),
+  installAndroidPushRegistration(appAtomRegistry),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
   installShowcaseCapture(rootPathnameFromState),

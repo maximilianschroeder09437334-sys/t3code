@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Digests identify private subscriptions without returning their endpoints.
 import * as NodeCrypto from "node:crypto";
 import {
+  AndroidPushRegistration,
   AuthOrchestrationReadScope,
   AuthSessionId,
   CommandId,
@@ -34,6 +35,7 @@ import * as Environment from "../environment/ServerEnvironment.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import { shouldPublishThreadAttentionEvent } from "./threadAttentionEvents.ts";
+import * as Fcm from "./FcmTransport.ts";
 import * as Transport from "./WebPushTransport.ts";
 
 const digest = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("base64url");
@@ -63,6 +65,16 @@ export class WebPushNotifications extends Context.Service<
       sessionId: AuthSessionId,
       subscription: WebPushSubscription,
     ) => Effect.Effect<{ readonly id: string }, WebPushError>;
+    // Android devices get FCM pushes straight from this server, through the same queue as browsers.
+    readonly registerAndroid: (
+      sessionId: AuthSessionId,
+      registration: AndroidPushRegistration,
+    ) => Effect.Effect<{ readonly id: string }, WebPushError>;
+    // Stops direct pushes to a device that is reached another way (T3 Connect) instead.
+    readonly unregisterAndroid: (
+      sessionId: AuthSessionId,
+      deviceId: string,
+    ) => Effect.Effect<void, WebPushError>;
     readonly unsubscribe: (
       sessionId: AuthSessionId,
       id: string,
@@ -82,10 +94,12 @@ const make = Effect.gen(function* () {
   const projects = yield* Projects.ProjectService;
   const environment = yield* Environment.ServerEnvironmentIdentity;
   const transport = yield* Transport.WebPushTransport;
+  const fcm = yield* Fcm.FcmTransport;
   const scheduler = yield* Scheduler.Scheduler;
   const lock = yield* Semaphore.make(1);
   const deliveryLock = yield* Semaphore.make(1);
   const secretName = "web-push-vapid-keys";
+  const fcmSecretName = "fcm-service-account";
   const decodeKeys = Schema.decodeUnknownEffect(Schema.fromJsonString(Transport.VapidKeys));
   const encodeKeys = Schema.encodeEffect(Schema.fromJsonString(Transport.VapidKeys));
   const keys = Effect.fn("WebPushNotifications.keys")(function* (create: boolean) {
@@ -126,6 +140,20 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(storage),
   );
+  // Enabling mid-task catches its next completion without replaying old results.
+  const seedThreadState = Effect.fn("WebPushNotifications.seedThreadState")(function* (
+    now: number,
+  ) {
+    const snapshot = yield* threads.getAgentAwarenessSnapshot();
+    yield* sql.withTransaction(
+      Effect.forEach(
+        snapshot.threads,
+        (thread) =>
+          sql`INSERT OR IGNORE INTO web_push_thread_state (thread_id, identity, phase, updated_at) VALUES (${thread.id}, NULL, NULL, ${now})`,
+        { discard: true },
+      ),
+    );
+  });
   const subscribe: WebPushNotifications["Service"]["subscribe"] = Effect.fn(
     "WebPushNotifications.subscribe",
   )(function* (sessionId, subscription) {
@@ -136,18 +164,30 @@ const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const encoded = yield* encodeSubscription(subscription);
     yield* sql`INSERT INTO web_push_subscriptions (id, session_id, subscription_json, label, created_at) VALUES (${id}, ${sessionId}, ${encoded}, ${subscription.label ?? "Home Screen device"}, ${now}) ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, subscription_json = excluded.subscription_json, enabled = 1, label = excluded.label, created_at = excluded.created_at, last_status = NULL`;
-    // Enabling mid-task catches its next completion without replaying old results.
-    const snapshot = yield* threads.getAgentAwarenessSnapshot();
-    yield* sql.withTransaction(
-      Effect.forEach(
-        snapshot.threads,
-        (thread) =>
-          sql`INSERT OR IGNORE INTO web_push_thread_state (thread_id, identity, phase, updated_at) VALUES (${thread.id}, NULL, NULL, ${now})`,
-        { discard: true },
-      ),
-    );
+    yield* seedThreadState(now);
     return { id };
   }, Effect.mapError(storage));
+  const registerAndroid: WebPushNotifications["Service"]["registerAndroid"] = Effect.fn(
+    "WebPushNotifications.registerAndroid",
+  )(function* (sessionId, registration) {
+    const id = digest(`android:${registration.deviceId}`);
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const encoded = yield* encodeStoredSubscription({ android: registration });
+    // The app registers on every foreground; only a changed token or identity restarts the
+    // "events since registration" window, so a re-registration cannot drop a pending push.
+    yield* sql`INSERT INTO web_push_subscriptions (id, session_id, subscription_json, label, created_at) VALUES (${id}, ${sessionId}, ${encoded}, ${registration.label ?? "Android device"}, ${now}) ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, created_at = CASE WHEN web_push_subscriptions.subscription_json = excluded.subscription_json AND web_push_subscriptions.enabled = 1 THEN web_push_subscriptions.created_at ELSE excluded.created_at END, subscription_json = excluded.subscription_json, enabled = 1, label = excluded.label`;
+    yield* seedThreadState(now);
+    return { id };
+  }, Effect.mapError(storage));
+  const unregisterAndroid: WebPushNotifications["Service"]["unregisterAndroid"] = Effect.fn(
+    "WebPushNotifications.unregisterAndroid",
+  )(
+    (sessionId, deviceId) =>
+      sql`UPDATE web_push_subscriptions SET enabled = 0 WHERE id = ${digest(`android:${deviceId}`)} AND session_id = ${sessionId}`.pipe(
+        Effect.asVoid,
+      ),
+    Effect.mapError(storage),
+  );
   const unsubscribe: WebPushNotifications["Service"]["unsubscribe"] = Effect.fn(
     "WebPushNotifications.unsubscribe",
   )(
@@ -469,13 +509,42 @@ const make = Effect.gen(function* () {
       }),
     );
   }, Effect.mapError(storage));
+  const sendAndroid = Effect.fn("WebPushNotifications.sendAndroid")(function* (
+    registration: AndroidPushRegistration,
+    account: Fcm.FcmServiceAccount,
+    row: { readonly payload_json: string; readonly event_key: string },
+  ) {
+    const data = androidPushData({
+      registration,
+      payload: row.payload_json,
+      eventKey: row.event_key,
+      now: DateTime.toEpochMillis(yield* DateTime.now),
+    });
+    // A payload that cannot be shown will never become sendable; that fails this delivery only.
+    if (data === null) return { status: 400, deviceRejected: false };
+    return yield* fcm.send({
+      account,
+      token: registration.token,
+      packageName: registration.packageName ?? null,
+      data,
+    });
+  });
   const deliverDue: WebPushNotifications["Service"]["deliverDue"] = Effect.fn(
     "WebPushNotifications.deliverDue",
   )(
     function* () {
       const key = yield* keys(false);
-      if (key === null) return;
+      const fcmAccount = yield* secrets.get(fcmSecretName).pipe(
+        Effect.flatMap((secret) =>
+          Option.isSome(secret)
+            ? decodeFcmAccount(new TextDecoder().decode(secret.value)).pipe(Effect.option)
+            : Effect.succeedNone,
+        ),
+        Effect.orElseSucceed(() => Option.none<Fcm.FcmServiceAccount>()),
+      );
       const now = DateTime.toEpochMillis(yield* DateTime.now);
+      // Rows whose transport has no credential wait outside this batch so they cannot starve
+      // deliverable rows; they still expire with the push.
       const due = yield* sql<{
         readonly id: string;
         readonly subscription_id: string;
@@ -486,7 +555,7 @@ const make = Effect.gen(function* () {
         readonly session_id: string;
         readonly thread_id: string | null;
         readonly event_key: string;
-      }>`SELECT d.*, s.subscription_json, s.session_id FROM web_push_deliveries d JOIN web_push_subscriptions s ON s.id = d.subscription_id WHERE d.status = 'pending' AND d.next_at <= ${now} AND s.enabled = 1 ORDER BY d.next_at LIMIT 50`;
+      }>`SELECT d.*, s.subscription_json, s.session_id FROM web_push_deliveries d JOIN web_push_subscriptions s ON s.id = d.subscription_id WHERE d.status = 'pending' AND d.next_at <= ${now} AND s.enabled = 1 AND (d.expires_at <= ${now} OR CASE WHEN json_extract(s.subscription_json, '$.android') IS NULL THEN ${key === null ? 0 : 1} ELSE ${Option.isSome(fcmAccount) ? 1 : 0} END = 1) ORDER BY d.next_at LIMIT 50`;
       for (const row of due) {
         const session = yield* sessions.getById({ sessionId: AuthSessionId.make(row.session_id) });
         const unauthorized =
@@ -512,12 +581,33 @@ const make = Effect.gen(function* () {
             continue;
           }
         }
-        const subscription = yield* decodeSubscription(row.subscription_json);
-        const status = yield* transport
-          .send({ subscription, keys: key, payload: row.payload_json, topic: row.id.slice(0, 24) })
-          .pipe(Effect.orElseSucceed(() => 0));
+        const stored = yield* decodeStoredSubscription(row.subscription_json);
+        // The query only returns rows whose transport has a credential.
+        const delivery: Effect.Effect<Fcm.FcmSendResult, WebPushError> | null =
+          "android" in stored
+            ? Option.isSome(fcmAccount)
+              ? sendAndroid(stored.android, fcmAccount.value, row)
+              : null
+            : key === null
+              ? null
+              : transport
+                  .send({
+                    subscription: stored,
+                    keys: key,
+                    payload: row.payload_json,
+                    topic: row.id.slice(0, 24),
+                  })
+                  .pipe(
+                    Effect.map((status) => ({
+                      status,
+                      deviceRejected: status === 404 || status === 410,
+                    })),
+                  );
+        if (delivery === null) continue;
+        const { status, deviceRejected: expired } = yield* delivery.pipe(
+          Effect.orElseSucceed((): Fcm.FcmSendResult => ({ status: 0, deviceRejected: false })),
+        );
         const accepted = status >= 200 && status < 300;
-        const expired = status === 404 || status === 410;
         const retry =
           !accepted &&
           !expired &&
@@ -561,6 +651,8 @@ const make = Effect.gen(function* () {
     info,
     prepare,
     subscribe,
+    registerAndroid,
+    unregisterAndroid,
     unsubscribe,
     test,
     publishThread,
@@ -574,6 +666,47 @@ const isWebPushError = Schema.is(WebPushError);
 
 const encodeSubscription = Schema.encodeEffect(Schema.fromJsonString(WebPushSubscription));
 
-const decodeSubscription = Schema.decodeEffect(Schema.fromJsonString(WebPushSubscription));
+const AndroidStoredSubscription = Schema.Struct({ android: AndroidPushRegistration });
+const encodeStoredSubscription = Schema.encodeEffect(
+  Schema.fromJsonString(AndroidStoredSubscription),
+);
+const decodeStoredSubscription = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Union([AndroidStoredSubscription, WebPushSubscription])),
+);
+const decodeFcmAccount = Schema.decodeUnknownEffect(Schema.fromJsonString(Fcm.FcmServiceAccount));
+const decodePushPayload = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ title: Schema.String, body: Schema.String, path: Schema.String }),
+  ),
+);
+
+const ANDROID_ALERT_TITLE_MAX = 120;
+const ANDROID_ALERT_BODY_MAX = 600;
+
+// The native receiver shows only pushes that carry the identity it was configured with.
+export function androidPushData(input: {
+  readonly registration: Pick<AndroidPushRegistration, "deviceId" | "userId">;
+  readonly payload: string;
+  readonly eventKey: string;
+  readonly now: number;
+}): Record<string, string> | null {
+  const payload = decodePushPayload(input.payload);
+  if (Option.isNone(payload)) return null;
+  const { title, body, path } = payload.value;
+  // Web paths are `/<environment>/<thread>`; the app routes `/threads/...`.
+  const alertPath = path === "/" ? "/" : `/threads${path}`;
+  return {
+    t3_kind: "agent_activity",
+    device_id: input.registration.deviceId,
+    user_id: input.registration.userId,
+    updated_at: String(input.now),
+    alert_id: digest(input.eventKey),
+    alert_group: alertPath,
+    alert_title: title.slice(0, ANDROID_ALERT_TITLE_MAX),
+    alert_body: body.slice(0, ANDROID_ALERT_BODY_MAX),
+    alert_path: alertPath,
+    active: "false",
+  };
+}
 
 const encodePushPayload = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));

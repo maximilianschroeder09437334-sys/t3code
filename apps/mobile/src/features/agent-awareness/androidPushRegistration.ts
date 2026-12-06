@@ -1,0 +1,134 @@
+import Constants from "expo-constants";
+import * as Notifications from "expo-notifications";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { AtomRegistry } from "effect/reactivity";
+import { AppState, Platform } from "react-native";
+
+import { loadOrCreateAgentAwarenessDeviceId } from "../../persistence/imperative";
+import { connectedEnvironmentIdsAtom } from "../../state/presentation";
+import { registerAndroidPush, unregisterAndroidPush } from "../../state/webPush";
+import {
+  configureAndroidAgentNotifications,
+  supportsAndroidAgentNotifications,
+} from "./androidNotifications";
+import { planAndroidPush } from "./androidPushPlan";
+import {
+  currentAgentAwarenessUserId,
+  subscribeAgentAwarenessRegistrationStatus,
+} from "./remoteRegistration";
+
+// The native receiver only needs an identity that matches between registration and push.
+const SELF_HOSTED_USER_ID = "self-hosted";
+
+/** Android gets pushes straight from each connected T3 server, so no T3 Connect account is needed. */
+export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegistry): () => void {
+  if (Platform.OS !== "android" || !supportsAndroidAgentNotifications()) return () => undefined;
+  const registered = new Map<string, string>();
+  // Servers already told to drop this device while T3 Connect is signed in.
+  const retired = new Set<string>();
+  let running = false;
+  let again = false;
+  let forceNext = false;
+
+  const sync = async (force: boolean) => {
+    forceNext ||= force;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        const forced = forceNext;
+        forceNext = false;
+        const connected = registry.get(connectedEnvironmentIdsAtom);
+        if (connected.length === 0) continue;
+        const deviceId = await loadOrCreateAgentAwarenessDeviceId();
+        const relayUserId = currentAgentAwarenessUserId();
+        if (relayUserId !== null) {
+          // Direct registrations from before T3 Connect sign-in would deliver every alert twice.
+          const { unregister } = planAndroidPush({
+            connected,
+            registered,
+            retired,
+            signature: "",
+            force: false,
+            relayUserId,
+          });
+          await Promise.all(
+            unregister.map(async (environmentId) => {
+              const result = await runAtomCommand(
+                registry,
+                unregisterAndroidPush,
+                { environmentId: environmentId as EnvironmentId, input: { deviceId } },
+                { reportFailure: false, reportDefect: false },
+              );
+              if (result._tag === "Success") {
+                retired.add(environmentId);
+                registered.delete(environmentId);
+              }
+            }),
+          );
+          continue;
+        }
+        retired.clear();
+        const token = await Notifications.getDevicePushTokenAsync().catch(() => null);
+        if (token?.type !== "android" || typeof token.data !== "string" || !token.data.trim())
+          continue;
+        configureAndroidAgentNotifications(deviceId, SELF_HOSTED_USER_ID, false);
+        const userId = SELF_HOSTED_USER_ID;
+        const signature = [deviceId, userId, token.data.trim()].join("\u0001");
+        const { register: targets } = planAndroidPush({
+          connected,
+          registered,
+          retired,
+          signature,
+          force: forced,
+          relayUserId,
+        });
+        await Promise.all(
+          targets.map(async (environmentId) => {
+            const result = await runAtomCommand(
+              registry,
+              registerAndroidPush,
+              {
+                environmentId: environmentId as EnvironmentId,
+                input: {
+                  deviceId,
+                  userId,
+                  token: token.data.trim(),
+                  label: Constants.deviceName?.trim() || "Android device",
+                  ...(Constants.expoConfig?.android?.package
+                    ? { packageName: Constants.expoConfig.android.package }
+                    : {}),
+                },
+              },
+              { reportFailure: false, reportDefect: false },
+            );
+            if (result._tag === "Success") registered.set(environmentId, signature);
+          }),
+        );
+      } while (again);
+    } finally {
+      running = false;
+    }
+  };
+
+  const stopConnections = registry.subscribe(connectedEnvironmentIdsAtom, () => void sync(false), {
+    immediate: true,
+  });
+  const appState = AppState.addEventListener("change", (state) => {
+    if (state === "active") void sync(true);
+  });
+  // Signing in or out of T3 Connect switches between relay and direct pushes.
+  const stopRelayStatus = subscribeAgentAwarenessRegistrationStatus(() => void sync(false));
+  const tokenListener = Notifications.addPushTokenListener(() => void sync(false));
+  return () => {
+    stopConnections();
+    appState.remove();
+    stopRelayStatus();
+    tokenListener.remove();
+  };
+}
