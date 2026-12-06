@@ -494,8 +494,8 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* enqueue(h, service);
         expect(yield* service.step).toEqual(Option.some("collecting_eta"));
         expect(h.sent.map((m) => [m.threadId, kindOf(m), m.dispatchMode.type])).toEqual([
-          [A, "eta_request", "steer_active"],
-          [B, "eta_request", "steer_active"],
+          [A, "eta_request", "queue_after_active"],
+          [B, "eta_request", "queue_after_active"],
         ]);
         expect(h.sent[0]!.text).toContain(`queued by "Title ${ISSUER}"`);
         yield* service.reportEta({ threadId: A, minutes: 10, savePoint: "after tests" });
@@ -531,9 +531,10 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
           DateTime.formatIso(DateTime.makeUnsafe(20 * MINUTE)),
         );
         yield* TestClock.adjust(Duration.minutes(15));
-        expect(yield* service.step).toEqual(Option.some("quiescing"));
+        expect(yield* service.step).toEqual(Option.some("postponed"));
         expect(h.sent.filter((m) => kindOf(m) === "reminder").map((m) => m.threadId)).toEqual([B]);
-        expect(yield* hold.isHeld).toBe(true);
+        expect(h.sent.every((m) => m.dispatchMode.type === "queue_after_active")).toBe(true);
+        expect(yield* hold.isHeld).toBe(false);
       }),
     );
 
@@ -597,6 +598,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         const wait =
           limits.etaReplyMinutes +
           limits.alignedCapMinutes +
+          limits.postponeWindowMinutes +
           limits.holdCapMinutes +
           limits.armTimeoutMinutes +
           limits.goTimeoutMinutes;
@@ -685,7 +687,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
-    it.effect("keeps new runs flowing past the target until armed, then holds", () =>
+    it.effect("does not hold past the target while threads are busy, only once all are ready", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER), running(A)]);
         const { service, hold } = yield* h.boot(FROM);
@@ -695,10 +697,21 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
         yield* service.step;
         yield* TestClock.adjust(Duration.minutes(6));
-        expect(yield* service.step).toEqual(Option.some("aligned_wait"));
-        expect(yield* hold.isHeld).toBe(false);
         yield* h.writeStatus(intentId, {});
-        expect(yield* service.step).toEqual(Option.some("quiescing"));
+        expect(yield* service.step).toEqual(Option.some("postponed"));
+        expect(yield* hold.isHeld).toBe(false);
+        expect((yield* h.pending).waiting?.map((t) => [t.title, t.reason])).toEqual([
+          [`Title ${ISSUER}`, "running"],
+          [`Title ${A}`, "running"],
+        ]);
+        // Hours of waiting hold nothing back.
+        yield* TestClock.adjust(Duration.minutes(60));
+        expect(yield* service.step).toEqual(Option.some("postponed"));
+        expect(yield* hold.isHeld).toBe(false);
+        expect(h.resumedQueues()).toBe(0);
+        h.shells.set(ISSUER, idle(ISSUER));
+        h.shells.set(A, idle(A));
+        expect(yield* service.step).toEqual(Option.some("handed_to_watchdog"));
         expect(yield* hold.isHeld).toBe(true);
       }),
     );
@@ -740,82 +753,115 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
     );
   });
 
-  describe("quiescing", () => {
-    it.effect("cancels once the hold cap ends, releases held runs and alerts the issuer", () =>
-      Effect.gen(function* () {
-        const h = yield* harness([running(ISSUER), running(A)]);
-        const { service, hold } = yield* h.boot(FROM);
-        const { intentId } = yield* enqueue(h, service);
-        yield* h.writeStatus(intentId, {});
-        yield* service.step;
-        yield* service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
-        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
-        yield* service.step;
-        h.shells.set(ISSUER, idle(ISSUER));
-        yield* TestClock.adjust(Duration.minutes(5));
-        expect(yield* service.step).toEqual(Option.some("quiescing"));
-        expect(yield* hold.isHeld).toBe(true);
-        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes - 1));
-        expect(yield* service.step).toEqual(Option.some("quiescing"));
-        yield* TestClock.adjust(Duration.minutes(1));
-        expect(yield* service.step).toEqual(Option.some("cancelled"));
-        expect(yield* hold.isHeld).toBe(false);
-        expect(h.resumedQueues()).toBe(1);
-        const alert = h.sent.find((m) => kindOf(m) === "alert-cancelled")!;
-        expect(alert.threadId).toBe(ISSUER);
-        expect(alert.notification?.outcome).toBe("failed");
-        expect(alert.text).toContain(`Title ${A} (running)`);
-        expect(h.sent.find((m) => kindOf(m) === "cancelled")?.threadId).toBe(A);
-        expect(h.launched).toHaveLength(1);
-        expect((yield* h.archived(intentId)).phase).toBe("cancelled");
-        expect(Option.isNone(yield* service.step)).toBe(true);
-      }),
-    );
+  describe("postponed", () => {
+    /** Past the save point with the issuer idle and thread A held up by `blocker`. */
+    const postponedFor = Effect.fn("test.postponedFor")(function* (
+      blocker: Partial<OrchestrationV2ThreadShell>,
+    ) {
+      const h = yield* harness([running(ISSUER), running(A)]);
+      const server = yield* h.boot(FROM);
+      const { intentId } = yield* enqueue(h, server.service);
+      yield* h.writeStatus(intentId, {});
+      yield* server.service.step;
+      yield* server.service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
+      yield* server.service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+      yield* server.service.step;
+      h.shells.set(ISSUER, idle(ISSUER));
+      h.shells.set(A, shell(A, blocker));
+      yield* TestClock.adjust(Duration.minutes(5));
+      expect(yield* server.service.step).toEqual(Option.some("postponed"));
+      return { h, server, intentId };
+    });
+    const jobs = { pendingBackgroundTasks: [{}] } as unknown as Partial<OrchestrationV2ThreadShell>;
 
-    it.effect("hands over, not cancels, when threads settle on the tick the hold cap ends", () =>
+    it.effect("shows who the update waits for and holds nothing", () =>
       Effect.gen(function* () {
-        const h = yield* harness([running(ISSUER), running(A)]);
-        const { service, hold } = yield* h.boot(FROM);
-        const { intentId } = yield* enqueue(h, service);
-        yield* h.writeStatus(intentId, {});
-        yield* service.step;
-        yield* service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
-        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
-        yield* service.step;
-        h.shells.set(ISSUER, idle(ISSUER));
-        yield* TestClock.adjust(Duration.minutes(5));
-        expect(yield* service.step).toEqual(Option.some("quiescing"));
-        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes));
-        h.shells.set(A, idle(A));
-        expect(yield* service.step).toEqual(Option.some("handed_to_watchdog"));
-        expect(yield* hold.isHeld).toBe(true);
+        const { h, server } = yield* postponedFor(jobs);
+        expect((yield* h.pending).waiting).toEqual([
+          { threadId: A, title: `Title ${A}`, reason: "background jobs" },
+        ]);
+        const status = yield* server.service.statusChanges.pipe(Stream.take(1), Stream.runCollect);
+        expect(status[0]).toMatchObject({
+          phase: "preparing",
+          waitingFor: [{ title: `Title ${A}`, reason: "background jobs" }],
+        });
+        expect(yield* server.hold.isHeld).toBe(false);
         expect(h.resumedQueues()).toBe(0);
       }),
     );
 
-    it.effect("ends an intent a 0.1.34 server saved without a hold cap at the hold cap", () =>
+    it.effect("goes ahead on its own once the waited-for thread is idle", () =>
       Effect.gen(function* () {
-        const h = yield* harness([running(ISSUER), running(A)]);
-        const { service, hold } = yield* h.boot(FROM);
-        const { intentId } = yield* enqueue(h, service);
-        yield* h.writeStatus(intentId, {});
-        yield* service.step;
-        yield* service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
-        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
-        yield* service.step;
+        const { h, server, intentId } = yield* postponedFor(jobs);
+        yield* TestClock.adjust(Duration.minutes(30));
+        expect(yield* server.service.step).toEqual(Option.some("postponed"));
+        expect(yield* server.hold.isHeld).toBe(false);
+        h.shells.set(A, idle(A));
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(yield* server.hold.isHeld).toBe(true);
+        expect((yield* h.pending).threads.map((t) => t.phase)).toEqual(["paused", "paused"]);
+        expect(yield* h.exists("go", intentId)).toBe(false);
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(yield* h.exists("go", intentId)).toBe(true);
+      }),
+    );
+
+    it.effect("asks for a fresh ETA when the others kept working past the waited-for thread", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* postponedFor(jobs);
+        h.shells.set(A, idle(A));
+        h.shells.set(ISSUER, running(ISSUER));
+        expect(yield* server.service.step).toEqual(Option.some("collecting_eta"));
+        const intent = yield* h.pending;
+        expect(intent.round).toBe(1);
+        expect(intent.threads.every((t) => t.eta === undefined)).toBe(true);
+        yield* server.service.step;
+        expect(
+          h.sent.filter((m) => m.commandId.includes("eta_request-r1")).map((m) => m.threadId),
+        ).toEqual([ISSUER]);
+        expect(yield* server.hold.isHeld).toBe(false);
         h.shells.set(ISSUER, idle(ISSUER));
-        yield* TestClock.adjust(Duration.minutes(5));
-        expect(yield* service.step).toEqual(Option.some("quiescing"));
-        yield* h.editIntent((intent) => {
-          delete intent.holdUntil;
-          intent.graceUntil = "2999-01-01T00:00:00.000Z";
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+      }),
+    );
+
+    it.effect("cancels after the postpone window, naming the thread, and holds nothing", () =>
+      Effect.gen(function* () {
+        const { h, server, intentId } = yield* postponedFor(jobs);
+        yield* TestClock.adjust(Duration.minutes(limits.postponeWindowMinutes - 1));
+        expect(yield* server.service.step).toEqual(Option.some("postponed"));
+        yield* TestClock.adjust(Duration.minutes(1));
+        expect(yield* server.service.step).toEqual(Option.some("cancelled"));
+        expect(yield* server.hold.isHeld).toBe(false);
+        const alert = h.sent.find((m) => kindOf(m) === "alert-cancelled")!;
+        expect(alert.threadId).toBe(ISSUER);
+        expect(alert.text).toContain(`Title ${A} (background jobs)`);
+        expect(alert.text).toContain("Nothing was installed");
+        expect((yield* h.archived(intentId)).phase).toBe("cancelled");
+        expect(Option.isNone(yield* server.service.step)).toBe(true);
+      }),
+    );
+
+    it.effect("hands over rather than cancels when threads settle as the window ends", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* postponedFor(jobs);
+        yield* TestClock.adjust(Duration.minutes(limits.postponeWindowMinutes));
+        h.shells.set(A, idle(A));
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+      }),
+    );
+
+    it.effect("stays postponed while the rollback is not proven, then cancels unarmed", () =>
+      Effect.gen(function* () {
+        const { h, server, intentId } = yield* postponedFor(jobs);
+        yield* h.writeStatus(intentId, {
+          rollback: { installerPath: "x", sha256: "b".repeat(64), verified: false },
         });
-        expect(yield* service.step).toEqual(Option.some("quiescing"));
-        expect(yield* hold.isHeld).toBe(true);
-        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes));
-        expect(yield* service.step).toEqual(Option.some("cancelled"));
-        expect(yield* hold.isHeld).toBe(false);
-        expect((yield* h.archived(intentId)).endReason).toContain(`${limits.holdCapMinutes} min`);
+        h.shells.set(A, idle(A));
+        yield* TestClock.adjust(Duration.minutes(limits.armTimeoutMinutes));
+        expect(yield* server.service.step).toEqual(Option.some("cancelled"));
+        expect(yield* server.hold.isHeld).toBe(false);
+        expect(h.resumedQueues()).toBe(1); // cancel always resumes parked runs (restart loses the hold flag)
       }),
     );
   });
@@ -1094,6 +1140,43 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
         expect(h.resumedQueues()).toBe(0);
         expect((yield* h.pending).watchdog?.goAt).toBeDefined();
+      }),
+    );
+
+    it.effect("holds nothing after a restart in the hold window and resumes what was parked", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const first = yield* h.boot(FROM);
+        const intentId = yield* handOver(h, first);
+        expect(yield* first.hold.isHeld).toBe(true);
+        expect(h.resumedQueues()).toBe(0);
+        // T3 restarts before the watchdog was released: the in-memory hold is gone.
+        const second = yield* h.boot(FROM);
+        expect(yield* second.hold.isHeld).toBe(false);
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        expect(yield* second.hold.isHeld).toBe(false);
+        // Runs parked before the restart start again, counted from when the update began.
+        expect(h.resumedQueues()).toBe(1);
+        expect(h.resumedSince()).toEqual([(yield* h.pending).createdAt]);
+        expect(yield* h.exists("go", intentId)).toBe(false);
+        const resuming = yield* h.pending;
+        expect(resuming.phase).toBe("resuming");
+        expect(resuming.outcome?.result).toBe("failed");
+        expect(resuming.outcome?.detail).toContain("nothing was installed");
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        expect(h.sent.filter((m) => kindOf(m) === "continue").map((m) => m.threadId)).toEqual([
+          ISSUER,
+        ]);
+        yield* TestClock.adjust(Duration.seconds(10));
+        h.shells.set(
+          ISSUER,
+          shell(ISSUER, {
+            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+          }),
+        );
+        expect(yield* second.service.step).toEqual(Option.some("failed"));
+        expect(yield* second.hold.isHeld).toBe(false);
+        expect((yield* h.archived(intentId)).phase).toBe("failed");
       }),
     );
 

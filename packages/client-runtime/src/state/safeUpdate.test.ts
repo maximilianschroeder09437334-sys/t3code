@@ -9,6 +9,7 @@ import {
   safeUpdateBannerModel,
   safeUpdateHeldNote,
   safeUpdateMinutesLeft,
+  safeUpdateWaitingLabel,
   updateVersionLabel,
 } from "./safeUpdate.ts";
 
@@ -56,6 +57,22 @@ describe("safeUpdateBannerModel", () => {
     expect(lost?.kind).toBe("restarting");
     expect(states(lost)).toBe("checking:done saving:done installing:done restarting:now");
     expect(lost?.minutesLeft).toBeNull();
+  });
+
+  it("says what a postponed update waits for and is not the restart warning", () => {
+    const waitingFor = [{ title: "Build", reason: "background jobs" }];
+    const model = safeUpdateBannerModel(
+      { ...status("preparing", { etaSeconds: null }), waitingFor },
+      true,
+    );
+    expect(model?.kind).toBe("waiting");
+    expect(safeUpdateWaitingLabel(model?.waitingFor ?? [])).toBe("Build (background jobs)");
+  });
+
+  it("warns of the restart for the whole hold window, not before", () => {
+    expect(safeUpdateBannerModel(status("preparing"), true)?.kind).toBe("updating");
+    for (const phase of ["holding", "saving", "installing"] as const)
+      expect(safeUpdateBannerModel(status(phase), true)?.kind).toBe("restarting");
   });
 
   it("drops the banner when a connection is lost before the server closes", () => {

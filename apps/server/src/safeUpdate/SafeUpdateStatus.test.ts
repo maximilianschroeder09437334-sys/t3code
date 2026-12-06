@@ -56,6 +56,16 @@ describe("safeUpdateStatusOf", () => {
     expect(map({ phase: "collecting_eta" })?.etaSeconds).toBeNull();
   });
 
+  it("names the threads a postponed update waits for, while still preparing", () => {
+    const waiting = [{ threadId: ThreadId.make("t2"), title: "Build", reason: "background jobs" }];
+    expect(map({ phase: "postponed", waiting })).toEqual({
+      phase: "preparing",
+      targetVersion: "0.1.9-nightly.35",
+      etaSeconds: null,
+      waitingFor: [{ title: "Build", reason: "background jobs" }],
+    });
+  });
+
   it("adds the install estimate to the wait for the save point, in whole minutes", () => {
     // 3 min 10 s to the save point + 2 min install = 5 min 10 s, shown as 6 min.
     const targetAt = atMs(NOW + 190_000);

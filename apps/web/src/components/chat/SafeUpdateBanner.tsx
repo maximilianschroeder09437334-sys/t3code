@@ -1,6 +1,7 @@
 import type { SafeUpdateStatus } from "@t3tools/contracts";
 import {
   safeUpdateBannerModel,
+  safeUpdateWaitingLabel,
   type SafeUpdateBannerModel,
   type SafeUpdateStep,
 } from "@t3tools/client-runtime/state/safe-update";
@@ -85,6 +86,17 @@ export function useSafeUpdateBannerItem(
   const minutesLabel =
     model.minutesLeft === null ? null : gt("~{minutes} min left", { minutes: model.minutesLeft });
   const restarting = model.kind === "restarting";
+  if (model.kind === "waiting")
+    return {
+      id: "safe-update",
+      variant: "info",
+      group: "environment",
+      icon: <InfoIcon />,
+      title: gt("Update ready, waiting for: {threads}", {
+        threads: safeUpdateWaitingLabel(model.waitingFor),
+      }),
+      description: gt("Nothing is held. T3 updates as soon as they finish."),
+    };
   return {
     id: "safe-update",
     variant: restarting ? "warning" : "info",

@@ -1,5 +1,6 @@
 import {
   safeUpdateBannerModel,
+  safeUpdateWaitingLabel,
   type SafeUpdateStep,
 } from "@t3tools/client-runtime/state/safe-update";
 import type { SafeUpdateStatus } from "@t3tools/contracts";
@@ -33,12 +34,25 @@ export function SafeUpdateBanner(props: {
         className="mx-3 my-2 rounded-2xl border border-warning-border bg-warning px-3.5 py-3"
       >
         <Text className="font-t3-medium text-sm text-warning-foreground">
-          {props.connected
-            ? "T3 is restarting, back in about 1 min"
-            : "T3 is restarting on your PC, back in about 1 min"}
+          {props.connected ? "Restarting, about 1 min" : "T3 is restarting on your PC, about 1 min"}
         </Text>
         <Text className="mt-0.5 text-xs text-warning-foreground">
           Restarting it yourself cancels the update.
+        </Text>
+      </View>
+    );
+  }
+  if (model.kind === "waiting") {
+    return (
+      <View
+        accessibilityLiveRegion="polite"
+        className="mx-3 my-2 rounded-2xl border border-border bg-card px-3.5 py-3"
+      >
+        <Text className="font-t3-medium text-sm">
+          Update ready, waiting for: {safeUpdateWaitingLabel(model.waitingFor)}
+        </Text>
+        <Text className="mt-0.5 text-xs text-foreground-muted">
+          Nothing is held. T3 updates as soon as they finish.
         </Text>
       </View>
     );

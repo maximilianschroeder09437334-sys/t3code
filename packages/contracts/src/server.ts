@@ -707,6 +707,13 @@ export const SafeUpdateStatus = Schema.Struct({
   etaSeconds: Schema.NullOr(NonNegativeInt),
   /** When new runs started to be held; absent before that. */
   holdingSince: Schema.optionalKey(IsoDateTime),
+  /**
+   * Postponed: the update is ready and only waits for these threads. Nothing is held meanwhile.
+   * Phase stays `preparing` so older clients keep working.
+   */
+  waitingFor: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ title: Schema.String, reason: Schema.String })),
+  ),
 });
 export type SafeUpdateStatus = typeof SafeUpdateStatus.Type;
 

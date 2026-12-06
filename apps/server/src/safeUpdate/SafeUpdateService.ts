@@ -140,7 +140,8 @@ const sameStatus = (left: SafeUpdateStatus | null, right: SafeUpdateStatus | nul
     left.phase === right.phase &&
     left.targetVersion === right.targetVersion &&
     left.etaSeconds === right.etaSeconds &&
-    left.holdingSince === right.holdingSince);
+    left.holdingSince === right.holdingSince &&
+    JSON.stringify(left.waitingFor) === JSON.stringify(right.waitingFor));
 
 const toMillis = (value: DateTime.DateTime | string | null | undefined) =>
   value === null || value === undefined
@@ -223,28 +224,30 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const quiescent = (observation: Observation) =>
     observation.complete &&
     Array.from(observation.shells.values()).every((shell) => busy(shell) === undefined);
-  const busyList = (observation: Observation) =>
-    Array.from(observation.shells.values())
-      .flatMap((shell) => {
-        const reason = busy(shell);
-        return reason === undefined ? [] : [`${shell.title} (${reason})`];
-      })
-      .join(", ");
+  const busyThreads = (observation: Observation): ReadonlyArray<Intent.WaitingThread> =>
+    Array.from(observation.shells.values()).flatMap((shell) => {
+      const reason = busy(shell);
+      return reason === undefined ? [] : [{ threadId: shell.id, title: shell.title, reason }];
+    });
+  const listOf = (waiting: ReadonlyArray<Intent.WaitingThread>) =>
+    waiting.map((thread) => `${thread.title} (${thread.reason})`).join(", ");
+  const busyList = (observation: Observation) => listOf(busyThreads(observation));
 
   const send = (
     intent: Intent.SafeUpdateIntent,
     threadId: ThreadId,
     kind: string,
     text: string,
-    delivery: { readonly steerRunId: Shell["activeRunId"] },
     outcome: "updated" | "completed" | "failed" = "updated",
-  ) =>
-    threads
+  ) => {
+    // A fresh ETA round after a postponement is a new set of messages, not a repeat of the first.
+    const key = `${intent.id}:${kind}${(intent.round ?? 0) === 0 ? "" : `-r${intent.round}`}:${threadId}`;
+    return threads
       .dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`command:safe-update:${intent.id}:${kind}:${threadId}`),
+        commandId: CommandId.make(`command:safe-update:${key}`),
         threadId,
-        messageId: MessageId.make(`message:safe-update:${intent.id}:${kind}:${threadId}`),
+        messageId: MessageId.make(`message:safe-update:${key}`),
         text,
         notification: {
           source: { kind: "system" },
@@ -252,10 +255,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           summary: `T3 Code update to ${intent.targetVersion}`,
         },
         attachments: [],
-        dispatchMode:
-          delivery.steerRunId === null
-            ? { type: "queue_after_active" }
-            : { type: "steer_active", targetRunId: delivery.steerRunId },
+        // Notifications may only be queued; a steered one is rejected by the orchestrator. So a
+        // notice reaches a thread mid-turn only once that turn ends; the postponed wait covers
+        // the gap. Steering one in would need the orchestrator to accept steered notifications.
+        dispatchMode: { type: "queue_after_active" },
         createdBy: "agent",
         creationSource: "server",
       })
@@ -267,6 +270,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           ),
         ),
       );
+  };
 
   /** Ends the hold. The update's restart held what people sent since it began; that goes too. */
   const releaseHold = (intent: Intent.SafeUpdateIntent) =>
@@ -309,9 +313,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         shell !== undefined &&
         shell.activeRunId !== null &&
         (thread.notice === undefined || NOTICE_ORDER[thread.notice] < NOTICE_ORDER[kind]);
-      const delivered =
-        due &&
-        (yield* send(intent, thread.threadId, kind, text, { steerRunId: shell.activeRunId }));
+      const delivered = due && (yield* send(intent, thread.threadId, kind, text));
       next.push(delivered ? { ...thread, notice: kind } : thread);
     }
     return { ...intent, threads: next };
@@ -352,29 +354,81 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now < armDeadline) return yield* persist(intent, now);
     return yield* cancel(
       intent,
-      observation,
       `the watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min, so no runs were held.`,
       now,
     );
   });
 
+  /**
+   * The save point passed with threads still busy. Nothing is held while they finish: the hold
+   * covers only the restart window, so people keep sending. The wait ends in go or a cancel.
+   */
+  const postpone = Effect.fn("SafeUpdateService.postpone")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    if (yield* hold.isHeld) yield* releaseHold(intent);
+    const { holdUntil: _holdEnded, ...rest } = intent;
+    return yield* persist(
+      {
+        ...rest,
+        phase: "postponed",
+        postponedUntil: intent.postponedUntil ?? iso(now + limits.postponeWindowMinutes * MINUTE),
+        waiting: busyThreads(observation),
+      },
+      now,
+    );
+  });
+
+  const postponedWait = Effect.fn("SafeUpdateService.postponedWait")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    if (quiescent(observation)) return yield* enterQuiescingWhenArmed(intent, observation, now);
+    if (now >= (toMillis(intent.postponedUntil) ?? now))
+      return yield* cancel(
+        intent,
+        `threads were still not at a safe point ${limits.postponeWindowMinutes} min after the save point: ${busyList(observation) || "thread state unreadable"}. Nothing was installed.`,
+        now,
+      );
+    const blocking = new Set((intent.waiting ?? []).map((thread) => thread.threadId));
+    const waiting = busyThreads(observation).filter((thread) => blocking.has(thread.threadId));
+    if (observation.complete && waiting.length === 0) {
+      // The threads the update waited for are ready; the rest started working again meanwhile.
+      // Ask them for a fresh ETA round before the next save point.
+      const { targetAt: _past, waiting: _done, ...rest } = intent;
+      return yield* persist(
+        {
+          ...rest,
+          phase: "collecting_eta",
+          round: (intent.round ?? 0) + 1,
+          etaDeadline: iso(now + limits.etaReplyMinutes * MINUTE),
+          threads: intent.threads.map(({ eta: _eta, notice: _notice, ...thread }) => thread),
+        },
+        now,
+      );
+    }
+    return yield* persist({ ...intent, waiting }, now);
+  });
+
   /** Before anything was paused: tell everyone involved, release held runs. */
   const cancel = Effect.fn("SafeUpdateService.cancel")(function* (
     intent: Intent.SafeUpdateIntent,
-    observation: Observation,
     reason: string,
     now: number,
   ) {
+    // Always release: after a restart the in-memory hold flag is gone, but runs held
+    // before the restart are still parked and must resume.
     yield* releaseHold(intent);
     for (const thread of intent.threads) {
-      const steerRunId = observation.shells.get(thread.threadId)?.activeRunId ?? null;
       if (thread.threadId === intent.issuingThreadId) {
         yield* send(
           intent,
           thread.threadId,
           "alert-cancelled",
           `The T3 Code update to ${intent.targetVersion} was cancelled: ${reason} Nothing was installed and held messages are released. Tell the user with t3_user_ping.`,
-          { steerRunId },
           "failed",
         );
       } else if (thread.notice !== undefined) {
@@ -383,7 +437,6 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           thread.threadId,
           "cancelled",
           `The T3 Code update to ${intent.targetVersion} was cancelled. Continue your work.`,
-          { steerRunId },
         );
       }
     }
@@ -417,6 +470,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     const goTimeoutMinutes =
       limits.etaReplyMinutes +
       limits.alignedCapMinutes +
+      limits.postponeWindowMinutes +
       limits.armTimeoutMinutes +
       limits.holdCapMinutes +
       limits.goTimeoutMinutes;
@@ -482,13 +536,11 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   /** The server that finds an update left by another process. */
   const adopt = Effect.fn("SafeUpdateService.adopt")(function* (
     intent: Intent.SafeUpdateIntent,
-    observation: Observation,
     now: number,
   ) {
     if (Intent.isPreHandoff(intent.phase))
       return yield* cancel(
         { ...intent, ownerBoot: boot },
-        observation,
         "T3 Code restarted before the update was handed to the watchdog.",
         now,
       );
@@ -577,15 +629,14 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now < targetAt) return yield* persist(next, now);
     const reminded: Array<Intent.InvolvedThread> = [];
     for (const thread of next.threads) {
-      const steerRunId = observation.shells.get(thread.threadId)?.activeRunId ?? null;
-      const due = thread.eta === undefined && steerRunId !== null && thread.notice !== "reminder";
+      const active = observation.shells.get(thread.threadId)?.activeRunId != null;
+      const due = thread.eta === undefined && active && thread.notice !== "reminder";
       const delivered =
-        due &&
-        (yield* send(next, thread.threadId, "reminder", Intent.reminderText(next), { steerRunId }));
+        due && (yield* send(next, thread.threadId, "reminder", Intent.reminderText(next)));
       reminded.push(delivered ? { ...thread, notice: "reminder" } : thread);
     }
     next = { ...next, threads: reminded };
-    return yield* enterQuiescingWhenArmed(next, observation, now);
+    return yield* postpone(next, observation, now);
   });
 
   const quiesce = Effect.fn("SafeUpdateService.quiesce")(function* (
@@ -594,24 +645,14 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     now: number,
   ) {
     const targetAt = toMillis(intent.targetAt) ?? now;
-    let next = yield* notifyRunning(
+    const next = yield* notifyRunning(
       intent,
       observation,
       "save_point",
       Intent.savePointText(intent, targetAt, now),
     );
-    if (!quiescent(observation)) {
-      // An intent saved before the hold cap existed gets one from the first look at it.
-      if (next.holdUntil === undefined)
-        next = { ...next, holdUntil: iso(now + limits.holdCapMinutes * MINUTE) };
-      if (now < (toMillis(next.holdUntil) ?? now)) return yield* persist(next, now);
-      return yield* cancel(
-        next,
-        observation,
-        `threads were not at a safe point ${limits.holdCapMinutes} min after new runs were held: ${busyList(observation) || "thread state unreadable"}.`,
-        now,
-      );
-    }
+    // A run started between the idle read and the hold: release at once instead of holding people out.
+    if (!quiescent(observation)) return yield* postpone(next, observation, now);
     // The watchdog was launched at queue time; it is released once it reports a verified rollback.
     return yield* persist(
       {
@@ -756,7 +797,6 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         thread.threadId,
         kind,
         Intent.continuationText(intent, thread.threadId),
-        { steerRunId: null },
         thread.threadId === intent.issuingThreadId
           ? outcome === "installed"
             ? "completed"
@@ -801,7 +841,6 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         intent.issuingThreadId,
         "alert-pickup",
         `After the T3 Code update to ${intent.targetVersion} (${outcome.replace("_", " ")}), these threads did not start a run within ${limits.pickupMinutes} min of their continuation, sent twice: ${missing.map((thread) => `${thread.title} (${thread.threadId})`).join(", ")}. Check them and tell the user with t3_user_ping.`,
-        { steerRunId: observation.shells.get(intent.issuingThreadId)?.activeRunId ?? null },
         "failed",
       );
     resumed = {
@@ -831,7 +870,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         const now = DateTime.toEpochMillis(yield* DateTime.now);
         const observation = yield* observe;
         if (!Intent.isTerminal(intent.phase) && intent.ownerBoot !== boot)
-          intent = yield* adopt(intent, observation, now);
+          intent = yield* adopt(intent, now);
         // The watchdog arms while threads work; when it refuses, nobody waits for the save point.
         if (Intent.isPreHandoff(intent.phase)) {
           const status = yield* provide(Intent.readStatus(intent.id));
@@ -842,7 +881,6 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           )
             intent = yield* cancel(
               intent,
-              observation,
               `The update watchdog stopped: ${status.value.message}`,
               now,
             );
@@ -869,6 +907,9 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
             break;
           case "aligned_wait":
             intent = yield* alignedWait(intent, observation, now);
+            break;
+          case "postponed":
+            intent = yield* postponedWait(intent, observation, now);
             break;
           case "quiescing":
             intent = yield* quiesce(intent, observation, now);
