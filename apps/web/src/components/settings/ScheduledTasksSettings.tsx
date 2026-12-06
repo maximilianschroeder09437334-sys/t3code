@@ -2,7 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { AsyncResult } from "effect/reactivity";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   Clock3Icon,
   CopyIcon,
   InboxIcon,
@@ -13,7 +16,7 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type {
   EnvironmentId,
   ModelSelection,
@@ -35,6 +38,13 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import {
+  groupScheduledTasks,
+  isFinishedOnceTask,
+  isManuallyArchivedTask,
+  scheduledTaskArchiveAction,
+  type ScheduledTaskGroups,
+} from "@t3tools/client-runtime/scheduled-task-archive";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
@@ -584,15 +594,14 @@ function ScheduledTaskEnvironmentList({
                 {connectionStatusTitle(environment.connection)}
               </span>
             </EnvironmentRow>
-            {tasks?.map((task) => (
-              <ScheduledTaskRow
-                key={task.id}
+            {tasks ? (
+              <ScheduledTaskRows
                 environmentId={environment.environmentId}
-                task={task}
+                tasks={tasks}
                 timeZone={timeZone}
-                onEdit={() => onEdit(environment.environmentId, task)}
+                onEdit={onEdit}
               />
-            ))}
+            ) : null}
           </div>
         );
       })}
@@ -709,19 +718,89 @@ function ScheduledTaskEnvironmentSection({
               description="No tasks match this environment and project selection."
             />
           ) : (
-            tasks.map((task) => (
-              <ScheduledTaskRow
-                key={task.id}
-                environmentId={environment.environmentId}
-                task={task}
-                timeZone={tasksQuery.data?.timeZone}
-                onEdit={() => onEdit(environment.environmentId, task)}
-              />
-            ))
+            <ScheduledTaskRows
+              environmentId={environment.environmentId}
+              tasks={tasks}
+              timeZone={tasksQuery.data?.timeZone}
+              onEdit={onEdit}
+            />
           )}
         </>
       )}
     </SettingsSection>
+  );
+}
+
+/** Tasks that will still run, then a collapsed Archive of finished and hand-archived ones. */
+function ScheduledTaskRows({
+  environmentId,
+  tasks,
+  timeZone,
+  onEdit,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly tasks: readonly ScheduledTask[];
+  readonly timeZone: string | undefined;
+  readonly onEdit: (environmentId: EnvironmentId, task: ScheduledTask) => void;
+}) {
+  const groups = groupScheduledTasks(tasks);
+  const renderRow = (task: ScheduledTask) => (
+    <ScheduledTaskRow
+      key={task.id}
+      environmentId={environmentId}
+      task={task}
+      timeZone={timeZone}
+      onEdit={() => onEdit(environmentId, task)}
+    />
+  );
+  return (
+    <>
+      {groups.upcoming.length === 0 && groups.archive.length > 0 ? (
+        <p className="px-3 py-4 text-sm text-muted-foreground sm:px-4">
+          Nothing is scheduled to run. Finished and archived tasks are in the Archive.
+        </p>
+      ) : null}
+      {groups.upcoming.map(renderRow)}
+      <ScheduledTaskArchive groups={groups} renderRow={renderRow} />
+    </>
+  );
+}
+
+function ScheduledTaskArchive({
+  groups,
+  renderRow,
+}: {
+  readonly groups: ScheduledTaskGroups<ScheduledTask>;
+  readonly renderRow: (task: ScheduledTask) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  if (groups.archive.length === 0) return null;
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-muted-foreground outline-none transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
+      >
+        <ChevronRightIcon
+          className={`size-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+        />
+        <ArchiveIcon className="size-4 shrink-0" />
+        <span className="font-medium">Archive</span>
+        <Badge variant="outline">{groups.archive.length}</Badge>
+        {groups.archiveFailed > 0 ? (
+          <Badge variant="error">{groups.archiveFailed} failed</Badge>
+        ) : null}
+      </button>
+      {open ? (
+        <div id={listId} className="divide-y divide-border/50 border-t border-border/50">
+          {groups.archive.map(renderRow)}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -751,7 +830,13 @@ function ScheduledTaskRow({
   const remove = useAtomCommand(serverEnvironment.deleteScheduledTask, {
     label: "scheduled task delete",
   });
-  const act = async (action: "toggle" | "run" | "delete") => {
+  const setArchived = useAtomCommand(serverEnvironment.setScheduledTaskArchived, {
+    label: "scheduled task archive",
+  });
+  const archiveAction = scheduledTaskArchiveAction(task);
+  const finished = isFinishedOnceTask(task);
+  const archivedByHand = isManuallyArchivedTask(task);
+  const act = async (action: "toggle" | "run" | "delete" | "archive") => {
     if (busy || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
     if (action === "delete") {
       const message = `Delete "${task.title}"?\nThis cannot be undone.`;
@@ -766,7 +851,12 @@ function ScheduledTaskRow({
         ? await toggle({ environmentId, input: { id: task.id, enabled: !task.enabled } })
         : action === "run"
           ? await run({ environmentId, input: { id: task.id } })
-          : await remove({ environmentId, input: { id: task.id } });
+          : action === "archive"
+            ? await setArchived({
+                environmentId,
+                input: { id: task.id, archived: archiveAction?.archived ?? false },
+              })
+            : await remove({ environmentId, input: { id: task.id } });
     setBusy(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add(
@@ -788,6 +878,10 @@ function ScheduledTaskRow({
             {scheduleLabel(task.schedule, timeZone, task.nextRunAt)} ·{" "}
             {task.blockedByPolicy !== undefined ? (
               task.blockedByPolicy
+            ) : archivedByHand ? (
+              "Archived"
+            ) : finished ? (
+              "Finished"
             ) : !task.enabled ? (
               "Paused"
             ) : isWebhook ? (
@@ -811,12 +905,14 @@ function ScheduledTaskRow({
       }
       control={
         <div className="flex items-center gap-2">
-          <Switch
-            checked={task.enabled}
-            disabled={busy || !canOperate}
-            aria-label={`Enable ${task.title}`}
-            onCheckedChange={() => void act("toggle")}
-          />
+          {archivedByHand || finished ? null : (
+            <Switch
+              checked={task.enabled}
+              disabled={busy || !canOperate}
+              aria-label={`Enable ${task.title}`}
+              onCheckedChange={() => void act("toggle")}
+            />
+          )}
           <Menu>
             <MenuTrigger
               render={
@@ -843,9 +939,15 @@ function ScheduledTaskRow({
               ) : (
                 <MenuItem onClick={() => void act("run")}>
                   <PlayIcon />
-                  Run now
+                  {finished ? "Run again" : "Run now"}
                 </MenuItem>
               )}
+              {archiveAction ? (
+                <MenuItem onClick={() => void act("archive")}>
+                  {archiveAction.archived ? <ArchiveIcon /> : <ArchiveRestoreIcon />}
+                  {archiveAction.label}
+                </MenuItem>
+              ) : null}
               <MenuSeparator />
               <MenuItem onClick={() => void act("delete")}>
                 <Trash2Icon />

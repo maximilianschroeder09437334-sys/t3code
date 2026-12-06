@@ -243,6 +243,8 @@ export const ScheduledTask = Schema.Struct({
   title: TrimmedNonEmptyString,
   prompt: TrimmedNonEmptyString,
   enabled: Schema.Boolean,
+  /** Moved to the archive by hand. Archiving also disables the task. Servers before archiving omit it. */
+  archived: Schema.optional(Schema.Boolean),
   schedule: ScheduledTaskSchedule,
   projectId: ProjectId,
   threadId: Schema.NullOr(ThreadId),
@@ -304,6 +306,13 @@ export const ScheduledTaskSetEnabledInput = Schema.Struct({
   enabled: Schema.Boolean,
 });
 export type ScheduledTaskSetEnabledInput = typeof ScheduledTaskSetEnabledInput.Type;
+
+/** Archiving also disables the task. Unarchiving leaves it disabled until it is turned on. */
+export const ScheduledTaskSetArchivedInput = Schema.Struct({
+  id: ScheduledTaskId,
+  archived: Schema.Boolean,
+});
+export type ScheduledTaskSetArchivedInput = typeof ScheduledTaskSetArchivedInput.Type;
 
 export const ScheduledTaskDeleteInput = Schema.Struct({
   id: ScheduledTaskId,

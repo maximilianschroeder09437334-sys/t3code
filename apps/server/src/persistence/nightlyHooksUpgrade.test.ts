@@ -121,6 +121,7 @@ const preservedTables = [
   "activity_check_ins",
   "home_auto_waits",
   "usage_limit_history",
+  "scheduled_task_archive",
 ] as const;
 
 const tableExists = (table: string) =>
@@ -292,6 +293,7 @@ describe("custom-through-83 histories", () => {
               [84, "ActivityLedger"],
               [97, "HomeAutoWaits"],
               [98, "UsageLimitHistory"],
+              [99, "ScheduledTaskArchive"],
             ]
               .filter(([id]) => (id as number) > 79 + count)
               .map(([id, name]) => [id, name, "executed"]),
@@ -473,6 +475,7 @@ describe("official histories", () => {
           [84, "ActivityLedger", "executed"],
           [97, "HomeAutoWaits", "executed"],
           [98, "UsageLimitHistory", "executed"],
+          [99, "ScheduledTaskArchive", "executed"],
         ],
       );
       yield* expectCurrent;
@@ -501,6 +504,7 @@ describe("official histories", () => {
           [84, "executed"],
           [97, "executed"],
           [98, "executed"],
+          [99, "executed"],
         ],
       );
       yield* expectCurrent;
@@ -523,6 +527,7 @@ describe("official histories", () => {
         "activity_check_ins",
         "home_auto_waits",
         "usage_limit_history",
+        "scheduled_task_archive",
         "t3_custom_migrations",
         "t3_custom_migration_legacy_ledger",
       ]) {
@@ -564,6 +569,7 @@ const withoutCustomTables = Effect.gen(function* () {
     "activity_check_ins",
     "home_auto_waits",
     "usage_limit_history",
+    "scheduled_task_archive",
     "t3_custom_migrations",
     "t3_custom_migration_legacy_ledger",
   ]) {
@@ -594,7 +600,7 @@ describe("custom ledger runner", () => {
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(
         (yield* customLedger).map((row) => row.migration_id),
-        [80, 82, 83, 84, 97, 98],
+        [80, 82, 83, 84, 97, 98, 99],
       );
       assert.isFalse(yield* hasPendingMigrations());
       yield* expectCurrent;
@@ -888,7 +894,7 @@ describe("repair round 2 supported no-FTS history", () => {
       yield* expectPreserved(rows);
       assert.deepStrictEqual(
         (yield* customLedger).map((row) => row.migration_id),
-        [80, 82, 83, 84, 97, 98],
+        [80, 82, 83, 84, 97, 98, 99],
       );
       const before = yield* dump;
       assert.deepStrictEqual(yield* runMigrations(), []);
