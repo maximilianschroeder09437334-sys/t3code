@@ -1818,6 +1818,8 @@ export default function ChatView(props: ChatViewProps) {
         );
   const showComposerContextStrip =
     !embedded &&
+    // Home keeps only its project picker; checkout and branch come from the new-thread defaults.
+    !homeComposerOnly &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,

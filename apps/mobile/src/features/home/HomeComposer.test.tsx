@@ -231,7 +231,7 @@ it("a send that finishes after leaving Home clears its draft but opens nothing",
   expect(harness.clearDraft).toHaveBeenCalledWith("home-draft", expect.anything());
 });
 
-it("shows the git row above the composer and opens the branch picker or flips the workspace", () => {
+it("shows only the project picker; checkout and branch stay automatic", () => {
   const container = document.createElement("div");
   document.body.append(container);
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -245,14 +245,12 @@ it("shows the git row above the composer and opens the branch picker or flips th
       />,
     ),
   );
-  const buttons = [...container.querySelectorAll("button")];
-  expect(buttons.map((button) => button.textContent)).toEqual(["Current checkout", "main"]);
+  const labels = [...container.querySelectorAll("button")].map((button) => button.textContent);
+  expect(labels).not.toContain("Current checkout");
+  expect(labels).not.toContain("main");
+  // Branches still load so the new-task flow can pick the default branch itself.
   expect(harness.loadBranches).toHaveBeenCalledTimes(1);
-
-  act(() => buttons[1]!.click());
-  expect(harness.dispatch).toHaveBeenCalledWith({ type: "PUSH", name: "NewTaskBranch" });
-  act(() => buttons[0]!.click());
-  expect(harness.setWorkspaceMode).toHaveBeenCalledWith("worktree");
+  expect(harness.setWorkspaceMode).not.toHaveBeenCalled();
   act(() => root.unmount());
   container.remove();
 });
