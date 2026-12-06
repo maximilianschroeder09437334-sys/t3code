@@ -843,7 +843,7 @@ function HomeRowCard({
               <HomeStepBar progress={stepProgress} />
             </div>
           ) : null}
-          <div className="mt-1 flex min-h-6 items-center gap-3 ps-6">
+          <div className="mt-1 flex min-h-6 items-center gap-3 ps-6 @max-[40rem]:flex-wrap">
             {row.wait?.waiting === true ? (
               <HomeWaitingOnLine thread={thread} wait={row.wait} />
             ) : row.section === "running" &&
@@ -1438,8 +1438,8 @@ function HomeNeedsPanel({
   }
   return (
     <div className="mt-1.5">
-      <div className="flex items-center gap-1.5">
-        <span className="min-w-0 flex-1 text-base font-semibold leading-6 text-foreground">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="min-w-0 flex-1 text-base font-semibold leading-6 text-foreground @max-[40rem]:basis-full">
           {askText ?? thread.pendingSubagentRequest ?? "Waiting for your response"}
         </span>
         <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />

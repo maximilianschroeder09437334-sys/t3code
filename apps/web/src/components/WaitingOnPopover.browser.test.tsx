@@ -238,7 +238,7 @@ it("Home names the first target's kind with Open, and +N lists the rest with the
   };
   await using screen = await render(<HomeWaitingOnLine thread={thread} wait={homeWait} />);
   const line = screen.container.textContent?.replace(/\s+/g, " ").trim();
-  expect(line).toBe("Waiting on subagent Fix testsOpen+1");
+  expect(line).toBe("Waiting on subagent Fix testsOpen subagent+1");
   await page.getByRole("button", { name: "Open subagent Fix tests" }).click();
   expect(navigate).toHaveBeenLastCalledWith({
     to: "/$environmentId/$threadId",

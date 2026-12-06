@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { ResolvedThreadWait } from "@t3tools/client-runtime/state/thread-wait";
 
-import { liveWaitTargets, openWaitTargets } from "../WaitingOn.logic";
+import { liveWaitTargets, openWaitTargets, waitTargetOpenLabel } from "../WaitingOn.logic";
 import { WaitingOnPopover, WaitTargetName, WaitTargetOpenButton } from "../WaitingOnPopover";
 
 /**
@@ -21,8 +21,8 @@ export function HomeWaitingOnLine(props: {
   const waiter = { environmentId: props.thread.environmentId, threadId: props.thread.id };
   const more = targets.length - 1;
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-1 text-xs text-muted-foreground">
-      <span className="min-w-0 truncate">
+    <span className="flex min-w-0 flex-1 items-center gap-1 text-xs text-muted-foreground @max-[40rem]:basis-full">
+      <span className="min-w-0 truncate @max-[40rem]:line-clamp-2 @max-[40rem]:whitespace-normal">
         {label} <WaitTargetName target={first} />
         {first.suffix === undefined ? null : (
           <span className={first.suffix === "needs you" ? "text-warning-foreground" : undefined}>
@@ -31,7 +31,12 @@ export function HomeWaitingOnLine(props: {
           </span>
         )}
       </span>
-      <WaitTargetOpenButton waiter={waiter} target={first} className="shrink-0" />
+      <WaitTargetOpenButton
+        waiter={waiter}
+        target={first}
+        label={waitTargetOpenLabel(first)}
+        className="shrink-0"
+      />
       {more > 0 ? (
         <WaitingOnPopover
           waiter={waiter}

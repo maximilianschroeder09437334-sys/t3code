@@ -22,6 +22,7 @@ import {
   liveWaitTargets,
   openWaitTargets,
   waitTargetLabel,
+  waitTargetOpenLabel,
   waitTargetRoute,
   waitTargetText,
 } from "./WaitingOn.logic";
@@ -418,5 +419,16 @@ describe("waitTargetLabel", () => {
       kind: "command",
       title: null,
     });
+  });
+});
+
+describe("waitTargetOpenLabel", () => {
+  it("never reads as the card's own plain Open", () => {
+    expect(waitTargetOpenLabel({ kind: "subagent" })).toBe("Open subagent");
+    expect(waitTargetOpenLabel({ kind: "thread" })).toBe("Open thread");
+    expect(waitTargetOpenLabel({ kind: "command" })).toBe("Open command");
+    expect(waitTargetOpenLabel({ kind: "monitor" })).toBe("Open monitor");
+    expect(waitTargetOpenLabel({ kind: "background_task" })).toBe("Open task");
+    expect(waitTargetOpenLabel({ kind: "pull_request" })).toBe("Open PR");
   });
 });

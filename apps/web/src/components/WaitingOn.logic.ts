@@ -60,6 +60,21 @@ export function waitTargetText(target: Pick<ResolvedWaitTarget, "kind" | "title"
   return [kind, title].filter((part) => part !== null).join(" ");
 }
 
+/**
+ * Visible text for a wait target's Open button where the card has its own plain Open next to it:
+ * "Open subagent", "Open thread", "Open PR", so the two never read alike.
+ */
+export function waitTargetOpenLabel(target: Pick<ResolvedWaitTarget, "kind">): string {
+  switch (target.kind) {
+    case "pull_request":
+      return "Open PR";
+    case "background_task":
+      return "Open task";
+    default:
+      return `Open ${WAIT_TARGET_KIND_WORDS[target.kind]}`;
+  }
+}
+
 export type WaitTargetRoute =
   | {
       readonly environmentId: EnvironmentId;
