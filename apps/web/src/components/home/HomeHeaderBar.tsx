@@ -36,7 +36,8 @@ function HeaderIconButton(props: {
             variant="ghost"
             aria-label={props.label}
             onClick={props.onClick}
-            className="[-webkit-app-region:no-drag]"
+            // 40px tap target on phones, where the header is the only way to these pages.
+            className="size-10 sm:size-7 [-webkit-app-region:no-drag]"
           />
         }
       >
@@ -93,6 +94,7 @@ export function HomeHeaderBar(props: { readonly checklist: HomeChecklistProps })
               <Button
                 size="sm-pill"
                 variant="secondary"
+                className="h-10 sm:h-7"
                 aria-label={`Checklist, ${openCount} open`}
               />
             }

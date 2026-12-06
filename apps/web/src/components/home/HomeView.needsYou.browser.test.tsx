@@ -306,6 +306,121 @@ it("regroups the checklist popover by workstream", async () => {
   await expect.element(page.getByRole("button", { name: /Docs-stream/u })).toBeVisible();
 });
 
+function setupPhoneCards() {
+  setup();
+  state.threads = [
+    ...state.threads,
+    // Running, and also running a target: its row has a wait-target Open and the card's own Open.
+    shell("pack", "Pack: build the nightly", {
+      homeDashboardSection: "running",
+      waitPhase: "working",
+      waitingOn: [waitTarget("shard", "the unit shards")],
+    }),
+    shell("shard", "Shard: unit tests", { homeDashboardSection: "running", waitPhase: "working" }),
+  ];
+}
+
+const cardOf = (element: Element) => element.closest<HTMLElement>("[data-home-item]")!;
+const rectOf = (element: Element) => element.getBoundingClientRect();
+const buttonsIn = (root: Element) => [...root.querySelectorAll<HTMLElement>("button")];
+const openButtons = (root: Element) =>
+  buttonsIn(root).filter((button) => button.textContent?.trim() === "Open");
+const screenshotCard = async (element: HTMLElement, file: string) => {
+  if (PROOF_DIR) await page.elementLocator(element).screenshot({ path: `${PROOF_DIR}/${file}` });
+};
+
+it.each([
+  ["phone", 390, 844],
+  ["desktop", 1440, 900],
+])("lays out the Home cards for %s", async (name, width, height) => {
+  const phone = width < 640;
+  setupPhoneCards();
+  await page.viewport(width, height);
+  await using screen = await render(<HomeView />);
+
+  // Ask card: the question keeps the card's width; Open, Snooze go in one row below it on a phone
+  // and stay in one line at the right on a desktop.
+  const ask = cardOf(await screen.getByText("approve the Home layout").element());
+  const question = screen.getByText("approve the Home layout").element();
+  const actions = ask.querySelector<HTMLElement>("[data-home-actions]")!;
+  const askButtons = buttonsIn(actions);
+  expect(askButtons.map((button) => button.textContent?.trim())).toEqual(["Open", "Snooze"]);
+  const askBox = rectOf(ask);
+  const questionBox = rectOf(question);
+  const actionsBox = rectOf(actions);
+  expect(new Set(askButtons.map((button) => Math.round(rectOf(button).top))).size).toBe(1);
+  if (phone) {
+    expect(askBox.width).toBeLessThan(390);
+    // Text spans the card's inner width, actions sit on their own row beneath it.
+    expect(questionBox.width).toBeGreaterThan(askBox.width - 40);
+    expect(actionsBox.top).toBeGreaterThanOrEqual(questionBox.bottom - 1);
+    expect(actionsBox.width).toBeGreaterThan(askBox.width - 40);
+    for (const button of askButtons) expect(rectOf(button).height).toBeGreaterThanOrEqual(24);
+  } else {
+    // One line: the group is to the right of the text, vertically alongside it.
+    expect(actionsBox.left).toBeGreaterThan(questionBox.right);
+    expect(actionsBox.top).toBeLessThan(questionBox.bottom);
+    expect(actionsBox.right).toBeLessThanOrEqual(askBox.right);
+  }
+  await screenshotCard(ask, `ask-card-${name}.png`);
+
+  // Settle card (done): Open, Settle, Snooze together in one row.
+  const doneCard = cardOf(screen.getByRole("button", { name: "Settle" }).first().element());
+  const doneActions = doneCard.querySelector<HTMLElement>("[data-home-actions]")!;
+  const doneButtons = buttonsIn(doneActions);
+  expect(doneButtons.map((button) => button.textContent?.trim())).toEqual([
+    "Open",
+    "Settle",
+    "Snooze",
+  ]);
+  expect(new Set(doneButtons.map((button) => Math.round(rectOf(button).top))).size).toBe(1);
+  if (phone) {
+    expect(rectOf(doneActions).width).toBeGreaterThan(rectOf(doneCard).width - 60);
+  }
+  await screenshotCard(doneCard, `settle-card-${name}.png`);
+
+  // Running card that also runs a target: one plain Open (the card's own); the target's reads
+  // "Open thread" and still names the target for assistive tech.
+  const running = cardOf(screen.getByText("Pack: build the nightly").element());
+  expect(openButtons(running)).toHaveLength(1);
+  const targetButton = buttonsIn(running).find((button) => button.textContent === "Open thread")!;
+  expect(targetButton).toBeDefined();
+  expect(targetButton.getAttribute("aria-label")).toBe("Open thread the unit shards");
+  if (phone) {
+    // The waited-on line gets the card's width, so the target's name is not cut to "thread…".
+    const line = screen.getByText("Also running", { exact: false }).first().element();
+    expect(rectOf(line.closest("span.flex")!).width).toBeGreaterThan(rectOf(running).width - 60);
+    expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
+    expect(rectOf(running).right).toBeLessThanOrEqual(390);
+  }
+  await screenshotCard(running, `running-card-${name}.png`);
+
+  // Header: Home, the Checklist pill and the three icon buttons all fit; phone taps are 40px.
+  const header = screen.container.querySelector<HTMLElement>("header")!;
+  expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
+  const headerButtons = buttonsIn(header);
+  expect(headerButtons.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Checklist, 1 open",
+    "Pull requests",
+    "Usage",
+    "Settings",
+  ]);
+  for (const button of headerButtons) {
+    const box = rectOf(button);
+    expect(box.right).toBeLessThanOrEqual(width);
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.height).toBeGreaterThanOrEqual(phone ? 40 : 28);
+    if (button.getAttribute("aria-label") !== "Checklist, 1 open") {
+      expect(box.width).toBeGreaterThanOrEqual(phone ? 40 : 28);
+    }
+  }
+  const title = screen.getByText("Home", { exact: true }).first().element();
+  expect(rectOf(title).right).toBeLessThan(rectOf(headerButtons[0]!).left);
+  await screenshotCard(header, `header-${name}.png`);
+
+  if (PROOF_DIR) await page.screenshot({ path: `${PROOF_DIR}/home-cards-${name}.png` });
+});
+
 // Last: Mark seen is stored in localStorage and would empty the feed for any later test.
 it("empties Since you last checked on Mark seen without touching threads", async () => {
   localStorage.clear();

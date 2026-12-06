@@ -89,6 +89,8 @@ export function WaitTargetOpenButton(props: {
   target: ResolvedWaitTarget;
   onOpened?: () => void;
   className?: string;
+  /** Visible text; defaults to "Open". The accessible name always names the target. */
+  label?: string;
 }) {
   const openTarget = useOpenWaitTarget();
   const route = waitTargetRoute(props.waiter, props.target);
@@ -106,7 +108,7 @@ export function WaitTargetOpenButton(props: {
         openTarget(route);
       }}
     >
-      Open
+      {props.label ?? "Open"}
     </Button>
   );
   if (route !== null) return button;
