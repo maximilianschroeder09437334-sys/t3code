@@ -18,6 +18,11 @@ export interface SafeUpdateLimits {
    */
   readonly armTimeoutMinutes: number;
   /**
+   * If threads are still busy at the save point, the update waits (nothing is held) this long for
+   * them to finish, then is cancelled.
+   */
+  readonly postponeWindowMinutes: number;
+  /**
    * New runs are held only once the watchdog is armed. From then, if the update has not been
    * released to the watchdog within this many minutes (threads not at a safe point, rollback no
    * longer proven), the hold ends and the update is cancelled or failed; nothing is installed.
@@ -61,6 +66,7 @@ export const defaults: SafeUpdateLimits = {
   alignedCapMinutes: 90,
   pickupMinutes: 3,
   armTimeoutMinutes: 20,
+  postponeWindowMinutes: 360,
   holdCapMinutes: 5,
   goTimeoutMinutes: 10,
   closeStallMinutes: 5,
@@ -96,6 +102,7 @@ export const layer = Layer.effect(
         alignedCapMinutes: limit("ALIGNED_CAP_MINUTES", defaults.alignedCapMinutes),
         pickupMinutes: limit("PICKUP_MINUTES", defaults.pickupMinutes),
         armTimeoutMinutes: limit("ARM_TIMEOUT_MINUTES", defaults.armTimeoutMinutes),
+        postponeWindowMinutes: limit("POSTPONE_WINDOW_MINUTES", defaults.postponeWindowMinutes),
         holdCapMinutes: limit("HOLD_CAP_MINUTES", defaults.holdCapMinutes),
         goTimeoutMinutes: limit("GO_TIMEOUT_MINUTES", defaults.goTimeoutMinutes),
         closeStallMinutes: limit("CLOSE_STALL_MINUTES", defaults.closeStallMinutes),

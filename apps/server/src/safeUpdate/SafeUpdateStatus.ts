@@ -53,6 +53,12 @@ export function safeUpdateStatusOf(input: {
     case "queued":
     case "collecting_eta":
       return status("preparing", null, false);
+    case "postponed":
+      // Nothing is held: people keep sending while the update waits for these threads.
+      return {
+        ...status("preparing", null, false),
+        waitingFor: (intent.waiting ?? []).map(({ title, reason }) => ({ title, reason })),
+      };
     case "aligned_wait": {
       const targetAt = toMillis(intent.targetAt);
       return status(

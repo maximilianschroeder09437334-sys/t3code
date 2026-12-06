@@ -43,10 +43,21 @@ export function safeUpdateMinutesLeft(etaSeconds: number | null): number | null 
   return Math.max(1, Math.ceil(etaSeconds / 60));
 }
 
+/** Phases of the restart window: new runs are held from here until the new version is up. */
+const RESTART_WINDOW_PHASES: ReadonlySet<SafeUpdateStatus["phase"]> = new Set([
+  "holding",
+  "saving",
+  "installing",
+]);
+
 export interface SafeUpdateBannerModel {
-  /** `restarting` is the warning shown while T3 is, or is about to be, closed. */
-  readonly kind: "updating" | "restarting";
+  /**
+   * `restarting` is the warning shown in the restart window, while T3 is, or is about to be,
+   * closed. `waiting`: the update is ready and only waits for `waitingFor`; nothing is held.
+   */
+  readonly kind: "updating" | "waiting" | "restarting";
   readonly targetVersion: string;
+  readonly waitingFor: ReadonlyArray<{ readonly title: string; readonly reason: string }>;
   readonly steps: ReadonlyArray<{
     readonly step: SafeUpdateStep;
     readonly state: SafeUpdateStepState;
@@ -71,18 +82,31 @@ export function safeUpdateBannerModel(
 ): SafeUpdateBannerModel | null {
   if (status === null || status === undefined) return null;
   if (!connected && !CLOSING_PHASES.has(status.phase)) return null;
-  const restarting = !connected;
-  const current = restarting ? "restarting" : STEP_OF_PHASE[status.phase];
+  const lost = !connected;
+  const waitingFor = status.waitingFor ?? [];
+  const kind =
+    lost || RESTART_WINDOW_PHASES.has(status.phase)
+      ? "restarting"
+      : waitingFor.length > 0
+        ? "waiting"
+        : "updating";
+  const current = lost ? "restarting" : STEP_OF_PHASE[status.phase];
   const currentIndex = SAFE_UPDATE_STEPS.indexOf(current);
   return {
-    kind: restarting ? "restarting" : "updating",
+    kind,
     targetVersion: status.targetVersion,
+    waitingFor,
     steps: SAFE_UPDATE_STEPS.map((step, index) => ({
       step,
       state: index < currentIndex ? "done" : index === currentIndex ? "now" : "todo",
     })),
     minutesLeft: connected ? safeUpdateMinutesLeft(status.etaSeconds) : null,
   };
+}
+
+/** `Title (reason), Other (reason)`: the threads a postponed update waits for. */
+export function safeUpdateWaitingLabel(waitingFor: SafeUpdateBannerModel["waitingFor"]): string {
+  return waitingFor.map((thread) => `${thread.title} (${thread.reason})`).join(", ");
 }
 
 /**

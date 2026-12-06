@@ -18,6 +18,7 @@ export const UpdatePhase = Schema.Literals([
   "queued",
   "collecting_eta",
   "aligned_wait",
+  "postponed",
   "quiescing",
   "handed_to_watchdog",
   "resuming",
@@ -34,6 +35,7 @@ export const isPreHandoff = (phase: UpdatePhase) =>
   phase === "queued" ||
   phase === "collecting_eta" ||
   phase === "aligned_wait" ||
+  phase === "postponed" ||
   phase === "quiescing";
 
 export const EtaReport = Schema.Struct({
@@ -63,6 +65,13 @@ export type InvolvedThread = typeof InvolvedThread.Type;
 export const UpdateOutcome = Schema.Literals(["installed", "rolled_back", "failed", "unknown"]);
 export type UpdateOutcome = typeof UpdateOutcome.Type;
 
+export const WaitingThread = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  reason: Schema.String,
+});
+export type WaitingThread = typeof WaitingThread.Type;
+
 export const SafeUpdateIntent = Schema.Struct({
   version: Schema.Literal(2),
   id: Schema.String,
@@ -86,6 +95,12 @@ export const SafeUpdateIntent = Schema.Struct({
   graceUntil: Schema.optionalKey(Schema.String),
   /** New runs are held from quiescing; past this without release to the watchdog, the hold ends. */
   holdUntil: Schema.optionalKey(Schema.String),
+  /** Fresh ETA rounds started after a postponement; keeps their messages distinct. */
+  round: Schema.optionalKey(Schema.Number),
+  /** Postponed: the save point passed with threads still busy. Past this the update is cancelled. */
+  postponedUntil: Schema.optionalKey(Schema.String),
+  /** Postponed: the threads the update waits for. Nothing is held meanwhile. */
+  waiting: Schema.optionalKey(Schema.Array(WaitingThread)),
   threads: Schema.Array(InvolvedThread),
   watchdog: Schema.optionalKey(
     Schema.Struct({
@@ -529,7 +544,7 @@ export const savePointText = (intent: SafeUpdateIntent, targetMillis: number, no
   `T3 Code update to ${intent.targetVersion}: Save point at ${clock(targetMillis)} (in ${Math.max(0, Math.ceil((targetMillis - nowMillis) / 60_000))} min): reach a save point then (commit/push, stop background jobs and subagents, end your turn); don't start new long work. Report changes with t3_update_eta.`;
 
 export const reminderText = (intent: SafeUpdateIntent) =>
-  `T3 Code update to ${intent.targetVersion}: the save point is now. Reach a save point (commit/push, stop background jobs and subagents, end your turn). New runs are held until the update is done; nothing is interrupted.`;
+  `T3 Code update to ${intent.targetVersion}: the save point is now. Reach a save point (commit/push, stop background jobs and subagents, end your turn). Nothing is held or interrupted while you finish; the update goes ahead once every thread is at a save point.`;
 
 const resultLine = (intent: SafeUpdateIntent) => {
   const outcome = intent.outcome;
