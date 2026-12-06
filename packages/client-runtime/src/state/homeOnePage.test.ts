@@ -279,6 +279,31 @@ describe("deriveHomeSinceFeed", () => {
     ).toEqual([]);
   });
 
+  it("lists a PR once when a handoff chain links it on every thread", () => {
+    const pullRequests = [
+      {
+        host: "github.com",
+        repository: "a/b",
+        number: 7,
+        snapshot: {
+          state: "merged" as const,
+          title: "fix: drafts",
+          mergedAt: "2026-12-06T02:10:00.000Z",
+        },
+      },
+    ];
+    const chain = ["one", "two", "three"].map((id) =>
+      thread(id, { latestRun: completedRun("2026-12-06T01:50:00.000Z"), pullRequests }),
+    );
+    const feed = deriveHomeSinceFeed({
+      threads: chain,
+      checklist: [],
+      seenAt: "2026-12-06T01:00:00.000Z",
+      now,
+    });
+    expect(feed.map((entry) => entry.key)).toEqual(["merged:a/b#7"]);
+  });
+
   it("never reaches back further than a week without a mark", () => {
     const stale = thread("stale", { latestRun: completedRun("2026-11-20T02:30:00.000Z") });
     expect(deriveHomeSinceFeed({ threads: [stale], checklist: [], seenAt: null, now })).toEqual([]);

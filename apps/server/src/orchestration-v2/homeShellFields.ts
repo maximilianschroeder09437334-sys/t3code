@@ -17,6 +17,8 @@ import type { ThreadGuestShare } from "@t3tools/contracts";
 const HOME_TEXT_LIMIT = 280;
 const HOME_PLAN_STEP_LIMIT = 12;
 const HOME_PLAN_STEP_TEXT_LIMIT = 80;
+// Home labels tokens in whole k; finer values would push a shell update on every token of drift.
+const HOME_CONTEXT_TOKEN_STEP = 1_000;
 
 export interface HomeShellInput {
   /** Final answers of the current report run, newest first; empty when no report is current. */
@@ -115,7 +117,10 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
   return {
     parsedNextStep: parsed,
     homePlanSteps: planSteps,
-    homeContextTokens: input.hasActivityRun ? (input.contextTokens ?? null) : null,
+    homeContextTokens:
+      input.hasActivityRun && input.contextTokens != null
+        ? Math.round(input.contextTokens / HOME_CONTEXT_TOKEN_STEP) * HOME_CONTEXT_TOKEN_STEP
+        : null,
     homeFirstNextStep:
       parsed?.kind === "needs"
         ? `Maxi: ${parsed.text}`

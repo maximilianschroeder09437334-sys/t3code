@@ -74,6 +74,7 @@ import { HomeSinceFeed } from "./HomeSinceFeed";
 import { HomeStepBar } from "./HomeStepBar";
 import { useChecklistSnapshots } from "../../state/checklist";
 import {
+  buildHomeThreadTitleIndex,
   deriveHomeSinceFeed,
   formatHomeContextTokens,
   groupHomeNeedsByPriority,
@@ -145,6 +146,7 @@ function shouldOpenFromRowClick(row: HTMLElement, target: EventTarget): boolean 
 export function HomeView() {
   const projects = useProjects();
   const threads = useVisibleThreadShells();
+  const threadTitles = buildHomeThreadTitleIndex(threads);
   const providersByEnvironment = useEnvironmentProviders();
   // The minute tick is a UTC "YYYY-MM-DDTHH:mm" string; without the zone, Date.parse reads it
   // as local time and every age shifts by the UTC offset.
@@ -380,7 +382,7 @@ export function HomeView() {
         itemKey={key}
         row={row}
         now={now}
-        subagentTitle={homeWaitingOnSubagentTitle(row.thread, threads)}
+        subagentTitle={homeWaitingOnSubagentTitle(row.thread, threadTitles)}
         projectLabel={row.projectName}
         providerIcon={
           <ProviderInstanceIcon

@@ -1190,7 +1190,7 @@ it.effect("both shell builders carry the running run's todo list and context tok
     } as never);
     yield* h.assertShells("owner", progressOf, {
       steps: ["step 0:completed", "step 1:running", "step 2:pending"],
-      tokens: 82_300,
+      tokens: 82_000,
     });
     // Once the run ends the thread is no longer a feature in progress.
     yield* h.endRun("owner", 1, "completed");

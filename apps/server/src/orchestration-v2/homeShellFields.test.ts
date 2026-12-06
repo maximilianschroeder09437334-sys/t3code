@@ -26,7 +26,7 @@ describe("deriveHomeShellFields progress", () => {
     expect(fields.homePlanSteps).toHaveLength(12);
     expect(fields.homePlanSteps?.[0]?.text).toHaveLength(80);
     expect(fields.homePlanSteps?.[0]?.status).toBe("completed");
-    expect(fields.homeContextTokens).toBe(82_300);
+    expect(fields.homeContextTokens).toBe(82_000);
   });
 
   it("drops both once the thread no longer runs, and for an empty or missing list", () => {

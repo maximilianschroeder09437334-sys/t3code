@@ -141,10 +141,22 @@ export function homeContextLabel(
     : { text: formatHomeContextTokens(tokens), tone: homeContextTone(tokens) };
 }
 
+type TitledThread = Pick<EnvironmentThreadShell, "environmentId" | "id" | "title">;
+
+const titleIndexKey = (environmentId: string, threadId: string) =>
+  `${environmentId}\u0001${threadId}`;
+
+/** Thread titles by environment and id; build once per list so each row looks up in O(1). */
+export function buildHomeThreadTitleIndex(
+  threads: ReadonlyArray<TitledThread>,
+): ReadonlyMap<string, string> {
+  return new Map(threads.map((t) => [titleIndexKey(t.environmentId, t.id), t.title]));
+}
+
 /** The subagent a thread waits on, for the Running row's "Waiting on subagent <title>". */
 export function homeWaitingOnSubagentTitle(
   thread: Pick<EnvironmentThreadShell, "environmentId" | "pendingBackgroundTasks">,
-  threads: ReadonlyArray<Pick<EnvironmentThreadShell, "environmentId" | "id" | "title">>,
+  threads: ReadonlyArray<TitledThread> | ReadonlyMap<string, string>,
 ): string | null {
   const task = thread.pendingBackgroundTasks.find(
     (candidate) =>
@@ -153,11 +165,8 @@ export function homeWaitingOnSubagentTitle(
       candidate.childThreadId != null,
   );
   if (task === undefined || task.kind !== "subagent" || task.childThreadId == null) return null;
-  const child = threads.find(
-    (candidate) =>
-      candidate.environmentId === thread.environmentId && candidate.id === task.childThreadId,
-  );
-  return child?.title ?? null;
+  const titles = "get" in threads ? threads : buildHomeThreadTitleIndex(threads);
+  return titles.get(titleIndexKey(thread.environmentId, task.childThreadId)) ?? null;
 }
 
 type FeedThread = EnvironmentThreadShell;
@@ -205,6 +214,7 @@ export function deriveHomeSinceFeed(input: {
   const since = Math.max(ms(input.seenAt), nowMs - HOME_FEED_MAX_AGE_MS);
   const entries: HomeFeedEntry[] = [];
   const mergedThreads = new Set<string>();
+  const listedMergedKeys = new Set<string>();
   const threadKeyOf = (thread: FeedThread) =>
     scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id });
   const listed = input.threads.filter(
@@ -219,8 +229,12 @@ export function deriveHomeSinceFeed(input: {
       const mergedAt = ms(snapshot?.mergedAt);
       if (snapshot?.state !== "merged" || mergedAt <= since) continue;
       mergedThreads.add(threadKeyOf(thread));
+      const key = `merged:${pullRequest.repository}#${pullRequest.number}`;
+      // A handoff chain links the same PR on every successor.
+      if (listedMergedKeys.has(key)) continue;
+      listedMergedKeys.add(key);
       entries.push({
-        key: `merged:${pullRequest.repository}#${pullRequest.number}`,
+        key,
         kind: "merged",
         at: mergedAt,
         title: snapshot.title,

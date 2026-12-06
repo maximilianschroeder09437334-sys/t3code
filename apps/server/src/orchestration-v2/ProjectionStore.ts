@@ -1220,6 +1220,7 @@ type ShellThreadRow = {
   readonly latest_run_background_wake: number;
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
+  readonly activity_run_id: string | null;
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
   readonly held_run_count: number;
@@ -8557,6 +8558,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               (
+                SELECT r.run_id
+                FROM orchestration_v2_projection_runs r
+                  INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+                WHERE r.thread_id = t.thread_id
+                  AND r.status IN ('preparing', 'starting', 'running', 'waiting')
+                  AND NOT ${isSilentShellRun("r")}
+                ORDER BY r.ordinal DESC, r.run_id DESC
+                LIMIT 1
+              ) AS activity_run_id,
+              (
                 SELECT r.status
                 -- Read active runs by status. Walking the ordinal index to skip this sort
                 -- reads every run of a thread with none active.
@@ -8914,23 +8925,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
             `;
       // Home's step bar and context label only read threads with a running run.
-      const runningRows = rows.filter(
-        (row) =>
-          row.latest_run_id !== null &&
-          (row.activity_run_status === "preparing" ||
-            row.activity_run_status === "starting" ||
-            row.activity_run_status === "running" ||
-            row.activity_run_status === "waiting"),
-      );
+      // Same run the in-memory shell reads: the thread's activity run, not its latest run.
+      const runningRows = rows.filter((row) => row.activity_run_id !== null);
       const planRows =
         runningRows.length === 0
           ? []
           : yield* sql<PayloadRow & { readonly thread_id: string }>`
               SELECT thread_id, payload_json
-              FROM orchestration_v2_projection_turn_items
-              WHERE run_id IN (SELECT value FROM json_each(${encodeIdList(runningRows.map((row) => row.latest_run_id!))}))
-                AND type = 'todo_list'
-              ORDER BY thread_id, ordinal DESC
+              FROM (
+                SELECT thread_id, payload_json,
+                  ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY ordinal DESC) AS newest
+                FROM orchestration_v2_projection_turn_items
+                WHERE run_id IN (SELECT value FROM json_each(${encodeIdList(runningRows.map((row) => row.activity_run_id!))}))
+                  AND type = 'todo_list'
+              )
+              WHERE newest = 1
             `;
       const activeProviderThreadIds = runningRows.flatMap((row) => {
         try {
@@ -9015,7 +9024,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           contextTokens: number | null;
         }
       >();
-      // Rows arrive newest first per thread, so the first todo list is the current one.
+      // The query keeps only each thread's newest todo list, the current one.
       for (const row of rows.planRows) {
         if (progressByThreadId.get(row.thread_id)?.planSteps != null) continue;
         const item = yield* decodeTurnItemPayload(row.payload_json).pipe(
