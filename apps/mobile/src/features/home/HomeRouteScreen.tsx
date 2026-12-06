@@ -116,6 +116,7 @@ export function HomeRouteScreen() {
     settleThread,
     snoozeThread,
     unsnoozeThread,
+    markAsksRead,
     pinThread,
     unpinThread,
     setThreadAutoSettle,
@@ -327,6 +328,7 @@ export function HomeRouteScreen() {
         }
         onSettleThread={settleThread}
         onSnoozeThread={snoozeThread}
+        onMarkAsksRead={markAsksRead}
         threadActions={{
           onArchiveThread: archiveThread,
           onDeleteThread: confirmDeleteThread,

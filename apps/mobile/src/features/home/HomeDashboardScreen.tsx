@@ -214,6 +214,11 @@ export function HomeDashboardScreen(props: {
   readonly threadActions: HomeThreadActions;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onSnoozeThread: (thread: EnvironmentThreadShell, until: string) => Promise<boolean>;
+  /** Marks the threads' "Blocked on your step" asks read (or unread again when `read` is false). */
+  readonly onMarkAsksRead: (
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    read: boolean,
+  ) => Promise<boolean>;
 }) {
   const now = useThreadListNow(props.threads);
   // The workspace header above (the T3 Code logo) is Home's title; iOS content starts below its transparent bar.
@@ -238,6 +243,7 @@ export function HomeDashboardScreen(props: {
   const selectedThreadKey = activeNewTask ? null : sidebarRowThreadKey;
   const [scrollRef, scroll] = useHomeScrollRestore();
   const [composerHeight, setComposerHeight] = useState(0);
+  const [readNeedsOpen, setReadNeedsOpen] = useState(false);
   const {
     snoozePresetsByEnvironmentId,
     settlementEnvironmentIds,
@@ -399,6 +405,7 @@ export function HomeDashboardScreen(props: {
       onOpenPullRequests={props.onOpenThreadPullRequests}
       onSettle={() => props.onSettleThread(row.thread)}
       onSnooze={(until) => props.onSnoozeThread(row.thread, until)}
+      onMarkAsksRead={props.onMarkAsksRead}
     />
   );
 
@@ -558,7 +565,7 @@ export function HomeDashboardScreen(props: {
         ) : null}
         {pendingSection}
         {pinnedSection}
-        {onePage.needs.length > 0 ? (
+        {onePage.needs.length > 0 || onePage.readNeeds.length > 0 ? (
           <View className="gap-3">
             <View className="flex-row items-center gap-2">
               <Text className={`${blockColor.needs} text-sm font-semibold`}>Needs you</Text>
@@ -575,10 +582,47 @@ export function HomeDashboardScreen(props: {
                   <Text numberOfLines={1} className="min-w-0 shrink text-xs text-foreground-muted">
                     {group.hint}
                   </Text>
+                  {group.priority === "p2" ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Mark all blocked asks as read"
+                      onPress={() =>
+                        void props.onMarkAsksRead(
+                          group.rows.map((row) => row.thread),
+                          true,
+                        )
+                      }
+                      className="ml-auto rounded-lg border border-border px-2 py-1 active:opacity-70"
+                    >
+                      <Text className="text-xs font-medium text-foreground">Mark all as read</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
                 {group.rows.map((row) => renderRow(row, "needs", true))}
               </View>
             ))}
+            {onePage.readNeeds.length > 0 ? (
+              <View className="gap-2">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: readNeedsOpen }}
+                  onPress={() => setReadNeedsOpen((open) => !open)}
+                  className="flex-row items-center gap-1.5 active:opacity-70"
+                >
+                  <SymbolView
+                    name={readNeedsOpen ? "chevron.down" : "chevron.right"}
+                    size={11}
+                    tintColorClassName="accent-icon-muted"
+                  />
+                  <Text className="text-xs text-foreground-muted">
+                    Read ({onePage.readNeeds.length})
+                  </Text>
+                </Pressable>
+                {readNeedsOpen
+                  ? onePage.readNeeds.map((row) => renderRow(row, "needs", true))
+                  : null}
+              </View>
+            ) : null}
           </View>
         ) : null}
         {renderBlock("finished")}
@@ -654,6 +698,10 @@ function HomeDashboardRow(props: {
   readonly onOpenPullRequests: (thread: EnvironmentThreadShell, pr: ThreadPrPresentation) => void;
   readonly onSettle: () => Promise<boolean>;
   readonly onSnooze: (until: string) => Promise<boolean>;
+  readonly onMarkAsksRead: (
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    read: boolean,
+  ) => Promise<boolean>;
 }) {
   const { thread } = props;
   const draft = useComposerDraft(scopedThreadKey(thread.environmentId, thread.id));
@@ -768,13 +816,18 @@ function HomeDashboardRow(props: {
               accessibilityActions={cardAccessibilityActions}
               onAccessibilityAction={({ nativeEvent }) => {
                 if (nativeEvent.actionName === "settle") void props.onSettle();
+                else if (nativeEvent.actionName === "mark-read")
+                  void props.onMarkAsksRead([thread], true);
+                else if (nativeEvent.actionName === "mark-unread")
+                  void props.onMarkAsksRead([thread], false);
                 else handleSnoozeAction({ nativeEvent: { event: nativeEvent.actionName } });
               }}
               onPress={() => {
                 close();
                 props.onOpen();
               }}
-              style={recede ? { opacity: 0.55 } : undefined}
+              // A read ask recedes like the other quiet rows.
+              style={recede || cardVariant === "read" ? { opacity: 0.55 } : undefined}
               className={cn(
                 "gap-3 rounded-xl border px-3 py-3",
                 props.selected ? "border-transparent bg-thread-selected" : "border-border bg-card",
@@ -958,6 +1011,8 @@ function HomeDashboardRow(props: {
                   props.onOpen();
                 }}
                 onSettle={() => void props.onSettle()}
+                onMarkRead={() => void props.onMarkAsksRead([thread], true)}
+                onMarkUnread={() => void props.onMarkAsksRead([thread], false)}
               />
             </Pressable>
           </HomeThreadActionMenu>

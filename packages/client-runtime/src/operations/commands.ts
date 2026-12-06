@@ -139,6 +139,11 @@ export interface VisitThreadInput extends ThreadCommandInput {
 
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
+export interface MarkThreadAskReadInput extends ThreadCommandInput {
+  /** The thread's homeAskKey to mark read; null marks the ask unread again. */
+  readonly askKey: string | null;
+}
+
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly notificationsMuted?: boolean;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
@@ -681,6 +686,17 @@ export const markThreadUnread = Effect.fn("EnvironmentCommands.markThreadUnread"
     type: "thread.mark-unread",
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
+  });
+});
+
+export const markThreadAskRead = Effect.fn("EnvironmentCommands.markThreadAskRead")(function* (
+  input: MarkThreadAskReadInput,
+) {
+  return yield* dispatch({
+    type: "thread.mark-ask-read",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    askKey: input.askKey,
   });
 });
 

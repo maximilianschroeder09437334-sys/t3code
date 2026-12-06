@@ -29,6 +29,8 @@ export function classifyHomeThreadNotification(
   )
     return null;
   if (thread.snoozedUntil != null && Date.parse(thread.snoozedUntil) > now) return null;
+  // An ask marked as read stays quiet until the thread posts a new one.
+  if (thread.homeAskKey != null && thread.homeAskReadKey === thread.homeAskKey) return null;
   const runId = thread.latestRun?.runId ?? thread.id;
   if (thread.homeNeedsYou || thread.homeDashboardSection === "needs") {
     return { kind: "needs", body: thread.homeAskText ?? "Needs you", runId };

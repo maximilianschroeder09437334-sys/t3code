@@ -39,3 +39,40 @@ describe("deriveHomeShellFields progress", () => {
     expect(deriveHomeShellFields(input()).homePlanSteps).toBeNull();
   });
 });
+
+describe("deriveHomeShellFields homeAskKey", () => {
+  const report = (ask: string) =>
+    `**What happened**\n- Done: x.\n\n**Next steps in order**\n1. Maxi: ${ask}`;
+
+  it("keys a report Maxi step by run id and ask text", () => {
+    const a = deriveHomeShellFields(
+      input({ reportTexts: [report("review A")], reportRunId: "run-1" }),
+    );
+    expect(a.homeAskKey).toMatch(/^run-1:/u);
+    expect(
+      deriveHomeShellFields(input({ reportTexts: [report("review A")], reportRunId: "run-1" }))
+        .homeAskKey,
+    ).toBe(a.homeAskKey);
+    expect(
+      deriveHomeShellFields(input({ reportTexts: [report("review A")], reportRunId: "run-2" }))
+        .homeAskKey,
+    ).not.toBe(a.homeAskKey);
+    expect(
+      deriveHomeShellFields(input({ reportTexts: [report("review B")], reportRunId: "run-1" }))
+        .homeAskKey,
+    ).not.toBe(a.homeAskKey);
+  });
+
+  it("is null for questions, approvals and threads without an ask", () => {
+    expect(
+      deriveHomeShellFields(
+        input({ pendingRuntimeRequest: { kind: "user_input" } as never, reportRunId: "run-1" }),
+      ).homeAskKey,
+    ).toBeNull();
+    expect(
+      deriveHomeShellFields(input({ pendingRequestAskText: "Approve?", reportRunId: "run-1" }))
+        .homeAskKey,
+    ).toBeNull();
+    expect(deriveHomeShellFields(input()).homeAskKey).toBeNull();
+  });
+});

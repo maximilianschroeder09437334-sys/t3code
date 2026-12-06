@@ -13,9 +13,13 @@ import {
   homeOnePageSection,
   homeStepProgress,
   homeWaitingOnSubagentTitle,
+  isHomeAskMarkable,
+  isHomeAskRead,
   isHomeFinishedUnseen,
+  partitionHomeNeedsRead,
   resolveHomeOpenTarget,
 } from "./homeOnePage.ts";
+import { countHomeDashboardRows } from "./homeDashboard.ts";
 
 const environmentId = EnvironmentId.make("home-one-page");
 const thread = (id: string, overrides: Record<string, unknown> = {}) =>
@@ -50,6 +54,81 @@ const completedRun = (completedAt: string, status = "completed") => ({
 });
 const running = { status: "running" };
 const idle = { status: "idle" };
+
+describe("marking a blocked ask as read", () => {
+  const blocked = (id: string, overrides: Record<string, unknown> = {}) =>
+    thread(id, {
+      homeFirstNextStep: "Maxi: check the fix",
+      homeNeedsYou: true,
+      homeAskKey: "run-1:abc",
+      runtime: idle,
+      ...overrides,
+    });
+
+  it("is read only while the read key equals the current ask key", () => {
+    expect(isHomeAskRead(blocked("t"))).toBe(false);
+    expect(isHomeAskRead(blocked("t", { homeAskReadKey: "run-1:abc" }))).toBe(true);
+    // The thread posted a new ask: the key changed, so the old read mark no longer applies.
+    expect(
+      isHomeAskRead(blocked("t", { homeAskReadKey: "run-1:abc", homeAskKey: "run-2:def" })),
+    ).toBe(false);
+    // Marked unread again.
+    expect(isHomeAskRead(blocked("t", { homeAskReadKey: null }))).toBe(false);
+  });
+
+  it("only offers P2 blocked asks, never questions, approvals, guest requests or P3", () => {
+    expect(isHomeAskMarkable(blocked("t"))).toBe(true);
+    for (const overrides of [
+      { hasPendingUserInput: true },
+      { hasPendingApprovals: true },
+      { pendingGuestMessageCount: 1 },
+      { pendingSubagentRequest: "approval" },
+      { runtime: running },
+    ]) {
+      const p1 = blocked("t", { ...overrides, homeAskReadKey: "run-1:abc" });
+      expect(isHomeAskMarkable(p1)).toBe(false);
+      expect(isHomeAskRead(p1)).toBe(false);
+    }
+    // No ask key means the server derived none, so nothing can be read.
+    expect(isHomeAskMarkable(blocked("t", { homeAskKey: null }))).toBe(false);
+  });
+
+  it("splits Needs you into unread and read rows, and the counts leave read asks out", () => {
+    const rows = [
+      { section: "needs" as const, projectKey: "p", thread: blocked("unread") },
+      {
+        section: "needs" as const,
+        projectKey: "p",
+        thread: blocked("read", { homeAskReadKey: "run-1:abc" }),
+      },
+      {
+        section: "needs" as const,
+        projectKey: "p",
+        thread: thread("question", { hasPendingUserInput: true, homeAskReadKey: "run-1:abc" }),
+      },
+    ];
+    const { unread, read } = partitionHomeNeedsRead(rows);
+    expect(unread.map((row) => row.thread.id)).toEqual(["unread", "question"]);
+    expect(read.map((row) => row.thread.id)).toEqual(["read"]);
+    expect(countHomeDashboardRows(rows).needs).toBe(2);
+  });
+
+  it("Mark all as read touches only the P2 group", () => {
+    const rows = [
+      { thread: blocked("p2-a") },
+      { thread: blocked("p2-b") },
+      { thread: thread("p1", { hasPendingUserInput: true }) },
+      { thread: thread("p3", { homeNeedsYou: true }) },
+    ];
+    const groups = groupHomeNeedsByPriority(rows);
+    const p2 = groups.find((group) => group.priority === "p2")!;
+    expect(p2.rows.map((row) => row.thread.id)).toEqual(["p2-a", "p2-b"]);
+    expect(p2.rows.every((row) => isHomeAskMarkable(row.thread))).toBe(true);
+    for (const group of groups.filter((candidate) => candidate.priority !== "p2")) {
+      expect(group.rows.some((row) => isHomeAskMarkable(row.thread))).toBe(false);
+    }
+  });
+});
 
 describe("homeNeedsPriority", () => {
   it.each([

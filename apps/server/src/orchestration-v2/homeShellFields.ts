@@ -41,6 +41,8 @@ export interface HomeShellInput {
   }> | null;
   /** Context tokens the active provider thread last reported; null when unknown. */
   readonly contextTokens?: number | null;
+  /** Id of the run that wrote the current report; part of the ask key so a repeated ask resets "read". */
+  readonly reportRunId?: string | null;
 }
 
 export type HomeShellFields = Pick<
@@ -48,6 +50,7 @@ export type HomeShellFields = Pick<
   | "homeFirstNextStep"
   | "homeNeedsYou"
   | "homeAskText"
+  | "homeAskKey"
   | "homeDoneText"
   | "homeHandedOff"
   | "homeDashboardSection"
@@ -59,6 +62,16 @@ export type HomeShellFields = Pick<
   /** First report step that parses; the wait state reads it, clients do not. */
   readonly parsedNextStep: HomeNextStep;
 };
+
+/** Stable key of a report's ask: its run id plus a short FNV-1a hash of the ask text. */
+export function homeAskKeyOf(runId: string | null, askText: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < askText.length; index += 1) {
+    hash ^= askText.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${runId ?? "none"}:${hash.toString(16)}`;
+}
 
 const WAIT_STEP_LINK = /^T3:\s+\[[^\]]+\]\(https:\/\/app\.t3\.codes\/threads\/[^)]+\):/iu;
 
@@ -133,6 +146,8 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
               : null,
     homeNeedsYou: needsYou,
     homeAskText: askText,
+    // Only a report's "Maxi:" step is markable as read; questions, approvals and the like never are.
+    homeAskKey: reportAsk === null ? null : homeAskKeyOf(input.reportRunId ?? null, reportAsk),
     homeDoneText: doneText,
     homeHandedOff: input.handedOff,
     homeDashboardSection: section,

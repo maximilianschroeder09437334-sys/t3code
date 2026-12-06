@@ -12,6 +12,7 @@ import {
   resolveLiveSuccessorsByThreadKey,
 } from "./threadSupersession.ts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
+import { isHomeAskRead } from "./homeOnePage.ts";
 
 /** `wrapped`: done, nothing asked of Maxi and nothing pending; only Maxi settles it. */
 export type HomeDashboardSection = "needs" | "waiting" | "done" | "wrapped" | "running";
@@ -27,6 +28,8 @@ export interface HomeDashboardCounts {
 export interface HomeDashboardRowLike {
   readonly section: HomeDashboardSection;
   readonly projectKey: string;
+  /** Present on full rows; counts use it to leave read asks out of "need you". */
+  readonly thread?: EnvironmentThreadShell;
 }
 
 export interface HomeDashboardRow extends HomeDashboardRowLike {
@@ -282,7 +285,11 @@ export function countHomeDashboardRows(
   rows: ReadonlyArray<HomeDashboardRowLike>,
 ): HomeDashboardCounts {
   const counts = { needs: 0, waiting: 0, done: 0, wrapped: 0, running: 0 };
-  for (const row of rows) counts[row.section] += 1;
+  for (const row of rows) {
+    // An ask marked as read stays listed but quiet, so it does not count as needing you.
+    if (row.section === "needs" && row.thread !== undefined && isHomeAskRead(row.thread)) continue;
+    counts[row.section] += 1;
+  }
   return counts;
 }
 

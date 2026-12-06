@@ -24,6 +24,9 @@ export function HomeCardActions(props: {
   readonly onSnoozeAction: (event: { readonly nativeEvent: { readonly event: string } }) => void;
   readonly onOpen: () => void;
   readonly onSettle: () => void;
+  /** `blocked` cards offer Mark as read; `read` cards offer Mark unread. */
+  readonly onMarkRead?: () => void;
+  readonly onMarkUnread?: () => void;
 }) {
   return (
     <View accessibilityLabel="Card actions" className="flex-row items-stretch gap-2">
@@ -47,7 +50,33 @@ export function HomeCardActions(props: {
           <Text className="text-xs font-medium text-foreground">Settle</Text>
         </Pressable>
       ) : null}
-      {props.variant === "open" ? null : (
+      {props.variant === "blocked" ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Mark ${props.title} as read`}
+          onPress={props.onMarkRead}
+          className={BUTTON}
+        >
+          <SymbolView name="checkmark" size={12} tintColorClassName="accent-icon-muted" />
+          <Text className="text-xs font-medium text-foreground">Mark as read</Text>
+        </Pressable>
+      ) : null}
+      {props.variant === "read" ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Mark ${props.title} unread`}
+          onPress={props.onMarkUnread}
+          className={BUTTON}
+        >
+          <SymbolView
+            name="arrow.uturn.backward"
+            size={12}
+            tintColorClassName="accent-icon-muted"
+          />
+          <Text className="text-xs font-medium text-foreground">Mark unread</Text>
+        </Pressable>
+      ) : null}
+      {props.variant === "open" || props.variant === "read" ? null : (
         <Menu
           actions={[...props.snoozeActions]}
           onPressAction={props.onSnoozeAction}

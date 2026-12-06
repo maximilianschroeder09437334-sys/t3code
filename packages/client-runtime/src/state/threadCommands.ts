@@ -34,6 +34,7 @@ import {
   interruptThreadTurn,
   forkSideChat,
   forkThreadFromRun,
+  markThreadAskRead,
   markThreadUnread,
   mergeThreadBack,
   promoteQueuedRun,
@@ -260,6 +261,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     markUnread: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:mark-unread",
       execute: markThreadUnread,
+      scheduler,
+      concurrency,
+    }),
+    markAskRead: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:mark-ask-read",
+      execute: markThreadAskRead,
       scheduler,
       concurrency,
     }),

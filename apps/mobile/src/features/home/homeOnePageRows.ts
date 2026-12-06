@@ -2,6 +2,9 @@ import {
   groupHomeNeedsByPriority,
   homeOnePageSection,
   homeStepProgress,
+  isHomeAskMarkable,
+  isHomeAskRead,
+  partitionHomeNeedsRead,
   type HomeNeedsGroup,
   type HomeOnePageSection,
 } from "@t3tools/client-runtime/state/homeOnePage";
@@ -37,12 +40,16 @@ export function deriveHomeOnePage<T extends OnePageRow>(
   rows: ReadonlyArray<T>,
 ): {
   readonly needs: ReadonlyArray<HomeNeedsGroup<T>>;
+  /** Asks the user marked as read: listed quietly at the end of Needs you, not counted. */
+  readonly readNeeds: ReadonlyArray<T>;
   readonly blocks: ReadonlyArray<HomeOnePageBlock<T>>;
 } {
   const bySection = (section: HomeOnePageSection) =>
     rows.filter((row) => homeOnePageSection(row) === section);
+  const { unread, read } = partitionHomeNeedsRead(bySection("needs"));
   return {
-    needs: groupHomeNeedsByPriority(bySection("needs")),
+    needs: groupHomeNeedsByPriority(unread),
+    readNeeds: read,
     blocks: HOME_ONE_PAGE_BLOCKS.flatMap(({ section, title }) => {
       const sectionRows = bySection(section);
       return sectionRows.length === 0
@@ -93,14 +100,24 @@ export function homeStepSegments(
   });
 }
 
-/** Which buttons a card offers: a live question has no Settle, a running card only Open. */
-export type HomeCardActionsVariant = "settle" | "ask" | "open";
+/**
+ * Which buttons a card offers: a live question has no Settle, a running card only Open. A
+ * "Blocked on your step" ask adds Mark as read (`blocked`); once read it offers Mark unread (`read`).
+ */
+export type HomeCardActionsVariant = "settle" | "ask" | "open" | "blocked" | "read";
 
 export function homeCardActionsVariant(
   block: HomeOnePageSection,
   thread: Pick<
     EnvironmentThreadShell,
-    "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest"
+    | "hasPendingApprovals"
+    | "hasPendingUserInput"
+    | "pendingSubagentRequest"
+    | "pendingGuestMessageCount"
+    | "homeFirstNextStep"
+    | "homeAskKey"
+    | "homeAskReadKey"
+    | "runtime"
   >,
 ): HomeCardActionsVariant {
   if (
@@ -109,6 +126,9 @@ export function homeCardActionsVariant(
     thread.pendingSubagentRequest != null
   ) {
     return "ask";
+  }
+  if (block === "needs" && isHomeAskMarkable(thread)) {
+    return isHomeAskRead(thread) ? "read" : "blocked";
   }
   return block === "finished" || block === "wrapped" ? "settle" : "open";
 }
@@ -126,7 +146,9 @@ export function homeCardAccessibilityActions(
 ): ReadonlyArray<{ readonly name: string; readonly label: string }> {
   return [
     ...(variant === "settle" ? [{ name: "settle", label: "Settle" }] : []),
-    ...(variant === "open"
+    ...(variant === "blocked" ? [{ name: "mark-read", label: "Mark as read" }] : []),
+    ...(variant === "read" ? [{ name: "mark-unread", label: "Mark unread" }] : []),
+    ...(variant === "open" || variant === "read"
       ? []
       : snoozeActions.flatMap((action) =>
           action.id === undefined || action.title === undefined
