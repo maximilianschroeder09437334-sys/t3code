@@ -162,7 +162,7 @@ export function usePendingUserInputSurvey(input: {
     /** The composer edits this draft while the survey is open; null leaves it on the thread's. */
     questionDraftKey,
     placeholder:
-      question === null
+      !open || question === null
         ? null
         : !allowsNote
           ? "Choose an option above"

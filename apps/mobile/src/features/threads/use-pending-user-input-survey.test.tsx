@@ -107,3 +107,13 @@ it("keeps the question's draft when a normal message swaps the survey for its wa
   expect(current().questionDraftKey).toBe(key);
   expect(store.texts.get(key!)).toBe("Ada");
 });
+
+it("shows a survey hint while open and none once the survey is hidden", () => {
+  const { survey: current } = mount();
+  expect(current().placeholder).toBe("Type your answer");
+
+  act(() => current().setHidden(true));
+
+  expect(current().surveyOpen).toBe(false);
+  expect(current().placeholder).toBeNull();
+});
