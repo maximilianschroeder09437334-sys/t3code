@@ -21,6 +21,7 @@ import {
   type ScheduledTaskMutationResult,
   type ScheduledTaskRunNowInput,
   type ScheduledTaskRunNowResult,
+  type ScheduledTaskSetArchivedInput,
   type ScheduledTaskSetEnabledInput,
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertInput,
@@ -215,6 +216,7 @@ interface ScheduledTaskRow {
   readonly title: string;
   readonly prompt: string;
   readonly enabled: number;
+  readonly archived: number;
   readonly schedule_json: string;
   readonly project_id: string;
   readonly thread_id: string | null;
@@ -264,6 +266,10 @@ export class ScheduledTaskService extends Context.Service<
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
     readonly setEnabled: (
       input: ScheduledTaskSetEnabledInput,
+    ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
+    /** Archiving also disables the task; unarchiving leaves it disabled. */
+    readonly setArchived: (
+      input: ScheduledTaskSetArchivedInput,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
     readonly delete: (
       input: ScheduledTaskDeleteInput,
@@ -404,6 +410,7 @@ const decodeRow = Effect.fnUntraced(
       title: row.title,
       prompt: row.prompt,
       enabled: row.enabled === 1,
+      ...(row.archived === 1 ? { archived: true } : {}),
       schedule,
       projectId: row.project_id,
       threadId: row.thread_id,
@@ -528,6 +535,7 @@ export const layer = Layer.effect(
         title,
         prompt,
         enabled,
+        EXISTS (SELECT 1 FROM scheduled_task_archive WHERE scheduled_task_archive.task_id = scheduled_tasks.task_id) AS archived,
         schedule_json,
         project_id,
         thread_id,
@@ -570,6 +578,7 @@ export const layer = Layer.effect(
         title,
         prompt,
         enabled,
+        EXISTS (SELECT 1 FROM scheduled_task_archive WHERE scheduled_task_archive.task_id = scheduled_tasks.task_id) AS archived,
         schedule_json,
         project_id,
         thread_id,
@@ -749,10 +758,19 @@ export const layer = Layer.effect(
         ),
       );
 
+    const clearArchived = (id: ScheduledTaskId) =>
+      sql`DELETE FROM scheduled_task_archive WHERE task_id = ${id}`.pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not update schedule task.", { taskId: id, cause }),
+        ),
+        Effect.asVoid,
+      );
+
     const deleteRow = (id: ScheduledTaskId) =>
       sql
         .withTransaction(
           sql`DELETE FROM scheduled_task_webhook_deliveries WHERE task_id = ${id}`.pipe(
+            Effect.andThen(sql`DELETE FROM scheduled_task_archive WHERE task_id = ${id}`),
             Effect.andThen(sql`DELETE FROM scheduled_tasks WHERE task_id = ${id}`),
           ),
         )
@@ -1566,6 +1584,8 @@ export const layer = Layer.effect(
         scheduleUnchanged ? existingTask.schedule : null,
         webhook,
       );
+      // Saving a task turned on brings it back from the archive; other edits keep it there.
+      if (input.enabled) yield* clearArchived(id);
       yield* notifyChanged;
       return { task: (yield* findTask(id)) ?? task };
     });
@@ -1613,9 +1633,66 @@ export const layer = Layer.effect(
       if (updated.length === 0) {
         return yield* taskError("Schedule task not found.", { taskId: input.id });
       }
+      if (input.enabled) yield* clearArchived(input.id);
       yield* notifyChanged;
+      const { archived: _archived, ...rest } = existing;
       return {
-        task: { ...existing, enabled: input.enabled, nextRunAt: next, updatedAt: iso(now) },
+        task: {
+          ...(input.enabled ? rest : existing),
+          enabled: input.enabled,
+          nextRunAt: next,
+          updatedAt: iso(now),
+        },
+      };
+    });
+
+    const setArchived: ScheduledTaskService["Service"]["setArchived"] = Effect.fn(
+      "ScheduledTaskService.setArchived",
+    )(function* (input) {
+      const existing = yield* loadTask(input.id);
+      if ((existing.archived === true) === input.archived) return { task: existing };
+      const now = yield* localNow;
+      // An archived task never runs, so archiving also pauses it. Unarchiving only moves it back
+      // to the list; turning it on is a separate, explicit step.
+      const enabled = input.archived ? false : existing.enabled;
+      const next = nextRunAt({ enabled, schedule: existing.schedule }, now);
+      const updated = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const rows = yield* sql<{ task_id: string }>`
+              UPDATE scheduled_tasks
+              SET enabled = ${enabled ? 1 : 0},
+                  next_run_at = ${input.archived ? next : existing.nextRunAt},
+                  updated_at = ${iso(now)}
+              WHERE task_id = ${input.id}
+              RETURNING task_id
+            `;
+            if (rows.length > 0) {
+              yield* input.archived
+                ? sql`INSERT OR REPLACE INTO scheduled_task_archive (task_id, archived_at)
+                    VALUES (${input.id}, ${iso(now)})`
+                : sql`DELETE FROM scheduled_task_archive WHERE task_id = ${input.id}`;
+            }
+            return rows;
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not update schedule task.", { taskId: input.id, cause }),
+          ),
+        );
+      if (updated.length === 0) {
+        return yield* taskError("Schedule task not found.", { taskId: input.id });
+      }
+      yield* notifyChanged;
+      const { archived: _archived, ...rest } = existing;
+      return {
+        task: {
+          ...(input.archived ? { ...existing, archived: true } : rest),
+          enabled,
+          nextRunAt: input.archived ? next : existing.nextRunAt,
+          updatedAt: iso(now),
+        },
       };
     });
 
@@ -1668,6 +1745,10 @@ export const layer = Layer.effect(
           Effect.gen(function* () {
             yield* sql`
             DELETE FROM scheduled_task_webhook_deliveries
+            WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id = ${threadId})
+          `;
+            yield* sql`
+            DELETE FROM scheduled_task_archive
             WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id = ${threadId})
           `;
             return yield* sql<{ task_id: ScheduledTaskId }>`
@@ -2631,6 +2712,7 @@ export const layer = Layer.effect(
       subscribeList,
       upsert,
       setEnabled,
+      setArchived,
       delete: deleteTask,
       deleteForThread,
       moveThreadTasks,

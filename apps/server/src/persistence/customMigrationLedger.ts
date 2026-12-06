@@ -10,6 +10,7 @@ import WebPushNotifications from "./Migrations/083_WebPushNotifications.ts";
 import ActivityLedger from "./Migrations/084_ActivityLedger.ts";
 import HomeAutoWaits from "./Migrations/097_HomeAutoWaits.ts";
 import UsageLimitHistory from "./Migrations/098_UsageLimitHistory.ts";
+import ScheduledTaskArchive from "./Migrations/099_ScheduledTaskArchive.ts";
 
 // Maxi's own migrations live in a separate ledger so they never occupy an official migration id.
 // Ids 80-85 are the names of the files and of the rows the pre-merge build wrote into the official
@@ -22,6 +23,7 @@ export const customMigrationFiles = [
   [84, "ActivityLedger"],
   [97, "HomeAutoWaits"],
   [98, "UsageLimitHistory"],
+  [99, "ScheduledTaskArchive"],
 ] as const;
 
 const runnableCustomMigrations = [
@@ -31,6 +33,7 @@ const runnableCustomMigrations = [
   [84, "ActivityLedger", ActivityLedger],
   [97, "HomeAutoWaits", HomeAutoWaits],
   [98, "UsageLimitHistory", UsageLimitHistory],
+  [99, "ScheduledTaskArchive", ScheduledTaskArchive],
 ] as const;
 
 type Probe =
@@ -287,6 +290,13 @@ const customEffects: Record<number, readonly Probe[]> = {
       columns: ["recorded_at"],
     },
   ],
+  99: [
+    {
+      kind: "table",
+      table: "scheduled_task_archive",
+      columns: [col("task_id", "TEXT", true, "", 1), col("archived_at", "TEXT")],
+    },
+  ],
 };
 
 const bookkeepingDefinitions = {
@@ -536,7 +546,7 @@ export const validateCustomMigrationState = Effect.fn("customMigrationLedger.val
   }
   const legacy = recorded.filter((row) => row.origin === "legacy");
   const count = legacy.length;
-  const expectedIds = [80, 82, 83, 84, 97, 98];
+  const expectedIds = [80, 82, 83, 84, 97, 98, 99];
   const executed = recorded.filter((row) => row.origin !== "legacy");
   if (
     recorded.some(

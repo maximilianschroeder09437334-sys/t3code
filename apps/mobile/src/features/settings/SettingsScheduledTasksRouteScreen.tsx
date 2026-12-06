@@ -1,6 +1,12 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  groupScheduledTasks,
+  isFinishedOnceTask,
+  isManuallyArchivedTask,
+  scheduledTaskArchiveAction,
+} from "@t3tools/client-runtime/scheduled-task-archive";
+import {
   AuthOrchestrationOperateScope,
   clampManagedRuntimeMode,
   managedCapabilityDenial,
@@ -1495,6 +1501,10 @@ function EnvironmentTasks({
     label: "scheduled task enabled",
     reportFailure: false,
   });
+  const setArchived = useAtomCommand(serverEnvironment.setScheduledTaskArchived, {
+    label: "scheduled task archive",
+    reportFailure: false,
+  });
   const runNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
     label: "scheduled task run",
     reportFailure: false,
@@ -1503,6 +1513,8 @@ function EnvironmentTasks({
     label: "scheduled task delete",
     reportFailure: false,
   });
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const groups = visibleTasks === undefined ? null : groupScheduledTasks(visibleTasks);
   const selectDetail = useSelectWorkspaceDetail();
   const failure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -1510,15 +1522,152 @@ function EnvironmentTasks({
     }
   };
 
-  const act = async (task: ScheduledTask, action: "run" | "toggle" | "delete") => {
+  const act = async (task: ScheduledTask, action: "run" | "toggle" | "delete" | "archive") => {
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
     const result =
       action === "run"
         ? await runNow({ environmentId, input: { id: task.id } })
         : action === "toggle"
           ? await setEnabled({ environmentId, input: { id: task.id, enabled: !task.enabled } })
-          : await remove({ environmentId, input: { id: task.id } });
-    failure(`Could not ${action === "toggle" ? "update" : action} task`, result);
+          : action === "archive"
+            ? await setArchived({
+                environmentId,
+                input: { id: task.id, archived: !isManuallyArchivedTask(task) },
+              })
+            : await remove({ environmentId, input: { id: task.id } });
+    failure(
+      `Could not ${action === "toggle" || action === "archive" ? "update" : action} task`,
+      result,
+    );
+  };
+
+  const renderTask = (task: ScheduledTask, index: number) => {
+    const archiveAction = scheduledTaskArchiveAction(task);
+    const finished = isFinishedOnceTask(task);
+    const archivedByHand = isManuallyArchivedTask(task);
+    return (
+      <View
+        key={task.id}
+        className={
+          index === 0
+            ? "flex-row items-start gap-1 px-4 py-3"
+            : "flex-row items-start gap-1 border-t border-border-subtle px-4 py-3"
+        }
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${task.title}`}
+          onPress={() => {
+            onEdit(task);
+          }}
+          className="min-w-0 flex-1 gap-1 active:opacity-70"
+        >
+          <Text textRole="body" className="text-foreground" numberOfLines={1}>
+            {task.title}
+          </Text>
+          <Text className="text-sm text-foreground-muted" numberOfLines={2}>
+            {describeSchedule(task, tasks.data?.timeZone)}
+            {archivedByHand
+              ? " · Archived"
+              : finished
+                ? " · Finished"
+                : !task.enabled
+                  ? " · Paused"
+                  : task.nextRunAt
+                    ? ` · ${formatNextScheduledTaskRun(task.nextRunAt, now)}`
+                    : ""}
+          </Text>
+          {task.blockedByPolicy ? (
+            <Text className="text-sm text-foreground-muted" numberOfLines={2}>
+              {task.blockedByPolicy}
+            </Text>
+          ) : null}
+          {task.lastRunError ? (
+            <Text className="text-sm text-danger-foreground" numberOfLines={2}>
+              Last run failed: {task.lastRunError}
+            </Text>
+          ) : null}
+        </Pressable>
+        <Menu
+          actions={[
+            { id: "edit", title: "Edit" },
+            ...(task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
+              ? [{ id: "thread", title: "Open thread" }]
+              : []),
+            ...(archivedByHand || finished
+              ? []
+              : [
+                  {
+                    id: "toggle",
+                    title: task.enabled ? "Pause" : "Resume",
+                    attributes: { disabled: !canOperate },
+                  },
+                ]),
+            ...(task.schedule.type === "webhook"
+              ? []
+              : [
+                  {
+                    id: "run",
+                    title: finished ? "Run again" : "Run now",
+                    attributes: { disabled: !canOperate },
+                  },
+                ]),
+            ...(archiveAction
+              ? [
+                  {
+                    id: "archive",
+                    title: archiveAction.label,
+                    attributes: { disabled: !canOperate },
+                  },
+                ]
+              : []),
+            {
+              id: "delete",
+              title: "Delete",
+              attributes: { destructive: true, disabled: !canOperate },
+            },
+          ]}
+          onPressAction={({ nativeEvent }) => {
+            const action = nativeEvent.event;
+            if (action === "edit") {
+              onEdit(task);
+            } else if (action === "thread" && task.threadId !== null) {
+              selectDetail({
+                name: "Thread",
+                params: {
+                  environmentId: String(environmentId),
+                  threadId: String(task.threadId),
+                },
+              });
+            } else if (action === "delete") {
+              Dialog.alert("Delete task?", task.title, [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Delete",
+                  style: "destructive",
+                  onPress: () => void act(task, "delete"),
+                },
+              ]);
+            } else if (action === "toggle" || action === "run" || action === "archive") {
+              void act(task, action);
+            }
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Actions for ${task.title}`}
+            className="h-11 w-11 items-center justify-center"
+          >
+            <SymbolView
+              name="ellipsis"
+              size={18}
+              tintColorClassName="accent-icon"
+              type="monochrome"
+            />
+          </Pressable>
+        </Menu>
+      </View>
+    );
   };
 
   return (
@@ -1543,106 +1692,44 @@ function EnvironmentTasks({
           {projectIds === null ? "No scheduled tasks yet." : "No tasks in this project."}
         </Text>
       ) : (
-        visibleTasks?.map((task, index) => (
-          <View
-            key={task.id}
-            className={
-              index === 0
-                ? "flex-row items-start gap-1 px-4 py-3"
-                : "flex-row items-start gap-1 border-t border-border-subtle px-4 py-3"
-            }
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Edit ${task.title}`}
-              onPress={() => {
-                onEdit(task);
-              }}
-              className="min-w-0 flex-1 gap-1 active:opacity-70"
-            >
-              <Text textRole="body" className="text-foreground" numberOfLines={1}>
-                {task.title}
-              </Text>
-              <Text className="text-sm text-foreground-muted" numberOfLines={2}>
-                {describeSchedule(task, tasks.data?.timeZone)}
-                {!task.enabled
-                  ? " · Paused"
-                  : task.nextRunAt
-                    ? ` · ${formatNextScheduledTaskRun(task.nextRunAt, now)}`
-                    : ""}
-              </Text>
-              {task.blockedByPolicy ? (
-                <Text className="text-sm text-foreground-muted" numberOfLines={2}>
-                  {task.blockedByPolicy}
-                </Text>
-              ) : null}
-              {task.lastRunError ? (
-                <Text className="text-sm text-danger-foreground" numberOfLines={2}>
-                  Last run failed: {task.lastRunError}
-                </Text>
-              ) : null}
-            </Pressable>
-            <Menu
-              actions={[
-                { id: "edit", title: "Edit" },
-                ...(task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
-                  ? [{ id: "thread", title: "Open thread" }]
-                  : []),
-                {
-                  id: "toggle",
-                  title: task.enabled ? "Pause" : "Resume",
-                  attributes: { disabled: !canOperate },
-                },
-                ...(task.schedule.type === "webhook"
-                  ? []
-                  : [{ id: "run", title: "Run now", attributes: { disabled: !canOperate } }]),
-                {
-                  id: "delete",
-                  title: "Delete",
-                  attributes: { destructive: true, disabled: !canOperate },
-                },
-              ]}
-              onPressAction={({ nativeEvent }) => {
-                const action = nativeEvent.event;
-                if (action === "edit") {
-                  onEdit(task);
-                } else if (action === "thread" && task.threadId !== null) {
-                  selectDetail({
-                    name: "Thread",
-                    params: {
-                      environmentId: String(environmentId),
-                      threadId: String(task.threadId),
-                    },
-                  });
-                } else if (action === "delete") {
-                  Dialog.alert("Delete task?", task.title, [
-                    { text: "Cancel", style: "cancel" },
-                    {
-                      text: "Delete",
-                      style: "destructive",
-                      onPress: () => void act(task, "delete"),
-                    },
-                  ]);
-                } else if (action === "toggle" || action === "run") {
-                  void act(task, action);
-                }
-              }}
-            >
+        <>
+          {groups !== null && groups.upcoming.length === 0 ? (
+            <Text className="p-4 text-base text-foreground-muted">
+              Nothing is scheduled to run. Finished and archived tasks are in the Archive.
+            </Text>
+          ) : null}
+          {groups?.upcoming.map(renderTask)}
+          {groups !== null && groups.archive.length > 0 ? (
+            <>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Actions for ${task.title}`}
-                className="h-11 w-11 items-center justify-center"
+                accessibilityState={{ expanded: archiveOpen }}
+                accessibilityLabel="Archive"
+                onPress={() => setArchiveOpen((value) => !value)}
+                className={
+                  groups.upcoming.length === 0
+                    ? "flex-row items-center gap-2 px-4 py-3 active:opacity-70"
+                    : "flex-row items-center gap-2 border-t border-border-subtle px-4 py-3 active:opacity-70"
+                }
               >
                 <SymbolView
-                  name="ellipsis"
-                  size={18}
-                  tintColorClassName="accent-icon"
-                  type="monochrome"
+                  name={archiveOpen ? "chevron.down" : "chevron.right"}
+                  size={14}
+                  tintColorClassName="accent-chevron"
                 />
+                <Text textRole="body" className="text-foreground-muted">
+                  Archive · {groups.archive.length}
+                </Text>
+                {groups.archiveFailed > 0 ? (
+                  <Text className="text-sm text-danger-foreground">
+                    {groups.archiveFailed} failed
+                  </Text>
+                ) : null}
               </Pressable>
-            </Menu>
-          </View>
-        ))
+              {archiveOpen ? groups.archive.map((task) => renderTask(task, 1)) : null}
+            </>
+          ) : null}
+        </>
       )}
     </SettingsSection>
   );

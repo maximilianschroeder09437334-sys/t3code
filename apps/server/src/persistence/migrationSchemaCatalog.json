@@ -1607,6 +1607,12 @@
       "name": "usage_limit_history_recorded",
       "tbl_name": "usage_limit_history",
       "sql": "CREATE INDEX usage_limit_history_recorded ON usage_limit_history (recorded_at)"
+    },
+    {
+      "type": "table",
+      "name": "scheduled_task_archive",
+      "tbl_name": "scheduled_task_archive",
+      "sql": "CREATE TABLE scheduled_task_archive (\n    task_id TEXT PRIMARY KEY NOT NULL,\n    archived_at TEXT NOT NULL\n  )"
     }
   ],
   "histories": {
@@ -2269,6 +2275,7 @@
     "custom84": [257, 258, 259, 260, 261],
     "custom97": [263, 264],
     "custom98": [265, 266, 267],
+    "custom99": [268],
     "nofts69": [
       45, 46, 5, 6, 0, 1, 2, 3, 85, 86, 87, 14, 43, 58, 79, 55, 17, 42, 44, 59, 60, 53, 10, 11, 180,
       183, 88, 89, 191, 192, 193, 194, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
