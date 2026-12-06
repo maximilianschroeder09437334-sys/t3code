@@ -1,9 +1,14 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const persisted = vi.hoisted(() => ({ title: "" }));
 const openMenu = vi.hoisted(() => vi.fn());
+const predecessorsState = vi.hoisted(() => ({ entries: [] as ReadonlyArray<unknown> }));
+vi.mock(import("../../state/entities"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useThreadPredecessors: (() => predecessorsState.entries) as never,
+}));
 vi.mock(import("../../state/session"), async (importOriginal) => ({
   ...(await importOriginal()),
   useEnvironmentScope: () => true,
@@ -24,7 +29,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { render, stubGlobal } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
-function header(title: string) {
+function header(title: string, onOpenThread: (threadId: ThreadId) => void = () => {}) {
   return (
     <>
       <ChatHeader
@@ -34,7 +39,7 @@ function header(title: string) {
         isServerThread
         activeProject={null}
         parentThreadLink={null}
-        onOpenThread={() => {}}
+        onOpenThread={onOpenThread}
         rightPanelOpen={false}
         onNewThreadInProject={() => {}}
       />
@@ -109,4 +114,27 @@ it("leads the breadcrumb with a Home button that opens Home", async () => {
   expect(screen.router?.state.location.pathname).toBe("/env/thread");
   await screen.getByRole("button", { name: "Home" }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/"));
+});
+
+it("lists earlier threads from the title and opens the one clicked", async () => {
+  const environmentId = EnvironmentId.make("environment");
+  predecessorsState.entries = [
+    { environmentId, threadId: ThreadId.make("p1"), finishing: false, text: "Newest earlier" },
+    { environmentId, threadId: ThreadId.make("p0"), finishing: false, text: "Oldest earlier" },
+  ];
+  using _reset = { [Symbol.dispose]: () => void (predecessorsState.entries = []) };
+  const onOpenThread = vi.fn();
+  await using screen = await render(header("Chain head", onOpenThread));
+  const title = screen.getByRole("button", { name: "Earlier threads for Chain head" });
+  await title.click();
+
+  const list = page.getByRole("list", { name: "Earlier threads" });
+  const items = list.getByRole("button");
+  await expect.element(items.nth(0)).toHaveTextContent("Newest earlier");
+  await expect.element(items.nth(1)).toHaveTextContent("Oldest earlier");
+
+  await items.nth(1).click();
+  expect(onOpenThread).toHaveBeenCalledExactlyOnceWith("p0");
+  await expect.element(list).not.toBeInTheDocument();
+  expect(openMenu).not.toHaveBeenCalled();
 });
