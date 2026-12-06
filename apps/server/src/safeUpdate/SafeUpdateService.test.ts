@@ -113,28 +113,41 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const sent: Array<Message> = [];
   const launched: Array<SafeUpdateService.WatchdogLaunch> = [];
   let launchFails = false;
-  let steerFails = false;
+  // "refused": the turn ended before the steer. "unclear": it failed after it may have landed.
+  let steerFails: false | "refused" | "unclear" = false;
   let elevated = false;
   let resumedQueues = 0;
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
     // A steer into a running turn; recorded next to the queued messages, as a steer_active one.
     sendToThread: (input) =>
-      steerFails
-        ? Effect.die("steer refused")
-        : Effect.sync(() => {
-            sent.push({
-              type: "message.dispatch",
-              commandId: input.commandId,
+      steerFails === "refused"
+        ? Effect.fail(
+            new ThreadManagementService.ThreadManagementNoSteerableRunError({
               threadId: input.threadId,
-              messageId: input.messageId,
-              text: input.text,
-              attachments: [],
-              dispatchMode: { type: "steer_active", targetRunId: input.expectedRunId! },
-              createdBy: input.createdBy,
-              creationSource: input.creationSource,
-            } as Message);
-            return {} as never;
-          }),
+              mode: "steer",
+            }),
+          )
+        : steerFails === "unclear"
+          ? Effect.fail(
+              new ThreadManagementService.ThreadManagementDurableRunProjectionError({
+                threadId: input.threadId,
+                messageId: input.messageId,
+              }),
+            )
+          : Effect.sync(() => {
+              sent.push({
+                type: "message.dispatch",
+                commandId: input.commandId,
+                threadId: input.threadId,
+                messageId: input.messageId,
+                text: input.text,
+                attachments: [],
+                dispatchMode: { type: "steer_active", targetRunId: input.expectedRunId! },
+                createdBy: input.createdBy,
+                creationSource: input.creationSource,
+              } as Message);
+              return {} as never;
+            }),
     listActiveShellIndex: () =>
       Effect.sync(() =>
         Array.from(shells.values(), (entry) => ({
@@ -272,8 +285,8 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     failLaunch: () => {
       launchFails = true;
     },
-    failSteer: () => {
-      steerFails = true;
+    failSteer: (how: "refused" | "unclear" = "refused") => {
+      steerFails = how;
     },
     setElevated: (value: boolean) => {
       elevated = value;
@@ -589,7 +602,18 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         }),
     );
 
-    it.effect("falls back to a queued message when steering into the turn fails", () =>
+    it.effect("does not queue a second copy when the steer failed after it may have landed", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        h.failSteer("unclear");
+        const { service } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        yield* service.step;
+        expect(h.sent.filter((m) => m.threadId === A)).toEqual([]);
+      }),
+    );
+
+    it.effect("falls back to a queued message when steering into the turn is refused", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER), running(A)]);
         h.failSteer();

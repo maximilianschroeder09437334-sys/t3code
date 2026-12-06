@@ -400,18 +400,30 @@ const startup = Effect.gen(function* () {
     nowMs: DateTime.toEpochMillis(yield* DateTime.now),
     relaunchedByWatchdog: Option.isSome(yield* UpdateRelaunchConfig),
   });
-  if (Option.isSome(updateNotice)) {
+  // "Open anyway" is the way out when the notice is wrong (a lock a crashed update left behind).
+  const openAnyway = Option.isSome(updateNotice)
+    ? yield* (yield* ElectronDialog.ElectronDialog)
+        .showMessageBox({
+          type: "info",
+          title: "T3 is updating",
+          message: DesktopUpdateNotice.updateNoticeMessage(updateNotice.value),
+          detail: "Still closed long after that? Choose Open anyway.",
+          buttons: [...DesktopUpdateNotice.UPDATE_NOTICE_BUTTONS],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        })
+        .pipe(
+          Effect.map((result) => result.response === DesktopUpdateNotice.OPEN_ANYWAY_RESPONSE),
+          Effect.orElseSucceed(() => false),
+        )
+    : true;
+  if (Option.isSome(updateNotice) && openAnyway) {
+    yield* logStartupInfo("safe update notice shown; opening anyway on request");
+  }
+  if (!openAnyway) {
     yield* logStartupInfo("safe update in progress; not starting a second T3");
     yield* Ref.set((yield* DesktopState.DesktopState).quitting, true);
-    yield* (yield* ElectronDialog.ElectronDialog)
-      .showMessageBox({
-        type: "info",
-        title: "T3 is updating",
-        message: DesktopUpdateNotice.updateNoticeMessage(updateNotice.value),
-        buttons: ["OK"],
-        noLink: true,
-      })
-      .pipe(Effect.ignore);
     yield* (yield* DesktopShutdown.DesktopShutdown).request;
     yield* electronApp.quit;
     return;

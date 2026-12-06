@@ -100,6 +100,43 @@ describe("DesktopUpdateNotice", () => {
     }),
   );
 
+  it.effect(
+    "never keeps T3 shut after an update ended any way (rolled back, failed, cancelled)",
+    () =>
+      Effect.gen(function* () {
+        for (const phase of ["done", "rolled_back", "failed", "cancelled"]) {
+          const notice = yield* withRuntime({
+            "updating.lock": lock(),
+            "u1/go.json": JSON.stringify({ backAt: BACK_AT }),
+            "u1/status.json": JSON.stringify({ phase, outcome: "rolled_back" }),
+          });
+          assert.isTrue(Option.isNone(notice), phase);
+        }
+      }),
+  );
+
+  it.effect("treats a lock older than one hour as left over from a crash", () =>
+    Effect.gen(function* () {
+      const lockedAt = Date.parse("2026-12-06T17:25:00.000Z");
+      const fresh = yield* withRuntime(
+        { "updating.lock": lock() },
+        { nowMs: lockedAt + DesktopUpdateNotice.LOCK_MAX_AGE_MS - 60_000 },
+      );
+      assert.isTrue(Option.isSome(fresh));
+      const stale = yield* withRuntime(
+        { "updating.lock": lock() },
+        { nowMs: lockedAt + DesktopUpdateNotice.LOCK_MAX_AGE_MS + 60_000 },
+      );
+      assert.isTrue(Option.isNone(stale));
+      assert.strictEqual(DesktopUpdateNotice.LOCK_MAX_AGE_MS, 60 * 60_000);
+    }),
+  );
+
+  it("offers Open anyway as the second dialog button", () => {
+    assert.deepStrictEqual([...DesktopUpdateNotice.UPDATE_NOTICE_BUTTONS], ["OK", "Open anyway"]);
+    assert.strictEqual(DesktopUpdateNotice.OPEN_ANYWAY_RESPONSE, 1);
+  });
+
   it.effect("ignores an unreadable or unsafe lock", () =>
     Effect.gen(function* () {
       assert.isTrue(Option.isNone(yield* withRuntime({ "updating.lock": "not json" })));

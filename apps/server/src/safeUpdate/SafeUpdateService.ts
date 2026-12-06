@@ -42,6 +42,16 @@ import { UPDATE_WATCHDOG_PS1 } from "./watchdogScript.ts";
 const isSafeUpdateError = Schema.is(Intent.SafeUpdateError);
 const MINUTE = 60_000;
 
+/** Steer failures that mean the message never landed, so a queued copy is the only copy. */
+const STEER_REFUSALS: ReadonlySet<string> = new Set([
+  // The turn ended (or another one started) between the snapshot and the steer.
+  "ThreadManagementNoSteerableRunError",
+  "ThreadManagementThreadNotInterruptibleError",
+  "OrchestratorCommandRejectedError",
+  "OrchestratorCommandPreviouslyRejectedError",
+]);
+const isSteerRefusal = (error: { readonly _tag: string }) => STEER_REFUSALS.has(error._tag);
+
 export interface SafeUpdateStartInput {
   /** Absent when the user started the update from Settings. */
   readonly issuingThreadId?: ThreadId;
@@ -311,11 +321,15 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
               creationSource: "server",
             })
             .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("safe update: steering failed, queueing instead", {
+              // Only a clear refusal means the steer never landed. Anything else (a timeout, a
+              // projection read after the accept) may have delivered it, so a queued copy would
+              // be a second one; it is reported as undelivered and the retry reuses this command
+              // id, which the orchestrator answers from its receipt.
+              Effect.catchIf(isSteerRefusal, (error) =>
+                Effect.logWarning("safe update: steering refused, queueing instead", {
                   threadId,
                   kind,
-                  cause,
+                  reason: error._tag,
                 }).pipe(Effect.andThen(queued(":queued"))),
               ),
             );
@@ -1328,9 +1342,9 @@ export const hostLayer = Layer.effect(
                 "$arg = '--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $env:T3_WATCHDOG_SCRIPT + '\" -PlanFile \"' + $env:T3_WATCHDOG_PLAN + '\" -WatchdogScript \"' + $env:T3_WATCHDOG_TARGET + '\"'",
                 "$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $arg",
                 "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes ([int]$env:T3_WATCHDOG_LIMIT_MINUTES))",
-                // Limited cannot see or close an elevated T3; the principal matches this server's level.
-                "$principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel $env:T3_WATCHDOG_RUN_LEVEL",
-                "Register-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK -Action $action -Settings $settings -Principal $principal -Force | Out-Null",
+                // Limited cannot see or close an elevated T3, so an elevated server asks for Highest.
+                // A normal server keeps the default (Limited) registration it always used.
+                "if ($env:T3_WATCHDOG_RUN_LEVEL -eq 'Highest') { $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Highest; Register-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK -Action $action -Settings $settings -Principal $principal -Force | Out-Null } else { Register-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK -Action $action -Settings $settings -Force | Out-Null }",
                 "Start-ScheduledTask -TaskName $env:T3_WATCHDOG_TASK",
               ].join("; "),
               {

@@ -10,8 +10,23 @@ import * as Schema from "effect/Schema";
  */
 export const UPDATE_RELAUNCH_ENV = "T3_UPDATE_WATCHDOG_RELAUNCH";
 
-/** A lock older than this is left over from a crashed watchdog, not an update in progress. */
-const LOCK_MAX_AGE_MS = 3 * 60 * 60_000;
+/**
+ * A lock older than this is left over from a crashed watchdog, not an update in progress. Matches
+ * the keepalive's limit (scripts/safe-update/keepalive.ps1); a real update takes minutes.
+ */
+export const LOCK_MAX_AGE_MS = 60 * 60_000;
+
+/**
+ * Status phases after which the update is over. The watchdog ends every update with `done` (the
+ * outcome says how); the rest are the server's own end states, accepted so an older or newer
+ * watchdog never keeps T3 shut.
+ */
+const FINISHED_PHASES: ReadonlySet<string> = new Set([
+  "done",
+  "rolled_back",
+  "failed",
+  "cancelled",
+]);
 
 // The watchdog writes `updating.lock` right before it closes T3; the server wrote `go.json`.
 const Lock = Schema.Struct({ id: Schema.String, at: Schema.String });
@@ -62,7 +77,8 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
 
   const dir = path.join(input.runtimeDir, lock.value.id);
   const status = (yield* read(path.join(dir, "status.json"))).pipe(Option.flatMap(decodeStatus));
-  if (Option.isSome(status) && status.value.phase === "done") return Option.none<UpdateNotice>();
+  if (Option.isSome(status) && FINISHED_PHASES.has(status.value.phase))
+    return Option.none<UpdateNotice>();
 
   const go = (yield* read(path.join(dir, "go.json"))).pipe(Option.flatMap(decodeGo));
   const backAt = go.pipe(
@@ -74,6 +90,10 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
 });
 
 const pad = (value: number) => String(value).padStart(2, "0");
+
+/** Dialog buttons: "OK" leaves; "Open anyway" starts T3 when the notice is wrong (a stuck lock). */
+export const UPDATE_NOTICE_BUTTONS = ["OK", "Open anyway"] as const;
+export const OPEN_ANYWAY_RESPONSE = UPDATE_NOTICE_BUTTONS.indexOf("Open anyway");
 
 /** The wording of the small dialog: the same sentence the banner and the toast use. */
 export function updateNoticeMessage(notice: UpdateNotice): string {
