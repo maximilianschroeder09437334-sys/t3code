@@ -40,10 +40,14 @@ function period(cycle: UsageCycle) {
 
 export function UsageCyclesSection({
   environments,
+  showFiveHour = true,
 }: {
   readonly environments: readonly UsageLimitHistoryEnvironment[];
+  /** The 5-hour tab shows only while a 5-hour limit is active. */
+  readonly showFiveHour?: boolean;
 }) {
-  const [kind, setKind] = useState<UsageCycleKind>("weekly");
+  const [pickedKind, setKind] = useState<UsageCycleKind>("weekly");
+  const kind = pickedKind === "session" && !showFiveHour ? "weekly" : pickedKind;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   // Fixed, so the window keeps one cache key; cycles older than the usage window show no totals.
   const [window] = useState(() => makeWindow(USAGE_DAYS));
@@ -72,11 +76,13 @@ export function UsageCyclesSection({
             if (value === "weekly" || value === "session" || value === "other") setKind(value);
           }}
         >
-          {(Object.keys(KIND_LABEL) as UsageCycleKind[]).map((value) => (
-            <Toggle key={value} value={value}>
-              {KIND_LABEL[value]}
-            </Toggle>
-          ))}
+          {(Object.keys(KIND_LABEL) as UsageCycleKind[])
+            .filter((value) => showFiveHour || value !== "session")
+            .map((value) => (
+              <Toggle key={value} value={value}>
+                {KIND_LABEL[value]}
+              </Toggle>
+            ))}
         </ToggleGroup>
       </div>
       {groups.length === 0 ? (

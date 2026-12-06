@@ -266,6 +266,7 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as ChatUsage from "./usage/ChatUsage.ts";
 import * as UsageBudgetService from "./usage/UsageBudgetService.ts";
 import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
+import * as UsageResetPlanBoardPost from "./usage/ResetPlanBoardPost.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -2763,9 +2764,21 @@ export const layerWsRpc = (
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            const previousResetPlans = nextPatch.usageResetPlans
+              ? (yield* serverSettings.getSettings).usageResetPlans
+              : undefined;
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            if (previousResetPlans) {
+              // Agents learn about a newly scheduled reset from the board; a failed post is only logged.
+              yield* UsageResetPlanBoardPost.announceResetPlans(
+                UsageResetPlanBoardPost.newlyScheduledResetPlans(
+                  previousResetPlans,
+                  nextPatch.usageResetPlans,
+                ),
+              );
+            }
             return ServerSettings.redactServerSettingsForClient(settings, settingsClient);
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,

@@ -5,14 +5,44 @@ import {
   collectLimitPools,
   displayLimitWindows,
   formatDuration,
+  hasActiveSessionLimit,
+  type LimitPoolWindow,
   paceRemainingPercent,
   poolWindowResetCredits,
 } from "@t3tools/shared/usageLimits";
+import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { environmentPresentations } from "../../state/presentation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { ResetCreditBadge } from "./ResetCreditBadge";
+import { ResetMarker, resetMarkerFor } from "./ResetMarker";
+import { useAccountResetPlan } from "./useAccountResetPlan";
+
+/** The bar with the red reset marker the Usage page shows, read from the same plan. */
+function BarWithMarker(props: {
+  readonly member: LimitPoolWindow["members"][number] | undefined;
+  readonly now: number;
+  readonly children: ReactNode;
+}) {
+  const account = props.member?.account;
+  const plan = useAccountResetPlan(account?.redeem?.environmentId, account?.key ?? "");
+  const marker =
+    props.member === undefined
+      ? null
+      : resetMarkerFor(
+          props.member.window,
+          plan,
+          props.member.account.limits.resetCredits,
+          props.now,
+        );
+  return (
+    <View className={marker ? "relative mb-5" : "relative"}>
+      {props.children}
+      {marker ? <ResetMarker percent={marker.percent} label={marker.label} /> : null}
+    </View>
+  );
+}
 
 export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: number }) {
   const selectTab = useSelectWorkspaceTab();
@@ -21,8 +51,11 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
   const now = useNowMinuteMs();
   const accounts = collectLimitAccounts(presentations);
   const pools = collectLimitPools(accounts, now);
+  const fiveHourActive = hasActiveSessionLimit(accounts, now);
   const rows = pools.flatMap((pool) =>
-    displayLimitWindows(pool).map((window) => ({ driver: pool.driver, window })),
+    displayLimitWindows(pool)
+      .filter((window) => window.kind !== "session" || fiveHourActive)
+      .map((window) => ({ driver: pool.driver, window })),
   );
   if (rows.length === 0) return null;
   return (
@@ -63,18 +96,23 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
                 {Math.round(window.remainingPercent)}%{stale ? " stale" : ""}
               </Text>
             </View>
-            <View className="h-1.5 overflow-hidden rounded-full bg-subtle">
-              <View
-                className="h-full rounded-full bg-foreground"
-                style={{ width: `${Math.max(0, Math.min(100, window.remainingPercent))}%` }}
-              />
-              {pace === null ? null : (
+            <BarWithMarker
+              member={window.members.length === 1 ? window.members[0] : undefined}
+              now={now}
+            >
+              <View className="h-1.5 overflow-hidden rounded-full bg-subtle">
                 <View
-                  className="absolute top-0 bottom-0 w-0.5 bg-primary"
-                  style={{ left: `${Math.max(0, Math.min(99, pace))}%` }}
+                  className="h-full rounded-full bg-foreground"
+                  style={{ width: `${Math.max(0, Math.min(100, window.remainingPercent))}%` }}
                 />
-              )}
-            </View>
+                {pace === null ? null : (
+                  <View
+                    className="absolute top-0 bottom-0 w-0.5 bg-primary"
+                    style={{ left: `${Math.max(0, Math.min(99, pace))}%` }}
+                  />
+                )}
+              </View>
+            </BarWithMarker>
           </View>
         );
       })}

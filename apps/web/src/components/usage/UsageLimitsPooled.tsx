@@ -6,18 +6,21 @@ import {
   collectLimitPools,
   cursorUsageWindowDetails,
   displayLimitWindows,
+  showsPoolWindow,
+  formatPacePerHour,
   formatResetsIn,
+  formatResetStamp,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
   paceRemainingPercent,
-  plannedPaceOf,
-  plannedPaceRemainingPercent,
-  plannedResetAt,
+  plannedResetPace,
+  RESET_PACE_LABEL,
   remainingPercent,
   type ResetCreditChoice,
   resetCreditChoices,
+  resetCreditCountForWindow,
 } from "@t3tools/shared/usageLimits";
 import type { UsageResetPlan } from "@t3tools/contracts";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
@@ -48,7 +51,9 @@ import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../u
 import {
   PaceIcon,
   ResetCreditDialog,
+  ResetMarker,
   barColor,
+  resetMarkerFor,
   usePaceMark,
   useResetCredit,
   useResetPlan,
@@ -159,10 +164,8 @@ function SegmentPopover({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const remaining = remainingPercent(window);
   const timeLeft = paceRemainingPercent(window, now);
-  const plannedAt = plannedResetAt(window, plan, now);
-  const plannedLeft =
-    plannedAt === null ? null : plannedPaceRemainingPercent(window, plannedAt, now);
-  const plannedPace = plannedAt === null ? null : plannedPaceOf(window, plannedAt, now);
+  const marker = resetMarkerFor(window, plan, account.limits.resetCredits, now);
+  const plannedPace = marker ? plannedResetPace(window, marker.at, now) : null;
   const resetsIn = formatResetsIn(window, now);
   const where =
     account.environments.length > 0
@@ -206,13 +209,11 @@ function SegmentPopover({
           </Row>
         ) : null}
         {timeLeft !== null ? <Row label="Even pace">{timeLeft}% left by now</Row> : null}
-        {plannedAt !== null && plannedLeft !== null && plan ? (
-          <Row label="Planned pace">
-            <span className="inline-flex items-center gap-1.5">
-              {plannedLeft}% left by now (reset at{" "}
-              {formatUpcomingTimestamp(plan.plannedAt, timestampFormat, now)})
-              {plannedPace ? <PaceIcon pace={plannedPace} /> : null}
-            </span>
+        {marker ? <Row label="Planned">{formatResetStamp(marker.at)}</Row> : null}
+        {plannedPace ? (
+          <Row label="Pace">
+            {formatPacePerHour(plannedPace.ratePerHour)} to the reset
+            {plannedPace.status ? ` · ${RESET_PACE_LABEL[plannedPace.status]}` : ""}
           </Row>
         ) : null}
         {reset && reset.restoresPercent > 0 ? (
@@ -376,11 +377,9 @@ function SegmentTriggers({
   const remaining = remainingPercent(window);
   const timeLeft = paceRemainingPercent(window, now);
   const [segmentRef, paceMark] = usePaceMark(timeLeft);
-  const plannedAt = plannedResetAt(window, plan, now);
-  const plannedLeft =
-    plannedAt === null ? null : plannedPaceRemainingPercent(window, plannedAt, now);
+  const marker = resetMarkerFor(window, plan, account.limits.resetCredits, now);
   const resetsIn = formatResetsIn(window, now);
-  const credits = account.limits.resetCredits?.availableCount ?? 0;
+  const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
   return (
     <>
       <PopoverTrigger
@@ -392,8 +391,12 @@ function SegmentTriggers({
             ref={segmentRef}
             type="button"
             style={{ gridColumn: index, gridRow: 1, ...paceMark?.gappedTrack }}
-            aria-label={`${account.displayName ?? (account.email ? accountInitials(account.email) : account.driver)}: ${remaining}% left${resetsIn ? `, ${resetsIn}` : ""}${timeLeft === null ? "" : `, ${timeLeft}% of the window left`}${credits ? `, ${credits} reset ${credits === 1 ? "credit" : "credits"} banked` : ""}`}
-            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
+            aria-label={`${account.displayName ?? (account.email ? accountInitials(account.email) : account.driver)}: ${remaining}% left${resetsIn ? `, ${resetsIn}` : ""}${timeLeft === null ? "" : `, ${timeLeft}% of the window left`}${credits ? `, ${credits} reset ${credits === 1 ? "credit" : "credits"} banked` : ""}${marker ? `, ${marker.label.toLowerCase()} planned` : ""}`}
+            className={cn(
+              "relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8",
+              // Room above the bar for the marker's label.
+              marker && "mt-6",
+            )}
           />
         }
       >
@@ -424,13 +427,7 @@ function SegmentTriggers({
             style={paceMark.tick}
           />
         ) : null}
-        {paceMark && plannedLeft !== null ? (
-          <span
-            aria-hidden
-            className="absolute inset-y-1 w-0.5 -translate-x-1/2 rounded-full border border-dashed border-foreground bg-transparent"
-            style={{ left: `clamp(3px, ${plannedLeft}%, calc(100% - 3px))` }}
-          />
-        ) : null}
+        {marker ? <ResetMarker percent={marker.percent} label={marker.label} /> : null}
         <span
           aria-hidden
           className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden"
@@ -490,7 +487,7 @@ function LegendRow({
   const { account, window } = payload;
   const remaining = remainingPercent(window);
   const resetsIn = formatResetsIn(window, now);
-  const credits = account.limits.resetCredits?.availableCount ?? 0;
+  const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
   return (
     <PopoverTrigger
       handle={popover}
@@ -626,7 +623,7 @@ function PoolWindowCard({
 function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: number }) {
   const color = barColor(pool.driver);
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
-  const windows = displayLimitWindows(pool);
+  const windows = displayLimitWindows(pool).filter((window) => showsPoolWindow(window, now));
   return (
     <section className="flex flex-col gap-3">
       <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">

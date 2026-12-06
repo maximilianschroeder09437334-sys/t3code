@@ -82,7 +82,7 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { ChatUsageSection } from "./ChatUsageSection";
 import { UsageCyclesSection } from "./UsageCyclesSection";
 import { UsageLimitHistorySection } from "./UsageLimitHistorySection";
-import { UsageLimitsSection } from "./UsageLimits";
+import { UsageLimitsSection, useFiveHourLimitActive } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart, type UsageChartMetric } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
@@ -231,6 +231,7 @@ export function UsagePage() {
   const limitEstimatesRef = useRef<LimitEstimatesHandle>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
+  const fiveHourActive = useFiveHourLimitActive();
   const refreshingRef = useRef(false);
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
@@ -579,7 +580,7 @@ export function UsagePage() {
         enabled={showingShare}
         selectedEnvironmentIds={selectedEnvironmentIds}
         hiddenProviders={hiddenProviders}
-        measure={preferences.limitMeasure ?? "weekly"}
+        measure={fiveHourActive ? (preferences.limitMeasure ?? "weekly") : "weekly"}
         planSettings={preferences.estimatePlans ?? {}}
         onMeasureChange={(limitMeasure) => updatePreferences({ limitMeasure })}
         onPlanChange={(provider, planId) => {
@@ -720,6 +721,7 @@ function UsageOverview({
     (provider) => providersWithData.has(provider) || loading.providers.has(provider),
   );
   const estimates = useLimitEstimates();
+  const fiveHourActive = useFiveHourLimitActive();
   // Phones show one share column, so it is the selected window's.
   const shareColumns = modelShareColumns(estimates?.measure ?? "weekly");
   // Only Claude Code and Codex have estimates; the Usage view leaves other providers out.
@@ -941,7 +943,7 @@ function UsageOverview({
                 }}
               >
                 <Toggle value="weekly">Weekly</Toggle>
-                <Toggle value="session">5-hour</Toggle>
+                {fiveHourActive ? <Toggle value="session">5-hour</Toggle> : null}
               </ToggleGroup>
             </div>
           )}
@@ -1227,6 +1229,7 @@ function UsageOverview({
         )}
       />
       <UsageCyclesSection
+        showFiveHour={fiveHourActive}
         environments={selectedEnvironments.filter(
           (environment) => environment.isConnected && environment.canReadDiagnostics,
         )}

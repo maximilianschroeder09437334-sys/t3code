@@ -5,7 +5,11 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 
 type Children = { children?: ReactNode };
 
-const state = vi.hoisted(() => ({ presentations: new Map<string, unknown>() }));
+const state = vi.hoisted(() => ({
+  presentations: new Map<string, unknown>(),
+  plan: undefined as unknown,
+}));
+vi.mock("./useAccountResetPlan", () => ({ useAccountResetPlan: () => state.plan }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => state.presentations }));
 vi.mock("../../state/presentation", () => ({
   environmentPresentations: { presentationsWithProvidersAtom: {} },
@@ -16,8 +20,14 @@ vi.mock("../layout/workspace/useSelectWorkspaceTab", () => ({
 }));
 vi.mock("react-native", () => ({
   Pressable: ({ children }: Children) => <div role="button">{children}</div>,
-  View: ({ children, accessibilityLabel }: Children & { accessibilityLabel?: string }) => (
-    <div aria-label={accessibilityLabel}>{children}</div>
+  View: ({
+    children,
+    accessibilityLabel,
+    testID,
+  }: Children & { accessibilityLabel?: string; testID?: string }) => (
+    <div aria-label={accessibilityLabel} data-testid={testID}>
+      {children}
+    </div>
   ),
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
@@ -32,13 +42,18 @@ afterEach(() => {
 });
 
 const checkedAt = "2026-12-06T11:59:00.000Z";
-const window = (id: string, label: string) => ({
+const window = (
+  id: string,
+  label: string,
+  kind = "weekly",
+  resetsAt = "2026-12-09T12:00:00.000Z",
+) => ({
   id,
-  kind: "weekly",
+  kind,
   label,
   usedPercent: 25,
-  windowDurationMins: 10080,
-  resetsAt: "2026-12-09T12:00:00.000Z",
+  windowDurationMins: kind === "session" ? 300 : 10080,
+  resetsAt,
 });
 const option = (label: string, availableCount: number) => ({
   creditId: label,
@@ -48,7 +63,7 @@ const option = (label: string, availableCount: number) => ({
   expiresAt: "2026-12-10T22:00:00.000Z",
 });
 
-function setClaude(resetCredits: unknown) {
+function setClaude(resetCredits: unknown, extraWindows: unknown[] = []) {
   state.presentations = new Map([
     [
       "env-1",
@@ -73,6 +88,7 @@ function setClaude(resetCredits: unknown) {
                 windows: [
                   window("seven_day", "Weekly"),
                   window("seven_day_fable", "Weekly · Fable"),
+                  ...extraWindows,
                 ],
                 resetCredits,
               },
@@ -105,6 +121,34 @@ it("prints no account line or reset text and badges the bar each credit refills"
   expect(text).not.toContain("Fable reset");
   const badges = [...container.querySelectorAll("[aria-label$='reset credit banked']")];
   expect(badges).toHaveLength(2);
+});
+
+const twoCredits = {
+  availableCount: 2,
+  options: [option("Weekly reset", 1), option("Fable reset", 1)],
+};
+
+it("marks only the limit the planned credit refills, with the day and time", async () => {
+  state.plan = { creditId: "Weekly reset", plannedAt: "2026-12-07T09:00:00.000Z" };
+  setClaude(twoCredits);
+  const container = await mount();
+  const markers = [...container.querySelectorAll("[data-testid='reset-marker']")];
+  expect(markers).toHaveLength(1);
+  expect(markers[0]?.textContent).toMatch(/^Reset [A-Z][a-z]{2} \d{2}:\d{2}$/);
+  state.plan = { creditId: "Fable reset", plannedAt: "2026-12-07T09:00:00.000Z" };
+  const fable = await mount();
+  expect(fable.querySelectorAll("[data-testid='reset-marker']")).toHaveLength(1);
+  state.plan = undefined;
+  const none = await mount();
+  expect(none.querySelectorAll("[data-testid='reset-marker']")).toHaveLength(0);
+});
+
+it("hides the 5-hour bar unless a 5-hour limit is running", async () => {
+  state.plan = undefined;
+  setClaude(undefined, [window("five_hour", "5-hour", "session", "2026-12-06T10:00:00.000Z")]);
+  expect((await mount()).textContent).not.toContain("5-hour");
+  setClaude(undefined, [window("five_hour", "5-hour", "session", "2026-12-06T14:00:00.000Z")]);
+  expect((await mount()).textContent).toContain("5-hour");
 });
 
 it("shows no badge without banked credits", async () => {

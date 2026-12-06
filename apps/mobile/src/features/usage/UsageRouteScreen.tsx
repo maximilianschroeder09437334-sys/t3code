@@ -38,7 +38,7 @@ import {
   usageSourceMessages,
 } from "@t3tools/shared/usageFormat";
 import { use, useRef, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -56,7 +56,7 @@ import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitsPooled";
-import type { UsageChartMetric } from "./usageChartData";
+import { buildChartDays, type UsageChartMetric } from "./usageChartData";
 import { useLimitEstimates } from "./useLimitEstimates";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 
@@ -514,12 +514,26 @@ function ChartCard(props: {
   const colors = useProviderColors();
   const hasActivity = props.daily.some((period) => period.totalTokens > 0);
   const [fillHeight, setFillHeight] = useState(0);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const height = props.fill ? Math.max(fillHeight, props.height) : props.height;
+  const selected =
+    selectedDay === null
+      ? undefined
+      : buildChartDays(props.days, props.daily, metric).find((day) => day.day === selectedDay);
+  const formatValue = (value: number) =>
+    metric === "cost" ? formatUsd(value) : formatTokens(value);
   const chart = hasActivity ? (
-    <UsageDailyChart days={props.days} daily={props.daily} metric={metric} height={height} />
+    <UsageDailyChart
+      days={props.days}
+      daily={props.daily}
+      metric={metric}
+      height={height}
+      selectedDay={selected?.day ?? null}
+      onSelectDay={setSelectedDay}
+    />
   ) : (
     <View style={{ height }} className="items-center justify-center">
-      <Text className="text-base text-foreground-muted">No activity in this window.</Text>
+      <Text className="text-base text-foreground-muted">No activity in this window yet.</Text>
     </View>
   );
 
@@ -545,6 +559,45 @@ function ChartCard(props: {
       ) : (
         chart
       )}
+
+      {selected ? (
+        <View className="gap-1.5 rounded-xl bg-subtle px-3 py-2.5" accessibilityLiveRegion="polite">
+          <View className="flex-row items-baseline justify-between gap-3">
+            <Text className="text-sm font-t3-medium text-foreground">
+              {props.isPast24Hours
+                ? formatHourShort(selected.day, props.timeZone)
+                : formatDayShort(selected.day)}
+            </Text>
+            <Text className="text-sm font-t3-medium tabular-nums text-foreground">
+              {formatValue(selected.total)}
+            </Text>
+          </View>
+          {selected.values
+            .filter((entry) => entry.value > 0)
+            .map((entry) => (
+              <View key={entry.provider} className="flex-row items-center justify-between gap-3">
+                <View className="flex-row items-center gap-1.5">
+                  <View
+                    className="size-2 rounded-full"
+                    style={{ backgroundColor: colors[entry.provider] }}
+                  />
+                  <Text className="text-xs text-foreground-muted">
+                    {PROVIDER_LABEL[entry.provider]}
+                  </Text>
+                </View>
+                <Text className="text-xs tabular-nums text-foreground-muted">
+                  {formatValue(entry.value)}
+                </Text>
+              </View>
+            ))}
+          {selected.total === 0 ? (
+            <Text className="text-xs text-foreground-muted">No activity in this period.</Text>
+          ) : null}
+        </View>
+      ) : hasActivity && Platform.OS !== "ios" ? (
+        // The iOS chart (UsageDailyChart.ios.tsx) has no tap details, so only other platforms hint at it.
+        <Text className="text-xs text-foreground-tertiary">Tap the graph for details.</Text>
+      ) : null}
 
       <View className="gap-2">
         <View className="flex-row items-center justify-between">
@@ -585,13 +638,13 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
         {metric === "cost" ? "Raw token cost" : "Processed tokens"}
       </Text>
       <Text className="text-4xl font-t3-bold tabular-nums text-foreground">
-        {metric === "cost" ? `${formatUsd(merged.costUsd)}*` : formatTokens(merged.totalTokens)}
+        {metric === "cost" ? formatUsd(merged.costUsd) : formatTokens(merged.totalTokens)}
       </Text>
-      <Text className="text-sm text-foreground-muted">
-        {metric === "cost"
-          ? "* if billed at full API rate"
-          : `Across ${formatCount(merged.sessions)} sessions`}
-      </Text>
+      {metric === "cost" ? null : (
+        <Text className="text-sm text-foreground-muted">
+          Across {formatCount(merged.sessions)} sessions
+        </Text>
+      )}
     </View>
   );
 }

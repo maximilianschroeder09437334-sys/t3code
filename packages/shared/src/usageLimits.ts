@@ -768,8 +768,13 @@ export function plannedResetAt(
   window: ServerProviderUsageWindow,
   plan: UsageResetPlan | undefined,
   now: number,
+  credits?: ServerProviderResetCredits,
 ): number | null {
   if (!plan || window.kind !== "weekly") return null;
+  // A reset marks only the limit its credit refills: a Weekly credit not Weekly · Fable, and the reverse.
+  // A plan whose credit is gone (used or expired) marks nothing instead of falling back to Weekly.
+  const creditLabel = resetPlanCreditLabel(credits, plan.creditId);
+  if (creditLabel === null || !resetCreditRefillsWindow(creditLabel, window)) return null;
   const resetsAt = resetMillis(window);
   const planned = Date.parse(plan.plannedAt);
   if (resetsAt === null || !Number.isFinite(planned) || planned <= now || planned > resetsAt) {
@@ -790,14 +795,24 @@ const RESET_PLAN_WINDOW_SLACK = HOUR;
 // Another device may have just replaced a passed plan; only clear plans that passed long ago.
 const RESET_PLAN_CLEAR_AFTER = DAY;
 
-/** Whether a reset can be planned at this time: after now and no later than the window's reset. */
+/**
+ * Whether a reset can be planned at this time: after now, no later than the window's reset and,
+ * when known, no later than the credit's expiry.
+ */
 export function canPlanResetAt(
   window: ServerProviderUsageWindow,
   atMs: number,
   now: number,
+  expiresAtMs: number | null = null,
 ): boolean {
   const resetsAt = resetMillis(window);
-  return resetsAt !== null && Number.isFinite(atMs) && atMs > now && atMs <= resetsAt;
+  return (
+    resetsAt !== null &&
+    Number.isFinite(atMs) &&
+    atMs > now &&
+    atMs <= resetsAt &&
+    (expiresAtMs === null || atMs <= expiresAtMs)
+  );
 }
 
 /** The plan to store for a reset at `atMs`, tied to this window so a later window ignores it. */
@@ -843,6 +858,216 @@ export function plannedPaceOf(
 ): LimitPace | null {
   const elapsed = plannedElapsedShare(window, plannedAt, now);
   return elapsed === null ? null : paceOfShares(window.usedPercent, elapsed);
+}
+
+/** Whether any account has a 5-hour limit running now; the 5-hour views show only then. */
+export function hasActiveSessionLimit(accounts: readonly LimitAccount[], now: number): boolean {
+  return accounts.some((account) =>
+    account.limits.windows.some(
+      (window) => window.kind === "session" && showsLimitWindow(window, now),
+    ),
+  );
+}
+
+/** Whether a bar shows: every limit except a 5-hour one that is not running now. */
+export function showsLimitWindow(window: ServerProviderUsageWindow, now: number): boolean {
+  if (window.kind !== "session") return true;
+  const resetsAt = resetMillis(window);
+  return resetsAt !== null && resetsAt > now;
+}
+
+/** A pooled bar shows unless it is a 5-hour bar none of whose accounts has it running. */
+export function showsPoolWindow(window: LimitPoolWindow, now: number): boolean {
+  return window.kind !== "session" || window.members.some((m) => showsLimitWindow(m.window, now));
+}
+
+/** How far the measured burn rate may differ from the pace the reset allows and still count as on pace. */
+export const RESET_PACE_TOLERANCE = 0.15;
+// A burn rate over the first minutes of a window says little; leave the verdict out until an hour has passed.
+const RESET_PACE_MIN_ELAPSED_HOURS = 1;
+
+/** "ahead" spends faster than the pace to the reset allows; "behind" spends slower. */
+export type ResetPaceStatus = "ahead" | "on" | "behind";
+
+export const RESET_PACE_LABEL: Readonly<Record<ResetPaceStatus, string>> = {
+  ahead: "Ahead",
+  on: "On pace",
+  behind: "Behind",
+};
+
+export const RESET_PACE_MEANING: Readonly<Record<ResetPaceStatus, string>> = {
+  ahead: "Ahead: spending faster than the pace to the reset.",
+  on: "On pace: spending about as fast as the pace to the reset.",
+  behind: "Behind: spending slower than the pace to the reset.",
+};
+
+/** The % of the limit that may be spent per hour to last until the reset. */
+export function pacePerHour(remainingPercent: number, hoursToReset: number): number | null {
+  if (!Number.isFinite(remainingPercent) || !Number.isFinite(hoursToReset) || hoursToReset <= 0) {
+    return null;
+  }
+  return Math.max(0, remainingPercent) / hoursToReset;
+}
+
+export function resetPaceStatus(burnPerHour: number, allowedPerHour: number): ResetPaceStatus {
+  if (allowedPerHour <= 0) return burnPerHour > 0 ? "ahead" : "on";
+  const ratio = burnPerHour / allowedPerHour;
+  if (ratio > 1 + RESET_PACE_TOLERANCE) return "ahead";
+  if (ratio < 1 - RESET_PACE_TOLERANCE) return "behind";
+  return "on";
+}
+
+export function formatPacePerHour(ratePerHour: number): string {
+  return `${ratePerHour.toFixed(2)} %/h`;
+}
+
+export interface PlannedResetPace {
+  readonly hoursToReset: number;
+  /** % per hour the remaining quota allows until the planned reset. */
+  readonly ratePerHour: number;
+  /** % per hour spent since the window began, or null before there is enough history. */
+  readonly burnPerHour: number | null;
+  readonly status: ResetPaceStatus | null;
+}
+
+/** Pace to a planned reset: remaining % / hours until it, compared with how fast the window has been spent. */
+export function plannedResetPace(
+  window: ServerProviderUsageWindow,
+  plannedAt: number,
+  now: number,
+): PlannedResetPace | null {
+  if (!Number.isFinite(plannedAt) || plannedAt <= now) return null;
+  const hoursToReset = (plannedAt - now) / HOUR;
+  const used = Math.max(0, Math.min(100, window.usedPercent));
+  const ratePerHour = pacePerHour(100 - used, hoursToReset);
+  if (ratePerHour === null) return null;
+  const resetsAt = resetMillis(window);
+  const duration = window.windowDurationMins;
+  let burnPerHour: number | null = null;
+  if (resetsAt !== null && duration !== undefined && duration > 0) {
+    const elapsedHours = (now - (resetsAt - duration * MINUTE)) / HOUR;
+    if (elapsedHours >= RESET_PACE_MIN_ELAPSED_HOURS) burnPerHour = used / elapsedHours;
+  }
+  return {
+    hoursToReset,
+    ratePerHour,
+    burnPerHour,
+    status: burnPerHour === null ? null : resetPaceStatus(burnPerHour, ratePerHour),
+  };
+}
+
+const RESET_STAMP_PARTS = ["weekday", "day", "month", "hour", "minute"] as const;
+
+/** "Tue 8 Dec 09:00" (24 h, English); `timeZone` defaults to the device's. */
+export function formatResetStamp(atMs: number, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    ...(timeZone ? { timeZone } : {}),
+  }).formatToParts(DateTime.toDateUtc(DateTime.makeUnsafe(atMs)));
+  const value = (type: (typeof RESET_STAMP_PARTS)[number]) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("weekday")} ${value("day")} ${value("month")} ${value("hour")}:${value("minute")}`;
+}
+
+/** The short label on the bar's reset marker: "Reset Tue 09:00". */
+export function formatResetMarkerLabel(atMs: number, timeZone?: string): string {
+  const [weekday = "", , , time = ""] = formatResetStamp(atMs, timeZone).split(" ");
+  return `Reset ${weekday} ${time}`;
+}
+
+/**
+ * Whether a banked reset credit with this label refills this usage window: a Weekly credit the weekly
+ * bar, a Fable credit the Fable bar, a 5-hour credit the session bar and a Full credit both of those.
+ */
+export function resetCreditRefillsWindow(
+  creditLabel: string,
+  window: Pick<ServerProviderUsageWindow, "kind" | "label">,
+): boolean {
+  const weekly = window.kind === "weekly";
+  // Provider labels: scoped weekly bars are "Weekly · <model>" (e.g. "Weekly · Fable"); a renamed label falls back to the weekly bar.
+  const scoped = weekly && window.label.includes("·");
+  const fable = scoped && /fable/i.test(window.label);
+  const weeklyBar = weekly && !scoped;
+  const label = creditLabel.toLowerCase();
+  if (label.includes("fable")) return fable;
+  if (label.includes("5-hour")) return window.kind === "session";
+  if (label.includes("full")) return window.kind === "session" || weeklyBar;
+  return weeklyBar;
+}
+
+/**
+ * The label of the credit a plan uses: "" for a plan without a credit (the Weekly bar), null when
+ * the plan names a credit that is no longer offered.
+ */
+function resetPlanCreditLabel(
+  credits: ServerProviderResetCredits | undefined,
+  creditId: string | undefined,
+): string | null {
+  // Without a known credit list the plan belongs to the plain Weekly bar.
+  const options = credits?.options;
+  if (creditId === undefined || options === undefined) return "";
+  return options.find((option) => option.creditId === creditId)?.label ?? null;
+}
+
+/** The weekly window a planned reset with this credit would reset, or null when none applies. */
+export function resetPlanTargetWindow<Window extends ServerProviderUsageWindow>(
+  credits: ServerProviderResetCredits | undefined,
+  creditId: string | undefined,
+  windows: ReadonlyArray<Window>,
+): (Window & { readonly resetsAt: string }) | null {
+  const label = resetPlanCreditLabel(credits, creditId);
+  if (label === null) return null;
+  const target = windows.find(
+    (window): window is Window & { readonly resetsAt: string } =>
+      window.kind === "weekly" &&
+      window.resetsAt !== undefined &&
+      resetCreditRefillsWindow(label, window),
+  );
+  return target ?? null;
+}
+
+/** When the credit this plan uses stops being redeemable, in ms, or null when unknown. */
+export function resetCreditExpiryMs(
+  credits: ServerProviderResetCredits | undefined,
+  creditId: string | undefined,
+): number | null {
+  if (!credits) return null;
+  const expiries = (
+    credits.options
+      ? credits.options
+          .filter((o) => (creditId === undefined ? o.availableCount > 0 : o.creditId === creditId))
+          .map((o) => o.expiresAt)
+      : [credits.nextExpiresAt]
+  )
+    .map((at) => (at === undefined ? Number.NaN : Date.parse(at)))
+    .filter((at) => Number.isFinite(at));
+  return expiries.length === 0 ? null : Math.min(...expiries);
+}
+
+/**
+ * The default time for a planned reset: the middle of the billing period, never after the credit's
+ * expiry or the window's own reset. Once that middle has passed it is the middle of what is left.
+ */
+export function midwayResetAt(
+  window: ServerProviderUsageWindow,
+  expiresAtMs: number | null,
+  now: number,
+): number | null {
+  const resetsAt = resetMillis(window);
+  if (resetsAt === null || resetsAt <= now) return null;
+  const duration = window.windowDurationMins;
+  const middle =
+    duration !== undefined && duration > 0 ? resetsAt - (duration * MINUTE) / 2 : Number.NaN;
+  const base = middle > now ? middle : now + (resetsAt - now) / 2;
+  const limit = Math.min(resetsAt, expiresAtMs ?? Number.POSITIVE_INFINITY);
+  if (limit <= now) return null;
+  const at = Math.min(Math.ceil(base / MINUTE) * MINUTE, limit);
+  return at > now ? at : null;
 }
 
 export interface SuggestedResetCredit {
@@ -1220,23 +1445,14 @@ export function resetCreditCountForWindow(
   window: Pick<ServerProviderUsageWindow, "kind" | "label">,
 ): number {
   if (!credits) return 0;
-  const weekly = window.kind === "weekly";
-  // Provider labels: scoped weekly bars are "Weekly · <model>" (e.g. "Weekly · Fable"); a renamed label falls back to 0.
-  const scoped = weekly && window.label.includes("·");
-  const fable = scoped && /fable/i.test(window.label);
-  const weeklyBar = weekly && !scoped;
-  if (!credits.options) return weeklyBar ? credits.availableCount : 0;
-  return credits.options.reduce((total, option) => {
-    const label = option.label.toLowerCase();
-    const refills = label.includes("fable")
-      ? fable
-      : label.includes("5-hour")
-        ? window.kind === "session"
-        : label.includes("full")
-          ? window.kind === "session" || weeklyBar
-          : weeklyBar;
-    return refills ? total + option.availableCount : total;
-  }, 0);
+  if (!credits.options) {
+    return window.kind === "weekly" && !window.label.includes("·") ? credits.availableCount : 0;
+  }
+  return credits.options.reduce(
+    (total, option) =>
+      resetCreditRefillsWindow(option.label, window) ? total + option.availableCount : total,
+    0,
+  );
 }
 
 /** `resetCreditCountForWindow` summed over the accounts pooled into one bar. */
