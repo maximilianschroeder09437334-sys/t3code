@@ -1,8 +1,5 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  threadHeldLabel,
-  type EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/models";
+import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -29,13 +26,11 @@ import {
   FolderPlusIcon,
   HomeIcon,
   LayersIcon,
-  ListChecksIcon,
   LoaderCircleIcon,
   PauseIcon,
   SearchIcon,
   SquarePenIcon,
 } from "lucide-react";
-import { isElectron } from "../../env";
 import {
   LAST_USED_PROJECT_STORAGE_KEY,
   lastUsedProjectKeySchema,
@@ -67,7 +62,6 @@ import {
   ComboboxTrigger,
 } from "../ui/combobox";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ComposerControl } from "../chat/ComposerControl";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
@@ -75,7 +69,7 @@ import { environmentThreadDetails, threadEnvironment } from "../../state/threads
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { HomeSnoozeMenu } from "./HomeSnoozeMenu";
 import { HomeParkedSections } from "./HomeParkedSections";
-import { HomeChecklist } from "./HomeChecklist";
+import { HomeHeaderBar } from "./HomeHeaderBar";
 import { SidebarUsage } from "../sidebar/SidebarUsage";
 import {
   deriveHomeParkedThreads,
@@ -120,7 +114,6 @@ const OTHER_PROJECTS_KEY = "__other__";
 const PROJECT_SELECTION_STORAGE_KEY = "t3code:home-project-selection:v1";
 const projectSelectionSchema = Schema.Array(Schema.String);
 const NO_PROJECTS: ReadonlyArray<string> = [];
-const SHOW_CHECKLIST_STORAGE_KEY = "t3code:home-show-checklist:v1";
 const SHOW_FINISHED_CHECKLIST_STORAGE_KEY = "t3code:home-checklist-show-finished:v1";
 const CHECKLIST_VIEW_STORAGE_KEY = "t3code:home-checklist-view:v1";
 const checklistViewSchema = Schema.Literals(["now", "workstream"]);
@@ -166,11 +159,6 @@ export function HomeView() {
     PROJECT_SELECTION_STORAGE_KEY,
     NO_PROJECTS,
     projectSelectionSchema,
-  );
-  const [showChecklist, setShowChecklist] = useLocalStorage(
-    SHOW_CHECKLIST_STORAGE_KEY,
-    false,
-    Schema.Boolean,
   );
   const [checklistShowFinished, setChecklistShowFinished] = useLocalStorage(
     SHOW_FINISHED_CHECKLIST_STORAGE_KEY,
@@ -365,12 +353,22 @@ export function HomeView() {
               />
             ))
         : null}
-      <WorkspacePageHeader electron={isElectron}>
-        <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
-          <HomeIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          Home
-        </span>
-      </WorkspacePageHeader>
+      <HomeHeaderBar
+        checklist={{
+          environmentIds: checklistEnvironmentIds,
+          projectTitles: selectedProjectTitles,
+          showFinished: checklistShowFinished,
+          onShowFinishedChange: setChecklistShowFinished,
+          mode: checklistView,
+          onModeChange: setChecklistView,
+          threads,
+          onOpenThread: (thread) =>
+            void router.navigate({
+              to: "/$environmentId/$threadId",
+              params: { environmentId: thread.environmentId, threadId: thread.id },
+            }),
+        }}
+      />
       <header className="shrink-0 px-6 pt-5">
         <div className="mx-auto w-full max-w-(--chat-content-max-width)">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -378,21 +376,6 @@ export function HomeView() {
               <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
               <p className="mt-1 text-sm text-muted-foreground">
                 <HomeCountSummary counts={counts} doneLabel="done since you looked" />
-                {homeCountSegments(counts, { done: "done since you looked" }).length > 0
-                  ? " · "
-                  : null}
-                <button
-                  type="button"
-                  aria-pressed={showChecklist}
-                  onClick={() => setShowChecklist(!showChecklist)}
-                  className={cn(
-                    "inline-flex items-center gap-1 align-bottom underline-offset-2 hover:underline",
-                    showChecklist ? "font-medium text-foreground underline" : "text-foreground",
-                  )}
-                >
-                  <ListChecksIcon className="size-3.5" aria-hidden="true" />
-                  Checklist
-                </button>
               </p>
             </div>
             <label className="flex h-8 w-full max-w-58 items-center gap-2 rounded-lg border border-border/70 bg-background px-2.5 text-sm text-muted-foreground focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring sm:w-58">
@@ -440,23 +423,6 @@ export function HomeView() {
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-44 pt-6 scrollbar-gutter-both">
         <div className="mx-auto w-full max-w-(--chat-content-max-width) space-y-7">
-          {showChecklist ? (
-            <HomeChecklist
-              environmentIds={checklistEnvironmentIds}
-              projectTitles={selectedProjectTitles}
-              showFinished={checklistShowFinished}
-              onShowFinishedChange={setChecklistShowFinished}
-              mode={checklistView}
-              onModeChange={setChecklistView}
-              threads={threads}
-              onOpenThread={(thread) =>
-                void router.navigate({
-                  to: "/$environmentId/$threadId",
-                  params: { environmentId: thread.environmentId, threadId: thread.id },
-                })
-              }
-            />
-          ) : null}
           {sections.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">
               {search || projectsFiltered ? "Nothing matches." : "Nothing on Home right now."}

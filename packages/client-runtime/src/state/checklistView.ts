@@ -289,3 +289,8 @@ export function pageWorkstreamRows(
 export function nextChecklistLimit(current: number): number {
   return current + CHECKLIST_VIEW_CONFIG.moreStep;
 }
+
+/** Items still to do or running that the user has not hidden, for the Checklist pill's count. */
+export function countOpenChecklistItems(items: ReadonlyArray<ChecklistItem>): number {
+  return items.filter((item) => !item.hidden && !isFinishedChecklistItem(item)).length;
+}
