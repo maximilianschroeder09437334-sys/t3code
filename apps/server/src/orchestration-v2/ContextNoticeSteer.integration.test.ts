@@ -36,6 +36,9 @@ import {
   contextRolloverNoticeId,
 } from "./ContextRollover.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import * as EventSink from "./EventSink.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { usageBudgetNoticeId, usageBudgetNoticeMessage } from "../usage/UsageBudgetNoticeText.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -634,4 +637,75 @@ it.effect("inlines once after a restart lost Claude's read of an offered notice 
 
 it.effect("neither inlines nor re-steers after a restart once Claude read the notice steer", () =>
   restartScenario(true),
+);
+
+it.effect(
+  "reads a usage budget notice recorded under a run once, at the start of its next run",
+  () =>
+    Effect.gen(function* () {
+      const input: ScenarioInput = { driverName: "codex", steer: "unsupported" };
+      const fake = yield* fakeProvider(input);
+      const { started, adapter } = fake;
+      yield* Effect.gen(function* () {
+        const { orchestrator, threadId, send, complete, create } = yield* threadDriver(fake, input);
+        const eventSink = yield* EventSink.EventSinkV2;
+        const ids = yield* IdAllocator.IdAllocatorV2.pipe(Effect.provide(IdAllocator.layer));
+        yield* create;
+        yield* send("Build it");
+        const firstRunId = started[0]!.runId;
+        const now = yield* DateTime.now;
+        const message = usageBudgetNoticeMessage({
+          usedPercent: 2.4,
+          limitPercent: 3,
+          threadCount: 2,
+          estimate: "plan",
+          threshold: 80,
+        });
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* ids.allocate.event({ threadId }),
+              type: "turn-item.updated",
+              threadId,
+              runId: firstRunId,
+              occurredAt: now,
+              payload: {
+                id: usageBudgetNoticeId("root", 80),
+                threadId,
+                runId: firstRunId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 0,
+                status: "completed",
+                title: "Usage budget",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                type: "system_notice",
+                level: "warning",
+                message,
+              },
+            },
+          ],
+        });
+        yield* complete;
+        yield* send("Next step");
+        assert.equal(occurrences(started.at(-1)!.message.text, message), 1);
+        yield* complete;
+        yield* send("One more");
+        assert.equal(occurrences(started.at(-1)!.message.text, message), 0);
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 3);
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "usage-budget-notice-inline" },
+            ProviderAdapterRegistry.layerSingle(adapter),
+            { runEffectWorker: false },
+          ),
+        ),
+      );
+    }),
 );

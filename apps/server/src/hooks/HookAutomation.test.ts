@@ -101,6 +101,20 @@ it.effect("deduplicates agent pings and prevents floods or pings after Stop", ()
         "Failure",
       );
       expect(receipts.size).toBe(3);
+      // A server ping is keyed by itself: a successor head is not pinged again for the same key.
+      rootStopped = false;
+      yield* TestClock.adjust("61 seconds");
+      yield* automation.notify(ThreadId.make("head-before"), {
+        ...ping,
+        key: "usage-budget:root:80",
+      });
+      yield* TestClock.adjust("61 seconds");
+      yield* automation.notify(ThreadId.make("head-after"), {
+        ...ping,
+        key: "usage-budget:root:80",
+      });
+      expect(receipts.size).toBe(4);
+      expect(destinations.at(-1)).toBe("head-before");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

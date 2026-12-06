@@ -15,6 +15,7 @@ import {
   limitShare,
   mainLimitWindow,
   parseRememberedCalibrations,
+  plansMissingOnServer,
   REMEMBERED_MAX_AGE_MS,
   rememberCalibrations,
   rememberedApplies,
@@ -118,6 +119,18 @@ describe("Claude Max 5x", () => {
     expect(resolvePlan("claude", "claude-ultra", "claude-max").plan.label).toBe(
       "Claude Max 20x / Ultra ($200)",
     );
+  });
+});
+
+describe("plansMissingOnServer", () => {
+  it("offers only the plans the server has no copy of", () => {
+    expect(
+      plansMissingOnServer({ claude: "claude-max-5x", codex: "codex-pro" }, { codex: "x" }),
+    ).toEqual({
+      claude: "claude-max-5x",
+    });
+    expect(plansMissingOnServer({ claude: undefined, other: "y" }, {})).toBeNull();
+    expect(plansMissingOnServer({ claude: "claude-pro" }, { claude: "claude-pro" })).toBeNull();
   });
 });
 

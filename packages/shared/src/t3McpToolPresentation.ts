@@ -365,10 +365,8 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     ["Install", "Installing", "Installed", "a T3 Code update"],
     "environment-update",
   ),
-  t3_update_eta: tool(
-    ["Report", "Reporting", "Reported", "an update ETA"],
-    "environment-update",
-  ),
+  t3_update_eta: tool(["Report", "Reporting", "Reported", "an update ETA"], "environment-update"),
+  t3_usage_budget: tool(["Read", "Reading", "Read", "the usage budget"], "environment-read"),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
   t3_thread_launch: tool(["Launch", "Launching", "Launched", "a project thread"], "thread-create"),

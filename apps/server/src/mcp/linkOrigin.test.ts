@@ -1,4 +1,5 @@
 import * as HookAutomation from "../hooks/HookAutomation.ts";
+import * as UsageBudgetService from "../usage/UsageBudgetService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -133,7 +134,8 @@ const layerTools = Layer.mergeAll(
     }),
   ),
   Layer.provide(
-    Layer.merge(
+    Layer.mergeAll(
+      Layer.mock(UsageBudgetService.UsageBudgetService)({}),
       Layer.mock(HookAutomation.HookAutomation)({
         emit: () => Effect.succeed({ allowed: true, messages: [] }),
       }),

@@ -1,5 +1,7 @@
 import { agentModelPolicy } from "../../../orchestration-v2/AgentModelPolicy.ts";
 import * as HookAutomation from "../../../hooks/HookAutomation.ts";
+import * as UsageBudgetService from "../../../usage/UsageBudgetService.ts";
+import { usageBudgetSummary } from "../../../usage/UsageBudgetNoticeText.ts";
 import {
   CommandId,
   MessageId,
@@ -658,6 +660,22 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           ),
         );
       return { recorded: true };
+    }),
+  ),
+  t3_usage_budget: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const { caller } = yield* readCaller();
+      if (caller === undefined)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "An active agent thread is required.",
+        });
+      const budgets = yield* UsageBudgetService.UsageBudgetService;
+      const { thread } = yield* budgets
+        .status({ threadId: caller.id })
+        .pipe(Effect.mapError(unavailable));
+      if (thread === undefined) return yield* unavailable();
+      return { summary: usageBudgetSummary(thread), status: thread };
     }),
   ),
   t3_hook_work: McpToolAccess.writesThreadScoped((input) =>

@@ -1543,6 +1543,7 @@ const CODEX_T3_FULL_ACCESS_TOOLS = {
   t3_hook_capabilities: { approval_mode: "approve" },
   t3_hook_test: { approval_mode: "approve" },
   t3_user_ping: { approval_mode: "approve" },
+  t3_usage_budget: { approval_mode: "approve" },
   t3_update_eta: { approval_mode: "approve" },
   t3_hook_stage_file: { approval_mode: "approve" },
   t3_hook_write_staged_file: { approval_mode: "approve" },

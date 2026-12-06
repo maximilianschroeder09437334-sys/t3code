@@ -90,6 +90,12 @@ export class HookAutomation extends Context.Service<
       owner: Owner,
       input: AgentPingInput,
     ) => Effect.Effect<void, HookAutomationError>;
+    /** A ping the server raises for a thread that has no running run, such as a usage budget notice.
+     * The key is the ping's whole identity, so the same key sent for another thread is not sent again. */
+    readonly notify: (
+      threadId: ThreadId,
+      input: AgentPingInput,
+    ) => Effect.Effect<void, HookAutomationError>;
     readonly work: (owner: Owner, input: HookWorkInput) => Effect.Effect<void, HookAutomationError>;
     readonly overview: (
       projectId: ProjectId,
@@ -242,46 +248,64 @@ const make = Effect.gen(function* () {
       isHookAutomationError(cause) ? cause : new HookAutomationError({ reason: "storage", cause }),
     ),
   );
-  const ping: HookAutomation["Service"]["ping"] = Effect.fn("HookAutomation.ping")(
-    function* (owner, input) {
-      return yield* lock.withPermits(1)(
-        Effect.gen(function* () {
-          const projection = yield* threads.getThreadRecords(owner.threadId, ["runs"]);
-          const source = projection.runs.find((run) => run.id === owner.runId);
-          if (source?.status !== "running")
-            return yield* new HookAutomationError({ reason: "stopped" });
-          const targetId = projection.thread.lineage?.rootThreadId ?? owner.threadId;
+  /** One ping per id, and per thread at most one a minute. */
+  const recordPing = Effect.fnUntraced(function* (
+    targetId: ThreadId,
+    id: string,
+    input: AgentPingInput,
+  ) {
+    const target = yield* threads.getThreadShell(targetId);
+    if (target === null) return yield* new HookAutomationError({ reason: "not-owned" });
+    if ("latestRunStopRequested" in target && target.latestRunStopRequested === true)
+      return yield* new HookAutomationError({ reason: "stopped" });
+    const commandId = CommandId.make(id);
+    if (yield* threads.hasReceipt(commandId)) return;
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    if (
+      target.agentPing !== undefined &&
+      target.agentPing !== null &&
+      now - target.agentPing.at < 60_000
+    )
+      return yield* new HookAutomationError({ reason: "rate-limited" });
+    yield* threads.dispatch({
+      type: "thread.metadata.update",
+      threadId: targetId,
+      commandId,
+      agentPing: { id, title: input.title, message: input.message, at: now },
+    });
+  });
+  const toAutomationError = (cause: unknown) =>
+    isHookAutomationError(cause) ? cause : new HookAutomationError({ reason: "storage", cause });
+  const ping: HookAutomation["Service"]["ping"] = Effect.fn("HookAutomation.ping")(function* (
+    owner,
+    input,
+  ) {
+    return yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        const projection = yield* threads.getThreadRecords(owner.threadId, ["runs"]);
+        const source = projection.runs.find((run) => run.id === owner.runId);
+        if (source?.status !== "running")
+          return yield* new HookAutomationError({ reason: "stopped" });
+        const targetId = projection.thread.lineage?.rootThreadId ?? owner.threadId;
+        if (targetId !== owner.threadId) {
           const target = yield* threads.getThreadShell(targetId);
-          if (
-            target === null ||
-            (targetId !== owner.threadId && target.projectId !== owner.projectId)
-          )
+          if (target === null || target.projectId !== owner.projectId)
             return yield* new HookAutomationError({ reason: "not-owned" });
-          if ("latestRunStopRequested" in target && target.latestRunStopRequested === true)
-            return yield* new HookAutomationError({ reason: "stopped" });
-          const id = `agent-ping:${owner.threadId}:${owner.runId}:${input.key}`;
-          const commandId = CommandId.make(id);
-          if (yield* threads.hasReceipt(commandId)) return;
-          const now = DateTime.toEpochMillis(yield* DateTime.now);
-          if (
-            target.agentPing !== undefined &&
-            target.agentPing !== null &&
-            now - target.agentPing.at < 60_000
-          )
-            return yield* new HookAutomationError({ reason: "rate-limited" });
-          yield* threads.dispatch({
-            type: "thread.metadata.update",
-            threadId: targetId,
-            commandId,
-            agentPing: { id, title: input.title, message: input.message, at: now },
-          });
-        }),
-      );
-    },
-    Effect.mapError((cause) =>
-      isHookAutomationError(cause) ? cause : new HookAutomationError({ reason: "storage", cause }),
-    ),
-  );
+        }
+        yield* recordPing(
+          targetId,
+          `agent-ping:${owner.threadId}:${owner.runId}:${input.key}`,
+          input,
+        );
+      }),
+    );
+  }, Effect.mapError(toAutomationError));
+  const notify: HookAutomation["Service"]["notify"] = Effect.fn("HookAutomation.notify")(function* (
+    threadId,
+    input,
+  ) {
+    return yield* lock.withPermits(1)(recordPing(threadId, `server-ping:${input.key}`, input));
+  }, Effect.mapError(toAutomationError));
   const work: HookAutomation["Service"]["work"] = Effect.fn("HookAutomation.work")(
     function* (owner, input) {
       const now = DateTime.toEpochMillis(yield* DateTime.now);
@@ -478,7 +502,16 @@ const make = Effect.gen(function* () {
     ),
   );
   yield* scheduler.register("hook-automation", runDue());
-  return HookAutomation.of({ ping, work, overview, resource, checkComputerUse, runDue, emit });
+  return HookAutomation.of({
+    ping,
+    notify,
+    work,
+    overview,
+    resource,
+    checkComputerUse,
+    runDue,
+    emit,
+  });
 });
 export const layer = Layer.effect(HookAutomation, make);
 

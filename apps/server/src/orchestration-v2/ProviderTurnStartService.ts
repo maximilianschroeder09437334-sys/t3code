@@ -83,6 +83,7 @@ import {
   contextNoticeSteerCommandId,
   contextNoticeSteerMessageId,
 } from "./ContextRollover.ts";
+import { isUsageBudgetNotice } from "../usage/UsageBudgetNoticeText.ts";
 import { unsentManualContinuationSource } from "./manualContinuation.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
@@ -2092,6 +2093,38 @@ export const layer: Layer.Layer<
           if (nudge?.runId === previousRun?.id && nudge !== null && !(yield* steeredBefore(nudge)))
             rolloverContext = contextHandoffNudgeMessage;
         }
+      }
+      if (!goalCommand) {
+        // A budget notice recorded under the run before this one is read once, at this turn's start.
+        const lastRun = projection.runs.findLast(
+          (previous) => previous.ordinal < run.ordinal && previous.startedAt !== null,
+        );
+        const budgetNotice =
+          lastRun === undefined
+            ? undefined
+            : yield* projectionStore
+                .getThreadRecords(input.threadId, ["turnItems"], {
+                  turnItemRunIds: [lastRun.id],
+                  turnItemTypes: ["system_notice"],
+                })
+                .pipe(
+                  // The notice is advice: a failed read starts the turn without it.
+                  Effect.map(({ turnItems }) =>
+                    turnItems.findLast((item) => isUsageBudgetNotice(item.id)),
+                  ),
+                  Effect.catchCause((cause) =>
+                    Cause.hasInterruptsOnly(cause)
+                      ? Effect.interrupt
+                      : Effect.logWarning("usage budget notice read failed", {
+                          threadId: input.threadId,
+                          cause,
+                        }).pipe(Effect.as(undefined)),
+                  ),
+                );
+        if (budgetNotice?.type === "system_notice")
+          rolloverContext = [rolloverContext, budgetNotice.message]
+            .filter((part) => part !== "")
+            .join("\n\n");
       }
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {

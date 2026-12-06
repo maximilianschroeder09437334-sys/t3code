@@ -92,6 +92,7 @@ import {
   LIMIT_MEASURE_LABEL,
   formatLimitShare,
   plansFor,
+  plansMissingOnServer,
   type EstimateProvider,
   type LimitMeasure,
 } from "@t3tools/shared/usageEstimate";
@@ -259,6 +260,35 @@ export function UsagePage() {
   });
 
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+
+  // A plan picked before the server kept a copy would never reach it, so it is written once.
+  const missingServerPlans = [...presentationsWithProviders].flatMap(
+    ([environmentId, presentation]) => {
+      if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(environmentId)) return [];
+      const missing = plansMissingOnServer(
+        preferences.estimatePlans ?? {},
+        presentation.serverConfig?.settings.usageEstimatePlans ?? {},
+      );
+      return missing !== null &&
+        presentation.serverConfig?.environment.capabilities.usageBudgets === true
+        ? [{ environmentId, missing }]
+        : [];
+    },
+  );
+  const syncedPlansRef = useRef(new Set<string>());
+  const syncEstimatePlans = useEffectEvent(() => {
+    for (const { environmentId, missing } of missingServerPlans) {
+      const key = `${environmentId}|${JSON.stringify(missing)}`;
+      if (syncedPlansRef.current.has(key)) continue;
+      if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) continue;
+      syncedPlansRef.current.add(key);
+      void updateSettings({ environmentId, input: { patch: { usageEstimatePlans: missing } } });
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a plan picked on this device to a server that has no copy, once per environment and plan
+  useEffect(() => {
+    syncEstimatePlans();
+  }, [JSON.stringify(missingServerPlans)]);
 
   const canReadDiagnostics = selectedEnvironments.some(
     (environment) => environment.canReadDiagnostics,

@@ -2,6 +2,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
   ESTIMATE_PROVIDERS,
+  plansMissingOnServer,
   rememberCalibrations,
   type EstimateProvider,
   type LimitMeasure,
@@ -18,7 +19,7 @@ import {
 } from "@t3tools/shared/usageLimitCalibration";
 import type { LimitEstimateView } from "@t3tools/shared/usageLimitText";
 import { AsyncResult } from "effect/reactivity";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { UsageEstimatePreferences } from "../../persistence/mobile-preferences";
 import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
@@ -109,6 +110,33 @@ export function useLimitEstimates(input: {
       }),
     });
   });
+  // A plan picked before the server kept a copy would never reach it, so it is written once.
+  const missingServerPlans = [...presentations].flatMap(([environmentId, presentation]) => {
+    if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(environmentId)) return [];
+    const missing = plansMissingOnServer(
+      stored?.plans ?? {},
+      presentation.serverConfig?.settings.usageEstimatePlans ?? {},
+    );
+    return missing !== null &&
+      presentation.serverConfig?.environment.capabilities.usageBudgets === true
+      ? [{ environmentId, missing }]
+      : [];
+  });
+  const syncedPlans = useRef(new Set<string>());
+  const syncEstimatePlans = useEffectEvent(() => {
+    for (const { environmentId, missing } of missingServerPlans) {
+      const key = `${environmentId}|${JSON.stringify(missing)}`;
+      if (syncedPlans.current.has(key)) continue;
+      if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) continue;
+      syncedPlans.current.add(key);
+      void updateSettings({ environmentId, input: { patch: { usageEstimatePlans: missing } } });
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a plan picked on this device to a server that has no copy, once per environment and plan
+  useEffect(() => {
+    if (enabled && loaded) syncEstimatePlans();
+  }, [enabled, loaded, JSON.stringify(missingServerPlans)]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stamps newly seen accounts once, so their since time stays fixed across renders and visits
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- the ledger is saved with the same effect that adopts it, so each new stamp is kept once

@@ -25,6 +25,7 @@ import {
   HookTestResult,
   HookResourceInput,
   HookWorkInput,
+  UsageBudgetStatus,
   AgentPingInput,
   HookResourceResult,
   HookDefinition,
@@ -53,6 +54,7 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as HookRegistry from "../../../hooks/HookRegistry.ts";
 import * as HookAutomation from "../../../hooks/HookAutomation.ts";
+import * as UsageBudgetService from "../../../usage/UsageBudgetService.ts";
 
 const shared = {
   success: Project,
@@ -166,6 +168,16 @@ const UserPingTool = Tool.make("t3_user_ping", {
   success: Schema.Struct({ recorded: Schema.Boolean }),
   dependencies: [...shared.dependencies, HookAutomation.HookAutomation],
 }).annotate(Tool.Destructive, true);
+const UsageBudgetTool = Tool.make("t3_usage_budget", {
+  ...shared,
+  description:
+    "Read this thread chain's usage budget: share of the weekly limit used by the chain (predecessors, successors and their subagents) against its budget, if one is set. Check it before choosing models and effort for big packets; slow down when it nears 100%. Budgets warn; nothing is blocked.",
+  parameters: Tool.EmptyParams,
+  success: Schema.Struct({ summary: Schema.String, status: UsageBudgetStatus }),
+  dependencies: [...shared.dependencies, UsageBudgetService.UsageBudgetService],
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const HookWorkTool = Tool.make("t3_hook_work", {
   ...shared,
   description:
@@ -318,6 +330,7 @@ export const ProjectToolkit = Toolkit.make(
   HookResourceTool,
   HookWorkTool,
   UserPingTool,
+  UsageBudgetTool,
   HookEventTool,
   HookStageFileTool,
   HookWriteStagedFileTool,

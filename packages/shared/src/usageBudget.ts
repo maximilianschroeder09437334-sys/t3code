@@ -23,6 +23,22 @@ export function budgetStatus(
   };
 }
 
+/** Shares of a budget that raise a notice: 50%, 80%, 100%, then every further 25%. */
+const USAGE_BUDGET_NOTICE_STEPS = [50, 80] as const;
+const USAGE_BUDGET_OVER_STEP = 25;
+
+/** The highest notice share of the budget used so far, or null while below the first. */
+export function usageBudgetNoticeThreshold(
+  usedPercent: number,
+  limitPercent: number,
+): number | null {
+  if (!(limitPercent > 0) || !(usedPercent > 0)) return null;
+  const share = Math.floor((usedPercent / limitPercent) * 100 + 1e-9);
+  if (share >= 100)
+    return 100 + Math.floor((share - 100) / USAGE_BUDGET_OVER_STEP) * USAGE_BUDGET_OVER_STEP;
+  return USAGE_BUDGET_NOTICE_STEPS.findLast((step) => share >= step) ?? null;
+}
+
 /** Reads "10", "10%" or "2.5" as a percent of the weekly limit, one decimal; null unless above 0 and at most 100. */
 export function parsePercentLimit(text: string): number | null {
   const match = /^(\d+(?:\.\d+)?)\s*%?$/.exec(text.trim());
