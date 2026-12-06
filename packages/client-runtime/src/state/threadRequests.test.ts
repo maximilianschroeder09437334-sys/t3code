@@ -330,21 +330,26 @@ describe("pending v2 questions", () => {
     ]);
   });
 
-  it("only marks asynchronous questions as dismissible", () => {
-    const live = {
+  it("marks live and asynchronous questions as dismissible, not lost ones", () => {
+    const withCapability = (
+      responseCapability: (typeof projection.runtimeRequests)[number]["responseCapability"],
+    ) => ({
       ...projection,
       runtimeRequests: projection.runtimeRequests.map((request) => ({
         ...request,
-        responseCapability: {
-          type: "live" as const,
-          providerSessionId: ProviderSessionId.make("live-session"),
-        },
+        responseCapability,
       })),
       turnItems: projection.turnItems.map((item) =>
         item.type === "user_input_request" ? { ...item, responseMode: undefined } : item,
       ),
-    };
-    expect(derivePendingThreadRequests(live).userInputs[0]?.dismissible).toBe(false);
+    });
+    const live = withCapability({
+      type: "live",
+      providerSessionId: ProviderSessionId.make("live-session"),
+    });
+    expect(derivePendingThreadRequests(live).userInputs[0]?.dismissible).toBe(true);
+    const lost = withCapability({ type: "not_resumable", reason: "The server restarted." });
+    expect(derivePendingThreadRequests(lost).userInputs[0]?.dismissible).toBe(false);
   });
 });
 

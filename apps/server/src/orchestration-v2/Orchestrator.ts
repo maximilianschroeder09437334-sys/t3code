@@ -88,6 +88,7 @@ import {
   ThreadId,
   TurnItemId,
   TrimmedNonEmptyString,
+  WAITING_SURVEY_ID_SUFFIX,
   managedRuntimeModeCeilingMessage,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -956,8 +957,6 @@ function delegatedTasksStopEffect(command: {
 const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 const SURVEY_CLOSED_ANSWER = "Maxi closed the survey without answering.";
 const SURVEY_LATE_ANSWER_PREFIX = "Answers to your earlier survey:";
-/** Marks the message-mode survey that replaces a live one when the user sends a normal message. */
-const WAITING_SURVEY_ID_SUFFIX = ":waiting";
 const surveyWaitingNote = (text: string, waitingRequestId: RuntimeRequestId) =>
   `Maxi did not use the survey and wrote a normal message instead: ${text}\n` +
   `The survey stays open for him and his answers will reach you later as a message. ` +

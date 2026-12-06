@@ -54,6 +54,7 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+import { surveyRootRequestId } from "@t3tools/client-runtime/state/pending-user-input";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { parseSideChatCommand, serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { type FolderDropTarget, folderDropTarget, resolveDroppedFolderPath } from "./folderDrop";
@@ -613,9 +614,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const holdingUserInput = incomingPendingUserInputs[0]
     ? heldRequestIds.has(incomingPendingUserInputs[0].requestId)
     : false;
-  const pendingUserInputs = holdingUserInput ? [] : incomingPendingUserInputs;
-  const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
-  const activePendingIsResponding = !holdingUserInput && incomingPendingIsResponding;
+  const shownPendingUserInputs = holdingUserInput ? [] : incomingPendingUserInputs;
+  // Hiding tucks the survey into its bar; the composer then sends normal messages again.
+  const [hiddenSurveyRootId, setHiddenSurveyRootId] = useState<string | null>(null);
+  const shownSurvey = shownPendingUserInputs[0];
+  const surveyHidden =
+    shownSurvey !== undefined && surveyRootRequestId(shownSurvey.requestId) === hiddenSurveyRootId;
+  const pendingUserInputs = surveyHidden ? [] : shownPendingUserInputs;
+  const activePendingProgress = pendingUserInputs.length === 0 ? null : incomingPendingProgress;
+  const activePendingIsResponding = pendingUserInputs.length > 0 && incomingPendingIsResponding;
   const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
   const applyThreadModelPick = useApplyThreadModelPick();
@@ -1198,7 +1205,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
-  const showComposerTopDrawer = pendingUserInputs.length > 0;
+  const showComposerTopDrawer = shownPendingUserInputs.length > 0;
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
   const showComposerAttachAction =
     fileStagingLimit !== null &&
@@ -3458,9 +3465,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
               <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
-                {pendingUserInputs.length > 0 ? (
+                {shownPendingUserInputs.length > 0 ? (
                   <ComposerPendingUserInputPanel
-                    pendingUserInputs={pendingUserInputs}
+                    pendingUserInputs={shownPendingUserInputs}
+                    hidden={surveyHidden}
+                    onHiddenChange={(hidden) =>
+                      setHiddenSurveyRootId(
+                        hidden && shownSurvey ? surveyRootRequestId(shownSurvey.requestId) : null,
+                      )
+                    }
                     cwd={gitCwd ?? undefined}
                     threadRef={routeThreadRef}
                     disabled={!canOperateThread}
