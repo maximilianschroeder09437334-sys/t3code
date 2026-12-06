@@ -1450,6 +1450,9 @@ export const HandoffApprovalCapability = Schema.Struct({
 });
 export type HandoffApprovalCapability = typeof HandoffApprovalCapability.Type;
 
+/** Ends the id of the waiting survey that replaces a live one when the user sends a normal message. */
+export const WAITING_SURVEY_ID_SUFFIX = ":waiting";
+
 export const OrchestrationV2RuntimeRequest = Schema.Struct({
   id: RuntimeRequestId,
   nodeId: NodeId,

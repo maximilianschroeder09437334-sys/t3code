@@ -83,10 +83,12 @@ import {
   type ProviderSessionId,
   RunId,
   RuntimeMode,
+  RuntimeRequestId,
   ThreadLinkedPullRequest,
   ThreadId,
   TurnItemId,
   TrimmedNonEmptyString,
+  WAITING_SURVEY_ID_SUFFIX,
   managedRuntimeModeCeilingMessage,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -953,6 +955,13 @@ function delegatedTasksStopEffect(command: {
 }
 
 const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
+const SURVEY_CLOSED_ANSWER = "Maxi closed the survey without answering.";
+const SURVEY_LATE_ANSWER_PREFIX = "Answers to your earlier survey:";
+const surveyWaitingNote = (waitingRequestId: RuntimeRequestId) =>
+  `Maxi sent a normal message instead of answering the survey; it arrives as his next message. ` +
+  `The survey stays open on his screen and his answers will reach you later as a message. ` +
+  `If his message answers your questions, close the survey with t3_pending_request ` +
+  `action "dismiss" and requestId "${waitingRequestId}". If it does not, keep waiting.`;
 const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
   "T3 Code could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 
@@ -12290,7 +12299,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           threadId: command.threadId,
           messageId: MessageId.make(`async-answer:${command.requestId}`),
-          text: replies.join("\n\n"),
+          text: (command.requestId.endsWith(WAITING_SURVEY_ID_SUFFIX)
+            ? [SURVEY_LATE_ANSWER_PREFIX, ...replies]
+            : replies
+          ).join("\n\n"),
           attachments: [],
           createdBy: "user" as const,
           creationSource: "server" as const,
@@ -12392,12 +12404,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  /**
+   * A client may answer or close a survey a normal message just swapped for its waiting copy.
+   * Returns the id of that copy so the answer lands there instead of failing as resolved.
+   */
+  const followWaitingSurvey = Effect.fn("Orchestrator.followWaitingSurvey")(function* (
+    command: Pick<OrchestrationV2ServerCommand, "commandId" | "type"> & {
+      readonly threadId: ThreadId;
+      readonly requestId: RuntimeRequestId;
+    },
+  ) {
+    const request = yield* projectionStore
+      .getRuntimeRequest(command.threadId, command.requestId)
+      .pipe(mapDispatchError(command));
+    if (request === undefined || request.status === "pending") return command.requestId;
+    if (command.requestId.endsWith(WAITING_SURVEY_ID_SUFFIX)) return command.requestId;
+    const waitingId = RuntimeRequestId.make(`${command.requestId}${WAITING_SURVEY_ID_SUFFIX}`);
+    const waiting = yield* projectionStore
+      .getRuntimeRequest(command.threadId, waitingId)
+      .pipe(mapDispatchError(command));
+    return waiting?.status === "pending" ? waitingId : command.requestId;
+  });
+
   const dispatchThreadUserInputDismiss = Effect.fn("Orchestrator.dispatchThreadUserInputDismiss")(
     function* (
-      command: Extract<OrchestrationV2Command, { readonly type: "thread.user-input.dismiss" }>,
+      rawCommand: Extract<OrchestrationV2Command, { readonly type: "thread.user-input.dismiss" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     ) {
+      const command = { ...rawCommand, requestId: yield* followWaitingSurvey(rawCommand) };
       const request = yield* projectionStore
         .getRuntimeRequest(command.threadId, command.requestId)
         .pipe(
@@ -12412,12 +12447,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "This question has already been answered.",
         });
       }
-      if (request.kind !== "user_input" || request.responseCapability.type !== "message") {
+      if (
+        request.kind !== "user_input" ||
+        (request.responseCapability.type !== "message" &&
+          request.responseCapability.type !== "live")
+      ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
           cause: "This question needs an answer. Answer it or stop the turn.",
         });
+      }
+      if (request.responseCapability.type === "live") {
+        // The provider call waits for answers; a closed-survey answer lets its turn continue.
+        const { item } = yield* projectionStore
+          .getRuntimeResponseContext(command.threadId, command.requestId)
+          .pipe(mapDispatchError(command));
+        yield* dispatchRuntimeRequestRespond(
+          {
+            type: "runtime-request.respond",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            requestId: command.requestId,
+            decision: "cancel",
+            answers: Object.fromEntries(
+              (item?.type === "user_input_request" ? item.questions : []).map((question) => [
+                question.id,
+                SURVEY_CLOSED_ANSWER,
+              ]),
+            ),
+          },
+          events,
+          effects,
+        );
+        return;
       }
       yield* dispatchRuntimeRequestRespond(
         {
@@ -12432,6 +12495,115 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     },
   );
+
+  /**
+   * A normal message while a live survey waits: the provider call gets a note and its turn
+   * continues, and the survey stays open as a message-mode question until answered or closed.
+   */
+  const detachLiveSurveys = Effect.fn("Orchestrator.detachLiveSurveys")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const { runtimeRequests } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runtimeRequests"])
+      .pipe(mapDispatchError(command));
+    const live = runtimeRequests.filter(
+      (request) =>
+        request.status === "pending" &&
+        request.kind === "user_input" &&
+        request.responseCapability.type === "live",
+    );
+    let ordinalOffset = 0;
+    for (const request of live) {
+      const { item, node } = yield* projectionStore
+        .getRuntimeResponseContext(command.threadId, request.id)
+        .pipe(mapDispatchError(command));
+      if (item?.type !== "user_input_request" || node === undefined) continue;
+      const waitingId = RuntimeRequestId.make(`${request.id}${WAITING_SURVEY_ID_SUFFIX}`);
+      const note = surveyWaitingNote(waitingId);
+      yield* dispatchRuntimeRequestRespond(
+        {
+          type: "runtime-request.respond",
+          commandId: command.commandId,
+          threadId: command.threadId,
+          requestId: request.id,
+          decision: "cancel",
+          answers: Object.fromEntries(
+            item.questions.map((question, index) => [
+              question.id,
+              index === 0 ? note : "See the first answer.",
+            ]),
+          ),
+        },
+        events,
+        effects,
+      );
+      const now = yield* DateTime.now;
+      const emitEvent = emit(events, command);
+      const nodeId = NodeId.make(`${node.id}${WAITING_SURVEY_ID_SUFFIX}`);
+      const runScope = node.runId === null ? {} : { runId: node.runId };
+      yield* emitEvent({
+        type: "node.updated",
+        threadId: command.threadId,
+        ...runScope,
+        nodeId,
+        occurredAt: now,
+        payload: {
+          ...node,
+          id: nodeId,
+          status: "waiting",
+          countsForRun: false,
+          nativeItemRef: null,
+          runtimeRequestId: waitingId,
+          startedAt: now,
+          completedAt: null,
+        },
+      });
+      yield* emitEvent({
+        type: "runtime-request.updated",
+        threadId: command.threadId,
+        ...runScope,
+        nodeId,
+        occurredAt: now,
+        payload: {
+          id: waitingId,
+          nodeId,
+          providerTurnId: request.providerTurnId,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: now,
+          resolvedAt: null,
+        },
+      });
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        ...runScope,
+        nodeId,
+        occurredAt: now,
+        payload: {
+          ...item,
+          id: TurnItemId.make(`${item.id}${WAITING_SURVEY_ID_SUFFIX}`),
+          nodeId,
+          nativeItemRef: null,
+          ordinal:
+            (yield* projectionStore
+              .getNextTurnItemOrdinal(command.threadId)
+              .pipe(mapDispatchError(command))) + ordinalOffset,
+          status: "waiting",
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          requestId: waitingId,
+          responseMode: "message",
+        },
+      });
+      ordinalOffset += 1;
+    }
+  });
 
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
     "Orchestrator.dispatchQueuedMessagePromoteToSteer",
@@ -17321,6 +17493,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
+        if (command.createdBy === "user" && command.creationSource !== "server") {
+          yield* detachLiveSurveys(command, events, effects);
+        }
         const guestSend =
           command.guestMessageId === undefined
             ? undefined
@@ -17791,7 +17966,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       }
       case "runtime-request.respond":
-        yield* dispatchRuntimeRequestRespond(command, events, effects);
+        yield* dispatchRuntimeRequestRespond(
+          { ...command, requestId: yield* followWaitingSurvey(command) },
+          events,
+          effects,
+        );
         break;
       case "thread.user-input.dismiss":
         yield* dispatchThreadUserInputDismiss(command, events, effects);

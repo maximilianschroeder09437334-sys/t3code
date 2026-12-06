@@ -13,6 +13,7 @@ import type {
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { parseThreadKey, threadKey } from "./entities.ts";
+import { surveyRootRequestId } from "./pendingUserInput.ts";
 import { getProjectionArrayReplacementIndex } from "./orchestrationV2Projection.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import * as DateTime from "effect/DateTime";
@@ -156,13 +157,20 @@ export function seedUserInputDraftAnswers<Draft extends { readonly customAnswer?
   return seeds.length === 0 ? drafts : { ...drafts, ...Object.fromEntries(seeds) };
 }
 
-/** Keys a user-input draft by thread so a thread's resolved requests can be pruned together. */
+/**
+ * Keys a user-input draft by thread so a thread's resolved requests can be pruned together. A
+ * survey and its waiting copy share one key, so typed answers survive a normal message.
+ */
 export function userInputDraftKey(
   environmentId: string,
   threadId: string | null,
   requestId: string | undefined,
 ): string {
-  return JSON.stringify([environmentId, threadId, requestId]);
+  return JSON.stringify([
+    environmentId,
+    threadId,
+    requestId === undefined ? undefined : surveyRootRequestId(requestId),
+  ]);
 }
 
 /**
@@ -199,7 +207,7 @@ export function resolvedQuestionDraftKeys(
   // encodeURIComponent is per character, so an encoded JSON prefix prefixes the encoded key.
   const pendingPrefixes = pendingRequestIds.map(
     (requestId) =>
-      `${threadPrefix}${encodeURIComponent(`${JSON.stringify([requestId]).slice(0, -1)},`)}`,
+      `${threadPrefix}${encodeURIComponent(`${JSON.stringify([surveyRootRequestId(requestId)]).slice(0, -1)},`)}`,
   );
   const resolved: string[] = [];
   for (const key of keys) {
@@ -322,7 +330,10 @@ export function derivePendingThreadRequests(
           multiSelect: question.multiSelect ?? false,
         })),
         responseCapability,
-        dismissible: item.responseMode === "message" || responseCapability === "message",
+        dismissible:
+          item.responseMode === "message" ||
+          responseCapability === "message" ||
+          responseCapability === "live",
         ...(item.responseMode === "message" || responseCapability === "message"
           ? { responseMode: "message" as const }
           : {}),

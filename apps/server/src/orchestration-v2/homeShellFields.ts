@@ -64,7 +64,7 @@ export type HomeShellFields = Pick<
 };
 
 /** Stable key of a report's ask: its run id plus a short FNV-1a hash of the ask text. */
-export function homeAskKeyOf(runId: string | null, askText: string): string {
+function homeAskKeyOf(runId: string | null, askText: string): string {
   let hash = 0x811c9dc5;
   for (let index = 0; index < askText.length; index += 1) {
     hash ^= askText.charCodeAt(index);

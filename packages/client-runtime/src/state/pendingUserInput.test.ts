@@ -5,6 +5,7 @@ import {
   isPendingUserInputOptionSelected,
   resolvePendingUserInputAnswer,
   setPendingUserInputCustomAnswer,
+  surveyRootRequestId,
   togglePendingUserInputOptionSelection,
 } from "./pendingUserInput.ts";
 
@@ -330,4 +331,9 @@ it.each([
   );
 
   expect(JSON.stringify(answers)).toBe(`{"__proto__":${json},"name":"Orchestration-first"}`);
+});
+
+it("maps a waiting survey back to the id it was hidden under", () => {
+  expect(surveyRootRequestId("request:1:waiting")).toBe("request:1");
+  expect(surveyRootRequestId("request:1")).toBe("request:1");
 });

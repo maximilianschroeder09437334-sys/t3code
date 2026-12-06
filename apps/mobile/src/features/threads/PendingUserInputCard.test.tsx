@@ -2,14 +2,8 @@ import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contrac
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
-import {
-  buildPendingUserInputAnswers,
-  setPendingUserInputCustomAnswer,
-  togglePendingUserInputOptionSelection,
-  type PendingUserInputDraftAnswer,
-} from "@t3tools/client-runtime/state/pending-user-input";
-import { useState } from "react";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
 
 import type { PendingUserInput } from "../../lib/threadActivity";
 
@@ -31,17 +25,20 @@ vi.mock("react-native", () => ({
     onPress,
     className,
     accessibilityRole,
+    accessibilityLabel,
     accessibilityState,
     disabled,
   }: Styled & {
     onPress?: () => void;
     accessibilityRole?: string;
+    accessibilityLabel?: string;
     accessibilityState?: { checked?: boolean };
     disabled?: boolean;
   }) => (
     <div
       className={className}
       role={accessibilityRole}
+      aria-label={accessibilityLabel}
       aria-checked={accessibilityState?.checked}
       aria-disabled={disabled}
       onClick={disabled ? undefined : onPress}
@@ -55,6 +52,7 @@ vi.mock("react-native-reanimated", () => {
   return {
     default: {
       View: ({ children, className }: Styled) => <div className={className}>{children}</div>,
+      ScrollView: ({ children }: Children) => <div>{children}</div>,
     },
     Easing: { out: () => () => 0, cubic: () => 0 },
     FadeInUp: animation,
@@ -69,25 +67,13 @@ vi.mock("../../components/ui/AppText", () => ({
 }));
 vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
 vi.mock("../../components/ui/Button", () => ({
-  Button: (props: { label: string; tone?: string; disabled?: boolean; onPress: () => void }) => (
-    <button type="button" data-tone={props.tone} disabled={props.disabled} onClick={props.onPress}>
+  Button: (props: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={props.onPress}>
       {props.label}
     </button>
   ),
 }));
-vi.mock("./QuestionAttachments", () => ({
-  QuestionAttachments: (props: {
-    question: { id: string };
-    value: string;
-    onChangeText: (value: string) => void;
-  }) => (
-    <textarea
-      data-note={props.question.id}
-      value={props.value}
-      onChange={(event) => props.onChangeText(event.target.value)}
-    />
-  ),
-}));
+vi.mock("./QuestionAttachments", () => ({ QuestionAttachments: () => null }));
 vi.mock("../files/FileMarkdownPreview", () => ({
   useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
 }));
@@ -120,26 +106,61 @@ vi.mock("@react-navigation/native", () => ({
   }),
 }));
 
-import { PendingUserInputCard } from "./PendingUserInputCard";
+import { PendingUserInputCard, type PendingUserInputCardProps } from "./PendingUserInputCard";
 
-function setup(questionMarkdown: string) {
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const surveyQuestions = [
+  {
+    id: "q1",
+    header: "Export folder",
+    question: "Where should it go?",
+    multiSelect: false,
+    options: [
+      { label: "Desktop", description: "On the desktop" },
+      { label: "Downloads", description: "Downloads" },
+    ],
+  },
+  {
+    id: "q2",
+    header: "Checks",
+    question: "Which checks?",
+    multiSelect: true,
+    options: [{ label: "Lint" }, { label: "Tests" }],
+  },
+];
+
+function pendingUserInput(
+  questions: ReadonlyArray<object>,
+  overrides: Partial<PendingUserInput> = {},
+) {
+  return {
+    requestId: "request-1" as RuntimeRequestId,
+    responseCapability: "resumable",
+    dismissible: true,
+    questions,
+    ...overrides,
+  } as unknown as PendingUserInput;
+}
+
+function mount(
+  props: Partial<PendingUserInputCardProps> & {
+    readonly questions?: ReadonlyArray<object>;
+    readonly pending?: Partial<PendingUserInput>;
+  } = {},
+) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   harness.navigate = [];
   harness.openedUrls = [];
-
-  const pendingUserInput = {
-    requestId: "request-1" as RuntimeRequestId,
-    responseCapability: "resumable",
-    questions: [
-      {
-        id: "question-1",
-        header: "Review",
-        question: questionMarkdown,
-        options: [],
-        allowCustomAnswer: false,
-      },
-    ],
-  } as unknown as PendingUserInput;
+  const { questions = surveyQuestions, pending, ...rest } = props;
+  const callbacks = {
+    onSelectOption: vi.fn(),
+    onAdvance: vi.fn(),
+    onDismiss: vi.fn(),
+    onHiddenChange: vi.fn(),
+  };
   const container = document.createElement("div");
   const root = createRoot(container);
   act(() =>
@@ -148,24 +169,29 @@ function setup(questionMarkdown: string) {
         environmentId={"env-1" as EnvironmentId}
         threadId={"thread-1" as ThreadId}
         workspaceRoot="/repo"
-        canOperateThread
-        pendingUserInput={pendingUserInput}
-        maxHeight={{ value: 600 } as never}
-        cardProgress={{ value: 1, set: () => {} } as never}
-        cardCoverage={{ value: 0, set: () => {} } as never}
-        collapsed={false}
-        onToggleCollapsed={() => {}}
-        drafts={{}}
-        answers={null}
-        respondingUserInputId={null}
-        onSelectOption={() => {}}
-        onChangeCustomAnswer={() => {}}
-        onSubmit={async () => {}}
-        onDismiss={async () => {}}
+        pendingUserInput={pendingUserInput(questions, pending)}
+        drafts={{} as Record<string, PendingUserInputDraftAnswer>}
+        questionIndex={0}
+        hidden={false}
+        responding={false}
+        bodyHeightStyle={undefined}
+        {...callbacks}
+        {...rest}
       />,
     ),
   );
   return {
+    container,
+    callbacks,
+    text: () => container.textContent ?? "",
+    byLabel: (label: string) => container.querySelector<HTMLElement>(`[aria-label="${label}"]`),
+    option: (label: string) =>
+      [...container.querySelectorAll<HTMLElement>("[role=radio],[role=checkbox]")].find((node) =>
+        node.textContent?.includes(label),
+      )!,
+    async press(node: HTMLElement) {
+      await act(async () => node.click());
+    },
     async pressLink(label: string) {
       const link = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === label,
@@ -180,7 +206,17 @@ function setup(questionMarkdown: string) {
 }
 
 it("opens a workspace file link in a question in the thread's file viewer", async () => {
-  using screen = setup("Should I update [probe.md](docs/probe.md:12)?");
+  using screen = mount({
+    questions: [
+      {
+        id: "question-1",
+        header: "Review",
+        question: "Should I update [probe.md](docs/probe.md:12)?",
+        options: [],
+        allowCustomAnswer: false,
+      },
+    ],
+  });
 
   await screen.pressLink("probe.md");
 
@@ -193,169 +229,81 @@ it("opens a workspace file link in a question in the thread's file viewer", asyn
   ]);
 });
 
-const claudeQuestions = [
-  { id: "q1", header: "Scope", question: "How wide?", multiSelect: false },
-  { id: "q2", header: "Checks", question: "Which checks?", multiSelect: true },
-  { id: "q3", header: "Tone", question: "Which tone?", multiSelect: false },
-  { id: "q4", header: "Docs", question: "Update docs?", multiSelect: false },
-].map((question, index) => ({
-  ...question,
-  options: Array.from({ length: 2 + (index % 3) }, (_, option) => ({
-    label: `${question.id} option ${option + 1}`,
-    description: `Detail ${option + 1}`,
-  })),
-}));
+it("shows the header and question progress, and marks the picked option", () => {
+  using screen = mount({
+    drafts: { q1: { selectedOptionValues: ["Desktop"], customAnswer: "" } },
+  });
 
-function ClaudeSurvey({ canOperateThread = true }: { canOperateThread?: boolean }) {
-  const [drafts, setDrafts] = useState<Record<string, PendingUserInputDraftAnswer>>({});
-  const questions = claudeQuestions as never as PendingUserInput["questions"];
-  const answers = buildPendingUserInputAnswers(questions, drafts);
-  return (
-    <PendingUserInputCard
-      environmentId={"env-1" as EnvironmentId}
-      threadId={"thread-1" as ThreadId}
-      workspaceRoot="/repo"
-      canOperateThread={canOperateThread}
-      pendingUserInput={
-        {
-          requestId: "request-1" as RuntimeRequestId,
-          responseCapability: "resumable",
-          dismissible: false,
-          questions,
-        } as unknown as PendingUserInput
-      }
-      maxHeight={{ value: 600 } as never}
-      cardProgress={{ value: 1, set: () => {} } as never}
-      cardCoverage={{ value: 0, set: () => {} } as never}
-      collapsed={false}
-      onToggleCollapsed={() => {}}
-      drafts={drafts}
-      answers={answers}
-      respondingUserInputId={null}
-      onSelectOption={(_requestId, question, value) =>
-        setDrafts((current) => ({
-          ...current,
-          [question.id]: togglePendingUserInputOptionSelection(
-            question,
-            current[question.id],
-            value,
-          ),
-        }))
-      }
-      onChangeCustomAnswer={(_requestId, questionId, value) =>
-        setDrafts((current) => ({
-          ...current,
-          [questionId]: setPendingUserInputCustomAnswer(
-            questions.find((question) => question.id === questionId)!,
-            current[questionId],
-            value,
-          ),
-        }))
-      }
-      onSubmit={async () => {}}
-      onDismiss={async () => {}}
-    />
-  );
-}
-
-function mountSurvey(props: { canOperateThread?: boolean } = {}) {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  act(() => root.render(<ClaudeSurvey {...props} />));
-  const option = (label: string) =>
-    [...container.querySelectorAll<HTMLElement>("[role=radio],[role=checkbox]")].find((node) =>
-      node.textContent?.includes(label),
-    )!;
-  const submit = () =>
-    [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Submit answers",
-    )!;
-  return {
-    container,
-    option,
-    submit,
-    async press(node: HTMLElement) {
-      await act(async () => node.click());
-    },
-    async type(questionId: string, text: string) {
-      const field = container.querySelector<HTMLTextAreaElement>(`[data-note=${questionId}]`)!;
-      await act(async () => {
-        const setter = Object.getOwnPropertyDescriptor(
-          HTMLTextAreaElement.prototype,
-          "value",
-        )!.set!;
-        setter.call(field, text);
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-    },
-    [Symbol.dispose]() {
-      act(() => root.unmount());
-    },
-  };
-}
-
-it("pressing an option selects it and shows the selected styling", async () => {
-  using screen = mountSurvey();
-  const first = screen.option("q1 option 1");
-  expect(first.getAttribute("aria-checked")).toBe("false");
-  expect(first.className).toContain("bg-input");
-
-  await screen.press(first);
-
-  const selected = screen.option("q1 option 1");
-  expect(selected.getAttribute("aria-checked")).toBe("true");
-  expect(selected.className).toContain("bg-primary");
-  expect(screen.option("q1 option 2").getAttribute("aria-checked")).toBe("false");
-  expect(screen.option("q2 option 1").getAttribute("role")).toBe("checkbox");
-  expect(selected.getAttribute("role")).toBe("radio");
+  expect(screen.text()).toContain("Export folder");
+  expect(screen.text()).toContain("1/2");
+  expect(screen.option("Desktop").getAttribute("role")).toBe("radio");
+  expect(screen.option("Desktop").getAttribute("aria-checked")).toBe("true");
+  expect(screen.option("Downloads").getAttribute("aria-checked")).toBe("false");
 });
 
-it("renders a note field for every question", () => {
-  using screen = mountSurvey();
-  for (const question of claudeQuestions) {
-    expect(screen.container.querySelector(`[data-note=${question.id}]`)).not.toBeNull();
-  }
+it("offers the close X only on an open, dismissible survey, and one press closes it", async () => {
+  using open = mount();
+  const close = open.byLabel("Close survey without answering")!;
+  await open.press(close);
+  expect(open.callbacks.onDismiss).toHaveBeenCalledTimes(1);
+
+  using locked = mount({ pending: { dismissible: false } });
+  expect(locked.byLabel("Close survey without answering")).toBeNull();
 });
 
-it("keeps Submit disabled until every question has an option or a note", async () => {
-  using screen = mountSurvey();
-  expect(screen.submit().hasAttribute("disabled")).toBe(true);
-  expect(screen.submit().getAttribute("data-tone")).toBe("neutral");
-  expect(screen.container.textContent).toContain("0 of 4 answered");
+it("tucks into a bar without an X and opens again on press", async () => {
+  using screen = mount({ hidden: true });
 
-  await screen.press(screen.option("q1 option 1"));
-  await screen.press(screen.option("q2 option 2"));
-  await screen.press(screen.option("q3 option 1"));
-  expect(screen.submit().hasAttribute("disabled")).toBe(true);
-  expect(screen.container.textContent).toContain("3 of 4 answered");
+  expect(screen.text()).toContain("Survey waiting");
+  expect(screen.text()).toContain("Where should it go?");
+  expect(screen.text()).toContain("Open");
+  expect(screen.byLabel("Close survey without answering")).toBeNull();
+  expect(screen.container.querySelector("[role=radio]")).toBeNull();
 
-  await screen.type("q4", "just a note");
-  expect(screen.submit().hasAttribute("disabled")).toBe(false);
-  expect(screen.submit().getAttribute("data-tone")).toBe("primary");
-  expect(screen.container.textContent).not.toContain("answered.");
+  await screen.press(screen.byLabel("Show the question and its options")!);
+  expect(screen.callbacks.onHiddenChange).toHaveBeenCalledWith(false);
 });
 
-it("keeps Submit grey when every question is answered but the thread cannot take answers", async () => {
-  using screen = mountSurvey({ canOperateThread: false });
-  await screen.press(screen.option("q1 option 1"));
-  await screen.press(screen.option("q2 option 2"));
-  await screen.press(screen.option("q3 option 1"));
-  await screen.type("q4", "just a note");
-  expect(screen.submit().hasAttribute("disabled")).toBe(true);
-  expect(screen.submit().getAttribute("data-tone")).toBe("neutral");
+it("hides through the chevron row", async () => {
+  using screen = mount();
+  await screen.press(screen.byLabel("Hide the question and its options")!);
+  expect(screen.callbacks.onHiddenChange).toHaveBeenCalledWith(true);
 });
 
-const androidRun = process.env.T3_MOBILE_TEST_PLATFORM === "android";
+it("moves on 200ms after a single-select pick", async () => {
+  vi.useFakeTimers();
+  using screen = mount();
 
-it.runIf(androidRun)("lays the Android card out in flow so every part of it can be touched", () => {
-  using screen = mountSurvey();
-  const classes = [...screen.container.querySelectorAll("div")].map((node) => node.className);
-  expect(classes.some((value) => value.split(" ").includes("absolute"))).toBe(false);
+  await screen.press(screen.option("Desktop"));
+  expect(screen.callbacks.onSelectOption).toHaveBeenCalledTimes(1);
+  expect(screen.callbacks.onAdvance).not.toHaveBeenCalled();
+
+  act(() => vi.advanceTimersByTime(200));
+  expect(screen.callbacks.onAdvance).toHaveBeenCalledTimes(1);
 });
 
-it.runIf(!androidRun)("keeps the iOS card in its animated overlay", () => {
-  using screen = mountSurvey();
-  const classes = [...screen.container.querySelectorAll("div")].map((node) => node.className);
-  expect(classes.some((value) => value.split(" ").includes("absolute"))).toBe(true);
+it("stays on the question after a multi-select pick, a note, or a deselect", async () => {
+  vi.useFakeTimers();
+  using multi = mount({ questionIndex: 1 });
+  await multi.press(multi.option("Lint"));
+  act(() => vi.advanceTimersByTime(500));
+  expect(multi.callbacks.onAdvance).not.toHaveBeenCalled();
+
+  using noted = mount({ drafts: { q1: { selectedOptionValues: [], customAnswer: "my note" } } });
+  await noted.press(noted.option("Desktop"));
+  act(() => vi.advanceTimersByTime(500));
+  expect(noted.callbacks.onAdvance).not.toHaveBeenCalled();
+
+  using picked = mount({
+    drafts: { q1: { selectedOptionValues: ["Desktop"], customAnswer: "" } },
+  });
+  await picked.press(picked.option("Desktop"));
+  act(() => vi.advanceTimersByTime(500));
+  expect(picked.callbacks.onAdvance).not.toHaveBeenCalled();
+});
+
+it("does not take picks while an answer is being sent", async () => {
+  using screen = mount({ responding: true });
+  await screen.press(screen.option("Desktop"));
+  expect(screen.callbacks.onSelectOption).not.toHaveBeenCalled();
 });

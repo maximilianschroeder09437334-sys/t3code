@@ -30,6 +30,8 @@
         "fixtures/*/*.js",
         "knip-schemas.ts",
         "linux-after-pack.ts",
+        // Run by hand against a statev2.sqlite.
+        "prune-statev2-online.ts",
         "mobile-behavior/run.ts",
         "mobile-native-client.ts",
         // Claude Code runs this PreToolUse hook by path from settings.json.

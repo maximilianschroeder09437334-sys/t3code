@@ -159,6 +159,15 @@ describe("pruning resolved user input drafts", () => {
       drafts,
     );
   });
+
+  it("keeps a survey's drafts when a normal message swaps it for its waiting copy", () => {
+    expect(userInputDraftKey("env", "thread", "pending:waiting")).toBe(pending);
+    expect(pruneResolvedUserInputDrafts(drafts, "env", "thread", ["pending:waiting"])).toEqual({
+      [pending]: 2,
+      [otherThread]: 3,
+      [otherEnvironment]: 4,
+    });
+  });
 });
 
 describe("resolved question draft keys", () => {
@@ -178,6 +187,13 @@ describe("resolved question draft keys", () => {
       key("pending-2", "first"),
       key("answered", "first"),
     ]);
+  });
+
+  it("keeps the attachments of a survey that became its waiting copy", () => {
+    const keys = [key("pending", "first"), key("answered", "first")];
+    expect(
+      resolvedQuestionDraftKeys(keys, prefix, [RuntimeRequestId.make("pending:waiting")]),
+    ).toEqual([key("answered", "first")]);
   });
 });
 
@@ -330,21 +346,26 @@ describe("pending v2 questions", () => {
     ]);
   });
 
-  it("only marks asynchronous questions as dismissible", () => {
-    const live = {
+  it("marks live and asynchronous questions as dismissible, not lost ones", () => {
+    const withCapability = (
+      responseCapability: (typeof projection.runtimeRequests)[number]["responseCapability"],
+    ) => ({
       ...projection,
       runtimeRequests: projection.runtimeRequests.map((request) => ({
         ...request,
-        responseCapability: {
-          type: "live" as const,
-          providerSessionId: ProviderSessionId.make("live-session"),
-        },
+        responseCapability,
       })),
       turnItems: projection.turnItems.map((item) =>
         item.type === "user_input_request" ? { ...item, responseMode: undefined } : item,
       ),
-    };
-    expect(derivePendingThreadRequests(live).userInputs[0]?.dismissible).toBe(false);
+    });
+    const live = withCapability({
+      type: "live",
+      providerSessionId: ProviderSessionId.make("live-session"),
+    });
+    expect(derivePendingThreadRequests(live).userInputs[0]?.dismissible).toBe(true);
+    const lost = withCapability({ type: "not_resumable", reason: "The server restarted." });
+    expect(derivePendingThreadRequests(lost).userInputs[0]?.dismissible).toBe(false);
   });
 });
 

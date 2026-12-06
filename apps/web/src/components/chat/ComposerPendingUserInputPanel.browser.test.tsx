@@ -90,6 +90,8 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
           onToggleOption={onToggleOption}
           onAdvance={vi.fn()}
           onDismiss={vi.fn()}
+          hidden={false}
+          onHiddenChange={vi.fn()}
         />
       </>,
     );
@@ -123,6 +125,8 @@ it("pressing the selected single-select option again toggles it off without adva
       onToggleOption={onToggleOption}
       onAdvance={onAdvance}
       onDismiss={vi.fn()}
+      hidden={false}
+      onHiddenChange={vi.fn()}
     />,
   );
   await expect.element(screen.getByRole("button", { name: /Incremental/ })).toBeVisible();
@@ -132,4 +136,45 @@ it("pressing the selected single-select option again toggles it off without adva
 
   expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
   expect(onAdvance).not.toHaveBeenCalled();
+});
+
+const surveyPanel = (overrides: {
+  hidden: boolean;
+  onHiddenChange?: (hidden: boolean) => void;
+  onDismiss?: (requestId: RuntimeRequestId) => void;
+}) => (
+  <ComposerPendingUserInputPanel
+    pendingUserInputs={[{ ...prompt, dismissible: true }]}
+    cwd={undefined}
+    threadRef={threadRef}
+    respondingRequestIds={[]}
+    answers={{}}
+    questionIndex={0}
+    onToggleOption={vi.fn()}
+    onAdvance={vi.fn()}
+    onDismiss={overrides.onDismiss ?? vi.fn()}
+    hidden={overrides.hidden}
+    onHiddenChange={overrides.onHiddenChange ?? vi.fn()}
+  />
+);
+
+it("closes an open survey with one click on the X", async () => {
+  const onDismiss = vi.fn();
+  const onHiddenChange = vi.fn();
+  await using screen = await render(surveyPanel({ hidden: false, onDismiss, onHiddenChange }));
+  await screen.getByRole("button", { name: "Close survey without answering" }).click();
+  expect(onDismiss.mock.calls).toEqual([[prompt.requestId]]);
+  expect(onHiddenChange).not.toHaveBeenCalled();
+});
+
+it("tucks the hidden survey into a slim bar with no X that opens it again", async () => {
+  const onHiddenChange = vi.fn();
+  await using screen = await render(surveyPanel({ hidden: true, onHiddenChange }));
+  await expect.element(screen.getByText("Survey waiting")).toBeVisible();
+  await expect.element(screen.getByText("How should this ship?")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Close survey without answering" }).elements()).toEqual(
+    [],
+  );
+  await screen.getByTitle("Show the question and its options").click();
+  expect(onHiddenChange.mock.calls).toEqual([[false]]);
 });

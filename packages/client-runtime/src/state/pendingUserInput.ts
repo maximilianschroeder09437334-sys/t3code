@@ -1,3 +1,12 @@
+import { WAITING_SURVEY_ID_SUFFIX } from "@t3tools/contracts";
+
+/** A survey's id before a normal message turned it into a waiting survey, so "hidden" survives that. */
+export function surveyRootRequestId(requestId: string): string {
+  return requestId.endsWith(WAITING_SURVEY_ID_SUFFIX)
+    ? requestId.slice(0, -WAITING_SURVEY_ID_SUFFIX.length)
+    : requestId;
+}
+
 /** The question fields answer handling reads. Web and mobile question types both fit it. */
 export interface PendingUserInputQuestion {
   readonly id: string;

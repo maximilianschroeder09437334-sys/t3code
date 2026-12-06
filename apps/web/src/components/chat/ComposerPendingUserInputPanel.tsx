@@ -9,6 +9,7 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
+import { Button } from "../ui/button";
 import { CheckboxMark } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
@@ -28,6 +29,9 @@ interface PendingUserInputPanelProps {
   onToggleOption: (questionId: string, optionValue: string) => void;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+  /** The survey is tucked into its slim bar; the composer then sends normal messages. */
+  hidden: boolean;
+  onHiddenChange: (hidden: boolean) => void;
 }
 
 export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserInputPanel({
@@ -41,6 +45,8 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   onToggleOption,
   onAdvance,
   onDismiss,
+  hidden,
+  onHiddenChange,
 }: PendingUserInputPanelProps) {
   if (pendingUserInputs.length === 0) return null;
   const activePrompt = pendingUserInputs[0];
@@ -59,6 +65,8 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       onToggleOption={onToggleOption}
       onAdvance={onAdvance}
       onDismiss={onDismiss}
+      hidden={hidden}
+      onHiddenChange={onHiddenChange}
     />
   );
 });
@@ -74,6 +82,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption,
   onAdvance,
   onDismiss,
+  hidden: isCollapsed,
+  onHiddenChange,
 }: {
   prompt: PendingUserInput;
   cwd: string | undefined;
@@ -85,6 +95,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption: (questionId: string, optionValue: string) => void;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+  hidden: boolean;
+  onHiddenChange: (hidden: boolean) => void;
 }) {
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
@@ -95,7 +107,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     questionId: string;
     optionValue: string;
   } | null>(null);
-  const [collapsedQuestionId, setCollapsedQuestionId] = useState<string | null>(null);
   // Keep question identity stable for its shortcut listener.
   const progress = derivePendingUserInputProgress(prompt.questions, answers, questionIndex);
   const activeQuestion = progress.activeQuestion;
@@ -109,7 +120,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       option.value ?? option.label,
     ),
   );
-  const isCollapsed = collapsedQuestionId !== null && collapsedQuestionId === activeQuestion?.id;
 
   if (
     optimisticSingleSelect &&
@@ -225,7 +235,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       dir={promptDirection}
       open={!isCollapsed}
       onOpenChange={(open) => {
-        setCollapsedQuestionId(open ? null : activeQuestion.id);
+        onHiddenChange(!open);
       }}
     >
       <CollapsibleTrigger
@@ -237,14 +247,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         className="px-4 py-1.5"
       >
         <ComposerBanner.Content>
-          <span
-            className={cn("min-w-0 truncate text-muted-foreground", isCollapsed && "max-w-1/2")}
-            dir={textDirection(activeQuestion.header)}
-          >
-            {activeQuestion.header}
-          </span>
           {isCollapsed ? (
             <>
+              <span className="flex-none font-medium text-foreground">Survey waiting</span>
               <ComposerBanner.Separator />
               <span
                 className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
@@ -253,7 +258,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 {activeQuestion.question}
               </span>
             </>
-          ) : null}
+          ) : (
+            <span
+              className="min-w-0 truncate text-muted-foreground"
+              dir={textDirection(activeQuestion.header)}
+            >
+              {activeQuestion.header}
+            </span>
+          )}
         </ComposerBanner.Content>
         <ComposerBanner.Actions className="gap-0">
           {prompt.questions.length > 1 ? (
@@ -261,12 +273,23 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               {questionIndex + 1}/{prompt.questions.length}
             </ComposerBanner.Count>
           ) : null}
+          {isCollapsed ? (
+            <Button
+              render={<span aria-hidden />}
+              size="compact"
+              variant="ghost"
+              tabIndex={-1}
+              className="pointer-events-none"
+            >
+              Open
+            </Button>
+          ) : null}
           <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
-          {prompt.dismissible ? (
+          {prompt.dismissible && !isCollapsed ? (
             <ComposerBanner.Dismiss
               render={<span role="button" tabIndex={0} />}
-              aria-label="Dismiss question without answering"
-              title="Dismiss question without answering"
+              aria-label="Close survey without answering"
+              title="Close survey without answering"
               disabled={isResponding}
               data-pending-user-input-dismiss
               onClick={(event) => {

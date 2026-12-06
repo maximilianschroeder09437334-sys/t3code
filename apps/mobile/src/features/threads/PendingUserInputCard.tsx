@@ -1,170 +1,281 @@
-import { PendingUserInputForm, type PendingUserInputFormProps } from "./PendingUserInputForm";
-import { useRef } from "react";
-import { Platform, Pressable, View, type LayoutChangeEvent } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  type DerivedValue,
-  type SharedValue,
-} from "react-native-reanimated";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
+import {
+  isPendingUserInputOptionSelected,
+  type PendingUserInputDraftAnswer,
+} from "@t3tools/client-runtime/state/pending-user-input";
+import { markdownProseDirection } from "@t3tools/shared/textDirection";
+import { useEffect, useEffectEvent, useRef, type ComponentProps } from "react";
+import { Pressable, View } from "react-native";
+import Animated from "react-native-reanimated";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { ControlPill } from "../../components/ui/ControlPill";
+import { cn } from "../../lib/cn";
+import type { PendingUserInput } from "../../lib/threadActivity";
+import { proseDirectionStyle, QuestionText } from "./PendingUserInputForm";
 
-export interface PendingUserInputCardProps extends Omit<PendingUserInputFormProps, "inFlow"> {
-  readonly maxHeight: DerivedValue<number>;
-  readonly collapsed: boolean;
-  readonly onToggleCollapsed: () => void;
-  readonly onStopThread?: () => void;
-  readonly cardProgress: SharedValue<number>;
-  readonly cardCoverage: SharedValue<number>;
+/** How long a single-select pick shows before the survey moves on, as on web. */
+const AUTO_ADVANCE_DELAY_MS = 200;
+
+export interface PendingUserInputCardProps {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly workspaceRoot: string | null;
+  readonly pendingUserInput: PendingUserInput;
+  readonly drafts: Record<string, PendingUserInputDraftAnswer>;
+  readonly questionIndex: number;
+  /** Tucked into its slim bar; the composer then sends normal messages. */
+  readonly hidden: boolean;
+  readonly responding: boolean;
+  /** Animated max height of the question list, so a long survey scrolls above the keyboard. */
+  readonly bodyHeightStyle: ComponentProps<typeof Animated.ScrollView>["style"];
+  readonly onHiddenChange: (hidden: boolean) => void;
+  readonly onSelectOption: (
+    requestId: RuntimeRequestId,
+    question: ThreadUserInputQuestion,
+    value: string,
+  ) => void;
+  /** Moves to the next question, or sends the answers after the last one. */
+  readonly onAdvance: () => void;
+  readonly onDismiss: () => void;
 }
 
+/** The survey as the web composer draws it at phone width: a drawer attached to the top of the composer. */
 export function PendingUserInputCard(props: PendingUserInputCardProps) {
-  const questionCount = props.pendingUserInput.questions.length;
-  const { cardCoverage, cardProgress, maxHeight } = props;
-  const barHeightRef = useRef(0);
-  const cardHeightRef = useRef(0);
-  const cardHeight = useSharedValue(0);
-  const notifyCoverage = () => {
-    // The card resizes with the keyboard every frame, so easing each sample would leave the
-    // feed inset and floating controls trailing it.
-    cardCoverage.set(Math.max(0, cardHeightRef.current - barHeightRef.current));
+  const { pendingUserInput, hidden, responding } = props;
+  const questionCount = pendingUserInput.questions.length;
+  const question = pendingUserInput.questions[props.questionIndex] ?? null;
+  const canRespond = pendingUserInput.responseCapability !== "not_resumable";
+  const disabled = responding || !canRespond;
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const advance = useEffectEvent(props.onAdvance);
+  const clearAdvanceTimer = () => {
+    if (advanceTimer.current === null) return;
+    clearTimeout(advanceTimer.current);
+    advanceTimer.current = null;
   };
-  const handleBarLayout = (event: LayoutChangeEvent) => {
-    barHeightRef.current = event.nativeEvent.layout.height;
-    notifyCoverage();
-  };
-  const handleCardLayout = (event: LayoutChangeEvent) => {
-    cardHeightRef.current = event.nativeEvent.layout.height;
-    cardHeight.set(event.nativeEvent.layout.height);
-    notifyCoverage();
-  };
-  const cardAnimatedStyle = useAnimatedStyle(() => {
-    const progress = cardProgress.value;
-    // Android lays the card out in flow (no travel); it only fades in when expanded.
-    if (Platform.OS === "android") return { maxHeight: maxHeight.value, opacity: progress };
-    return {
-      maxHeight: maxHeight.value,
-      opacity: 1,
-      transform: [{ translateY: (1 - progress) * cardHeight.value }],
-    };
-  });
-  const overlayHeightStyle = useAnimatedStyle(() => ({ height: maxHeight.value }));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync, react/exhaustive-effect-dependencies -- cancels the pending auto-advance when the question changes, the survey hides or the card unmounts
+  useEffect(() => clearAdvanceTimer, [question?.id, hidden]);
+  if (question === null) return null;
 
-  const stopButton = props.onStopThread ? (
-    <ControlPill
-      accessibilityLabel="Stop"
-      icon="stop.fill"
-      variant="danger"
-      className="h-9 w-9"
-      disabled={!props.canOperateThread}
-      onPress={props.onStopThread}
-    />
-  ) : null;
-  const bar = (
-    <View
-      onLayout={handleBarLayout}
-      pointerEvents={props.collapsed ? "auto" : "none"}
-      accessibilityElementsHidden={!props.collapsed}
-      importantForAccessibility={props.collapsed ? "auto" : "no-hide-descendants"}
-      className="flex-row items-center gap-2 rounded-full border border-border bg-card-alt py-1.5 pl-4 pr-1.5"
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Expand user input, ${questionCount} question${
-          questionCount === 1 ? "" : "s"
-        }`}
-        onPress={props.onToggleCollapsed}
-        className="min-h-10 flex-1 flex-row items-center gap-2 active:opacity-70"
-      >
-        <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-          User input needed
-        </Text>
-        <Text className="font-sans text-xs text-foreground-muted">
-          {questionCount} question{questionCount === 1 ? "" : "s"}
-        </Text>
-        <View className="flex-1" />
-        <SymbolView
-          name="chevron.up"
-          size={12}
-          tintColorClassName={"accent-icon-subtle"}
-          type="monochrome"
-        />
-      </Pressable>
-      {stopButton}
-    </View>
+  const direction = markdownProseDirection(
+    pendingUserInput.questions
+      .flatMap((entry) => [
+        entry.header,
+        entry.question,
+        ...entry.options.flatMap((option) => [option.label, option.description ?? ""]),
+      ])
+      .join(" "),
   );
-  const card = (
-    <Animated.View
-      onLayout={handleCardLayout}
-      pointerEvents={props.collapsed ? "none" : "auto"}
-      accessibilityElementsHidden={props.collapsed}
-      importantForAccessibility={props.collapsed ? "no-hide-descendants" : "auto"}
-      className="overflow-hidden gap-2.5 rounded-[20px] border border-border bg-card-alt p-4"
-      style={cardAnimatedStyle}
-    >
-      <View className="flex-row items-start gap-2">
+  const draft = props.drafts[question.id];
+  // A typed note travels with the picked options, so the user may still be editing it.
+  const hasNote = (draft?.customAnswer ?? "").trim().length > 0;
+
+  const selectOption = (optionValue: string) => {
+    if (disabled) return;
+    const wasSelected = isPendingUserInputOptionSelected(question, draft, optionValue);
+    props.onSelectOption(pendingUserInput.requestId, question, optionValue);
+    clearAdvanceTimer();
+    if (question.multiSelect || wasSelected || hasNote) return;
+    advanceTimer.current = setTimeout(() => {
+      advanceTimer.current = null;
+      advance();
+    }, AUTO_ADVANCE_DELAY_MS);
+  };
+
+  return (
+    // Web's attached drawer: rounded on top only, drawn in the composer's colors, with no bottom
+    // edge so it sits straight on the composer pill below it.
+    <View className="overflow-hidden rounded-t-2xl border border-b-0 border-composer-border bg-composer-surface px-1 pb-1 pt-1">
+      <View className="min-h-7 flex-row items-center pl-4 pr-1 py-0.5">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Collapse user input"
-          onPress={props.onToggleCollapsed}
-          className="flex-1 flex-row items-start gap-2"
+          accessibilityLabel={
+            hidden ? "Show the question and its options" : "Hide the question and its options"
+          }
+          accessibilityState={{ expanded: !hidden }}
+          onPress={() => props.onHiddenChange(!hidden)}
+          className="min-h-7 min-w-0 flex-1 flex-row items-center gap-1 py-1 active:opacity-70"
         >
-          <View className="flex-1 gap-2.5">
-            <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-              User input needed
-            </Text>
-            <Text className="font-t3-bold text-lg text-foreground">
-              Fill in the pending answers
-            </Text>
+          <View className="min-w-0 flex-1 flex-row items-center gap-1">
+            {hidden ? (
+              <>
+                <Text className="text-2xs font-t3-medium text-foreground">Survey waiting</Text>
+                <Text className="mx-1 text-2xs text-foreground-muted/40">·</Text>
+                <Text
+                  numberOfLines={1}
+                  className="min-w-0 flex-1 text-2xs text-foreground-muted"
+                  style={proseDirectionStyle(question.question, direction)}
+                >
+                  {question.question}
+                </Text>
+              </>
+            ) : (
+              <Text
+                numberOfLines={1}
+                className="min-w-0 flex-1 text-2xs text-foreground-muted"
+                style={proseDirectionStyle(question.header, direction)}
+              >
+                {question.header}
+              </Text>
+            )}
           </View>
-          <View className="h-8 w-8 items-center justify-center rounded-full bg-subtle-strong">
+          {questionCount > 1 ? (
+            <Text className="min-w-7 text-center text-2xs font-t3-medium text-foreground-muted">
+              {props.questionIndex + 1}/{questionCount}
+            </Text>
+          ) : null}
+          {hidden ? (
+            <Text className="px-1.5 text-sm font-t3-medium text-foreground">Open</Text>
+          ) : null}
+          <View className="size-7 items-center justify-center">
             <SymbolView
-              name="chevron.down"
-              size={13}
-              tintColorClassName={"accent-icon-subtle"}
+              name={hidden ? "chevron.up" : "chevron.down"}
+              size={14}
+              tintColorClassName="accent-icon-subtle"
               type="monochrome"
             />
           </View>
         </Pressable>
-        {stopButton}
+        {pendingUserInput.dismissible && !hidden ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close survey without answering"
+            disabled={responding}
+            hitSlop={6}
+            onPress={props.onDismiss}
+            className="size-7 items-center justify-center active:opacity-70"
+          >
+            <SymbolView
+              name="xmark"
+              size={14}
+              tintColorClassName="accent-icon-subtle"
+              type="monochrome"
+            />
+          </Pressable>
+        ) : null}
       </View>
-      <PendingUserInputForm
-        environmentId={props.environmentId}
-        threadId={props.threadId}
-        workspaceRoot={props.workspaceRoot}
-        canOperateThread={props.canOperateThread}
-        pendingUserInput={props.pendingUserInput}
-        onInputFocusChange={props.onInputFocusChange}
-        drafts={props.drafts}
-        answers={props.answers}
-        respondingUserInputId={props.respondingUserInputId}
-        onSelectOption={props.onSelectOption}
-        onChangeCustomAnswer={props.onChangeCustomAnswer}
-        onSubmit={props.onSubmit}
-        onDismiss={props.onDismiss}
-      />
-    </Animated.View>
+      {hidden ? null : (
+        <Animated.ScrollView
+          bounces={false}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          style={props.bodyHeightStyle}
+        >
+          <View className="pb-1 pl-6 pr-4">
+            {!canRespond ? (
+              <Text className="pb-1 text-2xs text-foreground-muted">
+                The provider process for this request is no longer available. Interrupt or restart
+                the run to continue.
+              </Text>
+            ) : null}
+            <View className="pt-0.5">
+              <QuestionText
+                markdown={question.question}
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                workspaceRoot={props.workspaceRoot}
+                setDirection={direction}
+                preserveSoftBreaks
+              />
+            </View>
+            <View className="-ml-2 mt-1.5">
+              {question.options.map((option) => {
+                const optionValue = option.value ?? option.label.trim();
+                const selected = isPendingUserInputOptionSelected(question, draft, optionValue);
+                const description =
+                  option.description !== option.label ? option.description : undefined;
+                return (
+                  <View key={optionValue}>
+                    <Pressable
+                      accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
+                      accessibilityState={{ checked: selected, disabled }}
+                      disabled={disabled}
+                      onPress={() => selectOption(optionValue)}
+                      className={cn(
+                        "flex-row items-start gap-2.5 rounded-md py-1.5 pl-2 pr-2 active:bg-foreground/5",
+                        disabled && "opacity-50",
+                      )}
+                    >
+                      <View className="h-5 shrink-0 items-center justify-center">
+                        <OptionMark
+                          checked={selected}
+                          multiSelect={question.multiSelect === true}
+                        />
+                      </View>
+                      <View className="min-w-0 flex-1 gap-0.5">
+                        <Text
+                          className={cn(
+                            "text-sm font-t3-medium leading-5",
+                            selected ? "text-foreground" : "text-foreground/70",
+                          )}
+                          style={proseDirectionStyle(option.label, direction)}
+                        >
+                          {option.label}
+                        </Text>
+                        {description ? (
+                          <Text
+                            className="text-3xs text-foreground-muted"
+                            style={proseDirectionStyle(description, direction)}
+                          >
+                            {description}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                    {option.preview ? (
+                      <View className="pb-1.5 pl-9 pr-2">
+                        <QuestionText
+                          markdown={option.preview}
+                          environmentId={props.environmentId}
+                          threadId={props.threadId}
+                          workspaceRoot={props.workspaceRoot}
+                          setDirection={direction}
+                          preserveSoftBreaks
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        </Animated.ScrollView>
+      )}
+    </View>
   );
-  if (Platform.OS === "android") {
-    // Android only delivers touches inside a parent's bounds. The card used to sit in an absolute
-    // overlay taller than its parent, so most of it was untouchable whenever the measured coverage
-    // lagged. Showing exactly one of bar or card in flow makes the parent always as tall as what
-    // it shows.
-    return props.collapsed ? bar : card;
-  }
+}
+
+// Web's phone-width radio and checkbox: 18px, a faint fill, a primary disc once chosen.
+function OptionMark(props: { readonly checked: boolean; readonly multiSelect: boolean }) {
   return (
-    <Animated.View className="relative">
-      {bar}
-      <Animated.View
-        pointerEvents={props.collapsed ? "none" : "box-none"}
-        className="absolute inset-x-0 bottom-0 justify-end overflow-hidden"
-        style={overlayHeightStyle}
-      >
-        {card}
-      </Animated.View>
-    </Animated.View>
+    <View
+      className={cn(
+        "size-[18px] items-center justify-center border border-foreground/55 bg-foreground/5",
+        props.multiSelect ? "rounded-[5px]" : "rounded-full",
+      )}
+    >
+      {props.checked ? (
+        <View
+          className={cn(
+            "absolute -inset-px items-center justify-center bg-primary",
+            props.multiSelect ? "rounded-[5px]" : "rounded-full",
+          )}
+        >
+          {props.multiSelect ? (
+            <SymbolView
+              name="checkmark"
+              size={12}
+              weight="semibold"
+              tintColorClassName="accent-primary-foreground"
+              type="monochrome"
+            />
+          ) : (
+            <View className="size-2 rounded-full bg-primary-foreground" />
+          )}
+        </View>
+      ) : null}
+    </View>
   );
 }
