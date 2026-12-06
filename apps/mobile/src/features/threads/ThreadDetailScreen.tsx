@@ -1863,7 +1863,7 @@ function ThreadDetailBody(
                             props.serverConfig?.safeUpdate,
                             props.connectionStateLabel === "connected",
                           )?.kind === "restarting"
-                            ? "Waiting for T3 to come back..."
+                            ? "Waiting for T3..."
                             : props.activePendingApproval
                               ? props.activePendingApproval.supportsFeedback
                                 ? "Send feedback to decline this request"

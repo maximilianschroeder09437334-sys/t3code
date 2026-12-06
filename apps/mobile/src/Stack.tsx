@@ -1,4 +1,5 @@
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
+import { UpdateFailedNotice } from "./features/updates/UpdateFailedNotice";
 import { UpdateInstalledNotice } from "./features/updates/UpdateInstalledNotice";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
@@ -443,6 +444,7 @@ function RootStackLayout(props: {
       <HardwareKeyboardCommandProvider pathname={pathname}>
         <ShowcaseReadyMarker />
         <UpdateInstalledNotice />
+        <UpdateFailedNotice />
         <SettingsEnvironmentFilterProvider open={settingsOpen}>
           <WorkspaceConnectionStatusProvider>
             <AndroidWorkspaceTabsProvider state={props.state}>

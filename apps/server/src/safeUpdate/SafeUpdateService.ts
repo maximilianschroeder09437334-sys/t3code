@@ -5,6 +5,7 @@ import {
   CommandId,
   MessageId,
   type OrchestrationV2ThreadShell,
+  type SafeUpdateFailure,
   type SafeUpdateStatus,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -122,6 +123,8 @@ export class SafeUpdateService extends Context.Service<
     readonly consumePending: Effect.Effect<void>;
     /** What clients show of the running update: the current value first, then each change. */
     readonly statusChanges: Stream.Stream<SafeUpdateStatus | null>;
+    /** Why the last update was rolled back or failed; null before one did. */
+    readonly failureChanges: Stream.Stream<SafeUpdateFailure | null>;
   }
 >()("t3/safeUpdate/SafeUpdateService") {}
 
@@ -175,6 +178,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const journalLock = yield* Semaphore.make(1);
   const driving = yield* Ref.make(false);
   const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
+  const failureRef = yield* SubscriptionRef.make<SafeUpdateFailure | null>(null);
   const publishStatus = Effect.fn("SafeUpdateService.publishStatus")(function* (
     intent: Intent.SafeUpdateIntent | null,
     now: number,
@@ -192,6 +196,18 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           });
     const current = yield* SubscriptionRef.get(statusRef);
     if (!sameStatus(current, next)) yield* SubscriptionRef.set(statusRef, next);
+    // The reason outlives the update: the notice's Details button opens it after T3 is back.
+    const outcome = intent?.outcome;
+    if (
+      intent !== null &&
+      outcome !== undefined &&
+      (outcome.result === "rolled_back" || outcome.result === "failed")
+    ) {
+      const failure = { targetVersion: intent.targetVersion, detail: outcome.detail };
+      const previous = yield* SubscriptionRef.get(failureRef);
+      if (previous?.targetVersion !== failure.targetVersion || previous.detail !== failure.detail)
+        yield* SubscriptionRef.set(failureRef, failure);
+    }
   });
   const services = yield* Effect.context<
     ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
@@ -817,7 +833,17 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (Intent.rollbackProven(intent, status) && quiescent(observation)) {
       const released = yield* provide(Intent.requireRollbackSafety(intent)).pipe(
         Effect.andThen(
-          provide(Intent.withWriter((lease) => Intent.writeGo(intent.id, iso(now), lease))),
+          provide(
+            Intent.withWriter((lease) =>
+              Intent.writeGo(
+                intent.id,
+                iso(now),
+                lease,
+                // The same whole minute the status shows while the update saves.
+                iso(Math.ceil((now + limits.installEstimateMinutes * MINUTE) / MINUTE) * MINUTE),
+              ),
+            ),
+          ),
         ),
         Effect.result,
       );
@@ -1230,6 +1256,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     step,
     consumePending,
     statusChanges: SubscriptionRef.changes(statusRef),
+    failureChanges: SubscriptionRef.changes(failureRef),
   });
 });
 

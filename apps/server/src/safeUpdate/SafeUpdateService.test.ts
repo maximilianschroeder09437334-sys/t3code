@@ -248,7 +248,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     );
   const exists = (file: "go" | "ack", id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.exists(files[file])));
-  const read = (file: "closeClaim", id: string) =>
+  const read = (file: "closeClaim" | "go", id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.readFileString(files[file])));
   const write = (file: "closeClaim" | "go", id: string, text: string) =>
     inServer(Intent.paths(id)).pipe(
@@ -1014,6 +1014,16 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* h.writeStatus(intentId, {});
         expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
         expect(yield* h.exists("go", intentId)).toBe(true);
+        // The release carries the whole minute T3 is expected back, for the closed-T3 toast.
+        const go = JSON.parse(yield* h.read("go", intentId)) as { at: string; backAt?: string };
+        const backAt = Date.parse(go.backAt ?? "");
+        expect(backAt % 60_000).toBe(0);
+        expect(backAt - Date.parse(go.at)).toBeGreaterThanOrEqual(
+          limits.installEstimateMinutes * 60_000,
+        );
+        expect(backAt - Date.parse(go.at)).toBeLessThan(
+          (limits.installEstimateMinutes + 1) * 60_000,
+        );
         yield* TestClock.adjust(Duration.minutes(limits.closeStallMinutes - 1));
         expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
         expect(yield* server.hold.isHeld).toBe(true);

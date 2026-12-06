@@ -723,6 +723,14 @@ export const SafeUpdateStatus = Schema.Struct({
 });
 export type SafeUpdateStatus = typeof SafeUpdateStatus.Type;
 
+/** Why the last update did not install, for the Details button of the "Update failed" notice. */
+export const SafeUpdateFailure = Schema.Struct({
+  targetVersion: TrimmedNonEmptyString,
+  /** What the watchdog and the server recorded; may be long and span lines. */
+  detail: Schema.String,
+});
+export type SafeUpdateFailure = typeof SafeUpdateFailure.Type;
+
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
@@ -794,6 +802,8 @@ export const ServerConfig = Schema.Struct({
    * before the server restarted until the new server's first event says otherwise.
    */
   safeUpdate: Schema.optional(SafeUpdateStatus),
+  /** Stream-only like `safeUpdate`: why the last update was rolled back or failed. */
+  safeUpdateFailure: Schema.optional(SafeUpdateFailure),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 
@@ -933,6 +943,8 @@ export type ServerConfigStreamUsageLimitSourcesUpdatedEvent =
 export const ServerConfigSafeUpdatePayload = Schema.Struct({
   /** Null once the update ended. */
   status: Schema.NullOr(SafeUpdateStatus),
+  /** Absent from older servers and while no update failed. */
+  failure: Schema.optionalKey(Schema.NullOr(SafeUpdateFailure)),
 });
 export type ServerConfigSafeUpdatePayload = typeof ServerConfigSafeUpdatePayload.Type;
 

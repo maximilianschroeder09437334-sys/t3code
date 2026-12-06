@@ -1,7 +1,9 @@
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
@@ -34,6 +36,7 @@ import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopStartupRecovery from "./DesktopStartupRecovery.ts";
+import * as DesktopUpdateNotice from "./DesktopUpdateNotice.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
@@ -50,6 +53,10 @@ const LinuxDesktopSessionConfig = Config.all({
   current: Config.String("XDG_CURRENT_DESKTOP").pipe(Config.option),
   session: Config.String("XDG_SESSION_DESKTOP").pipe(Config.option),
 });
+
+const UpdateRelaunchConfig = Config.String(DesktopUpdateNotice.UPDATE_RELAUNCH_ENV).pipe(
+  Config.option,
+);
 
 const makeDesktopRunId = SecureRandom.SecureRandom.pipe(
   Effect.flatMap((random) => random.uuidV4()),
@@ -386,6 +393,29 @@ const startup = Effect.gen(function* () {
     Effect.catchCause((cause) => fatalStartupCause("whenReady", cause)),
   );
   yield* logStartupInfo("app ready");
+  // A second T3 while the safe update closes, installs and relaunches the first would fight it
+  // for the database and the install. Say so and leave; the update reopens T3 by itself.
+  const updateNotice = yield* DesktopUpdateNotice.readUpdateNotice({
+    runtimeDir: (yield* Path.Path).join(environment.baseDir, "runtime", "safe-update"),
+    nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+    relaunchedByWatchdog: Option.isSome(yield* UpdateRelaunchConfig),
+  });
+  if (Option.isSome(updateNotice)) {
+    yield* logStartupInfo("safe update in progress; not starting a second T3");
+    yield* Ref.set((yield* DesktopState.DesktopState).quitting, true);
+    yield* (yield* ElectronDialog.ElectronDialog)
+      .showMessageBox({
+        type: "info",
+        title: "T3 is updating",
+        message: DesktopUpdateNotice.updateNoticeMessage(updateNotice.value),
+        buttons: ["OK"],
+        noLink: true,
+      })
+      .pipe(Effect.ignore);
+    yield* (yield* DesktopShutdown.DesktopShutdown).request;
+    yield* electronApp.quit;
+    return;
+  }
   if (environment.platform === "linux") {
     const selectedBackend = yield* safeStorage.selectedStorageBackend;
     yield* logStartupInfo("safe storage ready", {

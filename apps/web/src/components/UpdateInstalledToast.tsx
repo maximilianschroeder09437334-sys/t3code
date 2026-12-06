@@ -33,6 +33,25 @@ function rememberVersion(environmentId: string, version: string) {
 }
 
 /**
+ * Behind the notice's Details button. Reads the reason when opened, not when the notice is made:
+ * the reconnected server sends it a moment after it reports its version.
+ */
+function UpdateFailureDetails() {
+  const gt = useGT();
+  const detail = useAtomValue(primaryServerConfigAtom)?.safeUpdateFailure?.detail;
+  return (
+    <p
+      className="whitespace-pre-wrap wrap-break-word text-xs text-muted-foreground"
+      data-update-failure-details
+    >
+      {detail === undefined || detail === ""
+        ? gt("No reason was recorded. The update log has the details.")
+        : detail}
+    </p>
+  );
+}
+
+/**
  * After the server reconnects on a new version, says so once per version. The version this
  * browser last saw is kept per environment, so a reload never repeats the toast.
  */
@@ -62,6 +81,10 @@ export function UpdateInstalledToast() {
         }),
         description: gt("T3 kept running the previous version. Details are in the update log."),
         timeout: UPDATE_INSTALLED_TOAST_MS * 2,
+        data: {
+          expandableContent: <UpdateFailureDetails />,
+          expandableLabels: { expand: gt("Details"), collapse: gt("Hide details") },
+        },
       }),
     );
   }, [serverVersion, updateInFlight, inFlightTarget, gt]);
