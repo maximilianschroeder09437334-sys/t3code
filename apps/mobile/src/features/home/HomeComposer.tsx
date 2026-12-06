@@ -19,8 +19,6 @@ import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 
 import type { ComposerEditorHandle } from "../../components/ComposerEditor";
-import { ComposerInlineControl } from "../../components/ComposerToolbar";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
@@ -52,10 +50,6 @@ import { ComposerPopoverHost } from "../threads/ComposerPopoverHost";
 import { draftThreadShell } from "../threads/draft-thread-shell";
 import { useNewTaskFlow } from "../threads/new-task-flow-provider";
 import { HOME_COMPOSER_FLOW_KEY, updateNewTaskFlowState } from "../threads/new-task-flow-state";
-import {
-  resolveNewTaskBranchDisplay,
-  resolveNewTaskWorkspaceLabel,
-} from "../threads/new-task-context-presentation";
 import { ThreadComposer } from "../threads/ThreadComposer";
 import { HomeProjectPicker } from "./HomeProjectPicker";
 
@@ -131,21 +125,6 @@ export function HomeComposer(props: {
     loadedBranchesProjectKeyRef.current = projectKey;
     loadBranches();
   }, [loadBranches, selectedProject]);
-  const { label: branchLabel } = resolveNewTaskBranchDisplay({
-    availableBranches: flow.availableBranches,
-    workspaceMode: flow.workspaceMode,
-    selectedBranchName: flow.selectedBranchName,
-    currentCheckoutBranchName: flow.currentCheckoutBranchName,
-    startFromOrigin: flow.startFromOrigin,
-    pullRequestReference: flow.pullRequestReference,
-  });
-  const workspaceLabel = resolveNewTaskWorkspaceLabel({
-    workspaceMode: flow.workspaceMode,
-    worktreePath: flow.selectedWorktreePath,
-  });
-  const showBranchLoading =
-    environmentConnected && flow.branchesLoading && flow.availableBranches.length === 0;
-
   const measureKeyboardOffset = () => {
     rootRef.current?.measureInWindow((_x, y, _width, height) => {
       const screenHeight = Dimensions.get(Platform.OS === "android" ? "screen" : "window").height;
@@ -321,46 +300,8 @@ export function HomeComposer(props: {
               style={{ top: -HOME_BOTTOM_FADE_HEIGHT, height: HOME_BOTTOM_FADE_HEIGHT }}
             />
             {props.topAccessory}
-            {/* The project and git row sits above the text area, as in the new-task draft. */}
-            <View className="flex-row items-center gap-1 px-3 pt-1">
-              {projectPicker}
-              {selectedProject && flow.isGitRepo ? (
-                <>
-                  <ComposerInlineControl
-                    accessibilityHint={`Switches to ${flow.workspaceMode === "local" ? "a new worktree" : "the current checkout"}`}
-                    accessibilityLabel={workspaceLabel}
-                    disabled={interactionLocked}
-                    renderIcon={(size) => (
-                      <SymbolView
-                        name={
-                          flow.workspaceMode === "worktree" ? "arrow.triangle.branch" : "folder"
-                        }
-                        size={size}
-                        tintColorClassName="accent-icon-muted"
-                        type="monochrome"
-                      />
-                    )}
-                    label={workspaceLabel}
-                    maxWidth={140}
-                    onPress={() =>
-                      flow.setWorkspaceMode(flow.workspaceMode === "local" ? "worktree" : "local")
-                    }
-                    showChevron={false}
-                  />
-                  <View className="min-w-0 shrink">
-                    <ComposerInlineControl
-                      accessibilityLabel={`${flow.workspaceMode === "worktree" ? "Base branch" : "Branch"}: ${branchLabel}`}
-                      chevronDirection="right"
-                      disabled={interactionLocked}
-                      icon="arrow.triangle.branch"
-                      label={showBranchLoading ? "Loading branches…" : branchLabel}
-                      maxWidth="100%"
-                      onPress={() => navigation.dispatch(StackActions.push("NewTaskBranch"))}
-                    />
-                  </View>
-                </>
-              ) : null}
-            </View>
+            {/* Home shows only the project picker; the new-task flow picks the checkout and branch. */}
+            <View className="flex-row items-center gap-1 px-3 pt-1">{projectPicker}</View>
             {thread && selectedProject && flow.draftKey ? (
               <ThreadComposer
                 isDraft
