@@ -140,7 +140,7 @@ export function HomeRouteScreen() {
     setShowChecklist,
     setChecklistShowFinished,
     setChecklistView,
-    setHomeLayout,
+    setFeedSeenAt,
   } = useHomeListOptions(availableEnvironmentIds);
   const selectedEnvironmentId = listOptions.selectedEnvironmentId;
   const projectScopes = useMemo(
@@ -283,8 +283,9 @@ export function HomeRouteScreen() {
         onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
         onSelectPendingTask={openPendingTask}
         onDeletePendingTask={confirmDeletePendingTask}
-        layout={listOptions.homeLayout}
-        onLayoutChange={setHomeLayout}
+        checklistEnvironmentIds={checklistEnvironmentIds}
+        feedSeenAt={listOptions.feedSeenAt}
+        onMarkFeedSeen={() => setFeedSeenAt(new Date().toISOString())}
         header={listHeader}
         showChecklist={listOptions.showChecklist}
         onShowChecklistChange={setShowChecklist}

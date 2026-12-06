@@ -58,6 +58,8 @@ const ThreadListFilters = Schema.Struct({
   checklistView: Schema.optional(Schema.Literals(["now", "workstream"])),
   /** How Home lists its rows; absent reads as grouped by project. */
   homeLayout: Schema.optional(Schema.Literals(["grouped", "recent"])),
+  /** When "Mark seen" last emptied Home's Since-you-last-checked list (ISO time); absent before the first one. */
+  feedSeenAt: Schema.optional(Schema.String),
 });
 export type ThreadListFilters = typeof ThreadListFilters.Type;
 

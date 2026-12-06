@@ -21,6 +21,8 @@ export interface HomeListOptions {
   readonly checklistView: ChecklistViewMode;
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly homeLayout: HomeLayout;
+  /** The last "Mark seen" (ISO time); the Since feed lists what happened after it. */
+  readonly feedSeenAt: string | null;
 }
 
 export interface ResolvedHomeListOptions extends HomeListOptions {
@@ -36,6 +38,7 @@ function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
     checklistShowFinished: filters?.checklistShowFinished ?? false,
     checklistView: filters?.checklistView ?? "now",
     homeLayout: filters?.homeLayout ?? DEFAULT_HOME_LAYOUT,
+    feedSeenAt: filters?.feedSeenAt ?? null,
     projectSortOrder:
       DEFAULT_SIDEBAR_PROJECT_SORT_ORDER === "manual"
         ? "updated_at"
@@ -76,7 +79,8 @@ export function HomeListOptionsProvider({
       next.showChecklist !== current.showChecklist ||
       next.checklistShowFinished !== current.checklistShowFinished ||
       next.checklistView !== current.checklistView ||
-      next.homeLayout !== current.homeLayout
+      next.homeLayout !== current.homeLayout ||
+      next.feedSeenAt !== current.feedSeenAt
     ) {
       savePreferences({
         threadListFilters: {
@@ -87,6 +91,7 @@ export function HomeListOptionsProvider({
           checklistShowFinished: next.checklistShowFinished,
           checklistView: next.checklistView,
           homeLayout: next.homeLayout,
+          ...(next.feedSeenAt === null ? {} : { feedSeenAt: next.feedSeenAt }),
         },
       });
     }
@@ -148,9 +153,13 @@ export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<Environm
   const setHomeLayout = (value: HomeLayout) => {
     updateOptions({ homeLayout: value });
   };
+  const setFeedSeenAt = (value: string | null) => {
+    updateOptions({ feedSeenAt: value });
+  };
   return {
     options: resolvedOptions,
     setHomeLayout,
+    setFeedSeenAt,
     setSelectedEnvironmentId,
     setSelectedProjectKey,
     setSelectedProjectKeys,
