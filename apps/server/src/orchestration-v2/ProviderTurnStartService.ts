@@ -2102,10 +2102,25 @@ export const layer: Layer.Layer<
         const budgetNotice =
           lastRun === undefined
             ? undefined
-            : (yield* projectionStore.getThreadRecords(input.threadId, ["turnItems"], {
-                turnItemRunIds: [lastRun.id],
-                turnItemTypes: ["system_notice"],
-              })).turnItems.findLast((item) => isUsageBudgetNotice(item.id));
+            : yield* projectionStore
+                .getThreadRecords(input.threadId, ["turnItems"], {
+                  turnItemRunIds: [lastRun.id],
+                  turnItemTypes: ["system_notice"],
+                })
+                .pipe(
+                  // The notice is advice: a failed read starts the turn without it.
+                  Effect.map(({ turnItems }) =>
+                    turnItems.findLast((item) => isUsageBudgetNotice(item.id)),
+                  ),
+                  Effect.catchCause((cause) =>
+                    Cause.hasInterruptsOnly(cause)
+                      ? Effect.interrupt
+                      : Effect.logWarning("usage budget notice read failed", {
+                          threadId: input.threadId,
+                          cause,
+                        }).pipe(Effect.as(undefined)),
+                  ),
+                );
         if (budgetNotice?.type === "system_notice")
           rolloverContext = [rolloverContext, budgetNotice.message]
             .filter((part) => part !== "")

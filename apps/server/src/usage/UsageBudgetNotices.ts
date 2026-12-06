@@ -25,6 +25,13 @@ import * as UsageBudgetService from "./UsageBudgetService.ts";
 /** The human hears about a budget from this share of it on; the thread hears from the first. */
 const PING_FROM_THRESHOLD = 80;
 const PING_TITLE_MAX = 100;
+/** A run that spent tokens and then stopped or failed still counts toward the budget. */
+const RUN_END_STATUSES: ReadonlySet<string> = new Set([
+  "completed",
+  "interrupted",
+  "failed",
+  "cancelled",
+]);
 
 const clip = (text: string, max: number) =>
   text.length <= max ? text : `${text.slice(0, max - 1)}…`;
@@ -116,7 +123,9 @@ export const make = Effect.gen(function* () {
       }),
     );
     if (threshold < PING_FROM_THRESHOLD) return;
-    // Rate limited or stopped pings are retried at the next turn: the ping dedupes itself.
+    // Rate limited or stopped pings are retried at the next turn. The key is per chain, so a
+    // successor head is not pinged again for a share the human already heard about. The notice
+    // itself is per head on purpose: a new head never saw it and reads it once.
     yield* automation
       .notify(headId, {
         key: `usage-budget:${chain.id}:${threshold}`,
@@ -140,7 +149,7 @@ export const make = Effect.gen(function* () {
   const start = Effect.fn("UsageBudgetNotices.start")(function* () {
     yield* forkParked(
       Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-        event.type === "run.updated" && event.payload.status === "completed"
+        event.type === "run.updated" && RUN_END_STATUSES.has(event.payload.status)
           ? check(event.threadId).pipe(
               Effect.catchCause((cause) =>
                 Cause.hasInterruptsOnly(cause)

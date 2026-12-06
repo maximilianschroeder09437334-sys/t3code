@@ -90,7 +90,8 @@ export class HookAutomation extends Context.Service<
       owner: Owner,
       input: AgentPingInput,
     ) => Effect.Effect<void, HookAutomationError>;
-    /** A ping the server raises for a thread that has no running run, such as a usage budget notice. */
+    /** A ping the server raises for a thread that has no running run, such as a usage budget notice.
+     * The key is the ping's whole identity, so the same key sent for another thread is not sent again. */
     readonly notify: (
       threadId: ThreadId,
       input: AgentPingInput,
@@ -303,9 +304,7 @@ const make = Effect.gen(function* () {
     threadId,
     input,
   ) {
-    return yield* lock.withPermits(1)(
-      recordPing(threadId, `agent-ping:${threadId}:${input.key}`, input),
-    );
+    return yield* lock.withPermits(1)(recordPing(threadId, `server-ping:${input.key}`, input));
   }, Effect.mapError(toAutomationError));
   const work: HookAutomation["Service"]["work"] = Effect.fn("HookAutomation.work")(
     function* (owner, input) {
