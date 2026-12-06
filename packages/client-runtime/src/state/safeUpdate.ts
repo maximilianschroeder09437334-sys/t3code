@@ -43,12 +43,11 @@ export function safeUpdateMinutesLeft(etaSeconds: number | null): number | null 
   return Math.max(1, Math.ceil(etaSeconds / 60));
 }
 
-/** Phases of the restart window: new runs are held from here until the new version is up. */
-const RESTART_WINDOW_PHASES: ReadonlySet<SafeUpdateStatus["phase"]> = new Set([
-  "holding",
-  "saving",
-  "installing",
-]);
+/**
+ * Phases where T3 is closed or closing this second: the amber "T3 is updating, back ~HH:MM"
+ * notice. Holding and saving only announce that it closes soon (blue).
+ */
+const RESTART_WINDOW_PHASES: ReadonlySet<SafeUpdateStatus["phase"]> = new Set(["installing"]);
 
 export interface SafeUpdateBannerModel {
   /**
@@ -63,6 +62,31 @@ export interface SafeUpdateBannerModel {
     readonly state: SafeUpdateStepState;
   }>;
   readonly minutesLeft: number | null;
+  /** The build people compare: `.38` for `0.1.9-nightly.20261205.38`. */
+  readonly versionLabel: string;
+  /** When T3 is expected back (epoch ms); null when the server did not say. Kept while it is closed. */
+  readonly backAt: number | null;
+}
+
+/** `HH:MM` on this device's clock, for "back ~HH:MM". */
+export function safeUpdateClockLabel(epochMs: number): string {
+  const parts = DateTime.toParts(
+    DateTime.makeZonedUnsafe(epochMs, { timeZone: DateTime.zoneMakeLocal() }),
+  );
+  return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+}
+
+/** `M:SS` until `backAt`, never negative; null when the server gave no time. */
+export function safeUpdateCountdownLabel(backAt: number | null, nowMs: number): string | null {
+  if (backAt === null) return null;
+  const seconds = Math.max(0, Math.round((backAt - nowMs) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function statusBackAt(status: SafeUpdateStatus): number | null {
+  if (status.backAt === undefined) return null;
+  const parsed = Date.parse(status.backAt);
+  return Number.isNaN(parsed) ? null : parsed;
 }
 
 /**
@@ -101,6 +125,8 @@ export function safeUpdateBannerModel(
       state: index < currentIndex ? "done" : index === currentIndex ? "now" : "todo",
     })),
     minutesLeft: connected ? safeUpdateMinutesLeft(status.etaSeconds) : null,
+    versionLabel: updateVersionLabel(status.targetVersion),
+    backAt: statusBackAt(status),
   };
 }
 
@@ -135,10 +161,20 @@ export function isRunHeldForSafeUpdate(
 export function safeUpdateHeldNote(
   status: SafeUpdateStatus | null | undefined,
   runs: ReadonlyArray<HeldRunTiming>,
-): { readonly minutes: number | null } | null {
+): {
+  readonly minutes: number | null;
+  /** `.38`: the update the message waits for. */
+  readonly versionLabel: string;
+  /** When T3 is expected back (epoch ms); null when unknown. */
+  readonly backAt: number | null;
+} | null {
   if (status === null || status === undefined) return null;
   if (!runs.some((run) => isRunHeldForSafeUpdate(status, run))) return null;
-  return { minutes: safeUpdateMinutesLeft(status.etaSeconds) };
+  return {
+    minutes: safeUpdateMinutesLeft(status.etaSeconds),
+    versionLabel: updateVersionLabel(status.targetVersion),
+    backAt: statusBackAt(status),
+  };
 }
 
 /**
@@ -166,6 +202,25 @@ export function decideUpdateInstalledToast(input: {
   return {
     show: input.lastSeenVersion !== null && input.lastSeenVersion !== input.serverVersion,
     remember: input.serverVersion,
+  };
+}
+
+/**
+ * Whether an update this device watched came back as a rollback: the in-flight update's target is
+ * no longer in flight and the server still runs another version. `inFlightTarget` is the target
+ * version last seen in flight (null when none was); the caller clears it once decided.
+ */
+export function decideUpdateFailedNotice(input: {
+  readonly inFlightTarget: string | null;
+  readonly updateInFlight: boolean;
+  readonly serverVersion: string;
+}): { readonly show: boolean; readonly rolledBackTo: string } {
+  return {
+    show:
+      !input.updateInFlight &&
+      input.inFlightTarget !== null &&
+      input.inFlightTarget !== input.serverVersion,
+    rolledBackTo: updateVersionLabel(input.serverVersion),
   };
 }
 

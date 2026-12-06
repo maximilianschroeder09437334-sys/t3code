@@ -1,20 +1,37 @@
 import type { SafeUpdateStatus } from "@t3tools/contracts";
 import {
   safeUpdateBannerModel,
+  safeUpdateClockLabel,
+  safeUpdateCountdownLabel,
   safeUpdateWaitingLabel,
   type SafeUpdateBannerModel,
   type SafeUpdateStep,
 } from "@t3tools/client-runtime/state/safe-update";
 import { useGT } from "gt-react";
 import { InfoIcon, RefreshCwIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
+
+/** `M:SS` until T3 is back, ticking each second; empty when the server gave no time. */
+function SafeUpdateCountdown(props: { readonly backAt: number | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-second timer keeps the countdown in step with the clock while mounted
+  useEffect(() => {
+    if (props.backAt === null) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [props.backAt]);
+  return <span data-safe-update-countdown>{safeUpdateCountdownLabel(props.backAt, now)}</span>;
+}
 
 function SafeUpdateSteps(props: {
   readonly model: SafeUpdateBannerModel;
   readonly stepLabels: Readonly<Record<SafeUpdateStep, string>>;
   readonly minutesLabel: string | null;
+  /** The countdown replaces the minutes while T3 is closed (restarting). */
+  readonly countdownLabel: string | null;
 }) {
   const { model } = props;
   const doneCount = model.steps.filter((entry) => entry.state === "done").length;
@@ -46,7 +63,11 @@ function SafeUpdateSteps(props: {
             {props.stepLabels[entry.step]}
           </li>
         ))}
-        {props.minutesLabel === null ? null : (
+        {model.kind === "restarting" && model.backAt !== null ? (
+          <li className="ms-auto whitespace-nowrap tabular-nums">
+            <SafeUpdateCountdown backAt={model.backAt} /> {props.countdownLabel}
+          </li>
+        ) : props.minutesLabel === null ? null : (
           <li className="ms-auto whitespace-nowrap tabular-nums">{props.minutesLabel}</li>
         )}
       </ol>
@@ -86,6 +107,7 @@ export function useSafeUpdateBannerItem(
   const minutesLabel =
     model.minutesLeft === null ? null : gt("~{minutes} min left", { minutes: model.minutesLeft });
   const restarting = model.kind === "restarting";
+  const backLabel = model.backAt === null ? null : safeUpdateClockLabel(model.backAt);
   if (model.kind === "waiting")
     return {
       id: "safe-update",
@@ -103,13 +125,27 @@ export function useSafeUpdateBannerItem(
     group: "environment",
     icon: restarting ? <RefreshCwIcon /> : <InfoIcon />,
     title: restarting
-      ? gt("T3 is restarting now, back in about 1 min.")
-      : gt("Updating T3 in the background (to {version}).", { version: model.targetVersion }),
-    description: restarting
-      ? gt("Restarting it yourself cancels the update.")
+      ? backLabel === null
+        ? gt("T3 is updating, back in about 1 min")
+        : gt("T3 is updating, back ~{time}", { time: backLabel })
       : model.minutesLeft === null
-        ? gt("T3 will restart soon.")
-        : gt("T3 will restart in about {minutes} min.", { minutes: model.minutesLeft }),
-    children: <SafeUpdateSteps model={model} stepLabels={stepLabels} minutesLabel={minutesLabel} />,
+        ? gt("T3 closes soon, update to {version}", { version: model.versionLabel })
+        : gt("T3 closes in about {minutes} min, update to {version}", {
+            minutes: model.minutesLeft,
+            version: model.versionLabel,
+          }),
+    description: restarting
+      ? gt("Don't reopen it. It reopens by itself.")
+      : backLabel === null
+        ? gt("It reopens by itself.")
+        : gt("It reopens by itself at ~{time}", { time: backLabel }),
+    children: (
+      <SafeUpdateSteps
+        model={model}
+        stepLabels={stepLabels}
+        minutesLabel={minutesLabel}
+        countdownLabel={gt("left")}
+      />
+    ),
   };
 }

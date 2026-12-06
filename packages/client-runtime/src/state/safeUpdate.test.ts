@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  decideUpdateFailedNotice,
   decideUpdateInstalledToast,
   isRunHeldForSafeUpdate,
   readyApkModel,
   readyUpdateBannerVisible,
   readyUpdateModel,
   safeUpdateBannerModel,
+  safeUpdateClockLabel,
+  safeUpdateCountdownLabel,
   safeUpdateHeldNote,
   safeUpdateMinutesLeft,
   safeUpdateWaitingLabel,
@@ -15,12 +18,18 @@ import {
 
 const status = (
   phase: "preparing" | "holding" | "saving" | "installing" | "restarting",
-  extra: { etaSeconds?: number | null; holdingSince?: string } = {},
+  extra: {
+    etaSeconds?: number | null;
+    holdingSince?: string;
+    backAt?: string;
+    targetVersion?: string;
+  } = {},
 ) => ({
   phase,
-  targetVersion: "0.1.9-nightly.20261205.35",
+  targetVersion: extra.targetVersion ?? "0.1.9-nightly.20261205.35",
   etaSeconds: extra.etaSeconds === undefined ? 120 : extra.etaSeconds,
   ...(extra.holdingSince === undefined ? {} : { holdingSince: extra.holdingSince }),
+  ...(extra.backAt === undefined ? {} : { backAt: extra.backAt }),
 });
 
 const states = (model: ReturnType<typeof safeUpdateBannerModel>) =>
@@ -69,10 +78,45 @@ describe("safeUpdateBannerModel", () => {
     expect(safeUpdateWaitingLabel(model?.waitingFor ?? [])).toBe("Build (background jobs)");
   });
 
-  it("warns of the restart for the whole hold window, not before", () => {
-    expect(safeUpdateBannerModel(status("preparing"), true)?.kind).toBe("updating");
-    for (const phase of ["holding", "saving", "installing"] as const)
-      expect(safeUpdateBannerModel(status(phase), true)?.kind).toBe("restarting");
+  it("warns amber only while T3 is closing now; holding and saving say it closes soon", () => {
+    for (const phase of ["preparing", "holding", "saving"] as const)
+      expect(safeUpdateBannerModel(status(phase), true)?.kind).toBe("updating");
+    expect(safeUpdateBannerModel(status("installing"), true)?.kind).toBe("restarting");
+  });
+
+  it("keeps the expected return time and the build label, also once the server is lost", () => {
+    const back = "2026-12-06T18:30:00.000Z";
+    const model = safeUpdateBannerModel(
+      status("saving", { backAt: back, targetVersion: "0.1.9-nightly.20261206.39" }),
+      false,
+    );
+    expect(model).toMatchObject({
+      kind: "restarting",
+      backAt: Date.parse(back),
+      versionLabel: ".39",
+    });
+    expect(safeUpdateBannerModel(status("saving"), true)?.backAt).toBeNull();
+  });
+
+  it("counts down to the return time and shows its clock", () => {
+    const back = Date.parse("2026-12-06T18:30:00.000Z");
+    expect(safeUpdateCountdownLabel(back, back - 75_000)).toBe("1:15");
+    expect(safeUpdateCountdownLabel(back, back + 5_000)).toBe("0:00");
+    expect(safeUpdateCountdownLabel(null, back)).toBeNull();
+    // The device's own time zone, so only the shape is fixed.
+    expect(safeUpdateClockLabel(back)).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it("calls an update that ended on the old version a rollback, once it is no longer in flight", () => {
+    const decide = (
+      inFlightTarget: string | null,
+      updateInFlight: boolean,
+      serverVersion: string,
+    ) => decideUpdateFailedNotice({ inFlightTarget, updateInFlight, serverVersion });
+    expect(decide("0.1.9-n.39", false, "0.1.9-n.38")).toEqual({ show: true, rolledBackTo: ".38" });
+    expect(decide("0.1.9-n.39", false, "0.1.9-n.39").show).toBe(false);
+    expect(decide("0.1.9-n.39", true, "0.1.9-n.38").show).toBe(false);
+    expect(decide(null, false, "0.1.9-n.38").show).toBe(false);
   });
 
   it("drops the banner when a connection is lost before the server closes", () => {
@@ -101,7 +145,7 @@ describe("safeUpdateHeldNote", () => {
       safeUpdateHeldNote(status("holding", { holdingSince: since }), [
         held("2026-12-05T12:00:30.000Z"),
       ]),
-    ).toEqual({ minutes: 2 });
+    ).toEqual({ minutes: 2, versionLabel: ".35", backAt: null });
   });
 
   it("leaves an older held run alone: it is an idle hold, not the update", () => {
@@ -125,7 +169,7 @@ describe("safeUpdateHeldNote", () => {
       safeUpdateHeldNote(status("installing", { etaSeconds: null, holdingSince: since }), [
         held(since),
       ]),
-    ).toEqual({ minutes: null });
+    ).toEqual({ minutes: null, versionLabel: ".35", backAt: null });
   });
 
   it("accepts any held run when the update gave no start time", () => {

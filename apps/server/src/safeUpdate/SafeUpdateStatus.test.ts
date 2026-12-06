@@ -82,6 +82,8 @@ describe("safeUpdateStatusOf", () => {
       phase: "holding",
       targetVersion: "0.1.9-nightly.35",
       etaSeconds: 120,
+      // The whole minute T3 is expected back, so clients can keep "back ~HH:MM" while it is closed.
+      backAt: at(2),
       holdingSince: at(-1),
     });
   });

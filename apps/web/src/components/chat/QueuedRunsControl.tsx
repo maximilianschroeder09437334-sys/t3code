@@ -1,6 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { heldQueueLabel } from "@t3tools/client-runtime/state/models";
-import { safeUpdateHeldNote } from "@t3tools/client-runtime/state/safe-update";
+import {
+  safeUpdateClockLabel,
+  safeUpdateHeldNote,
+} from "@t3tools/client-runtime/state/safe-update";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import {
@@ -265,15 +268,23 @@ export function QueuedRunsControl({
       {heldLabel === null ? null : (
         <div className="flex flex-col items-end gap-0.5 text-xs text-muted-foreground">
           <p className="font-medium" data-thread-queue-held>
-            {heldLabel}
+            {safeUpdateNote === null
+              ? heldLabel
+              : gt("Queued until T3 restarts (update to {version})", {
+                  version: safeUpdateNote.versionLabel,
+                })}
           </p>
           {safeUpdateNote === null ? null : (
             <p data-thread-queue-held-note="safe-update">
-              {safeUpdateNote.minutes === null
-                ? gt("Sends after the update")
-                : gt("Sends after the update (about {minutes} min)", {
-                    minutes: safeUpdateNote.minutes,
-                  })}
+              {safeUpdateNote.backAt !== null
+                ? gt("Sends by itself after the update (~{time})", {
+                    time: safeUpdateClockLabel(safeUpdateNote.backAt),
+                  })
+                : safeUpdateNote.minutes === null
+                  ? gt("Sends by itself after the update")
+                  : gt("Sends by itself after the update (about {minutes} min)", {
+                      minutes: safeUpdateNote.minutes,
+                    })}
             </p>
           )}
         </div>
@@ -305,7 +316,8 @@ export function QueuedRunsControl({
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
               >
-                {canSendRun(item.freshContext) && !isEditing ? (
+                {/* A message held for the update sends by itself; "Send now" would only be refused. */}
+                {safeUpdateNote === null && canSendRun(item.freshContext) && !isEditing ? (
                   <>
                     <Tooltip>
                       <TooltipTrigger render={<span className="flex shrink-0" />}>

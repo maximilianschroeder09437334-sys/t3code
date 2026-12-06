@@ -1,10 +1,11 @@
 import {
+  decideUpdateFailedNotice,
   decideUpdateInstalledToast,
   updateVersionLabel,
 } from "@t3tools/client-runtime/state/safe-update";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { primaryServerConfigAtom } from "../state/server";
@@ -41,6 +42,29 @@ export function UpdateInstalledToast() {
   const serverConfig = useAtomValue(primaryServerConfigAtom);
   const serverVersion = serverConfig?.environment.serverVersion ?? null;
   const updateInFlight = serverConfig?.safeUpdate !== undefined;
+  const inFlightTarget = serverConfig?.safeUpdate?.targetVersion ?? null;
+  const watchedTargetRef = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an update this browser watched that ends on the old version is a rollback: say so once
+  useEffect(() => {
+    if (serverVersion === null) return;
+    const failed = decideUpdateFailedNotice({
+      inFlightTarget: watchedTargetRef.current,
+      updateInFlight,
+      serverVersion,
+    });
+    watchedTargetRef.current = updateInFlight ? inFlightTarget : null;
+    if (!failed.show) return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: gt("Update failed, rolled back to {version}: nothing lost", {
+          version: failed.rolledBackTo,
+        }),
+        description: gt("T3 kept running the previous version. Details are in the update log."),
+        timeout: UPDATE_INSTALLED_TOAST_MS * 2,
+      }),
+    );
+  }, [serverVersion, updateInFlight, inFlightTarget, gt]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the imperative toast and the stored last-seen version in step with the server version
   useEffect(() => {
     if (environmentId === null || serverVersion === null) return;

@@ -705,6 +705,12 @@ export const SafeUpdateStatus = Schema.Struct({
   targetVersion: TrimmedNonEmptyString,
   /** Rounded to whole minutes; null while it cannot be told yet. */
   etaSeconds: Schema.NullOr(NonNegativeInt),
+  /**
+   * When T3 is expected back, to the whole minute. Sent before the server goes down, so clients
+   * can keep showing "back ~HH:MM" and a countdown while it is closed. Absent while unknown and
+   * from older servers.
+   */
+  backAt: Schema.optionalKey(IsoDateTime),
   /** When new runs started to be held; absent before that. */
   holdingSince: Schema.optionalKey(IsoDateTime),
   /**
