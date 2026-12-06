@@ -56,7 +56,7 @@ export function ChatUsageSection(props: {
       {shown.length === 0 ? (
         <Text className="p-4 text-base text-foreground-muted">
           {failed
-            ? "Chat usage could not be read."
+            ? "No chat usage to show yet. Pull down to refresh."
             : waiting
               ? "Reading chat usage…"
               : "No chat activity in this window."}

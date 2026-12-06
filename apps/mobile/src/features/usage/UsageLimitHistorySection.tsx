@@ -30,7 +30,7 @@ export function UsageLimitHistorySection(props: {
       {groups.length === 0 ? (
         <Text className="p-4 text-base text-foreground-muted">
           {failed
-            ? "Limit history could not be read."
+            ? "No limit history to show yet. Pull down to refresh."
             : waiting
               ? "Reading limit history…"
               : "No limit changes recorded in this window."}

@@ -73,7 +73,7 @@ export function UsageCyclesSection(props: {
       {groups.length === 0 ? (
         <Text className="p-4 text-base text-foreground-muted">
           {failed
-            ? "Cycles could not be read."
+            ? "No cycles to show yet. Pull down to refresh."
             : waiting
               ? "Reading cycles…"
               : "No cycles recorded for this window kind."}

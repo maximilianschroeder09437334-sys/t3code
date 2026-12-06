@@ -11,6 +11,9 @@ export interface UsageDailyChartProps {
   readonly daily: readonly DailyTotals[];
   readonly metric: UsageChartMetric;
   readonly height: number;
+  /** The native iOS chart has no tap selection; these keep both platforms' props the same. */
+  readonly selectedDay?: string | null;
+  readonly onSelectDay?: (day: string) => void;
 }
 
 export function UsageDailyChart({ days, daily, metric, height }: UsageDailyChartProps) {
