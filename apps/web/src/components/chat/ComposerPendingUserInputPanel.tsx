@@ -9,7 +9,6 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
-import { Button } from "../ui/button";
 import { CheckboxMark } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
@@ -250,9 +249,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           {isCollapsed ? (
             <>
               <span className="flex-none font-medium text-foreground">Survey waiting</span>
-              <ComposerBanner.Separator />
+              {/* On a phone-width banner the question would shrink to one letter, so only "Survey waiting" stays. */}
+              <ComposerBanner.Separator className="@max-[440px]:hidden" />
               <span
-                className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
+                className={cn(
+                  "min-w-0 flex-1 truncate text-secondary-label @max-[440px]:hidden",
+                  questionTextAlign,
+                )}
                 dir={markdownProseDirection(activeQuestion.question)}
               >
                 {activeQuestion.question}
@@ -274,15 +277,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             </ComposerBanner.Count>
           ) : null}
           {isCollapsed ? (
-            <Button
-              render={<span aria-hidden />}
-              size="compact"
-              variant="ghost"
-              tabIndex={-1}
-              className="pointer-events-none"
-            >
+            <span aria-hidden className="px-2 font-medium text-foreground">
               Open
-            </Button>
+            </span>
           ) : null}
           <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
           {prompt.dismissible && !isCollapsed ? (
