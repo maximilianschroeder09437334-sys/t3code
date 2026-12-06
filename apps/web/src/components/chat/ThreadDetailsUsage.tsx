@@ -41,7 +41,7 @@ export interface ThreadDetailsUsageInput {
 
 type UsageTone = "error" | "warning" | null;
 
-/** The thread's warning-only token budget. Hidden where the server keeps no budgets. */
+/** The thread chain's warning-only budget, a share of the weekly limit. Hidden where the server keeps no budgets. */
 export function ThreadDetailsBudget({
   environmentId,
   threadId,
@@ -52,7 +52,7 @@ export function ThreadDetailsBudget({
   return (
     <ThreadDetailsSection
       headingId="thread-details-budget-heading"
-      title="Token budget"
+      title="Weekly budget"
       showHeading={false}
     >
       <div className="px-2.5">

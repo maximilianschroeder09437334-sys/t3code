@@ -16,7 +16,7 @@ export function ComposerUsageLimits({
 }: {
   readonly report: UsageLimitsReport;
   readonly environmentId: EnvironmentId;
-  /** Adds this thread's token budget below the limits. */
+  /** Adds this thread chain's weekly budget below the limits. */
   readonly threadId?: string;
   readonly maxHeight: number;
   readonly onClose: () => void;

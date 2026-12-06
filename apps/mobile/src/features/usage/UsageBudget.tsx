@@ -1,16 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
-  budgetStatus,
-  parseTokenLimit,
-  tokenLimitInputText,
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  type UsageBudgetStatus,
+} from "@t3tools/contracts";
+import {
+  holdsChainBudget,
+  pickUsageBudgetStatus,
+  usageBudgetLimit,
+  usageBudgetPatch,
+  usageBudgetStatusInput,
+  usageBudgetSummary,
+} from "@t3tools/client-runtime/state/usage-budget";
+import {
+  parsePercentLimit,
+  percentLimitInputText,
   USAGE_BUDGET_PRESETS,
   type UsageBudgetScope,
-  usageBudgetInput,
   usageBudgetKey,
-  usageBudgetTotal,
 } from "@t3tools/shared/usageBudget";
-import { formatTokens } from "@t3tools/shared/usageFormat";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { View } from "react-native";
@@ -29,30 +37,28 @@ function useUsageBudget(environmentId: EnvironmentId, scope: UsageBudgetScope, i
   const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const key = usageBudgetKey(scope, id);
-
-  const save = async (limitTokens: number | null) => {
-    if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return false;
-    setBusy(true);
-    setFailed(false);
-    const result = await update({
-      environmentId,
-      input: {
-        patch: { usageBudgets: { [key]: limitTokens === null ? null : { limitTokens } } },
-      },
-    });
-    setBusy(false);
-    setFailed(result._tag !== "Success");
-    return result._tag === "Success";
-  };
+  const budgets = settings?.usageBudgets ?? {};
 
   return {
-    limit: (settings?.usageBudgets ?? {})[key]?.limitTokens ?? null,
+    ownLimit: budgets[usageBudgetKey(scope, id)]?.limitPercent ?? null,
+    budgets,
     supported: config?.environment.capabilities.usageBudgets === true,
     canWrite,
     busy,
     failed,
-    save,
+    /** A chain's budget lives under its root thread, which only the server status names. */
+    save: async (patch: ReturnType<typeof usageBudgetPatch>) => {
+      if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return false;
+      setBusy(true);
+      setFailed(false);
+      const result = await update({
+        environmentId,
+        input: { patch: { usageBudgets: patch } },
+      });
+      setBusy(false);
+      setFailed(result._tag !== "Success");
+      return result._tag === "Success";
+    },
   };
 }
 
@@ -64,32 +70,84 @@ export function UsageBudget(props: {
   /** Show "Set budget" while none is set; a list row offers it only where it already has a bar. */
   readonly offerSet?: boolean;
 }) {
-  const { limit, supported, canWrite, busy, failed, save } = useUsageBudget(
-    props.environmentId,
-    props.scope,
-    props.id,
+  const budget = useUsageBudget(props.environmentId, props.scope, props.id);
+  if (!budget.supported) return null;
+  // A list shows a chain's meter once, on its live head, wherever the budget was saved.
+  if (props.offerSet === false && props.scope === "thread") {
+    if (!Object.keys(budget.budgets).some((key) => key.startsWith("thread:"))) return null;
+    return <ChainHeadBudget environmentId={props.environmentId} id={props.id} budget={budget} />;
+  }
+  if (budget.ownLimit === null && !(budget.canWrite && (props.offerSet ?? true))) return null;
+  return (
+    <UsageBudgetBody
+      environmentId={props.environmentId}
+      scope={props.scope}
+      id={props.id}
+      budget={budget}
+    />
   );
+}
+
+function ChainHeadBudget(props: {
+  readonly environmentId: EnvironmentId;
+  readonly id: string;
+  readonly budget: ReturnType<typeof useUsageBudget>;
+}) {
+  const result = useAtomValue(
+    serverEnvironment.usageBudgetStatus({ environmentId: props.environmentId, input: {} }),
+  );
+  if (
+    !holdsChainBudget(
+      AsyncResult.getOrElse(result, () => null),
+      props.id,
+    )
+  )
+    return null;
+  return (
+    <UsageBudgetBody
+      environmentId={props.environmentId}
+      scope="thread"
+      id={props.id}
+      budget={props.budget}
+    />
+  );
+}
+
+function UsageBudgetBody(props: {
+  readonly environmentId: EnvironmentId;
+  readonly scope: UsageBudgetScope;
+  readonly id: string;
+  readonly budget: ReturnType<typeof useUsageBudget>;
+}) {
+  const { budgets, canWrite, busy, failed, save } = props.budget;
+  const result = useAtomValue(
+    serverEnvironment.usageBudgetStatus({
+      environmentId: props.environmentId,
+      input: usageBudgetStatusInput(props.scope, props.id),
+    }),
+  );
+  const status = pickUsageBudgetStatus(
+    AsyncResult.getOrElse(result, () => null),
+    props.scope,
+  );
+  // A chain stores its budget under its root thread; the status names it.
+  const key = status?.key ?? usageBudgetKey(props.scope, props.id);
+  const limit = usageBudgetLimit(budgets, key, status);
+  // Until the status names the chain root, a save would land under the wrong key.
+  const ready = props.scope === "project" || status !== null;
   const [editing, setEditing] = useState(false);
-  if (!supported || (limit === null && !(canWrite && (props.offerSet ?? true)))) return null;
-  const noun = props.scope === "thread" ? "budget" : "7-day budget";
+  const noun = props.scope === "thread" ? "budget" : "weekly budget";
 
   return (
     <View className="gap-1.5">
-      {limit === null ? null : (
-        <BudgetMeter
-          environmentId={props.environmentId}
-          scope={props.scope}
-          id={props.id}
-          limit={limit}
-        />
-      )}
+      <BudgetMeter scope={props.scope} status={status} limit={limit} />
       {editing ? (
         <BudgetEditor
           initial={limit}
           busy={busy}
           onCancel={() => setEditing(false)}
           onSave={async (next) => {
-            if (await save(next)) setEditing(false);
+            if (await save(usageBudgetPatch(key, next, status))) setEditing(false);
           }}
         />
       ) : canWrite ? (
@@ -98,7 +156,7 @@ export function UsageBudget(props: {
             tone="text"
             size="compact"
             label={limit === null ? `Set ${noun}` : "Change"}
-            disabled={busy}
+            disabled={busy || !ready}
             onPress={() => setEditing(true)}
           />
           {limit === null ? null : (
@@ -106,8 +164,8 @@ export function UsageBudget(props: {
               tone="text"
               size="compact"
               label="Clear"
-              disabled={busy}
-              onPress={() => void save(null)}
+              disabled={busy || !ready}
+              onPress={() => void save(usageBudgetPatch(key, null, status))}
             />
           )}
         </View>
@@ -120,54 +178,47 @@ export function UsageBudget(props: {
 }
 
 function BudgetMeter(props: {
-  readonly environmentId: EnvironmentId;
   readonly scope: UsageBudgetScope;
-  readonly id: string;
-  readonly limit: number;
+  readonly status: UsageBudgetStatus | null;
+  readonly limit: number | null;
 }) {
-  // The window start is floored to the hour, so a render-time clock is stable enough.
-  const [now] = useState(() => Date.now());
-  const usage = useAtomValue(
-    serverEnvironment.chatUsage({
-      environmentId: props.environmentId,
-      input: usageBudgetInput(props.scope, props.id, now),
-    }),
-  );
-  const read = AsyncResult.getOrElse(usage, () => null);
-  const total = read === null ? null : usageBudgetTotal(read, props.scope, props.id);
-  const status = total === null ? null : budgetStatus(total, props.limit);
-  const fill = status === null ? 0 : Math.min(100, Math.round(status.ratio * 100));
-  const label = props.scope === "thread" ? "Budget" : "7-day budget";
+  const summary = usageBudgetSummary(props.scope, props.status, props.limit);
+  const fill = summary.ratio === null ? 0 : Math.min(100, Math.round(summary.ratio * 100));
+  const label =
+    props.limit === null ? "Usage" : props.scope === "thread" ? "Budget" : "Weekly budget";
+  const text = [summary.text, summary.detail].filter(Boolean).join(" · ");
   return (
     <View className="gap-1">
       <View className="flex-row items-baseline justify-between gap-3">
         <Text className="text-sm text-foreground">{label}</Text>
         <Text
           className={
-            status?.level === "over"
+            summary.level === "over"
               ? "text-sm font-t3-medium tabular-nums text-danger-foreground"
-              : status?.level === "near"
+              : summary.level === "near"
                 ? "text-sm font-t3-medium tabular-nums text-warning-foreground"
                 : "text-sm tabular-nums text-foreground-muted"
           }
         >
-          {total === null ? "…" : `${formatTokens(total)} of ${formatTokens(props.limit)} tokens`}
-          {status?.level === "over" ? " · over" : status?.level === "near" ? " · near" : ""}
+          {text}
+          {summary.level === "over" ? " · over" : summary.level === "near" ? " · near" : ""}
         </Text>
       </View>
-      <View className="h-1.5 flex-row overflow-hidden rounded-full bg-subtle">
-        <View
-          className={
-            status?.level === "over"
-              ? "h-full rounded-full bg-red-500"
-              : status?.level === "near"
-                ? "h-full rounded-full bg-amber-500"
-                : "h-full rounded-full bg-foreground"
-          }
-          style={{ flex: fill }}
-        />
-        <View style={{ flex: 100 - fill }} />
-      </View>
+      {summary.ratio === null ? null : (
+        <View className="h-1.5 flex-row overflow-hidden rounded-full bg-subtle">
+          <View
+            className={
+              summary.level === "over"
+                ? "h-full rounded-full bg-red-500"
+                : summary.level === "near"
+                  ? "h-full rounded-full bg-amber-500"
+                  : "h-full rounded-full bg-foreground"
+            }
+            style={{ flex: fill }}
+          />
+          <View style={{ flex: 100 - fill }} />
+        </View>
+      )}
     </View>
   );
 }
@@ -175,21 +226,21 @@ function BudgetMeter(props: {
 function BudgetEditor(props: {
   readonly initial: number | null;
   readonly busy: boolean;
-  readonly onSave: (limitTokens: number) => void;
+  readonly onSave: (limitPercent: number) => void;
   readonly onCancel: () => void;
 }) {
   const [text, setText] = useState(
-    props.initial === null ? "" : tokenLimitInputText(props.initial),
+    props.initial === null ? "" : percentLimitInputText(props.initial),
   );
-  const parsed = parseTokenLimit(text);
+  const parsed = parsePercentLimit(text);
   return (
     <View className="gap-2">
       <AppTextInput
-        accessibilityLabel="Token budget, such as 500k or 2M"
-        placeholder="e.g. 2M"
+        accessibilityLabel="Budget as a percent of the weekly limit, such as 5%"
+        placeholder="e.g. 5%"
         value={text}
         onChangeText={setText}
-        keyboardType="default"
+        keyboardType="decimal-pad"
         autoCapitalize="none"
         autoCorrect={false}
         className="min-h-10 py-2"

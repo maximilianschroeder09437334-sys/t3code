@@ -18,12 +18,12 @@ import {
   ForwardCompatibleOptional,
   IsoDateTime,
   OmittedWhenNull,
-  PositiveInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
+import { StoredUsageBudgets, UsageBudget } from "./usageBudget.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
@@ -966,10 +966,6 @@ export const UsageResetPlan = Schema.Struct({
 });
 export type UsageResetPlan = typeof UsageResetPlan.Type;
 
-/** A warning-only token limit on one thread (all time) or project (rolling 7 days). Nothing is ever blocked. */
-export const UsageBudget = Schema.Struct({ limitTokens: PositiveInt });
-export type UsageBudget = typeof UsageBudget.Type;
-
 export const TextGeneratorKind = Schema.Literals(["openaiCompatible", "anthropic"]);
 export type TextGeneratorKind = typeof TextGeneratorKind.Type;
 
@@ -1656,8 +1652,10 @@ export const ServerSettings = Schema.Struct({
   usageResetPlans: Schema.Record(TrimmedNonEmptyString, UsageResetPlan).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
-  /** Token budgets keyed `thread:<id>` or `project:<id>`; the server keeps the newest 500. */
-  usageBudgets: Schema.Record(TrimmedNonEmptyString, UsageBudget).pipe(
+  /** Budgets keyed `thread:<chain root id>` or `project:<id>`; the server keeps the newest 500. */
+  usageBudgets: StoredUsageBudgets.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Subscription plan chosen per usage provider (`claude`, `codex`), so the server sizes budgets like the Usage page. An absent entry is detected. */
+  usageEstimatePlans: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   textGenerators: Schema.Record(ProviderInstanceId, TextGeneratorConfig).pipe(
@@ -2070,6 +2068,10 @@ export const ServerSettingsPatch = Schema.Struct({
   // Merge per entry like usageResetPlans; null removes an entry.
   usageBudgets: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(UsageBudget)),
+  ),
+  // Merge per provider; null returns it to detection.
+  usageEstimatePlans: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
   textGenerators: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, Schema.NullOr(TextGeneratorConfig)),

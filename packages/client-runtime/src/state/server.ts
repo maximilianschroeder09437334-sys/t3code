@@ -1553,6 +1553,13 @@ export function createServerEnvironmentAtoms<R, E>(
       // Budget bars stay open through turns; their input never changes, so poll while read.
       refreshIntervalMs: 60_000,
     }),
+    usageBudgetStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:usage-budget-status",
+      tag: WS_METHODS.serverGetUsageBudgetStatus,
+      staleTimeMs: 60_000,
+      // Bars stay open through turns, and the server answers from a minute-old cache.
+      refreshIntervalMs: 60_000,
+    }),
     usageLimitHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:usage-limit-history",
       tag: WS_METHODS.serverGetUsageLimitHistory,

@@ -410,6 +410,7 @@ export function applyServerSettingsPatch(
     usageModelAliases: usageModelAliasesPatch,
     usageResetPlans: usageResetPlansPatch,
     usageBudgets: usageBudgetsPatch,
+    usageEstimatePlans: usageEstimatePlansPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -648,6 +649,14 @@ export function applyServerSettingsPatch(
     ...(usageResetPlansPatch !== undefined
       ? {
           usageResetPlans: mergeSettingsEntries(current.usageResetPlans, usageResetPlansPatch),
+        }
+      : {}),
+    ...(usageEstimatePlansPatch !== undefined
+      ? {
+          usageEstimatePlans: mergeSettingsEntries(
+            current.usageEstimatePlans,
+            usageEstimatePlansPatch,
+          ),
         }
       : {}),
     ...(usageBudgetsPatch !== undefined

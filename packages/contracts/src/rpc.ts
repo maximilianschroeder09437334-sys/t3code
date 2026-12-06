@@ -371,6 +371,11 @@ import {
 } from "./providerUsageLimits.ts";
 import { ChatUsage, ChatUsageInput, ChatUsageReadError } from "./chatUsage.ts";
 import {
+  UsageBudgetReadError,
+  UsageBudgetStatuses,
+  UsageBudgetStatusInput,
+} from "./usageBudget.ts";
+import {
   UsageLimitHistory,
   UsageLimitHistoryInput,
   UsageLimitHistoryReadError,
@@ -626,6 +631,7 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverGetChatUsage: "server.getChatUsage",
+  serverGetUsageBudgetStatus: "server.getUsageBudgetStatus",
   serverGetUsageLimitHistory: "server.getUsageLimitHistory",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
@@ -1181,6 +1187,12 @@ const WsServerGetChatUsageRpc = Rpc.make(WS_METHODS.serverGetChatUsage, {
   payload: ChatUsageInput,
   success: ChatUsage,
   error: Schema.Union([EnvironmentAuthorizationError, ChatUsageReadError]),
+});
+
+const WsServerGetUsageBudgetStatusRpc = Rpc.make(WS_METHODS.serverGetUsageBudgetStatus, {
+  payload: UsageBudgetStatusInput,
+  success: UsageBudgetStatuses,
+  error: Schema.Union([EnvironmentAuthorizationError, UsageBudgetReadError]),
 });
 
 const WsServerGetUsageLimitHistoryRpc = Rpc.make(WS_METHODS.serverGetUsageLimitHistory, {
@@ -2457,6 +2469,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerGetChatUsageRpc,
+  WsServerGetUsageBudgetStatusRpc,
   WsServerGetUsageLimitHistoryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

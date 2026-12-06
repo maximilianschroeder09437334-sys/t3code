@@ -303,6 +303,10 @@
       "types": "./src/state/runtime.ts",
       "default": "./src/state/runtime.ts"
     },
+    "./state/usage-budget": {
+      "types": "./src/state/usageBudget.ts",
+      "default": "./src/state/usageBudget.ts"
+    },
     "./state/chat-usage": {
       "types": "./src/state/chatUsage.ts",
       "default": "./src/state/chatUsage.ts"

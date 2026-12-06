@@ -646,7 +646,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           usageModelAliases,
           usageLimitSources,
           usageResetPlans: { "env:claude": plan, "env:codex": plan },
-          usageBudgets: { "thread:t1": { limitTokens: 1_000_000 } },
+          usageBudgets: { "thread:t1": { limitPercent: 10 } },
+          usageEstimatePlans: { claude: "claude-ultra", codex: "codex-plus" },
         });
         const updated = yield* serverSettings.updateSettings({
           storageCleanup: { worktreeSettledAfterDays: 0, worktreeKeepWhen: "any-local-files" },
@@ -660,19 +661,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           "env:claude": plan,
           "env:codex": plan,
         });
-        assert.deepStrictEqual(persisted.usageBudgets, { "thread:t1": { limitTokens: 1_000_000 } });
+        assert.deepStrictEqual(persisted.usageBudgets, { "thread:t1": { limitPercent: 10 } });
+        assert.deepStrictEqual(persisted.usageEstimatePlans, {
+          claude: "claude-ultra",
+          codex: "codex-plus",
+        });
         assert.equal(persisted.storageCleanup.worktreeSettledAfterDays, 0);
         assert.equal(persisted.storageCleanup.worktreeKeepWhen, "any-local-files");
 
         yield* serverSettings.updateSettings({
           usagePriceOverrides: { "example-model": null },
           usageResetPlans: { "env:claude": null },
+          usageEstimatePlans: { codex: null },
           usageBudgets: {
             "thread:t1": null,
             ...Object.fromEntries(
               Array.from({ length: MAX_USAGE_BUDGETS + 2 }, (_, index) => [
                 `project:p${index}`,
-                { limitTokens: 10 },
+                { limitPercent: 10 },
               ]),
             ),
           },
@@ -684,16 +690,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         // Editing the oldest budget keeps it; the next oldest is dropped instead.
         yield* serverSettings.updateSettings({
           usageBudgets: {
-            "project:p2": { limitTokens: 20 },
-            "project:p999": { limitTokens: 10 },
+            "project:p2": { limitPercent: 20 },
+            "project:p999": { limitPercent: 10 },
           },
         });
         const edited = (yield* readPersisted).usageBudgets;
-        assert.deepStrictEqual(edited["project:p2"], { limitTokens: 20 });
+        assert.deepStrictEqual(edited["project:p2"], { limitPercent: 20 });
         assert.equal(edited["project:p3"], undefined);
         assert.equal(Object.keys(edited).length, MAX_USAGE_BUDGETS);
         assert.deepStrictEqual(restored.usagePriceOverrides, {});
         assert.deepStrictEqual(restored.usageResetPlans, { "env:codex": plan });
+        assert.deepStrictEqual(restored.usageEstimatePlans, { claude: "claude-ultra" });
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
