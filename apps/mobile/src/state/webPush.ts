@@ -7,3 +7,8 @@ export const registerAndroidPush = createEnvironmentRpcCommand(connectionAtomRun
   label: "notifications:register-android",
   tag: WS_METHODS.webPushRegisterAndroid,
 });
+
+export const unregisterAndroidPush = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "notifications:unregister-android",
+  tag: WS_METHODS.webPushUnregisterAndroid,
+});

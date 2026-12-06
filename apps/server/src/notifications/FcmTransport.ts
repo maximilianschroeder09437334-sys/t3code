@@ -26,16 +26,50 @@ export const FcmServiceAccount = Schema.Struct({
 });
 export type FcmServiceAccount = typeof FcmServiceAccount.Type;
 
+export interface FcmSendResult {
+  // The HTTP status FCM answered, or 0 when it could not be reached.
+  readonly status: number;
+  // FCM says this token can never receive pushes, so the device registration should be retired.
+  readonly deviceRejected: boolean;
+}
+
+// FCM names a dead token in the error body: UNREGISTERED when the app was removed,
+// SENDER_ID_MISMATCH (403) when it belongs to another project, INVALID_ARGUMENT (400) when it is malformed.
+// A 403 PERMISSION_DENIED is our own credential's fault and never retires the device.
+const DEVICE_REJECTED_CODES = new Set(["UNREGISTERED", "SENDER_ID_MISMATCH", "INVALID_ARGUMENT"]);
+
+function fcmRejectsDevice(status: number, body: unknown): boolean {
+  if (status === 404 || status === 410) return true;
+  if (status !== 400 && status !== 403) return false;
+  const error =
+    typeof body === "object" && body !== null && "error" in body
+      ? (body as { readonly error: unknown }).error
+      : null;
+  if (typeof error !== "object" || error === null) return false;
+  const { details, status: errorStatus } = error as {
+    readonly details?: unknown;
+    readonly status?: unknown;
+  };
+  const codes = Array.isArray(details)
+    ? details.flatMap((detail: unknown) =>
+        typeof detail === "object" && detail !== null && "errorCode" in detail
+          ? [(detail as { readonly errorCode: unknown }).errorCode]
+          : [],
+      )
+    : [];
+  if (codes.length > 0) return codes.some((code) => DEVICE_REJECTED_CODES.has(String(code)));
+  return status === 400 && errorStatus === "INVALID_ARGUMENT";
+}
+
 export class FcmTransport extends Context.Service<
   FcmTransport,
   {
-    // Resolves to the HTTP status FCM answered, or 0 when it could not be reached.
     readonly send: (input: {
       readonly account: FcmServiceAccount;
       readonly token: string;
       readonly packageName: string | null;
       readonly data: Readonly<Record<string, string>>;
-    }) => Effect.Effect<number, WebPushError>;
+    }) => Effect.Effect<FcmSendResult, WebPushError>;
   }
 >()("t3/notifications/FcmTransport") {}
 
@@ -130,22 +164,33 @@ const make = Effect.gen(function* () {
       }),
       Effect.flatMap(client.execute),
       Effect.timeout(FCM_HTTP_TIMEOUT),
-      Effect.map((response) => response.status),
-      Effect.orElseSucceed(() => 0),
+      Effect.flatMap((response): Effect.Effect<FcmSendResult> =>
+        response.status >= 200 && response.status < 300
+          ? Effect.succeed({ status: response.status, deviceRejected: false })
+          : response.json.pipe(
+              Effect.orElseSucceed(() => null),
+              Effect.map((body) => ({
+                status: response.status,
+                deviceRejected: fcmRejectsDevice(response.status, body),
+              })),
+            ),
+      ),
+      Effect.orElseSucceed((): FcmSendResult => ({ status: 0, deviceRejected: false })),
     );
 
+  const unreached: FcmSendResult = { status: 0, deviceRejected: false };
   type SendInput = Parameters<FcmTransport["Service"]["send"]>[0];
   return FcmTransport.of({
     send: Effect.fn("FcmTransport.send")(function* (input) {
       if (new TextEncoder().encode(encodeJson(input.data)).length > FCM_DATA_LIMIT_BYTES)
         return yield* new WebPushError({ reason: "delivery" });
       const first = yield* accessToken(input.account).pipe(Effect.option);
-      if (first._tag === "None") return 0;
-      const status = yield* post(input.account, first.value, input);
-      if (status !== 401) return status;
+      if (first._tag === "None") return unreached;
+      const result = yield* post(input.account, first.value, input);
+      if (result.status !== 401) return result;
       // An access token Google no longer accepts is replaced once before giving up.
       const second = yield* fetchAccessToken(input.account).pipe(Effect.option);
-      return second._tag === "None" ? 0 : yield* post(input.account, second.value, input);
+      return second._tag === "None" ? unreached : yield* post(input.account, second.value, input);
     }),
   });
 });

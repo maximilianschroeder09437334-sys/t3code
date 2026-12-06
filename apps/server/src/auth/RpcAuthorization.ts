@@ -101,6 +101,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.webPushUnsubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.webPushTest]: AuthOrchestrationReadScope,
   [WS_METHODS.webPushRegisterAndroid]: AuthOrchestrationReadScope,
+  [WS_METHODS.webPushUnregisterAndroid]: AuthOrchestrationReadScope,
   [WS_METHODS.hooksCreateDraft]: AuthSettingsWriteScope,
   [WS_METHODS.hooksApprove]: AuthSettingsWriteScope,
   [WS_METHODS.hooksSetEnabled]: AuthSettingsWriteScope,

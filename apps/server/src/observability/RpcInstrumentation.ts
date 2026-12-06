@@ -63,6 +63,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.webPushUnsubscribe]: "notifications",
   [WS_METHODS.webPushTest]: "notifications",
   [WS_METHODS.webPushRegisterAndroid]: "notifications",
+  [WS_METHODS.webPushUnregisterAndroid]: "notifications",
   [WS_METHODS.hooksRuntime]: "hooks",
   [WS_METHODS.hooksUpdateDraft]: "hooks",
   [WS_METHODS.hooksCreateDraft]: "hooks",

@@ -70,6 +70,11 @@ export class WebPushNotifications extends Context.Service<
       sessionId: AuthSessionId,
       registration: AndroidPushRegistration,
     ) => Effect.Effect<{ readonly id: string }, WebPushError>;
+    // Stops direct pushes to a device that is reached another way (T3 Connect) instead.
+    readonly unregisterAndroid: (
+      sessionId: AuthSessionId,
+      deviceId: string,
+    ) => Effect.Effect<void, WebPushError>;
     readonly unsubscribe: (
       sessionId: AuthSessionId,
       id: string,
@@ -174,6 +179,15 @@ const make = Effect.gen(function* () {
     yield* seedThreadState(now);
     return { id };
   }, Effect.mapError(storage));
+  const unregisterAndroid: WebPushNotifications["Service"]["unregisterAndroid"] = Effect.fn(
+    "WebPushNotifications.unregisterAndroid",
+  )(
+    (sessionId, deviceId) =>
+      sql`UPDATE web_push_subscriptions SET enabled = 0 WHERE id = ${digest(`android:${deviceId}`)} AND session_id = ${sessionId}`.pipe(
+        Effect.asVoid,
+      ),
+    Effect.mapError(storage),
+  );
   const unsubscribe: WebPushNotifications["Service"]["unsubscribe"] = Effect.fn(
     "WebPushNotifications.unsubscribe",
   )(
@@ -506,8 +520,8 @@ const make = Effect.gen(function* () {
       eventKey: row.event_key,
       now: DateTime.toEpochMillis(yield* DateTime.now),
     });
-    // A payload that cannot be shown will never become sendable.
-    if (data === null) return 400;
+    // A payload that cannot be shown will never become sendable; that fails this delivery only.
+    if (data === null) return { status: 400, deviceRejected: false };
     return yield* fcm.send({
       account,
       token: registration.token,
@@ -529,6 +543,8 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => Option.none<Fcm.FcmServiceAccount>()),
       );
       const now = DateTime.toEpochMillis(yield* DateTime.now);
+      // Rows whose transport has no credential wait outside this batch so they cannot starve
+      // deliverable rows; they still expire with the push.
       const due = yield* sql<{
         readonly id: string;
         readonly subscription_id: string;
@@ -539,7 +555,7 @@ const make = Effect.gen(function* () {
         readonly session_id: string;
         readonly thread_id: string | null;
         readonly event_key: string;
-      }>`SELECT d.*, s.subscription_json, s.session_id FROM web_push_deliveries d JOIN web_push_subscriptions s ON s.id = d.subscription_id WHERE d.status = 'pending' AND d.next_at <= ${now} AND s.enabled = 1 ORDER BY d.next_at LIMIT 50`;
+      }>`SELECT d.*, s.subscription_json, s.session_id FROM web_push_deliveries d JOIN web_push_subscriptions s ON s.id = d.subscription_id WHERE d.status = 'pending' AND d.next_at <= ${now} AND s.enabled = 1 AND (d.expires_at <= ${now} OR CASE WHEN json_extract(s.subscription_json, '$.android') IS NULL THEN ${key === null ? 0 : 1} ELSE ${Option.isSome(fcmAccount) ? 1 : 0} END = 1) ORDER BY d.next_at LIMIT 50`;
       for (const row of due) {
         const session = yield* sessions.getById({ sessionId: AuthSessionId.make(row.session_id) });
         const unauthorized =
@@ -566,24 +582,32 @@ const make = Effect.gen(function* () {
           }
         }
         const stored = yield* decodeStoredSubscription(row.subscription_json);
-        // Without VAPID keys or an FCM credential the row waits, and expires with the push.
-        const delivery =
+        // The query only returns rows whose transport has a credential.
+        const delivery: Effect.Effect<Fcm.FcmSendResult, WebPushError> | null =
           "android" in stored
             ? Option.isSome(fcmAccount)
               ? sendAndroid(stored.android, fcmAccount.value, row)
               : null
             : key === null
               ? null
-              : transport.send({
-                  subscription: stored,
-                  keys: key,
-                  payload: row.payload_json,
-                  topic: row.id.slice(0, 24),
-                });
+              : transport
+                  .send({
+                    subscription: stored,
+                    keys: key,
+                    payload: row.payload_json,
+                    topic: row.id.slice(0, 24),
+                  })
+                  .pipe(
+                    Effect.map((status) => ({
+                      status,
+                      deviceRejected: status === 404 || status === 410,
+                    })),
+                  );
         if (delivery === null) continue;
-        const status = yield* delivery.pipe(Effect.orElseSucceed(() => 0));
+        const { status, deviceRejected: expired } = yield* delivery.pipe(
+          Effect.orElseSucceed((): Fcm.FcmSendResult => ({ status: 0, deviceRejected: false })),
+        );
         const accepted = status >= 200 && status < 300;
-        const expired = status === 404 || status === 410;
         const retry =
           !accepted &&
           !expired &&
@@ -628,6 +652,7 @@ const make = Effect.gen(function* () {
     prepare,
     subscribe,
     registerAndroid,
+    unregisterAndroid,
     unsubscribe,
     test,
     publishThread,

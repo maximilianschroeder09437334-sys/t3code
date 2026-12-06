@@ -77,6 +77,7 @@ function fixture(
   let savedKeys: Uint8Array | undefined;
   let fcmAccount: Uint8Array | undefined;
   let fcmStatus = 200;
+  let fcmRejected = false;
   const fcmSent: Array<Parameters<Fcm.FcmTransport["Service"]["send"]>[0]> = [];
   const sent: string[] = [];
   const autoWaitMessages: Array<{ readonly text: string; readonly threadId: ThreadId }> = [];
@@ -153,7 +154,7 @@ function fixture(
       send: (input) =>
         Effect.sync(() => {
           fcmSent.push(input);
-          return fcmStatus;
+          return { status: fcmStatus, deviceRejected: fcmRejected };
         }),
     }),
     Layer.succeed(Transport.WebPushTransport, {
@@ -175,8 +176,9 @@ function fixture(
       fcmAccount =
         value === undefined ? undefined : new TextEncoder().encode(JSON.stringify(value));
     },
-    setFcmStatus: (value: number) => {
+    setFcmStatus: (value: number, deviceRejected = value === 404 || value === 410) => {
       fcmStatus = value;
+      fcmRejected = deviceRejected;
     },
     thread,
     shells,
@@ -265,6 +267,86 @@ it.effect("delivers to a registered Android device only once an FCM credential e
       test.setFcmStatus(404);
       yield* service.deliverDue();
       expect((yield* service.info(sessionId)).subscriptions[0]?.enabled).toBe(false);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("retires an Android device only when FCM rejects its token", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      const sql = yield* SqlClient.SqlClient;
+      test.setFcmAccount({ project_id: "p", client_email: "e@p.iam", private_key: "key" });
+      const device = yield* service.registerAndroid(sessionId, androidDevice);
+      const enabled = () =>
+        service.info(sessionId).pipe(Effect.map((info) => info.subscriptions[0]?.enabled));
+      const attempt = Effect.fnUntraced(function* (status: number, deviceRejected: boolean) {
+        yield* TestClock.adjust("61 seconds");
+        yield* service.test(sessionId, device.id);
+        test.setFcmStatus(status, deviceRejected);
+        yield* service.deliverDue();
+      });
+      // Our own credential being refused fails the push but keeps the device.
+      yield* attempt(403, false);
+      expect(yield* enabled()).toBe(true);
+      // A payload that cannot be shown fails only that delivery.
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      yield* sql`INSERT INTO web_push_deliveries (id, subscription_id, event_key, thread_id, payload_json, created_at, next_at, expires_at) VALUES ('unshowable', ${device.id}, 'unshowable', NULL, '{', ${now}, ${now}, ${now + 120_000})`;
+      test.setFcmStatus(200, false);
+      yield* service.deliverDue();
+      expect(yield* enabled()).toBe(true);
+      // A rejected token (FCM 400 INVALID_ARGUMENT / 403 SENDER_ID_MISMATCH) retires the device.
+      yield* attempt(400, true);
+      expect(yield* enabled()).toBe(false);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("stops pushing to a device after it is unregistered, for its own session only", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      test.setFcmAccount({ project_id: "p", client_email: "e@p.iam", private_key: "key" });
+      yield* service.registerAndroid(sessionId, androidDevice);
+      yield* service.unregisterAndroid(AuthSessionId.make("other-session"), androidDevice.deviceId);
+      expect((yield* service.info(sessionId)).subscriptions[0]?.enabled).toBe(true);
+      yield* service.unregisterAndroid(sessionId, androidDevice.deviceId);
+      expect((yield* service.info(sessionId)).subscriptions[0]?.enabled).toBe(false);
+      // Registering again after leaving T3 Connect re-enables it.
+      yield* service.registerAndroid(sessionId, androidDevice);
+      expect((yield* service.info(sessionId)).subscriptions[0]?.enabled).toBe(true);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("does not let rows without a credential starve deliverable ones", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      // 60 Android devices wait for an FCM credential that does not exist, queued before the web push.
+      for (let index = 0; index < 60; index += 1) {
+        const device = yield* service.registerAndroid(sessionId, {
+          ...androidDevice,
+          deviceId: `android-${index}`,
+        });
+        yield* service.test(sessionId, device.id);
+      }
+      yield* TestClock.adjust("1 second");
+      const web = yield* service.subscribe(sessionId, subscription);
+      yield* service.test(sessionId, web.id);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
+      expect(test.fcmSent).toHaveLength(0);
     }).pipe(Effect.provide(test.layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

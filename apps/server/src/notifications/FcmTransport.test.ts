@@ -69,7 +69,10 @@ it.effect("sends to FCM and replaces an access token Google rejects", () =>
       Effect.provide(Fcm.layer),
       Effect.provideService(HttpClient.HttpClient, http),
     );
-    expect(yield* transport.send({ account, ...message })).toBe(200);
+    expect(yield* transport.send({ account, ...message })).toEqual({
+      status: 200,
+      deviceRejected: false,
+    });
     expect(sends.map((send) => send.authorization)).toEqual(["Bearer token-1", "Bearer token-2"]);
     expect(sends[1]?.body).toMatchObject({
       message: {
@@ -79,7 +82,10 @@ it.effect("sends to FCM and replaces an access token Google rejects", () =>
       },
     });
     // The fresh token is reused while it is valid.
-    expect(yield* transport.send({ account, ...message })).toBe(200);
+    expect(yield* transport.send({ account, ...message })).toEqual({
+      status: 200,
+      deviceRejected: false,
+    });
     expect(tokenRequests).toHaveLength(2);
   }),
 );
@@ -95,6 +101,58 @@ it.effect("reports an unreachable Google as status 0 so the delivery retries", (
         ),
       ),
     );
-    expect(yield* transport.send({ account, ...message })).toBe(0);
+    expect(yield* transport.send({ account, ...message })).toEqual({
+      status: 0,
+      deviceRejected: false,
+    });
+  }),
+);
+
+const fcmError = (status: number, error: unknown) =>
+  Fcm.FcmTransport.pipe(
+    Effect.provide(Fcm.layer),
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            request.url === "https://oauth2.googleapis.com/token"
+              ? Response.json({ access_token: "token" })
+              : Response.json({ error }, { status }),
+          ),
+        ),
+      ),
+    ),
+    Effect.flatMap((transport) => transport.send({ account, ...message })),
+  );
+
+it.effect("flags the FCM answers that mean the device token is dead", () =>
+  Effect.gen(function* () {
+    expect(
+      yield* fcmError(404, {
+        status: "NOT_FOUND",
+        details: [{ errorCode: "UNREGISTERED" }],
+      }),
+    ).toEqual({ status: 404, deviceRejected: true });
+    expect(yield* fcmError(400, { status: "INVALID_ARGUMENT" })).toEqual({
+      status: 400,
+      deviceRejected: true,
+    });
+    expect(
+      yield* fcmError(403, {
+        status: "PERMISSION_DENIED",
+        details: [{ errorCode: "SENDER_ID_MISMATCH" }],
+      }),
+    ).toEqual({ status: 403, deviceRejected: true });
+    // Our own credential being refused says nothing about the device.
+    expect(yield* fcmError(403, { status: "PERMISSION_DENIED" })).toEqual({
+      status: 403,
+      deviceRejected: false,
+    });
+    expect(yield* fcmError(500, { status: "INTERNAL" })).toEqual({
+      status: 500,
+      deviceRejected: false,
+    });
   }),
 );

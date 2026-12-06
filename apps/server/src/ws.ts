@@ -2737,6 +2737,8 @@ export const layerWsRpc = (
         [WS_METHODS.webPushTest]: ({ id }) => webPush.test(currentSessionId, id),
         [WS_METHODS.webPushRegisterAndroid]: (input) =>
           webPush.registerAndroid(currentSessionId, input),
+        [WS_METHODS.webPushUnregisterAndroid]: ({ deviceId }) =>
+          webPush.unregisterAndroid(currentSessionId, deviceId),
         [WS_METHODS.hooksRuntime]: (input) =>
           hookAutomation
             .overview(input.projectId)
