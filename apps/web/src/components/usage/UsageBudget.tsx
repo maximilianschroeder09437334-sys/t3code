@@ -5,7 +5,10 @@ import {
   type UsageBudgetStatus,
 } from "@t3tools/contracts";
 import {
+  holdsChainBudget,
   pickUsageBudgetStatus,
+  usageBudgetLimit,
+  usageBudgetPatch,
   usageBudgetStatusInput,
   usageBudgetSummary,
 } from "@t3tools/client-runtime/state/usage-budget";
@@ -45,15 +48,13 @@ function useUsageBudget(environmentId: EnvironmentId, scope: UsageBudgetScope, i
     busy,
     failed,
     /** A chain's budget lives under its root thread, which only the server status names. */
-    save: async (key: string, limitPercent: number | null) => {
+    save: async (patch: ReturnType<typeof usageBudgetPatch>) => {
       if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return false;
       setBusy(true);
       setFailed(false);
       const result = await update({
         environmentId,
-        input: {
-          patch: { usageBudgets: { [key]: limitPercent === null ? null : { limitPercent } } },
-        },
+        input: { patch: { usageBudgets: patch } },
       });
       setBusy(false);
       setFailed(result._tag !== "Success");
@@ -76,10 +77,34 @@ export function UsageBudget({
   readonly offerSet?: boolean;
 }) {
   const budget = useUsageBudget(environmentId, scope, id);
-  if (!budget.supported || (budget.ownLimit === null && !(budget.canWrite && offerSet))) {
-    return null;
+  if (!budget.supported) return null;
+  // A list shows a chain's meter once, on its live head, wherever the budget was saved.
+  if (!offerSet && scope === "thread") {
+    if (!Object.keys(budget.budgets).some((key) => key.startsWith("thread:"))) return null;
+    return <ChainHeadBudget environmentId={environmentId} id={id} budget={budget} />;
   }
+  if (budget.ownLimit === null && !(budget.canWrite && offerSet)) return null;
   return <UsageBudgetBody environmentId={environmentId} scope={scope} id={id} budget={budget} />;
+}
+
+function ChainHeadBudget({
+  environmentId,
+  id,
+  budget,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly id: string;
+  readonly budget: ReturnType<typeof useUsageBudget>;
+}) {
+  const result = useAtomValue(serverEnvironment.usageBudgetStatus({ environmentId, input: {} }));
+  if (
+    !holdsChainBudget(
+      AsyncResult.getOrElse(result, () => null),
+      id,
+    )
+  )
+    return null;
+  return <UsageBudgetBody environmentId={environmentId} scope="thread" id={id} budget={budget} />;
 }
 
 function UsageBudgetBody({
@@ -105,7 +130,9 @@ function UsageBudgetBody({
   );
   // A chain stores its budget under its root thread; the status names it.
   const key = status?.key ?? usageBudgetKey(scope, id);
-  const limit = budgets[key]?.limitPercent ?? null;
+  const limit = usageBudgetLimit(budgets, key, status);
+  // Until the status names the chain root, a save would land under the wrong key.
+  const ready = scope === "project" || status !== null;
   const [editing, setEditing] = useState(false);
   const noun = scope === "thread" ? "budget" : "weekly budget";
 
@@ -118,20 +145,25 @@ function UsageBudgetBody({
           busy={busy}
           onCancel={() => setEditing(false)}
           onSave={async (next) => {
-            if (await save(key, next)) setEditing(false);
+            if (await save(usageBudgetPatch(key, next, status))) setEditing(false);
           }}
         />
       ) : canWrite ? (
         <div className="flex items-center gap-1">
-          <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => setEditing(true)}>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={busy || !ready}
+            onClick={() => setEditing(true)}
+          >
             {limit === null ? `Set ${noun}` : "Change"}
           </Button>
           {limit === null ? null : (
             <Button
               size="xs"
               variant="ghost-muted"
-              disabled={busy}
-              onClick={() => void save(key, null)}
+              disabled={busy || !ready}
+              onClick={() => void save(usageBudgetPatch(key, null, status))}
             >
               Clear
             </Button>

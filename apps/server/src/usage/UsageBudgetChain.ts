@@ -14,6 +14,10 @@ export interface ThreadLink {
 export interface ThreadGraph {
   /** The first predecessor of the chain `threadId` is in: the thread no other member leads into. */
   readonly rootOf: (threadId: string) => string | null;
+  /** The members of the chain `threadId` is in, without delegated threads. */
+  readonly chainOf: (threadId: string) => ReadonlyArray<string>;
+  /** The chain's live head: its newest member no other thread took over from. */
+  readonly headOf: (threadId: string) => string | null;
   /** The chain plus every delegated descendant of any member (and their own chains); the shared budget's scope. */
   readonly budgetThreadIds: (threadId: string) => ReadonlyArray<string>;
 }
@@ -73,6 +77,26 @@ export function buildThreadGraph(links: ReadonlyArray<ThreadLink>): ThreadGraph 
     return earliest(entry.length > 0 ? entry : chain);
   };
 
+  const headOf = (threadId: string) => {
+    if (!byId.has(threadId)) return null;
+    const chain = members.get(find(threadId)) ?? [threadId];
+    const live = chain.filter((id) => {
+      const link = byId.get(id)!;
+      return (
+        link.supersededBy === null &&
+        !chain.some((other) => other !== id && byId.get(other)!.succeeds === link.threadId)
+      );
+    });
+    const pool = live.length > 0 ? live : chain;
+    return pool.reduce((best, id) => {
+      const a = byId.get(id)!;
+      const b = byId.get(best)!;
+      return a.createdAt > b.createdAt || (a.createdAt === b.createdAt && a.threadId > b.threadId)
+        ? id
+        : best;
+    });
+  };
+
   const budgetThreadIds = (threadId: string) => {
     if (!byId.has(threadId)) return [threadId];
     const seen = new Set<string>();
@@ -87,5 +111,8 @@ export function buildThreadGraph(links: ReadonlyArray<ThreadLink>): ThreadGraph 
     return [...seen];
   };
 
-  return { rootOf, budgetThreadIds };
+  const chainOf = (threadId: string) =>
+    byId.has(threadId) ? (members.get(find(threadId)) ?? [threadId]) : [threadId];
+
+  return { rootOf, headOf, chainOf, budgetThreadIds };
 }

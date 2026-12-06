@@ -4,6 +4,7 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import {
+  AuthSettingsWriteScope,
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
   type UsageProviderKind,
@@ -39,6 +40,7 @@ import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { mergeAnsweredUsage, useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   enumerateDays,
@@ -255,6 +257,8 @@ export function UsagePage() {
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
+
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
 
   const canReadDiagnostics = selectedEnvironments.some(
     (environment) => environment.canReadDiagnostics,
@@ -548,11 +552,19 @@ export function UsagePage() {
         measure={preferences.limitMeasure ?? "weekly"}
         planSettings={preferences.estimatePlans ?? {}}
         onMeasureChange={(limitMeasure) => updatePreferences({ limitMeasure })}
-        onPlanChange={(provider, planId) =>
+        onPlanChange={(provider, planId) => {
           updatePreferences({
             estimatePlans: { ...preferences.estimatePlans, [provider]: planId },
-          })
-        }
+          });
+          // The server sizes usage budgets with the same plan, so it keeps a copy.
+          for (const { environmentId } of selectedEnvironments) {
+            if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) continue;
+            void updateSettings({
+              environmentId,
+              input: { patch: { usageEstimatePlans: { [provider]: planId ?? null } } },
+            });
+          }
+        }}
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">

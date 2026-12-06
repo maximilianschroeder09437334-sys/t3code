@@ -1,5 +1,7 @@
-import type { ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider, UsageSummary, UsageSummaryInput } from "@t3tools/contracts";
+import { USAGE_CONTRACT_VERSION } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -10,16 +12,18 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ChatUsage from "./ChatUsage.ts";
 import * as UsageBudgetService from "./UsageBudgetService.ts";
-import { weeklyLimits } from "./UsageBudgetService.ts";
+import { estimateServerLimits, weeklyLimits } from "./UsageBudgetService.ts";
 import * as UsageService from "./UsageService.ts";
 
 const NOW = Date.parse("2026-12-06T12:00:00.000Z");
 
 const claude = (windows: ServerProvider["usageLimits"], label = "claude_max_5x_subscription") =>
   ({
+    instanceId: "claudeAgent",
     driver: "claudeAgent",
+    displayName: "Claude",
     enabled: true,
-    auth: { type: "subscription", label },
+    auth: { status: "authenticated", type: "subscription", label, email: "a@example.com" },
     usageLimits: windows,
   }) as unknown as ServerProvider;
 
@@ -43,16 +47,20 @@ const layerUsage = Layer.mock(UsageService.UsageService)({
     Effect.succeed(rows.reduce((sum, row) => sum + (row.inputTokens + row.outputTokens) / 1000, 0)),
 });
 
-const layerFor = (budgets: Record<string, { limitPercent: number }>) =>
+const layerFor = (
+  budgets: Record<string, { limitPercent: number }>,
+  usageLayer: Layer.Layer<UsageService.UsageService> = layerUsage,
+  usageEstimatePlans: Record<string, string> = {},
+) =>
   UsageBudgetService.layer.pipe(
-    Layer.provideMerge(layerUsage),
+    Layer.provideMerge(usageLayer),
     Layer.provideMerge(ChatUsage.layer),
     Layer.provideMerge(
       Layer.mock(ProviderRegistry.ProviderRegistry)({
         getProviders: Effect.succeed([claude(weeklyWindow)]),
       }),
     ),
-    Layer.provideMerge(ServerSettings.layerTest({ usageBudgets: budgets })),
+    Layer.provideMerge(ServerSettings.layerTest({ usageBudgets: budgets, usageEstimatePlans })),
     Layer.provideMerge(SqlitePersistence.layerMemory),
   );
 
@@ -172,20 +180,198 @@ it.layer(layerFor({ "thread:a": { limitPercent: 10 }, "project:p1": { limitPerce
   },
 );
 
-it("prices each provider at its plan's weekly figure and falls back to a week back without a reset", () => {
-  const limits = weeklyLimits(
-    [claude(weeklyWindow), claude(undefined, "claude_pro_subscription")].slice(0, 1),
-    NOW,
+const seedChain = Effect.gen(function* () {
+  yield* TestClock.setTime(NOW);
+  yield* seedProject("p1");
+  yield* seedThread("a", "p1", { supersededBy: { threadId: "b" } });
+  yield* seedThread("b", "p1", { succeeds: { threadId: "a" }, supersededBy: { threadId: "c" } });
+  yield* seedThread("c", "p1", { succeeds: { threadId: "b" } });
+  yield* seedTurn("c", "2026-12-05T10:00:00.000Z", 125_000);
+});
+
+it.layer(layerFor({ "thread:b": { limitPercent: 10 } }))(
+  "a budget saved under a chain member",
+  (it) => {
+    it.effect("is found from any member, listed once, and names every key that holds it", () =>
+      Effect.gen(function* () {
+        yield* seedChain;
+        const service = yield* UsageBudgetService.UsageBudgetService;
+        const { budgets, thread } = yield* service.status({ threadId: "c" });
+        assert.strictEqual(thread?.key, "thread:a");
+        assert.strictEqual(thread?.limitPercent, 10);
+        assert.deepStrictEqual(thread?.storedKeys, ["thread:b"]);
+        assert.strictEqual(thread?.headThreadId, "c");
+        assert.deepStrictEqual(
+          budgets.map((budget) => budget.key),
+          ["thread:a"],
+        );
+      }),
+    );
+  },
+);
+
+it.layer(layerFor({ "thread:b": { limitPercent: 10 }, "thread:a": { limitPercent: 20 } }))(
+  "a chain budget under several keys",
+  (it) => {
+    it.effect("takes the root's and still reports every key for Clear", () =>
+      Effect.gen(function* () {
+        yield* seedChain;
+        const service = yield* UsageBudgetService.UsageBudgetService;
+        const { budgets, thread } = yield* service.status({ threadId: "b" });
+        assert.strictEqual(thread?.limitPercent, 20);
+        assert.sameMembers([...(thread?.storedKeys ?? [])], ["thread:a", "thread:b"]);
+        assert.strictEqual(budgets.length, 1);
+      }),
+    );
+  },
+);
+
+it.layer(layerFor({}, layerUsage, { claude: "claude-ultra" }))("a chosen plan", (it) => {
+  it.effect("sizes the share by that plan and marks it an estimate", () =>
+    Effect.gen(function* () {
+      yield* seedChain;
+      const service = yield* UsageBudgetService.UsageBudgetService;
+      const { thread } = yield* service.status({ threadId: "c" });
+      // $125 of API cost against Ultra's $1600 week, not Max 5x's $1250.
+      assert.strictEqual(thread?.usedPercent, 7.81);
+      assert.strictEqual(thread?.estimate, "plan");
+    }),
   );
-  const max = limits.get("claude");
+});
+
+const DAY = 24 * 3_600_000;
+const WINDOWS: { daily: UsageSummaryInput; hourly: UsageSummaryInput } = {
+  daily: {
+    sinceDay: "2026-11-28" as UsageSummaryInput["sinceDay"],
+    untilDay: "2026-12-06" as UsageSummaryInput["untilDay"],
+    timeZone: "UTC",
+    resolution: "day",
+  },
+  hourly: {
+    sinceDay: "2026-12-05" as UsageSummaryInput["sinceDay"],
+    untilDay: "2026-12-06" as UsageSummaryInput["untilDay"],
+    timeZone: "UTC",
+    resolution: "hour",
+    sinceTime: DateTime.formatIso(DateTime.makeUnsafe(NOW - DAY)),
+    untilTime: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
+  },
+};
+
+/** Full days of $100 on the 3rd to 5th, so $300 fill the 40% the reading shows for the week. */
+const claudeSummary = (): UsageSummary => ({
+  contractVersion: USAGE_CONTRACT_VERSION,
+  readAt: "2026-12-06T12:00:00.000Z",
+  timeZone: "UTC",
+  sinceDay: WINDOWS.daily.sinceDay,
+  untilDay: WINDOWS.daily.untilDay,
+  buckets: ["2026-12-03", "2026-12-04", "2026-12-05"].map((day) => ({
+    day: day as UsageSummary["sinceDay"],
+    provider: "claude",
+    model: "opus",
+    sourcePath: "/home/.claude",
+    totals: {
+      uncachedInputTokens: 0,
+      cachedInputTokens: 0,
+      cacheCreationTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+    },
+    costUsd: 100,
+    cacheSavingsUsd: 0,
+    costSource: "modelPriced",
+    records: 1,
+    unpricedRecords: 0,
+    sessions: 1,
+  })),
+  sources: [
+    {
+      fingerprint: {
+        hostId: "local",
+        provider: "claude",
+        resolvedHomePath: "/home/.claude",
+        volumeId: "local",
+      },
+      status: "ok",
+      scannedFiles: 1,
+      skippedFiles: 0,
+      malformedRecords: 0,
+      distinctSessions: 1,
+      message: null,
+    },
+  ],
+  pricing: { status: "fresh", source: "test", fetchedAt: null, knownModels: 1 },
+  scanDurationMs: 0,
+});
+
+const estimates = (
+  providers: ReadonlyArray<ServerProvider>,
+  options: {
+    planSettings?: { claude?: string };
+    summary?: UsageSummary | null;
+    firstSeenMs?: number;
+  } = {},
+) =>
+  estimateServerLimits({
+    providers,
+    planSettings: options.planSettings ?? {},
+    windows: WINDOWS,
+    daily: options.summary ?? null,
+    hourly: null,
+    firstSeenMs: () => options.firstSeenMs,
+    nowMs: NOW,
+  });
+
+it("prices each provider at its plan's weekly figure and falls back to a week back without a reset", () => {
+  const max = weeklyLimits([claude(weeklyWindow)], NOW, estimates([claude(weeklyWindow)])).get(
+    "claude",
+  );
   assert.strictEqual(max?.usdPerWindow, 1250);
+  assert.strictEqual(max?.estimate, "plan");
   assert.strictEqual(max?.windowStartMs, Date.parse("2026-12-02T12:00:00.000Z"));
   assert.strictEqual(max?.resetsAt, "2026-12-09T12:00:00.000Z");
 
-  const pro = weeklyLimits([claude(undefined, "claude_pro_subscription")], NOW).get("claude");
-  assert.strictEqual(pro?.usdPerWindow, 165);
-  assert.strictEqual(pro?.windowStartMs, NOW - 7 * 24 * 3_600_000);
-  assert.isUndefined(pro?.resetsAt);
+  const pro = [claude(undefined, "claude_pro_subscription")];
+  const proLimit = weeklyLimits(pro, NOW, estimates(pro)).get("claude");
+  assert.strictEqual(proLimit?.usdPerWindow, 165);
+  assert.strictEqual(proLimit?.windowStartMs, NOW - 7 * DAY);
+  assert.isUndefined(proLimit?.resetsAt);
 
-  assert.isFalse(weeklyLimits([], NOW).has("codex"));
+  assert.isFalse(weeklyLimits([], NOW, estimates([])).has("codex"));
+});
+
+it("sizes the limit by the plan Maxi chose, not the detected one", () => {
+  const providers = [claude(weeklyWindow)];
+  const chosen = weeklyLimits(
+    providers,
+    NOW,
+    estimates(providers, { planSettings: { claude: "claude-ultra" } }),
+  ).get("claude");
+  assert.strictEqual(chosen?.usdPerWindow, 1600);
+});
+
+it("calibrates the limit from the provider's reading and the cost history, as the Usage page does", () => {
+  const providers = [claude(weeklyWindow)];
+  const calibrated = weeklyLimits(
+    providers,
+    NOW,
+    estimates(providers, {
+      summary: claudeSummary(),
+      firstSeenMs: Date.parse("2026-11-01T00:00:00.000Z"),
+    }),
+  ).get("claude");
+  // $300 of API cost filled 40% of the week.
+  assert.strictEqual(calibrated?.estimate, "calibrated");
+  assert.strictEqual(calibrated?.usdPerWindow, 750);
+
+  // Seen only since the window opened, the account's earlier cost may be another's: the plan stands.
+  const unsure = weeklyLimits(
+    providers,
+    NOW,
+    estimates(providers, {
+      summary: claudeSummary(),
+      firstSeenMs: Date.parse("2026-12-04T00:00:00.000Z"),
+    }),
+  ).get("claude");
+  assert.strictEqual(unsure?.estimate, "plan");
+  assert.strictEqual(unsure?.usdPerWindow, 1250);
 });

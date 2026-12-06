@@ -647,6 +647,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           usageLimitSources,
           usageResetPlans: { "env:claude": plan, "env:codex": plan },
           usageBudgets: { "thread:t1": { limitPercent: 10 } },
+          usageEstimatePlans: { claude: "claude-ultra", codex: "codex-plus" },
         });
         const updated = yield* serverSettings.updateSettings({
           storageCleanup: { worktreeSettledAfterDays: 0, worktreeKeepWhen: "any-local-files" },
@@ -661,12 +662,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           "env:codex": plan,
         });
         assert.deepStrictEqual(persisted.usageBudgets, { "thread:t1": { limitPercent: 10 } });
+        assert.deepStrictEqual(persisted.usageEstimatePlans, {
+          claude: "claude-ultra",
+          codex: "codex-plus",
+        });
         assert.equal(persisted.storageCleanup.worktreeSettledAfterDays, 0);
         assert.equal(persisted.storageCleanup.worktreeKeepWhen, "any-local-files");
 
         yield* serverSettings.updateSettings({
           usagePriceOverrides: { "example-model": null },
           usageResetPlans: { "env:claude": null },
+          usageEstimatePlans: { codex: null },
           usageBudgets: {
             "thread:t1": null,
             ...Object.fromEntries(
@@ -694,6 +700,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.equal(Object.keys(edited).length, MAX_USAGE_BUDGETS);
         assert.deepStrictEqual(restored.usagePriceOverrides, {});
         assert.deepStrictEqual(restored.usageResetPlans, { "env:codex": plan });
+        assert.deepStrictEqual(restored.usageEstimatePlans, { claude: "claude-ultra" });
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );

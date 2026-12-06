@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
   ESTIMATE_PROVIDERS,
   rememberCalibrations,
@@ -23,6 +23,9 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { UsageEstimatePreferences } from "../../persistence/mobile-preferences";
 import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
 import { environmentPresentations } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
+import { readEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useUsage } from "../../state/usage";
 
 export interface LimitEstimates extends LimitEstimateView {
@@ -70,6 +73,7 @@ export function useLimitEstimates(input: {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomSet(updateMobilePreferencesAtom);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const stored = AsyncResult.isSuccess(preferences) ? preferences.value.usageEstimate : undefined;
   const loaded = AsyncResult.isSuccess(preferences);
 
@@ -163,7 +167,7 @@ export function useLimitEstimates(input: {
             usageEstimate: { ...current.usageEstimate, limitMeasure },
           }),
         }),
-      onPlanChange: (provider, planId) =>
+      onPlanChange: (provider, planId) => {
         savePreferences({
           transform: (current) => ({
             usageEstimate: {
@@ -171,7 +175,18 @@ export function useLimitEstimates(input: {
               plans: withPlan(current.usageEstimate?.plans, provider, planId),
             },
           }),
-        }),
+        });
+        // The server sizes usage budgets with the same plan, so it keeps a copy.
+        for (const { environmentId } of environments) {
+          if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(environmentId))
+            continue;
+          if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) continue;
+          void updateSettings({
+            environmentId,
+            input: { patch: { usageEstimatePlans: { [provider]: planId ?? null } } },
+          });
+        }
+      },
     },
     refresh,
   };

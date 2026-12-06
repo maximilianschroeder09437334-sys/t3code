@@ -2,7 +2,10 @@ import type { UsageBudgetStatus } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  holdsChainBudget,
   pickUsageBudgetStatus,
+  usageBudgetLimit,
+  usageBudgetPatch,
   usageBudgetStatusInput,
   usageBudgetSummary,
 } from "./usageBudget.ts";
@@ -50,5 +53,45 @@ describe("usage budget summary", () => {
     expect(usageBudgetStatusInput("project", "p")).toEqual({ projectId: "p" });
     expect(pickUsageBudgetStatus({ budgets: [], project }, "project")).toBe(project);
     expect(pickUsageBudgetStatus({ budgets: [], project }, "thread")).toBeNull();
+  });
+
+  it("marks only a plan-sized share as an estimate", () => {
+    expect(usageBudgetSummary("thread", status({ estimate: "plan" }), 10).text).toBe(
+      "4.2% of 10% weekly (estimate)",
+    );
+    expect(usageBudgetSummary("thread", status({ estimate: "plan" }), null).text).toBe(
+      "Used 4.2% of weekly (estimate)",
+    );
+    expect(usageBudgetSummary("thread", status({ estimate: "calibrated" }), 10).text).toBe(
+      "4.2% of 10% weekly",
+    );
+  });
+
+  it("finds a budget saved under a chain member, saves under the root and clears every key", () => {
+    const saved = status({ storedKeys: ["thread:b"] });
+    expect(usageBudgetLimit({ "thread:b": { limitPercent: 10 } }, "thread:a", saved)).toBe(10);
+    expect(
+      usageBudgetLimit(
+        { "thread:a": { limitPercent: 20 }, "thread:b": { limitPercent: 10 } },
+        "thread:a",
+        saved,
+      ),
+    ).toBe(20);
+    expect(usageBudgetLimit({}, "thread:a", null)).toBeNull();
+    expect(usageBudgetPatch("thread:a", 5, saved)).toEqual({
+      "thread:b": null,
+      "thread:a": { limitPercent: 5 },
+    });
+    expect(usageBudgetPatch("thread:a", null, saved)).toEqual({
+      "thread:b": null,
+      "thread:a": null,
+    });
+  });
+
+  it("shows a list's chain meter on the live head only", () => {
+    const statuses = { budgets: [status({ headThreadId: "c" })] };
+    expect(holdsChainBudget(statuses, "c")).toBe(true);
+    expect(holdsChainBudget(statuses, "a")).toBe(false);
+    expect(holdsChainBudget(null, "c")).toBe(false);
   });
 });

@@ -1654,6 +1654,10 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Budgets keyed `thread:<chain root id>` or `project:<id>`; the server keeps the newest 500. */
   usageBudgets: StoredUsageBudgets.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Subscription plan chosen per usage provider (`claude`, `codex`), so the server sizes budgets like the Usage page. An absent entry is detected. */
+  usageEstimatePlans: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   textGenerators: Schema.Record(ProviderInstanceId, TextGeneratorConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2064,6 +2068,10 @@ export const ServerSettingsPatch = Schema.Struct({
   // Merge per entry like usageResetPlans; null removes an entry.
   usageBudgets: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(UsageBudget)),
+  ),
+  // Merge per provider; null returns it to detection.
+  usageEstimatePlans: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
   textGenerators: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, Schema.NullOr(TextGeneratorConfig)),

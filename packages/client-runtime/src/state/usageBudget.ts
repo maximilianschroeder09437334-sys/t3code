@@ -21,6 +21,37 @@ export const pickUsageBudgetStatus = (
   scope: UsageBudgetScope,
 ): UsageBudgetStatus | null => (scope === "thread" ? statuses?.thread : statuses?.project) ?? null;
 
+/** A budget's limit as the settings hold it: the chain root's, else one saved under a member before the root was known. */
+export function usageBudgetLimit(
+  budgets: { readonly [key: string]: { readonly limitPercent: number } | undefined },
+  key: string,
+  status: UsageBudgetStatus | null,
+): number | null {
+  for (const candidate of [key, ...(status?.storedKeys ?? [])]) {
+    const limit = budgets[candidate]?.limitPercent;
+    if (limit !== undefined) return limit;
+  }
+  return null;
+}
+
+/** The settings patch that saves a budget under the chain root and clears the keys it was saved under before. */
+export function usageBudgetPatch(
+  key: string,
+  limitPercent: number | null,
+  status: UsageBudgetStatus | null,
+): { readonly [key: string]: { readonly limitPercent: number } | null } {
+  return {
+    ...Object.fromEntries((status?.storedKeys ?? []).map((stored) => [stored, null] as const)),
+    [key]: limitPercent === null ? null : { limitPercent },
+  };
+}
+
+/** Whether a chain with a budget has this thread as its live head, where a list shows the chain's meter once. */
+export const holdsChainBudget = (statuses: UsageBudgetStatuses | null, threadId: string): boolean =>
+  statuses?.budgets.some(
+    (budget) => budget.scope === "thread" && budget.headThreadId === threadId,
+  ) ?? false;
+
 export interface UsageBudgetSummary {
   /** "4.2% of 10% weekly", or "Used 4.2% of weekly" while no budget is set; "…" while reading. */
   readonly text: string;
@@ -49,6 +80,7 @@ export function usageBudgetSummary(
         : status.threadCount > 1
           ? `chain of ${status.threadCount} threads`
           : null;
+  const estimateNote = status?.estimate === "plan" ? " (estimate)" : "";
   if (used === null) {
     return {
       text: status === null ? "…" : "No weekly limit to measure against",
@@ -59,7 +91,7 @@ export function usageBudgetSummary(
   }
   if (limitPercent === null) {
     return {
-      text: `Used ${formatBudgetPercent(used)} of weekly`,
+      text: `Used ${formatBudgetPercent(used)} of weekly${estimateNote}`,
       detail,
       ratio: null,
       level: null,
@@ -67,7 +99,7 @@ export function usageBudgetSummary(
   }
   const { ratio, level } = budgetStatus(used, limitPercent);
   return {
-    text: `${formatBudgetPercent(used)} of ${formatBudgetPercent(limitPercent)} weekly`,
+    text: `${formatBudgetPercent(used)} of ${formatBudgetPercent(limitPercent)} weekly${estimateNote}`,
     detail,
     ratio,
     level,

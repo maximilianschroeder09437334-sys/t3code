@@ -5,7 +5,10 @@ import {
   type UsageBudgetStatus,
 } from "@t3tools/contracts";
 import {
+  holdsChainBudget,
   pickUsageBudgetStatus,
+  usageBudgetLimit,
+  usageBudgetPatch,
   usageBudgetStatusInput,
   usageBudgetSummary,
 } from "@t3tools/client-runtime/state/usage-budget";
@@ -44,15 +47,13 @@ function useUsageBudget(environmentId: EnvironmentId, scope: UsageBudgetScope, i
     busy,
     failed,
     /** A chain's budget lives under its root thread, which only the server status names. */
-    save: async (key: string, limitPercent: number | null) => {
+    save: async (patch: ReturnType<typeof usageBudgetPatch>) => {
       if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return false;
       setBusy(true);
       setFailed(false);
       const result = await update({
         environmentId,
-        input: {
-          patch: { usageBudgets: { [key]: limitPercent === null ? null : { limitPercent } } },
-        },
+        input: { patch: { usageBudgets: patch } },
       });
       setBusy(false);
       setFailed(result._tag !== "Success");
@@ -70,18 +71,44 @@ export function UsageBudget(props: {
   readonly offerSet?: boolean;
 }) {
   const budget = useUsageBudget(props.environmentId, props.scope, props.id);
-  if (
-    !budget.supported ||
-    (budget.ownLimit === null && !(budget.canWrite && (props.offerSet ?? true)))
-  ) {
-    return null;
+  if (!budget.supported) return null;
+  // A list shows a chain's meter once, on its live head, wherever the budget was saved.
+  if (props.offerSet === false && props.scope === "thread") {
+    if (!Object.keys(budget.budgets).some((key) => key.startsWith("thread:"))) return null;
+    return <ChainHeadBudget environmentId={props.environmentId} id={props.id} budget={budget} />;
   }
+  if (budget.ownLimit === null && !(budget.canWrite && (props.offerSet ?? true))) return null;
   return (
     <UsageBudgetBody
       environmentId={props.environmentId}
       scope={props.scope}
       id={props.id}
       budget={budget}
+    />
+  );
+}
+
+function ChainHeadBudget(props: {
+  readonly environmentId: EnvironmentId;
+  readonly id: string;
+  readonly budget: ReturnType<typeof useUsageBudget>;
+}) {
+  const result = useAtomValue(
+    serverEnvironment.usageBudgetStatus({ environmentId: props.environmentId, input: {} }),
+  );
+  if (
+    !holdsChainBudget(
+      AsyncResult.getOrElse(result, () => null),
+      props.id,
+    )
+  )
+    return null;
+  return (
+    <UsageBudgetBody
+      environmentId={props.environmentId}
+      scope="thread"
+      id={props.id}
+      budget={props.budget}
     />
   );
 }
@@ -105,7 +132,9 @@ function UsageBudgetBody(props: {
   );
   // A chain stores its budget under its root thread; the status names it.
   const key = status?.key ?? usageBudgetKey(props.scope, props.id);
-  const limit = budgets[key]?.limitPercent ?? null;
+  const limit = usageBudgetLimit(budgets, key, status);
+  // Until the status names the chain root, a save would land under the wrong key.
+  const ready = props.scope === "project" || status !== null;
   const [editing, setEditing] = useState(false);
   const noun = props.scope === "thread" ? "budget" : "weekly budget";
 
@@ -118,7 +147,7 @@ function UsageBudgetBody(props: {
           busy={busy}
           onCancel={() => setEditing(false)}
           onSave={async (next) => {
-            if (await save(key, next)) setEditing(false);
+            if (await save(usageBudgetPatch(key, next, status))) setEditing(false);
           }}
         />
       ) : canWrite ? (
@@ -127,7 +156,7 @@ function UsageBudgetBody(props: {
             tone="text"
             size="compact"
             label={limit === null ? `Set ${noun}` : "Change"}
-            disabled={busy}
+            disabled={busy || !ready}
             onPress={() => setEditing(true)}
           />
           {limit === null ? null : (
@@ -135,8 +164,8 @@ function UsageBudgetBody(props: {
               tone="text"
               size="compact"
               label="Clear"
-              disabled={busy}
-              onPress={() => void save(key, null)}
+              disabled={busy || !ready}
+              onPress={() => void save(usageBudgetPatch(key, null, status))}
             />
           )}
         </View>

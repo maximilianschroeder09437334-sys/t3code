@@ -21,9 +21,11 @@ it("names the first predecessor as root from any member and counts the whole cha
   ]);
   for (const member of ["a", "b", "c"]) {
     assert.strictEqual(graph.rootOf(member), "a");
+    assert.strictEqual(graph.headOf(member), "c");
     assert.sameMembers([...graph.budgetThreadIds(member)], ["a", "b", "c"]);
   }
   assert.strictEqual(graph.rootOf("solo"), "solo");
+  assert.strictEqual(graph.headOf("solo"), "solo");
   assert.deepStrictEqual(graph.budgetThreadIds("solo"), ["solo"]);
   assert.isNull(graph.rootOf("missing"));
 });

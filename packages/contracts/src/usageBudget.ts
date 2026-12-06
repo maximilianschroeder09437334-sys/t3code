@@ -50,6 +50,10 @@ export const UsageBudgetStatus = Schema.Struct({
   scope: UsageBudgetScope,
   /** The chain's root thread id, or the project id. */
   id: TrimmedNonEmptyString,
+  /** A chain's live head: the member no other thread took over from. Absent for projects. */
+  headThreadId: Schema.optional(TrimmedNonEmptyString),
+  /** Every key a chain's budget is stored under: the root's, and any member's saved before the root was known. */
+  storedKeys: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   /** Absent while no budget is set. */
   limitPercent: Schema.optional(UsageBudgetLimitPercent),
   /** Share of the weekly limit used; null when no provider's limit could be priced. */
@@ -58,6 +62,8 @@ export const UsageBudgetStatus = Schema.Struct({
   level: Schema.optional(UsageBudgetLevel),
   /** The provider whose share is `usedPercent`: the larger one when several worked. */
   provider: Schema.optional(TrimmedNonEmptyString),
+  /** How that provider's weekly limit was sized: calibrated against its own reading as the Usage page does, or the public plan figure. Absent on older servers. */
+  estimate: Schema.optional(Schema.Literals(["calibrated", "plan"])),
   byProvider: Schema.Array(UsageBudgetProviderShare),
   /** When the weekly window the project figure counts ends, if the provider reported it. */
   windowResetAt: Schema.optional(Schema.String),

@@ -114,6 +114,23 @@ export function updateAccountLedger(
   return next ?? previous;
 }
 
+/** A ledger from first-seen times kept elsewhere, such as the server's limit history. */
+export function ledgerFromFirstSeen(
+  environmentId: EnvironmentId,
+  providers: readonly ServerProvider[],
+  firstSeenMs: (server: ServerProvider) => number | undefined,
+): AccountLedger {
+  const ledger: Record<string, LedgerEntry> = {};
+  for (const server of providers) {
+    if (!isSignedIn(server)) continue;
+    const account = accountIdentity(server);
+    const sinceMs = firstSeenMs(server);
+    if (account === null || sinceMs === undefined) continue;
+    ledger[ledgerKey(environmentId, server.instanceId)] = { account, sinceMs };
+  }
+  return ledger;
+}
+
 function observationOf(server: ServerProvider): LimitObservation | undefined {
   const limits = server.usageLimits;
   if (limits === undefined || limits.windows.length === 0) return undefined;
