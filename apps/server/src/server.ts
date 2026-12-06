@@ -1,3 +1,4 @@
+import * as FcmTransport from "./notifications/FcmTransport.ts";
 import * as WebPushNotifications from "./notifications/WebPushNotifications.ts";
 import * as WebPushTransport from "./notifications/WebPushTransport.ts";
 import * as WebPushAuthSessions from "./persistence/AuthSessions.ts";
@@ -913,6 +914,7 @@ const layerMakeRoutes = Layer.mergeAll(
       HookAutomation.layer,
       WebPushNotifications.layer.pipe(
         Layer.provide(WebPushTransport.layer),
+        Layer.provide(FcmTransport.layer.pipe(Layer.provide(FetchHttpClient.layer))),
         Layer.provide(WebPushAuthSessions.layer),
       ),
       ActivityLedger.layer,

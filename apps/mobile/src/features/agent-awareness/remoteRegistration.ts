@@ -119,6 +119,10 @@ function setRegistrationStatus(
   }
 }
 
+export function currentAgentAwarenessUserId(): string | null {
+  return relayTokenProviderIdentity;
+}
+
 export function getAgentAwarenessRegistrationStatus(): AgentAwarenessRegistrationStatus {
   return registrationStatus;
 }

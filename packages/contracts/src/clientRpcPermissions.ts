@@ -41,6 +41,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.webPushSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.webPushUnsubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.webPushTest]: AuthOrchestrationReadScope,
+  [WS_METHODS.webPushRegisterAndroid]: AuthOrchestrationReadScope,
   [WS_METHODS.hooksCreateDraft]: AuthSettingsWriteScope,
   [WS_METHODS.hooksSetEnabled]: AuthSettingsWriteScope,
   [WS_METHODS.hooksDelete]: AuthSettingsWriteScope,

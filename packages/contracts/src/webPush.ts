@@ -40,3 +40,13 @@ export class WebPushError extends Schema.TaggedError<WebPushError>()("WebPushErr
     }
   }
 }
+// Android devices receive their pushes straight from this server through FCM, not a browser push service.
+export const AndroidPushRegistration = Schema.Struct({
+  deviceId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  // The native receiver only shows pushes that carry the identity it was configured with.
+  userId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  token: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+  packageName: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+  label: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
+});
+export type AndroidPushRegistration = typeof AndroidPushRegistration.Type;

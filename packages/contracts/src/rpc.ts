@@ -8,7 +8,12 @@ import {
   SafeUpdateReadyApkResult,
   SafeUpdateReadyBuildResult,
 } from "./safeUpdate.ts";
-import { WebPushSubscription, WebPushInfo, WebPushError } from "./webPush.ts";
+import {
+  AndroidPushRegistration,
+  WebPushSubscription,
+  WebPushInfo,
+  WebPushError,
+} from "./webPush.ts";
 import { ProjectId } from "./baseSchemas.ts";
 import { HookRuntimeOverview } from "./hookAutomation.ts";
 import {
@@ -598,6 +603,7 @@ export const WS_METHODS = {
   webPushSubscribe: "webPush.subscribe",
   webPushUnsubscribe: "webPush.unsubscribe",
   webPushTest: "webPush.test",
+  webPushRegisterAndroid: "webPush.registerAndroid",
   hooksList: "hooks.list",
   hooksRuntime: "hooks.runtime",
   hooksCreateDraft: "hooks.createDraft",
@@ -988,6 +994,11 @@ const WsWebPushUnsubscribeRpc = Rpc.make(WS_METHODS.webPushUnsubscribe, {
 });
 const WsWebPushTestRpc = Rpc.make(WS_METHODS.webPushTest, {
   payload: Schema.Struct({ id: TrimmedNonEmptyString }),
+  error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
+});
+const WsWebPushRegisterAndroidRpc = Rpc.make(WS_METHODS.webPushRegisterAndroid, {
+  payload: AndroidPushRegistration,
+  success: Schema.Struct({ id: Schema.String }),
   error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
 });
 
@@ -2434,6 +2445,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWebPushSubscribeRpc,
   WsWebPushUnsubscribeRpc,
   WsWebPushTestRpc,
+  WsWebPushRegisterAndroidRpc,
   WsHooksRuntimeRpc,
   WsHooksCreateDraftRpc,
   WsHooksUpdateDraftRpc,

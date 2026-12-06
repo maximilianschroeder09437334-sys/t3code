@@ -31,6 +31,7 @@ import Migration from "../persistence/Migrations/083_WebPushNotifications.ts";
 import HomeAutoWaitsMigration from "../persistence/Migrations/097_HomeAutoWaits.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as Fcm from "./FcmTransport.ts";
 import * as Notifications from "./WebPushNotifications.ts";
 import * as Transport from "./WebPushTransport.ts";
 import { createEncryptedPushRequest } from "./WebPushTransport.ts";
@@ -74,6 +75,9 @@ function fixture(
   vapidKeys = { publicKey: "vapid-public", privateKey: "vapid-private" },
 ) {
   let savedKeys: Uint8Array | undefined;
+  let fcmAccount: Uint8Array | undefined;
+  let fcmStatus = 200;
+  const fcmSent: Array<Parameters<Fcm.FcmTransport["Service"]["send"]>[0]> = [];
   const sent: string[] = [];
   const autoWaitMessages: Array<{ readonly text: string; readonly threadId: ThreadId }> = [];
   let status = 201;
@@ -107,7 +111,10 @@ function fixture(
   const shells = new Map<string, typeof thread | Record<string, unknown>>([[threadId, thread]]);
   const dependencies = Layer.mergeAll(
     Layer.mock(Secrets.ServerSecretStore)({
-      get: () => Effect.sync(() => Option.fromUndefinedOr(savedKeys)),
+      get: (name) =>
+        Effect.sync(() =>
+          Option.fromUndefinedOr(name === "fcm-service-account" ? fcmAccount : savedKeys),
+        ),
       create: (_, value) =>
         Effect.sync(() => {
           savedKeys = value;
@@ -142,6 +149,13 @@ function fixture(
       getEnvironmentId: Effect.succeed(pushEnvironmentId),
     }),
     Layer.mock(Scheduler.Scheduler)({ register: () => Effect.void }),
+    Layer.succeed(Fcm.FcmTransport, {
+      send: (input) =>
+        Effect.sync(() => {
+          fcmSent.push(input);
+          return fcmStatus;
+        }),
+    }),
     Layer.succeed(Transport.WebPushTransport, {
       generateKeys: Effect.succeed(vapidKeys),
       send: (input) =>
@@ -156,6 +170,14 @@ function fixture(
     makeLayer: () => Notifications.layer.pipe(Layer.provide(dependencies)),
     layer: Notifications.layer.pipe(Layer.provide(dependencies)),
     sent,
+    fcmSent,
+    setFcmAccount: (value: Fcm.FcmServiceAccount | undefined) => {
+      fcmAccount =
+        value === undefined ? undefined : new TextEncoder().encode(JSON.stringify(value));
+    },
+    setFcmStatus: (value: number) => {
+      fcmStatus = value;
+    },
     thread,
     shells,
     autoWaitMessages,
@@ -208,6 +230,69 @@ it.effect(
       }).pipe(Effect.provide(test.layer));
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
+
+const androidDevice = {
+  deviceId: "android-device",
+  userId: "self-hosted",
+  token: "fcm-token",
+  packageName: "com.example.t3",
+};
+
+it.effect("delivers to a registered Android device only once an FCM credential exists", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      const first = yield* service.registerAndroid(sessionId, androidDevice);
+      expect((yield* service.registerAndroid(sessionId, androidDevice)).id).toBe(first.id);
+      expect((yield* service.info(sessionId)).subscriptions).toHaveLength(1);
+      yield* service.test(sessionId, first.id);
+      yield* service.deliverDue();
+      expect(test.fcmSent).toHaveLength(0);
+      test.setFcmAccount({ project_id: "p", client_email: "e@p.iam", private_key: "key" });
+      yield* service.deliverDue();
+      expect(test.fcmSent).toHaveLength(1);
+      expect(test.sent).toHaveLength(0);
+      expect(test.fcmSent[0]).toMatchObject({
+        token: "fcm-token",
+        packageName: "com.example.t3",
+        data: { t3_kind: "agent_activity", device_id: "android-device", user_id: "self-hosted" },
+      });
+      yield* TestClock.adjust("61 seconds");
+      yield* service.test(sessionId, first.id);
+      test.setFcmStatus(404);
+      yield* service.deliverDue();
+      expect((yield* service.info(sessionId)).subscriptions[0]?.enabled).toBe(false);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it("shapes the Android push for the native receiver", () => {
+  const data = Notifications.androidPushData({
+    registration: { deviceId: "d", userId: "u" },
+    payload: JSON.stringify({ title: "Done", body: "Build finished", path: "/env/thread" }),
+    eventKey: "event",
+    now: 1234,
+  });
+  expect(data).toMatchObject({
+    t3_kind: "agent_activity",
+    device_id: "d",
+    user_id: "u",
+    updated_at: "1234",
+    alert_path: "/threads/env/thread",
+    alert_title: "Done",
+  });
+  expect(
+    Notifications.androidPushData({
+      registration: { deviceId: "d", userId: "u" },
+      payload: "{",
+      eventKey: "e",
+      now: 1,
+    }),
+  ).toBeNull();
+});
 
 it.effect("keeps one endpoint owner after reconnecting with a new authenticated session", () =>
   Effect.gen(function* () {
