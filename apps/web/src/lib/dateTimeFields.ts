@@ -4,7 +4,7 @@
  * (the old datetime-local value, local time) for a date and time.
  */
 
-export const MINUTES_PER_DAY = 1440;
+const MINUTES_PER_DAY = 1440;
 
 /** Quick chips under the clock face; each adds to the currently selected time. */
 export const QUICK_ADD_CHIPS = [
@@ -74,7 +74,7 @@ export function formatLocalDateTime(date: Date): string {
 }
 
 /** "YYYY-MM-DD" for a local date. */
-export function formatLocalDate(date: Date): string {
+function formatLocalDate(date: Date): string {
   return formatLocalDateTime(date).slice(0, 10);
 }
 

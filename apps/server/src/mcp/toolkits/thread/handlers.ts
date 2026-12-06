@@ -289,7 +289,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_pending_request: McpToolAccess.either(
-    (input) => input.action !== "respond",
+    (input) => input.action !== "respond" && input.action !== "dismiss",
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         if (input.action === "list") {
@@ -308,11 +308,23 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     writesThread((input) =>
       Effect.gen(function* () {
         const requestId = yield* required(input.requestId, "requestId");
-        const answers = yield* required(input.answers, "answers");
+        const answers =
+          input.action === "dismiss" ? undefined : yield* required(input.answers, "answers");
         const { threads, projection } = yield* readQuestion({
           threadId: input.threadId,
           requestId,
         });
+        if (answers === undefined) {
+          const dismissed = yield* threads
+            .dispatch({
+              type: "thread.user-input.dismiss",
+              threadId: projection.thread.id,
+              commandId: yield* newCommandId(),
+              requestId,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          return { sequence: dismissed.sequence };
+        }
         const result = yield* threads
           .dispatch({
             type: "runtime-request.respond",

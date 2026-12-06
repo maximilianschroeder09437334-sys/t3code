@@ -2996,3 +2996,204 @@ it.effect(
       assert.equal(yield* captureReads, quietParent);
     }).pipe(Effect.provide(layerTest)),
 );
+
+const seedLiveSurvey = Effect.fn("seedLiveSurvey")(function* (name: string) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const threadId = ThreadId.make(`thread:${name}`);
+  const requestId = RuntimeRequestId.make(`request:${name}`);
+  const nodeId = NodeId.make(`node:${name}`);
+  const itemId = TurnItemId.make(`item:${name}`);
+  const sessionId = ProviderSessionId.make(`session:${name}`);
+  const now = yield* DateTime.now;
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`create:${name}`),
+    threadId,
+    projectId: ProjectId.make(`project:${name}`),
+    title: "Survey",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  yield* projections.apply({
+    id: EventId.make(`session:${name}`),
+    type: "provider-session.attached",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: sessionId,
+      driver: adapter.driver,
+      providerInstanceId: instanceId,
+      status: "ready",
+      cwd: "/repo",
+      model: "gpt-5.1-codex",
+      capabilities: CodexProviderCapabilitiesV2,
+      createdAt: now,
+      updatedAt: now,
+      lastError: null,
+    },
+  });
+  yield* projections.apply({
+    id: EventId.make(`request:${name}`),
+    type: "runtime-request.updated",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: requestId,
+      nodeId,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type: "live", providerSessionId: sessionId },
+      createdAt: now,
+      resolvedAt: null,
+    },
+  });
+  yield* projections.apply({
+    id: EventId.make(`node:${name}`),
+    type: "node.updated",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: nodeId,
+      threadId,
+      runId: null,
+      parentNodeId: null,
+      rootNodeId: nodeId,
+      kind: "user_input_request",
+      status: "waiting",
+      countsForRun: false,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      runtimeRequestId: requestId,
+      checkpointScopeId: null,
+      startedAt: now,
+      completedAt: null,
+    },
+  });
+  yield* projections.apply({
+    id: EventId.make(`item:${name}`),
+    type: "turn-item.updated",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: itemId,
+      threadId,
+      runId: null,
+      nodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "waiting",
+      title: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+      type: "user_input_request",
+      requestId,
+      questions: [
+        { id: "folder", header: "Folder", question: "Which folder?", options: [] },
+        { id: "color", header: "Color", question: "Which color?", options: [] },
+      ],
+    },
+  });
+  return { orchestrator, projections, threadId, requestId, nodeId, sessionId };
+});
+
+it.effect("closes a live survey with an answer the agent reads as closed", () =>
+  Effect.gen(function* () {
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const { orchestrator, projections, threadId, requestId, nodeId, sessionId } =
+      yield* seedLiveSurvey("survey-dismiss");
+    const commandId = CommandId.make("dismiss:survey-dismiss");
+    yield* orchestrator.dispatch({
+      type: "thread.user-input.dismiss",
+      commandId,
+      threadId,
+      requestId,
+    });
+    const response = yield* projections.getRuntimeResponseContext(threadId, requestId);
+    assert.equal(response.request?.status, "resolved");
+    assert.equal(response.node?.status, "cancelled");
+    assert.deepEqual(
+      (yield* outbox.listByCommandId(commandId)).map((effect) => effect.request),
+      [
+        {
+          type: "runtime-request.respond",
+          providerSessionId: sessionId,
+          requestId,
+          decision: "cancel",
+          answers: {
+            folder: "Maxi closed the survey without answering.",
+            color: "Maxi closed the survey without answering.",
+          },
+        },
+      ],
+    );
+    assert.equal(response.node?.id, nodeId);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps a live survey open as a waiting question when a normal message arrives", () =>
+  Effect.gen(function* () {
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const { orchestrator, projections, threadId, requestId, sessionId } =
+      yield* seedLiveSurvey("survey-detach");
+    const commandId = CommandId.make("message:survey-detach");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId,
+      threadId,
+      messageId: MessageId.make("message:survey-detach"),
+      text: "Use the blue folder",
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const waitingId = RuntimeRequestId.make(`${requestId}:waiting`);
+    const effects = (yield* outbox.listByCommandId(commandId)).flatMap((effect) =>
+      effect.request.type === "runtime-request.respond" ? [effect.request] : [],
+    );
+    assert.lengthOf(effects, 1);
+    assert.equal(effects[0]?.providerSessionId, sessionId);
+    const note = effects[0]?.answers?.folder;
+    assert.include(String(note), "Use the blue folder");
+    assert.include(String(note), `requestId "${waitingId}"`);
+    assert.equal(effects[0]?.answers?.color, "See the first answer.");
+    assert.equal((yield* projections.getRuntimeRequest(threadId, requestId))?.status, "resolved");
+    const waiting = yield* projections.getRuntimeResponseContext(threadId, waitingId);
+    assert.equal(waiting.request?.status, "pending");
+    assert.deepEqual(waiting.request?.responseCapability, { type: "message" });
+    assert.equal(waiting.node?.status, "waiting");
+    assert.equal(waiting.item?.type, "user_input_request");
+    if (waiting.item?.type === "user_input_request") {
+      assert.equal(waiting.item.responseMode, "message");
+      assert.lengthOf(waiting.item.questions, 2);
+    }
+
+    yield* orchestrator.dispatch({
+      type: "runtime-request.respond",
+      commandId: CommandId.make("answer:survey-detach"),
+      threadId,
+      requestId: waitingId,
+      answers: { folder: "Blue", color: "Red" },
+    });
+    const messages = (yield* projections.getThreadProjection(threadId)).messages;
+    const answer = messages.find((message) => message.id === `async-answer:${waitingId}`);
+    assert.ok(answer);
+    assert.equal(
+      answer.text,
+      "Answers to your earlier survey:\n\nWhich folder?\nBlue\n\nWhich color?\nRed",
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
