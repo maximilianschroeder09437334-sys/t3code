@@ -63,12 +63,14 @@ export function HomeHeaderBar(props: { readonly checklist: HomeChecklistProps })
       snapshot?.state === "ok" ? total + countOpenChecklistItems(snapshot.items) : total,
     0,
   );
-  // The strip is the nightly artwork, white on dark; other stages keep the plain header.
+  // The strip is the nightly artwork, white on dark; other stages keep the plain header. The
+  // header must not clip it: the backdrop's own mask fades it out below the bar, like the sidebar's,
+  // into the page background instead of cutting off at the bar's edge.
   const onNight = stageVariant === "nightly";
   return (
     <WorkspacePageHeader
       electron={isElectron}
-      className={cn("relative", onNight && "overflow-hidden")}
+      className={cn("relative", onNight && "[--sidebar-stage-fade:var(--background)]")}
     >
       {onNight ? <SidebarStageBackdrop variant="nightly" /> : null}
       <span
