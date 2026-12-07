@@ -1,8 +1,24 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const plain = (strings: TemplateStringsArray, ...values: ReadonlyArray<object>) =>
+    String.raw({ raw: strings }, ...values.map((value) => Object.values(value)[0]));
+  return {
+    ...gt,
+    useGT: () => plain,
+    useMessages: () => gt.mFallback,
+    useLocale: () => "en",
+    T: ({ children }: { children: unknown }) => children,
+  };
+});
 
 import { UsageProviderChart } from "./UsageProviderChart";
+import { initializeI18n } from "../../i18n/initializeI18n";
+
+initializeI18n();
 
 const daily = [
   {
@@ -17,25 +33,24 @@ const daily = [
 ];
 
 function render(metric: "cost" | "share") {
-  return renderToStaticMarkup(
-    createElement(UsageProviderChart, {
-      providers: ["claude", "codex"],
-      days: ["2026-11-21"],
-      daily,
-      hours: [],
-      hourly: [],
-      metric,
-      shareRates: new Map([
-        ["claude" as const, 1000],
-        ["codex" as const, 350],
-      ]),
-      shareLabel: "weekly limit",
-      referenceTime: undefined,
-      resolution: "day",
-      timeZone: "UTC",
-      hour12: false,
-    }),
-  );
+  const chart = createElement(UsageProviderChart, {
+    providers: ["claude", "codex"],
+    days: ["2026-11-21"],
+    daily,
+    hours: [],
+    hourly: [],
+    metric,
+    shareRates: new Map([
+      ["claude" as const, 1000],
+      ["codex" as const, 350],
+    ]),
+    shareLabel: "weekly limit",
+    referenceTime: undefined,
+    resolution: "day",
+    timeZone: "UTC",
+    hour12: false,
+  });
+  return renderToStaticMarkup(chart);
 }
 
 describe("UsageProviderChart share metric", () => {

@@ -1,5 +1,6 @@
 import type { ModelTotals } from "@t3tools/shared/usageMerge";
 import { describe, expect, it } from "vite-plus/test";
+import { m } from "../../i18n/messages";
 
 import {
   cacheHitRate,
@@ -72,10 +73,10 @@ describe("limitShareSegments", () => {
     });
     // Equal input cost fills each provider's own pool by a different share, and never a sum.
     const claudeShares = new Map(
-      limitShareSegments(claude, 1000).map((segment) => [segment.label, segment.value]),
+      limitShareSegments(claude, 1000).map((segment) => [m(segment.label), segment.value]),
     );
     const codexShares = new Map(
-      limitShareSegments(codex, 100).map((segment) => [segment.label, segment.value]),
+      limitShareSegments(codex, 100).map((segment) => [m(segment.label), segment.value]),
     );
     expect(claudeShares.get("Input")).toBeCloseTo(0.1);
     expect(codexShares.get("Input")).toBeCloseTo(0.1);
