@@ -117,6 +117,8 @@ export const THREAD_DISCLOSURE_TRANSITION_MS = 180;
 const WORK_LOG_LAYOUT_TRANSITION = LinearTransition.duration(THREAD_DISCLOSURE_TRANSITION_MS);
 const WORK_LOG_DETAIL_ENTER_TRANSITION = FadeIn.duration(140);
 const WORK_LOG_DETAIL_EXIT_TRANSITION = FadeOut.duration(120);
+// The round bubble web draws for survey rows; Android's "chat_bubble" is a square one.
+const SURVEY_ROW_ICON = { ios: "bubble.left", android: "mode_comment" } as const;
 type WorkContentIcon =
   | AppSymbolName
   | "browser"
@@ -1039,7 +1041,9 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     ? "brain"
     : warningNotice
       ? "exclamationmark.circle"
-      : (toolPresentation?.icon ?? workRowSymbolName(row.icon));
+      : row.projectedItem.item.type === "user_input_request"
+        ? SURVEY_ROW_ICON
+        : (toolPresentation?.icon ?? workRowSymbolName(row.icon));
 
   return (
     <Animated.View
@@ -1101,13 +1105,15 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                   icon={icon}
                   color={props.iconSubtleColor}
                   colorClassName={
-                    isUsageLimit || warningNotice
-                      ? "accent-warning-foreground"
-                      : iconIsDestructive
-                        ? "accent-adaptive-rose-600-400"
-                        : failed
-                          ? "accent-danger-foreground/40"
-                          : undefined
+                    warningNotice
+                      ? "accent-amber-500"
+                      : isUsageLimit
+                        ? "accent-warning-foreground"
+                        : iconIsDestructive
+                          ? "accent-adaptive-rose-600-400"
+                          : failed
+                            ? "accent-danger-foreground/40"
+                            : undefined
                   }
                 />
               )}
@@ -1140,11 +1146,13 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             ) : (
               <WorkLogLabel
                 tone={
-                  isUsageLimit || warningNotice
-                    ? "warning"
-                    : iconIsDestructive
-                      ? "danger"
-                      : "default"
+                  warningNotice
+                    ? "notice"
+                    : isUsageLimit
+                      ? "warning"
+                      : iconIsDestructive
+                        ? "danger"
+                        : "default"
                 }
               >
                 {displayText}
