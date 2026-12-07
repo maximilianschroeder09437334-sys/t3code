@@ -12,6 +12,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadFamily,
+  RuntimeRequestId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -491,11 +492,10 @@ describe("remote thread lifecycle commands", () => {
       ).toBeNull();
       const action = read(true)?.action;
       if (!action) throw new Error("Expected a return action on the replacement");
-      let settled = false;
-      const first = h.commands.reverseHandoff.run(h.registry, action).then((result) => {
-        settled = true;
-        return result;
-      });
+      const first = yield* Effect.forkChild(
+        Effect.exit(h.commands.reverseHandoff.run(h.registry, action)),
+        { startImmediately: true },
+      );
       const request = yield* Queue.take(h.requests);
       expect(request.command).toMatchObject({
         type: "handoff.transfer.reverse",
@@ -503,13 +503,16 @@ describe("remote thread lifecycle commands", () => {
         requestId,
         generation: pair.generation,
       });
-      expect(settled).toBe(false);
+      expect(first.pollUnsafe()).toBeUndefined();
       yield* Deferred.fail(request.reply, new Error("stale generation"));
-      expect((yield* Effect.promise(() => first))._tag).toBe("Failure");
+      expect((yield* Fiber.join(first))._tag).toBe("Failure");
 
-      const second = h.commands.reverseHandoff.run(h.registry, action);
+      const second = yield* Effect.forkChild(
+        Effect.exit(h.commands.reverseHandoff.run(h.registry, action)),
+        { startImmediately: true },
+      );
       yield* Deferred.succeed((yield* Queue.take(h.requests)).reply, { sequence: 2 });
-      expect(yield* Effect.promise(() => second)).toMatchObject({
+      expect(yield* Fiber.join(second)).toMatchObject({
         _tag: "Success",
         value: THREAD_ID,
       });

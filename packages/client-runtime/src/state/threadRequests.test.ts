@@ -28,6 +28,7 @@ import {
   sendApprovalFeedback,
   makeThreadRequestsResolvedAnnouncer,
   onThreadRequestsResolved,
+  resolvedQuestionDraftKeys,
   pruneResolvedUserInputDrafts,
   seedUserInputDraftAnswers,
   userInputDraftKey,

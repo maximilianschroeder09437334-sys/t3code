@@ -13,7 +13,6 @@ import {
   resetCreditAccountLabel,
   resetCreditCountForWindow,
   resetCreditSummaryLines,
-  resetCreditChoices,
   type LimitAccount,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
@@ -36,6 +35,7 @@ import {
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+import { resetCreditChoices } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 

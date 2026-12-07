@@ -1923,6 +1923,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           Effect.andThen(
             reason === "application-background" ? Effect.void : signal({ _tag: "Wakeup", reason }),
           ),
+        ),
       ),
     ),
   );
