@@ -1022,9 +1022,11 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     );
   const toolPresentation = resolveWorkEntryToolPresentation(row.workEntry);
   const previewText = row.groupStandIn?.label ?? workEntryRowLabel(row.workEntry);
-  const answerPreview = row.workEntry.questionAnswer
-    ? getQuestionAnswerPreview(row.workEntry.questionAnswer)
-    : null;
+  // Like web: only a real answer gets the answer part; an empty one would repeat the question.
+  const answerPreview =
+    row.workEntry.questionAnswer && hasQuestionAnswer(row.workEntry.questionAnswer)
+      ? getQuestionAnswerPreview(row.workEntry.questionAnswer)
+      : null;
   const accessiblePreview = [previewText, answerPreview].filter(Boolean).join(": ");
   const displayText = row.groupStandIn?.label ?? workEntryRowLabel(row.workEntry, expanded);
   const isSystemNotice = row.projectedItem.item.type === "system_notice";
@@ -1033,13 +1035,15 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     row.projectedItem.item.type === "error" &&
     row.projectedItem.item.failure.class === "usage_limit" &&
     row.projectedItem.item.status !== "completed";
+  // Web shows an active usage limit as a runtime warning: same amber + alert circle as notices.
+  const amberWarning = warningNotice || isUsageLimit;
   const iconIsDestructive =
     !isSystemNotice && !isUsageLimit && (row.icon === "alert" || row.icon === "warning");
   const failed = row.status === "failure";
   const toolIcon = row.workEntry.toolIcon ?? row.workEntry.toolSource?.icon;
   const icon = reasoning
     ? "brain"
-    : warningNotice
+    : amberWarning
       ? "exclamationmark.circle"
       : row.projectedItem.item.type === "user_input_request"
         ? SURVEY_ROW_ICON
@@ -1105,15 +1109,13 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                   icon={icon}
                   color={props.iconSubtleColor}
                   colorClassName={
-                    warningNotice
+                    amberWarning
                       ? "accent-amber-500"
-                      : isUsageLimit
-                        ? "accent-warning-foreground"
-                        : iconIsDestructive
-                          ? "accent-adaptive-rose-600-400"
-                          : failed
-                            ? "accent-danger-foreground/40"
-                            : undefined
+                      : iconIsDestructive
+                        ? "accent-adaptive-rose-600-400"
+                        : failed
+                          ? "accent-danger-foreground/40"
+                          : undefined
                   }
                 />
               )}
@@ -1133,11 +1135,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                   numberOfLines={1}
                   className={cn(
                     "min-w-0 shrink text-sm",
-                    !expanded &&
-                      row.workEntry.questionAnswer &&
-                      hasQuestionAnswer(row.workEntry.questionAnswer)
-                      ? "text-foreground"
-                      : "text-foreground-subtle",
+                    expanded ? "text-foreground-subtle" : "text-foreground",
                   )}
                 >
                   {answerPreview}
@@ -1145,15 +1143,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               </View>
             ) : (
               <WorkLogLabel
-                tone={
-                  warningNotice
-                    ? "notice"
-                    : isUsageLimit
-                      ? "warning"
-                      : iconIsDestructive
-                        ? "danger"
-                        : "default"
-                }
+                tone={amberWarning ? "notice" : iconIsDestructive ? "danger" : "default"}
               >
                 {displayText}
               </WorkLogLabel>
