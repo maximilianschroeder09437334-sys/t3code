@@ -174,10 +174,17 @@ describe("workspace page state asset responses", () => {
       const plain = yield* read({ path: file });
       expect(plain.text).toBe(html);
 
-      const withState = yield* read({ path: file, pageState: true });
+      // A resolved workspace page is always a file preview too, so it also gets the scroll script.
+      const workspacePage = {
+        path: file,
+        pageState: true,
+        renderIntent: "file-preview",
+      } as const;
+      const withState = yield* read(workspacePage);
       expect(withState.response.status).toBe(200);
       expect(withState.text).toBe(
-        injectHtmlPageState(html, withState.text.match(/\("([0-9a-f]{16})"\)/)?.[1] ?? ""),
+        injectHtmlPageState(html, withState.text.match(/\("([0-9a-f]{16})"\)/)?.[1] ?? "") +
+          FILE_PREVIEW_SCROLL_SCRIPT,
       );
       expect(withState.response.headers.get("content-length")).toBe(
         String(new TextEncoder().encode(withState.text).byteLength),
@@ -186,25 +193,25 @@ describe("workspace page state asset responses", () => {
         plain.response.headers.get("content-security-policy"),
       );
 
-      const head = yield* read({ path: file, pageState: true }, "HEAD");
+      const head = yield* read(workspacePage, "HEAD");
       expect(head.text).toBe("");
       expect(head.response.headers.get("content-length")).toBe(
         withState.response.headers.get("content-length"),
       );
 
       yield* fs.writeFileString(file, `${html}<!-- edited -->`);
-      const edited = yield* read({ path: file, pageState: true });
+      const edited = yield* read(workspacePage);
       expect(edited.text.match(/\("([0-9a-f]{16})"\)/)?.[1]).not.toBe(
         withState.text.match(/\("([0-9a-f]{16})"\)/)?.[1],
       );
 
       // UTF-16 pages would be garbled by a decode and re-encode, so they stay unchanged.
       yield* fs.writeFile(file, new Uint8Array([0xff, 0xfe, 0x3c, 0x00, 0x70, 0x00]));
-      const utf16 = yield* read({ path: file, pageState: true });
-      expect(utf16.text).not.toContain("<script>");
+      const utf16 = yield* read(workspacePage);
+      expect(utf16.text.replace(FILE_PREVIEW_SCROLL_SCRIPT, "")).not.toContain("<script>");
 
       yield* fs.writeFileString(file, `${html}<!-- edited -->`);
-      const download = yield* read({ path: file, pageState: true, download: true });
+      const download = yield* read({ ...workspacePage, download: true });
       expect(download.text).toBe(`${html}<!-- edited -->`);
     }).pipe(Effect.provide(layerFileResponse)),
   );

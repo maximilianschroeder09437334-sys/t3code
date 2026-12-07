@@ -1030,25 +1030,21 @@ it.effect("offers a continuation for a later wake after a queued continuation is
         creationSource: "web",
       });
 
-      // The first run has completed, but its checkpoint capture has not run yet when its
-      // background task wakes Claude, so the continuation's start is still waiting on the lane.
+      // The first run is still finalizing when its background task wakes Claude.
       yield* userTurnWithBackgroundTask("first", "build-1");
-      const created = yield* watch(
-        (event) =>
-          event.type === "run.created" &&
-          event.payload.status === "starting" &&
-          event.payload.userMessageId !== MessageId.make("first"),
+      const queued = yield* watch(
+        (event) => event.type === "run.created" && event.payload.status === "queued",
       );
       yield* offerAndWait(backgroundTaskNotification("build-1"));
       yield* offerAndWait(wakeAssistant("wake-1"));
-      yield* Fiber.join(created);
+      yield* Fiber.join(queued);
       assert.lengthOf(continuations, 1);
       const continuationRun = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-        (run) => run.status === "starting",
+        (run) => run.status === "queued",
       );
       assert.ok(continuationRun !== undefined);
       yield* orchestrator.dispatch({
-        type: "run.interrupt",
+        type: "queued-run.cancel",
         commandId: CommandId.make("cancel"),
         threadId,
         runId: continuationRun.id,
@@ -1058,10 +1054,7 @@ it.effect("offers a continuation for a later wake after a queued continuation is
       yield* orchestrator.resumeQueuedRuns;
       yield* worker.drain();
       const idle = yield* orchestrator.getThreadProjection(threadId);
-      assert.include(
-        ["cancelled", "interrupted"],
-        idle.runs.find((run) => run.id === continuationRun.id)?.status,
-      );
+      assert.equal(idle.runs.find((run) => run.id === continuationRun.id)?.status, "cancelled");
       assert.isFalse(idle.runs.some((run) => run.status === "queued"));
 
       yield* userTurnWithBackgroundTask("second", "build-2");

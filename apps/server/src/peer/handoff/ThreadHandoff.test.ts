@@ -54,6 +54,7 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import * as ProviderTurnStart from "../../orchestration-v2/ProviderTurnStartService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -78,6 +79,31 @@ import * as PeerLinkRequests from "../PeerLinkRequests.ts";
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+
+// The fork's agent model rule checks a moved thread's model against the machine's providers.
+const layerTurnModels = Layer.succeed(ProviderTurnStart.ProviderTurnStartModels, {
+  getProviders: Effect.succeed([
+    {
+      instanceId: modelSelection.instanceId,
+      models: [
+        {
+          slug: modelSelection.model,
+          name: "GPT",
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                label: "Reasoning",
+                type: "select",
+                options: [{ id: "medium", label: "Medium", isDefault: true }],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  ] as never),
+});
 
 const git = (cwd: string, args: ReadonlyArray<string>) =>
   VcsProcess.VcsProcess.pipe(
@@ -198,7 +224,7 @@ const layerOrchestration = (
       }),
     ),
     { databaseLayer: layerDatabase },
-  );
+  ).pipe(Layer.provide(layerTurnModels));
   return ThreadManagement.layer.pipe(
     Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
     Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest())),

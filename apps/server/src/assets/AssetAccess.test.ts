@@ -1086,6 +1086,7 @@ describe("AssetAccess", () => {
         kind: "file",
         path: yield* fileSystem.realPath(dotHtmlPath),
         renderIntent: "file-preview",
+        pageState: true,
       });
       expect(yield* resolveAsset(dotToken, "report.css")).toEqual({
         kind: "file",

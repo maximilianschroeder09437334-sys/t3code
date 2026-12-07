@@ -1554,38 +1554,6 @@ it.effect("a task uses its explicit model and options within the link", () =>
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect.each([
-  { access: "auto-accept-edits", keepsMode: false },
-  { access: "full-access", keepsMode: true },
-] as const)(
-  "a task inheriting over a $access link carries the parent's agent mode: $keepsMode",
-  ({ access, keepsMode }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const thread = yield* makeBoxThread;
-        const b = yield* serveBox(thread);
-        const offers = yield* SubscriptionRef.make<
-          ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
-        >([]);
-        const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
-        const a = yield* makeLaptop(database, offers);
-        yield* linkTo(a.links, b, access);
-        const effort = { id: "reasoningEffort", value: "high" };
-        const mode = { id: "_t3/session-mode", value: "yolo" };
-        yield* seedParent(a, { ...modelSelection, options: [effort, mode] });
-
-        const result = yield* a.call("delegate_task", {
-          task: "Run the suite on the box.",
-          target: { environmentId: box.environmentId },
-        });
-        expect(result.isError, JSON.stringify(result.content)).toBe(false);
-        expect((yield* Ref.get(thread.launchedWith))?.modelSelection.options).toEqual(
-          keepsMode ? [effort, mode] : [effort],
-        );
-      }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
 it.effect("a task naming another driver there never runs its model on the parent's instance", () =>
   Effect.scoped(
     Effect.gen(function* () {

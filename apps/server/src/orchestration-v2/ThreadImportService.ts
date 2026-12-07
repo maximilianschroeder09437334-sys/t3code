@@ -155,6 +155,13 @@ const make = Effect.gen(function* () {
             branchPullRequest: null,
             activeProviderThreadId: null,
             historyOrigin: "v1_import",
+            // A move keeps the model the thread already ran on, so it counts as a person's pick:
+            // without this the agent model rule refuses the first run on this side.
+            agentExecutionIntent: {
+              modelSelection: input.modelSelection,
+              userModelSelection: input.modelSelection,
+              ...(input.interactionMode === "plan" ? { interactionMode: "plan" as const } : {}),
+            },
             ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
             lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
             forkedFrom: null,
