@@ -2,6 +2,7 @@
 // Data rules of the one-page Home. Web and mobile only render what these return.
 import type { ChecklistItem, EnvironmentId } from "@t3tools/contracts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { scopedThreadKey } from "../environment/index.ts";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
@@ -10,13 +11,11 @@ export type HomeNeedsPriority = "p1" | "p2" | "p3";
 
 const HOME_NEEDS_PRIORITY_ORDER: ReadonlyArray<HomeNeedsPriority> = ["p1", "p2", "p3"];
 
-const HOME_NEEDS_PRIORITY_COPY: Readonly<
-  Record<HomeNeedsPriority, { readonly label: string; readonly hint: string }>
-> = {
-  p1: { label: "P1 · Asks you", hint: "questions and approvals" },
-  p2: { label: "P2 · Blocked on your step", hint: "the thread stopped until you do it" },
-  p3: { label: "P3 · When you have time", hint: "nothing waits on these" },
-};
+const HOME_NEEDS_PRIORITY_COPY = {
+  p1: { label: msg("P1 · Asks you"), hint: msg("questions and approvals") },
+  p2: { label: msg("P2 · Blocked on your step"), hint: msg("the thread stopped until you do it") },
+  p3: { label: msg("P3 · When you have time"), hint: msg("nothing waits on these") },
+} as const satisfies Record<HomeNeedsPriority, unknown>;
 
 /**
  * P1: the thread literally asks (question, approval, guest request). P2: its last report has a
@@ -55,10 +54,12 @@ export interface HomeNeedsGroup<T> {
 /** Needs-you rows by priority, P1 first; empty groups are left out and row order is kept. */
 export function groupHomeNeedsByPriority<T extends { readonly thread: EnvironmentThreadShell }>(
   rows: ReadonlyArray<T>,
+  resolve: M = mFallback,
 ): ReadonlyArray<HomeNeedsGroup<T>> {
   return HOME_NEEDS_PRIORITY_ORDER.map((priority) => ({
     priority,
-    ...HOME_NEEDS_PRIORITY_COPY[priority],
+    label: resolve(HOME_NEEDS_PRIORITY_COPY[priority].label),
+    hint: resolve(HOME_NEEDS_PRIORITY_COPY[priority].hint),
     rows: rows.filter((row) => homeNeedsPriority(row.thread) === priority),
   })).filter((group) => group.rows.length > 0);
 }
@@ -236,6 +237,7 @@ function oneLine(text: string | null | undefined, limit = 80): string | null {
  * Marking seen only moves `seenAt`; no thread changes state.
  */
 export function deriveHomeSinceFeed(input: {
+  readonly resolve?: M;
   readonly threads: ReadonlyArray<FeedThread>;
   readonly checklist: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -245,6 +247,7 @@ export function deriveHomeSinceFeed(input: {
   readonly now: string;
   readonly delegatedUnderParent?: ReadonlySet<string>;
 }): ReadonlyArray<HomeFeedEntry> {
+  const resolve = input.resolve ?? mFallback;
   const nowMs = ms(input.now);
   const since = Math.max(ms(input.seenAt), nowMs - HOME_FEED_MAX_AGE_MS);
   const entries: HomeFeedEntry[] = [];
@@ -290,8 +293,8 @@ export function deriveHomeSinceFeed(input: {
         key: `failed:${threadKeyOf(thread)}:${run.runId}`,
         kind: "failed",
         at,
-        title: thread.title || "New thread",
-        detail: error === null ? "failed" : `failed: ${error}`,
+        title: thread.title || resolve(msg("New thread")),
+        detail: error === null ? resolve(msg("failed")) : resolve(msg`failed: ${{ error }}`),
         thread,
       });
     } else if (
@@ -303,8 +306,8 @@ export function deriveHomeSinceFeed(input: {
         key: `finished:${threadKeyOf(thread)}:${run.runId}`,
         kind: "finished",
         at,
-        title: thread.title || "New thread",
-        detail: "finished",
+        title: thread.title || resolve(msg("New thread")),
+        detail: resolve(msg("finished")),
         thread,
       });
     }
@@ -320,7 +323,7 @@ export function deriveHomeSinceFeed(input: {
       kind: "checklist",
       at,
       title: item.title,
-      detail: "checklist done",
+      detail: resolve(msg("checklist done")),
       thread:
         item.ownerThreadId === null
           ? null

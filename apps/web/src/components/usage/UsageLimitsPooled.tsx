@@ -229,10 +229,12 @@ function SegmentPopover({
         {timeLeft !== null ? (
           <Row label={gt`Even pace`}>{gt`${{ timeLeft }}% left by now`}</Row>
         ) : null}
-        {marker ? <Row label="Planned">{formatResetStamp(marker.at)}</Row> : null}
+        {marker ? <Row label={gt`Planned`}>{formatResetStamp(marker.at)}</Row> : null}
         {plannedPace ? (
-          <Row label="Pace">
-            {formatPacePerHour(plannedPace.ratePerHour)} to the reset
+          <Row label={gt`Pace`}>
+            <T>
+              <Var>{formatPacePerHour(plannedPace.ratePerHour)}</Var> to the reset
+            </T>
             {plannedPace.status ? ` · ${RESET_PACE_LABEL[plannedPace.status]}` : ""}
           </Row>
         ) : null}

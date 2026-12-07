@@ -19,6 +19,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { HomeChecklist } from "./HomeChecklist";
+import { T, useGT } from "gt-react";
 
 type HomeChecklistProps = Omit<ComponentProps<typeof HomeChecklist>, "embedded">;
 
@@ -53,6 +54,7 @@ function HeaderIconButton(props: {
  * its popover, and the Pull requests, Usage and Settings buttons in one row.
  */
 export function HomeHeaderBar(props: { readonly checklist: HomeChecklistProps }) {
+  const gt = useGT();
   const router = useRouter();
   const stageVariant = resolveClientStageBackdropVariant(
     useSidebarStageBackdropVariant(useEnvironmentIdentificationMode()),
@@ -95,12 +97,12 @@ export function HomeHeaderBar(props: { readonly checklist: HomeChecklistProps })
                 size="sm-pill"
                 variant="secondary"
                 className="h-10 sm:h-7"
-                aria-label={`Checklist, ${openCount} open`}
+                aria-label={gt`Checklist, ${{ openCount }} open`}
               />
             }
           >
             <ListChecksIcon className="size-3.5" aria-hidden="true" />
-            Checklist
+            <T>Checklist</T>
             <span className="text-muted-foreground tabular-nums">{openCount}</span>
           </PopoverTrigger>
           <PopoverPopup align="end" padding="none" className="w-[min(30rem,calc(100vw-2rem))]">
@@ -108,18 +110,18 @@ export function HomeHeaderBar(props: { readonly checklist: HomeChecklistProps })
           </PopoverPopup>
         </Popover>
         <HeaderIconButton
-          label="Pull requests"
+          label={gt`Pull requests`}
           onClick={() =>
             void router.navigate({ to: "/pull-requests", search: readPullRequestListPreferences() })
           }
         >
           <PullRequestGlyph.pullRequest aria-hidden="true" />
         </HeaderIconButton>
-        <HeaderIconButton label="Usage" onClick={() => void router.navigate({ to: "/usage" })}>
+        <HeaderIconButton label={gt`Usage`} onClick={() => void router.navigate({ to: "/usage" })}>
           <ChartNoAxesColumnIcon aria-hidden="true" />
         </HeaderIconButton>
         <HeaderIconButton
-          label="Settings"
+          label={gt`Settings`}
           onClick={() => void router.navigate({ to: "/settings" })}
         >
           <SettingsIcon aria-hidden="true" />

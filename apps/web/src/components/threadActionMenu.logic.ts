@@ -187,7 +187,7 @@ export function buildThreadActionMenuItems(
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
     ...((state.predecessorCount ?? 0) > 0
-      ? [{ id: "show-predecessors" as const, label: "Show predecessors" }]
+      ? [{ id: "show-predecessors" as const, label: resolve(msg("Show predecessors")) }]
       : []),
     ...(state.branch
       ? [
@@ -265,8 +265,8 @@ export function buildThreadActionMenuItems(
     ...(state.supports.notificationControls
       ? [
           state.notificationsMuted !== false
-            ? { id: "unmute" as const, label: "Unmute thread", icon: "bell" }
-            : { id: "mute" as const, label: "Mute thread", icon: "bell-off" },
+            ? { id: "unmute" as const, label: resolve(msg("Unmute thread")), icon: "bell" }
+            : { id: "mute" as const, label: resolve(msg("Mute thread")), icon: "bell-off" },
         ]
       : []),
     ...(state.canShareWithGuest

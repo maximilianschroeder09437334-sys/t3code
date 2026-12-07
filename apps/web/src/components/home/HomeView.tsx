@@ -111,6 +111,7 @@ import {
 } from "./Home.logic";
 import ChatView from "../ChatView";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+import { T, Var, useGT, useMessages } from "gt-react";
 
 const sectionColors: Record<HomeSection, string> = {
   needs: "text-warning-foreground",
@@ -146,6 +147,7 @@ function shouldOpenFromRowClick(row: HTMLElement, target: EventTarget): boolean 
 }
 
 export function HomeView() {
+  const gt = useGT();
   const projects = useProjects();
   const threads = useVisibleThreadShells();
   const threadTitles = buildHomeThreadTitleIndex(threads);
@@ -469,7 +471,7 @@ export function HomeView() {
                   ) : (
                     <FolderIcon className="size-4 shrink-0" />
                   )}
-                  <span>{project?.title ?? "Other projects"}</span>
+                  <span>{project?.title ?? gt`Other projects`}</span>
                   <span className={`tabular-nums ${input.color}`}>{group.rows.length}</span>
                   {timing ? <span className="ml-auto tabular-nums">{timing}</span> : null}
                 </div>
@@ -486,7 +488,9 @@ export function HomeView() {
     <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {search ? (
         <div className="sr-only" aria-live="polite">
-          {visible.length} Home results
+          <T>
+            <Var>{visible.length}</Var> Home results
+          </T>
         </div>
       ) : null}
       {search
@@ -525,26 +529,30 @@ export function HomeView() {
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                <HomeCountSummary counts={counts} doneLabel="done since you looked" />
+                <HomeCountSummary counts={counts} doneLabel={gt`done since you looked`} />
               </p>
             </div>
             <label className="flex h-8 w-full max-w-58 items-center gap-2 rounded-lg border border-border/70 bg-background px-2.5 text-sm text-muted-foreground focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring sm:w-58">
               <SearchIcon className="size-4 shrink-0" aria-hidden="true" />
               <input
-                aria-label="Search Home"
+                aria-label={gt`Search Home`}
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search Home"
+                placeholder={gt`Search Home`}
                 className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
               />
               <kbd className="rounded border border-border/70 px-1 text-2xs leading-4">/</kbd>
             </label>
           </div>
-          <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filter by project">
+          <div
+            className="mt-4 flex flex-wrap gap-2"
+            role="group"
+            aria-label={gt`Filter by project`}
+          >
             {pill({
               key: "all",
-              label: "All",
+              label: gt`All`,
               icon: null,
               count: rows.length,
               selected: isEveryProjectSelected(projectSelection, pillKeys),
@@ -575,7 +583,7 @@ export function HomeView() {
         <div className="mx-auto w-full max-w-(--chat-content-max-width) space-y-7">
           {visible.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">
-              {search || projectsFiltered ? "Nothing matches." : "Nothing on Home right now."}
+              {search || projectsFiltered ? gt`Nothing matches.` : gt`Nothing on Home right now.`}
             </p>
           ) : null}
           {needsGroups.length > 0 || readNeedsRows.length > 0 ? (
@@ -584,7 +592,7 @@ export function HomeView() {
                 id="home-needs"
                 className="mb-2 flex items-center gap-2 text-sm font-semibold text-warning-foreground"
               >
-                Needs you
+                <T>Needs you</T>
                 <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
                   {unreadNeedsRows.length}
                 </span>
@@ -603,7 +611,9 @@ export function HomeView() {
                         <span className="truncate">{group.hint}</span>
                         {group.rows.length >= 2 ? (
                           <span className="ml-auto shrink-0 tabular-nums">
-                            oldest waiting {formatHomeDuration(age)}
+                            <T>
+                              oldest waiting <Var>{formatHomeDuration(age)}</Var>
+                            </T>
                           </span>
                         ) : null}
                         {group.priority === "p2" && group.rows.length >= 1 ? (
@@ -613,7 +623,7 @@ export function HomeView() {
                             className={group.rows.length >= 2 ? "shrink-0" : "ml-auto shrink-0"}
                             onClick={() => markAsksRead(group.rows)}
                           >
-                            Mark all as read
+                            <T>Mark all as read</T>
                           </Button>
                         ) : null}
                       </div>
@@ -636,7 +646,9 @@ export function HomeView() {
                           !readRowOpen && "-rotate-90",
                         )}
                       />
-                      Read ({readNeedsRows.length})
+                      <T>
+                        Read (<Var>{readNeedsRows.length}</Var>)
+                      </T>
                     </button>
                     {readRowOpen ? (
                       <div className="mt-1.5 space-y-2">
@@ -650,7 +662,7 @@ export function HomeView() {
           ) : null}
           {renderBlock({
             section: "finished",
-            label: "Finished, not looked at",
+            label: gt`Finished, not looked at`,
             color: "text-success",
           })}
           <HomeSinceFeed
@@ -665,13 +677,13 @@ export function HomeView() {
           />
           {renderBlock({
             section: "progress",
-            label: "Features in progress",
+            label: gt`Features in progress`,
             color: "text-info-foreground",
           })}
-          {renderBlock({ section: "running", label: "Running", color: "text-info-foreground" })}
+          {renderBlock({ section: "running", label: gt`Running`, color: "text-info-foreground" })}
           {renderBlock({
             section: "wrapped",
-            label: "Wrapped up",
+            label: gt`Wrapped up`,
             color: "text-muted-foreground",
           })}
           <HomeParkedSections
@@ -721,9 +733,10 @@ function HomeCountSummary({
   counts: ReturnType<typeof countHomeRows>;
   doneLabel: string;
 }) {
+  const resolveMessage = useMessages();
   return (
     <>
-      {homeCountSegments(counts, { done: doneLabel }).map((segment, index) => (
+      {homeCountSegments(counts, { done: doneLabel }, resolveMessage).map((segment, index) => (
         <span key={segment.section}>
           {index > 0 ? " · " : null}
           <span className={sectionColors[segment.section]}>{segment.text}</span>
@@ -735,13 +748,14 @@ function HomeCountSummary({
 
 /** The sidebar's unsent-draft mark: the yellow pen, with its label. */
 function HomeDraftTag() {
+  const gt = useGT();
   return (
     <span
-      aria-label="Unsent draft"
+      aria-label={gt`Unsent draft`}
       className="inline-flex shrink-0 items-center gap-1 text-2xs font-semibold text-warning-foreground"
     >
       <SquarePenIcon aria-hidden className="size-3 shrink-0" />
-      Draft
+      <T>Draft</T>
     </span>
   );
 }
@@ -784,6 +798,7 @@ function HomeRowCard({
   expanded: boolean;
   onExpandedChange: (open: boolean) => void;
 }) {
+  const gt = useGT();
   const [chainOpen, setChainOpen] = useState(false);
   const { thread } = row;
   const hasUnsentDraft = useThreadHasUnsentDraft(homeThreadRef(thread));
@@ -873,7 +888,7 @@ function HomeRowCard({
             {row.waitingCount ? (
               <span className="shrink-0 rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">
                 {row.waitingCount}{" "}
-                {row.waitingCount === 1 ? "thread waiting on this" : "threads waiting on this"}
+                {row.waitingCount === 1 ? gt`thread waiting on this` : gt`threads waiting on this`}
               </span>
             ) : null}
             {chainToggle}
@@ -918,10 +933,10 @@ function HomeRowCard({
             ) : row.section === "running" &&
               row.wait !== undefined &&
               liveWaitTargets(row.wait).length > 0 ? (
-              <HomeWaitingOnLine thread={thread} wait={row.wait} label="Also running" />
+              <HomeWaitingOnLine thread={thread} wait={row.wait} label={gt`Also running`} />
             ) : row.wait === undefined && row.section === "waiting" && row.waitingOn ? (
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                Waiting on{" "}
+                <T>Waiting on</T>{" "}
                 <a
                   className="text-primary underline underline-offset-2"
                   href={`/${encodeURIComponent(row.waitingOn.environmentId)}/${encodeURIComponent(row.waitingOn.threadId)}`}
@@ -929,7 +944,9 @@ function HomeRowCard({
                   {row.waitingOn.title}
                 </a>
                 {row.waitingOnNeedsYou ? (
-                  <span className="text-warning-foreground"> → needs you</span>
+                  <span className="text-warning-foreground">
+                    <T> → needs you</T>
+                  </span>
                 ) : null}
                 {row.thread.homeAutoWaitActive ? (
                   <span className="ml-1 text-muted-foreground">auto</span>
@@ -937,11 +954,18 @@ function HomeRowCard({
               </span>
             ) : subagentTitle !== null ? (
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                Waiting on subagent <span className="text-foreground">{subagentTitle}</span>
+                <T>
+                  Waiting on subagent{" "}
+                  <Var>
+                    <span className="text-foreground">{subagentTitle}</span>
+                  </Var>
+                </T>
               </span>
             ) : stepProgress ? (
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                Now: {stepProgress.steps[stepProgress.current - 1]?.text}
+                <T>
+                  Now: <Var>{stepProgress.steps[stepProgress.current - 1]?.text}</Var>
+                </T>
               </span>
             ) : (
               <span
@@ -955,7 +979,7 @@ function HomeRowCard({
             )}
             {contextLabel ? (
               <span
-                aria-label={`Context ${formatHomeContextTokens(thread.homeContextTokens ?? 0)} tokens`}
+                aria-label={gt`Context ${{ homeContextTokens: formatHomeContextTokens(thread.homeContextTokens ?? 0) }} tokens`}
                 className={cn(
                   "shrink-0 text-xs tabular-nums",
                   contextLabel.tone === "critical"
@@ -1028,6 +1052,7 @@ function HomeProjectPicker({
   onSelect: (project: EnvironmentProject) => void;
   onSelectNoProject: () => void;
 }) {
+  const gt = useGT();
   const [query, setQuery] = useState("");
   const items: ProjectPickerItem[] = [
     ...projects.map((project) => ({
@@ -1037,9 +1062,9 @@ function HomeProjectPicker({
       project,
     })),
     ...(canPickNoProject
-      ? [{ value: NO_PROJECT_VALUE, label: "No project", action: "none" as const, project: null }]
+      ? [{ value: NO_PROJECT_VALUE, label: gt`No project`, action: "none" as const, project: null }]
       : []),
-    { value: ADD_PROJECT_VALUE, label: "Add project…", action: "add" as const, project: null },
+    { value: ADD_PROJECT_VALUE, label: gt`Add project…`, action: "add" as const, project: null },
   ];
   const search = query.trim().toLocaleLowerCase();
   const filteredItems = search
@@ -1069,20 +1094,22 @@ function HomeProjectPicker({
     >
       <ComboboxTrigger
         render={<ComposerControl />}
-        aria-label={`Project: ${selectedIsScratch ? "No project" : selected.title}`}
+        aria-label={gt`Project: ${{ project: selectedIsScratch ? gt`No project` : selected.title }}`}
         className="max-w-48 min-w-0"
       >
         <ProjectFavicon project={selected} className="size-4 shrink-0" />
-        <span className="truncate">{selectedIsScratch ? "No project" : selected.title}</span>
+        <span className="truncate">{selectedIsScratch ? gt`No project` : selected.title}</span>
       </ComboboxTrigger>
       <ComboboxPopup side="top" align="start" className="w-72 overflow-hidden">
         <ComboboxSearchInput
-          aria-label="Search projects"
-          placeholder="Search projects..."
+          aria-label={gt`Search projects`}
+          placeholder={gt`Search projects...`}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <ComboboxEmpty>No matching projects.</ComboboxEmpty>
+        <ComboboxEmpty>
+          <T>No matching projects.</T>
+        </ComboboxEmpty>
         <ComboboxList>
           {(item: ProjectPickerItem) => (
             <ComboboxItem
@@ -1196,6 +1223,7 @@ function HomeNeedsPanel({
   expanded: boolean;
   onExpandedChange: (open: boolean) => void;
 }) {
+  const gt = useGT();
   const ref = homeThreadRef(thread);
   const pending = useAtomValue(environmentThreadDetails.pendingRequestsAtom(ref));
   const respondToApproval = useOrchestrationCommand(threadEnvironment.respondToApproval, {
@@ -1267,7 +1295,7 @@ function HomeNeedsPanel({
       aria-expanded={expanded}
       onClick={() => onExpandedChange(!expanded)}
     >
-      Details
+      <T>Details</T>
       {expanded ? <ChevronUpIcon /> : <ChevronDownIcon />}
     </Button>
   );
@@ -1279,7 +1307,7 @@ function HomeNeedsPanel({
   );
   const threadLink = (
     <button type="button" className="text-info-foreground hover:underline" onClick={onOpen}>
-      {thread.title || "New thread"}
+      {thread.title || gt`New thread`}
     </button>
   );
   const detailsPanel = expanded ? (
@@ -1319,7 +1347,12 @@ function HomeNeedsPanel({
     </dl>
   ) : null;
 
-  if (sent) return <p className="mt-2 text-xs text-success">Sent to thread</p>;
+  if (sent)
+    return (
+      <p className="mt-2 text-xs text-success">
+        <T>Sent to thread</T>
+      </p>
+    );
   if (approval) {
     return (
       <div className="mt-1.5">
@@ -1332,7 +1365,7 @@ function HomeNeedsPanel({
             onClick={() => void decideApproval("accept")}
             disabled={approval.responseCapability !== "live"}
           >
-            Approve
+            <T>Approve</T>
           </Button>
           <Button
             size="xs"
@@ -1340,7 +1373,7 @@ function HomeNeedsPanel({
             onClick={() => setRejecting(true)}
             disabled={approval.responseCapability !== "live"}
           >
-            Reject
+            <T>Reject</T>
           </Button>
           <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />
           {detailsToggle}
@@ -1350,8 +1383,8 @@ function HomeNeedsPanel({
             <input
               autoFocus
               className="h-7 min-w-48 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              aria-label="Rejection reason (optional)"
-              placeholder="Reason, optional. Sent to the thread as a message."
+              aria-label={gt`Rejection reason (optional)`}
+              placeholder={gt`Reason, optional. Sent to the thread as a message.`}
               value={rejectReason}
               onChange={(event) => setRejectReason(event.target.value)}
               onKeyDown={(event) => {
@@ -1360,10 +1393,10 @@ function HomeNeedsPanel({
               }}
             />
             <Button size="xs" onClick={() => void decideApproval("decline")}>
-              Send rejection
+              <T>Send rejection</T>
             </Button>
             <Button size="xs" variant="ghost" onClick={() => setRejecting(false)}>
-              Cancel
+              <T>Cancel</T>
             </Button>
           </div>
         ) : null}
@@ -1435,7 +1468,7 @@ function HomeNeedsPanel({
                       {label}
                       {recommended ? (
                         <span className="rounded-full border border-info/50 px-1.5 py-px text-2xs font-medium text-info-foreground">
-                          Recommended
+                          <T>Recommended</T>
                         </span>
                       ) : null}
                     </Button>
@@ -1449,7 +1482,7 @@ function HomeNeedsPanel({
                       setOtherOpen((previous) => ({ ...previous, [question.id]: true }))
                     }
                   >
-                    Other…
+                    <T>Other…</T>
                   </Button>
                 ) : null}
                 {answersOnClick ? actions : null}
@@ -1459,8 +1492,8 @@ function HomeNeedsPanel({
                   <input
                     autoFocus
                     className="h-7 min-w-48 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    aria-label={`Other answer for ${question.question}`}
-                    placeholder="Your answer"
+                    aria-label={gt`Other answer for ${{ question: question.question }}`}
+                    placeholder={gt`Your answer`}
                     value={otherText}
                     onChange={(event) =>
                       setAnswers((previous) => ({ ...previous, [question.id]: event.target.value }))
@@ -1477,7 +1510,7 @@ function HomeNeedsPanel({
                       disabled={!otherText.trim()}
                       onClick={() => void submitAnswers()}
                     >
-                      Send answer
+                      <T>Send answer</T>
                     </Button>
                   ) : null}
                   <Button
@@ -1492,7 +1525,7 @@ function HomeNeedsPanel({
                       });
                     }}
                   >
-                    Cancel
+                    <T>Cancel</T>
                   </Button>
                 </div>
               ) : null}
@@ -1502,7 +1535,7 @@ function HomeNeedsPanel({
         {answersOnClick ? null : (
           <div className="flex flex-wrap items-center gap-1.5">
             <Button size="xs" onClick={() => void submitAnswers()}>
-              Send answers
+              <T>Send answers</T>
             </Button>
             {actions}
           </div>
@@ -1515,7 +1548,7 @@ function HomeNeedsPanel({
     <div className="mt-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="min-w-0 flex-1 text-base font-semibold leading-6 text-foreground @max-[40rem]:basis-full">
-          {askText ?? thread.pendingSubagentRequest ?? "Waiting for your response"}
+          {askText ?? thread.pendingSubagentRequest ?? gt`Waiting for your response`}
         </span>
         <HomeCardActions
           variant="ask"
@@ -1540,6 +1573,7 @@ export function HomeSidebarLink({
   active: boolean;
   onClick: () => void;
 }) {
+  const gt = useGT();
   return (
     <button
       type="button"
@@ -1555,9 +1589,9 @@ export function HomeSidebarLink({
         <span className="block text-sm font-semibold">Home</span>
         <span className="mt-1 block truncate text-xs text-muted-foreground">
           {counts.needs + counts.done + counts.wrapped + counts.running > 0 ? (
-            <HomeCountSummary counts={{ ...counts, waiting: 0 }} doneLabel="done" />
+            <HomeCountSummary counts={{ ...counts, waiting: 0 }} doneLabel={gt`done`} />
           ) : (
-            "All clear"
+            gt`All clear`
           )}
         </span>
       </span>

@@ -6,6 +6,7 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { apkUpdateLabel } from "./apkUpdateLabel";
 import { useReadyApk } from "./useReadyApk";
+import { T, Var, useGT, useMessages } from "gt-react-native";
 
 /** The build the user last dismissed; kept until the app restarts, and a newer build shows again. */
 const dismissedReadyApkAtom = Atom.make<string | null>(null).pipe(
@@ -14,6 +15,8 @@ const dismissedReadyApkAtom = Atom.make<string | null>(null).pipe(
 
 /** The compact, dismissible notice that the PC has a newer Android build of this app. */
 export function ReadyApkBanner(props: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const { model, progress, update } = useReadyApk(props.environmentId);
   const dismissedKey = useAtomValue(dismissedReadyApkAtom);
   const dismiss = useAtomSet(dismissedReadyApkAtom);
@@ -22,33 +25,37 @@ export function ReadyApkBanner(props: { readonly environmentId: EnvironmentId })
     <View className="mx-3 my-2 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3">
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm" numberOfLines={1}>
-          Update available: {model.versionName}
+          <T>
+            Update available: <Var>{model.versionName}</Var>
+          </T>
         </Text>
         <Text className="text-xs text-foreground-muted" numberOfLines={2}>
           {progress === null
-            ? "Android may ask you to allow installs from T3 Code"
-            : apkUpdateLabel(progress)}
+            ? gt`Android may ask you to allow installs from T3 Code`
+            : apkUpdateLabel(progress, resolveMessage)}
         </Text>
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Update the app"
+        accessibilityLabel={gt`Update the app`}
         disabled={progress !== null}
         onPress={update}
         hitSlop={8}
       >
         <Text className="font-t3-medium text-sm text-info-foreground">
-          {progress === null ? "Update" : "Updating…"}
+          {progress === null ? gt`Update` : gt`Updating…`}
         </Text>
       </Pressable>
       {progress === null ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Dismiss update notice"
+          accessibilityLabel={gt`Dismiss update notice`}
           onPress={() => dismiss(model.key)}
           hitSlop={8}
         >
-          <Text className="text-sm text-foreground-muted">Dismiss</Text>
+          <Text className="text-sm text-foreground-muted">
+            <T>Dismiss</T>
+          </Text>
         </Pressable>
       ) : null}
     </View>

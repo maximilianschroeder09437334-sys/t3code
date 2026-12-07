@@ -12,6 +12,7 @@ import {
   deriveMenuVerticalPlacement,
 } from "../../lib/menu-placement";
 import { scopedProjectKey } from "../../lib/scopedEntities";
+import { T, useGT } from "gt-react-native";
 
 /** Picker layout, in dp. The list scrolls inside `maxHeight`, so long project lists stay on screen. */
 export const PROJECT_PICKER_LAYOUT = {
@@ -37,6 +38,7 @@ export function HomeProjectPicker(props: {
   readonly onSelect: (project: EnvironmentProject) => void;
   readonly onAddProject: () => void;
 }) {
+  const gt = useGT();
   const [anchor, setAnchor] = useState<Frame | null>(null);
   const [overlay, setOverlay] = useState<Frame | null>(null);
   const [anchorNode, setAnchorNode] = useState<ViewInstance | null>(null);
@@ -88,8 +90,8 @@ export function HomeProjectPicker(props: {
         ref={setAnchorNode}
         collapsable={false}
         accessibilityRole="button"
-        accessibilityLabel={`Project: ${selected?.title ?? "none"}`}
-        accessibilityHint="Chooses the project the new thread starts in"
+        accessibilityLabel={gt`Project: ${{ project: selected?.title ?? gt`none` }}`}
+        accessibilityHint={gt`Chooses the project the new thread starts in`}
         onPress={open}
         className="flex-row items-center gap-1.5 self-start rounded-full px-2 py-1.5 active:opacity-65"
       >
@@ -111,7 +113,7 @@ export function HomeProjectPicker(props: {
           />
         )}
         <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
-          {selected?.title ?? "Choose project"}
+          {selected?.title ?? gt`Choose project`}
         </Text>
         <SymbolView
           name="chevron.down"
@@ -134,7 +136,7 @@ export function HomeProjectPicker(props: {
           >
             <Pressable
               accessible={false}
-              accessibilityLabel="Close project list"
+              accessibilityLabel={gt`Close project list`}
               className="absolute inset-0"
               onPress={close}
             />
@@ -192,7 +194,7 @@ export function HomeProjectPicker(props: {
                 </ScrollView>
                 <Pressable
                   accessibilityRole="menuitem"
-                  accessibilityLabel="Add new project"
+                  accessibilityLabel={gt`Add new project`}
                   onPress={() => {
                     close();
                     props.onAddProject();
@@ -213,7 +215,9 @@ export function HomeProjectPicker(props: {
                       type="monochrome"
                     />
                   </View>
-                  <Text className="text-sm font-t3-medium text-primary-text">Add new project</Text>
+                  <Text className="text-sm font-t3-medium text-primary-text">
+                    <T>Add new project</T>
+                  </Text>
                 </Pressable>
               </View>
             )}

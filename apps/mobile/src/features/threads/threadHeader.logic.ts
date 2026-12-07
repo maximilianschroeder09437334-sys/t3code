@@ -1,3 +1,7 @@
+import { msg } from "gt-react-native";
+
+import { m, type MessageResolver } from "../../i18n/messages";
+
 export type MobileSurfaceId =
   | "browser"
   | "terminal"
@@ -41,55 +45,57 @@ export function mobileThreadSurfaces(input: {
   readonly hasPullRequest: boolean;
   readonly hasSideChat: boolean;
   readonly isAndroid?: boolean;
+  readonly resolve?: MessageResolver;
 }): ReadonlyArray<MobileSurfaceItem> {
+  const resolve = input.resolve ?? m;
   return [
     {
       id: "browser",
-      label: "Browser",
+      label: resolve(msg("Browser")),
       available: input.canOpenBrowser,
-      reason: "Unavailable for this thread",
+      reason: resolve(msg("Unavailable for this thread")),
     },
     {
       id: "terminal",
-      label: "Terminal",
+      label: resolve(msg("Terminal")),
       available: input.canOpenTerminal,
-      reason: "Unavailable for this thread",
+      reason: resolve(msg("Unavailable for this thread")),
     },
     {
       id: "files",
-      label: "Files",
+      label: resolve(msg("Files")),
       available: input.canOpenFiles,
-      reason: "Unavailable for this thread",
+      reason: resolve(msg("Unavailable for this thread")),
     },
     {
       id: "diff",
-      label: "Diff",
+      label: resolve(msg("Diff")),
       available: input.isGitRepo,
-      reason: "Unavailable for this thread",
+      reason: resolve(msg("Unavailable for this thread")),
     },
     {
       id: "pull-request",
-      label: "Pull request",
+      label: resolve(msg("Pull request")),
       available: input.hasPullRequest,
-      reason: "Unavailable for this thread",
+      reason: resolve(msg("Unavailable for this thread")),
     },
     {
       id: "linked-pull-requests",
-      label: "Linked pull requests",
+      label: resolve(msg("Linked pull requests")),
       available: input.isAndroid === true,
-      reason: input.isAndroid ? undefined : "Not available in this view",
+      reason: input.isAndroid ? undefined : resolve(msg("Not available in this view")),
     },
     {
       id: "device",
-      label: "Device",
+      label: resolve(msg("Device")),
       available: input.isAndroid === true,
-      reason: input.isAndroid ? undefined : "Not available in this view",
+      reason: input.isAndroid ? undefined : resolve(msg("Not available in this view")),
     },
     {
       id: "side-chat",
-      label: "Side chat",
+      label: resolve(msg("Side chat")),
       available: input.hasSideChat,
-      reason: input.hasSideChat ? undefined : "No side chats for this thread",
+      reason: input.hasSideChat ? undefined : resolve(msg("No side chats for this thread")),
     },
   ];
 }

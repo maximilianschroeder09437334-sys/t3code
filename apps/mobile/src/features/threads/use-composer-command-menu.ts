@@ -150,7 +150,7 @@ export function buildComposerSlashCommandItems(
       type: "slash-command",
       command: "notes",
       label: "/notes",
-      description: "Show the notes agents saved on this thread",
+      description: m(msg("Show the notes agents saved on this thread")),
     });
   }
 

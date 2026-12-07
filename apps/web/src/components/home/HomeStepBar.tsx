@@ -2,11 +2,13 @@ import { homeStepProgress } from "@t3tools/client-runtime/state/homeOnePage";
 
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useGT } from "gt-react";
 
 type StepProgress = NonNullable<ReturnType<typeof homeStepProgress>>;
 
 /** One coloured segment per plan step: done green, current blue, pending grey; hover shows the name. */
 export function HomeStepBar(props: { readonly progress: StepProgress }) {
+  const gt = useGT();
   const { steps, current } = props.progress;
   const seen = new Map<string, number>();
   // Step names can repeat, so a key counts each name's occurrences.
@@ -16,7 +18,7 @@ export function HomeStepBar(props: { readonly progress: StepProgress }) {
     return `${step.text}#${count}`;
   });
   return (
-    <div role="list" aria-label="Plan steps" className="flex gap-1 ps-6">
+    <div role="list" aria-label={gt`Plan steps`} className="flex gap-1 ps-6">
       {steps.map((step, index) => {
         const state =
           step.status === "completed" ? "done" : index + 1 === current ? "now" : "pending";
@@ -28,7 +30,7 @@ export function HomeStepBar(props: { readonly progress: StepProgress }) {
                   type="button"
                   role="listitem"
                   data-step-state={state}
-                  aria-label={`Step ${index + 1}: ${step.text}`}
+                  aria-label={gt`Step ${{ value: index + 1 }}: ${{ text: step.text }}`}
                   className="group/step flex h-4 min-w-0 flex-1 items-center outline-none"
                 />
               }

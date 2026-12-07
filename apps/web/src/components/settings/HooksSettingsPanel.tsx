@@ -43,6 +43,8 @@ import { environmentServerConfigsAtom } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { msg, T, Var, useGT } from "gt-react";
+import { m } from "~/i18n/messages";
 
 const hookSetupPrompt = (scope: "all-projects" | "project") =>
   `Help create a hook using t3-hook-authoring when available. Ask only missing behavior and scope decisions. Default scope: ${scope}. First read t3_hook_capabilities for actual host events, coverage and provider requirements. Use the builder's When, Check, Repair, Verify and Limits structure, or expert JavaScript. T3-managed file writes, provider starts, branch pushes, browser mutations and agent t3_thread_send handoffs have specific managed boundaries. Registered work obligations and resource estimates have durable host timers; Stop, questions, queues, permissions and usage limits win. Native tools require a separately human-trusted provider bridge, with coverage gaps and fail-open provider errors. Do not claim actual backend release from an agent's attestation. Reserved unavailable events never run. Test the exact script with t3_hook_test for allowed, denied and invalid-input cases, then use t3_hook_draft to save an inactive version. Start with // Description:. Present the full script, event, scope, test limits and SHA-256. Ask the human to review and approve the exact version in Hooks and safeguards. Never approve, enable, disable or replace live hooks for them. Routine agent communication stays muted; t3_user_ping is for important human attention, subject to device settings.`;
@@ -67,6 +69,7 @@ const EVENT_LABELS: Readonly<Record<HookDefinition["event"], string>> = {
 };
 
 export function HooksSettingsPanel() {
+  const gt = useGT();
   const { scope, groups } = useSettingsScope();
   const projects = hookProjectsForScope(scope, groups);
   const visibleProjects = visibleHookProjects(scope, groups, projects);
@@ -75,13 +78,15 @@ export function HooksSettingsPanel() {
   if (projects.length === 0) {
     return (
       <SettingsPageContainer>
-        <SettingsSection id="hooks-manager" title="Hooks and safeguards">
+        <SettingsSection id="hooks-manager" title={gt`Hooks and safeguards`}>
           <SettingsRow
-            title={scope.kind === "unavailable" ? "Selection unavailable" : "No projects available"}
+            title={
+              scope.kind === "unavailable" ? gt`Selection unavailable` : gt`No projects available`
+            }
             description={
               scope.kind === "unavailable"
                 ? scope.message
-                : "Add or reconnect a project to view its hooks."
+                : gt`Add or reconnect a project to view its hooks.`
             }
             role="status"
           />
@@ -150,6 +155,7 @@ export function HookProjectPanel({
   sectionId: string;
   showIntro: boolean;
 }) {
+  const gt = useGT();
   const navigate = useNavigate();
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [startingHook, setStartingHook] = useState(false);
@@ -245,9 +251,10 @@ export function HookProjectPanel({
         toastManager.add(
           stackedThreadToast({
             type: "warning",
-            title: "Hook setup started",
-            description:
-              "The chat started but could not be opened. Find Create a hook in the sidebar.",
+            title: m(msg("Hook setup started")),
+            description: m(
+              msg("The chat started but could not be opened. Find Create a hook in the sidebar."),
+            ),
           }),
         );
       }
@@ -255,7 +262,7 @@ export function HookProjectPanel({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not start hook setup",
+          title: m(msg("Could not start hook setup")),
           description: error instanceof Error ? error.message : String(error),
         }),
       );
@@ -271,8 +278,8 @@ export function HookProjectPanel({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Hook access denied",
-          description: "This environment does not grant settings write access.",
+          title: m(msg("Hook access denied")),
+          description: m(msg("This environment does not grant settings write access.")),
         }),
       );
       return;
@@ -305,7 +312,10 @@ export function HookProjectPanel({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: action === "approve" ? "Could not approve hook" : "Could not update hook",
+          title:
+            action === "approve"
+              ? m(msg("Could not approve hook"))
+              : m(msg("Could not update hook")),
           description: String(squashAtomCommandFailure(result)),
         }),
       );
@@ -338,7 +348,7 @@ export function HookProjectPanel({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not remove hook",
+            title: m(msg("Could not remove hook")),
             description: String(squashAtomCommandFailure(result)),
           }),
         );
@@ -354,8 +364,8 @@ export function HookProjectPanel({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Hook access denied",
-          description: "This environment does not grant settings write access.",
+          title: m(msg("Hook access denied")),
+          description: m(msg("This environment does not grant settings write access.")),
         }),
       );
       return;
@@ -370,7 +380,7 @@ export function HookProjectPanel({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not save hook draft",
+          title: m(msg("Could not save hook draft")),
           description: String(squashAtomCommandFailure(result)),
         }),
       );
@@ -397,23 +407,23 @@ export function HookProjectPanel({
       id={sectionId}
       title={
         panelScope === "all-projects"
-          ? `All projects · ${project.environmentLabel ?? "Environment"}`
-          : `${project.title} · ${project.environmentLabel ?? "Environment"}`
+          ? gt`All projects · ${{ environment: project.environmentLabel ?? gt`Environment` }}`
+          : `${project.title} · ${project.environmentLabel ?? gt`Environment`}`
       }
       headerAction={
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Input
-            aria-label="Search hooks"
-            placeholder="Search hooks"
+            aria-label={gt`Search hooks`}
+            placeholder={gt`Search hooks`}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             className="w-full sm:w-48"
           />
           <Button variant="outline" size="sm" onClick={() => setBuilderOpen(!builderOpen)}>
-            {builderOpen ? "Close builder" : "Build a hook"}
+            {builderOpen ? gt`Close builder` : gt`Build a hook`}
           </Button>
           <Button size="sm" disabled={startingHook} onClick={() => void startHookSetup()}>
-            {startingHook ? "Starting…" : "Add new hook"}
+            {startingHook ? gt`Starting…` : gt`Add new hook`}
           </Button>
         </div>
       }
@@ -431,36 +441,36 @@ export function HookProjectPanel({
       ) : null}
       {showIntro ? (
         <SettingsRow
-          title="Codex staged-write safeguard"
-          description="T3 verifies staged changes against original file hashes. Only you can approve exact hook scripts; each event shows its coverage limits."
+          title={gt`Codex staged-write safeguard`}
+          description={gt`T3 verifies staged changes against original file hashes. Only you can approve exact hook scripts; each event shows its coverage limits.`}
         />
       ) : null}
       {query.error !== null ? (
         <SettingsRow
-          title="Could not load hooks"
+          title={gt`Could not load hooks`}
           description={query.error}
           control={
             <Button variant="outline" size="sm" onClick={query.refresh}>
-              Retry
+              <T>Retry</T>
             </Button>
           }
           role="alert"
         />
       ) : query.isPending ? (
         <SettingsRow
-          title="Loading hooks"
-          description="Reading this project's hook registry."
+          title={gt`Loading hooks`}
+          description={gt`Reading this project's hook registry.`}
           role="status"
         />
       ) : hooks.length === 0 ? (
         <SettingsRow
-          title={search.trim() ? "No matching hooks" : "No hooks yet"}
+          title={search.trim() ? gt`No matching hooks` : gt`No hooks yet`}
           description={
             search.trim()
-              ? "Try another name, event, status, or script hash."
+              ? gt`Try another name, event, status, or script hash.`
               : panelScope === "all-projects"
-                ? "No hooks for all projects in this environment yet."
-                : "No hooks specific to this project yet. All-project hooks appear above."
+                ? gt`No hooks for all projects in this environment yet.`
+                : gt`No hooks specific to this project yet. All-project hooks appear above.`
           }
           role="status"
         />
@@ -473,16 +483,16 @@ export function HookProjectPanel({
                   <h3 className="font-medium">{hook.name}</h3>
                   <p className="text-sm text-muted-foreground">
                     {EVENT_LABELS[hook.event]} ·{" "}
-                    {hook.scope === "all-projects" ? "All projects" : "This project"} ·{" "}
+                    {hook.scope === "all-projects" ? gt`All projects` : gt`This project`} ·{" "}
                     {hook.status === "draft"
-                      ? "Needs review"
+                      ? gt`Needs review`
                       : hook.enabled
-                        ? "Active"
-                        : "Disabled"}
+                        ? gt`Active`
+                        : gt`Disabled`}
                   </p>
                   <p className="text-sm text-muted-foreground">
                     {hookSummary(hook) ??
-                      "No description provided. Review the script for its behavior."}
+                      gt`No description provided. Review the script for its behavior.`}
                   </p>
                 </div>
                 {hook.status === "draft" ? (
@@ -491,12 +501,12 @@ export function HookProjectPanel({
                     disabled={busyId !== null || editingId === hook.id}
                     onClick={() => void act(hook, "approve")}
                   >
-                    {busyId === hook.id ? "Approving…" : "Review and approve"}
+                    {busyId === hook.id ? gt`Approving…` : gt`Review and approve`}
                   </Button>
                 ) : (
                   <div className="flex shrink-0 items-center gap-2">
                     <span className="text-sm text-muted-foreground">
-                      {hook.enabled ? "Enabled" : "Disabled"}
+                      {hook.enabled ? gt`Enabled` : gt`Disabled`}
                     </span>
                     <Switch
                       checked={hook.enabled}
@@ -508,7 +518,9 @@ export function HookProjectPanel({
                 )}
               </div>
               <p className="break-all text-xs text-muted-foreground">
-                SHA-256 · {hook.scriptSha256}
+                <T>
+                  SHA-256 · <Var>{hook.scriptSha256}</Var>
+                </T>
               </p>
               <HookRemoveControl
                 hook={hook}
@@ -523,7 +535,7 @@ export function HookProjectPanel({
               {hook.status === "draft" ? (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm text-muted-foreground">
-                    Review the script and hash. Approval applies only to this exact version.
+                    <T>Review the script and hash. Approval applies only to this exact version.</T>
                   </p>
                   {editingId === hook.id ? (
                     <div className="flex gap-2">
@@ -533,14 +545,14 @@ export function HookProjectPanel({
                         disabled={busyId !== null}
                         onClick={() => setEditingId(null)}
                       >
-                        Cancel
+                        <T>Cancel</T>
                       </Button>
                       <Button
                         size="sm"
                         disabled={busyId !== null || draftScript === hook.script}
                         onClick={() => void saveDraft(hook)}
                       >
-                        {busyId === hook.id ? "Saving…" : "Save draft"}
+                        {busyId === hook.id ? gt`Saving…` : gt`Save draft`}
                       </Button>
                     </div>
                   ) : (
@@ -553,14 +565,14 @@ export function HookProjectPanel({
                         setEditingId(hook.id);
                       }}
                     >
-                      Edit draft
+                      <T>Edit draft</T>
                     </Button>
                   )}
                 </div>
               ) : null}
               {editingId === hook.id ? (
                 <Textarea
-                  aria-label={`Edit ${hook.name} script`}
+                  aria-label={gt`Edit ${{ name: hook.name }} script`}
                   value={draftScript}
                   onChange={(event) => setDraftScript(event.target.value)}
                   className="min-h-56"
@@ -568,7 +580,7 @@ export function HookProjectPanel({
               ) : (
                 <details open={hook.status === "draft" ? true : undefined}>
                   <summary className="cursor-pointer text-sm text-muted-foreground">
-                    View script
+                    <T>View script</T>
                   </summary>
                   <pre className="mt-2 max-h-72 overflow-auto rounded-md border border-border/60 bg-muted/30 p-3 font-mono text-xs leading-relaxed">
                     <code>{hook.script}</code>

@@ -9,6 +9,7 @@ import { readyUpdateBuild, readyUpdateInstall } from "../../state/readyUpdate";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useGT } from "gt-react-native";
 
 /** The server's safe-update status and version, as the phone already receives them. */
 interface ReadyUpdateServerConfig {
@@ -21,6 +22,7 @@ export function useReadyUpdate(
   environmentId: EnvironmentId | null,
   serverConfig: ReadyUpdateServerConfig | null,
 ) {
+  const gt = useGT();
   const query = useEnvironmentQuery(
     environmentId === null ? null : readyUpdateBuild({ environmentId, input: {} }),
   );
@@ -37,12 +39,12 @@ export function useReadyUpdate(
   const requestInstall = () => {
     if (environmentId === null || model.state !== "ready" || installing) return;
     Dialog.alert(
-      `Install ${updateVersionLabel(model.version)}?`,
-      "T3 restarts on your PC once every thread has reached a save point. Running threads are asked how long they need, and new runs are held until the update is done.",
+      gt`Install ${{ updateVersionLabel: updateVersionLabel(model.version) }}?`,
+      gt`T3 restarts on your PC once every thread has reached a save point. Running threads are asked how long they need, and new runs are held until the update is done.`,
       [
-        { text: "Cancel", style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
         {
-          text: "Install T3 update",
+          text: gt`Install T3 update`,
           onPress: () => {
             setInstalling(true);
             void install({ environmentId, input: {} })
@@ -50,8 +52,8 @@ export function useReadyUpdate(
                 if (AsyncResult.isFailure(result)) {
                   const error = squashAtomCommandFailure(result);
                   Dialog.alert(
-                    "Could not install update",
-                    error instanceof Error ? error.message : "The request failed.",
+                    gt`Could not install update`,
+                    error instanceof Error ? error.message : gt`The request failed.`,
                   );
                 }
                 query.refresh();

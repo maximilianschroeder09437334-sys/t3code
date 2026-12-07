@@ -4,6 +4,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { selectedThreadRowColors } from "./thread-list-v2-row-appearance";
+import { T, useGT } from "gt-react-native";
 
 /** The yellow pen-and-"Draft" tag a thread row shows while its composer holds unsent text. */
 export function ThreadDraftTag(props: {
@@ -11,9 +12,10 @@ export function ThreadDraftTag(props: {
   /** Centres the tag on the row's first title line. */
   readonly minHeight?: number;
 }) {
+  const gt = useGT();
   return (
     <View
-      accessibilityLabel="Unsent draft"
+      accessibilityLabel={gt`Unsent draft`}
       className="flex-row items-center gap-1"
       style={props.minHeight === undefined ? undefined : { minHeight: props.minHeight }}
     >
@@ -36,7 +38,7 @@ export function ThreadDraftTag(props: {
             : "text-adaptive-amber-700-300",
         )}
       >
-        Draft
+        <T>Draft</T>
       </Text>
     </View>
   );

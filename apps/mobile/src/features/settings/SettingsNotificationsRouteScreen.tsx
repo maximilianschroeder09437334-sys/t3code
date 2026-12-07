@@ -1,5 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { msg, useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages, T } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import {
@@ -214,8 +214,10 @@ function LocalNotificationSettings() {
     >
       <NotificationCompanionSection />
       <Text className="text-sm text-foreground-muted">
-        Native background push is not configured in this build. Use the Home Screen companion for
-        background alerts.
+        <T>
+          Native background push is not configured in this build. Use the Home Screen companion for
+          background alerts.
+        </T>
       </Text>
     </ScrollView>
   );

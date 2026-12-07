@@ -7,8 +7,10 @@ import {
   type UserInputQuestion,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { msg } from "gt-react-native";
 
 import * as Dialog from "../components/ui/Dialog";
+import { m } from "../i18n/messages";
 import { convertPastedImagesToAttachments, type ComposerMediaSource } from "../lib/composerImages";
 import { appAtomRegistry } from "./atom-registry";
 import {
@@ -77,13 +79,16 @@ export function pasteQuestionImages(
     .then(({ error, rejected }) => {
       const problems = [
         ...(error ? [error] : []),
-        ...(rejected > 0 ? ["Too many attachments."] : []),
+        ...(rejected > 0 ? [m(msg("Too many attachments."))] : []),
       ];
-      if (problems.length) Dialog.alert("Could not paste image", problems.join("\n\n"));
+      if (problems.length) Dialog.alert(m(msg("Could not paste image")), problems.join("\n\n"));
       return problems.length === 0;
     })
     .catch((error) => {
-      Dialog.alert("Could not paste image", errorDisplayMessage(error) ?? "Try again.");
+      Dialog.alert(
+        m(msg("Could not paste image")),
+        errorDisplayMessage(error, m) ?? m(msg("Try again.")),
+      );
       return false;
     })
     .finally(preparation.finish);
@@ -103,10 +108,16 @@ export async function pickQuestionAttachments(
       ...draftScope(target, key),
     });
     if (result.error || result.rejected > 0)
-      Dialog.alert("Could not attach file", result.error ?? "Too many attachments.");
+      Dialog.alert(
+        m(msg("Could not attach file")),
+        result.error ?? m(msg("Too many attachments.")),
+      );
   });
   if (AsyncResult.isFailure(picked)) {
     const error = squashAtomCommandFailure(picked);
-    Dialog.alert("Could not attach file", errorDisplayMessage(error) ?? "Try again.");
+    Dialog.alert(
+      m(msg("Could not attach file")),
+      errorDisplayMessage(error, m) ?? m(msg("Try again.")),
+    );
   }
 }

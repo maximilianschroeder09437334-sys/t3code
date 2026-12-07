@@ -26,6 +26,7 @@ import {
   waitTargetText,
   type WaitTargetRoute,
 } from "./WaitingOn.logic";
+import { T, useGT } from "gt-react";
 
 export interface WaitingOnWaiter {
   readonly environmentId: EnvironmentId;
@@ -92,6 +93,7 @@ export function WaitTargetOpenButton(props: {
   /** Visible text; defaults to "Open". The accessible name always names the target. */
   label?: string;
 }) {
+  const gt = useGT();
   const openTarget = useOpenWaitTarget();
   const route = waitTargetRoute(props.waiter, props.target);
   const button = (
@@ -100,7 +102,7 @@ export function WaitTargetOpenButton(props: {
       variant="ghost"
       className={props.className}
       disabled={route === null}
-      aria-label={`Open ${waitTargetText(props.target)}`}
+      aria-label={gt`Open ${{ waitTargetText: waitTargetText(props.target) }}`}
       onClick={(event) => {
         event.stopPropagation();
         if (route === null) return;
@@ -108,14 +110,16 @@ export function WaitTargetOpenButton(props: {
         openTarget(route);
       }}
     >
-      {props.label ?? "Open"}
+      {props.label ?? gt`Open`}
     </Button>
   );
   if (route !== null) return button;
   return (
     <Tooltip>
       <TooltipTrigger render={<span className="inline-flex" />}>{button}</TooltipTrigger>
-      <TooltipPopup side="top">Its environment is not connected</TooltipPopup>
+      <TooltipPopup side="top">
+        <T>Its environment is not connected</T>
+      </TooltipPopup>
     </Tooltip>
   );
 }
@@ -164,7 +168,9 @@ export function WaitingOnPopover(props: {
         onContextMenu={stopPropagation}
       >
         {targets.length === 0 ? (
-          <p className="text-xs text-muted-foreground">Nothing left to wait on</p>
+          <p className="text-xs text-muted-foreground">
+            <T>Nothing left to wait on</T>
+          </p>
         ) : (
           <ul className="flex flex-col gap-0.5 text-xs" aria-label={label}>
             {targets.map((target, index) => (
@@ -193,6 +199,7 @@ export function WaitingOnPopover(props: {
 
 /** The thread header's Waiting pill; shown only while a target still runs. */
 export function ThreadWaitingPill(props: { waiter: WaitingOnWaiter }) {
+  const gt = useGT();
   const wait = useThreadWait(props.waiter.environmentId, props.waiter.threadId);
   if (wait?.waiting !== true) return null;
   return (
@@ -205,12 +212,12 @@ export function ThreadWaitingPill(props: { waiter: WaitingOnWaiter }) {
           variant="info"
           size="sm"
           className={cn("gap-1", WAITING_STATUS_CLASS_NAME)}
-          render={<button type="button" aria-label="Show what this thread is waiting on" />}
+          render={<button type="button" aria-label={gt`Show what this thread is waiting on`} />}
         />
       }
     >
       <WaitingStatusIcon className="size-3" />
-      Waiting
+      <T>Waiting</T>
     </WaitingOnPopover>
   );
 }

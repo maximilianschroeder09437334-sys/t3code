@@ -15,6 +15,7 @@ import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { UsageBudget } from "./UsageBudget";
+import { T, useGT } from "gt-react";
 
 const chatUsageAtom = createChatUsageAtom(serverEnvironment);
 
@@ -25,6 +26,7 @@ export function ChatUsageSection({
   readonly window: UsageSummaryInput;
   readonly environments: readonly ChatUsageEnvironment[];
 }) {
+  const gt = useGT();
   const [by, setBy] = useState<"chat" | "project">("chat");
   const [expanded, setExpanded] = useState(false);
   const { parts, waiting, failed } = useAtomValue(
@@ -37,9 +39,11 @@ export function ChatUsageSection({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium text-foreground">Usage by</h2>
+        <h2 className="text-sm font-medium text-foreground">
+          <T>Usage by</T>
+        </h2>
         <ToggleGroup
-          aria-label="Usage by chat or project"
+          aria-label={gt`Usage by chat or project`}
           variant="segmented"
           value={[by]}
           onValueChange={(next) => {
@@ -50,18 +54,26 @@ export function ChatUsageSection({
             }
           }}
         >
-          <Toggle value="chat">Chat</Toggle>
-          <Toggle value="project">Project</Toggle>
+          <Toggle value="chat">
+            <T>Chat</T>
+          </Toggle>
+          <Toggle value="project">
+            <T>Project</T>
+          </Toggle>
         </ToggleGroup>
       </div>
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-right text-xs text-muted-foreground">
             <th className="w-full py-2 pl-2 text-left font-normal">
-              {by === "chat" ? "Chat" : "Project"}
+              {by === "chat" ? gt`Chat` : gt`Project`}
             </th>
-            <th className="hidden py-2 pl-6 font-normal sm:table-cell">Turns</th>
-            <th className="py-2 pr-2 pl-6 font-normal">Tokens</th>
+            <th className="hidden py-2 pl-6 font-normal sm:table-cell">
+              <T>Turns</T>
+            </th>
+            <th className="py-2 pr-2 pl-6 font-normal">
+              <T>Tokens</T>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -69,10 +81,10 @@ export function ChatUsageSection({
             <tr>
               <td colSpan={3} className="py-6 text-center text-muted-foreground">
                 {failed
-                  ? "Chat usage could not be read."
+                  ? gt`Chat usage could not be read.`
                   : waiting
-                    ? "Reading chat usage…"
-                    : "No chat activity in this window."}
+                    ? gt`Reading chat usage…`
+                    : gt`No chat activity in this window.`}
               </td>
             </tr>
           ) : (
@@ -121,7 +133,9 @@ export function ChatUsageSection({
           variant="ghost"
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? "Show less" : `Show more (${rows.length - CHAT_USAGE_PREVIEW_ROWS})`}
+          {expanded
+            ? gt`Show less`
+            : gt`Show more (${{ value: rows.length - CHAT_USAGE_PREVIEW_ROWS }})`}
         </Button>
       ) : null}
     </section>

@@ -76,10 +76,10 @@ export function SettingsProjectGroupingRouteScreen() {
             />
           ))}
         </SettingsSection>
-        <SettingsSection title="Notifications">
+        <SettingsSection title={gt`Notifications`}>
           <SettingsRow
             icon="bell.badge"
-            label="Notification settings"
+            label={gt`Notification settings`}
             value="Replies, input requests and agent pings"
             valuePosition="below"
             target="SettingsNotifications"

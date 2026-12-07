@@ -681,14 +681,17 @@ function PlannedPaceRow({
   readonly window: LimitPoolWindow["members"][number]["window"];
   readonly now: number;
 }) {
+  const gt = useGT();
   const plan = useAccountResetPlan(environmentId, accountKey);
   const plannedAt = plannedResetAt(window, plan, now, credits);
   const pace = plannedAt === null ? null : plannedResetPace(window, plannedAt, now);
   if (plannedAt === null) return null;
   return (
     <Text className="text-sm tabular-nums text-foreground-muted">
-      Reset planned {formatResetStamp(plannedAt)}
-      {pace ? ` · ${formatPacePerHour(pace.ratePerHour)} to the reset` : ""}
+      <T>
+        Reset planned <Var>{formatResetStamp(plannedAt)}</Var>
+      </T>
+      {pace ? gt` · ${{ pacePerHour: formatPacePerHour(pace.ratePerHour) }} to the reset` : ""}
       {pace?.status ? ` · ${RESET_PACE_LABEL[pace.status]}` : ""}
     </Text>
   );

@@ -11,6 +11,7 @@ import { cn } from "../../lib/utils";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
 import { formatHomeDuration } from "./Home.logic";
+import { T, useGT } from "gt-react";
 
 const KIND_STYLE: Record<
   HomeFeedKind,
@@ -32,6 +33,7 @@ export function HomeSinceFeed(props: {
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
   readonly onMarkSeen: () => void;
 }) {
+  const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? props.entries : props.entries.slice(0, HOME_FEED_COLLAPSED_COUNT);
   const hiddenCount = props.entries.length - shown.length;
@@ -41,7 +43,7 @@ export function HomeSinceFeed(props: {
         id="home-since"
         className="mb-1 flex items-center gap-2 text-sm font-semibold text-muted-foreground"
       >
-        Since you last checked
+        <T>Since you last checked</T>
         <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
           {props.entries.length}
         </span>
@@ -55,18 +57,20 @@ export function HomeSinceFeed(props: {
               props.onMarkSeen();
             }}
           >
-            Mark seen
+            <T>Mark seen</T>
           </Button>
         ) : null}
       </h2>
       {props.entries.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">
-          {props.seenLabel === null ? "Nothing new." : `Nothing new since ${props.seenLabel}.`}
+          {props.seenLabel === null
+            ? gt`Nothing new.`
+            : gt`Nothing new since ${{ seenLabel: props.seenLabel }}.`}
         </p>
       ) : (
         <>
           <p className="mb-2 px-0.5 text-xs text-muted-foreground">
-            Mark seen empties this list. No thread is settled or moved.
+            <T>Mark seen empties this list. No thread is settled or moved.</T>
           </p>
           <ul className="space-y-0.5">
             {shown.map((entry) => {
@@ -106,7 +110,7 @@ export function HomeSinceFeed(props: {
               aria-expanded={expanded}
               onClick={() => setExpanded((open) => !open)}
             >
-              {expanded ? "Show less" : "Show more"}
+              {expanded ? gt`Show less` : gt`Show more`}
               {expanded ? null : (
                 <span className="font-normal tabular-nums text-muted-foreground">
                   {hiddenCount} more

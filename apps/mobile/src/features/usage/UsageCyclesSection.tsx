@@ -23,15 +23,16 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { serverEnvironment } from "../../state/server";
 import { useUsage } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
+import { msg, T, Var, useGT, useMessages } from "gt-react-native";
 
 const usageLimitHistoryAtom = createUsageLimitHistoryAtom(serverEnvironment);
 
 const CYCLE_PREVIEW_ROWS = 6;
 const USAGE_DAYS = 90;
 const KIND_OPTIONS = [
-  { value: "weekly", label: "Weekly" },
-  { value: "session", label: "5-hour" },
-  { value: "other", label: "Other" },
+  { value: "weekly", label: msg("Weekly") },
+  { value: "session", label: msg("5-hour") },
+  { value: "other", label: msg("Other") },
 ] as const;
 
 function period(cycle: UsageCycle) {
@@ -43,6 +44,8 @@ function period(cycle: UsageCycle) {
 export function UsageCyclesSection(props: {
   readonly environments: readonly UsageLimitHistoryEnvironment[];
 }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const [kind, setKind] = useState<UsageCycleKind>("weekly");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   // Fixed, so the window keeps one cache key; cycles older than the usage window show no totals.
@@ -61,10 +64,13 @@ export function UsageCyclesSection(props: {
   const groups = usageCycleGroups(parts, nowMs).filter((group) => group.kind === kind);
 
   return (
-    <SettingsSection title="Cycles">
+    <SettingsSection title={gt`Cycles`}>
       <View className="p-4">
         <SegmentedControl
-          options={KIND_OPTIONS}
+          options={KIND_OPTIONS.map((option) => ({
+            ...option,
+            label: resolveMessage(option.label),
+          }))}
           selected={kind}
           onSelect={setKind}
           size="compact"
@@ -73,10 +79,10 @@ export function UsageCyclesSection(props: {
       {groups.length === 0 ? (
         <Text className="p-4 text-base text-foreground-muted">
           {failed
-            ? "No cycles to show yet. Pull down to refresh."
+            ? gt`No cycles to show yet. Pull down to refresh.`
             : waiting
-              ? "Reading cycles…"
-              : "No cycles recorded for this window kind."}
+              ? gt`Reading cycles…`
+              : gt`No cycles recorded for this window kind.`}
         </Text>
       ) : (
         groups.map((group) => {
@@ -132,7 +138,9 @@ export function UsageCyclesSection(props: {
                   tone="text"
                   size="compact"
                   label={
-                    open ? "Show less" : `Show more (${group.cycles.length - CYCLE_PREVIEW_ROWS})`
+                    open
+                      ? gt`Show less`
+                      : gt`Show more (${{ value: group.cycles.length - CYCLE_PREVIEW_ROWS }})`
                   }
                   onPress={() => {
                     const next = new Set(expanded);
@@ -147,8 +155,10 @@ export function UsageCyclesSection(props: {
         })
       )}
       <Text className="border-t border-border-subtle p-4 text-sm text-foreground-muted">
-        Tokens and API-equivalent cost count whole days, each for the cycle holding its midday, over
-        the last {USAGE_DAYS} days.
+        <T>
+          Tokens and API-equivalent cost count whole days, each for the cycle holding its midday,
+          over the last <Var>{USAGE_DAYS}</Var> days.
+        </T>
       </Text>
     </SettingsSection>
   );

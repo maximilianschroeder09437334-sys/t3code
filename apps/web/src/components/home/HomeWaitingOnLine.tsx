@@ -3,6 +3,7 @@ import type { ResolvedThreadWait } from "@t3tools/client-runtime/state/thread-wa
 
 import { liveWaitTargets, openWaitTargets, waitTargetOpenLabel } from "../WaitingOn.logic";
 import { WaitingOnPopover, WaitTargetName, WaitTargetOpenButton } from "../WaitingOnPopover";
+import { useGT, useMessages } from "gt-react";
 
 /**
  * "Waiting on <kind> <first> [Open] +N"; +N lists every open target. With "Also running", a running
@@ -13,6 +14,8 @@ export function HomeWaitingOnLine(props: {
   wait: ResolvedThreadWait;
   label?: "Waiting on" | "Also running";
 }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const label = props.label ?? "Waiting on";
   const targets =
     label === "Also running" ? liveWaitTargets(props.wait) : openWaitTargets(props.wait);
@@ -34,7 +37,7 @@ export function HomeWaitingOnLine(props: {
       <WaitTargetOpenButton
         waiter={waiter}
         target={first}
-        label={waitTargetOpenLabel(first)}
+        label={waitTargetOpenLabel(first, resolveMessage)}
         className="shrink-0"
       />
       {more > 0 ? (
@@ -49,8 +52,8 @@ export function HomeWaitingOnLine(props: {
               type="button"
               aria-label={
                 label === "Also running"
-                  ? `Show all ${targets.length} things this also runs`
-                  : `Show all ${targets.length} things this is waiting on`
+                  ? gt`Show all ${{ targetsCount: targets.length }} things this also runs`
+                  : gt`Show all ${{ targetsCount: targets.length }} things this is waiting on`
               }
               className="shrink-0 rounded-sm px-1 tabular-nums hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             />

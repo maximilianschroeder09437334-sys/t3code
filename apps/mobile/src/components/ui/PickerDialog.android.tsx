@@ -24,6 +24,7 @@ import { useScaledTextRole } from "../../features/settings/appearance/useScaledT
 import { OverlayPortal } from "./OverlayPortal";
 import type { PickerDialogProps } from "./PickerDialog.types";
 import { pickerElementColors } from "./pickerColors";
+import { T, useGT } from "gt-react-native";
 
 const roundedCorner = Shape.RoundedCorner;
 
@@ -36,6 +37,7 @@ function systemUses24HourClock() {
  * uses, instead of the unthemed system dialog.
  */
 export function PickerDialog(props: PickerDialogProps) {
+  const gt = useGT();
   const { themeAppearance, themeVariables: colors } = useAppearancePreferences();
   const [is24Hour, setIs24Hour] = useState(systemUses24HourClock);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to AppState to re-read the native 24-hour clock setting when the app resumes
@@ -72,7 +74,7 @@ export function PickerDialog(props: PickerDialogProps) {
             <Column modifiers={[fillMaxWidth(), verticalScroll()]}>
               <Column modifiers={[fillMaxWidth(), padding(24, 24, 24, 8)]}>
                 <Text style={titleTypography}>
-                  {props.mode === "date" ? "Select date" : "Select time"}
+                  {props.mode === "date" ? gt`Select date` : gt`Select time`}
                 </Text>
               </Column>
               <Column horizontalAlignment="center" modifiers={[fillMaxWidth()]}>
@@ -98,7 +100,9 @@ export function PickerDialog(props: PickerDialogProps) {
                   onClick={props.onDismiss}
                   colors={{ contentColor: colors["--color-foreground"] }}
                 >
-                  <Text style={bodyTypography}>Cancel</Text>
+                  <Text style={bodyTypography}>
+                    <T>Cancel</T>
+                  </Text>
                 </TextButton>
                 <TextButton
                   onClick={() => {
@@ -107,7 +111,9 @@ export function PickerDialog(props: PickerDialogProps) {
                   }}
                   colors={{ contentColor: colors["--color-foreground"] }}
                 >
-                  <Text style={bodyTypography}>OK</Text>
+                  <Text style={bodyTypography}>
+                    <T>OK</T>
+                  </Text>
                 </TextButton>
               </Row>
             </Column>

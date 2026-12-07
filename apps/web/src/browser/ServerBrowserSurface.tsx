@@ -34,7 +34,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 
 import { AgentCursorMark } from "~/components/preview/AgentBrowserCursor";
 import { CommandBlock } from "~/components/CommandBlock";
@@ -1207,7 +1207,9 @@ export function ServerBrowserSurface(props: {
       {visible && !hasFrame && frameError ? (
         <div className="visible absolute inset-0 z-10 flex items-center justify-center bg-background p-4 text-center">
           <p role="alert" className="max-w-sm text-sm text-muted-foreground">
-            Browser preview could not decode its first frame: {frameError}
+            <T>
+              Browser preview could not decode its first frame: <Var>{frameError}</Var>
+            </T>
           </p>
         </div>
       ) : null}

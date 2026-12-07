@@ -21,7 +21,7 @@ import {
   upstreamUpdateThreadTitle,
 } from "@t3tools/shared/upstreamUpdatePrompt";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -92,6 +92,7 @@ export function UpstreamUpdatesSection() {
 
 function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const setting = useSearchableSetting();
   const navigate = useNavigate();
   const environment = useEnvironment(environmentId);
@@ -289,7 +290,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
             gt`Compares your T3 Code source checkout with upstream. The server checks on its own; nothing is merged until you start the update thread.`
           ) : (
             <T>
-              <Var>{upstreamSummary(status)}</Var> Checked{" "}
+              <Var>{upstreamSummary(status, resolveMessage)}</Var> Checked{" "}
               <Var>
                 <RelativeTime timestamp={status.checkedAt} />
               </Var>
@@ -312,7 +313,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
               disabled={!canStartUpdateThread(status) || !canStart || starting || project === null}
               onClick={() => void startUpdateThread()}
             >
-              {mergeButtonLabel(status)}
+              {mergeButtonLabel(status, resolveMessage)}
             </Button>
           </div>
         }
@@ -351,7 +352,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
             gt`Go back to a rollback point the update thread made before an earlier merge. Listing is read-only; going back starts a thread that asks first.`
           ) : (
             <T>
-              <Var>{rollbackSummary(rollback)}</Var> Listed{" "}
+              <Var>{rollbackSummary(rollback, resolveMessage)}</Var> Listed{" "}
               <Var>
                 <RelativeTime timestamp={rollback.checkedAt} />
               </Var>
@@ -376,7 +377,10 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
               <div key={point.tag} className="flex items-center justify-between gap-3">
                 <span className="min-w-0 truncate">
                   {rollbackPointLabel(point)}
-                  <span className="text-muted-foreground"> {rollbackPointDetail(point)}</span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    {rollbackPointDetail(point, resolveMessage)}
+                  </span>
                 </span>
                 <Button
                   size="sm"

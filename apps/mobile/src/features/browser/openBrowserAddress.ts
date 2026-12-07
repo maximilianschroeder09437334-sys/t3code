@@ -11,6 +11,8 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 import { browserOpenErrorMessage, resolveBrowserAddressDraft } from "./browserTabs";
 
 /** How long the phone waits for the server to answer an open request before it says so. */
@@ -56,8 +58,8 @@ export async function openBrowserAddress(input: {
   if (url === null) {
     return {
       ok: false,
-      title: "Could not open this address",
-      message: "Enter a web address or a search.",
+      title: m(msg("Could not open this address")),
+      message: m(msg("Enter a web address or a search.")),
     };
   }
   const timeoutMs = input.timeoutMs ?? BROWSER_OPEN_TIMEOUT_MS;
@@ -76,14 +78,16 @@ export async function openBrowserAddress(input: {
     if (result === TIMED_OUT) {
       return {
         ok: false,
-        title: "Browser did not answer",
-        message: `The server did not answer within ${Math.round(timeoutMs / 1000)} seconds. Check the connection and try again.`,
+        title: m(msg("Browser did not answer")),
+        message: m(
+          msg`The server did not answer within ${{ seconds: Math.round(timeoutMs / 1000) }} seconds. Check the connection and try again.`,
+        ),
       };
     }
     if (result._tag === "Failure") {
       return {
         ok: false,
-        title: "Browser could not open this page",
+        title: m(msg("Browser could not open this page")),
         message: browserOpenErrorMessage(squashAtomCommandFailure(result)),
       };
     }

@@ -1,4 +1,7 @@
+import { msg } from "gt-react-native";
 import { useSyncExternalStore } from "react";
+
+import { m, type MessageResolver } from "../../i18n/messages";
 
 import type { MobileSurfaceId } from "./threadHeader.logic";
 
@@ -55,13 +58,16 @@ export function mobileSidePanelThreadTarget(
 export function mobileSidePanelThreadLabel(
   tab: MobileSidePanelTabId,
   parentEnvironmentId: string,
+  resolve: MessageResolver = m,
 ): string | null {
   const target = mobileSidePanelThreadTarget(tab, parentEnvironmentId);
   if (target === null) return null;
   const thread = target.threadId.slice(-5);
   const environment =
-    target.environmentId === parentEnvironmentId ? "local" : target.environmentId.slice(-4);
-  return `Agent ${thread} · ${environment}`;
+    target.environmentId === parentEnvironmentId
+      ? resolve(msg("local"))
+      : target.environmentId.slice(-4);
+  return resolve(msg`Agent ${{ thread }} · ${{ environment }}`);
 }
 
 export interface MobileSidePanelTabs {

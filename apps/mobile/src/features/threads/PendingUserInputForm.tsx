@@ -30,6 +30,7 @@ import {
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 import { derivePendingUserInputSubmitState } from "./pendingUserInputSubmit";
+import { T, Var, useGT } from "gt-react-native";
 
 export interface PendingUserInputFormProps {
   readonly environmentId: EnvironmentId;
@@ -113,6 +114,7 @@ export function QuestionText(props: {
 }
 
 export function PendingUserInputForm(props: PendingUserInputFormProps) {
+  const gt = useGT();
   const questionCount = props.pendingUserInput.questions.length;
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
@@ -137,8 +139,10 @@ export function PendingUserInputForm(props: PendingUserInputFormProps) {
     <>
       {!canRespond ? (
         <Text className="font-sans text-sm leading-5 text-foreground-muted">
-          The provider process for this request is no longer available. Interrupt or restart the run
-          to continue.
+          <T>
+            The provider process for this request is no longer available. Interrupt or restart the
+            run to continue.
+          </T>
         </Text>
       ) : null}
       {props.pendingUserInput.questions.map((question) => {
@@ -280,12 +284,14 @@ export function PendingUserInputForm(props: PendingUserInputFormProps) {
       )}
       {allAnswered ? null : (
         <Text className="font-sans text-xs text-foreground-tertiary">
-          {answeredCount} of {questionCount} answered. Pick an option or write a note for each
-          question to send.
+          <T>
+            <Var>{answeredCount}</Var> of <Var>{questionCount}</Var> answered. Pick an option or
+            write a note for each question to send.
+          </T>
         </Text>
       )}
       <Button
-        label="Submit answers"
+        label={gt`Submit answers`}
         fullWidth
         tone={submitEnabled ? "primary" : "neutral"}
         disabled={!submitEnabled}
@@ -293,7 +299,7 @@ export function PendingUserInputForm(props: PendingUserInputFormProps) {
       />
       {props.pendingUserInput.dismissible ? (
         <Button
-          label="Dismiss without answering"
+          label={gt`Dismiss without answering`}
           tone="text"
           disabled={isResponding}
           onPress={() => void props.onDismiss()}
@@ -301,7 +307,7 @@ export function PendingUserInputForm(props: PendingUserInputFormProps) {
       ) : null}
       {!props.canOperateThread ? (
         <Text className="font-sans text-xs text-foreground-tertiary">
-          This connection cannot submit answers.
+          <T>This connection cannot submit answers.</T>
         </Text>
       ) : null}
     </>

@@ -1597,7 +1597,7 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:thread-notes",
-      title: "Show thread notes",
+      title: gt`Show thread notes`,
       searchTerms: ["notes", "saved notes", "agent notes"],
       icon: <NotebookTextIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
@@ -1914,7 +1914,7 @@ function OpenCommandPaletteDialog(props: {
     kind: "action",
     value: "action:home",
     searchTerms: ["home", "overview", "inbox"],
-    title: "Go to Home",
+    title: gt`Go to Home`,
     icon: <HomeIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigate({ to: "/" });
@@ -2004,7 +2004,7 @@ function OpenCommandPaletteDialog(props: {
     kind: "action",
     value: "action:hooks",
     searchTerms: ["hooks", "agents", "scripts", "writes", "safety", "handoff"],
-    title: "Hooks and safeguards",
+    title: gt`Hooks and safeguards`,
     icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigate({ to: "/settings/hooks" });

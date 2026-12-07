@@ -9,6 +9,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { T, Var } from "gt-react";
 
 type ParkedKind = "snoozed" | "settled";
 
@@ -143,7 +144,9 @@ function ParkedGroup({
                 onClick={() => setShown((current) => current + HOME_SETTLED_PAGE_SIZE)}
                 className="px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
               >
-                Show more ({threads.length - visible.length})
+                <T>
+                  Show more (<Var>{threads.length - visible.length}</Var>)
+                </T>
               </button>
             </li>
           ) : null}

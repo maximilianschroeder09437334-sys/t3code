@@ -1,5 +1,7 @@
 import type { InstalledApkBuild } from "@t3tools/client-runtime/state/safe-update";
 import type { SafeUpdateReadyApk } from "@t3tools/contracts";
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 export const APK_MIME_TYPE = "application/vnd.android.package-archive";
 
@@ -55,8 +57,9 @@ export async function runApkUpdate(
       return {
         ok: false,
         kind: "mismatch",
-        message:
-          "The downloaded update did not match the file on your PC, so it was not installed.",
+        message: m(
+          msg("The downloaded update did not match the file on your PC, so it was not installed."),
+        ),
       };
     }
     onStatus("installing", null);
@@ -67,7 +70,9 @@ export async function runApkUpdate(
       ok: false,
       kind: "failed",
       message:
-        cause instanceof Error && cause.message !== "" ? cause.message : "The update failed.",
+        cause instanceof Error && cause.message !== ""
+          ? cause.message
+          : m(msg("The update failed.")),
     };
   } finally {
     steps.remove();

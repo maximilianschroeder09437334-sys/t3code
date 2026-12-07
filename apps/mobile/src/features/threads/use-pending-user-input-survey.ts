@@ -24,6 +24,7 @@ import {
   resolveSurveyTextSync,
 } from "./pendingUserInputSurvey";
 import type { ThreadComposerSurvey } from "./ThreadComposer";
+import { useGT } from "gt-react-native";
 
 interface SurveyUiState {
   readonly rootId: string;
@@ -51,6 +52,7 @@ export function usePendingUserInputSurvey(input: {
   ) => void;
   readonly onSubmit: () => Promise<unknown>;
 }) {
+  const gt = useGT();
   const { pendingUserInput } = input;
   // A waiting survey replaces its live request under a new id; one root keeps the user's place.
   const rootId = pendingUserInput ? surveyRootRequestId(pendingUserInput.requestId) : null;
@@ -140,7 +142,7 @@ export function usePendingUserInputSurvey(input: {
 
   const composerSurvey: ThreadComposerSurvey | null = open
     ? {
-        actionLabel: progress.isLastQuestion ? "Submit" : "Next",
+        actionLabel: progress.isLastQuestion ? gt`Submit` : gt`Next`,
         actionEnabled:
           canRespond &&
           !responding &&
@@ -166,10 +168,10 @@ export function usePendingUserInputSurvey(input: {
       !open || question === null
         ? null
         : !allowsNote
-          ? "Choose an option above"
+          ? gt`Choose an option above`
           : question.options.length > 0
-            ? "Type your own answer, or leave this blank to use the selected option"
-            : "Type your answer",
+            ? gt`Type your own answer, or leave this blank to use the selected option`
+            : gt`Type your answer`,
     // The composer's attachment actions, aimed at the open question's draft.
     onPickDraftMedia: async (source: ComposerMediaSource = "library") => {
       const target = attachmentTarget();

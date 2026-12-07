@@ -349,7 +349,7 @@ export function CommandPalette(props: {
       {
         key: "hooks",
         kind: "action",
-        title: "Hooks and safeguards",
+        title: gt`Hooks and safeguards`,
         searchTerms: ["agents", "scripts", "writes", "safety", "handoff"],
         run: () => openSettings(navigation, "SettingsHooks"),
       },

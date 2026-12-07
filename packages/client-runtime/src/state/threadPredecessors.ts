@@ -14,6 +14,8 @@ export interface ThreadPredecessorEntry {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly finishing: boolean;
+  readonly title: string;
+  /** English. Headers translate at render with `homeChainEntryText`. */
   readonly text: string;
 }
 
@@ -25,6 +27,7 @@ export function threadPredecessorEntries(
   return resolveThreadPredecessors(threads, active).map((previous) => ({
     environmentId: previous.environmentId,
     threadId: previous.id,
+    title: previous.title,
     ...homeChainEntryLabel(previous),
   }));
 }

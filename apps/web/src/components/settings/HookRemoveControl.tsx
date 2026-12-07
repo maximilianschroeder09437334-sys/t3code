@@ -1,5 +1,6 @@
 import type { HookDefinition } from "@t3tools/contracts";
 import { Button } from "../ui/button";
+import { T, useGT } from "gt-react";
 
 export function HookRemoveControl({
   hook,
@@ -12,16 +13,17 @@ export function HookRemoveControl({
   readonly disabled: boolean;
   readonly onRemove: () => void;
 }) {
+  const gt = useGT();
   if (hook.enabled || !supported) return null;
   return (
     <Button
       variant="ghost-destructive"
       size="sm"
       disabled={disabled}
-      aria-label={`Remove ${hook.name}`}
+      aria-label={gt`Remove ${{ name: hook.name }}`}
       onClick={onRemove}
     >
-      Remove
+      <T>Remove</T>
     </Button>
   );
 }

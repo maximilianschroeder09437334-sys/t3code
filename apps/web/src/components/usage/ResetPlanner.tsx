@@ -21,6 +21,8 @@ import { DateTimeFields } from "../ui/date-time-fields";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useResetPlan } from "./UsageLimits";
+import { msg, T, useGT, Var } from "gt-react";
+import { m } from "~/i18n/messages";
 
 const HOUR = 3_600_000;
 
@@ -59,6 +61,7 @@ function ResetPlannerBody({
   readonly windows: ReadonlyArray<ServerProviderUsageWindow & { resetsAt: string }>;
   readonly now: number;
 }) {
+  const gt = useGT();
   const { plan, supported, canWrite, busy, failed, save } = useResetPlan(
     environmentId,
     account.key,
@@ -90,9 +93,9 @@ function ResetPlannerBody({
     if (saved) {
       toastManager.add({
         type: "success",
-        title: `Reset scheduled for ${formatResetStamp(atMs)}.`,
+        title: m(msg`Reset scheduled for ${{ resetStamp: formatResetStamp(atMs) }}.`),
         // The board post is best effort on the server, so this does not promise delivery.
-        description: "A note goes to the agents' board.",
+        description: m(msg("A note goes to the agents' board.")),
       });
     }
   };
@@ -101,15 +104,21 @@ function ResetPlannerBody({
 
   return (
     <section
-      aria-label="Plan reset"
+      aria-label={gt`Plan reset`}
       className="flex flex-col gap-1.5 text-xs text-muted-foreground"
     >
-      <h3 className="font-medium text-foreground">Plan reset</h3>
+      <h3 className="font-medium text-foreground">
+        <T>Plan reset</T>
+      </h3>
       {plannedAt !== null ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="tabular-nums">
-            Reset planned {formatResetStamp(plannedAt)}
-            {pace ? ` · ${formatPacePerHour(pace.ratePerHour)} to the reset` : ""}
+            <T>
+              Reset planned <Var>{formatResetStamp(plannedAt)}</Var>
+            </T>
+            {pace
+              ? gt` · ${{ pacePerHour: formatPacePerHour(pace.ratePerHour) }} to the reset`
+              : ""}
           </span>
           {pace?.status ? (
             <Tooltip>
@@ -120,15 +129,17 @@ function ResetPlannerBody({
             </Tooltip>
           ) : null}
           <Button size="xs" variant="outline" disabled={disabled} onClick={() => void save(null)}>
-            Clear
+            <T>Clear</T>
           </Button>
         </div>
       ) : null}
       {midway !== null ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
-            Suggested: {formatResetStamp(midway)}, midway through the period
-            {expiresAt !== null && midway === expiresAt ? " (the credit expires then)" : ""}
+            <T>
+              Suggested: <Var>{formatResetStamp(midway)}</Var>, midway through the period
+            </T>
+            {expiresAt !== null && midway === expiresAt ? gt` (the credit expires then)` : ""}
           </span>
           <Button
             size="xs"
@@ -136,7 +147,7 @@ function ResetPlannerBody({
             disabled={disabled || needsCredit}
             onClick={() => void planFor(midway)}
           >
-            Use suggestion
+            <T>Use suggestion</T>
           </Button>
         </div>
       ) : null}
@@ -168,8 +179,8 @@ function ResetPlannerBody({
         ))}
         <DateTimeFields
           size="xs"
-          dateLabel="Planned reset date"
-          timeLabel="Planned reset time"
+          dateLabel={gt`Planned reset date`}
+          timeLabel={gt`Planned reset time`}
           className="w-64 max-w-full"
           min={new Date(now)}
           {...(latest === null ? {} : { max: new Date(latest) })}
@@ -182,11 +193,17 @@ function ResetPlannerBody({
           disabled={disabled || needsCredit || !canPlanAt(customMs)}
           onClick={() => void planFor(customMs)}
         >
-          Confirm
+          <T>Confirm</T>
         </Button>
       </div>
-      {failed ? <span className="text-destructive">Could not save the plan.</span> : null}
-      <span>Only moves the planned reset marker; nothing is redeemed until you use a credit.</span>
+      {failed ? (
+        <span className="text-destructive">
+          <T>Could not save the plan.</T>
+        </span>
+      ) : null}
+      <span>
+        <T>Only moves the planned reset marker; nothing is redeemed until you use a credit.</T>
+      </span>
     </section>
   );
 }

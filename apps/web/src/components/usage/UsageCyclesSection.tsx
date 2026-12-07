@@ -21,6 +21,7 @@ import { useUsage } from "../../state/usage";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { T, Var, useGT } from "gt-react";
 
 const usageLimitHistoryAtom = createUsageLimitHistoryAtom(serverEnvironment);
 
@@ -46,6 +47,7 @@ export function UsageCyclesSection({
   /** The 5-hour tab shows only while a 5-hour limit is active. */
   readonly showFiveHour?: boolean;
 }) {
+  const gt = useGT();
   const [pickedKind, setKind] = useState<UsageCycleKind>("weekly");
   const kind = pickedKind === "session" && !showFiveHour ? "weekly" : pickedKind;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -66,9 +68,11 @@ export function UsageCyclesSection({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium text-foreground">Cycles</h2>
+        <h2 className="text-sm font-medium text-foreground">
+          <T>Cycles</T>
+        </h2>
         <ToggleGroup
-          aria-label="Window kind"
+          aria-label={gt`Window kind`}
           variant="segmented"
           value={[kind]}
           onValueChange={(next) => {
@@ -88,10 +92,10 @@ export function UsageCyclesSection({
       {groups.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">
           {failed
-            ? "Cycles could not be read."
+            ? gt`Cycles could not be read.`
             : waiting
-              ? "Reading cycles…"
-              : "No cycles recorded for this window kind."}
+              ? gt`Reading cycles…`
+              : gt`No cycles recorded for this window kind.`}
         </p>
       ) : (
         groups.map((group) => {
@@ -141,13 +145,13 @@ export function UsageCyclesSection({
                               {cycle.planChanged ? (
                                 <Badge variant="info" size="sm">
                                   {cycle.previousPlan === undefined
-                                    ? "plan changed"
-                                    : `plan changed from ${cycle.previousPlan}`}
+                                    ? gt`plan changed`
+                                    : gt`plan changed from ${{ previousPlan: cycle.previousPlan }}`}
                                 </Badge>
                               ) : null}
                               {cycle.endedEarly ? (
                                 <Badge variant="warning" size="sm">
-                                  reset used
+                                  <T>reset used</T>
                                 </Badge>
                               ) : null}
                             </div>
@@ -170,7 +174,9 @@ export function UsageCyclesSection({
                     setExpanded(next);
                   }}
                 >
-                  {open ? "Show less" : `Show more (${group.cycles.length - CYCLE_PREVIEW_ROWS})`}
+                  {open
+                    ? gt`Show less`
+                    : gt`Show more (${{ value: group.cycles.length - CYCLE_PREVIEW_ROWS }})`}
                 </Button>
               ) : null}
             </div>
@@ -178,8 +184,10 @@ export function UsageCyclesSection({
         })
       )}
       <p className="text-xs text-muted-foreground">
-        Tokens and API-equivalent cost count whole days, each for the cycle holding its midday, over
-        the last {USAGE_DAYS} days.
+        <T>
+          Tokens and API-equivalent cost count whole days, each for the cycle holding its midday,
+          over the last <Var>{USAGE_DAYS}</Var> days.
+        </T>
       </p>
     </section>
   );

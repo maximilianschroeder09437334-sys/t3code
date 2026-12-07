@@ -1,5 +1,5 @@
 import { ThreadScreenOverlay } from "./ThreadScreenHost";
-import { useGT } from "gt-react-native";
+import { useGT, T, Var, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -29,6 +29,7 @@ import {
   runAfterModalDismiss,
 } from "./threadHeader.logic";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { homeChainEntryText } from "@t3tools/client-runtime/state/homeDashboard";
 import {
   NO_PREDECESSORS_LABEL,
   threadTitlePrimaryAction,
@@ -71,6 +72,7 @@ export function ThreadHeader(props: {
   readonly renderSidePanelSurface?: (tab: MobileSidePanelTabId, sideChatId?: string) => ReactNode;
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const goBack = useWorkspaceBackNavigation();
   const { startNewTask } = useAdaptiveWorkspaceLayout();
   const openHome = useOpenHome();
@@ -127,7 +129,7 @@ export function ThreadHeader(props: {
   const openTerminal = () =>
     props.gitControls.onOpenTerminal(props.gitControls.terminalSessions[0]?.terminalId ?? null);
   const sideViewAction: AppBarAction = {
-    accessibilityLabel: "Open side view",
+    accessibilityLabel: gt`Open side view`,
     icon: "square.split.2x1",
     onPress: () => setSheet("surfaces"),
   };
@@ -142,12 +144,12 @@ export function ThreadHeader(props: {
     : [
         homeAction,
         {
-          accessibilityLabel: "Thread details",
+          accessibilityLabel: gt`Thread details`,
           icon: "list.number",
           onPress: () => setSheet("details"),
         },
         {
-          accessibilityLabel: "Open terminal",
+          accessibilityLabel: gt`Open terminal`,
           icon: "terminal",
           disabled: !props.gitControls.canOpenTerminal,
           onPress: openTerminal,
@@ -254,6 +256,7 @@ export function ThreadHeader(props: {
     </Pressable>
   );
   const surfaceAvailability = mobileThreadSurfaces({
+    resolve: resolveMessage,
     canOpenTerminal: props.gitControls.canOpenTerminal,
     canOpenFiles: props.gitControls.canOpenFiles,
     canOpenBrowser: props.canOpenBrowser === true && props.onOpenBrowserPreview !== undefined,
@@ -296,9 +299,12 @@ export function ThreadHeader(props: {
   };
   const surfaceLabel = (tab: MobileSidePanelTabId) => {
     if (isMobileSideChatTab(tab))
-      return sideChats.find((chat) => `side-chat:${chat.id}` === tab)?.title ?? "Side chat";
+      return sideChats.find((chat) => `side-chat:${chat.id}` === tab)?.title ?? gt`Side chat`;
     if (isMobileAgentTab(tab))
-      return mobileSidePanelThreadLabel(tab, String(props.gitControls.environmentId)) ?? "Agent";
+      return (
+        mobileSidePanelThreadLabel(tab, String(props.gitControls.environmentId), resolveMessage) ??
+        gt`Agent`
+      );
     return surfaceLabels[tab];
   };
   const activateSurface = (id: MobileSidePanelTabId) => {
@@ -340,7 +346,7 @@ export function ThreadHeader(props: {
               <View key={tab} className="flex-row items-center rounded-full bg-subtle">
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Open ${surfaceLabel(tab)}`}
+                  accessibilityLabel={gt`Open ${{ surfaceLabel: surfaceLabel(tab) }}`}
                   accessibilityState={{ selected: surfaceTabs.activeTab === tab }}
                   onPress={() => {
                     mobileSidePanelStore.select(surfaceKey, tab);
@@ -371,7 +377,7 @@ export function ThreadHeader(props: {
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Close ${surfaceLabel(tab)} tab`}
+                  accessibilityLabel={gt`Close ${{ surfaceLabel: surfaceLabel(tab) }} tab`}
                   onPress={() => mobileSidePanelStore.close(surfaceKey, tab)}
                   className="px-2 py-2 active:opacity-70"
                   hitSlop={8}
@@ -383,7 +389,7 @@ export function ThreadHeader(props: {
           </ScrollView>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Add a surface"
+            accessibilityLabel={gt`Add a surface`}
             onPress={() => setSheet("surface-list")}
             className="h-9 w-9 items-center justify-center rounded-full bg-subtle active:opacity-70"
           >
@@ -392,7 +398,7 @@ export function ThreadHeader(props: {
           {isAndroid ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Return to chat"
+              accessibilityLabel={gt`Return to chat`}
               onPress={dismiss}
               className="h-9 w-9 items-center justify-center rounded-full bg-subtle active:opacity-70"
             >
@@ -404,16 +410,16 @@ export function ThreadHeader(props: {
         <View className="flex-row items-center justify-between border-b border-border px-5 pb-4">
           <AppText className="text-lg font-semibold text-foreground">
             {sheet === "details"
-              ? "Thread details"
+              ? gt`Thread details`
               : sheet === "predecessors"
-                ? "Earlier threads"
+                ? gt`Earlier threads`
                 : sheet === "surface-list"
-                  ? "Open a surface"
-                  : "Surfaces"}
+                  ? gt`Open a surface`
+                  : gt`Surfaces`}
           </AppText>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel={gt`Close`}
             onPress={dismiss}
             className="p-2"
           >
@@ -434,7 +440,9 @@ export function ThreadHeader(props: {
             ) ?? (
               <View className="flex-1 items-center justify-center px-6">
                 <AppText className="text-center text-sm text-foreground-muted">
-                  {surfaceLabel(surfaceTabs.activeTab)} is unavailable in this view.
+                  <T>
+                    <Var>{surfaceLabel(surfaceTabs.activeTab)}</Var> is unavailable in this view.
+                  </T>
                 </AppText>
               </View>
             )}
@@ -514,14 +522,16 @@ export function ThreadHeader(props: {
                 />
                 <View className="flex-1 gap-2">
                   <View className="flex-row justify-between">
-                    <AppText className="text-sm text-foreground">Context</AppText>
+                    <AppText className="text-sm text-foreground">
+                      <T>Context</T>
+                    </AppText>
                     <AppText className="text-xs text-foreground-muted">
                       {props.contextUsage
                         ? formatContextUsage(
                             props.contextUsage.usedTokens,
                             props.contextUsage.maxTokens,
                           )
-                        : "No context usage reported"}
+                        : gt`No context usage reported`}
                     </AppText>
                   </View>
                   <View className="h-1.5 overflow-hidden rounded-full bg-subtle">
@@ -542,13 +552,17 @@ export function ThreadHeader(props: {
               </AppText>
             ) : (
               predecessors.map((entry) =>
-                surfaceRow(entry.text, "bubble.left", () => {
-                  dismiss();
-                  openLinkedThread({
-                    environmentId: String(entry.environmentId),
-                    threadId: String(entry.threadId),
-                  });
-                }),
+                surfaceRow(
+                  homeChainEntryText(entry.title, entry.finishing, resolveMessage),
+                  "bubble.left",
+                  () => {
+                    dismiss();
+                    openLinkedThread({
+                      environmentId: String(entry.environmentId),
+                      threadId: String(entry.threadId),
+                    });
+                  },
+                ),
               )
             )
           ) : sheet === "surface-list" ? (
@@ -591,11 +605,11 @@ export function ThreadHeader(props: {
             </>
           ) : surfaceTabs.tabs.length === 0 ? (
             <AppText className="px-4 py-6 text-center text-sm text-foreground-muted">
-              No surfaces open. Add one to get started.
+              <T>No surfaces open. Add one to get started.</T>
             </AppText>
           ) : (
             <AppText className="px-4 py-6 text-center text-sm text-foreground-muted">
-              Choose an open surface above or add another.
+              <T>Choose an open surface above or add another.</T>
             </AppText>
           )}
         </ScrollView>

@@ -15,11 +15,13 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { formatThreadNoteTime, presentThreadNotes } from "./threadNotesPresentation";
+import { T, useGT } from "gt-react-native";
 
 type ThreadNotesTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
 /** Read-only view of the notes agents saved on this thread; the phone's `/notes`. */
 export function ThreadNotesSheet({ route }: StaticScreenProps<ThreadNotesTarget>) {
+  const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const target = route.params;
@@ -34,8 +36,8 @@ export function ThreadNotesSheet({ route }: StaticScreenProps<ThreadNotesTarget>
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader
-        title="Thread notes"
-        subtitle="What agents saved on this thread."
+        title={gt`Thread notes`}
+        subtitle={gt`What agents saved on this thread.`}
         onClose={() => navigation.goBack()}
       />
       <ScreenContent>
@@ -52,7 +54,7 @@ export function ThreadNotesSheet({ route }: StaticScreenProps<ThreadNotesTarget>
             <AppActivityIndicator />
           ) : presentation.kind === "empty" ? (
             <Text className="pt-4 text-center text-sm text-foreground-muted">
-              No notes saved on this thread yet.
+              <T>No notes saved on this thread yet.</T>
             </Text>
           ) : (
             <>
@@ -60,7 +62,9 @@ export function ThreadNotesSheet({ route }: StaticScreenProps<ThreadNotesTarget>
                 <ThreadNoteEntry key={note.requestId} note={note} />
               ))}
               {presentation.truncated ? (
-                <Text className="text-xs text-foreground-muted">Older notes are not shown.</Text>
+                <Text className="text-xs text-foreground-muted">
+                  <T>Older notes are not shown.</T>
+                </Text>
               ) : null}
               {presentation.refreshError !== null ? (
                 <Text className="text-sm text-destructive-foreground">
@@ -71,12 +75,14 @@ export function ThreadNotesSheet({ route }: StaticScreenProps<ThreadNotesTarget>
           )}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Refresh notes"
+            accessibilityLabel={gt`Refresh notes`}
             disabled={query.isPending}
             onPress={query.refresh}
             className="self-start rounded-lg border border-border px-3 py-2 active:opacity-70"
           >
-            <Text className="text-sm text-foreground">Refresh</Text>
+            <Text className="text-sm text-foreground">
+              <T>Refresh</T>
+            </Text>
           </Pressable>
         </ScrollView>
       </ScreenContent>
@@ -85,9 +91,14 @@ export function ThreadNotesSheet({ route }: StaticScreenProps<ThreadNotesTarget>
 }
 
 function ThreadNoteEntry(props: { readonly note: ThreadNote }) {
+  const gt = useGT();
   const { note } = props;
   return (
-    <View accessible accessibilityLabel="Thread note" className="gap-1 border-b border-border pb-4">
+    <View
+      accessible
+      accessibilityLabel={gt`Thread note`}
+      className="gap-1 border-b border-border pb-4"
+    >
       <Text className="text-xs text-foreground-muted">{formatThreadNoteTime(note.createdAt)}</Text>
       <Text selectable className="text-sm text-foreground">
         {note.content}

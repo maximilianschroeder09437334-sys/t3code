@@ -16,7 +16,7 @@ import {
   type ContextMenuSource,
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { msg } from "gt-react";
+import { msg, useGT } from "gt-react";
 
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
@@ -80,6 +80,7 @@ export function useThreadActionMenu(input: {
   readonly predecessorCount?: number;
   readonly onShowPredecessors?: (() => void) | undefined;
 }) {
+  const gt = useGT();
   const {
     threadRef,
     projectCwd,
@@ -284,7 +285,7 @@ export function useThreadActionMenu(input: {
           return;
         case "mute":
         case "unmute":
-          await reportFailure("Could not update thread notifications", () =>
+          await reportFailure(gt`Could not update thread notifications`, () =>
             updateThreadMetadata({
               environmentId: threadRef.environmentId,
               input: { threadId: thread.id, notificationsMuted: action === "mute" },

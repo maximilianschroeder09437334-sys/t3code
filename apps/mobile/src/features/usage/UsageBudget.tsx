@@ -28,6 +28,7 @@ import { Button } from "../../components/ui/Button";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { T, useGT } from "gt-react-native";
 
 /** The server keeps budgets for every device; they only warn and never block a turn. */
 function useUsageBudget(environmentId: EnvironmentId, scope: UsageBudgetScope, id: string) {
@@ -119,6 +120,7 @@ function UsageBudgetBody(props: {
   readonly id: string;
   readonly budget: ReturnType<typeof useUsageBudget>;
 }) {
+  const gt = useGT();
   const { budgets, canWrite, busy, failed, save } = props.budget;
   const result = useAtomValue(
     serverEnvironment.usageBudgetStatus({
@@ -155,7 +157,7 @@ function UsageBudgetBody(props: {
           <Button
             tone="text"
             size="compact"
-            label={limit === null ? `Set ${noun}` : "Change"}
+            label={limit === null ? gt`Set ${{ noun }}` : gt`Change`}
             disabled={busy || !ready}
             onPress={() => setEditing(true)}
           />
@@ -163,7 +165,7 @@ function UsageBudgetBody(props: {
             <Button
               tone="text"
               size="compact"
-              label="Clear"
+              label={gt`Clear`}
               disabled={busy || !ready}
               onPress={() => void save(usageBudgetPatch(key, null, status))}
             />
@@ -171,7 +173,9 @@ function UsageBudgetBody(props: {
         </View>
       ) : null}
       {failed ? (
-        <Text className="text-sm text-danger-foreground">Could not save the budget.</Text>
+        <Text className="text-sm text-danger-foreground">
+          <T>Could not save the budget.</T>
+        </Text>
       ) : null}
     </View>
   );
@@ -182,6 +186,7 @@ function BudgetMeter(props: {
   readonly status: UsageBudgetStatus | null;
   readonly limit: number | null;
 }) {
+  const gt = useGT();
   const summary = usageBudgetSummary(props.scope, props.status, props.limit);
   const fill = summary.ratio === null ? 0 : Math.min(100, Math.round(summary.ratio * 100));
   const label =
@@ -201,7 +206,7 @@ function BudgetMeter(props: {
           }
         >
           {text}
-          {summary.level === "over" ? " · over" : summary.level === "near" ? " · near" : ""}
+          {summary.level === "over" ? gt` · over` : summary.level === "near" ? gt` · near` : ""}
         </Text>
       </View>
       {summary.ratio === null ? null : (
@@ -229,6 +234,7 @@ function BudgetEditor(props: {
   readonly onSave: (limitPercent: number) => void;
   readonly onCancel: () => void;
 }) {
+  const gt = useGT();
   const [text, setText] = useState(
     props.initial === null ? "" : percentLimitInputText(props.initial),
   );
@@ -236,7 +242,7 @@ function BudgetEditor(props: {
   return (
     <View className="gap-2">
       <AppTextInput
-        accessibilityLabel="Budget as a percent of the weekly limit, such as 5%"
+        accessibilityLabel={gt`Budget as a percent of the weekly limit, such as 5%`}
         placeholder="e.g. 5%"
         value={text}
         onChangeText={setText}
@@ -260,11 +266,11 @@ function BudgetEditor(props: {
         <Button
           tone="primary"
           size="compact"
-          label="Save"
+          label={gt`Save`}
           disabled={props.busy || parsed === null}
           onPress={() => parsed !== null && props.onSave(parsed)}
         />
-        <Button tone="text" size="compact" label="Cancel" onPress={props.onCancel} />
+        <Button tone="text" size="compact" label={gt`Cancel`} onPress={props.onCancel} />
       </View>
     </View>
   );

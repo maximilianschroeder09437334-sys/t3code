@@ -9,6 +9,8 @@ import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { msg, T, Var } from "gt-react";
+import { m } from "~/i18n/messages";
 
 export function ParkedHandoffRecovery({
   environmentId,
@@ -47,9 +49,13 @@ export function ParkedHandoffRecovery({
       <div className="space-y-2 rounded-md border border-border bg-muted/40 p-3 text-sm">
         <p role="status">{recovery.reason}</p>
         <p className="break-words text-muted-foreground">
-          Original: {recovery.originalTitle}
+          <T>
+            Original: <Var>{recovery.originalTitle}</Var>
+          </T>
           <br />
-          Replacement: {successor?.title ?? recovery.successorRef.threadId}
+          <T>
+            Replacement: <Var>{successor?.title ?? recovery.successorRef.threadId}</Var>
+          </T>
         </p>
         {action === null ? null : (
           <Button
@@ -67,8 +73,8 @@ export function ParkedHandoffRecovery({
                 } else {
                   toastManager.add({
                     type: "error",
-                    title: "Could not return to the original thread",
-                    description: "Try again if Return is still available.",
+                    title: m(msg("Could not return to the original thread")),
+                    description: m(msg("Try again if Return is still available.")),
                   });
                 }
               } finally {
@@ -77,7 +83,7 @@ export function ParkedHandoffRecovery({
               }
             }}
           >
-            Return to original thread
+            <T>Return to original thread</T>
           </Button>
         )}
       </div>

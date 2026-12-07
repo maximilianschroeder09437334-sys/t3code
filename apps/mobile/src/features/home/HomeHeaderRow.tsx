@@ -4,6 +4,7 @@ import { IS_NIGHTLY_STAGE, NightlySky } from "../../components/NightlySky";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { T, useGT } from "gt-react-native";
 
 /** A header shortcut to a section the tab bar does not offer. */
 export interface HomeHeaderShortcut {
@@ -43,6 +44,7 @@ export function HomeHeaderRow(props: {
   /** Overrides the build's stage; tests use it. */
   readonly nightly?: boolean;
 }) {
+  const gt = useGT();
   const night = props.nightly ?? IS_NIGHTLY_STAGE;
   return (
     <View
@@ -65,7 +67,7 @@ export function HomeHeaderRow(props: {
       </View>
       <Pressable
         accessibilityRole="switch"
-        accessibilityLabel={`Checklist, ${props.openChecklistCount} open`}
+        accessibilityLabel={gt`Checklist, ${{ openChecklistCount: props.openChecklistCount }} open`}
         accessibilityState={{ checked: props.checklistOpen }}
         onPress={props.onToggleChecklist}
         className={cn(
@@ -80,7 +82,7 @@ export function HomeHeaderRow(props: {
           tintColorClassName={night ? "accent-white" : "accent-icon-muted"}
         />
         <Text className={cn("text-xs font-medium", night ? "text-white" : "text-foreground")}>
-          Checklist
+          <T>Checklist</T>
         </Text>
         <Text className={cn("text-xs", night ? "text-white/70" : "text-foreground-muted")}>
           {props.openChecklistCount}

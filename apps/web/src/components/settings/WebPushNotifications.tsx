@@ -21,6 +21,8 @@ import {
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { msg, T, useGT } from "gt-react";
+import { m } from "~/i18n/messages";
 
 function applicationServerKey(value: string): Uint8Array<ArrayBuffer> {
   const text = atob(
@@ -37,6 +39,7 @@ export function WebPushNotifications() {
   );
 }
 function DeviceWebPush({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const serverSupported =
     useServerConfigs().get(environmentId)?.environment.capabilities.webPushNotifications === true;
   const info = useEnvironmentQuery(
@@ -89,7 +92,7 @@ function DeviceWebPush({ environmentId }: { readonly environmentId: EnvironmentI
     setBusy(false);
     setMessage(
       result._tag === "Success"
-        ? "Test queued. Confirm the notification appears on this device."
+        ? gt`Test queued. Confirm the notification appears on this device.`
         : String(squashAtomCommandFailure(result)),
     );
     info.refresh();
@@ -102,15 +105,15 @@ function DeviceWebPush({ environmentId }: { readonly environmentId: EnvironmentI
     if (result._tag === "Success") {
       localStorage.removeItem(`t3:web-push:${environmentId}`);
       setCurrentId(null);
-      setMessage("Companion notifications disabled for this environment.");
+      setMessage(gt`Companion notifications disabled for this environment.`);
       info.refresh();
     } else setMessage(String(squashAtomCommandFailure(result)));
   };
   return (
     <div>
       <SettingsRow
-        title="Background notifications"
-        description="Receive direct replies, input requests and important agent pings. Routine agent updates stay muted."
+        title={gt`Background notifications`}
+        description={gt`Receive direct replies, input requests and important agent pings. Routine agent updates stay muted.`}
         control={
           <div className="flex flex-wrap gap-2">
             <Button
@@ -119,20 +122,20 @@ function DeviceWebPush({ environmentId }: { readonly environmentId: EnvironmentI
               onClick={() => void enable()}
             >
               {busy
-                ? "Working..."
+                ? gt`Working...`
                 : isDesktopApp
-                  ? "Enable in a browser"
+                  ? gt`Enable in a browser`
                   : currentId
-                    ? "Refresh notifications"
-                    : "Enable notifications"}
+                    ? gt`Refresh notifications`
+                    : gt`Enable notifications`}
             </Button>
             {currentId !== null ? (
               <>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => void sendTest()}>
-                  Send test
+                  <T>Send test</T>
                 </Button>
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => void disable()}>
-                  Disable
+                  <T>Disable</T>
                 </Button>
               </>
             ) : null}
@@ -141,20 +144,22 @@ function DeviceWebPush({ environmentId }: { readonly environmentId: EnvironmentI
       />
       <div className="px-4 pb-4 text-sm text-muted-foreground">
         <span className="mt-2 block">
-          Install T3 Code Maxi from this server's HTTPS address using Add to Home Screen, then
-          enable notifications from that app. Alerts open the matching chat here without switching
-          apps.
+          <T>
+            Install T3 Code Maxi from this server's HTTPS address using Add to Home Screen, then
+            enable notifications from that app. Alerts open the matching chat here without switching
+            apps.
+          </T>
         </span>
         {!supported ? (
           <span className="mt-2 block">
             {isDesktopApp
-              ? "Set up the companion on your iPad or phone in a browser using this server's HTTPS address. The desktop app uses Thread notifications above."
-              : "Use an updated T3 server, a supported browser and a valid HTTPS connection."}
+              ? gt`Set up the companion on your iPad or phone in a browser using this server's HTTPS address. The desktop app uses Thread notifications above.`
+              : gt`Use an updated T3 server, a supported browser and a valid HTTPS connection.`}
           </span>
         ) : null}
         {isAppleMobile && !standalone ? (
           <span className="mt-2 block">
-            Open the T3 Code Maxi Home Screen icon to enable iPad notifications.
+            <T>Open the T3 Code Maxi Home Screen icon to enable iPad notifications.</T>
           </span>
         ) : null}
         {message !== null ? (
@@ -169,14 +174,16 @@ function DeviceWebPush({ environmentId }: { readonly environmentId: EnvironmentI
         ) : null}
         {info.data?.subscriptions.find((value) => value.id === currentId)?.lastStatus === 201 ? (
           <span className="mt-2 block">
-            The push service accepted the last notification. Confirm it appeared on this device.
+            <T>
+              The push service accepted the last notification. Confirm it appeared on this device.
+            </T>
           </span>
         ) : null}
         {[404, 410].includes(
           info.data?.subscriptions.find((value) => value.id === currentId)?.lastStatus ?? -1,
         ) ? (
           <span className="mt-2 block">
-            This device registration expired. Enable it again to reconnect.
+            <T>This device registration expired. Enable it again to reconnect.</T>
           </span>
         ) : null}
       </div>
@@ -250,6 +257,7 @@ async function registerBrowserPush({
       input: {
         endpoint: json.endpoint,
         keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- device name stored on the server
         label: "T3 Code Maxi Home Screen",
       },
     });
@@ -257,12 +265,15 @@ async function registerBrowserPush({
     localStorage.setItem(`t3:web-push:${environmentId}`, saved.value.id);
     return {
       id: saved.value.id,
-      message: "Connected. Alerts open this app. Send a test to check delivery on this device.",
+      message: m(
+        msg("Connected. Alerts open this app. Send a test to check delivery on this device."),
+      ),
     };
   } catch (error) {
     return {
       id: null,
-      message: error instanceof Error ? error.message : "Notifications could not be enabled.",
+      message:
+        error instanceof Error ? error.message : m(msg("Notifications could not be enabled.")),
     };
   }
 }

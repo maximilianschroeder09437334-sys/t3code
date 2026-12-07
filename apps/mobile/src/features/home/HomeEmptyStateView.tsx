@@ -9,12 +9,14 @@ import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics
 import { useWorkspaceListEmptyTopInset } from "../layout/workspace/workspace-list-insets";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import type { HomeEmptyState } from "./home-empty-state";
+import { useGT } from "gt-react-native";
 
 /** What Home shows in place of its rows when no environment is connected or still loading. */
 export function HomeEmptyStateView(props: {
   readonly emptyState: HomeEmptyState;
   readonly onAddConnection: () => void;
 }) {
+  const gt = useGT();
   const { emptyState } = props;
   const insets = useSafeAreaInsets();
   const workspace = useWorkspaceTabs();
@@ -40,12 +42,12 @@ export function HomeEmptyStateView(props: {
           <EmptyState
             title={emptyState.title}
             detail={emptyState.detail}
-            actionLabel={emptyState.showsAddEnvironment ? "Add environment" : undefined}
+            actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
             onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
             action={
               Platform.OS === "android" && emptyState.showsAddEnvironment ? (
                 <FloatingActionButton
-                  label="Add environment"
+                  label={gt`Add environment`}
                   icon="plus"
                   variant="extended"
                   tone="primary"

@@ -1486,11 +1486,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       props.notificationControlsSupported
         ? [
             thread.notificationsMuted !== false
-              ? { id: "unmute", title: "Unmute thread", image: "bell" }
-              : { id: "mute", title: "Mute thread", image: "bell.slash" },
+              ? { id: "unmute", title: gt`Unmute thread`, image: "bell" }
+              : { id: "mute", title: gt`Mute thread`, image: "bell.slash" },
           ]
         : [],
-    [props.notificationControlsSupported, thread.notificationsMuted],
+    [props.notificationControlsSupported, thread.notificationsMuted, gt],
   );
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
   const titleMenuItems = useMemo<MenuAction[]>(
@@ -1853,7 +1853,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
     title: thread.title,
-    needsYou: Boolean(thread.homeNeedsYou),
+    needsYou: thread.homeNeedsYou ? gt`Needs you` : null,
     titleClassName: cn(
       "text-base",
       !recede && "font-t3-medium",
@@ -2407,7 +2407,8 @@ export function useThreadRowMetrics() {
 export interface ThreadRowItemContent {
   readonly environmentId: EnvironmentId;
   readonly title: string;
-  readonly needsYou?: boolean;
+  /** The marker's accessibility label when the thread needs the user. */
+  readonly needsYou?: string | null;
   readonly titleClassName: string;
   readonly project:
     | (Pick<
@@ -2492,7 +2493,7 @@ export function threadRowItemNode(
           onTextLayout={metrics.onTitleTextLayout}
         >
           {content.needsYou ? (
-            <Text accessibilityLabel="Needs you" className="text-[#ffb900]">
+            <Text accessibilityLabel={content.needsYou} className="text-[#ffb900]">
               ●
             </Text>
           ) : null}

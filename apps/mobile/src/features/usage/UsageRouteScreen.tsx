@@ -591,7 +591,9 @@ function ChartCard(props: {
     />
   ) : (
     <View style={{ height }} className="items-center justify-center">
-      <Text className="text-base text-foreground-muted">No activity in this window yet.</Text>
+      <Text className="text-base text-foreground-muted">
+        <T>No activity in this window yet.</T>
+      </Text>
     </View>
   );
 
@@ -649,12 +651,16 @@ function ChartCard(props: {
               </View>
             ))}
           {selected.total === 0 ? (
-            <Text className="text-xs text-foreground-muted">No activity in this period.</Text>
+            <Text className="text-xs text-foreground-muted">
+              <T>No activity in this period.</T>
+            </Text>
           ) : null}
         </View>
       ) : hasActivity && Platform.OS !== "ios" ? (
         // The iOS chart (UsageDailyChart.ios.tsx) has no tap details, so only other platforms hint at it.
-        <Text className="text-xs text-foreground-tertiary">Tap the graph for details.</Text>
+        <Text className="text-xs text-foreground-tertiary">
+          <T>Tap the graph for details.</T>
+        </Text>
       ) : null}
 
       <View className="gap-2">
@@ -704,7 +710,9 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
       </Text>
       {metric === "cost" ? null : (
         <Text className="text-sm text-foreground-muted">
-          Across {formatCount(merged.sessions)} sessions
+          <T>
+            Across <Var>{formatCount(merged.sessions)}</Var> sessions
+          </T>
         </Text>
       )}
     </View>

@@ -13,6 +13,7 @@ import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { serverEnvironment } from "../../state/server";
 import { SettingsSection } from "../settings/components/SettingsSection";
+import { T, useGT } from "gt-react-native";
 
 const usageLimitHistoryAtom = createUsageLimitHistoryAtom(serverEnvironment);
 
@@ -20,20 +21,21 @@ export function UsageLimitHistorySection(props: {
   readonly window: UsageSummaryInput;
   readonly environments: readonly UsageLimitHistoryEnvironment[];
 }) {
+  const gt = useGT();
   const { parts, waiting, failed } = useAtomValue(
     usageLimitHistoryAtom(usageLimitHistoryKey(props.environments, props.window)),
   );
   const groups = usageLimitHistoryGroups(parts);
 
   return (
-    <SettingsSection title="Limit history">
+    <SettingsSection title={gt`Limit history`}>
       {groups.length === 0 ? (
         <Text className="p-4 text-base text-foreground-muted">
           {failed
-            ? "No limit history to show yet. Pull down to refresh."
+            ? gt`No limit history to show yet. Pull down to refresh.`
             : waiting
-              ? "Reading limit history…"
-              : "No limit changes recorded in this window."}
+              ? gt`Reading limit history…`
+              : gt`No limit changes recorded in this window.`}
         </Text>
       ) : (
         groups.map((group) => (
@@ -58,7 +60,9 @@ export function UsageLimitHistorySection(props: {
                     .join(" · ")}
                 </Text>
                 {entry.earlyReset ? (
-                  <Text className="text-sm text-foreground-muted">early reset</Text>
+                  <Text className="text-sm text-foreground-muted">
+                    <T>early reset</T>
+                  </Text>
                 ) : null}
                 <Text className="text-base tabular-nums text-foreground">
                   {Math.round(entry.usedPercent)}%

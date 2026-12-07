@@ -23,6 +23,7 @@ import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { T, Var, useGT } from "gt-react";
 
 type EditableCondition = HookCondition & { readonly uiId: string };
 type EditableRecipe = Omit<HookRecipe, "when" | "check"> & {
@@ -61,6 +62,7 @@ function Conditions({
   readonly conditions: readonly EditableCondition[];
   readonly onChange: (conditions: readonly EditableCondition[]) => void;
 }) {
+  const gt = useGT();
   const update = (index: number, patch: Partial<HookCondition>) =>
     onChange(
       conditions.map((condition, i) => (i === index ? { ...condition, ...patch } : condition)),
@@ -70,7 +72,7 @@ function Conditions({
       <legend className="mb-2 text-sm font-medium">{label}</legend>
       {conditions.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {label === "When" ? "Every matching event." : "No conditions yet."}
+          {label === "When" ? gt`Every matching event.` : gt`No conditions yet.`}
         </p>
       ) : null}
       {conditions.map((condition, index) => (
@@ -78,7 +80,7 @@ function Conditions({
           <div className="min-w-36 flex-1">
             <Input
               aria-label={`${label} field ${index + 1}`}
-              placeholder="Payload field, e.g. branch"
+              placeholder={gt`Payload field, e.g. branch`}
               value={condition.path}
               onChange={(event) => update(index, { path: event.target.value })}
             />
@@ -105,7 +107,7 @@ function Conditions({
           <div className="min-w-24 flex-1">
             <Input
               aria-label={`${label} value ${index + 1}`}
-              placeholder="Value"
+              placeholder={gt`Value`}
               value={
                 typeof condition.value === "string"
                   ? condition.value
@@ -118,9 +120,9 @@ function Conditions({
             variant="ghost"
             size="sm"
             onClick={() => onChange(conditions.filter((_, i) => i !== index))}
-            aria-label={`Remove ${label.toLowerCase()} condition ${index + 1}`}
+            aria-label={gt`Remove ${{ value: label.toLowerCase() }} condition ${{ value2: index + 1 }}`}
           >
-            Remove
+            <T>Remove</T>
           </Button>
         </div>
       ))}
@@ -136,7 +138,7 @@ function Conditions({
             ])
           }
         >
-          Add condition
+          <T>Add condition</T>
         </Button>
       </div>
     </fieldset>
@@ -154,6 +156,7 @@ export function HookBuilder({
   readonly scope: "project" | "all-projects";
   readonly onSaved: () => void;
 }) {
+  const gt = useGT();
   const [recipe, setRecipe] = useState<EditableRecipe>(() =>
     editableRecipe(hookRecipeTemplates[0]!.recipe),
   );
@@ -192,9 +195,11 @@ export function HookBuilder({
   return (
     <div className="flex min-w-0 flex-col gap-5 px-4 py-5">
       <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">Build a hook</h3>
+        <h3 className="text-sm font-medium">
+          <T>Build a hook</T>
+        </h3>
         <p className="text-sm text-muted-foreground">
-          Start with a template, edit its checks, and save a draft for review.
+          <T>Start with a template, edit its checks, and save a draft for review.</T>
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -215,11 +220,11 @@ export function HookBuilder({
         ))}
       </div>
       <label className="flex flex-col gap-2 text-sm">
-        Name
+        <T>Name</T>
         <Input value={name} onChange={(event) => setName(event.target.value)} />
       </label>
       <label className="flex flex-col gap-2 text-sm">
-        Event
+        <T>Event</T>
         <Select
           value={recipe.event}
           onValueChange={(event) => {
@@ -239,18 +244,24 @@ export function HookBuilder({
         </Select>
       </label>
       <p className="text-sm text-muted-foreground" role="note">
-        Coverage: {HOOK_EVENT_COVERAGE[recipe.event].level}.{" "}
-        {HOOK_EVENT_COVERAGE[recipe.event].boundary}
+        <T>
+          Coverage: <Var>{HOOK_EVENT_COVERAGE[recipe.event].level}</Var>.{" "}
+          <Var>{HOOK_EVENT_COVERAGE[recipe.event].boundary}</Var>
+        </T>
       </p>
       {recipe.event === "before_tool" ||
       recipe.event === "after_tool" ||
       recipe.event.startsWith("resource_") ? (
         <details>
-          <summary className="cursor-pointer text-sm">Provider bridge setup and limits</summary>
+          <summary className="cursor-pointer text-sm">
+            <T>Provider bridge setup and limits</T>
+          </summary>
           <p className="mt-3 text-sm text-muted-foreground">
-            Codex must load and trust this exact bridge separately. Merge it with existing hooks;
-            review it in Codex /hooks. Hosted tools and unavailable hook servers may bypass it.
-            Timer expiry does not prove the native backend ended.
+            <T>
+              Codex must load and trust this exact bridge separately. Merge it with existing hooks;
+              review it in Codex /hooks. Hosted tools and unavailable hook servers may bypass it.
+              Timer expiry does not prove the native backend ended.
+            </T>
           </p>
           <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words text-xs">
             {JSON.stringify(codexHookBridgeConfig(), null, 2)}
@@ -258,7 +269,7 @@ export function HookBuilder({
         </details>
       ) : null}
       <label className="flex items-center justify-between gap-3 text-sm">
-        Expert JavaScript
+        <T>Expert JavaScript</T>
         <Switch
           checked={expert}
           onCheckedChange={(checked) => {
@@ -269,7 +280,7 @@ export function HookBuilder({
       </label>
       {expert ? (
         <label className="flex flex-col gap-2 text-sm">
-          Script
+          <T>Script</T>
           <Textarea
             value={script}
             onChange={(event) => setScript(event.target.value)}
@@ -280,24 +291,24 @@ export function HookBuilder({
       ) : (
         <>
           <label className="flex flex-col gap-2 text-sm">
-            What it does
+            <T>What it does</T>
             <Input
               value={recipe.description}
               onChange={(event) => setRecipe({ ...recipe, description: event.target.value })}
             />
           </label>
           <Conditions
-            label="When"
+            label={gt`When`}
             conditions={recipe.when}
             onChange={(when) => setRecipe({ ...recipe, when })}
           />
           <Conditions
-            label="Check"
+            label={gt`Check`}
             conditions={recipe.check}
             onChange={(check) => setRecipe({ ...recipe, check })}
           />
           <label className="flex flex-col gap-2 text-sm">
-            If a check fails
+            <T>If a check fails</T>
             <Select
               value={recipe.onFailure}
               onValueChange={(onFailure) => {
@@ -322,14 +333,20 @@ export function HookBuilder({
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
-                <SelectItem value="block">Block this action</SelectItem>
-                <SelectItem value="warn">Warn and continue</SelectItem>
-                <SelectItem value="repair">Repair and verify within limits</SelectItem>
+                <SelectItem value="block">
+                  <T>Block this action</T>
+                </SelectItem>
+                <SelectItem value="warn">
+                  <T>Warn and continue</T>
+                </SelectItem>
+                <SelectItem value="repair">
+                  <T>Repair and verify within limits</T>
+                </SelectItem>
               </SelectPopup>
             </Select>
           </label>
           <label className="flex flex-col gap-2 text-sm">
-            Feedback to the agent
+            <T>Feedback to the agent</T>
             <Textarea
               rows={2}
               value={recipe.message}
@@ -339,7 +356,7 @@ export function HookBuilder({
           {recipe.onFailure === "repair" && recipe.repair !== undefined ? (
             <div className="flex flex-col gap-3 text-sm">
               <label className="flex flex-col gap-2">
-                Repair instruction
+                <T>Repair instruction</T>
                 <Textarea
                   rows={3}
                   value={recipe.repair.prompt}
@@ -352,7 +369,7 @@ export function HookBuilder({
                 />
               </label>
               <label className="flex flex-col gap-2">
-                Maximum attempts
+                <T>Maximum attempts</T>
                 <Input
                   type="number"
                   min={1}
@@ -367,7 +384,7 @@ export function HookBuilder({
                 />
               </label>
               <label className="flex flex-col gap-2">
-                Time limit in seconds
+                <T>Time limit in seconds</T>
                 <Input
                   type="number"
                   min={1}
@@ -383,7 +400,7 @@ export function HookBuilder({
               </label>
               {recipe.event === "thread_stalled" ? (
                 <label className="flex items-center justify-between gap-3">
-                  Resume idle unfinished work
+                  <T>Resume idle unfinished work</T>
                   <Switch
                     checked={recipe.repair.allowIdleResume === true}
                     onCheckedChange={(allowIdleResume) =>
@@ -393,12 +410,14 @@ export function HookBuilder({
                 </label>
               ) : null}
               <span className="text-muted-foreground">
-                Human Stop, questions, queues, permissions and usage limits always win.
+                <T>Human Stop, questions, queues, permissions and usage limits always win.</T>
               </span>
             </div>
           ) : null}
           <details>
-            <summary className="cursor-pointer text-sm">Review generated script</summary>
+            <summary className="cursor-pointer text-sm">
+              <T>Review generated script</T>
+            </summary>
             <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words text-xs">
               {generated}
             </pre>
@@ -425,7 +444,7 @@ export function HookBuilder({
           }
           onClick={() => void save()}
         >
-          {busy ? "Saving draft…" : "Save inactive draft"}
+          {busy ? gt`Saving draft…` : gt`Save inactive draft`}
         </Button>
       </div>
     </div>

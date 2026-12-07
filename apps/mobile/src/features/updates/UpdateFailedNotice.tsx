@@ -6,6 +6,7 @@ import { Toast } from "../../components/ui/Toast";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { MOBILE_MOTION } from "../../lib/designTokens";
 import { useEnvironments } from "../../state/environments";
+import { useGT } from "gt-react-native";
 
 /** Long enough to read the line; the Details button keeps it open. */
 const UPDATE_FAILED_NOTICE_MS = 16_000;
@@ -15,6 +16,7 @@ const UPDATE_FAILED_NOTICE_MS = 16_000;
  * start, says so once. The line wraps (never one truncated line) and Details shows the reason.
  */
 export function UpdateFailedNotice() {
+  const gt = useGT();
   const { environments } = useEnvironments();
   const top = useBarInset() + 8;
   const [failed, setFailed] = useState<{
@@ -68,17 +70,17 @@ export function UpdateFailedNotice() {
       pointerEvents="box-none"
     >
       <Toast
-        message={`Update failed, rolled back to ${failed.rolledBackTo}: nothing lost`}
+        message={gt`Update failed, rolled back to ${{ rolledBackTo: failed.rolledBackTo }}: nothing lost`}
         description={
           showDetails
             ? detail === undefined || detail === ""
-              ? "No reason was recorded. The update log has the details."
+              ? gt`No reason was recorded. The update log has the details.`
               : detail
-            : "T3 kept running the previous version."
+            : gt`T3 kept running the previous version.`
         }
         tone="danger"
         action={{
-          label: showDetails ? "Hide details" : "Details",
+          label: showDetails ? gt`Hide details` : gt`Details`,
           onPress: () => setShowDetails((open) => !open),
         }}
         dismissMode="swipe"

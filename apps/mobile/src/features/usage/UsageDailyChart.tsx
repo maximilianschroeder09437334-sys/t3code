@@ -7,6 +7,7 @@ import type { DailyTotals } from "@t3tools/shared/usageMerge";
 import { buildChartDays, type UsageChartMetric } from "./usageChartData";
 import { chartIndexAt, chartPointX } from "./usageChartGeometry";
 import { useProviderColors } from "./usageProviders";
+import { useGT } from "gt-react-native";
 
 export interface UsageDailyChartProps {
   readonly days: readonly string[];
@@ -29,6 +30,7 @@ export function UsageDailyChart({
   selectedDay = null,
   onSelectDay,
 }: UsageDailyChartProps) {
+  const gt = useGT();
   const colors = useProviderColors();
   const [width, setWidth] = useState(0);
   const chartDays = buildChartDays(days, daily, metric);
@@ -51,7 +53,7 @@ export function UsageDailyChart({
   return (
     <Pressable
       accessibilityRole="adjustable"
-      accessibilityLabel="Usage graph. Tap a point for details."
+      accessibilityLabel={gt`Usage graph. Tap a point for details.`}
       style={{ height }}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       onPress={(event) => {

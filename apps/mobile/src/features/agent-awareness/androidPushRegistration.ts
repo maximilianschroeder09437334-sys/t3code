@@ -99,6 +99,7 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
                   deviceId,
                   userId,
                   token: token.data.trim(),
+                  // oxlint-disable-next-line t3code/no-untranslated-copy -- device name stored on the server
                   label: Constants.deviceName?.trim() || "Android device",
                   ...(Constants.expoConfig?.android?.package
                     ? { packageName: Constants.expoConfig.android.package }

@@ -5,6 +5,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import type { HomeCardActionsVariant } from "./homeOnePageRows";
+import { T, useGT } from "gt-react-native";
 
 const BUTTON =
   "h-9 flex-1 flex-row items-center justify-center gap-1 rounded-lg border border-border px-2 active:opacity-70";
@@ -28,43 +29,50 @@ export function HomeCardActions(props: {
   readonly onMarkRead?: () => void;
   readonly onMarkUnread?: () => void;
 }) {
+  const gt = useGT();
   return (
-    <View accessibilityLabel="Card actions" className="flex-row items-stretch gap-2">
+    <View accessibilityLabel={gt`Card actions`} className="flex-row items-stretch gap-2">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Open ${props.title}`}
+        accessibilityLabel={gt`Open ${{ title: props.title }}`}
         onPress={props.onOpen}
         className={BUTTON}
       >
         <SymbolView name="arrow.right" size={12} tintColorClassName="accent-icon-muted" />
-        <Text className="text-xs font-medium text-foreground">Open</Text>
+        <Text className="text-xs font-medium text-foreground">
+          <T>Open</T>
+        </Text>
       </Pressable>
       {props.variant === "settle" ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Settle ${props.title}`}
+          accessibilityLabel={gt`Settle ${{ title: props.title }}`}
           onPress={props.onSettle}
           className={BUTTON}
         >
           <SymbolView name="checkmark" size={12} tintColorClassName="accent-icon-muted" />
-          <Text className="text-xs font-medium text-foreground">Settle</Text>
+          <Text className="text-xs font-medium text-foreground">
+            <T>Settle</T>
+          </Text>
         </Pressable>
       ) : null}
       {props.variant === "blocked" ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Mark ${props.title} as read`}
+          accessibilityLabel={gt`Mark ${{ title: props.title }} as read`}
           onPress={props.onMarkRead}
           className={BUTTON}
         >
           <SymbolView name="checkmark" size={12} tintColorClassName="accent-icon-muted" />
-          <Text className="text-xs font-medium text-foreground">Mark as read</Text>
+          <Text className="text-xs font-medium text-foreground">
+            <T>Mark as read</T>
+          </Text>
         </Pressable>
       ) : null}
       {props.variant === "read" ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Mark ${props.title} unread`}
+          accessibilityLabel={gt`Mark ${{ title: props.title }} unread`}
           onPress={props.onMarkUnread}
           className={BUTTON}
         >
@@ -73,7 +81,9 @@ export function HomeCardActions(props: {
             size={12}
             tintColorClassName="accent-icon-muted"
           />
-          <Text className="text-xs font-medium text-foreground">Mark unread</Text>
+          <Text className="text-xs font-medium text-foreground">
+            <T>Mark unread</T>
+          </Text>
         </Pressable>
       ) : null}
       {props.variant === "open" || props.variant === "read" ? null : (
@@ -81,15 +91,17 @@ export function HomeCardActions(props: {
           actions={[...props.snoozeActions]}
           onPressAction={props.onSnoozeAction}
           style={EQUAL_SHARE}
-          title="Snooze until"
+          title={gt`Snooze until`}
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Choose when to snooze ${props.title}`}
+            accessibilityLabel={gt`Choose when to snooze ${{ title: props.title }}`}
             className={BUTTON}
           >
             <SymbolView name="clock" size={12} tintColorClassName="accent-icon-muted" />
-            <Text className="text-xs font-medium text-foreground">Snooze</Text>
+            <Text className="text-xs font-medium text-foreground">
+              <T>Snooze</T>
+            </Text>
           </Pressable>
         </Menu>
       )}

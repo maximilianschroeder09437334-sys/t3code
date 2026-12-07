@@ -1819,7 +1819,9 @@ function EnvironmentTasks({
                   tintColorClassName="accent-chevron"
                 />
                 <Text textRole="body" className="text-foreground-muted">
-                  Archive · {groups.archive.length}
+                  <T>
+                    Archive · <Var>{groups.archive.length}</Var>
+                  </T>
                 </Text>
                 {groups.archiveFailed > 0 ? (
                   <Text className="text-sm text-danger-foreground">

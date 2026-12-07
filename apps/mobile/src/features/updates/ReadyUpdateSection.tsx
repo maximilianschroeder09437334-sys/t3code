@@ -7,6 +7,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { RelativeTime } from "../../components/RelativeTime";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { useReadyUpdate } from "./useReadyUpdate";
+import { T, Var, useGT } from "gt-react-native";
 
 type ServerConfig = Parameters<typeof useReadyUpdate>[1];
 
@@ -15,29 +16,35 @@ export function ReadyUpdateSection(props: {
   readonly environmentId: EnvironmentId;
   readonly serverConfig: ServerConfig;
 }) {
+  const gt = useGT();
   const { model, installing, install } = useReadyUpdate(props.environmentId, props.serverConfig);
   if (model.state === "hidden") return null;
   return (
-    <SettingsSection title="Update ready">
+    <SettingsSection title={gt`Update ready`}>
       <View className="gap-1 p-4">
         <Text className="text-base text-foreground">
-          Update ready: {updateVersionLabel(model.version)}
+          <T>
+            Update ready: <Var>{updateVersionLabel(model.version)}</Var>
+          </T>
         </Text>
         <Text className="text-sm text-foreground-muted">
           {model.state === "updating" ? (
-            "An update is already running. T3 restarts when it is done."
+            gt`An update is already running. T3 restarts when it is done.`
           ) : (
-            <>
-              Built <RelativeTime timestamp={model.builtAt} />. T3 restarts once every thread has
-              reached a save point.
-            </>
+            <T>
+              Built{" "}
+              <Var>
+                <RelativeTime timestamp={model.builtAt} />
+              </Var>
+              . T3 restarts once every thread has reached a save point.
+            </T>
           )}
         </Text>
       </View>
       {model.canInstall ? (
         <ListActionRow
           icon="arrow.up.circle"
-          label="Install T3 update"
+          label={gt`Install T3 update`}
           loading={installing}
           onPress={install}
         />

@@ -4,6 +4,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import type { ThreadComposerSurvey } from "./ThreadComposer";
+import { useGT } from "gt-react-native";
 
 // Web's phone-width survey actions: an outline back chevron and a primary pill.
 export function SurveyActions(props: {
@@ -12,13 +13,14 @@ export function SurveyActions(props: {
   /** The composer's send path, so the last typed letters are flushed before the survey moves on. */
   readonly onAction: () => void;
 }) {
+  const gt = useGT();
   const { survey } = props;
   return (
     <View className="shrink-0 flex-row items-center">
       {survey.onPrevious ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Previous question"
+          accessibilityLabel={gt`Previous question`}
           onPress={survey.onPrevious}
           className="h-[44px] items-center justify-center px-1 active:opacity-70"
         >

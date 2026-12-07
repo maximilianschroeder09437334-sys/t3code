@@ -12,6 +12,7 @@ import {
   resolveLiveSuccessorsByThreadKey,
 } from "./threadSupersession.ts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
+import { mFallback, msg, type M } from "gt-i18n";
 import { isHomeAskRead } from "./homeOnePage.ts";
 
 /** `wrapped`: done, nothing asked of Maxi and nothing pending; only Maxi settles it. */
@@ -295,18 +296,22 @@ export function countHomeDashboardRows(
 
 export function homeCountSegments(
   counts: HomeDashboardCounts,
+  resolve: M = mFallback,
 ): ReadonlyArray<{ readonly section: HomeDashboardSection; readonly text: string }> {
+  const { needs, waiting, done, wrapped, running } = counts;
   return [
-    ...(counts.needs > 0 ? [{ section: "needs" as const, text: `${counts.needs} need you` }] : []),
-    ...(counts.waiting > 0
-      ? [{ section: "waiting" as const, text: `${counts.waiting} waiting` }]
+    ...(needs > 0
+      ? [{ section: "needs" as const, text: resolve(msg`${{ needs }} need you`) }]
       : []),
-    ...(counts.done > 0 ? [{ section: "done" as const, text: `${counts.done} done` }] : []),
-    ...(counts.wrapped > 0
-      ? [{ section: "wrapped" as const, text: `${counts.wrapped} wrapped up` }]
+    ...(waiting > 0
+      ? [{ section: "waiting" as const, text: resolve(msg`${{ waiting }} waiting`) }]
       : []),
-    ...(counts.running > 0
-      ? [{ section: "running" as const, text: `${counts.running} running` }]
+    ...(done > 0 ? [{ section: "done" as const, text: resolve(msg`${{ done }} done`) }] : []),
+    ...(wrapped > 0
+      ? [{ section: "wrapped" as const, text: resolve(msg`${{ wrapped }} wrapped up`) }]
+      : []),
+    ...(running > 0
+      ? [{ section: "running" as const, text: resolve(msg`${{ running }} running`) }]
       : []),
   ];
 }
@@ -434,13 +439,26 @@ export function homeChainToggleLabel(row: Pick<HomeDashboardRow, "predecessors">
 }
 
 /** One chain entry: a superseded thread still finishing, or one its successor settled. */
-export function homeChainEntryLabel(previous: EnvironmentThreadShell): {
+export function homeChainEntryText(
+  title: string,
+  finishing: boolean,
+  resolve: M = mFallback,
+): string {
+  return finishing
+    ? resolve(msg`${{ title }} · finishing`)
+    : resolve(msg`${{ title }} · settled by successor`);
+}
+
+export function homeChainEntryLabel(
+  previous: EnvironmentThreadShell,
+  resolve: M = mFallback,
+): {
   readonly finishing: boolean;
   readonly text: string;
 } {
   const finishing = previous.supersededBy != null && threadRuntimeIsActive(previous.runtime);
   return {
     finishing,
-    text: finishing ? `${previous.title} · finishing` : `${previous.title} · settled by successor`,
+    text: homeChainEntryText(previous.title, finishing, resolve),
   };
 }

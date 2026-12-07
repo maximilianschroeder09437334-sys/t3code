@@ -93,7 +93,7 @@ export function UsageModelDialog({
           cacheHit,
         ]
       : [
-          { label: "Weekly", value: costUnknown ? gt`Unpriced` : shareText("weekly") },
+          { label: gt`Weekly`, value: costUnknown ? gt`Unpriced` : shareText("weekly") },
           { label: "5-hour", value: costUnknown ? gt`Unpriced` : shareText("session") },
           tokens,
           cacheHit,
@@ -123,7 +123,7 @@ export function UsageModelDialog({
             {estimates !== null
               ? measureShare === null
                 ? ""
-                : ` · ${formatLimitShare(measureShare)} of the ${LIMIT_MEASURE_LABEL[estimates.measure]} limit · estimate`
+                : gt` · ${{ limitShare: formatLimitShare(measureShare) }} of the ${{ value: LIMIT_MEASURE_LABEL[estimates.measure] }} limit · estimate`
               : costUnknown
                 ? ""
                 : ` · ${gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`}`}
@@ -166,7 +166,7 @@ export function UsageModelDialog({
               {costUnknown ? null : estimates !== null ? (
                 usdPerWindow === undefined ? null : (
                   <UsageShareBar
-                    label="Usage by type"
+                    label={gt`Usage by type`}
                     segments={limitShareSegments(
                       costTypeSegments(usage.categoryCost),
                       usdPerWindow,
@@ -190,7 +190,7 @@ export function UsageModelDialog({
                 estimates !== null ? (
                   usdPerWindow === undefined ? null : (
                     <UsageShareBar
-                      label="Usage by speed"
+                      label={gt`Usage by speed`}
                       segments={limitShareSegments(
                         speedCostSegments(usage.speedCost),
                         usdPerWindow,

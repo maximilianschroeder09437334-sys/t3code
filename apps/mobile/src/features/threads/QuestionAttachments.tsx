@@ -20,6 +20,7 @@ import {
   pickQuestionAttachments,
 } from "../../state/question-attachment-actions";
 import { questionAttachmentDraftKey } from "../../state/question-attachments";
+import { useGT } from "gt-react-native";
 
 export function QuestionAttachments(props: {
   requestId: string;
@@ -32,6 +33,7 @@ export function QuestionAttachments(props: {
   /** The thread that owns the request. Defaults to the selected thread (the thread screen). */
   thread?: { readonly environmentId: EnvironmentId; readonly id: ThreadId } | undefined;
 }) {
+  const gt = useGT();
   const { selectedThread: selectedThreadFromRoute } = useThreadSelection();
   const selectedThread = props.thread ?? selectedThreadFromRoute;
   const navigation = useNavigation();
@@ -167,7 +169,7 @@ export function QuestionAttachments(props: {
                 onInputFocusChange?.(false);
               }}
               placeholder={
-                props.question.options.length > 0 ? "Add a note (optional)" : "Type your answer"
+                props.question.options.length > 0 ? gt`Add a note (optional)` : gt`Type your answer`
               }
               className={cn(
                 "max-h-40 min-h-[44px] py-3 pr-4 font-sans text-base text-foreground",

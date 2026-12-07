@@ -28,6 +28,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { T, useGT } from "gt-react";
 
 /** The server keeps budgets for every device; they only warn and never block a turn. */
 function useUsageBudget(environmentId: EnvironmentId, scope: UsageBudgetScope, id: string) {
@@ -118,6 +119,7 @@ function UsageBudgetBody({
   readonly id: string;
   readonly budget: ReturnType<typeof useUsageBudget>;
 }) {
+  const gt = useGT();
   const result = useAtomValue(
     serverEnvironment.usageBudgetStatus({
       environmentId,
@@ -156,7 +158,7 @@ function UsageBudgetBody({
             disabled={busy || !ready}
             onClick={() => setEditing(true)}
           >
-            {limit === null ? `Set ${noun}` : "Change"}
+            {limit === null ? gt`Set ${{ noun }}` : gt`Change`}
           </Button>
           {limit === null ? null : (
             <Button
@@ -165,13 +167,15 @@ function UsageBudgetBody({
               disabled={busy || !ready}
               onClick={() => void save(usageBudgetPatch(key, null, status))}
             >
-              Clear
+              <T>Clear</T>
             </Button>
           )}
         </div>
       ) : null}
       {failed ? (
-        <span className="text-xs text-error-foreground">Could not save the budget.</span>
+        <span className="text-xs text-error-foreground">
+          <T>Could not save the budget.</T>
+        </span>
       ) : null}
     </div>
   );
@@ -186,6 +190,7 @@ function BudgetMeter({
   readonly status: UsageBudgetStatus | null;
   readonly limit: number | null;
 }) {
+  const gt = useGT();
   const summary = usageBudgetSummary(scope, status, limit);
   const tone = summary.level === "over" ? "error" : summary.level === "near" ? "warning" : null;
   const label = scope === "thread" ? "Budget" : "Weekly budget";
@@ -193,7 +198,7 @@ function BudgetMeter({
   return (
     <div className="flex min-w-0 flex-col gap-1 text-xs" aria-label={`${label}: ${text}`}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-muted-foreground">{limit === null ? "Usage" : label}</span>
+        <span className="text-muted-foreground">{limit === null ? gt`Usage` : label}</span>
         <span
           className={cn(
             "font-medium tabular-nums",
@@ -205,7 +210,7 @@ function BudgetMeter({
           )}
         >
           {text}
-          {tone === "error" ? " · over" : tone === "warning" ? " · near" : ""}
+          {tone === "error" ? gt` · over` : tone === "warning" ? gt` · near` : ""}
         </span>
       </div>
       {summary.ratio === null ? null : (
@@ -240,6 +245,7 @@ function BudgetEditor({
   readonly onSave: (limitPercent: number) => void;
   readonly onCancel: () => void;
 }) {
+  const gt = useGT();
   const [text, setText] = useState(initial === null ? "" : percentLimitInputText(initial));
   const parsed = parsePercentLimit(text);
   return (
@@ -247,7 +253,7 @@ function BudgetEditor({
       <Input
         size="compact"
         inputMode="decimal"
-        aria-label="Budget as a percent of the weekly limit, such as 5%"
+        aria-label={gt`Budget as a percent of the weekly limit, such as 5%`}
         placeholder="e.g. 5%"
         className="w-24"
         value={text}
@@ -263,10 +269,10 @@ function BudgetEditor({
         </Button>
       ))}
       <Button size="xs" disabled={busy || parsed === null} onClick={() => parsed && onSave(parsed)}>
-        Save
+        <T>Save</T>
       </Button>
       <Button size="xs" variant="ghost-muted" onClick={onCancel}>
-        Cancel
+        <T>Cancel</T>
       </Button>
     </div>
   );

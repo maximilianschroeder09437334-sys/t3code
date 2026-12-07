@@ -1,12 +1,17 @@
+import { msg, type Msg } from "gt-react-native";
+
+import { m, type MessageResolver } from "../../i18n/messages";
 import type { NavigationTab } from "../layout/workspace/navigation-tab-order";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import type { HomeHeaderShortcut } from "./HomeHeaderRow";
 
 const SHORTCUTS: Readonly<
-  Partial<Record<NavigationTab, Pick<HomeHeaderShortcut, "label" | "icon">>>
+  Partial<
+    Record<NavigationTab, Pick<HomeHeaderShortcut, "icon"> & { readonly label: string | Msg }>
+  >
 > = {
-  pullRequests: { label: "Pull requests", icon: PullRequestGlyph.pullRequest },
-  usage: { label: "Usage", icon: "chart.bar.xaxis" },
+  pullRequests: { label: msg("Pull requests"), icon: PullRequestGlyph.pullRequest },
+  usage: { label: msg("Usage"), icon: "chart.bar.xaxis" },
 };
 
 /**
@@ -16,9 +21,12 @@ const SHORTCUTS: Readonly<
 export function homeHeaderShortcuts(
   hidden: ReadonlyArray<NavigationTab>,
   select: (tab: NavigationTab) => void,
+  resolve: MessageResolver = m,
 ): ReadonlyArray<HomeHeaderShortcut> {
   return hidden.flatMap((tab) => {
     const shortcut = SHORTCUTS[tab];
-    return shortcut ? [{ ...shortcut, onPress: () => select(tab) }] : [];
+    return shortcut
+      ? [{ ...shortcut, label: resolve(shortcut.label), onPress: () => select(tab) }]
+      : [];
   });
 }

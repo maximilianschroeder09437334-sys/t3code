@@ -24,6 +24,7 @@ import type { EnvironmentUsageStatus } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import type { LimitEstimates } from "./useLimitEstimates";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
+import { T, useGT, Var } from "gt-react-native";
 
 const MEASURE_OPTIONS = [
   { value: "weekly", label: MEASURE_HEADING.weekly },
@@ -44,6 +45,7 @@ export function EstimateSummary(props: {
   readonly merged: MergedUsage;
   readonly estimates: LimitEstimates;
 }) {
+  const gt = useGT();
   const { merged, estimates } = props;
   const top = estimatedProviders(merged, estimates)
     .map((entry) => ({
@@ -55,14 +57,16 @@ export function EstimateSummary(props: {
   return (
     <View className="gap-3">
       <View className="gap-0.5">
-        <Text className="text-sm text-foreground-muted">Estimated limit usage</Text>
+        <Text className="text-sm text-foreground-muted">
+          <T>Estimated limit usage</T>
+        </Text>
         <Text className="text-4xl font-t3-bold tabular-nums text-foreground">
           {formatLimitShare(top?.share ?? null)}
         </Text>
         <Text className="text-sm text-foreground-muted">
           {top === undefined
-            ? "No Claude Code or Codex usage"
-            : `of the ${PROVIDER_LABEL[top.provider]} ${LIMIT_MEASURE_LABEL[estimates.measure]} limit · estimate`}
+            ? gt`No Claude Code or Codex usage`
+            : gt`of the ${{ value: PROVIDER_LABEL[top.provider] }} ${{ value2: LIMIT_MEASURE_LABEL[estimates.measure] }} limit · estimate`}
         </Text>
       </View>
       <SegmentedControl
@@ -79,6 +83,7 @@ export function EstimateProviderSection(props: {
   readonly merged: MergedUsage;
   readonly estimates: LimitEstimates;
 }) {
+  const gt = useGT();
   const { estimates } = props;
   const colors = useProviderColors();
   const rows = estimatedProviders(props.merged, estimates)
@@ -87,7 +92,7 @@ export function EstimateProviderSection(props: {
   if (rows.length === 0) return null;
 
   return (
-    <SettingsSection title="Providers">
+    <SettingsSection title={gt`Providers`}>
       {rows.map(({ entry, share }, index) => (
         <View
           key={entry.provider}
@@ -131,6 +136,7 @@ export function EstimateModelsSection(props: {
   readonly estimates: LimitEstimates;
   readonly columns: 1 | 2;
 }) {
+  const gt = useGT();
   const { estimates } = props;
   const colors = useProviderColors();
   const rows = props.merged.models
@@ -140,7 +146,7 @@ export function EstimateModelsSection(props: {
   if (rows.length === 0) return null;
 
   return (
-    <SettingsSection title="By model">
+    <SettingsSection title={gt`By model`}>
       <View className="flex-row flex-wrap">
         {rows.map(({ model, share }, index) => (
           <View
@@ -205,6 +211,7 @@ export function EstimateTypeSection(props: {
   readonly estimates: LimitEstimates;
   readonly environments: readonly EnvironmentUsageStatus[];
 }) {
+  const gt = useGT();
   const { estimates } = props;
   const colors = useUsageMixColors();
   const parts = estimatedProviders(props.merged, estimates).flatMap((entry) => {
@@ -215,20 +222,20 @@ export function EstimateTypeSection(props: {
     const { categoryCost, speedCost } = providerUsage(props.environments, entry.provider);
     const toShare = (value: number) => value / usdPerWindow;
     const type = [
-      { label: "Input", value: toShare(categoryCost.input), color: colors.input },
-      { label: "Cache read", value: toShare(categoryCost.cacheRead), color: colors.cacheRead },
-      { label: "Cache write", value: toShare(categoryCost.cacheWrite), color: colors.cacheWrite },
-      { label: "Output", value: toShare(categoryCost.output), color: colors.output },
+      { label: gt`Input`, value: toShare(categoryCost.input), color: colors.input },
+      { label: gt`Cache read`, value: toShare(categoryCost.cacheRead), color: colors.cacheRead },
+      { label: gt`Cache write`, value: toShare(categoryCost.cacheWrite), color: colors.cacheWrite },
+      { label: gt`Output`, value: toShare(categoryCost.output), color: colors.output },
       {
-        label: "Other",
+        label: gt`Other`,
         value: categoryCost.unsplit >= 0.005 ? toShare(categoryCost.unsplit) : 0,
         color: colors.other,
       },
     ];
     const speed = [
-      { label: "Standard", value: toShare(speedCost.standard), color: colors.standard },
-      { label: "Fast", value: toShare(speedCost.fast), color: colors.fast },
-      { label: "Ultrafast", value: toShare(speedCost.ultrafast), color: colors.ultrafast },
+      { label: gt`Standard`, value: toShare(speedCost.standard), color: colors.standard },
+      { label: gt`Fast`, value: toShare(speedCost.fast), color: colors.fast },
+      { label: gt`Ultrafast`, value: toShare(speedCost.ultrafast), color: colors.ultrafast },
     ];
     return [
       {
@@ -241,20 +248,20 @@ export function EstimateTypeSection(props: {
   if (parts.length === 0) return null;
 
   return (
-    <SettingsSection title="Usage by type">
+    <SettingsSection title={gt`Usage by type`}>
       {parts.map((part, index) => (
         <View
           key={part.provider}
           className={index > 0 ? "border-t border-border-subtle" : undefined}
         >
           <EstimateShareBar
-            label={`${PROVIDER_LABEL[part.provider]} · by type`}
+            label={gt`${{ value: PROVIDER_LABEL[part.provider] }} · by type`}
             aside={`of the ${LIMIT_MEASURE_LABEL[estimates.measure]} limit`}
             segments={part.type}
           />
           {part.speed.length > 0 ? (
             <EstimateShareBar
-              label={`${PROVIDER_LABEL[part.provider]} · by speed`}
+              label={gt`${{ value: PROVIDER_LABEL[part.provider] }} · by speed`}
               aside={`of the ${LIMIT_MEASURE_LABEL[estimates.measure]} limit`}
               segments={part.speed}
             />
@@ -305,10 +312,11 @@ function EstimateShareBar(props: {
 
 /** The plan per provider and how each window's figure was arrived at. */
 export function EstimateDetailsSection(props: { readonly estimates: LimitEstimates }) {
+  const gt = useGT();
   const { estimates } = props;
   return (
     <SettingsSection
-      title="How limits are estimated"
+      title={gt`How limits are estimated`}
       footer="Estimated from API-priced cost divided by what a full window holds. Calibration compares the live limit reading with the cost T3 sees, so use outside these environments, such as the Claude or ChatGPT apps, makes calibrated figures read low."
     >
       {[...estimates.byProvider.values()].map((estimate, index) => {
@@ -325,7 +333,7 @@ export function EstimateDetailsSection(props: { readonly estimates: LimitEstimat
                 actions={[
                   {
                     id: PLAN_AUTO,
-                    title: "Detect automatically",
+                    title: gt`Detect automatically`,
                     state: estimate.planSource === "setting" ? "off" : "on",
                   },
                   ...plansFor(estimate.provider).map((plan) => ({
@@ -356,7 +364,9 @@ export function EstimateDetailsSection(props: { readonly estimates: LimitEstimat
               </Menu>
             </View>
             <Text className="text-sm text-foreground-muted">
-              Weekly: {rateBasisText(estimate.rates.weekly, "weekly", estimate)}
+              <T>
+                Weekly: <Var>{rateBasisText(estimate.rates.weekly, "weekly", estimate)}</Var>
+              </T>
             </Text>
             <Text className="text-sm text-foreground-muted">
               5-hour: {rateBasisText(estimate.rates.session, "session", estimate)}

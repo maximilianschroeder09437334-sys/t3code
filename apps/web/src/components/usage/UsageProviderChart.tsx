@@ -587,7 +587,9 @@ export function UsageProviderChart({
         <table>
           <caption>
             {metric === "share"
-              ? `${resolution === "hour" ? "Hourly" : "Daily"} estimated share of ${shareLabel} by provider`
+              ? resolution === "hour"
+                ? gt`Hourly estimated share of ${{ shareLabel }} by provider`
+                : gt`Daily estimated share of ${{ shareLabel }} by provider`
               : resolution === "hour"
                 ? metric === "tokens"
                   ? gt`Hourly processed tokens by provider`

@@ -483,6 +483,7 @@ export function AppSidebarLayout({
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
+        // oxlint-disable-next-line shadcn/require-static-classes -- shared constant, see sidebarLayoutClasses
         className={APP_SIDEBAR_PROVIDER_CLASS}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"

@@ -14,6 +14,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 import { proseDirectionStyle, QuestionText } from "./PendingUserInputForm";
+import { T, useGT } from "gt-react-native";
 
 /** How long a single-select pick shows before the survey moves on, as on web. */
 const AUTO_ADVANCE_DELAY_MS = 200;
@@ -45,6 +46,7 @@ export interface PendingUserInputCardProps {
 
 /** The survey as the web composer draws it at phone width: a drawer attached to the top of the composer. */
 export function PendingUserInputCard(props: PendingUserInputCardProps) {
+  const gt = useGT();
   const { pendingUserInput, hidden, responding } = props;
   const questionCount = pendingUserInput.questions.length;
   const question = pendingUserInput.questions[props.questionIndex] ?? null;
@@ -98,7 +100,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
-            hidden ? "Show the question and its options" : "Hide the question and its options"
+            hidden ? gt`Show the question and its options` : gt`Hide the question and its options`
           }
           accessibilityState={{ expanded: !hidden }}
           onPress={() => props.onHiddenChange(!hidden)}
@@ -107,7 +109,9 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           <View className="min-w-0 flex-1 flex-row items-center gap-1">
             {hidden ? (
               <>
-                <Text className="text-2xs font-t3-medium text-foreground">Survey waiting</Text>
+                <Text className="text-2xs font-t3-medium text-foreground">
+                  <T>Survey waiting</T>
+                </Text>
                 {wide ? (
                   <>
                     <Text className="mx-1 text-2xs text-foreground-muted/40">·</Text>
@@ -137,7 +141,9 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             </Text>
           ) : null}
           {hidden ? (
-            <Text className="px-2 text-2xs font-t3-medium text-foreground">Open</Text>
+            <Text className="px-2 text-2xs font-t3-medium text-foreground">
+              <T>Open</T>
+            </Text>
           ) : null}
           <View className="size-7 items-center justify-center">
             <SymbolView
@@ -151,7 +157,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         {pendingUserInput.dismissible && !hidden ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Close survey without answering"
+            accessibilityLabel={gt`Close survey without answering`}
             disabled={responding}
             hitSlop={6}
             onPress={props.onDismiss}
@@ -176,8 +182,10 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           <View className="pb-1 pl-6 pr-4">
             {!canRespond ? (
               <Text className="pb-1 text-2xs text-foreground-muted">
-                The provider process for this request is no longer available. Interrupt or restart
-                the run to continue.
+                <T>
+                  The provider process for this request is no longer available. Interrupt or restart
+                  the run to continue.
+                </T>
               </Text>
             ) : null}
             <View className="pt-0.5">

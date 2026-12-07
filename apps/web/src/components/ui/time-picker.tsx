@@ -18,6 +18,7 @@ import { cn } from "~/lib/utils";
 import { Button } from "./button";
 import { Popover, PopoverPopup, PopoverTrigger } from "./popover";
 import { Toggle } from "./toggle";
+import { useGT, useMessages } from "gt-react";
 
 const UNSET_CLOCK: ClockTime = { hour12: 12, minute: 0, pm: false };
 const HOUR_LABELS = Array.from({ length: 12 }, (_, index) => (index === 0 ? 12 : index));
@@ -41,6 +42,7 @@ function ClockDial(props: {
   readonly onChange: (clock: ClockTime) => void;
   readonly onPicked: () => void;
 }) {
+  const gt = useGT();
   const { clock, step } = props;
   const [dragging, setDragging] = useState(false);
   const current = step === "hour" ? clock.hour12 : clock.minute;
@@ -73,7 +75,7 @@ function ClockDial(props: {
     <div
       role="slider"
       tabIndex={0}
-      aria-label={step === "hour" ? "Hour" : "Minute"}
+      aria-label={step === "hour" ? gt`Hour` : gt`Minute`}
       aria-valuemin={step === "hour" ? 1 : 0}
       aria-valuemax={step === "hour" ? 12 : 59}
       aria-valuenow={current}
@@ -188,6 +190,8 @@ export function TimePicker(props: {
   readonly onQuickAdd?: (deltaMinutes: number) => void;
   readonly className?: string;
 }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const minutes = parseTimeOfDay(props.value);
   const isSet = minutes !== null;
   const clock = minutes === null ? UNSET_CLOCK : toClockTime(minutes);
@@ -209,7 +213,7 @@ export function TimePicker(props: {
     >
       <div className="flex items-center justify-center gap-1 pb-3">
         <ReadoutInput
-          label="Hour"
+          label={gt`Hour`}
           value={isSet ? pad2(clock.hour12) : "--"}
           active={step === "hour"}
           min={1}
@@ -225,7 +229,7 @@ export function TimePicker(props: {
         />
         <span className="font-medium text-3xl text-muted-foreground leading-none">:</span>
         <ReadoutInput
-          label="Minute"
+          label={gt`Minute`}
           value={isSet ? pad2(clock.minute) : "--"}
           active={step === "minute"}
           min={0}
@@ -236,7 +240,7 @@ export function TimePicker(props: {
         />
         <div
           role="group"
-          aria-label="AM or PM"
+          aria-label={gt`AM or PM`}
           className="ms-1.5 flex flex-col gap-0.5 rounded-lg bg-input/40 p-0.5"
         >
           {([false, true] as const).map((pm) => (
@@ -263,13 +267,13 @@ export function TimePicker(props: {
       <div className="flex justify-center gap-1.5 pt-3" data-slot="time-picker-chips">
         {QUICK_ADD_CHIPS.map((chip) => (
           <Button
-            key={chip.label}
+            key={chip.minutes}
             type="button"
             size="xs"
             variant="outline"
             onClick={() => quickAdd(chip.minutes)}
           >
-            {chip.label}
+            {resolveMessage(chip.label)}
           </Button>
         ))}
       </div>
@@ -298,6 +302,7 @@ export function TimeField(props: {
   readonly className?: string;
   readonly disabled?: boolean;
 }) {
+  const gt = useGT();
   const fallbackId = useId();
   const [open, setOpen] = useState(false);
   const label = formatTimeFieldLabel(props.value);
@@ -327,11 +332,11 @@ export function TimeField(props: {
         }
       >
         <span className={cn("truncate tabular-nums", label === null && "text-muted-foreground")}>
-          {label ?? "Time"}
+          {label ?? gt`Time`}
         </span>
         <ClockIcon className="size-4 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverPopup align="start" aria-label="Choose time">
+      <PopoverPopup align="start" aria-label={gt`Choose time`}>
         <TimePicker
           value={props.value}
           onChange={props.onChange}

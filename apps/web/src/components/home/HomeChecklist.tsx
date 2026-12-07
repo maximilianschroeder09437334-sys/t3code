@@ -34,6 +34,7 @@ import { useState } from "react";
 import { cn } from "../../lib/utils";
 import { setChecklistItemHidden, useChecklistSnapshots } from "../../state/checklist";
 import { Button } from "../ui/button";
+import { T, Var, useGT } from "gt-react";
 
 const STATUS_ICON: Record<ChecklistStatus, { icon: typeof CircleIcon; className: string }> = {
   todo: { icon: CircleDashedIcon, className: "text-muted-foreground" },
@@ -54,6 +55,7 @@ function ChecklistRowView(props: {
   readonly onHide: () => void;
   readonly onOpenOwner: () => void;
 }) {
+  const gt = useGT();
   const { item } = props.row;
   const { icon: StatusIcon, className: statusClass } = STATUS_ICON[item.status];
   const finished = isFinishedChecklistItem(item);
@@ -67,7 +69,7 @@ function ChecklistRowView(props: {
       {props.row.hasChildren ? (
         <button
           type="button"
-          aria-label={props.row.collapsed ? "Expand subtasks" : "Collapse subtasks"}
+          aria-label={props.row.collapsed ? gt`Expand subtasks` : gt`Collapse subtasks`}
           aria-expanded={!props.row.collapsed}
           onClick={props.onToggle}
           className="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -115,9 +117,13 @@ function ChecklistRowView(props: {
               item.ws
             )}
             {waiting ? (
-              <span className="text-warning-foreground"> · Needs you</span>
+              <span className="text-warning-foreground">
+                <T> · Needs you</T>
+              </span>
             ) : item.status === "doing" ? (
-              <span className="text-info-foreground"> · Running</span>
+              <span className="text-info-foreground">
+                <T> · Running</T>
+              </span>
             ) : null}
           </div>
         ) : null}
@@ -126,7 +132,9 @@ function ChecklistRowView(props: {
         <Button
           size="xs"
           variant="ghost-muted"
-          aria-label={item.hidden ? `Unhide ${item.title}` : `Hide ${item.title}`}
+          aria-label={
+            item.hidden ? gt`Unhide ${{ title: item.title }}` : gt`Hide ${{ title: item.title }}`
+          }
           onClick={props.onHide}
         >
           {item.hidden ? <EyeIcon className="size-3.5" /> : <EyeOffIcon className="size-3.5" />}
@@ -238,7 +246,9 @@ function EnvironmentChecklist(props: {
                         )
                       }
                     >
-                      Show more ({page.remaining})
+                      <T>
+                        Show more (<Var>{page.remaining}</Var>)
+                      </T>
                     </Button>
                   </li>
                 ) : null}
@@ -267,6 +277,7 @@ export function HomeChecklist(props: {
   /** Inside the header popover, which supplies the surface: no border of its own. */
   readonly embedded?: boolean;
 }) {
+  const gt = useGT();
   const { mode } = props;
   const snapshots = useChecklistSnapshots(props.environmentIds);
   const sections = snapshots.flatMap(({ environmentId, snapshot }): ChecklistSection[] => {
@@ -304,7 +315,7 @@ export function HomeChecklist(props: {
     >
       <div className="mb-1 flex items-center gap-2">
         <h2 id="home-checklist" className="text-sm font-semibold">
-          Checklist
+          <T>Checklist</T>
         </h2>
         {modeButton("now", "Now")}
         {modeButton("workstream", "By workstream")}
@@ -316,7 +327,7 @@ export function HomeChecklist(props: {
             onClick={() => props.onShowFinishedChange(!props.showFinished)}
             className="ml-auto"
           >
-            Show finished
+            <T>Show finished</T>
           </Button>
         ) : null}
       </div>
@@ -326,8 +337,8 @@ export function HomeChecklist(props: {
             props.environmentIds.length === 1 ? (
               <p key={section.environmentId} className="py-1 text-sm text-muted-foreground">
                 {section.state === "disabled"
-                  ? "The checklist is turned off. Set its file in the server settings."
-                  : "No checklist yet. Agents add items with the checklist tool."}
+                  ? gt`The checklist is turned off. Set its file in the server settings.`
+                  : gt`No checklist yet. Agents add items with the checklist tool.`}
               </p>
             ) : null
           ) : (
@@ -343,7 +354,7 @@ export function HomeChecklist(props: {
         )}
         {merged.listed && merged.rows === 0 ? (
           <p className="py-1 text-sm text-muted-foreground">
-            {mode === "now" ? "Nothing is running or waiting on you." : "Nothing to show here."}
+            {mode === "now" ? gt`Nothing is running or waiting on you.` : gt`Nothing to show here.`}
           </p>
         ) : null}
         {quiet ? <p className="pt-1 text-xs text-muted-foreground">{quiet}</p> : null}

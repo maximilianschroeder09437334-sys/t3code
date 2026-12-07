@@ -8,6 +8,7 @@ import type {
 import type { UsageBudgetScope } from "@t3tools/shared/usageBudget";
 import { Atom } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { mFallback, msg, part, plural, type M } from "gt-i18n";
 
 import type { createServerEnvironmentAtoms } from "./server.ts";
 
@@ -61,6 +62,7 @@ export function chatUsageInput(window: UsageSummaryInput): ChatUsageInput {
 export function chatUsageRows(
   parts: readonly EnvironmentChatUsage[],
   by: "chat" | "project",
+  resolve: M = mFallback,
 ): readonly ChatUsageRow[] {
   const multiple = parts.length > 1;
   const rows = parts.flatMap(({ environmentId, label, usage }): ChatUsageRow[] => {
@@ -68,9 +70,17 @@ export function chatUsageRows(
     if (by === "project") {
       return usage.projects.map((project) => ({
         key: `${environmentId}:${project.projectId}`,
-        title: project.title || "Untitled project",
+        title: project.title || resolve(msg("Untitled project")),
         detail: [
-          `${project.threads} ${project.threads === 1 ? "chat" : "chats"}`,
+          resolve(
+            msg`${plural(
+              { count: project.threads },
+              {
+                one: part`${{ count: project.threads }} chat`,
+                other: part`${{ count: project.threads }} chats`,
+              },
+            )}`,
+          ),
           ...environmentDetail,
         ].join(" · "),
         totals: project.totals,
@@ -84,7 +94,7 @@ export function chatUsageRows(
     );
     return usage.threads.map((thread) => ({
       key: `${environmentId}:${thread.threadId}`,
-      title: thread.title || "Untitled chat",
+      title: thread.title || resolve(msg("Untitled chat")),
       detail: [projectTitles.get(thread.projectId) ?? "", ...environmentDetail]
         .filter((part) => part !== "")
         .join(" · "),
@@ -122,10 +132,15 @@ export function chatUsageRows(
 }
 
 /** Says how many chats the per-chat list leaves out; the server caps it. */
-export function chatUsageHint(parts: readonly EnvironmentChatUsage[]): string | null {
+export function chatUsageHint(
+  parts: readonly EnvironmentChatUsage[],
+  resolve: M = mFallback,
+): string | null {
   const total = parts.reduce((sum, { usage }) => sum + usage.threadCount, 0);
   const shown = parts.reduce((sum, { usage }) => sum + usage.threads.length, 0);
-  return total > shown ? `Showing top ${shown} of ${total} chats by tokens.` : null;
+  return total > shown
+    ? resolve(msg`Showing top ${{ shown }} of ${{ total }} chats by tokens.`)
+    : null;
 }
 
 /** Per-environment chat usage for one period; the key is the JSON of `{ environments, input }`. */

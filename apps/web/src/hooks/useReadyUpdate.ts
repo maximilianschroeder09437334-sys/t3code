@@ -9,6 +9,8 @@ import { useEnvironmentQuery } from "../state/query";
 import { readyUpdateBuild, readyUpdateInstall } from "../state/readyUpdate";
 import { useAtomCommand } from "../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
 /** Asks first: installing restarts T3 and holds new runs until every thread is at a save point. */
 export function useReadyUpdate(
@@ -33,7 +35,9 @@ export function useReadyUpdate(
     setInstalling(true);
     try {
       const confirmed = await ensureLocalApi().dialogs.confirm(
-        `Install ${updateVersionLabel(model.version)}?\n\nT3 restarts once every thread has reached a save point. Running threads are asked how long they need, and new runs are held until the update is done.`,
+        m(
+          msg`Install ${{ updateVersionLabel: updateVersionLabel(model.version) }}?\n\nT3 restarts once every thread has reached a save point. Running threads are asked how long they need, and new runs are held until the update is done.`,
+        ),
         { initialFocus: "cancel" },
       );
       if (!confirmed) return;
@@ -42,8 +46,8 @@ export function useReadyUpdate(
         toastManager.add(
           stackedThreadToast({
             type: "info",
-            title: "Update queued",
-            description: "T3 restarts once threads reach a save point.",
+            title: m(msg("Update queued")),
+            description: m(msg("T3 restarts once threads reach a save point.")),
           }),
         );
         query.refresh();

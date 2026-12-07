@@ -9,6 +9,7 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { useReadyUpdate } from "./useReadyUpdate";
+import { T, Var, useGT } from "gt-react-native";
 
 /** The build the user last dismissed; kept until the app restarts, and a newer build shows again. */
 const dismissedReadyUpdateAtom = Atom.make<string | null>(null).pipe(
@@ -20,6 +21,7 @@ export function ReadyUpdateBanner(props: {
   readonly environmentId: EnvironmentId;
   readonly serverConfig: Parameters<typeof useReadyUpdate>[1];
 }) {
+  const gt = useGT();
   const { model, installing, install } = useReadyUpdate(props.environmentId, props.serverConfig);
   const dismissedKey = useAtomValue(dismissedReadyUpdateAtom);
   const dismiss = useAtomSet(dismissedReadyUpdateAtom);
@@ -28,30 +30,34 @@ export function ReadyUpdateBanner(props: {
     <View className="mx-3 my-2 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3">
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm" numberOfLines={1}>
-          Update ready: {updateVersionLabel(model.version)}
+          <T>
+            Update ready: <Var>{updateVersionLabel(model.version)}</Var>
+          </T>
         </Text>
         <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-          T3 restarts once threads reach a save point
+          <T>T3 restarts once threads reach a save point</T>
         </Text>
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Install T3 update"
+        accessibilityLabel={gt`Install T3 update`}
         disabled={installing}
         onPress={install}
         hitSlop={8}
       >
         <Text className="font-t3-medium text-sm text-info-foreground">
-          {installing ? "Installing…" : "Install"}
+          {installing ? gt`Installing…` : gt`Install`}
         </Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Dismiss update notice"
+        accessibilityLabel={gt`Dismiss update notice`}
         onPress={() => dismiss(model.key)}
         hitSlop={8}
       >
-        <Text className="text-sm text-foreground-muted">Dismiss</Text>
+        <Text className="text-sm text-foreground-muted">
+          <T>Dismiss</T>
+        </Text>
       </Pressable>
     </View>
   );

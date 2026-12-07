@@ -26,6 +26,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChecklistItemHidden, useChecklistSnapshots } from "../../state/checklist";
+import { T, useGT } from "gt-react-native";
 
 const MAX_LIST_HEIGHT = 280;
 const INDENT = 16;
@@ -47,6 +48,7 @@ function ChecklistRowView(props: {
   readonly onToggleExpanded: () => void;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
 }) {
+  const gt = useGT();
   const { item } = props.row;
   const symbol = STATUS_SYMBOL[item.status];
   const finished = isFinishedChecklistItem(item);
@@ -54,7 +56,7 @@ function ChecklistRowView(props: {
   const showMeta = props.showWorkstream || props.expanded;
   return (
     <Menu
-      actions={[{ id: "hide", title: item.hidden ? "Unhide" : "Hide" }]}
+      actions={[{ id: "hide", title: item.hidden ? gt`Unhide` : gt`Hide` }]}
       onPressAction={() => void setChecklistItemHidden(props.environmentId, item.id, !item.hidden)}
       shouldOpenOnLongPress
     >
@@ -66,7 +68,7 @@ function ChecklistRowView(props: {
         {props.row.hasChildren ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={props.row.collapsed ? "Expand subtasks" : "Collapse subtasks"}
+            accessibilityLabel={props.row.collapsed ? gt`Expand subtasks` : gt`Collapse subtasks`}
             hitSlop={8}
             onPress={props.onToggle}
             className="mt-0.5 size-4 items-center justify-center"
@@ -121,11 +123,11 @@ function ChecklistRowView(props: {
               )}
               {waiting ? (
                 <Text textRole="caption" className="text-warning-foreground">
-                  {" · Needs you"}
+                  {gt` · Needs you`}
                 </Text>
               ) : item.status === "doing" ? (
                 <Text textRole="caption" className="text-adaptive-sky-600-400">
-                  {" · Running"}
+                  {gt` · Running`}
                 </Text>
               ) : null}
             </View>
@@ -157,6 +159,7 @@ function EnvironmentChecklist(props: {
   readonly showFinished: boolean;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
 }) {
+  const gt = useGT();
   const { environmentId, view, threadsById } = props;
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const [expandedItems, setExpandedItems] = useState<ReadonlySet<number>>(new Set());
@@ -240,7 +243,7 @@ function EnvironmentChecklist(props: {
                     className="py-1.5"
                   >
                     <Text textRole="caption" className="text-primary">
-                      {`Show more (${page.remaining})`}
+                      {gt`Show more (${{ remaining: page.remaining }})`}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -267,6 +270,7 @@ export function HomeChecklistSection(props: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
 }) {
+  const gt = useGT();
   const { mode, environmentIds, projectTitles, showFinished, threads } = props;
   const snapshots = useChecklistSnapshots(environmentIds);
   const { sections, merged } = useMemo(() => {
@@ -298,12 +302,12 @@ export function HomeChecklistSection(props: {
     <View className="gap-1 rounded-2xl bg-grouped-card px-3 py-2">
       <View className="flex-row items-center gap-2">
         <Text textRole="footnote" className="font-t3-medium text-foreground">
-          Checklist
+          <T>Checklist</T>
         </Text>
         {(
           [
-            { value: "now", label: "Now" },
-            { value: "workstream", label: "By workstream" },
+            { value: "now", label: gt`Now` },
+            { value: "workstream", label: gt`By workstream` },
           ] as const
         ).map((option) => (
           <Pressable
@@ -333,7 +337,7 @@ export function HomeChecklistSection(props: {
               textRole="caption"
               className={props.showFinished ? "text-foreground" : "text-foreground-muted"}
             >
-              Finished
+              <T>Finished</T>
             </Text>
           </Pressable>
         ) : null}
@@ -349,8 +353,8 @@ export function HomeChecklistSection(props: {
                 className="py-1 text-foreground-muted"
               >
                 {section.state === "disabled"
-                  ? "The checklist is turned off. Set its file in the server settings."
-                  : "No checklist yet. Agents add items with the checklist tool."}
+                  ? gt`The checklist is turned off. Set its file in the server settings.`
+                  : gt`No checklist yet. Agents add items with the checklist tool.`}
               </Text>
             ) : null
           ) : (
@@ -366,7 +370,7 @@ export function HomeChecklistSection(props: {
         )}
         {merged.listed && merged.rows === 0 ? (
           <Text textRole="footnote" className="py-1 text-foreground-muted">
-            {mode === "now" ? "Nothing is running or waiting on you." : "Nothing to show here."}
+            {mode === "now" ? gt`Nothing is running or waiting on you.` : gt`Nothing to show here.`}
           </Text>
         ) : null}
         {quiet ? (

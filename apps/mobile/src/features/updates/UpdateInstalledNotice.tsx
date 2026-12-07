@@ -13,6 +13,7 @@ import { MOBILE_MOTION } from "../../lib/designTokens";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useGT } from "gt-react-native";
 
 /** The notice hides itself; the update is done, so it asks nothing of anyone. */
 const UPDATE_INSTALLED_NOTICE_MS = 8_000;
@@ -22,6 +23,7 @@ const UPDATE_INSTALLED_NOTICE_MS = 8_000;
  * version this device last saw is kept per environment, so a restart of the app never repeats it.
  */
 export function UpdateInstalledNotice() {
+  const gt = useGT();
   const { environments } = useEnvironments();
   const preferences = useAtomValue(mobilePreferencesAtom);
   const updatePreferences = useAtomCommand(saveMobilePreferences);
@@ -81,8 +83,8 @@ export function UpdateInstalledNotice() {
     >
       <Toast
         singleLine
-        message={`Update installed: ${updateVersionLabel(version)}`}
-        description="T3 is up to date."
+        message={gt`Update installed: ${{ updateVersionLabel: updateVersionLabel(version) }}`}
+        description={gt`T3 is up to date.`}
         tone="success"
         dismissMode="swipe"
         onDismiss={() => setVersion(null)}

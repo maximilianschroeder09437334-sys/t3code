@@ -6,9 +6,11 @@
 
 const MINUTES_PER_DAY = 1440;
 
+import { msg } from "gt-react";
+
 /** Quick chips under the clock face; each adds to the currently selected time. */
 export const QUICK_ADD_CHIPS = [
-  { label: "+15 min", minutes: 15 },
+  { label: msg("+15 min"), minutes: 15 },
   { label: "+1 h", minutes: 60 },
   { label: "+8 h", minutes: 480 },
 ] as const;

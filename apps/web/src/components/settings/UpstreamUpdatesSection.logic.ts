@@ -10,25 +10,52 @@ import type {
 } from "@t3tools/shared/upstreamUpdatePrompt";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
+import { msg, part, plural } from "gt-react";
+import { m, type MessageResolver } from "../../i18n/messages";
 
 /** Features shown before "Show all"; the server already caps the full list. */
 export const COLLAPSED_FEATURE_COUNT = 5;
 
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
-
-export function upstreamSummary(status: UpstreamUpdateStatus): string {
-  if (status.state === "no_source_checkout") return "No T3 source checkout found.";
-  if (status.state === "check_failed") return status.message ?? "The check failed.";
-  const ahead = `${status.ahead} ours ahead`;
-  if (status.behind === 0) return `Up to date with upstream, ${ahead}.`;
-  return `${plural(status.behind, "upstream commit")} / ${plural(status.featureCount, "feature")} behind, ${ahead}.`;
+export function upstreamSummary(
+  status: UpstreamUpdateStatus,
+  resolve: MessageResolver = m,
+): string {
+  if (status.state === "no_source_checkout") {
+    return resolve(msg("No T3 source checkout found."));
+  }
+  if (status.state === "check_failed") return status.message ?? resolve(msg("The check failed."));
+  const { ahead, behind, featureCount } = status;
+  if (behind === 0) return resolve(msg`Up to date with upstream, ${{ ahead }} ours ahead.`);
+  const commits = resolve(
+    msg`${plural(
+      { behind },
+      { one: part`${{ behind }} upstream commit`, other: part`${{ behind }} upstream commits` },
+    )}`,
+  );
+  const features = resolve(
+    msg`${plural(
+      { featureCount },
+      { one: part`${{ featureCount }} feature`, other: part`${{ featureCount }} features` },
+    )}`,
+  );
+  return resolve(msg`${{ commits }} / ${{ features }} behind, ${{ ahead }} ours ahead.`);
 }
 
 /** Label of the primary button: what it will merge, or why it has nothing to do. */
-export function mergeButtonLabel(status: UpstreamUpdateStatus | null): string {
-  if (status?.state !== "ok") return "Merge";
-  return status.behind === 0 ? "Up to date" : `Merge ${plural(status.behind, "commit")}`;
+export function mergeButtonLabel(
+  status: UpstreamUpdateStatus | null,
+  resolve: MessageResolver = m,
+): string {
+  if (status?.state !== "ok") return resolve(msg("Merge"));
+  const { behind } = status;
+  return behind === 0
+    ? resolve(msg("Up to date"))
+    : resolve(
+        msg`${plural(
+          { behind },
+          { one: part`Merge ${{ behind }} commit`, other: part`Merge ${{ behind }} commits` },
+        )}`,
+      );
 }
 
 /** A stored status older than this is checked again when the section opens, so a merge done since
@@ -143,19 +170,50 @@ export function rollbackPointLabel(point: UpstreamRollbackPoint): string {
   return date === null ? point.tag : `${point.tag} (${date})`;
 }
 
-export function rollbackPointDetail(point: UpstreamRollbackPoint): string {
-  return point.commitsSince === 0
-    ? "Same as the current checkout, nothing to lose."
-    : `Going back loses ${plural(point.commitsSince, "commit")}.`;
+export function rollbackPointDetail(
+  point: UpstreamRollbackPoint,
+  resolve: MessageResolver = m,
+): string {
+  const count = point.commitsSince;
+  return count === 0
+    ? resolve(msg("Same as the current checkout, nothing to lose."))
+    : resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Going back loses ${{ count }} commit.`,
+            other: part`Going back loses ${{ count }} commits.`,
+          },
+        )}`,
+      );
 }
 
-export function rollbackSummary(result: UpstreamRollbackPoints): string {
-  if (result.state === "no_source_checkout") return "No T3 source checkout found.";
-  if (result.state === "check_failed") return result.message ?? "Could not list rollback points.";
-  if (result.points.length === 0) {
-    return `No rollback points yet. The update thread makes one (${result.tagPattern}) before it merges.`;
+export function rollbackSummary(
+  result: UpstreamRollbackPoints,
+  resolve: MessageResolver = m,
+): string {
+  if (result.state === "no_source_checkout") {
+    return resolve(msg("No T3 source checkout found."));
   }
-  return `${plural(result.points.length, "rollback point")} (${result.tagPattern}).`;
+  if (result.state === "check_failed") {
+    return result.message ?? resolve(msg("Could not list rollback points."));
+  }
+  const tagPattern = result.tagPattern;
+  const count = result.points.length;
+  if (count === 0) {
+    return resolve(
+      msg`No rollback points yet. The update thread makes one (${{ tagPattern }}) before it merges.`,
+    );
+  }
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} rollback point (${{ tagPattern }}).`,
+        other: part`${{ count }} rollback points (${{ tagPattern }}).`,
+      },
+    )}`,
+  );
 }
 
 /** A point can be gone back to only while the list names a source checkout to work from. */

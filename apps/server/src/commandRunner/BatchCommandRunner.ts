@@ -5,12 +5,12 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Raw pipes stream into one log in arrival order.
 // @effect-diagnostics globalTimers:off -- Timeout and pipe-close timers live in child callbacks.
 // @effect-diagnostics globalTimersInEffect:off
-import { spawn, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { createWriteStream, type WriteStream } from "node:fs";
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
-import { StringDecoder } from "node:string_decoder";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeStringDecoder from "node:string_decoder";
 
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -116,14 +116,18 @@ export class BatchCommandRunner extends Context.Service<
   }
 >()("t3/commandRunner/BatchCommandRunner") {}
 
+// oxlint-disable-next-line t3code/no-global-process-runtime -- raw child process code outside Effect
 const isWindows = process.platform === "win32";
 
 /** Ends the command and everything it started. POSIX children lead their own process group. */
-const killTree = (child: ChildProcess): void => {
+const killTree = (child: NodeChildProcess.ChildProcess): void => {
   const pid = child.pid;
   if (pid === undefined) return;
   if (isWindows) {
-    spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+    NodeChildProcess.spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    })
       .on("error", () => child.kill())
       .on("exit", (code) => code === 0 || child.kill())
       .unref();
@@ -137,7 +141,7 @@ const killTree = (child: ChildProcess): void => {
 };
 
 /** Windows ids are reused at once, so an exited shell's id may name another process. */
-const killTreeIfRunning = (child: ChildProcess): void => {
+const killTreeIfRunning = (child: NodeChildProcess.ChildProcess): void => {
   if (child.exitCode === null && child.signalCode === null) killTree(child);
 };
 
@@ -154,7 +158,7 @@ const runOne = (
     readonly timeoutMs: number;
     readonly pattern: RegExp;
     readonly config: BatchCommandRunnerConfig;
-    readonly log: WriteStream;
+    readonly log: NodeFS.WriteStream;
   },
 ) =>
   Effect.callback<CommandRunResult>((resume) => {
@@ -165,7 +169,7 @@ const runOne = (
     let settled = false;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
 
-    const child = spawn(command, {
+    const child = NodeChildProcess.spawn(command, {
       cwd: options.cwd,
       env: commandEnv(),
       shell: options.shell ?? true,
@@ -176,7 +180,7 @@ const runOne = (
     });
 
     const streams = [child.stdout, child.stderr].map((stream) => {
-      const decoder = new StringDecoder("utf8");
+      const decoder = new NodeStringDecoder.StringDecoder("utf8");
       const splitter = new LineSplitter();
       stream.on("data", (chunk: Buffer) => {
         options.log.write(chunk);
@@ -257,11 +261,11 @@ const validate = Effect.fnUntraced(function* (
       message: `timeoutMs must be between 1 and ${config.maxTimeoutMs}.`,
     });
   }
-  if (!isAbsolute(input.cwd)) {
+  if (!NodePath.isAbsolute(input.cwd)) {
     return yield* new BatchCommandInputError({ message: `cwd must be absolute: ${input.cwd}` });
   }
   const isDirectory = yield* Effect.promise(() =>
-    stat(input.cwd).then(
+    NodeFSP.stat(input.cwd).then(
       (stats) => stats.isDirectory(),
       () => false,
     ),
@@ -274,12 +278,12 @@ const validate = Effect.fnUntraced(function* (
 
 /** Best effort: a log another batch still writes or cannot be deleted stays. */
 const pruneLogs = async (config: BatchCommandRunnerConfig, nowMs: number) => {
-  const names = await readdir(config.logsDir).catch(() => []);
+  const names = await NodeFSP.readdir(config.logsDir).catch(() => []);
   const logs = await Promise.all(
     names
       .filter((name) => name.endsWith(".log"))
       .map((name) =>
-        stat(join(config.logsDir, name)).then(
+        NodeFSP.stat(NodePath.join(config.logsDir, name)).then(
           (stats) => ({ name, modifiedMs: stats.mtimeMs }),
           () => undefined,
         ),
@@ -293,7 +297,9 @@ const pruneLogs = async (config: BatchCommandRunnerConfig, nowMs: number) => {
     (log, index) => index >= config.maxLogCount - 1 || nowMs - log.modifiedMs > config.maxLogAgeMs,
   );
   await Promise.all(
-    stale.map((log) => rm(join(config.logsDir, log.name), { force: true }).catch(() => undefined)),
+    stale.map((log) =>
+      NodeFSP.rm(NodePath.join(config.logsDir, log.name), { force: true }).catch(() => undefined),
+    ),
   );
 };
 
@@ -303,10 +309,13 @@ const openLog = Effect.fnUntraced(function* (config: BatchCommandRunnerConfig) {
   const stamp = DateTime.formatIso(now).replace(/[:.]/g, "-");
   return yield* Effect.tryPromise({
     try: async () => {
-      await mkdir(config.logsDir, { recursive: true });
+      await NodeFSP.mkdir(config.logsDir, { recursive: true });
       await pruneLogs(config, nowMs);
-      const logPath = join(config.logsDir, `${stamp}-${randomUUID().slice(0, 8)}.log`);
-      const log = createWriteStream(logPath, { flags: "wx" });
+      const logPath = NodePath.join(
+        config.logsDir,
+        `${stamp}-${NodeCrypto.randomUUID().slice(0, 8)}.log`,
+      );
+      const log = NodeFS.createWriteStream(logPath, { flags: "wx" });
       await new Promise<void>((resolve, reject) => {
         log.once("open", () => resolve());
         log.once("error", reject);
@@ -322,7 +331,7 @@ const openLog = Effect.fnUntraced(function* (config: BatchCommandRunnerConfig) {
   });
 });
 
-const closeLog = (log: WriteStream) =>
+const closeLog = (log: NodeFS.WriteStream) =>
   Effect.callback<void>((resume) => {
     log.end(() => resume(Effect.void));
   });

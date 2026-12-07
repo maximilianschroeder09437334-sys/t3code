@@ -12,6 +12,7 @@ import { View } from "react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { T, Var, useGT } from "gt-react-native";
 
 const STEP_LABEL: Readonly<Record<SafeUpdateStep, string>> = {
   checking: "Checking",
@@ -40,6 +41,7 @@ export function SafeUpdateBanner(props: {
   readonly status: SafeUpdateStatus | null | undefined;
   readonly connected: boolean;
 }) {
+  const gt = useGT();
   const model = safeUpdateBannerModel(props.status, props.connected);
   const now = useNow(model?.kind === "restarting" ? model.backAt : null);
   if (model === null) return null;
@@ -52,13 +54,13 @@ export function SafeUpdateBanner(props: {
       >
         <Text className="font-t3-medium text-sm text-warning-foreground">
           {model.backAt === null
-            ? "T3 is updating, back in about 1 min"
-            : `T3 is updating, back ~${safeUpdateClockLabel(model.backAt)}`}
+            ? gt`T3 is updating, back in about 1 min`
+            : gt`T3 is updating, back ~${{ safeUpdateClockLabel: safeUpdateClockLabel(model.backAt) }}`}
         </Text>
         <Text className="mt-0.5 text-xs text-warning-foreground">
           {countdown === null
-            ? "Don't reopen T3 on your PC. It reopens by itself."
-            : `Don't reopen T3 on your PC. Back in ${countdown}.`}
+            ? gt`Don't reopen T3 on your PC. It reopens by itself.`
+            : gt`Don't reopen T3 on your PC. Back in ${{ countdown }}.`}
         </Text>
       </View>
     );
@@ -70,10 +72,12 @@ export function SafeUpdateBanner(props: {
         className="mx-3 my-2 rounded-2xl border border-border bg-card px-3.5 py-3"
       >
         <Text className="font-t3-medium text-sm">
-          Update ready, waiting for: {safeUpdateWaitingLabel(model.waitingFor)}
+          <T>
+            Update ready, waiting for: <Var>{safeUpdateWaitingLabel(model.waitingFor)}</Var>
+          </T>
         </Text>
         <Text className="mt-0.5 text-xs text-foreground-muted">
-          Nothing is held. T3 updates as soon as they finish.
+          <T>Nothing is held. T3 updates as soon as they finish.</T>
         </Text>
       </View>
     );
@@ -89,12 +93,18 @@ export function SafeUpdateBanner(props: {
       <AppActivityIndicator size="small" />
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm" numberOfLines={1}>
-          Updating T3 to {model.versionLabel}
+          <T>
+            Updating T3 to <Var>{model.versionLabel}</Var>
+          </T>
         </Text>
         <Text className="text-xs text-foreground-muted" numberOfLines={2}>
           {current === undefined ? "" : STEP_LABEL[current.step]}
-          {model.minutesLeft === null ? "" : ` · closes in about ${model.minutesLeft} min`}
-          {model.backAt === null ? "" : `, back ~${safeUpdateClockLabel(model.backAt)}`}
+          {model.minutesLeft === null
+            ? ""
+            : gt` · closes in about ${{ minutesLeft: model.minutesLeft }} min`}
+          {model.backAt === null
+            ? ""
+            : gt`, back ~${{ safeUpdateClockLabel: safeUpdateClockLabel(model.backAt) }}`}
         </Text>
       </View>
     </View>

@@ -130,6 +130,7 @@ import { HomeSinceFeed } from "./HomeSinceFeed";
 import { HomeStepBar } from "./HomeStepBar";
 import { ThreadSwipeable } from "./thread-swipe-actions";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
+import { T, Var, useGT, useMessages } from "gt-react-native";
 
 const sectionColor: Record<HomeDashboardSection, string> = {
   needs: "text-warning-foreground",
@@ -222,6 +223,8 @@ export function HomeDashboardScreen(props: {
     read: boolean,
   ) => Promise<boolean>;
 }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const now = useThreadListNow(props.threads);
   // The workspace header above (the T3 Code logo) is Home's title; iOS content starts below its transparent bar.
   const contentTopInset = useContentTopInset();
@@ -290,7 +293,7 @@ export function HomeDashboardScreen(props: {
     [props.projects],
   );
   // Pinned threads keep the user's own order in their own group above Needs you.
-  const onePage = deriveHomeOnePageWithPins(rows, props.pinReorder.shownOrder);
+  const onePage = deriveHomeOnePageWithPins(rows, props.pinReorder.shownOrder, resolveMessage);
   const pinnedRows = onePage.pinned;
   const threadTitles = useMemo(() => buildHomeThreadTitleIndex(props.threads), [props.threads]);
   const selectTab = useSelectWorkspaceTab();
@@ -306,8 +309,16 @@ export function HomeDashboardScreen(props: {
         seenAt: props.feedSeenAt,
         now,
         delegatedUnderParent: props.delegatedUnderParent,
+        resolve: resolveMessage,
       }),
-    [checklistSnapshots, now, props.delegatedUnderParent, props.feedSeenAt, props.threads],
+    [
+      checklistSnapshots,
+      now,
+      props.delegatedUnderParent,
+      props.feedSeenAt,
+      props.threads,
+      resolveMessage,
+    ],
   );
   const openChecklistCount = checklistSnapshots.reduce(
     (total, { snapshot }) =>
@@ -418,7 +429,7 @@ export function HomeDashboardScreen(props: {
       <View key={block.section} className="gap-3">
         <View className="flex-row items-center gap-2">
           <Text className={`${blockColor[block.section]} text-sm font-semibold`}>
-            {block.title}
+            {resolveMessage(block.title)}
           </Text>
           <Text className="rounded-md bg-subtle px-1.5 py-0.5 text-xs text-foreground-muted">
             {block.count}
@@ -468,7 +479,9 @@ export function HomeDashboardScreen(props: {
         <View className="flex-row items-center gap-1.5">
           <SymbolView name="pin" size={13} tintColorClassName="accent-icon-muted" />
           <Text className="text-sm font-semibold text-foreground-secondary">
-            Pinned {pinnedRows.length}
+            <T>
+              Pinned <Var>{pinnedRows.length}</Var>
+            </T>
           </Text>
         </View>
         {/* Pinned rows keep the user's own order, so no block regroups or re-sorts them. */}
@@ -479,7 +492,9 @@ export function HomeDashboardScreen(props: {
     props.pendingTasks.length === 0 ? null : (
       <View className="gap-2">
         <Text className="text-sm font-semibold text-foreground-secondary">
-          Unsent {props.pendingTasks.length}
+          <T>
+            Unsent <Var>{props.pendingTasks.length}</Var>
+          </T>
         </Text>
         <View className="overflow-hidden rounded-xl">
           {props.pendingTasks.map((pendingTask) => (
@@ -553,17 +568,17 @@ export function HomeDashboardScreen(props: {
           openChecklistCount={openChecklistCount}
           checklistOpen={props.showChecklist}
           onToggleChecklist={() => props.onShowChecklistChange(!props.showChecklist)}
-          shortcuts={homeHeaderShortcuts(hiddenTabs, selectTab)}
+          shortcuts={homeHeaderShortcuts(hiddenTabs, selectTab, resolveMessage)}
         />
         {props.filters}
         {props.checklist}
         {rows.length === 0 && props.pendingTasks.length === 0 ? (
           <Text className="py-4 text-center text-sm text-foreground-muted">
             {searching
-              ? `No threads matching "${props.searchQuery.trim()}".`
+              ? gt`No threads matching "${{ value: props.searchQuery.trim() }}".`
               : emptyState
                 ? `${emptyState.title}. ${emptyState.detail}`
-                : "Nothing on Home right now."}
+                : gt`Nothing on Home right now.`}
           </Text>
         ) : null}
         {pendingSection}
@@ -571,7 +586,9 @@ export function HomeDashboardScreen(props: {
         {onePage.needs.length > 0 || onePage.readNeeds.length > 0 ? (
           <View className="gap-3">
             <View className="flex-row items-center gap-2">
-              <Text className={`${blockColor.needs} text-sm font-semibold`}>Needs you</Text>
+              <Text className={`${blockColor.needs} text-sm font-semibold`}>
+                <T>Needs you</T>
+              </Text>
               <Text className="rounded-md bg-subtle px-1.5 py-0.5 text-xs text-foreground-muted">
                 {onePage.needs.reduce((total, group) => total + group.rows.length, 0)}
               </Text>
@@ -588,7 +605,7 @@ export function HomeDashboardScreen(props: {
                   {group.priority === "p2" ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Mark all blocked asks as read"
+                      accessibilityLabel={gt`Mark all blocked asks as read`}
                       onPress={() =>
                         void props.onMarkAsksRead(
                           group.rows.map((row) => row.thread),
@@ -597,7 +614,9 @@ export function HomeDashboardScreen(props: {
                       }
                       className="ml-auto rounded-lg border border-border px-2 py-1 active:opacity-70"
                     >
-                      <Text className="text-xs font-medium text-foreground">Mark all as read</Text>
+                      <Text className="text-xs font-medium text-foreground">
+                        <T>Mark all as read</T>
+                      </Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -618,7 +637,9 @@ export function HomeDashboardScreen(props: {
                     tintColorClassName="accent-icon-muted"
                   />
                   <Text className="text-xs text-foreground-muted">
-                    Read ({onePage.readNeeds.length})
+                    <T>
+                      Read (<Var>{onePage.readNeeds.length}</Var>)
+                    </T>
                   </Text>
                 </Pressable>
                 {readNeedsOpen
@@ -706,6 +727,8 @@ function HomeDashboardRow(props: {
     read: boolean,
   ) => Promise<boolean>;
 }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const { thread } = props;
   const draft = useComposerDraft(scopedThreadKey(thread.environmentId, thread.id));
   const hasUnsentDraft = composerDraftHasUserContent(draft);
@@ -742,7 +765,7 @@ function HomeDashboardRow(props: {
       title: preset.label,
       subtitle: preset.whenLabel,
     })),
-    { id: "snooze:custom", title: "Custom…" },
+    { id: "snooze:custom", title: gt`Custom…` },
   ];
   const handleSnoozeAction = ({
     nativeEvent,
@@ -756,17 +779,23 @@ function HomeDashboardRow(props: {
     const selection = resolveThreadListV2SnoozeMenuSelection({
       event: nativeEvent.event,
       displayedPresets: snoozePresets,
-      // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
       now: new Date(),
       presets: props.snoozePresets,
     });
     if (selection._tag === "selected") void props.onSnooze(selection.preset.snoozedUntil);
     else if (selection._tag === "expired") {
-      Dialog.alert("Could not snooze thread", "That snooze time has passed. Choose another time.");
+      Dialog.alert(
+        gt`Could not snooze thread`,
+        gt`That snooze time has passed. Choose another time.`,
+      );
     }
   };
   const cardVariant = homeCardActionsVariant(props.block, thread);
-  const cardAccessibilityActions = homeCardAccessibilityActions(cardVariant, snoozeActions);
+  const cardAccessibilityActions = homeCardAccessibilityActions(
+    cardVariant,
+    snoozeActions,
+    resolveMessage,
+  );
   return (
     <View collapsable={false}>
       {customSnoozeOpen ? (
@@ -786,19 +815,19 @@ function HomeDashboardRow(props: {
         fullSwipeWidth={props.fullSwipeWidth}
         onDelete={() => {}}
         primaryAction={{
-          accessibilityLabel: `Settle ${title}`,
+          accessibilityLabel: gt`Settle ${{ title }}`,
           icon: "checkmark",
-          label: "Settle",
+          label: gt`Settle`,
           onPress: () => void props.onSettle(),
         }}
         secondaryAction={{
-          accessibilityLabel: `Choose when to snooze ${title}`,
+          accessibilityLabel: gt`Choose when to snooze ${{ title }}`,
           icon: "clock",
-          label: "Snooze",
+          label: gt`Snooze`,
           menu: {
             actions: snoozeActions,
             onPressAction: handleSnoozeAction,
-            title: "Snooze until",
+            title: gt`Snooze until`,
           },
           onPress: () => undefined,
         }}
@@ -814,7 +843,7 @@ function HomeDashboardRow(props: {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityHint="Opens the thread. Swipe left for settle and snooze actions, long press for more."
+              accessibilityHint={gt`Opens the thread. Swipe left for settle and snooze actions, long press for more.`}
               // The card is one VoiceOver element, so Settle and Snooze are reached as its actions.
               accessibilityActions={cardAccessibilityActions}
               onAccessibilityAction={({ nativeEvent }) => {
@@ -865,14 +894,14 @@ function HomeDashboardRow(props: {
                         <Text className="rounded-full border border-warning/40 px-2 py-0.5 text-2xs text-warning-foreground">
                           {props.waitingCount}{" "}
                           {props.waitingCount === 1
-                            ? "thread waiting on this"
-                            : "threads waiting on this"}
+                            ? gt`thread waiting on this`
+                            : gt`threads waiting on this`}
                         </Text>
                       ) : null}
                       {chainLabel === null ? null : (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`${chainLabel} in this chain`}
+                          accessibilityLabel={gt`${{ chainLabel }} in this chain`}
                           accessibilityState={{ expanded: chainOpen }}
                           onPress={(event) => {
                             event.stopPropagation();
@@ -891,7 +920,7 @@ function HomeDashboardRow(props: {
                       )}
                       {contextLabel === null ? null : (
                         <Text
-                          accessibilityLabel={`Context ${contextLabel.text} tokens`}
+                          accessibilityLabel={gt`Context ${{ text: contextLabel.text }} tokens`}
                           className={`text-xs ${CONTEXT_TONE_COLOR[contextLabel.tone]}`}
                         >
                           {contextLabel.text}
@@ -944,7 +973,9 @@ function HomeDashboardRow(props: {
                 ) : null}
                 {props.section === "waiting" && props.waitingOn ? (
                   <View className="flex-row items-center gap-1">
-                    <Text className="text-xs text-foreground-muted">Waiting on</Text>
+                    <Text className="text-xs text-foreground-muted">
+                      <T>Waiting on</T>
+                    </Text>
                     <Pressable
                       accessibilityRole="link"
                       onPress={(event) => {
@@ -960,7 +991,9 @@ function HomeDashboardRow(props: {
                       </Text>
                     </Pressable>
                     {props.waitingOnNeedsYou ? (
-                      <Text className="text-xs text-warning-foreground">→ needs you</Text>
+                      <Text className="text-xs text-warning-foreground">
+                        <T>→ needs you</T>
+                      </Text>
                     ) : null}
                     {thread.homeAutoWaitActive ? (
                       <Text className="text-2xs text-foreground-muted">auto</Text>
@@ -976,18 +1009,20 @@ function HomeDashboardRow(props: {
                 {props.block === "progress" ? <HomeStepBar thread={thread} /> : null}
                 {props.subagentTitle !== null ? (
                   <Text numberOfLines={2} className="text-xs text-foreground-muted">
-                    Waiting on subagent {props.subagentTitle}
+                    <T>
+                      Waiting on subagent <Var>{props.subagentTitle}</Var>
+                    </T>
                   </Text>
                 ) : null}
                 {chainOpen ? (
                   <View className="gap-0.5 border-t border-border pt-2">
                     {props.predecessors.map((previous) => {
-                      const entry = homeChainEntryLabel(previous);
+                      const entry = homeChainEntryLabel(previous, resolveMessage);
                       return (
                         <Pressable
                           key={previous.id}
                           accessibilityRole="link"
-                          accessibilityLabel={`Open ${entry.text}`}
+                          accessibilityLabel={gt`Open ${{ text: entry.text }}`}
                           onPress={(event) => {
                             event.stopPropagation();
                             close();
@@ -1026,6 +1061,7 @@ function HomeDashboardRow(props: {
 }
 
 function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }) {
+  const gt = useGT();
   const pending = useAtomValue(
     environmentThreadDetails.pendingRequestsAtom({
       environmentId: props.thread.environmentId,
@@ -1067,8 +1103,8 @@ function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }
           <Text className="text-sm text-foreground">{approval.detail ?? approval.requestKind}</Text>
           {rejecting ? (
             <TextInput
-              accessibilityLabel="Rejection reason (optional)"
-              placeholder="Reason, optional; sent to the thread"
+              accessibilityLabel={gt`Rejection reason (optional)`}
+              placeholder={gt`Reason, optional; sent to the thread`}
               value={reason}
               onChangeText={setReason}
               className="rounded-lg border border-border px-3 py-2 text-sm text-foreground"
@@ -1082,7 +1118,9 @@ function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }
               onPress={() => void approve("accept")}
               className="rounded-lg bg-primary px-3 py-2"
             >
-              <Text className="text-xs text-primary-foreground">Approve</Text>
+              <Text className="text-xs text-primary-foreground">
+                <T>Approve</T>
+              </Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -1091,12 +1129,14 @@ function HomeDashboardRequest(props: { readonly thread: EnvironmentThreadShell }
               className="rounded-lg border border-danger-border bg-danger px-3 py-2"
             >
               <Text className="text-xs text-danger-foreground">
-                {rejecting ? "Send reject" : "Reject"}
+                {rejecting ? gt`Send reject` : gt`Reject`}
               </Text>
             </Pressable>
             {rejecting ? (
               <Pressable onPress={() => setRejecting(false)} className="px-2 py-2">
-                <Text className="text-xs text-foreground-secondary">Cancel</Text>
+                <Text className="text-xs text-foreground-secondary">
+                  <T>Cancel</T>
+                </Text>
               </Pressable>
             ) : null}
           </View>

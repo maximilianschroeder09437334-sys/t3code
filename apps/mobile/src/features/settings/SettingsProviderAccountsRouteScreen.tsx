@@ -64,8 +64,10 @@ export function SettingsProviderAccountsRouteScreen() {
               {environment.connection.phase !== "connected" ? (
                 <View className="gap-3 p-4">
                   <Text className="text-sm text-foreground-muted">
-                    Disconnected. Showing last known providers; status may be out of date. Reconnect
-                    to make changes.
+                    <T>
+                      Disconnected. Showing last known providers; status may be out of date.
+                      Reconnect to make changes.
+                    </T>
                   </Text>
                   {(providersByEnvironment.get(environment.environmentId) ?? []).map((provider) => (
                     <View key={provider.instanceId} className="gap-1">
@@ -74,14 +76,14 @@ export function SettingsProviderAccountsRouteScreen() {
                       </Text>
                       <Text className="text-sm text-foreground-muted">
                         {provider.auth.status === "authenticated"
-                          ? "Last known: signed in"
-                          : "Last known: sign-in not confirmed"}
+                          ? gt`Last known: signed in`
+                          : gt`Last known: sign-in not confirmed`}
                       </Text>
                     </View>
                   ))}
                   {(providersByEnvironment.get(environment.environmentId) ?? []).length === 0 ? (
                     <Text className="text-sm text-foreground-muted">
-                      No provider information is cached.
+                      <T>No provider information is cached.</T>
                     </Text>
                   ) : null}
                 </View>

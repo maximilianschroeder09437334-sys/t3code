@@ -273,7 +273,7 @@ export function useComposerMenuItems({
           type: "slash-command",
           command: "hooks",
           label: "/hooks",
-          description: "Open project hooks and safeguards",
+          description: gt`Open project hooks and safeguards`,
         },
         {
           id: "slash:model",
@@ -289,7 +289,7 @@ export function useComposerMenuItems({
                 type: "slash-command",
                 command: "notes",
                 label: "/notes",
-                description: "Show the notes agents saved on this thread",
+                description: gt`Show the notes agents saved on this thread`,
               },
             ] as const)
           : []),

@@ -52,6 +52,7 @@ import { useNewTaskFlow } from "../threads/new-task-flow-provider";
 import { HOME_COMPOSER_FLOW_KEY, updateNewTaskFlowState } from "../threads/new-task-flow-state";
 import { ThreadComposer } from "../threads/ThreadComposer";
 import { HomeProjectPicker } from "./HomeProjectPicker";
+import { useGT } from "gt-react-native";
 
 /**
  * Home's bottom bar: a project picker above the thread screen's own composer. It edits a
@@ -74,6 +75,7 @@ export function HomeComposer(props: {
   /** The surface Home paints: the iPad sidebar column is the drawer, everything else the screen. */
   readonly surface?: "screen" | "drawer";
 }) {
+  const gt = useGT();
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
   const selectedProject = flow.selectedProject;
@@ -178,14 +180,14 @@ export function HomeComposer(props: {
     }
     if (draft.attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
       Dialog.alert(
-        "Too many attachments",
-        `Remove attachments until there are at most ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS}.`,
+        gt`Too many attachments`,
+        gt`Remove attachments until there are at most ${{ PROVIDER_SEND_TURN_MAX_ATTACHMENTS }}.`,
       );
       return null;
     }
     const contextBlockReason = composerContextSendBlockReason(draft.context);
     if (contextBlockReason) {
-      Dialog.alert("Too much context", contextBlockReason);
+      Dialog.alert(gt`Too much context`, contextBlockReason);
       return null;
     }
     const strandedThread = threadContextsOutsideEnvironment({
@@ -196,8 +198,8 @@ export function HomeComposer(props: {
     })[0];
     if (strandedThread) {
       Dialog.alert(
-        "Attached thread unavailable",
-        `"${strandedThread.title}" is on another machine. Remove it from the message.`,
+        gt`Attached thread unavailable`,
+        gt`"${{ title: strandedThread.title }}" is on another machine. Remove it from the message.`,
       );
       return null;
     }
@@ -221,8 +223,8 @@ export function HomeComposer(props: {
     if (AsyncResult.isFailure(queued)) {
       const error = squashAtomCommandFailure(queued);
       Dialog.alert(
-        "Could not start thread",
-        error instanceof Error ? error.message : "The thread could not be saved to the outbox.",
+        gt`Could not start thread`,
+        error instanceof Error ? error.message : gt`The thread could not be saved to the outbox.`,
       );
       return null;
     }
@@ -307,7 +309,7 @@ export function HomeComposer(props: {
                 isDraft
                 canOperateThread={canOperate}
                 editorRef={editorRef}
-                placeholder="Ask anything"
+                placeholder={gt`Ask anything`}
                 connectionState={connectionState}
                 environmentLabel={environmentLabel}
                 selectedThread={thread}
@@ -322,10 +324,10 @@ export function HomeComposer(props: {
                 projectCwd={flow.workspaceCwd}
                 sendBlockedReason={
                   flow.submitting
-                    ? "Starting the thread…"
+                    ? gt`Starting the thread…`
                     : flow.workspaceMode === "worktree" &&
                         (!flow.selectedBranchName || !flow.isGitRepoKnown)
-                      ? "Choose a base branch before creating a worktree."
+                      ? gt`Choose a base branch before creating a worktree.`
                       : null
                 }
                 interactionLocked={interactionLocked}
@@ -348,8 +350,8 @@ export function HomeComposer(props: {
             ) : (
               <Text className="px-4 pb-3 pt-1 text-xs text-foreground-muted">
                 {selectedProject
-                  ? `Connect to ${environmentLabel} to start a thread.`
-                  : "Add a project to start a thread."}
+                  ? gt`Connect to ${{ environmentLabel }} to start a thread.`
+                  : gt`Add a project to start a thread.`}
               </Text>
             )}
           </View>

@@ -18,6 +18,7 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { ResetCreditBadge } from "./ResetCreditBadge";
 import { ResetMarker, resetMarkerFor } from "./ResetMarker";
 import { useAccountResetPlan } from "./useAccountResetPlan";
+import { useGT } from "gt-react-native";
 
 /** The bar with the red reset marker the Usage page shows, read from the same plan. */
 function BarWithMarker(props: {
@@ -45,6 +46,7 @@ function BarWithMarker(props: {
 }
 
 export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: number }) {
+  const gt = useGT();
   const selectTab = useSelectWorkspaceTab();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   // The app-level subscription worker already refreshes limits while active.
@@ -62,8 +64,8 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
     <Pressable
       style={{ marginBottom: bottomInset }}
       accessibilityRole="button"
-      accessibilityLabel="Subscription usage limits"
-      accessibilityHint="Time until reset and percentage remaining. Open detailed usage limits."
+      accessibilityLabel={gt`Subscription usage limits`}
+      accessibilityHint={gt`Time until reset and percentage remaining. Open detailed usage limits.`}
       onPress={() => selectTab("usage")}
       className="gap-2 px-4 py-3 active:opacity-70"
     >

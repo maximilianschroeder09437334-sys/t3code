@@ -28,7 +28,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, T } from "gt-react-native";
 import * as Option from "effect/Option";
 import {
   AuthOrchestrationOperateScope,
@@ -1663,13 +1663,18 @@ function ThreadRouteContent(
                   {handoffRecovery.reason}
                 </Text>
                 <Text className="text-xs text-foreground-secondary">
-                  Original: {handoffRecovery.originalTitle}
+                  <T>
+                    Original: <Var>{handoffRecovery.originalTitle}</Var>
+                  </T>
                   {"\n"}
-                  Replacement: {handoffSuccessor?.title ?? handoffRecovery.successorRef.threadId}
+                  <T>
+                    Replacement:{" "}
+                    <Var>{handoffSuccessor?.title ?? handoffRecovery.successorRef.threadId}</Var>
+                  </T>
                 </Text>
                 {handoffRecovery.action !== null ? (
                   <Button
-                    label="Return to original thread"
+                    label={gt`Return to original thread`}
                     tone="secondary"
                     disabled={routeConnectionState !== "connected" || returningHandoff}
                     onPress={async () => {
@@ -1708,7 +1713,7 @@ function ThreadRouteContent(
                     accessibilityLiveRegion="polite"
                     className="text-xs text-foreground-secondary"
                   >
-                    Could not return. Try again if Return is still available.
+                    <T>Could not return. Try again if Return is still available.</T>
                   </Text>
                 ) : null}
               </View>

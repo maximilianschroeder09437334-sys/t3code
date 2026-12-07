@@ -13,6 +13,7 @@ import { useState } from "react";
 import { serverEnvironment } from "../../state/server";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { T, useGT } from "gt-react";
 
 const usageLimitHistoryAtom = createUsageLimitHistoryAtom(serverEnvironment);
 
@@ -23,6 +24,7 @@ export function UsageLimitHistorySection({
   readonly window: UsageSummaryInput;
   readonly environments: readonly UsageLimitHistoryEnvironment[];
 }) {
+  const gt = useGT();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const { parts, waiting, failed } = useAtomValue(
     usageLimitHistoryAtom(usageLimitHistoryKey(environments, window)),
@@ -31,14 +33,16 @@ export function UsageLimitHistorySection({
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium text-foreground">Limit history</h2>
+      <h2 className="text-sm font-medium text-foreground">
+        <T>Limit history</T>
+      </h2>
       {groups.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">
           {failed
-            ? "Limit history could not be read."
+            ? gt`Limit history could not be read.`
             : waiting
-              ? "Reading limit history…"
-              : "No limit changes recorded in this window."}
+              ? gt`Reading limit history…`
+              : gt`No limit changes recorded in this window.`}
         </p>
       ) : (
         groups.map((group) => {
@@ -77,7 +81,7 @@ export function UsageLimitHistorySection({
                         <td className="w-px py-2 pr-2 pl-4 text-right">
                           {entry.earlyReset ? (
                             <Badge variant="warning" size="sm">
-                              early reset
+                              <T>early reset</T>
                             </Badge>
                           ) : null}
                         </td>
@@ -99,8 +103,8 @@ export function UsageLimitHistorySection({
                   }}
                 >
                   {open
-                    ? "Show less"
-                    : `Show more (${group.entries.length - USAGE_LIMIT_HISTORY_PREVIEW_ROWS})`}
+                    ? gt`Show less`
+                    : gt`Show more (${{ value: group.entries.length - USAGE_LIMIT_HISTORY_PREVIEW_ROWS }})`}
                 </Button>
               ) : null}
             </div>

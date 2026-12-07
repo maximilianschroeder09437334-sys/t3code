@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { T } from "gt-react";
 import { ClockIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -21,7 +22,7 @@ export function HomeSnoozeMenu(props: { threadRef: ScopedThreadRef }) {
     <Menu open={open} onOpenChange={setOpen}>
       <MenuTrigger render={<Button size="xs" variant="ghost" />}>
         <ClockIcon />
-        Snooze
+        <T>Snooze</T>
       </MenuTrigger>
       <MenuPopup side="bottom" align="end">
         {presets.map((preset) => (

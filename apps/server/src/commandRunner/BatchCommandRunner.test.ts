@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off processEnvInEffect:off - Real subprocess fixtures need real temp files and the live environment.
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -19,25 +19,25 @@ const withFixture = <A, E>(
   overrides: Partial<BatchCommandRunner.BatchCommandRunnerConfig> = {},
 ) =>
   Effect.acquireUseRelease(
-    Effect.promise(() => mkdtemp(join(tmpdir(), "t3-batch-commands-"))),
+    Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-batch-commands-"))),
     (dir) =>
       use({
         dir,
         runner: BatchCommandRunner.make({
           ...BatchCommandRunner.DEFAULT_BATCH_COMMAND_RUNNER_CONFIG,
-          logsDir: join(dir, "logs"),
+          logsDir: NodePath.join(dir, "logs"),
           // Large, so a run only finishes early when the killed tree really closed its pipes.
           pipeCloseGraceMs: 60_000,
           ...overrides,
         }),
         script: (name, source) =>
           Effect.promise(async () => {
-            const path = join(dir, name);
-            await writeFile(path, source);
+            const path = NodePath.join(dir, name);
+            await NodeFSP.writeFile(path, source);
             return path;
           }),
       }),
-    (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+    (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
   );
 
 it.live("summarises a failing command, keeps its full output in the log and skips the rest", () =>
@@ -78,7 +78,7 @@ it.live("summarises a failing command, keeps its full output in the log and skip
       expect(first.tail).toHaveLength(30);
       expect(first.tail).toContain("last words");
 
-      const log = yield* Effect.promise(() => readFile(result.logPath, "utf8"));
+      const log = yield* Effect.promise(() => NodeFSP.readFile(result.logPath, "utf8"));
       expect(log).toContain("line 1\n");
       expect(log).toContain("line 200\n");
       expect(log).toContain("Error: boom");
@@ -117,7 +117,7 @@ it.live("refuses a cwd that is not a directory", () =>
   withFixture(({ dir, runner }) =>
     Effect.gen(function* () {
       const error = yield* runner
-        .run({ commands: ["echo hi"], cwd: join(dir, "missing") })
+        .run({ commands: ["echo hi"], cwd: NodePath.join(dir, "missing") })
         .pipe(Effect.flip);
       expect(error._tag).toBe("BatchCommandInputError");
       const relative = yield* runner.run({ commands: ["echo hi"], cwd: "." }).pipe(Effect.flip);
@@ -167,10 +167,10 @@ it.live("deletes logs past the retention age and count when a batch starts", () 
   withFixture(
     ({ dir, runner }) =>
       Effect.gen(function* () {
-        const logsDir = join(dir, "logs");
+        const logsDir = NodePath.join(dir, "logs");
         const day = Math.floor(Date.UTC(2026, 10, 27) / 1000);
         yield* Effect.promise(async () => {
-          await mkdir(logsDir, { recursive: true });
+          await NodeFSP.mkdir(logsDir, { recursive: true });
           const mtimes = {
             "ancient.log": 946_684_800,
             "older.log": day - 20,
@@ -178,12 +178,14 @@ it.live("deletes logs past the retention age and count when a batch starts", () 
             "keep.txt": 0,
           };
           for (const [name, seconds] of Object.entries(mtimes)) {
-            await writeFile(join(logsDir, name), name);
-            await utimes(join(logsDir, name), seconds, seconds);
+            await NodeFSP.writeFile(NodePath.join(logsDir, name), name);
+            await NodeFSP.utimes(NodePath.join(logsDir, name), seconds, seconds);
           }
         });
         const logNames = () =>
-          Effect.promise(() => readdir(logsDir)).pipe(Effect.map((names) => names.toSorted()));
+          Effect.promise(() => NodeFSP.readdir(logsDir)).pipe(
+            Effect.map((names) => names.toSorted()),
+          );
 
         const first = yield* runner.run({ commands: ["echo hi"], cwd: dir });
         const firstName = first.logPath.slice(logsDir.length + 1);

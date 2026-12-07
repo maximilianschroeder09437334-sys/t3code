@@ -20,6 +20,9 @@ export function liveWaitTargets(wait: ResolvedThreadWait | undefined): ResolvedW
   return wait.targets.filter((target) => target.state !== "ended");
 }
 
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../i18n/messages";
+
 const WAIT_TARGET_KIND_WORDS: Record<WaitTargetKind, string | null> = {
   subagent: "subagent",
   thread: "thread",
@@ -64,14 +67,23 @@ export function waitTargetText(target: Pick<ResolvedWaitTarget, "kind" | "title"
  * Visible text for a wait target's Open button where the card has its own plain Open next to it:
  * "Open subagent", "Open thread", "Open PR", so the two never read alike.
  */
-export function waitTargetOpenLabel(target: Pick<ResolvedWaitTarget, "kind">): string {
+export function waitTargetOpenLabel(
+  target: Pick<ResolvedWaitTarget, "kind">,
+  resolve: MessageResolver = m,
+): string {
   switch (target.kind) {
     case "pull_request":
-      return "Open PR";
+      return resolve(msg("Open PR"));
     case "background_task":
-      return "Open task";
-    default:
-      return `Open ${WAIT_TARGET_KIND_WORDS[target.kind]}`;
+      return resolve(msg("Open task"));
+    case "subagent":
+      return resolve(msg("Open subagent"));
+    case "thread":
+      return resolve(msg("Open thread"));
+    case "command":
+      return resolve(msg("Open command"));
+    case "monitor":
+      return resolve(msg("Open monitor"));
   }
 }
 

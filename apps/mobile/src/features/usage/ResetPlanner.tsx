@@ -28,6 +28,7 @@ import { PickerDialog } from "../../components/ui/PickerDialog";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { T, useGT, Var } from "gt-react-native";
 
 const HOUR = 3_600_000;
 
@@ -118,6 +119,7 @@ function ResetPlannerBody(props: {
   readonly windows: ReadonlyArray<ServerProviderUsageWindow & { resetsAt: string }>;
   readonly now: number;
 }) {
+  const gt = useGT();
   const { account, environmentId, windows, now } = props;
   const { plan, supported, canWrite, busy, failed, save } = useResetPlan(
     environmentId,
@@ -152,27 +154,35 @@ function ResetPlannerBody(props: {
 
   return (
     <View className="gap-2 rounded-[24px] border-continuous bg-grouped-card p-4">
-      <Text className="text-sm font-t3-medium text-foreground">Plan reset</Text>
+      <Text className="text-sm font-t3-medium text-foreground">
+        <T>Plan reset</T>
+      </Text>
       {plannedAt !== null ? (
         <View className="gap-1">
           <Text className="text-sm tabular-nums text-foreground-muted">
-            Reset planned {formatResetStamp(plannedAt)}
-            {pace ? ` · ${formatPacePerHour(pace.ratePerHour)} to the reset` : ""}
+            <T>
+              Reset planned <Var>{formatResetStamp(plannedAt)}</Var>
+            </T>
+            {pace
+              ? gt` · ${{ pacePerHour: formatPacePerHour(pace.ratePerHour) }} to the reset`
+              : ""}
             {pace?.status ? ` · ${RESET_PACE_LABEL[pace.status]}` : ""}
           </Text>
           <View className="flex-row">
-            <Pill label="Clear" disabled={disabled} onPress={() => void save(null)} />
+            <Pill label={gt`Clear`} disabled={disabled} onPress={() => void save(null)} />
           </View>
         </View>
       ) : null}
       {midway !== null ? (
         <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
           <Text className="text-xs text-foreground-tertiary">
-            Suggested: {formatResetStamp(midway)}, midway through the period
-            {expiresAt !== null && midway === expiresAt ? " (the credit expires then)" : ""}
+            <T>
+              Suggested: <Var>{formatResetStamp(midway)}</Var>, midway through the period
+            </T>
+            {expiresAt !== null && midway === expiresAt ? gt` (the credit expires then)` : ""}
           </Text>
           <Pill
-            label="Use suggestion"
+            label={gt`Use suggestion`}
             disabled={disabled || needsCredit}
             onPress={() => planFor(midway)}
           />
@@ -194,7 +204,7 @@ function ResetPlannerBody(props: {
         {RESET_PLAN_PRESET_HOURS.map((hours) => (
           <Pill
             key={hours}
-            label={`in ${hours} h`}
+            label={gt`in ${{ hours }} h`}
             disabled={disabled || needsCredit || !canPlanAt(now + hours * HOUR)}
             onPress={() => planFor(Date.now() + hours * HOUR)}
           />
@@ -202,18 +212,18 @@ function ResetPlannerBody(props: {
       </View>
       <View className="flex-row flex-wrap items-center gap-2">
         <Pill
-          label={custom ? formatResetStamp(custom.getTime()).slice(0, -6) : "Pick date"}
+          label={custom ? formatResetStamp(custom.getTime()).slice(0, -6) : gt`Pick date`}
           disabled={disabled || needsCredit || target === null}
           onPress={() => setPicker("date")}
         />
         <Pill
-          label={custom ? formatResetStamp(custom.getTime()).slice(-5) : "Pick time"}
+          label={custom ? formatResetStamp(custom.getTime()).slice(-5) : gt`Pick time`}
           disabled={disabled || needsCredit || target === null}
           onPress={() => setPicker("time")}
         />
         {custom ? (
           <Pill
-            label="Confirm"
+            label={gt`Confirm`}
             disabled={disabled || needsCredit || !canPlanAt(customMs)}
             onPress={() => planFor(customMs)}
           />
@@ -228,10 +238,12 @@ function ResetPlannerBody(props: {
         />
       ) : null}
       {failed ? (
-        <Text className="text-sm text-danger-foreground">Could not save the plan.</Text>
+        <Text className="text-sm text-danger-foreground">
+          <T>Could not save the plan.</T>
+        </Text>
       ) : null}
       <Text className="text-xs text-foreground-tertiary">
-        Only moves the planned reset marker; nothing is redeemed until you use a credit.
+        <T>Only moves the planned reset marker; nothing is redeemed until you use a credit.</T>
       </Text>
     </View>
   );

@@ -19,6 +19,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
+import { T, useGT } from "gt-react";
 
 /** Read-only view of the notes agents saved on this thread. Loads only while the popup is mounted. */
 export function ThreadNotesDialog(props: {
@@ -31,8 +32,12 @@ export function ThreadNotesDialog(props: {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Thread notes</DialogTitle>
-          <DialogDescription>What agents saved on this thread.</DialogDescription>
+          <DialogTitle>
+            <T>Thread notes</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>What agents saved on this thread.</T>
+          </DialogDescription>
         </DialogHeader>
         <ThreadNotesContent environmentId={props.environmentId} threadId={props.threadId} />
       </DialogPopup>
@@ -57,23 +62,29 @@ function ThreadNotesContent(props: {
         {query.error !== null ? (
           <p className="text-sm text-destructive-foreground">{query.error}</p>
         ) : notes === undefined ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <p className="text-sm text-muted-foreground">
+            <T>Loading…</T>
+          </p>
         ) : notes.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No notes saved on this thread yet.</p>
+          <p className="text-sm text-muted-foreground">
+            <T>No notes saved on this thread yet.</T>
+          </p>
         ) : (
           <div className="flex flex-col gap-4">
             {notes.map((note) => (
               <ThreadNoteEntry key={note.requestId} note={note} />
             ))}
             {query.data?.truncated ? (
-              <p className="text-xs text-muted-foreground">Older notes are not shown.</p>
+              <p className="text-xs text-muted-foreground">
+                <T>Older notes are not shown.</T>
+              </p>
             ) : null}
           </div>
         )}
       </DialogPanel>
       <DialogFooter variant="bare">
         <Button size="sm" variant="outline" disabled={query.isPending} onClick={query.refresh}>
-          Refresh
+          <T>Refresh</T>
         </Button>
       </DialogFooter>
     </>
@@ -81,10 +92,11 @@ function ThreadNotesContent(props: {
 }
 
 function ThreadNoteEntry(props: { readonly note: ThreadNote }) {
+  const gt = useGT();
   const { note } = props;
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   return (
-    <section aria-label="Thread note" className="flex min-w-0 flex-col gap-1">
+    <section aria-label={gt`Thread note`} className="flex min-w-0 flex-col gap-1">
       <span className="text-xs text-muted-foreground">
         {formatDayAwareTimestamp(note.createdAt, timestampFormat)}
       </span>

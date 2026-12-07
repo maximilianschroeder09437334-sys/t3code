@@ -32,7 +32,7 @@ export function browserOpenErrorMessage(error: unknown): string {
     const message = (error as { readonly message: unknown }).message;
     if (typeof message === "string" && message.trim()) return message;
   }
-  return "Check the server connection and try again.";
+  return m(msg("Check the server connection and try again."));
 }
 
 export function latestBrowserTab(tabs: ReadonlyArray<PreviewSessionSnapshot>) {

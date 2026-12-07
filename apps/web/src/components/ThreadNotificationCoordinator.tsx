@@ -249,11 +249,11 @@ export function startThreadNotifications(
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
         description: reportNeedsYou
-          ? (state.raw.homeAskText ?? "Needs you")
+          ? (state.raw.homeAskText ?? m(msg("Needs you")))
           : state.explicitPing
             ? `${thread.title}: ${state.raw.agentPing?.message ?? ""}`
             : kind === "completion"
-              ? `Done: ${state.raw.homeDoneText ?? "Task finished"}`
+              ? m(msg`Done: ${{ text: state.raw.homeDoneText ?? m(msg("Task finished")) }}`)
               : thread.title,
         data: {
           hideCopyButton: true,
@@ -293,11 +293,11 @@ export function startThreadNotifications(
     try {
       const notification = new Notification(title, {
         body: reportNeedsYou
-          ? (state.raw.homeAskText ?? "Needs you")
+          ? (state.raw.homeAskText ?? m(msg("Needs you")))
           : state.explicitPing
             ? `${thread.title}: ${state.raw.agentPing?.message ?? ""}`
             : kind === "completion"
-              ? `Done: ${state.raw.homeDoneText ?? "Task finished"}`
+              ? m(msg`Done: ${{ text: state.raw.homeDoneText ?? m(msg("Task finished")) }}`)
               : thread.title,
         // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
         // trackNotification closes the thread's previous one instead.

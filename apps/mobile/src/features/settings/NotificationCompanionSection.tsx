@@ -21,25 +21,30 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { SettingsSection } from "./components/SettingsSection";
+import { msg, T, useGT } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 const companionAuth = createAuthEnvironmentAtoms(connectionAtomRuntime);
 const companionScopes = [AuthOrchestrationReadScope, AuthSettingsWriteScope];
 
 export function NotificationCompanionSection() {
+  const gt = useGT();
   const { selectedTargets } = useSettingsEnvironmentFilter();
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <View className="gap-3">
-      <SettingsSection title="Home Screen notification companion">
+      <SettingsSection title={gt`Home Screen notification companion`}>
         <View className="gap-3 px-4 py-4">
           <Text className="text-base text-foreground">
-            Direct replies, input requests and important agent pings can alert you. Routine updates
-            in muted threads stay silent.
+            <T>
+              Direct replies, input requests and important agent pings can alert you. Routine
+              updates in muted threads stay silent.
+            </T>
           </Text>
           <Text className="text-sm text-foreground-muted">
             {Platform.OS === "ios"
-              ? "Open setup in Safari, use Share > Add to Home Screen, then open that icon. In General settings, enable the notification companion. iOS shows alerts under that Home Screen app's name. Tapping an alert opens T3 Code Maxi; iOS may need another tap on Open T3."
-              : "Open setup in your browser and install it on the Home Screen, then enable the notification companion in General settings. Background alerts belong to that Home Screen app."}
+              ? gt`Open setup in Safari, use Share > Add to Home Screen, then open that icon. In General settings, enable the notification companion. iOS shows alerts under that Home Screen app's name. Tapping an alert opens T3 Code Maxi; iOS may need another tap on Open T3.`
+              : gt`Open setup in your browser and install it on the Home Screen, then enable the notification companion in General settings. Background alerts belong to that Home Screen app.`}
           </Text>
         </View>
       </SettingsSection>
@@ -62,7 +67,7 @@ export function NotificationCompanionSection() {
       })}
       {selectedTargets.length === 0 ? (
         <Text className="text-sm text-foreground-muted">
-          Connect an environment to set up its notification companion.
+          <T>Connect an environment to set up its notification companion.</T>
         </Text>
       ) : null}
     </View>
@@ -75,6 +80,7 @@ function CompanionEnvironment(props: {
   readonly origin: string | null;
   readonly serverSupported: boolean;
 }) {
+  const gt = useGT();
   const { environmentId, origin, serverSupported } = props;
   const canCreateLink = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const canReadThreads = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
@@ -107,18 +113,18 @@ function CompanionEnvironment(props: {
       <View className="gap-3 px-4 py-4">
         <Text className="text-sm text-foreground-muted">
           {!serverSupported
-            ? "Update this server to support companion notifications."
+            ? gt`Update this server to support companion notifications.`
             : origin === null
-              ? "Enable Tailscale HTTPS on your PC in Settings > Sharing & access, then connect this app through that HTTPS address."
+              ? gt`Enable Tailscale HTTPS on your PC in Settings > Sharing & access, then connect this app through that HTTPS address.`
               : !canCreateLink || !canReadThreads || !canManageSettings
-                ? "This connection cannot create setup links. Ask the server owner for a browser pairing link."
+                ? gt`This connection cannot create setup links. Ask the server owner for a browser pairing link.`
                 : origin}
         </Text>
         <Button
           tone="secondary"
           disabled={!enabled}
           loading={busy}
-          label="Open setup in browser"
+          label={gt`Open setup in browser`}
           onPress={() => void openSetup()}
         />
         {message !== null ? (
@@ -139,6 +145,7 @@ async function openCompanionSetup(environmentId: EnvironmentId, origin: string):
       companionAuth.createPairingCredential,
       {
         environmentId,
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- session name stored on the server
         input: { label: "Notification companion", scopes: companionScopes },
       },
       { reportFailure: false },
@@ -147,7 +154,11 @@ async function openCompanionSetup(environmentId: EnvironmentId, origin: string):
     issuedId = result.value.id;
     // Use the product's one-time browser flow; never copy the native app's access token.
     await Linking.openURL(notificationCompanionPairingUrl(origin, result.value.credential));
-    return "Setup opened in your browser. Alerts start after you add the Home Screen app and enable notifications there.";
+    return m(
+      msg(
+        "Setup opened in your browser. Alerts start after you add the Home Screen app and enable notifications there.",
+      ),
+    );
   } catch (error) {
     if (issuedId !== null)
       await runAtomCommand(appAtomRegistry, companionAuth.revokePairingLink, {
@@ -156,6 +167,6 @@ async function openCompanionSetup(environmentId: EnvironmentId, origin: string):
       }).catch(() => undefined);
     return error instanceof Error
       ? error.message
-      : "Could not open setup. Try again from this page.";
+      : m(msg("Could not open setup. Try again from this page."));
   }
 }

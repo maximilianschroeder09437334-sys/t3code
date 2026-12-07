@@ -28,6 +28,7 @@ import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
+import { useGT } from "gt-react-native";
 
 type ParkedKind = "snoozed" | "settled";
 
@@ -92,6 +93,7 @@ function ParkedGroup(props: {
   readonly searchQuery?: string;
   readonly onOpenPullRequests: (thread: EnvironmentThreadShell, pr: ThreadPrPresentation) => void;
 }) {
+  const gt = useGT();
   const { open, paging } = props;
   const [chainOpenKeys, setChainOpenKeys] = useState<ReadonlySet<string>>(new Set());
   const visible = props.kind === "settled" ? props.threads.slice(0, props.shown) : props.threads;
@@ -131,7 +133,7 @@ function ParkedGroup(props: {
                 >
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityHint="Opens the thread. Long press for more actions."
+                    accessibilityHint={gt`Opens the thread. Long press for more actions.`}
                     onPress={() => props.onOpen(thread)}
                     className={cn(
                       "gap-0.5 rounded-xl px-3 py-2 active:opacity-70",
@@ -225,10 +227,10 @@ function ParkedGroup(props: {
         >
           <Text className="text-xs font-medium text-foreground-muted">
             {paging.loading
-              ? "Loading…"
+              ? gt`Loading…`
               : paging.failed
-                ? "Couldn't load more. Retry"
-                : `Show more (${remaining})`}
+                ? gt`Couldn't load more. Retry`
+                : gt`Show more (${{ remaining }})`}
           </Text>
         </Pressable>
       ) : null}

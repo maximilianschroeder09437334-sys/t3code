@@ -8,6 +8,8 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { threadWaitKey, type ResolvedThreadWait } from "@t3tools/client-runtime/state/thread-wait";
 import type { ScopedProjectRef } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { resolveSidebarThreadStatus, type SidebarThreadWait } from "../Sidebar.logic";
 import {
   countHomeDashboardRows,
@@ -33,8 +35,9 @@ export interface HomeCounts {
 export function formatHomeCounts(
   counts: HomeCounts,
   labels: { readonly done?: string } = {},
+  resolve: MessageResolver = m,
 ): string {
-  return homeCountSegments(counts, labels)
+  return homeCountSegments(counts, labels, resolve)
     .map((segment) => segment.text)
     .join(" · ");
 }
@@ -42,20 +45,30 @@ export function formatHomeCounts(
 export function homeCountSegments(
   counts: HomeCounts,
   labels: { readonly done?: string } = {},
+  resolve: MessageResolver = m,
 ): ReadonlyArray<{ readonly section: HomeSection; readonly text: string }> {
+  const { needs, waiting, done, wrapped, running } = counts;
   return [
-    ...(counts.needs > 0 ? [{ section: "needs" as const, text: `${counts.needs} need you` }] : []),
-    ...(counts.waiting > 0
-      ? [{ section: "waiting" as const, text: `${counts.waiting} waiting` }]
+    ...(needs > 0
+      ? [{ section: "needs" as const, text: resolve(msg`${{ needs }} need you`) }]
       : []),
-    ...(counts.done > 0
-      ? [{ section: "done" as const, text: `${counts.done} ${labels.done ?? "done"}` }]
+    ...(waiting > 0
+      ? [{ section: "waiting" as const, text: resolve(msg`${{ waiting }} waiting`) }]
       : []),
-    ...(counts.wrapped > 0
-      ? [{ section: "wrapped" as const, text: `${counts.wrapped} wrapped up` }]
+    ...(done > 0
+      ? [
+          {
+            section: "done" as const,
+            text:
+              labels.done === undefined ? resolve(msg`${{ done }} done`) : `${done} ${labels.done}`,
+          },
+        ]
       : []),
-    ...(counts.running > 0
-      ? [{ section: "running" as const, text: `${counts.running} running` }]
+    ...(wrapped > 0
+      ? [{ section: "wrapped" as const, text: resolve(msg`${{ wrapped }} wrapped up`) }]
+      : []),
+    ...(running > 0
+      ? [{ section: "running" as const, text: resolve(msg`${{ running }} running`) }]
       : []),
   ];
 }

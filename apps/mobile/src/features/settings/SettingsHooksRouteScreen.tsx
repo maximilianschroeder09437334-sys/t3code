@@ -36,6 +36,8 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { hooksForSection, sharedHookTargets, visibleHookTargets } from "./hooks-overview.logic";
+import { T, msg, Var, useGT } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 const EVENT_LABELS: Readonly<Record<HookDefinition["event"], string>> = {
   before_file_write: "Before T3 file write",
@@ -57,6 +59,7 @@ const EVENT_LABELS: Readonly<Record<HookDefinition["event"], string>> = {
 };
 
 export function SettingsHooksRouteScreen() {
+  const gt = useGT();
   const environmentMenu = useSettingsEnvironmentMenu();
   const { environments } = useEnvironments();
   const { availableTargets, selectedTargets, selectedIds, projectGroups, selectedProjectKey } =
@@ -126,7 +129,7 @@ export function SettingsHooksRouteScreen() {
 
   return (
     <>
-      <SettingsScreen title="Hooks and safeguards" menus={[environmentMenu]}>
+      <SettingsScreen title={gt`Hooks and safeguards`} menus={[environmentMenu]}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"
@@ -137,15 +140,17 @@ export function SettingsHooksRouteScreen() {
         >
           {offlineView || hasOfflineTargets ? (
             <Text className="text-foreground-muted">
-              Disconnected. Showing last known hooks; they may be out of date. Reconnect to make
-              changes.
+              <T>
+                Disconnected. Showing last known hooks; they may be out of date. Reconnect to make
+                changes.
+              </T>
             </Text>
           ) : null}
           {projects.length === 0 && !offlineView ? (
             <Text className="text-foreground-muted">
               {availableTargets.length === 0
-                ? "Connect an environment with a project to manage hooks."
-                : "Select a project with a connected environment to manage its hooks."}
+                ? gt`Connect an environment with a project to manage hooks.`
+                : gt`Select a project with a connected environment to manage its hooks.`}
             </Text>
           ) : (
             <>
@@ -160,7 +165,7 @@ export function SettingsHooksRouteScreen() {
                     environmentId={environment.environmentId}
                     environmentLabel={environment.label}
                     projectId={project.id as ProjectId}
-                    projectLabel="All projects"
+                    projectLabel={gt`All projects`}
                     hookScope="all-projects"
                     offline={offlineView !== null || environment.connection.phase !== "connected"}
                   />
@@ -199,6 +204,7 @@ function HookProjectSection(props: {
   readonly hookScope: "all-projects" | "project";
   readonly offline: boolean;
 }) {
+  const gt = useGT();
   const query = useEnvironmentQuery(
     hooksList({
       environmentId: props.environmentId,
@@ -224,16 +230,20 @@ function HookProjectSection(props: {
       {props.offline ? (
         <View className="gap-3 px-4 py-3">
           {offlineHooks === null ? (
-            <Text>No cached hooks for this section.</Text>
+            <Text>
+              <T>No cached hooks for this section.</T>
+            </Text>
           ) : hooks.length === 0 ? (
-            <Text>No hooks in the last successful view.</Text>
+            <Text>
+              <T>No hooks in the last successful view.</T>
+            </Text>
           ) : (
             hooks.map((hook) => (
               <View key={hook.id} className="gap-1">
                 <Text className="font-t3-medium">{hook.name}</Text>
                 <Text>
                   {EVENT_LABELS[hook.event]} /{" "}
-                  {hook.status === "draft" ? "Draft" : hook.enabled ? "Enabled" : "Disabled"}
+                  {hook.status === "draft" ? gt`Draft` : hook.enabled ? gt`Enabled` : gt`Disabled`}
                 </Text>
                 <Text>{hook.script}</Text>
               </View>
@@ -244,43 +254,57 @@ function HookProjectSection(props: {
         <>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Refresh hooks for ${props.projectLabel}`}
+            accessibilityLabel={gt`Refresh hooks for ${{ projectLabel: props.projectLabel }}`}
             onPress={refresh}
             className="self-end px-4 py-3"
           >
-            <Text className="text-foreground">Refresh hooks</Text>
+            <Text className="text-foreground">
+              <T>Refresh hooks</T>
+            </Text>
           </Pressable>
           {props.hookScope === "all-projects" ? (
             <View className="gap-1 border-b border-border/50 px-4 py-3">
-              <Text className="font-t3-medium text-foreground">Codex staged-write safeguard</Text>
+              <Text className="font-t3-medium text-foreground">
+                <T>Codex staged-write safeguard</T>
+              </Text>
               <Text className="text-sm text-foreground-muted">
-                When staged changes are installed, T3 checks the manifest and original file hashes.
-                Codex uses the permission mode selected for the chat.
+                <T>
+                  When staged changes are installed, T3 checks the manifest and original file
+                  hashes. Codex uses the permission mode selected for the chat.
+                </T>
               </Text>
               <Text className="pt-1 text-sm text-foreground-muted">
-                Agents can draft hooks for all projects in this environment or for one project. You
-                must review and approve each exact script and its hash before it can run. A
-                provider-start script can require a T3-managed worktree by returning{" "}
-                <Text className="font-t3-medium text-foreground">
-                  {'{ decision: "allow", enforcement: "managed-worktree" }'}
-                </Text>
-                . Turn-end scripts can block staged installation or request continuation.
+                <T>
+                  Agents can draft hooks for all projects in this environment or for one project.
+                  You must review and approve each exact script and its hash before it can run. A
+                  provider-start script can require a T3-managed worktree by returning{" "}
+                  <Var>
+                    <Text className="font-t3-medium text-foreground">
+                      {'{ decision: "allow", enforcement: "managed-worktree" }'}
+                    </Text>
+                  </Var>
+                  . Turn-end scripts can block staged installation or request continuation.
+                </T>
               </Text>
               <Text className="pt-1 text-sm text-foreground-muted">
-                Hooks cover supported T3 actions. They do not intercept native file writes, external
-                Git, Notion, browser actions outside T3, or system process checks.
+                <T>
+                  Hooks cover supported T3 actions. They do not intercept native file writes,
+                  external Git, Notion, browser actions outside T3, or system process checks.
+                </T>
               </Text>
             </View>
           ) : null}
           {query.error ? (
             <Text className="p-4 text-danger">{query.error}</Text>
           ) : query.isPending ? (
-            <Text className="p-4 text-foreground-muted">Loading hooks...</Text>
+            <Text className="p-4 text-foreground-muted">
+              <T>Loading hooks...</T>
+            </Text>
           ) : hooks.length === 0 ? (
             <Text className="p-4 text-foreground-muted">
               {props.hookScope === "all-projects"
-                ? "No shared hooks yet. Agents can propose scripts; they stay inactive until you approve them."
-                : "No project-specific hooks."}
+                ? gt`No shared hooks yet. Agents can propose scripts; they stay inactive until you approve them.`
+                : gt`No project-specific hooks.`}
             </Text>
           ) : (
             <View className="gap-3">
@@ -307,6 +331,7 @@ function HookCard(props: {
   readonly hook: HookDefinition;
   readonly refresh: () => void;
 }) {
+  const gt = useGT();
   const { hook } = props;
   const mounted = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- native confirmation can outlive the card after disconnection
@@ -365,7 +390,7 @@ function HookCard(props: {
       input: { projectId: props.projectId, hookId: hook.id, script },
     });
     setPending(false);
-    showFailure("Could not save draft", result);
+    showFailure(gt`Could not save draft`, result);
     if (result._tag === "Success") {
       setEditing(false);
       props.refresh();
@@ -382,20 +407,26 @@ function HookCard(props: {
     )
       return;
     Alert.alert(
-      "Approve this exact script?",
-      `Event: ${EVENT_LABELS[hook.event]}\nScope: ${hook.scope === "all-projects" ? "all projects in this environment" : "this project"}\nSHA-256: ${hook.scriptSha256}\n\nReview the full script above. Approval activates and enables this exact version.`,
+      m(msg("Approve this exact script?")),
+      hook.scope === "all-projects"
+        ? m(
+            msg`Event: ${{ event: EVENT_LABELS[hook.event] }}\nScope: all projects in this environment\nSHA-256: ${{ sha: hook.scriptSha256 }}\n\nReview the full script above. Approval activates and enables this exact version.`,
+          )
+        : m(
+            msg`Event: ${{ event: EVENT_LABELS[hook.event] }}\nScope: this project\nSHA-256: ${{ sha: hook.scriptSha256 }}\n\nReview the full script above. Approval activates and enables this exact version.`,
+          ),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: m(msg("Cancel")), style: "cancel" },
         {
-          text: "Approve",
+          text: m(msg("Approve")),
           onPress: () => {
             if (
               !mounted.current ||
               !readEnvironmentScope(props.environmentId, AuthSettingsWriteScope)
             ) {
               Alert.alert(
-                "Could not approve hook",
-                "This connection no longer grants settings write access.",
+                m(msg("Could not approve hook")),
+                m(msg("This connection no longer grants settings write access.")),
               );
               return;
             }
@@ -411,7 +442,7 @@ function HookCard(props: {
               },
             }).then((result) => {
               setPending(false);
-              showFailure("Could not approve hook", result);
+              showFailure(m(msg("Could not approve hook")), result);
               if (result._tag === "Success") props.refresh();
             });
           },
@@ -429,12 +460,12 @@ function HookCard(props: {
     )
       return;
     Alert.alert(
-      "Remove disabled hook?",
-      `Remove "${hook.name}"? A recovery copy of this exact version will be kept.`,
+      m(msg("Remove disabled hook?")),
+      m(msg`Remove "${{ name: hook.name }}"? A recovery copy of this exact version will be kept.`),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: m(msg("Cancel")), style: "cancel" },
         {
-          text: "Remove",
+          text: m(msg("Remove")),
           style: "destructive",
           onPress: () => {
             if (
@@ -452,7 +483,7 @@ function HookCard(props: {
               },
             }).then((result) => {
               setPending(false);
-              showFailure("Could not remove hook", result);
+              showFailure(m(msg("Could not remove hook")), result);
               if (result._tag === "Success") props.refresh();
             });
           },
@@ -470,7 +501,7 @@ function HookCard(props: {
       input: { projectId: props.projectId, hookId: hook.id, enabled },
     });
     setPending(false);
-    showFailure("Could not update hook", result);
+    showFailure(gt`Could not update hook`, result);
     if (result._tag === "Success") props.refresh();
   };
 
@@ -481,11 +512,11 @@ function HookCard(props: {
           <Text className="font-t3-medium text-foreground">{hook.name}</Text>
           <Text className="text-sm text-foreground-muted">
             {EVENT_LABELS[hook.event]} /{" "}
-            {hook.scope === "all-projects" ? "All projects" : "This project"} /{" "}
-            {hook.status === "draft" ? "Needs review" : hook.enabled ? "Active" : "Disabled"}
+            {hook.scope === "all-projects" ? gt`All projects` : gt`This project`} /{" "}
+            {hook.status === "draft" ? gt`Needs review` : hook.enabled ? gt`Active` : gt`Disabled`}
           </Text>
           <Text className="text-sm text-foreground-muted">
-            {hookSummary(hook) ?? "No description provided. Review the script for its behavior."}
+            {hookSummary(hook) ?? gt`No description provided. Review the script for its behavior.`}
           </Text>
         </View>
         {hook.status === "active" ? (
@@ -498,11 +529,17 @@ function HookCard(props: {
         ) : null}
       </View>
       <Text selectable className="text-xs text-foreground-muted">
-        SHA-256 / {hook.scriptSha256}
+        <T>
+          SHA-256 / <Var>{hook.scriptSha256}</Var>
+        </T>
       </Text>
       <Button
-        label={scriptExpanded ? "Hide script" : "Show script"}
-        accessibilityLabel={`${scriptExpanded ? "Hide" : "Show"} script for ${hook.name}`}
+        label={scriptExpanded ? gt`Hide script` : gt`Show script`}
+        accessibilityLabel={
+          scriptExpanded
+            ? gt`Hide script for ${{ name: hook.name }}`
+            : gt`Show script for ${{ name: hook.name }}`
+        }
         tone="secondary"
         size="compact"
         disabled={pending || editing}
@@ -527,7 +564,7 @@ function HookCard(props: {
           {editing ? (
             <>
               <Button
-                label="Cancel"
+                label={gt`Cancel`}
                 disabled={pending}
                 onPress={() => {
                   setScript(hook.script);
@@ -535,7 +572,7 @@ function HookCard(props: {
                 }}
               />
               <Button
-                label={pending ? "Saving..." : "Save draft"}
+                label={pending ? gt`Saving...` : gt`Save draft`}
                 tone="contrast"
                 disabled={!canEdit || pending || script === hook.script}
                 onPress={() => void save()}
@@ -544,7 +581,7 @@ function HookCard(props: {
           ) : (
             <>
               <Button
-                label="Edit draft"
+                label={gt`Edit draft`}
                 disabled={!canEdit || pending}
                 onPress={() => {
                   setScriptExpanded(true);
@@ -553,8 +590,8 @@ function HookCard(props: {
               />
               {scriptExpanded ? (
                 <Button
-                  label={pending ? "Approving..." : "Review and approve"}
-                  accessibilityLabel={`Review and approve ${hook.name}`}
+                  label={pending ? gt`Approving...` : gt`Review and approve`}
+                  accessibilityLabel={gt`Review and approve ${{ name: hook.name }}`}
                   tone="contrast"
                   disabled={!canApprove || pending}
                   onPress={reviewAndApprove}
@@ -566,8 +603,8 @@ function HookCard(props: {
       ) : null}
       {!hook.enabled && removalSupported ? (
         <Button
-          label="Remove"
-          accessibilityLabel={`Remove ${hook.name}`}
+          label={gt`Remove`}
+          accessibilityLabel={gt`Remove ${{ name: hook.name }}`}
           tone="danger"
           disabled={!canRemove || pending}
           onPress={remove}
@@ -575,12 +612,12 @@ function HookCard(props: {
       ) : null}
       {!hasScope ? (
         <Text className="text-xs text-foreground-muted">
-          This connection does not grant settings write access.
+          <T>This connection does not grant settings write access.</T>
         </Text>
       ) : null}
       {hook.status === "draft" && hasScope && !canApprove ? (
         <Text className="text-xs text-foreground-muted">
-          Approval is unavailable until this connection permits hook changes.
+          <T>Approval is unavailable until this connection permits hook changes.</T>
         </Text>
       ) : null}
     </View>

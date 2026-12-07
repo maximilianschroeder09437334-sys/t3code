@@ -9,7 +9,9 @@ import {
   type HomeOnePageSection,
 } from "@t3tools/client-runtime/state/homeOnePage";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { msg, type Msg } from "gt-react-native";
 
+import { m, type MessageResolver } from "../../i18n/messages";
 import { splitHomePinnedRows } from "./homePinned";
 import { groupHomeRowsByProject } from "./homeRowOrder";
 
@@ -20,17 +22,17 @@ export type HomeOnePageBlockSection = Exclude<HomeOnePageSection, "needs">;
 /** The blocks below Needs you, top to bottom. "Since you last checked" sits after the first one. */
 export const HOME_ONE_PAGE_BLOCKS: ReadonlyArray<{
   readonly section: HomeOnePageBlockSection;
-  readonly title: string;
+  readonly title: string | Msg;
 }> = [
-  { section: "finished", title: "Finished, not looked at" },
-  { section: "progress", title: "Features in progress" },
-  { section: "running", title: "Running" },
-  { section: "wrapped", title: "Wrapped up" },
+  { section: "finished", title: msg("Finished, not looked at") },
+  { section: "progress", title: msg("Features in progress") },
+  { section: "running", title: msg("Running") },
+  { section: "wrapped", title: msg("Wrapped up") },
 ];
 
 export interface HomeOnePageBlock<T> {
   readonly section: HomeOnePageBlockSection;
-  readonly title: string;
+  readonly title: string | Msg;
   readonly count: number;
   readonly projects: ReadonlyArray<{ readonly key: string; readonly rows: ReadonlyArray<T> }>;
 }
@@ -38,6 +40,7 @@ export interface HomeOnePageBlock<T> {
 /** Needs you by P1/P2/P3, then each block's rows by project; empty blocks are left out. */
 export function deriveHomeOnePage<T extends OnePageRow>(
   rows: ReadonlyArray<T>,
+  resolve: MessageResolver = m,
 ): {
   readonly needs: ReadonlyArray<HomeNeedsGroup<T>>;
   /** Asks the user marked as read: listed quietly at the end of Needs you, not counted. */
@@ -48,7 +51,7 @@ export function deriveHomeOnePage<T extends OnePageRow>(
     rows.filter((row) => homeOnePageSection(row) === section);
   const { unread, read } = partitionHomeNeedsRead(bySection("needs"));
   return {
-    needs: groupHomeNeedsByPriority(unread),
+    needs: groupHomeNeedsByPriority(unread, resolve),
     readNeeds: read,
     blocks: HOME_ONE_PAGE_BLOCKS.flatMap(({ section, title }) => {
       const sectionRows = bySection(section);
@@ -73,9 +76,10 @@ export function deriveHomeOnePage<T extends OnePageRow>(
 export function deriveHomeOnePageWithPins<T extends OnePageRow>(
   rows: ReadonlyArray<T>,
   pinnedShownOrder?: ReadonlyArray<string>,
+  resolve: MessageResolver = m,
 ) {
   const { pinned, rest } = splitHomePinnedRows(rows, pinnedShownOrder);
-  return { pinned, ...deriveHomeOnePage(rest) };
+  return { pinned, ...deriveHomeOnePage(rest, resolve) };
 }
 
 export type HomeStepState = "done" | "now" | "pending";
@@ -143,17 +147,18 @@ export function homeCardAccessibilityActions(
     readonly id?: string | undefined;
     readonly title?: string | undefined;
   }>,
+  resolve: MessageResolver = m,
 ): ReadonlyArray<{ readonly name: string; readonly label: string }> {
   return [
-    ...(variant === "settle" ? [{ name: "settle", label: "Settle" }] : []),
-    ...(variant === "blocked" ? [{ name: "mark-read", label: "Mark as read" }] : []),
-    ...(variant === "read" ? [{ name: "mark-unread", label: "Mark unread" }] : []),
+    ...(variant === "settle" ? [{ name: "settle", label: resolve(msg("Settle")) }] : []),
+    ...(variant === "blocked" ? [{ name: "mark-read", label: resolve(msg("Mark as read")) }] : []),
+    ...(variant === "read" ? [{ name: "mark-unread", label: resolve(msg("Mark unread")) }] : []),
     ...(variant === "open" || variant === "read"
       ? []
       : snoozeActions.flatMap((action) =>
           action.id === undefined || action.title === undefined
             ? []
-            : [{ name: action.id, label: `Snooze until ${action.title}` }],
+            : [{ name: action.id, label: resolve(msg`Snooze until ${{ time: action.title }}`) }],
         )),
   ];
 }

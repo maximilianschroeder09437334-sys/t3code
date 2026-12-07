@@ -7,7 +7,7 @@ import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
-import { msg, part, plural } from "gt-react-native";
+import { msg, part, plural, useGT } from "gt-react-native";
 import { useRef } from "react";
 
 import { withThreadDismissal } from "./thread-dismissal";
@@ -316,6 +316,7 @@ export function useThreadListActions(): {
     onSettled?: (deletedKeys: ReadonlySet<string>) => void,
   ) => void;
 } {
+  const gt = useGT();
   const executeAction = useThreadActionExecutor();
   const archiveMutation = useAtomCommand(threadEnvironment.archive, { reportFailure: false });
   const deleteMutation = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
@@ -1011,10 +1012,10 @@ export function useThreadListActions(): {
     if (failure?._tag === "Failure") {
       const error = Cause.squash(failure.cause);
       Dialog.alert(
-        read ? "Could not mark as read" : "Could not mark unread",
+        read ? gt`Could not mark as read` : gt`Could not mark unread`,
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : "The thread could not be updated.",
+          : gt`The thread could not be updated.`,
       );
       return false;
     }

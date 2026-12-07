@@ -26,26 +26,47 @@ import {
 } from "./threadListV2";
 import type { ThreadMoveDestination } from "./threadOrder";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
+import { msg, useGT } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
-const CARD_MENU_ACTIONS: MenuAction[] = [
-  { id: "settle", title: "Settle", image: "checkmark" },
-  { id: "delete", title: "Delete", image: "trash", attributes: { destructive: true } },
+/** A menu action as a table holds it: its `title` is a `msg()` message until the menu opens. */
+type UnresolvedMenuAction = Omit<MenuAction, "title"> & { readonly title: Msg | string };
+
+const DELETE_ACTION: UnresolvedMenuAction = {
+  id: "delete",
+  title: msg({ context: "verb, thread action" })`Delete`,
+  image: "trash",
+  attributes: { destructive: true },
+};
+
+const CARD_MENU_ACTIONS: UnresolvedMenuAction[] = [
+  { id: "settle", title: msg({ context: "verb, thread action" })`Settle`, image: "checkmark" },
+  DELETE_ACTION,
 ];
 
-const SLIM_MENU_ACTIONS: MenuAction[] = [
-  { id: "unsettle", title: "Un-settle", image: "arrow.uturn.backward" },
-  { id: "delete", title: "Delete", image: "trash", attributes: { destructive: true } },
+const SLIM_MENU_ACTIONS: UnresolvedMenuAction[] = [
+  {
+    id: "unsettle",
+    title: msg({ context: "verb, thread action" })`Un-settle`,
+    image: "arrow.uturn.backward",
+  },
+  DELETE_ACTION,
 ];
 
-const SNOOZED_MENU_ACTIONS: MenuAction[] = [
-  { id: "unsnooze", title: "Wake thread", image: "clock" },
-  { id: "delete", title: "Delete", image: "trash", attributes: { destructive: true } },
+const SNOOZED_MENU_ACTIONS: UnresolvedMenuAction[] = [
+  { id: "unsnooze", title: msg("Wake thread"), image: "clock" },
+  DELETE_ACTION,
 ];
 
-const LEGACY_MENU_ACTIONS: MenuAction[] = [
-  { id: "archive", title: "Archive", image: "archivebox" },
-  { id: "delete", title: "Delete", image: "trash", attributes: { destructive: true } },
+const LEGACY_MENU_ACTIONS: UnresolvedMenuAction[] = [
+  { id: "archive", title: msg({ context: "verb, thread action" })`Archive`, image: "archivebox" },
+  DELETE_ACTION,
 ];
+
+const localized = (action: UnresolvedMenuAction): MenuAction => ({
+  ...action,
+  title: m(action.title),
+});
 
 /** What the row menu needs: the thread, the environment's capabilities, and the list actions. */
 export interface ThreadListV2RowMenuInput {
@@ -88,6 +109,7 @@ export interface ThreadListV2RowMenuInput {
  * Chats rows and Home rows both use it so they offer the same actions.
  */
 export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
+  const gt = useGT();
   const {
     thread,
     variant,
@@ -171,41 +193,41 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
         title: preset.label,
         subtitle: preset.whenLabel,
       })),
-      { id: "snooze:custom", title: "Custom…" },
+      { id: "snooze:custom", title: gt`Custom…` },
     ],
-    [snoozePresets],
+    [snoozePresets, gt],
   );
   const reorderMenuItems = useMemo<MenuAction[]>(
     () =>
       props.reorderSupported === true
         ? [
-            { id: "arrange", title: "Drag to reorder…", image: "line.3.horizontal" },
+            { id: "arrange", title: gt`Drag to reorder…`, image: "line.3.horizontal" },
             {
               id: "move-up",
-              title: "Move up",
+              title: gt`Move up`,
               image: "arrow.up",
               attributes: { disabled: props.canMoveUp !== true },
             } satisfies MenuAction,
             {
               id: "move-down",
-              title: "Move down",
+              title: gt`Move down`,
               image: "arrow.down",
               attributes: { disabled: props.canMoveDown !== true },
             } satisfies MenuAction,
           ]
         : [],
-    [props.canMoveDown, props.canMoveUp, props.reorderSupported],
+    [props.canMoveDown, props.canMoveUp, props.reorderSupported, gt],
   );
   const pinMenuItems = useMemo<MenuAction[]>(
     () =>
       props.pinningSupported
         ? [
             thread.pinnedAt != null
-              ? { id: "unpin", title: "Unpin", image: "pin.slash" }
-              : { id: "pin", title: "Pin", image: "pin" },
+              ? { id: "unpin", title: gt`Unpin`, image: "pin.slash" }
+              : { id: "pin", title: gt`Pin`, image: "pin" },
           ]
         : [],
-    [props.pinningSupported, thread.pinnedAt],
+    [props.pinningSupported, thread.pinnedAt, gt],
   );
   const autoSettleMenuItems = useMemo<MenuAction[]>(
     () =>
@@ -213,46 +235,46 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
         ? [
             {
               id: "auto-settle",
-              title: "Auto-settle behavior",
+              title: gt`Auto-settle behavior`,
               image: "timer",
               subactions: [
                 {
                   id: "auto-settle:enabled",
-                  title: "Follow settings",
+                  title: gt`Follow settings`,
                   state: thread.autoSettleDisabledAt == null ? "on" : "off",
                 },
                 {
                   id: "auto-settle:disabled",
-                  title: "Never",
+                  title: gt`Never`,
                   state: thread.autoSettleDisabledAt == null ? "off" : "on",
                 },
               ],
             } satisfies MenuAction,
           ]
         : [],
-    [props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
+    [props.autoSettleOptOutSupported, thread.autoSettleDisabledAt, gt],
   );
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
   const titleMenuItems = useMemo<MenuAction[]>(
     () => [
-      { id: "rename", title: "Rename", image: "square.and.pencil" },
+      { id: "rename", title: gt`Rename`, image: "square.and.pencil" },
       ...buildThreadTitleRegenerationMenuItems({
         supported: props.titleRegenerationSupported,
         isRegenerating: isRegeneratingTitle,
       }),
-      { id: "mark-unread", title: "Mark unread", image: "envelope.badge" },
+      { id: "mark-unread", title: gt`Mark unread`, image: "envelope.badge" },
       ...(canTurnIntoProject
         ? [
             {
               id: "turn-into-project",
-              title: "Turn into project",
+              title: gt`Turn into project`,
               image: "folder.badge.plus",
               attributes: { disabled: !threadCanArchive(thread.runtime) },
             } satisfies MenuAction,
           ]
         : []),
     ],
-    [canTurnIntoProject, props.titleRegenerationSupported, thread.runtime, isRegeneratingTitle],
+    [canTurnIntoProject, props.titleRegenerationSupported, thread.runtime, isRegeneratingTitle, gt],
   );
   const menuActions = useMemo<MenuAction[]>(() => {
     const nested = Platform.OS === "ios";
@@ -266,13 +288,13 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
             },
           ]
         : []),
-      { id: "copy-thread", title: "Copy thread", image: "text.bubble" },
-      { id: "copy-thread-id", title: "Copy thread ID", image: "doc.on.doc" },
+      { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
+      { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
     ];
     if (snoozedRow) {
       return layoutThreadListV2RowMenuActions({
         nested,
-        direct: [...direct, SNOOZED_MENU_ACTIONS[0]!],
+        direct: [...direct, localized(SNOOZED_MENU_ACTIONS[0]!)],
         reorder: [],
         pin: [],
         secondary: [
@@ -281,30 +303,30 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
             ? [
                 {
                   id: thread.notificationsMuted !== false ? "unmute" : "mute",
-                  title: thread.notificationsMuted !== false ? "Unmute thread" : "Mute thread",
+                  title: thread.notificationsMuted !== false ? gt`Unmute thread` : gt`Mute thread`,
                   image: thread.notificationsMuted !== false ? "bell" : "bell.slash",
                 },
               ]
             : []),
           ...autoSettleMenuItems,
-          LEGACY_MENU_ACTIONS[0]!,
-          SNOOZED_MENU_ACTIONS[1]!,
+          localized(LEGACY_MENU_ACTIONS[0]!),
+          localized(SNOOZED_MENU_ACTIONS[1]!),
         ],
       });
     }
     if (!props.settlementSupported) {
       return layoutThreadListV2RowMenuActions({
         nested,
-        direct: [...direct, LEGACY_MENU_ACTIONS[0]!],
+        direct: [...direct, localized(LEGACY_MENU_ACTIONS[0]!)],
         reorder: reorderMenuItems,
         pin: pinMenuItems,
-        secondary: [...titleMenuItems, LEGACY_MENU_ACTIONS[1]!],
+        secondary: [...titleMenuItems, localized(LEGACY_MENU_ACTIONS[1]!)],
       });
     }
     if (canUnsettle) {
       return layoutThreadListV2RowMenuActions({
         nested,
-        direct: [...direct, SLIM_MENU_ACTIONS[0]!],
+        direct: [...direct, localized(SLIM_MENU_ACTIONS[0]!)],
         reorder: reorderMenuItems.filter(
           (action) => action.id !== "move-up" && action.id !== "move-down",
         ),
@@ -315,14 +337,14 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
             ? [
                 {
                   id: thread.notificationsMuted !== false ? "unmute" : "mute",
-                  title: thread.notificationsMuted !== false ? "Unmute thread" : "Mute thread",
+                  title: thread.notificationsMuted !== false ? gt`Unmute thread` : gt`Mute thread`,
                   image: thread.notificationsMuted !== false ? "bell" : "bell.slash",
                 },
               ]
             : []),
           ...autoSettleMenuItems,
-          LEGACY_MENU_ACTIONS[0]!,
-          SLIM_MENU_ACTIONS[1]!,
+          localized(LEGACY_MENU_ACTIONS[0]!),
+          localized(SLIM_MENU_ACTIONS[1]!),
         ],
       });
     }
@@ -330,9 +352,9 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
       nested,
       direct: [
         ...direct,
-        CARD_MENU_ACTIONS[0]!,
+        localized(CARD_MENU_ACTIONS[0]!),
         ...(swipeActions.secondary === "snooze"
-          ? [{ id: "snooze", title: "Snooze", image: "clock", subactions: snoozePresetActions }]
+          ? [{ id: "snooze", title: gt`Snooze`, image: "clock", subactions: snoozePresetActions }]
           : []),
       ],
       reorder: reorderMenuItems,
@@ -343,14 +365,14 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
           ? [
               {
                 id: thread.notificationsMuted !== false ? "unmute" : "mute",
-                title: thread.notificationsMuted !== false ? "Unmute thread" : "Mute thread",
+                title: thread.notificationsMuted !== false ? gt`Unmute thread` : gt`Mute thread`,
                 image: thread.notificationsMuted !== false ? "bell" : "bell.slash",
               },
             ]
           : []),
         ...autoSettleMenuItems,
-        LEGACY_MENU_ACTIONS[0]!,
-        CARD_MENU_ACTIONS[1]!,
+        localized(LEGACY_MENU_ACTIONS[0]!),
+        localized(CARD_MENU_ACTIONS[1]!),
       ],
     });
   }, [
@@ -366,6 +388,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
     swipeActions.secondary,
     thread.branch,
     titleMenuItems,
+    gt,
   ]);
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
@@ -398,7 +421,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
           thread.title,
         );
         void copyThreadReference(target).then((didCopy) => {
-          if (!didCopy) Dialog.alert(target.failureTitle, "Try copying this thread again.");
+          if (!didCopy) Dialog.alert(target.failureTitle, m(msg("Try copying this thread again.")));
         });
       }
       if (nativeEvent.event === "copy-thread-id") {
@@ -419,8 +442,8 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
         handleSnooze(snoozeSelection.preset.snoozedUntil);
       } else if (snoozeSelection._tag === "expired") {
         Dialog.alert(
-          "Could not snooze thread",
-          "That snooze time has passed. Choose another time.",
+          m(msg("Could not snooze thread")),
+          m(msg("That snooze time has passed. Choose another time.")),
         );
       }
     },

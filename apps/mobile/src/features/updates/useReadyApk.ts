@@ -15,6 +15,7 @@ import { usePreparedConnection } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { type ApkUpdateProgress, parseInstalledApkBuild, runApkUpdate } from "./apkUpdate";
 import { makeApkUpdateSteps, removeStaleApkUpdate } from "./apkUpdateSteps";
+import { useGT } from "gt-react-native";
 
 /** Whole percent, so a download does not re-render the screen for every chunk. */
 function percent(fraction: number | null) {
@@ -29,6 +30,7 @@ let staleUpdateRemoved = false;
  * since without it the app cannot tell the offer from what it already runs.
  */
 export function useReadyApk(environmentId: EnvironmentId | null) {
+  const gt = useGT();
   const installed = useMemo(
     () => (Platform.OS === "android" ? parseInstalledApkBuild(Constants.expoConfig?.extra) : null),
     [],
@@ -57,7 +59,7 @@ export function useReadyApk(environmentId: EnvironmentId | null) {
       return;
     if (model.state !== "ready" || !Option.isSome(prepared)) return;
     const baseUrl = prepared.value.httpBaseUrl;
-    const fail = (message: string) => Dialog.alert("Could not update the app", message);
+    const fail = (message: string) => Dialog.alert(gt`Could not update the app`, message);
     setProgress({ status: "downloading", fraction: null });
     void (async () => {
       try {

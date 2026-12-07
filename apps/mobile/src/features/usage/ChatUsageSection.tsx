@@ -19,18 +19,21 @@ import { cn } from "../../lib/cn";
 import { serverEnvironment } from "../../state/server";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { UsageBudget } from "./UsageBudget";
+import { msg, useGT, useMessages } from "gt-react-native";
 
 const chatUsageAtom = createChatUsageAtom(serverEnvironment);
 
 const BY_OPTIONS = [
-  { value: "chat", label: "Chat" },
-  { value: "project", label: "Project" },
+  { value: "chat", label: msg("Chat") },
+  { value: "project", label: msg("Project") },
 ] as const;
 
 export function ChatUsageSection(props: {
   readonly window: UsageSummaryInput;
   readonly environments: readonly ChatUsageEnvironment[];
 }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const [by, setBy] = useState<"chat" | "project">("chat");
   const [expanded, setExpanded] = useState(false);
   const { parts, waiting, failed } = useAtomValue(
@@ -41,10 +44,10 @@ export function ChatUsageSection(props: {
   const shown = expanded ? rows : rows.slice(0, CHAT_USAGE_PREVIEW_ROWS);
 
   return (
-    <SettingsSection title="Usage by">
+    <SettingsSection title={gt`Usage by`}>
       <View className="p-4">
         <SegmentedControl
-          options={BY_OPTIONS}
+          options={BY_OPTIONS.map((option) => ({ ...option, label: resolveMessage(option.label) }))}
           selected={by}
           onSelect={(next) => {
             setBy(next);
@@ -56,10 +59,10 @@ export function ChatUsageSection(props: {
       {shown.length === 0 ? (
         <Text className="p-4 text-base text-foreground-muted">
           {failed
-            ? "No chat usage to show yet. Pull down to refresh."
+            ? gt`No chat usage to show yet. Pull down to refresh.`
             : waiting
-              ? "Reading chat usage…"
-              : "No chat activity in this window."}
+              ? gt`Reading chat usage…`
+              : gt`No chat activity in this window.`}
         </Text>
       ) : (
         shown.map((row) => (
@@ -101,7 +104,11 @@ export function ChatUsageSection(props: {
           <Button
             tone="text"
             size="compact"
-            label={expanded ? "Show less" : `Show more (${rows.length - CHAT_USAGE_PREVIEW_ROWS})`}
+            label={
+              expanded
+                ? gt`Show less`
+                : gt`Show more (${{ value: rows.length - CHAT_USAGE_PREVIEW_ROWS }})`
+            }
             onPress={() => setExpanded(!expanded)}
           />
         </View>

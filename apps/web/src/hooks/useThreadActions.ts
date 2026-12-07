@@ -1062,10 +1062,13 @@ export function useThreadActions() {
       toastManager.add(
         stackedThreadToast({
           type: "success",
-          title: done.length === 1 ? "Marked as read" : `Marked ${done.length} as read`,
+          title:
+            done.length === 1
+              ? m(msg("Marked as read"))
+              : m(msg`Marked ${{ doneCount: done.length }} as read`),
           timeout: 5_000,
           actionProps: {
-            children: "Undo",
+            children: m(msg("Undo")),
             onClick: () => {
               void Promise.all(
                 done.map((item) =>

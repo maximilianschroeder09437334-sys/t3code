@@ -1479,7 +1479,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       props.workspaceRoot,
     );
     if (pageStateKey !== null && hasHtmlPageState(pageStateKey)) {
-      items.push({ id: "reset-page-state", label: "Reset page state" });
+      items.push({ id: "reset-page-state", label: gt`Reset page state` });
     }
     const menuPreviewTabId = previewTabIdOf(surface, props.previewSessions);
     const menuOverlay = menuPreviewTabId ? (props.desktopByTabId[menuPreviewTabId] ?? null) : null;

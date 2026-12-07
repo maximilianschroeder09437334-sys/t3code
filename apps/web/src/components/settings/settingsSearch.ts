@@ -277,7 +277,7 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
 const SETTINGS_SEARCH_ITEMS = [
   {
     id: "hooks-manager",
-    title: "Hooks and safeguards",
+    title: msg("Hooks and safeguards"),
     to: "/settings/hooks",
     scope: "project",
     searchTerms: ["scripts approval file write turn end github push staged backup hash sha256"],
@@ -812,7 +812,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "auto-settle-agent-threads",
-    title: "Auto-settle agent threads",
+    title: msg("Auto-settle agent threads"),
     to: "/settings/threads",
     searchTerms: ["agent delegate subagent mcp finished cleanup dry run sidebar"],
     requiresThreadAutoSettlement: true,
@@ -1057,13 +1057,13 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "ready-update",
-    title: "Update ready",
+    title: msg("Update ready"),
     to: "/settings/about",
     searchTerms: ["install update ready build desktop restart version"],
   },
   {
     id: "upstream-updates",
-    title: "Upstream updates",
+    title: msg("Upstream updates"),
     to: "/settings/about",
     searchTerms: [
       "upstream merge fork pull commits features behind check update thread provider versions",

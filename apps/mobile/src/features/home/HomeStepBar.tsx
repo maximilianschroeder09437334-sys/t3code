@@ -5,6 +5,7 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { homeStepSegments, type HomeStepState } from "./homeOnePageRows";
+import { useGT } from "gt-react-native";
 
 const SEGMENT_COLOR: Record<HomeStepState, string> = {
   done: "bg-adaptive-emerald-600-400",
@@ -14,6 +15,7 @@ const SEGMENT_COLOR: Record<HomeStepState, string> = {
 
 /** One coloured segment per plan step; a long press (or tap) shows the step's name under the bar. */
 export function HomeStepBar(props: { readonly thread: EnvironmentThreadShell }) {
+  const gt = useGT();
   const segments = homeStepSegments(props.thread);
   const [shown, setShown] = useState<string | null>(null);
   if (segments.length === 0) return null;
@@ -21,12 +23,12 @@ export function HomeStepBar(props: { readonly thread: EnvironmentThreadShell }) 
   const toggle = (key: string) => setShown((current) => (current === key ? null : key));
   return (
     <View className="gap-0.5">
-      <View accessibilityRole="list" accessibilityLabel="Plan steps" className="flex-row gap-1">
+      <View accessibilityRole="list" accessibilityLabel={gt`Plan steps`} className="flex-row gap-1">
         {segments.map((segment) => (
           <Pressable
             key={segment.key}
             accessibilityRole="button"
-            accessibilityLabel={`Step ${segment.label}`}
+            accessibilityLabel={gt`Step ${{ label: segment.label }}`}
             accessibilityState={{ selected: shown === segment.key }}
             hitSlop={{ top: 8, bottom: 8 }}
             onPress={() => toggle(segment.key)}

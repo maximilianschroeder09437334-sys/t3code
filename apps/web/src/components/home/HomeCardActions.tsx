@@ -4,6 +4,7 @@ import { CheckIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { HomeSnoozeMenu } from "./HomeSnoozeMenu";
+import { T } from "gt-react";
 
 /**
  * A card's Open / Settle / Snooze, always one group at the card's right, set apart from any
@@ -34,21 +35,21 @@ export function HomeCardActions(props: {
       )}
     >
       <Button size="xs" variant="ghost" onClick={props.onOpen}>
-        Open
+        <T>Open</T>
       </Button>
       {props.variant === "settle" ? (
         <Button size="xs" variant="ghost" onClick={props.onSettle}>
-          <CheckIcon /> Settle
+          <CheckIcon /> <T>Settle</T>
         </Button>
       ) : null}
       {props.onMarkRead ? (
         <Button size="xs" variant="ghost" onClick={props.onMarkRead}>
-          Mark as read
+          <T>Mark as read</T>
         </Button>
       ) : null}
       {props.onMarkUnread ? (
         <Button size="xs" variant="ghost" onClick={props.onMarkUnread}>
-          Mark unread
+          <T>Mark unread</T>
         </Button>
       ) : null}
       {props.variant === "open" || props.onMarkUnread ? null : (

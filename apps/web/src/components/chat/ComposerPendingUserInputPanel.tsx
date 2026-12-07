@@ -1,6 +1,6 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "~/textDirection";
-import { useGT } from "gt-react";
+import { useGT, T } from "gt-react";
 import { memo, use, useEffect, useEffectEvent, useRef, useState } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -257,7 +257,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         <ComposerBanner.Content>
           {isCollapsed ? (
             <>
-              <span className="flex-none font-medium text-foreground">Survey waiting</span>
+              <span className="flex-none font-medium text-foreground">
+                <T>Survey waiting</T>
+              </span>
               {/* On a phone-width banner the question would shrink to one letter, so only "Survey waiting" stays. */}
               <ComposerBanner.Separator className="@max-[440px]:hidden" />
               <span
@@ -287,15 +289,15 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           ) : null}
           {isCollapsed ? (
             <span aria-hidden className="px-2 font-medium text-foreground">
-              Open
+              <T>Open</T>
             </span>
           ) : null}
           <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
           {prompt.dismissible && !isCollapsed ? (
             <ComposerBanner.Dismiss
               render={<span role="button" tabIndex={0} />}
-              aria-label="Close survey without answering"
-              title="Close survey without answering"
+              aria-label={gt`Close survey without answering`}
+              title={gt`Close survey without answering`}
               disabled={isResponding}
               data-pending-user-input-dismiss
               onClick={(event) => {

@@ -307,7 +307,7 @@ export function ResetCredits(props: {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     Dialog.alert(
       resolveNow(msg("Use a reset credit?")),
-      `${choice.confirmDescription} Credits remaining after use: ${Math.max(0, choice.availableCount - 1)}.`,
+      gt`${{ confirmDescription: choice.confirmDescription }} Credits remaining after use: ${{ value: Math.max(0, choice.availableCount - 1) }}.`,
       [
         { text: resolveNow(msg("Cancel")), style: "cancel" },
         { text: resolveNow(msg("Use credit")), onPress: () => void redeem(choice) },

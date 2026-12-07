@@ -780,7 +780,7 @@ function ScheduledTaskRows({
     <>
       {groups.upcoming.length === 0 && groups.archive.length > 0 ? (
         <p className="px-3 py-4 text-sm text-muted-foreground sm:px-4">
-          Nothing is scheduled to run. Finished and archived tasks are in the Archive.
+          <T>Nothing is scheduled to run. Finished and archived tasks are in the Archive.</T>
         </p>
       ) : null}
       {groups.upcoming.map(renderRow)}
@@ -812,7 +812,9 @@ function ScheduledTaskArchive({
           className={`size-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
         />
         <ArchiveIcon className="size-4 shrink-0" />
-        <span className="font-medium">Archive</span>
+        <span className="font-medium">
+          <T>Archive</T>
+        </span>
         <Badge variant="outline">{groups.archive.length}</Badge>
         {groups.archiveFailed > 0 ? (
           <Badge variant="error">{groups.archiveFailed} failed</Badge>
@@ -945,9 +947,9 @@ function ScheduledTaskRow({
             {task.blockedByPolicy !== undefined ? (
               task.blockedByPolicy
             ) : archivedByHand ? (
-              "Archived"
+              gt`Archived`
             ) : finished ? (
-              "Finished"
+              gt`Finished`
             ) : !task.enabled ? (
               gt`Paused`
             ) : isWebhook ? (
@@ -1007,7 +1009,7 @@ function ScheduledTaskRow({
               ) : (
                 <MenuItem onClick={() => void act("run")}>
                   <PlayIcon />
-                  {finished ? "Run again" : <T>Run now</T>}
+                  {finished ? gt`Run again` : <T>Run now</T>}
                 </MenuItem>
               )}
               {archiveAction ? (
