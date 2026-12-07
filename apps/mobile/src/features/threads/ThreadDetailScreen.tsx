@@ -220,12 +220,8 @@ import {
   ESTIMATED_KEYBOARD_HEIGHT,
   SURVEY_DRAWER_SIDE_INSET,
 } from "./pendingUserInputLayout";
-<<<<<<< ours
 import { usePendingUserInputSurvey } from "./use-pending-user-input-survey";
-||||||| base
-=======
 import { useComposerBottomInset } from "../../components/ComposerSurface";
->>>>>>> theirs
 import {
   COMPOSER_COLLAPSED_CHROME,
   ThreadComposer,
@@ -242,13 +238,7 @@ import { ReadyUpdateBanner } from "../updates/ReadyUpdateBanner";
 import { ReadyApkBanner } from "../updates/ReadyApkBanner";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
-<<<<<<< ours
-||||||| base
-import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
-=======
-import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar";
->>>>>>> theirs
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
@@ -1067,7 +1057,6 @@ function ThreadDetailBody(
       (!isProviderSubagent && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
       composerBottomInset;
   const activeUserInputRequestId = props.activePendingUserInput?.requestId ?? null;
-<<<<<<< ours
   // An open survey makes the composer its note field; a tucked-away one leaves it a normal composer.
   const survey = usePendingUserInputSurvey({
     environmentId: props.environmentId,
@@ -1081,18 +1070,9 @@ function ThreadDetailBody(
     onChangeCustomAnswer: props.onChangeUserInputCustomAnswer,
     onSubmit: props.onSubmitUserInput,
   });
-  const composerSlotHidden = props.creationState?.kind === "failed";
-||||||| base
-  const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
   const composerSlotHidden =
-    activeUserInputRequestId !== null || props.creationState?.kind === "failed";
-=======
-  const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
-  const composerSlotHidden =
-    activeUserInputRequestId !== null ||
     props.creationState?.kind === "failed" ||
     threadHandoffClosesComposer(props.selectedThread.handoff);
->>>>>>> theirs
   const pendingMessageEditBlocked =
     composerSlotHidden ||
     queuedRunEditBlockedReason(
@@ -1245,55 +1225,6 @@ function ThreadDetailBody(
         USAGE_LIMITS_PANEL_GAP * 2,
     ),
   );
-<<<<<<< ours
-||||||| base
-  // A toggle animates the card; a new request starts expanded at once.
-  const userInputMotion = !userInputToggled
-    ? "fresh"
-    : userInputCollapsed
-      ? "collapsed"
-      : "expanded";
-  const userInputCardProgress = useDerivedValue<number>(
-    () =>
-      userInputMotion === "fresh"
-        ? 1
-        : withTiming(userInputMotion === "collapsed" ? 0 : 1, USER_INPUT_TOGGLE_TIMING),
-    [userInputMotion],
-  );
-  // Collapsing the inset is instant: the sinking card still covers the strip
-  // being revealed, and animating the inset downward drifted the short-content
-  // end anchor.
-  const userInputInsetProgress = useDerivedValue<number>(() => {
-    if (userInputMotion === "collapsed") return 0;
-    return userInputMotion === "fresh" ? 1 : withTiming(1, USER_INPUT_TOGGLE_TIMING);
-  }, [userInputMotion]);
-  const userInputCardCoverage = useSharedValue(0);
-=======
-  // A toggle animates the card; a new request starts expanded at once.
-  const userInputMotion = !userInputToggled
-    ? "fresh"
-    : userInputCollapsed
-      ? "collapsed"
-      : "expanded";
-  const userInputCardProgress = useDerivedValue<number>(
-    () =>
-      userInputMotion === "fresh"
-        ? 1
-        : withTiming(userInputMotion === "collapsed" ? 0 : 1, USER_INPUT_TOGGLE_TIMING),
-    [userInputMotion],
-  );
-  // Collapsing the inset is instant: the sinking card still covers the strip
-  // being revealed, and animating the inset downward drifted the short-content
-  // end anchor.
-  const userInputInsetProgress = useDerivedValue<number>(() => {
-    if (userInputMotion === "collapsed") return 0;
-    return userInputMotion === "fresh" ? 1 : withTiming(1, USER_INPUT_TOGGLE_TIMING);
-  }, [userInputMotion]);
-  const userInputCardCoverage = useSharedValue(0);
-  // The control already sits above every panel row, so it lifts only by how far the iOS card rises past the top of the panels.
-  const userInputPanelsTop = useSharedValue(0);
-  const userInputCardTop = useSharedValue(0);
->>>>>>> theirs
   const composerPopoverHeight = useSharedValue(0);
   const { freeze, scrollMessageToEnd } = useKeyboardScrollToEnd({ listRef });
   const reduceMotion = useReducedMotion();
@@ -1304,28 +1235,10 @@ function ThreadDetailBody(
   );
   const combinedContentInsetEndAdjustment = useSharedValue(estimatedOverlayHeight);
   useAnimatedReaction(
-<<<<<<< ours
-    () => contentInsetEndAdjustment.value + floatingControlCoverage.value,
-||||||| base
     () =>
-      questionInFlow
-        ? 0
-        : contentInsetEndAdjustment.value +
-          floatingControlCoverage.value +
-          (userInputCoverageApplies
-            ? userInputInsetProgress.value * userInputCardCoverage.value
-            : 0),
-=======
-    () =>
-      questionInFlow
-        ? 0
-        : contentInsetEndAdjustment.value +
-          // The feed's last row keeps a gap above the composer; the status row grows from it.
-          Math.max(FEED_END_GAP, floatingControlCoverage.value) +
-          (userInputCoverageApplies
-            ? userInputInsetProgress.value * userInputCardCoverage.value
-            : 0),
->>>>>>> theirs
+      contentInsetEndAdjustment.value +
+      // The feed's last row keeps a gap above the composer; the status row grows from it.
+      Math.max(FEED_END_GAP, floatingControlCoverage.value),
     (value) => {
       combinedContentInsetEndAdjustment.set(value);
     },
@@ -1337,30 +1250,6 @@ function ThreadDetailBody(
       { duration: 180, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System },
     ),
   );
-<<<<<<< ours
-||||||| base
-  const floatingControlLift = useDerivedValue(
-    () =>
-      Math.max(
-        userInputCoverageApplies ? userInputCardProgress.value * userInputCardCoverage.value : 0,
-        composerPopoverLift.value,
-      ),
-    [userInputCoverageApplies],
-  );
-=======
-  const floatingControlLift = useDerivedValue(
-    () =>
-      Math.max(
-        userInputCoverageApplies
-          ? userInputCardProgress.value * userInputCardCoverage.value -
-              userInputPanelsTop.value -
-              userInputCardTop.value
-          : 0,
-        composerPopoverLift.value,
-      ),
-    [userInputCoverageApplies],
-  );
->>>>>>> theirs
   // A jump this thread never reached lets go when it closes.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts the thread scope, clears its timers and ends a pending message jump when the thread changes
   useEffect(() => {
@@ -1675,114 +1564,6 @@ function ThreadDetailBody(
           >
             <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
               <ColumnWidth width={columnWidth}>
-<<<<<<< ours
-                <ThreadFeed
-                  toolCallVisibility={toolCallVisibility}
-                  environmentId={props.environmentId}
-                  threadId={props.selectedThread.id}
-                  detailRef={props.selectedThreadDetailRef}
-                  workspaceRoot={props.threadCwd}
-                  feed={props.selectedThreadFeed}
-                  pendingHandoff={props.pendingHandoff}
-                  worktreeSetup={props.worktreeSetup}
-                  setupWorkingStartedAt={props.setupWorkingStartedAt}
-                  preparingWorktree={
-                    props.creationState?.kind === "preparing" &&
-                    props.creationState.preparingWorktree &&
-                    !props.worktreeSetup
-                  }
-                  queuedMessages={props.queuedMessages}
-                  dispatchingMessageId={props.dispatchingMessageId}
-                  // A native subagent has no composer to edit a pending message in;
-                  // Cancel on the edit banner would discard it.
-                  onEditPendingMessage={
-                    isProviderSubagent || pendingMessageEditBlocked
-                      ? null
-                      : handleEditPendingMessage
-                  }
-                  contentPresentation={props.contentPresentation}
-                  threadTitle={props.selectedThread.title}
-                  latestRun={props.activityRun}
-                  activeWorkStartedAt={props.activeWorkStartedAt}
-                  runlessWorkActive={props.runlessWorkActive ?? false}
-                  listRef={listRef}
-                  freeze={freeze}
-                  anchorMessageId={anchorMessageId}
-                  jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
-                  onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
-                  contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
-                  keyboardOffset={composerKeyboardOffset}
-                  sendingWithKeyboard={sendingWithKeyboard}
-                  contentBottomInset={
-                    estimatedOverlayHeight +
-                    (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0)
-                  }
-                  contentMaxWidth={contentMaxWidth}
-                  historyControls={props.historyControls}
-                  contentSideInsets={deriveContentSideInsets(nativeMetrics)}
-                  layoutVariant={layoutVariant}
-                  usesAutomaticContentInsets={props.usesAutomaticContentInsets}
-                  onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
-                  onIsAtEndChange={setIsAtEnd}
-                  skills={selectedProviderSkills}
-                  onUseArtifactTemplate={handleUseArtifactTemplate}
-                />
-||||||| base
-                <ThreadFeed
-                  toolCallVisibility={toolCallVisibility}
-                  environmentId={props.environmentId}
-                  threadId={props.selectedThread.id}
-                  detailRef={props.selectedThreadDetailRef}
-                  workspaceRoot={props.threadCwd}
-                  feed={props.selectedThreadFeed}
-                  pendingHandoff={props.pendingHandoff}
-                  worktreeSetup={props.worktreeSetup}
-                  setupWorkingStartedAt={props.setupWorkingStartedAt}
-                  preparingWorktree={
-                    props.creationState?.kind === "preparing" &&
-                    props.creationState.preparingWorktree &&
-                    !props.worktreeSetup
-                  }
-                  queuedMessages={props.queuedMessages}
-                  dispatchingMessageId={props.dispatchingMessageId}
-                  // A native subagent has no composer to edit a pending message in;
-                  // Cancel on the edit banner would discard it.
-                  onEditPendingMessage={
-                    isProviderSubagent || pendingMessageEditBlocked
-                      ? null
-                      : handleEditPendingMessage
-                  }
-                  contentPresentation={props.contentPresentation}
-                  threadTitle={props.selectedThread.title}
-                  latestRun={props.activityRun}
-                  activeWorkStartedAt={props.activeWorkStartedAt}
-                  runlessWorkActive={props.runlessWorkActive ?? false}
-                  listRef={listRef}
-                  freeze={freeze}
-                  anchorMessageId={anchorMessageId}
-                  jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
-                  onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
-                  contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
-                  keyboardOffset={composerKeyboardOffset}
-                  sendingWithKeyboard={sendingWithKeyboard}
-                  fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
-                  contentBottomInset={
-                    questionInFlow
-                      ? 0
-                      : estimatedOverlayHeight +
-                        (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0)
-                  }
-                  contentMaxWidth={contentMaxWidth}
-                  historyControls={props.historyControls}
-                  contentSideInsets={deriveContentSideInsets(nativeMetrics)}
-                  layoutVariant={layoutVariant}
-                  usesAutomaticContentInsets={props.usesAutomaticContentInsets}
-                  onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
-                  onIsAtEndChange={setIsAtEnd}
-                  skills={selectedProviderSkills}
-                  onUseArtifactTemplate={handleUseArtifactTemplate}
-                />
-=======
                 <McpServerIconsProvider environmentId={props.environmentId}>
                   <ThreadFeed
                     toolCallVisibility={toolCallVisibility}
@@ -1830,12 +1611,9 @@ function ThreadDetailBody(
                     contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
                     keyboardOffset={composerKeyboardOffset}
                     sendingWithKeyboard={sendingWithKeyboard}
-                    fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
                     contentBottomInset={
-                      questionInFlow
-                        ? 0
-                        : estimatedOverlayHeight +
-                          (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP)
+                      estimatedOverlayHeight +
+                      (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP)
                     }
                     contentMaxWidth={contentMaxWidth}
                     historyControls={props.historyControls}
@@ -1858,7 +1636,6 @@ function ThreadDetailBody(
                     onUseArtifactTemplate={handleUseArtifactTemplate}
                   />
                 </McpServerIconsProvider>
->>>>>>> theirs
               </ColumnWidth>
             </WorkspaceMutationIdProvider>
           </RenderErrorBoundary>
@@ -1885,37 +1662,20 @@ function ThreadDetailBody(
           style={{ position: "absolute", bottom: 0, left: 0, right: 0, top: 0 }}
           offset={{ closed: 0, opened: composerKeyboardOffset }}
         >
-<<<<<<< ours
           <ComposerPopoverHost hidden={composerSlotHidden} popoverHeight={composerPopoverHeight}>
-||||||| base
-          {questionInFlow ? (
-            <Animated.View pointerEvents="none" style={questionStatusSpace} />
-          ) : null}
-          <ComposerPopoverHost
-            hidden={composerSlotHidden}
-            popoverHeight={composerPopoverHeight}
-            inFlow={questionInFlow}
-          >
-=======
-          <ComposerPopoverHost
-            hidden={composerSlotHidden}
-            popoverHeight={composerPopoverHeight}
-            inFlow={questionInFlow}
-          >
->>>>>>> theirs
             {/* The fixed sticky host gives this bottom-anchored child a stable
               coordinate space. Its top and height can then animate together
               instead of the auto-sized host jumping to Yoga's destination. */}
             <Animated.View
               pointerEvents="box-none"
               style={
-<<<<<<< ours
                 columnComposerWidthStyle
                   ? [
                       {
                         position: "absolute",
                         bottom: controlInsets.bottom,
                         left: controlInsets.left,
+                        paddingTop: FLOATING_WORKING_CONTROL_COVERAGE,
                       },
                       columnComposerWidthStyle,
                     ]
@@ -1925,61 +1685,14 @@ function ThreadDetailBody(
                         bottom: controlInsets.bottom,
                         left: controlInsets.left,
                         right: controlInsets.right,
+                        paddingTop: FLOATING_WORKING_CONTROL_COVERAGE,
                       },
                       composerWidthStyle,
                     ]
-||||||| base
-                questionInFlow
-                  ? (columnComposerWidthStyle ?? (isSplitLayout ? composerWidthStyle : undefined))
-                  : columnComposerWidthStyle
-                    ? [
-                        {
-                          position: "absolute",
-                          bottom: controlInsets.bottom,
-                          left: controlInsets.left,
-                        },
-                        columnComposerWidthStyle,
-                      ]
-                    : [
-                        {
-                          position: "absolute",
-                          bottom: controlInsets.bottom,
-                          left: controlInsets.left,
-                          right: controlInsets.right,
-                        },
-                        composerWidthStyle,
-                      ]
-=======
-                questionInFlow
-                  ? (columnComposerWidthStyle ?? (isSplitLayout ? composerWidthStyle : undefined))
-                  : columnComposerWidthStyle
-                    ? [
-                        {
-                          position: "absolute",
-                          bottom: controlInsets.bottom,
-                          left: controlInsets.left,
-                          paddingTop: FLOATING_WORKING_CONTROL_COVERAGE,
-                        },
-                        columnComposerWidthStyle,
-                      ]
-                    : [
-                        {
-                          position: "absolute",
-                          bottom: controlInsets.bottom,
-                          left: controlInsets.left,
-                          right: controlInsets.right,
-                          paddingTop: FLOATING_WORKING_CONTROL_COVERAGE,
-                        },
-                        composerWidthStyle,
-                      ]
->>>>>>> theirs
               }
             >
               {/* Android clips accessibility bounds to the parent, so the floating control's
                 space stays inside this host, or TalkBack cannot reach the pill. */}
-              {questionInFlow ? (
-                <Animated.View pointerEvents="none" style={questionStatusSpace} />
-              ) : null}
               {/* No paddingTop here: the overlay's measured height becomes the
                 list's bottom inset, so any padding above the pill/composer
                 pushes the resting content floor up by the same amount. */}
@@ -2145,38 +1858,13 @@ function ThreadDetailBody(
                         />
                       </Animated.View>
                     ) : null}
-<<<<<<< ours
-                    {props.activePendingApproval ? (
-||||||| base
-                    {props.activePendingApproval || props.activePendingUserInput ? (
-=======
                     <ReadAloudBar
                       environmentId={props.environmentId}
                       threadId={props.selectedThread.id}
                     />
-                    {props.activePendingApproval || props.activePendingUserInput ? (
->>>>>>> theirs
+                    {props.activePendingApproval ? (
                       <Animated.View
                         className="shrink-0 gap-3 px-4 pb-3"
-<<<<<<< ours
-||||||| base
-                        style={
-                          activeUserInputRequestId !== null
-                            ? { paddingBottom: composerBottomInset }
-                            : undefined
-                        }
-=======
-                        style={
-                          activeUserInputRequestId !== null
-                            ? { paddingBottom: composerBottomInset }
-                            : undefined
-                        }
-                        onLayout={
-                          Platform.OS === "ios"
-                            ? (event) => userInputPanelsTop.set(event.nativeEvent.layout.y)
-                            : undefined
-                        }
->>>>>>> theirs
                         entering={FadeInDown.duration(220)}
                         exiting={FadeOut.duration(140)}
                       >
@@ -2188,48 +1876,9 @@ function ThreadDetailBody(
                         >
                           <PendingApprovalCard
                             canOperateThread={props.canOperateThread}
-<<<<<<< ours
                             approval={props.activePendingApproval}
                             respondingApprovalId={props.respondingApprovalId}
                             onRespond={props.onRespondToApproval}
-||||||| base
-                            pendingUserInput={props.activePendingUserInput}
-                            maxHeight={pendingUserInputMaxHeight}
-                            collapsed={userInputCollapsed}
-                            onToggleCollapsed={handleToggleUserInputCollapsed}
-                            onStopThread={props.onStopThread}
-                            cardProgress={userInputCardProgress}
-                            cardCoverage={userInputCardCoverage}
-                            onInputFocusChange={handleOwnedInputFocusChange}
-                            drafts={props.activePendingUserInputDrafts}
-                            answers={props.activePendingUserInputAnswers}
-                            respondingUserInputId={props.respondingUserInputId}
-                            onSelectOption={props.onSelectUserInputOption}
-                            onChangeCustomAnswer={props.onChangeUserInputCustomAnswer}
-                            onSubmit={props.onSubmitUserInput}
-                            onDismiss={props.onDismissUserInput}
-=======
-                            pendingUserInput={props.activePendingUserInput}
-                            maxHeight={pendingUserInputMaxHeight}
-                            collapsed={userInputCollapsed}
-                            onToggleCollapsed={handleToggleUserInputCollapsed}
-                            onStopThread={props.onStopThread}
-                            cardProgress={userInputCardProgress}
-                            cardCoverage={userInputCardCoverage}
-                            onLayout={
-                              Platform.OS === "ios"
-                                ? (event) => userInputCardTop.set(event.nativeEvent.layout.y)
-                                : undefined
-                            }
-                            onInputFocusChange={handleOwnedInputFocusChange}
-                            drafts={props.activePendingUserInputDrafts}
-                            answers={props.activePendingUserInputAnswers}
-                            respondingUserInputId={props.respondingUserInputId}
-                            onSelectOption={props.onSelectUserInputOption}
-                            onChangeCustomAnswer={props.onChangeUserInputCustomAnswer}
-                            onSubmit={props.onSubmitUserInput}
-                            onDismiss={props.onDismissUserInput}
->>>>>>> theirs
                           />
                         </Animated.ScrollView>
                       </Animated.View>
@@ -2311,30 +1960,16 @@ function ThreadDetailBody(
                         reportedModelSelection={reportedModelSelection}
                         editorRef={composerEditorRef}
                         placeholder={
-<<<<<<< ours
                           safeUpdateBannerModel(
                             props.serverConfig?.safeUpdate,
                             props.connectionStateLabel === "connected",
                           )?.kind === "restarting"
-                            ? "Waiting for T3..."
+                            ? gt`Waiting for T3...`
                             : props.activePendingApproval
                               ? props.activePendingApproval.supportsFeedback
-                                ? "Send feedback to decline this request"
-                                : "Send a message to decline and redirect the agent"
-                              : (survey.placeholder ?? "Ask anything")
-||||||| base
-                          props.activePendingApproval
-                            ? props.activePendingApproval.supportsFeedback
-                              ? "Send feedback to decline this request"
-                              : "Send a message to decline and redirect the agent"
-                            : "Ask anything"
-=======
-                          props.activePendingApproval
-                            ? props.activePendingApproval.supportsFeedback
-                              ? gt`Send feedback to decline this request`
-                              : gt`Send a message to decline and redirect the agent`
-                            : gt`Ask anything`
->>>>>>> theirs
+                                ? gt`Send feedback to decline this request`
+                                : gt`Send a message to decline and redirect the agent`
+                              : (survey.placeholder ?? gt`Ask anything`)
                         }
                         survey={survey.composerSurvey}
                         attachedDrawerAbove={props.activePendingUserInput !== null}

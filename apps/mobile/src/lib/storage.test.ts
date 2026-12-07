@@ -121,7 +121,6 @@ describe("mobile connection storage", () => {
     });
   });
 
-<<<<<<< ours
   it("ignores invalid tab-order entries without dropping other saved preferences", async () => {
     mocks.setPreferencesJson(
       JSON.stringify({
@@ -179,32 +178,6 @@ describe("mobile connection storage", () => {
     await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 17 });
   });
 
-||||||| base
-  it("ignores invalid tab-order entries without dropping other saved preferences", async () => {
-    mocks.setPreferencesJson(
-      JSON.stringify({
-        navigationTabOrder: ["usage", null, 4, "threads"],
-        hiddenNavigationTabs: ["home", null],
-        baseFontSize: 18,
-      }),
-      1,
-    );
-    await expect(loadPreferences()).resolves.toEqual({
-      navigationTabOrder: ["usage", "threads"],
-      hiddenNavigationTabs: ["home"],
-      baseFontSize: 18,
-    });
-  });
-
-  it("loads legacy preferences when SQLite is unavailable", async () => {
-    mocks.setDatabaseFailures(true, true);
-    await mocks.setItemAsync("t3code.preferences", JSON.stringify({ baseFontSize: 17 }));
-
-    await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 17 });
-  });
-
-=======
->>>>>>> theirs
   it("falls back to secure storage when SQLite cannot save preferences", async () => {
     mocks.setDatabaseFailures(true, true);
     await expect(savePreferencesPatch({ baseFontSize: 19 })).resolves.toEqual({ baseFontSize: 19 });

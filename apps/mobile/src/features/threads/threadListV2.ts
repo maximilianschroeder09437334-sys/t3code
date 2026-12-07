@@ -13,15 +13,11 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import {
-<<<<<<< ours
   resolveChainPredecessorsByHeadKey,
   resolveLiveSuccessorsByThreadKey,
 } from "@t3tools/client-runtime/state/thread-supersession";
 import {
-||||||| base
-=======
   filterSearchableThreads,
->>>>>>> theirs
   threadSearchMatchKey,
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
@@ -207,16 +203,8 @@ export function layoutThreadListV2RowMenuActions(
         ...(input.reorder.length > 1
           ? [
               {
-<<<<<<< ours
                 id: "reorder-menu",
-                title: "Reorder",
-||||||| base
-                id: "arrange-menu",
-                title: "Arrange",
-=======
-                id: "arrange-menu",
-                title: resolve(msg({ context: "submenu for reordering threads" })`Arrange`),
->>>>>>> theirs
+                title: resolve(msg({ context: "submenu for reordering threads" })`Reorder`),
                 image: "arrow.up.arrow.down",
                 subactions: [...input.reorder],
               },
@@ -353,6 +341,26 @@ export function threadListV2RowAccessibilityLabel(
 
 export const resolveThreadListV2RowStatus = resolveThreadListRowStatus;
 
+/**
+ * A successor chain is one row: members nest under the head instead of listing, unless they still
+ * hold queued messages (like settled threads).
+ */
+function chainMemberTest(input: {
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly settlementEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  readonly queuedThreadKeys?: ReadonlySet<string>;
+}): (thread: EnvironmentThreadShell) => boolean {
+  const successors = resolveLiveSuccessorsByThreadKey(input.threads);
+  return (thread) => {
+    const key = `${thread.environmentId}:${thread.id}`;
+    return (
+      (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
+      successors.has(key) &&
+      input.queuedThreadKeys?.has(key) !== true
+    );
+  };
+}
+
 export function getThreadListV2OrderedSection(input: {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly section: "pinned" | "active";
@@ -364,38 +372,17 @@ export function getThreadListV2OrderedSection(input: {
   readonly queuedThreadKeys?: ReadonlySet<string>;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-<<<<<<< ours
-  const successors = resolveLiveSuccessorsByThreadKey(input.threads);
-  const threads = input.threads.filter((thread) => {
-    if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return false;
-    const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
-    // A successor chain is one row: members nest under the head instead of listing, unless they
-    // still hold queued messages (like settled threads).
-    if (
-      supportsSettlement &&
-      successors.has(`${thread.environmentId}:${thread.id}`) &&
-      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true
-    ) {
-      return false;
-    }
-    if (
-      supportsSettlement &&
-||||||| base
-  const threads = input.threads.filter((thread) => {
-    if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return false;
-    if (
-      (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
-=======
+  const isChainMember = chainMemberTest(input);
   const visible = filterVisibleThreadListThreads(input.threads, {
     delegatedUnderParent: input.delegatedUnderParent,
   });
   const threads = visible.filter((thread) => {
+    if (isChainMember(thread)) return false;
     const snoozed =
       (input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true) &&
       effectiveSnoozed(thread, { now: input.now });
     const settled =
       (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
->>>>>>> theirs
       thread.settledOverride === "settled" &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
     return (
@@ -801,8 +788,15 @@ export function buildThreadListV2Items(input: {
     : null;
   const projectFolders = input.projectFolders ?? null;
   const workingShelfEnabled = input.workingShelfEnabled === true && projectFolders === null;
+  const isChainMember = chainMemberTest(input);
+  const predecessorsByHeadKey = resolveChainPredecessorsByHeadKey(input.threads);
+  const chainMembers = filterVisibleThreadListThreads(input.threads.filter(isChainMember), {
+    environmentId: input.environmentId,
+    scopedProjectKeys,
+    delegatedUnderParent: input.delegatedUnderParent,
+  });
   const partition = partitionThreadList({
-    threads: input.threads,
+    threads: input.threads.filter((thread) => !isChainMember(thread)),
     now,
     environmentId: input.environmentId,
     scopedProjectKeys,
@@ -817,165 +811,12 @@ export function buildThreadListV2Items(input: {
     sortSettled: sortSettledThreadsReusingLast,
   });
 
-<<<<<<< ours
-  const workingShelfEnabled = input.workingShelfEnabled === true;
-  const pinned: EnvironmentThreadShell[] = [];
-  const active: EnvironmentThreadShell[] = [];
-  const working: EnvironmentThreadShell[] = [];
-  const settled: EnvironmentThreadShell[] = [];
-  const snoozed: EnvironmentThreadShell[] = [];
-  let nextSnoozeWakeAt: string | null = null;
-  const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  // A successor chain is one row: members nest under the head, whatever section the head is in.
-  const successors = resolveLiveSuccessorsByThreadKey(input.threads);
-  const predecessorsByHeadKey = resolveChainPredecessorsByHeadKey(input.threads);
-  const chainMembers: EnvironmentThreadShell[] = [];
-  const listedThreads = input.threads.filter(
-    (thread) =>
-      thread.archivedAt === null &&
-      isListedThreadLineage(thread.lineage) &&
-      (input.environmentId === null || thread.environmentId === input.environmentId) &&
-      (projectKeys === null || projectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
-  );
-  // The same matches as the command palette, typo fallback included. Only
-  // listed threads are ranked: a hidden exact match must not turn typos off.
-  const rankedMatches = query.length > 0 ? rankThreadsBySearch(listedThreads, query, nowMs) : null;
-  const matchingThreads = rankedMatches === null ? null : new Set(rankedMatches);
-  // Threads listed only because their messages match; only their rows show
-  // the message and open at it.
-  const contentOnlyThreadKeys = new Set<string>();
-  for (const thread of listedThreads) {
-    if (matchingThreads !== null && !matchingThreads.has(thread)) {
-      const key = threadSearchMatchKey({
-        environmentId: thread.environmentId,
-        threadId: thread.id,
-      });
-      if (input.matchedThreadKeys?.has(key) !== true) continue;
-      contentOnlyThreadKeys.add(key);
-    }
-    const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
-    const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;
-    if (
-      supportsSettlement &&
-      successors.has(`${thread.environmentId}:${thread.id}`) &&
-      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true
-    ) {
-      chainMembers.push(thread);
-      continue;
-    }
-    if (supportsSnooze && effectiveSnoozed(thread, { now })) {
-      snoozed.push(thread);
-      if (
-        thread.snoozedUntil != null &&
-        (nextSnoozeWakeAt === null ||
-          parseTimestampMs(thread.snoozedUntil) < parseTimestampMs(nextSnoozeWakeAt))
-      ) {
-        nextSnoozeWakeAt = thread.snoozedUntil;
-      }
-      continue;
-    }
-    const hasQueuedMessages =
-      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) === true;
-    if (supportsSettlement && thread.settledOverride === "settled" && !hasQueuedMessages) {
-      settled.push(thread);
-    } else if (thread.pinnedAt != null) {
-      pinned.push(thread);
-    } else if (workingShelfEnabled && (input.isWorking ?? isThreadWorking)(thread)) {
-      working.push(thread);
-    } else {
-      active.push(thread);
-    }
-  }
-
-  if (rankedMatches !== null) {
-||||||| base
-  const workingShelfEnabled = input.workingShelfEnabled === true;
-  const pinned: EnvironmentThreadShell[] = [];
-  const active: EnvironmentThreadShell[] = [];
-  const working: EnvironmentThreadShell[] = [];
-  const settled: EnvironmentThreadShell[] = [];
-  const snoozed: EnvironmentThreadShell[] = [];
-  let nextSnoozeWakeAt: string | null = null;
-  const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  const listedThreads = input.threads.filter(
-    (thread) =>
-      thread.archivedAt === null &&
-      isListedThreadLineage(thread.lineage) &&
-      (input.environmentId === null || thread.environmentId === input.environmentId) &&
-      (projectKeys === null || projectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
-  );
-  // The same matches as the command palette, typo fallback included. Only
-  // listed threads are ranked: a hidden exact match must not turn typos off.
-  const rankedMatches =
-    query.length > 0
-      ? rankSearchItems(listedThreads, (thread, options) =>
-          scoreThreadSearch(query, threadSearchSubject(thread, null), nowMs, {
-            ...options,
-            picks: false,
-          }),
-        ).map(({ item }) => item)
-      : null;
-  const matchingThreads = rankedMatches === null ? null : new Set(rankedMatches);
-  // Threads listed only because their messages match; only their rows show
-  // the message and open at it.
-  const contentOnlyThreadKeys = new Set<string>();
-  for (const thread of listedThreads) {
-    if (matchingThreads !== null && !matchingThreads.has(thread)) {
-      const key = threadSearchMatchKey({
-        environmentId: thread.environmentId,
-        threadId: thread.id,
-      });
-      if (input.matchedThreadKeys?.has(key) !== true) continue;
-      contentOnlyThreadKeys.add(key);
-    }
-    const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
-    const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;
-    if (supportsSnooze && effectiveSnoozed(thread, { now })) {
-      snoozed.push(thread);
-      if (
-        thread.snoozedUntil != null &&
-        (nextSnoozeWakeAt === null ||
-          parseTimestampMs(thread.snoozedUntil) < parseTimestampMs(nextSnoozeWakeAt))
-      ) {
-        nextSnoozeWakeAt = thread.snoozedUntil;
-      }
-      continue;
-    }
-    const hasQueuedMessages =
-      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) === true;
-    if (supportsSettlement && thread.settledOverride === "settled" && !hasQueuedMessages) {
-      settled.push(thread);
-    } else if (thread.pinnedAt != null) {
-      pinned.push(thread);
-    } else if (workingShelfEnabled && (input.isWorking ?? isThreadWorking)(thread)) {
-      working.push(thread);
-    } else {
-      active.push(thread);
-    }
-  }
-
-  if (rankedMatches !== null) {
-=======
   if (foldSearchQuery(input.searchQuery).length > 0) {
->>>>>>> theirs
     // Searching lists every match by rank across shelves, as the palette and
     // the web sidebar do, then threads listed for their messages in the
     // server's order. Each row keeps its shelf's look.
-<<<<<<< ours
-    const slim = new Set([...snoozed, ...settled, ...chainMembers]);
-    const snoozedThreads = new Set(snoozed);
-    const pinnedThreads = new Set(pinned);
-    const threadByKey = new Map(
-      listedThreads.map((thread) => [
-||||||| base
-    const slim = new Set([...snoozed, ...settled]);
-    const snoozedThreads = new Set(snoozed);
-    const pinnedThreads = new Set(pinned);
-    const threadByKey = new Map(
-      listedThreads.map((thread) => [
-=======
     const { titleMatches, contentMatches } = searchThreadList(
-      filterSearchableThreads(partition.searchableThreads),
+      filterSearchableThreads([...partition.searchableThreads, ...chainMembers]),
       input.searchQuery,
       input.matchedThreadKeys,
       Date.parse(now),
@@ -996,11 +837,14 @@ export function buildThreadListV2Items(input: {
     );
     const contentOnlyThreadKeys = new Set(
       contentMatches.map((thread) =>
->>>>>>> theirs
         threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
       ),
     );
-    const slim = new Set([...partition.snoozedThreads, ...partition.settledThreads]);
+    const slim = new Set([
+      ...partition.snoozedThreads,
+      ...partition.settledThreads,
+      ...chainMembers,
+    ]);
     const snoozedThreads = new Set(partition.snoozedThreads);
     const pinnedThreads = new Set(partition.pinnedThreads);
     const results = [...titleMatches, ...contentMatches];

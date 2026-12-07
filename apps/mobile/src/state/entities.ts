@@ -28,15 +28,11 @@ import {
 import { relabelThreadLinks } from "@t3tools/shared/threadLinksCopy";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-<<<<<<< ours
 import {
   makeThreadPredecessorsAtom,
   type ThreadPredecessorEntry,
 } from "@t3tools/client-runtime/state/thread-predecessors";
-||||||| base
-=======
 import { msg, useGT, useMessages } from "gt-react-native";
->>>>>>> theirs
 
 import { threadChipTargets } from "../lib/enrichedLinkPresentation";
 import { resolveProjectChipIcon } from "../lib/projectIcon";

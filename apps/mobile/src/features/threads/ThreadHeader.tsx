@@ -1,7 +1,4 @@
-<<<<<<< ours
 import { ThreadScreenOverlay } from "./ThreadScreenHost";
-||||||| base
-=======
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
@@ -14,7 +11,6 @@ import { shellEnvironment } from "../../state/shell";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 
->>>>>>> theirs
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
@@ -77,7 +73,6 @@ export function ThreadHeader(props: {
   const gt = useGT();
   const m = useMessages();
   const goBack = useWorkspaceBackNavigation();
-<<<<<<< ours
   const { startNewTask } = useAdaptiveWorkspaceLayout();
   const openHome = useOpenHome();
   const insets = useSafeAreaInsets();
@@ -87,6 +82,10 @@ export function ThreadHeader(props: {
   >(null);
   const [skipDismissAnimation, setSkipDismissAnimation] = useState(false);
   const [pendingDismissedAction, setPendingDismissedAction] = useState<(() => void) | null>(null);
+  const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const threadRef = {
     environmentId: EnvironmentId.make(String(props.gitControls.environmentId)),
     threadId: ThreadId.make(String(props.gitControls.threadId)),
@@ -154,48 +153,30 @@ export function ThreadHeader(props: {
           disabled: !props.gitControls.canOpenTerminal,
           onPress: openTerminal,
         },
-||||||| base
-  const { toggleAuxiliaryPane, startNewTask } = useAdaptiveWorkspaceLayout();
-  const { panes } = useWorkspacePaneState();
-  const gitMenu = useThreadGitMenuDefinition(props.gitControls);
-  const terminalMenu = threadTerminalMenu(props.gitControls);
-  const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const actions: AppBarAction[] = props.hasThreadCwd
-    ? [
-=======
-  const { toggleAuxiliaryPane, startNewTask } = useAdaptiveWorkspaceLayout();
-  const { panes } = useWorkspacePaneState();
-  const gitMenu = useThreadGitMenuDefinition(props.gitControls);
-  const terminalMenu = threadTerminalMenu(props.gitControls, m);
-  const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
-  const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const actions: AppBarAction[] = props.hasThreadCwd
-    ? [
->>>>>>> theirs
         {
-<<<<<<< ours
           ...sideViewAction,
-||||||| base
-          accessibilityLabel: filesVisible ? "Close files" : "Open files",
-          icon: "folder",
-          selected: filesVisible,
-          disabled: !props.gitControls.canOpenFiles,
-          separateBackground: false,
-          onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
-=======
-          accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
-          icon: "folder",
-          selected: filesVisible,
-          disabled: !props.gitControls.canOpenFiles,
-          separateBackground: false,
-          onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
->>>>>>> theirs
         },
-<<<<<<< ours
       ];
+  if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
+    actions.push({
+      accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
+      icon: "desktopcomputer",
+      subtitle: serverConfig.environment.label,
+      overflowOnly: true,
+      disabled: !canOperate,
+      onPress: async () => {
+        if (!props.cwd || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+          return;
+        const result = await openInEditor({
+          environmentId,
+          input: { cwd: props.cwd, editor: "devin" },
+        });
+        if (AsyncResult.isFailure(result)) {
+          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
+        }
+      },
+    });
+  }
   const menus: AppBarMenu[] = [];
   const dismiss = () => setSheet(null);
   const completeDismiss = (action = pendingDismissedAction) => {
@@ -622,38 +603,8 @@ export function ThreadHeader(props: {
       )}
     </View>
   );
-||||||| base
-      ]
-    : [];
-  const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
-=======
-      ]
-    : [];
-  if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
-    actions.push({
-      accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
-      icon: "desktopcomputer",
-      subtitle: serverConfig.environment.label,
-      overflowOnly: true,
-      disabled: !canOperate,
-      onPress: async () => {
-        if (!props.cwd || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
-          return;
-        const result = await openInEditor({
-          environmentId,
-          input: { cwd: props.cwd, editor: "devin" },
-        });
-        if (AsyncResult.isFailure(result)) {
-          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
-        }
-      },
-    });
-  }
-  const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
->>>>>>> theirs
 
   return (
-<<<<<<< ours
     <>
       <AppBar
         title={props.title}
@@ -664,7 +615,7 @@ export function ThreadHeader(props: {
         backInSplitView={
           props.onReturnToThread
             ? {
-                accessibilityLabel: "Return to chat",
+                accessibilityLabel: gt`Return to chat`,
                 icon: "chevron.left",
                 onPress: props.onReturnToThread,
               }
@@ -688,44 +639,5 @@ export function ThreadHeader(props: {
         </Modal>
       )}
     </>
-||||||| base
-    <AppBar
-      title={props.title}
-      subtitle={props.subtitle}
-      onBackToList={goBack}
-      onCompose={props.draft ? undefined : startNewTask}
-      backInSplitView={
-        props.onReturnToThread
-          ? {
-              accessibilityLabel: "Return to chat",
-              icon: "chevron.left",
-              onPress: props.onReturnToThread,
-            }
-          : undefined
-      }
-      actions={actions}
-      menus={menus}
-      hideBottomBorder
-    />
-=======
-    <AppBar
-      title={props.title}
-      subtitle={props.subtitle}
-      onBackToList={goBack}
-      onCompose={props.draft ? undefined : startNewTask}
-      backInSplitView={
-        props.onReturnToThread
-          ? {
-              accessibilityLabel: gt`Return to chat`,
-              icon: "chevron.left",
-              onPress: props.onReturnToThread,
-            }
-          : undefined
-      }
-      actions={actions}
-      menus={menus}
-      hideBottomBorder
-    />
->>>>>>> theirs
   );
 }

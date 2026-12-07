@@ -145,7 +145,6 @@ import {
   type ThreadUnavailableReason,
 } from "./thread-route-hydration";
 import { ThreadHeader } from "./ThreadHeader";
-<<<<<<< ours
 import { ThreadPreviewRoute } from "./thread-preview-route";
 import { InlineThreadFilesPane } from "./InlineSidePanelNavigator";
 import { BrowserPreviewInline } from "../browser/BrowserPreviewRouteScreen";
@@ -157,12 +156,7 @@ import {
 } from "./mobileSidePanelStore";
 import { ThreadTerminalRouteScreen } from "../terminal/ThreadTerminalRouteScreen";
 import { DevicePreviewScreen } from "../devices/DevicePreviewRouteScreen";
-import { resumeThread } from "./resume-thread";
-||||||| base
-import { resumeThread } from "./resume-thread";
-=======
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
->>>>>>> theirs
 import {
   useAndroidWorkspaceBack,
   useWorkspaceBackNavigation,
@@ -173,7 +167,6 @@ import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-<<<<<<< ours
 import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ThreadAgentsSheet } from "./ThreadAgentsSheet";
 import { ThreadPullRequestsSheet } from "./ThreadPullRequestsSheet";
@@ -181,13 +174,10 @@ import {
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
 } from "@t3tools/client-runtime/state/context-window";
-||||||| base
-=======
 import {
   forgetWorkspaceThread,
   workspaceThreadReopening,
 } from "../layout/workspace/workspace-selection-store";
->>>>>>> theirs
 
 function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -707,7 +697,9 @@ function ThreadRouteHeader(
     : null;
   const subtitle =
     statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
-  return <ThreadHeader {...headerProps} subtitle={subtitle} />;
+  return (
+    <ThreadHeader {...headerProps} environmentLabel={environmentLabel} subtitle={subtitle} />
+  );
 }
 
 function ThreadRouteContent(
@@ -742,7 +734,6 @@ function ThreadRouteContent(
   );
   const selectedThreadDetailState = props.selectedThreadDetailState;
   const selectedThreadDetail = Option.getOrNull(selectedThreadDetailState.data);
-<<<<<<< ours
   const selectedStructure = useQuietThreadStructure(selectedThreadDetailRef);
   const threadAgents = useThreadTurnSubagents(
     selectedThread
@@ -785,12 +776,7 @@ function ThreadRouteContent(
   const handoffReturnInFlight = useRef(false);
   const [returningHandoff, setReturningHandoff] = useState(false);
   const [failedHandoffReturn, setFailedHandoffReturn] = useState<string | null>(null);
-  const { selectedThreadCwd } = useSelectedThreadWorktree();
-||||||| base
-  const { selectedThreadCwd } = useSelectedThreadWorktree();
-=======
   const { selectedThreadCwd, selectedThreadWorktreePath } = useSelectedThreadWorktree();
->>>>>>> theirs
   const startSideChat = useStartSideChat();
   const missingWorkspace = useMissingWorkspace(selectedThread);
   const composer = useThreadComposerState({
@@ -1497,462 +1483,6 @@ function ThreadRouteContent(
     selectedThreadDetail.runs.findLast((run) => run.workspacePreparation !== undefined)
       ?.workspacePreparation?.type === "worktree";
   const serverConfig = routeEnvironmentRuntime?.serverConfig ?? null;
-<<<<<<< ours
-  const renderThreadRouteBody = () => (
-    <>
-      <GitActionProgressOverlay
-        progress={gitActionProgress}
-        onDismiss={dismissGitActionResult}
-        onOpenPullRequest={openPullRequest}
-      />
-
-      <>
-        <ThreadScreenBinding
-          header={
-            <>
-              {props.inspectorPresentation ? null : (
-                <ThreadHeader
-                  title={selectedThread.title}
-                  subtitle={threadSyncLabel ?? headerSubtitle}
-                  environmentLabel={selectedEnvironmentConnection?.environmentLabel}
-                  contextUsage={
-                    activeContextUsage
-                      ? {
-                          usedTokens: activeContextUsage.usedTokens,
-                          maxTokens: activeContextUsage.maxTokens ?? null,
-                        }
-                      : null
-                  }
-                  contextPercentage={activeContextUsage?.usedPercentage ?? null}
-                  gitControls={threadGitControlProps}
-                  hasThreadCwd={selectedThreadCwd !== null}
-                  inspectorMode={inspectorMode}
-                  onOpenFilesInspector={handleOpenFilesInspector}
-                  onOpenGitInspector={handleOpenGitInspector}
-                  previousAgentCount={threadAgents?.settledCount ?? 0}
-                  canOpenBrowser={serverConfig?.environment.capabilities.serverBrowser === true}
-                  onOpenBrowserPreview={() =>
-                    navigation.navigate("ThreadBrowserPreview", {
-                      environmentId: selectedThread.environmentId,
-                      threadId: selectedThread.id,
-                    })
-                  }
-                  onStartNewSideChat={async () => {
-                    let tab: MobileSidePanelTabId | null = null;
-                    const created = await startSideChat(
-                      scopeThreadRef(selectedThread.environmentId, selectedThread.id),
-                      undefined,
-                      undefined,
-                      {
-                        onCreated: (target) => {
-                          tab = `side-chat:${target.threadId}`;
-                        },
-                      },
-                    );
-                    return created ? tab : null;
-                  }}
-                  renderSidePanelSurface={(tab) => {
-                    const parentSurfaceKey = `${String(selectedThread.environmentId)}:${String(selectedThread.id)}`;
-                    const closeTab = () => mobileSidePanelStore.close(parentSurfaceKey, tab);
-                    if (tab === "browser") {
-                      return (
-                        <BrowserPreviewInline
-                          environmentId={String(selectedThread.environmentId)}
-                          threadId={String(selectedThread.id)}
-                        />
-                      );
-                    }
-                    if (tab === "files") {
-                      return selectedThreadCwd ? (
-                        <InlineThreadFilesPane
-                          cwd={selectedThreadCwd}
-                          environmentId={selectedThread.environmentId}
-                          threadId={String(selectedThread.id)}
-                          projectName={selectedThreadProject?.title ?? "Files"}
-                        />
-                      ) : null;
-                    }
-                    if (tab === "diff") return renderGitInspector();
-                    if (tab === "pull-request" || tab === "linked-pull-requests") {
-                      return (
-                        <ThreadPullRequestsSheet
-                          route={{
-                            params: {
-                              environmentId: String(selectedThread.environmentId),
-                              threadId: String(selectedThread.id),
-                            },
-                          }}
-                          onCloseInline={closeTab}
-                        />
-                      );
-                    }
-                    if (tab === "terminal") {
-                      return (
-                        <ThreadTerminalRouteScreen
-                          route={{
-                            params: {
-                              environmentId: String(selectedThread.environmentId),
-                              threadId: String(selectedThread.id),
-                              terminalId: threadGitControlProps.terminalSessions[0]?.terminalId,
-                            },
-                          }}
-                          onCloseInline={closeTab}
-                        />
-                      );
-                    }
-                    if (tab === "device") {
-                      return (
-                        <DevicePreviewScreen
-                          environmentId={selectedThread.environmentId}
-                          threadId={selectedThread.id}
-                          onClose={closeTab}
-                          keepOpenWhenEmpty
-                        />
-                      );
-                    }
-                    if (tab === "lineage") {
-                      return (
-                        <ThreadAgentsSheet
-                          route={{
-                            params: {
-                              environmentId: selectedThread.environmentId,
-                              threadId: selectedThread.id,
-                            },
-                          }}
-                          onCloseInline={closeTab}
-                          onOpenChildThread={(child) =>
-                            mobileSidePanelStore.open(
-                              parentSurfaceKey,
-                              mobileAgentTabId(String(child.environmentId), String(child.threadId)),
-                            )
-                          }
-                        />
-                      );
-                    }
-                    const childTarget = mobileSidePanelThreadTarget(
-                      tab,
-                      String(selectedThread.environmentId),
-                    );
-                    if (childTarget) {
-                      return (
-                        <ThreadPreviewRoute
-                          key={`${childTarget.environmentId}:${childTarget.threadId}`}
-                          environmentId={childTarget.environmentId}
-                          threadId={childTarget.threadId}
-                        >
-                          {(route) => (
-                            <ThreadRouteScreen
-                              key={`${route.params.environmentId}:${route.params.threadId}`}
-                              route={route}
-                              inspectorPresentation={{ onClose: closeTab }}
-                            />
-                          )}
-                        </ThreadPreviewRoute>
-                      );
-                    }
-                    return null;
-                  }}
-                  onOpenLineage={() => {
-                    if (selectedThread) {
-                      navigation.navigate("ThreadAgents", {
-                        environmentId: selectedThread.environmentId,
-                        threadId: selectedThread.id,
-                      });
-                    }
-                  }}
-                  onReturnToThread={props.onReturnToThread}
-                />
-              )}
-              {handoffRecovery !== null ? (
-                <View className="mx-3 mb-2 gap-2 rounded-xl border border-border bg-card-alt p-3">
-                  <Text accessibilityLiveRegion="polite" className="text-sm text-foreground">
-                    {handoffRecovery.reason}
-                  </Text>
-                  <Text className="text-xs text-foreground-secondary">
-                    Original: {handoffRecovery.originalTitle}
-                    {"\n"}
-                    Replacement: {handoffSuccessor?.title ?? handoffRecovery.successorRef.threadId}
-                  </Text>
-                  {handoffRecovery.action !== null ? (
-                    <Button
-                      label="Return to original thread"
-                      tone="secondary"
-                      disabled={routeConnectionState !== "connected" || returningHandoff}
-                      onPress={async () => {
-                        const action = handoffRecovery.action;
-                        if (
-                          action === null ||
-                          handoffReturnKey === null ||
-                          routeConnectionState !== "connected" ||
-                          handoffReturnInFlight.current ||
-                          !readEnvironmentScope(action.environmentId, AuthOrchestrationOperateScope)
-                        )
-                          return;
-                        handoffReturnInFlight.current = true;
-                        setReturningHandoff(true);
-                        setFailedHandoffReturn(null);
-                        try {
-                          const result = await reverseHandoff(action);
-                          if (AsyncResult.isSuccess(result)) {
-                            if (!navigation.isFocused()) return;
-                            openOriginalThread({
-                              environmentId: action.environmentId,
-                              threadId: result.value,
-                            });
-                          } else {
-                            setFailedHandoffReturn(handoffReturnKey);
-                          }
-                        } finally {
-                          handoffReturnInFlight.current = false;
-                          setReturningHandoff(false);
-                        }
-                      }}
-                    />
-                  ) : null}
-                  {handoffReturnKey !== null && failedHandoffReturn === handoffReturnKey ? (
-                    <Text
-                      accessibilityLiveRegion="polite"
-                      className="text-xs text-foreground-secondary"
-                    >
-                      Could not return. Try again if Return is still available.
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
-            </>
-          }
-          canOperateThread={canOperateThread}
-          selectedThread={selectedThreadWithDraftSettings ?? selectedThread}
-          selectedThreadDetailRef={selectedThreadDetailRef}
-          contentPresentation={contentPresentation}
-          screenTone={connectionTone(
-            routeConnectionState,
-            routeEnvironmentRuntime?.connectionAwaitingApproval === true,
-          )}
-          connectionError={routeConnectionError}
-          environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
-          feedbackSubmissions={composer.feedbackSubmissions}
-          onDismissFeedback={composer.dismissFeedback}
-          selectedThreadFeed={composer.selectedThreadFeed}
-          pendingHandoff={composer.pendingHandoff}
-          activityRun={composer.selectedThreadActivityRun}
-          activeWorkStartedAt={
-            creationState?.kind === "preparing" ||
-            (worktreeSetup !== null && setupTurnStartedAt === null)
-              ? null
-              : composer.activeWorkStartedAt
-          }
-          isCompacting={composer.isCompacting}
-          compactBeforeSend={composer.compactBeforeSend}
-          runlessWorkActive={composer.runlessWorkActive}
-          extensionStatuses={composer.extensionStatuses}
-          providerSubagentStatus={composer.providerSubagentStatus}
-          creationState={creationState}
-          setupWorkingStartedAt={
-            composer.activeWorkStartedAt !== null &&
-            worktreeSetupSnapshot !== null &&
-            composer.selectedThreadFeed.filter(
-              (entry) => entry.type === "message" && entry.message.role === "user",
-            ).length <= 1
-              ? composer.activeWorkStartedAt
-              : null
-          }
-          worktreeSetup={
-            worktreeSetup
-              ? {
-                  snapshot: worktreeSetup,
-                  turnStartedAt: setupTurnStartedAt,
-                  working: composer.activeWorkStartedAt !== null,
-                  turnStarted: setupTurnStartedAt !== null,
-                  onCancel: handleCancelWorktreeSetup,
-                  onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
-                }
-              : null
-          }
-          activePendingApproval={requests.activePendingApproval}
-          activePendingApprovals={requests.activePendingApprovals}
-          respondingApprovalId={requests.respondingApprovalId}
-          activePendingUserInput={requests.activePendingUserInput}
-          activePendingUserInputDrafts={requests.activePendingUserInputDrafts}
-          activePendingUserInputAnswers={requests.activePendingUserInputAnswers}
-          respondingUserInputId={requests.respondingUserInputId}
-          connectionStateLabel={routeConnectionState}
-          connectionAwaitingApproval={routeEnvironmentRuntime?.connectionAwaitingApproval === true}
-          historyControls={historyControls}
-          activeThreadBusy={composer.activeThreadBusy}
-          canStopThread={awaitingBootstrapTurn || composer.interruptibleRunId !== null}
-          queuedRunEdit={composer.queuedRunEdit}
-          composerDraftKey={composer.composerDraftKey}
-          followUpBehavior={composer.followUpBehavior}
-          canSteerActiveTurn={composer.canSteerActiveTurn}
-          isSavingQueuedEdit={composer.isSavingQueuedEdit}
-          onCancelQueuedRunEdit={composer.cancelQueuedRunEdit}
-          onRemoveQueuedEditAttachment={composer.onRemoveQueuedEditAttachment}
-          environmentId={selectedThread.environmentId}
-          projectWorkspaceRoot={selectedThreadProject?.workspaceRoot ?? null}
-          threadCwd={selectedThreadCwd}
-          selectedThreadQueueCount={composer.selectedThreadQueueCount}
-          queuedMessages={
-            selectedThreadCreation && selectedThreadCreation.outcome?.kind !== "delivered"
-              ? [selectedThreadCreation.message, ...composer.selectedThreadQueuedMessages]
-              : composer.selectedThreadQueuedMessages
-          }
-          dispatchingMessageId={composer.dispatchingQueuedMessageId}
-          layoutVariant={layout.variant}
-          usesAutomaticContentInsets={usesNativeHeaderGlass}
-          onOpenConnectionEditor={handleOpenConnectionEditor}
-          onChangeDraftMessage={composer.onChangeDraftMessage}
-          onPickDraftMedia={composer.onPickDraftMedia}
-          onPickDraftFiles={composer.onPickDraftFiles}
-          onNativePasteImages={composer.onNativePasteImages}
-          onNativePasteText={composer.onNativePasteText}
-          onRemoveDraftImage={composer.onRemoveDraftImage}
-          serverConfig={serverConfig}
-          onStopThread={awaitingBootstrapTurn ? handleCancelWorktreeSetup : handleStopThread}
-          onResumeQueue={composer.canResume ? handleResumeQueue : null}
-          onSendMessage={composer.onSendMessage}
-          offersSideChat={composer.sideChatUnavailableReason === null}
-          onReconnectEnvironment={handleReconnectEnvironment}
-          canSwitchThreadProvider={composer.canSwitchThreadProvider}
-          onRespondToApproval={requests.onRespondToApproval}
-          onSelectUserInputOption={requests.onSelectUserInputOption}
-          onChangeUserInputCustomAnswer={requests.onChangeUserInputCustomAnswer}
-          onSubmitUserInput={requests.onSubmitUserInput}
-          onDismissUserInput={requests.onDismissUserInput}
-        />
-      </>
-    </>
-  );
-
-||||||| base
-  const renderThreadRouteBody = () => (
-    <>
-      <GitActionProgressOverlay
-        progress={gitActionProgress}
-        onDismiss={dismissGitActionResult}
-        onOpenPullRequest={openPullRequest}
-      />
-
-      <>
-        <ThreadScreenBinding
-          header={
-            props.inspectorPresentation ? null : (
-              <ThreadHeader
-                title={selectedThread.title}
-                subtitle={threadSyncLabel ?? headerSubtitle}
-                gitControls={threadGitControlProps}
-                hasThreadCwd={selectedThreadCwd !== null}
-                inspectorMode={inspectorMode}
-                onOpenFilesInspector={handleOpenFilesInspector}
-                onReturnToThread={props.onReturnToThread}
-              />
-            )
-          }
-          canOperateThread={canOperateThread}
-          selectedThread={selectedThreadWithDraftSettings ?? selectedThread}
-          selectedThreadDetailRef={selectedThreadDetailRef}
-          contentPresentation={contentPresentation}
-          screenTone={connectionTone(
-            routeConnectionState,
-            routeEnvironmentRuntime?.connectionAwaitingApproval === true,
-          )}
-          connectionError={routeConnectionError}
-          environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
-          feedbackSubmissions={composer.feedbackSubmissions}
-          onDismissFeedback={composer.dismissFeedback}
-          selectedThreadFeed={composer.selectedThreadFeed}
-          pendingHandoff={composer.pendingHandoff}
-          activityRun={composer.selectedThreadActivityRun}
-          activeWorkStartedAt={
-            creationState?.kind === "preparing" ||
-            (worktreeSetup !== null && setupTurnStartedAt === null)
-              ? null
-              : composer.activeWorkStartedAt
-          }
-          isCompacting={composer.isCompacting}
-          compactBeforeSend={composer.compactBeforeSend}
-          runlessWorkActive={composer.runlessWorkActive}
-          extensionStatuses={composer.extensionStatuses}
-          providerSubagentStatus={composer.providerSubagentStatus}
-          creationState={creationState}
-          setupWorkingStartedAt={
-            composer.activeWorkStartedAt !== null &&
-            worktreeSetupSnapshot !== null &&
-            composer.selectedThreadFeed.filter(
-              (entry) => entry.type === "message" && entry.message.role === "user",
-            ).length <= 1
-              ? composer.activeWorkStartedAt
-              : null
-          }
-          worktreeSetup={
-            worktreeSetup
-              ? {
-                  snapshot: worktreeSetup,
-                  turnStartedAt: setupTurnStartedAt,
-                  working: composer.activeWorkStartedAt !== null,
-                  turnStarted: setupTurnStartedAt !== null,
-                  onCancel: handleCancelWorktreeSetup,
-                  onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
-                }
-              : null
-          }
-          activePendingApproval={requests.activePendingApproval}
-          activePendingApprovals={requests.activePendingApprovals}
-          respondingApprovalId={requests.respondingApprovalId}
-          activePendingUserInput={requests.activePendingUserInput}
-          activePendingUserInputDrafts={requests.activePendingUserInputDrafts}
-          activePendingUserInputAnswers={requests.activePendingUserInputAnswers}
-          respondingUserInputId={requests.respondingUserInputId}
-          connectionStateLabel={routeConnectionState}
-          connectionAwaitingApproval={routeEnvironmentRuntime?.connectionAwaitingApproval === true}
-          historyControls={historyControls}
-          activeThreadBusy={composer.activeThreadBusy}
-          canStopThread={awaitingBootstrapTurn || composer.interruptibleRunId !== null}
-          queuedRunEdit={composer.queuedRunEdit}
-          composerDraftKey={composer.composerDraftKey}
-          followUpBehavior={composer.followUpBehavior}
-          canSteerActiveTurn={composer.canSteerActiveTurn}
-          isSavingQueuedEdit={composer.isSavingQueuedEdit}
-          onCancelQueuedRunEdit={composer.cancelQueuedRunEdit}
-          onRemoveQueuedEditAttachment={composer.onRemoveQueuedEditAttachment}
-          environmentId={selectedThread.environmentId}
-          projectWorkspaceRoot={selectedThreadProject?.workspaceRoot ?? null}
-          threadCwd={selectedThreadCwd}
-          selectedThreadQueueCount={composer.selectedThreadQueueCount}
-          queuedMessages={
-            selectedThreadCreation && selectedThreadCreation.outcome?.kind !== "delivered"
-              ? [selectedThreadCreation.message, ...composer.selectedThreadQueuedMessages]
-              : composer.selectedThreadQueuedMessages
-          }
-          dispatchingMessageId={composer.dispatchingQueuedMessageId}
-          layoutVariant={layout.variant}
-          usesAutomaticContentInsets={usesNativeHeaderGlass}
-          onOpenConnectionEditor={handleOpenConnectionEditor}
-          onChangeDraftMessage={composer.onChangeDraftMessage}
-          onPickDraftMedia={composer.onPickDraftMedia}
-          onPickDraftFiles={composer.onPickDraftFiles}
-          onNativePasteImages={composer.onNativePasteImages}
-          onNativePasteText={composer.onNativePasteText}
-          onRemoveDraftImage={composer.onRemoveDraftImage}
-          serverConfig={serverConfig}
-          onStopThread={awaitingBootstrapTurn ? handleCancelWorktreeSetup : handleStopThread}
-          onResumeQueue={composer.canResume ? handleResumeQueue : null}
-          onSendMessage={composer.onSendMessage}
-          offersSideChat={composer.sideChatUnavailableReason === null}
-          onReconnectEnvironment={handleReconnectEnvironment}
-          canSwitchThreadProvider={composer.canSwitchThreadProvider}
-          onRespondToApproval={requests.onRespondToApproval}
-          onSelectUserInputOption={requests.onSelectUserInputOption}
-          onChangeUserInputCustomAnswer={requests.onChangeUserInputCustomAnswer}
-          onSubmitUserInput={requests.onSubmitUserInput}
-          onDismissUserInput={requests.onDismissUserInput}
-        />
-      </>
-    </>
-  );
-
-=======
->>>>>>> theirs
   return (
     <>
       {inspectorHeader}
@@ -1974,21 +1504,220 @@ function ThreadRouteContent(
       />
       <ThreadScreenBinding
         header={
-          props.inspectorPresentation ? null : (
-            <ThreadRouteHeader
-              title={selectedThread.title}
-              project={selectedThreadProject}
-              statusLabel={threadStatusLabel}
-              environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
-              originLabel={headerOriginLabel}
-              gitControls={threadGitControlProps}
-              hasThreadCwd={selectedThreadCwd !== null}
-              cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
-              inspectorMode={inspectorMode}
-              onOpenFilesInspector={handleOpenFilesInspector}
-              onReturnToThread={props.onReturnToThread}
-            />
-          )
+          <>
+            {props.inspectorPresentation ? null : (
+              <ThreadRouteHeader
+                title={selectedThread.title}
+                project={selectedThreadProject}
+                statusLabel={threadStatusLabel}
+                environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
+                originLabel={headerOriginLabel}
+                contextUsage={
+                  activeContextUsage
+                    ? {
+                        usedTokens: activeContextUsage.usedTokens,
+                        maxTokens: activeContextUsage.maxTokens ?? null,
+                      }
+                    : null
+                }
+                contextPercentage={activeContextUsage?.usedPercentage ?? null}
+                gitControls={threadGitControlProps}
+                hasThreadCwd={selectedThreadCwd !== null}
+                cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
+                inspectorMode={inspectorMode}
+                onOpenFilesInspector={handleOpenFilesInspector}
+              onOpenGitInspector={handleOpenGitInspector}
+              previousAgentCount={threadAgents?.settledCount ?? 0}
+              canOpenBrowser={serverConfig?.environment.capabilities.serverBrowser === true}
+              onOpenBrowserPreview={() =>
+                navigation.navigate("ThreadBrowserPreview", {
+                  environmentId: selectedThread.environmentId,
+                  threadId: selectedThread.id,
+                })
+              }
+              onStartNewSideChat={async () => {
+                let tab: MobileSidePanelTabId | null = null;
+                const created = await startSideChat(
+                  scopeThreadRef(selectedThread.environmentId, selectedThread.id),
+                  undefined,
+                  undefined,
+                  {
+                    onCreated: (target) => {
+                      tab = `side-chat:${target.threadId}`;
+                    },
+                  },
+                );
+                return created ? tab : null;
+              }}
+              renderSidePanelSurface={(tab) => {
+                const parentSurfaceKey = `${String(selectedThread.environmentId)}:${String(selectedThread.id)}`;
+                const closeTab = () => mobileSidePanelStore.close(parentSurfaceKey, tab);
+                if (tab === "browser") {
+                  return (
+                    <BrowserPreviewInline
+                      environmentId={String(selectedThread.environmentId)}
+                      threadId={String(selectedThread.id)}
+                    />
+                  );
+                }
+                if (tab === "files") {
+                  return selectedThreadCwd ? (
+                    <InlineThreadFilesPane
+                      cwd={selectedThreadCwd}
+                      environmentId={selectedThread.environmentId}
+                      threadId={String(selectedThread.id)}
+                      projectName={selectedThreadProject?.title ?? "Files"}
+                    />
+                  ) : null;
+                }
+                if (tab === "diff") return renderGitInspector();
+                if (tab === "pull-request" || tab === "linked-pull-requests") {
+                  return (
+                    <ThreadPullRequestsSheet
+                      route={{
+                        params: {
+                          environmentId: String(selectedThread.environmentId),
+                          threadId: String(selectedThread.id),
+                        },
+                      }}
+                      onCloseInline={closeTab}
+                    />
+                  );
+                }
+                if (tab === "terminal") {
+                  return (
+                    <ThreadTerminalRouteScreen
+                      route={{
+                        params: {
+                          environmentId: String(selectedThread.environmentId),
+                          threadId: String(selectedThread.id),
+                          terminalId: threadGitControlProps.terminalSessions[0]?.terminalId,
+                        },
+                      }}
+                      onCloseInline={closeTab}
+                    />
+                  );
+                }
+                if (tab === "device") {
+                  return (
+                    <DevicePreviewScreen
+                      environmentId={selectedThread.environmentId}
+                      threadId={selectedThread.id}
+                      onClose={closeTab}
+                      keepOpenWhenEmpty
+                    />
+                  );
+                }
+                if (tab === "lineage") {
+                  return (
+                    <ThreadAgentsSheet
+                      route={{
+                        params: {
+                          environmentId: selectedThread.environmentId,
+                          threadId: selectedThread.id,
+                        },
+                      }}
+                      onCloseInline={closeTab}
+                      onOpenChildThread={(child) =>
+                        mobileSidePanelStore.open(
+                          parentSurfaceKey,
+                          mobileAgentTabId(String(child.environmentId), String(child.threadId)),
+                        )
+                      }
+                    />
+                  );
+                }
+                const childTarget = mobileSidePanelThreadTarget(
+                  tab,
+                  String(selectedThread.environmentId),
+                );
+                if (childTarget) {
+                  return (
+                    <ThreadPreviewRoute
+                      key={`${childTarget.environmentId}:${childTarget.threadId}`}
+                      environmentId={childTarget.environmentId}
+                      threadId={childTarget.threadId}
+                    >
+                      {(route) => (
+                        <ThreadRouteScreen
+                          key={`${route.params.environmentId}:${route.params.threadId}`}
+                          route={route}
+                          inspectorPresentation={{ onClose: closeTab }}
+                        />
+                      )}
+                    </ThreadPreviewRoute>
+                  );
+                }
+                return null;
+              }}
+              onOpenLineage={() => {
+                if (selectedThread) {
+                  navigation.navigate("ThreadAgents", {
+                    environmentId: selectedThread.environmentId,
+                    threadId: selectedThread.id,
+                  });
+                }
+              }}
+                onReturnToThread={props.onReturnToThread}
+              />
+            )}
+            {handoffRecovery !== null ? (
+              <View className="mx-3 mb-2 gap-2 rounded-xl border border-border bg-card-alt p-3">
+                <Text accessibilityLiveRegion="polite" className="text-sm text-foreground">
+                  {handoffRecovery.reason}
+                </Text>
+                <Text className="text-xs text-foreground-secondary">
+                  Original: {handoffRecovery.originalTitle}
+                  {"\n"}
+                  Replacement: {handoffSuccessor?.title ?? handoffRecovery.successorRef.threadId}
+                </Text>
+                {handoffRecovery.action !== null ? (
+                  <Button
+                    label="Return to original thread"
+                    tone="secondary"
+                    disabled={routeConnectionState !== "connected" || returningHandoff}
+                    onPress={async () => {
+                      const action = handoffRecovery.action;
+                      if (
+                        action === null ||
+                        handoffReturnKey === null ||
+                        routeConnectionState !== "connected" ||
+                        handoffReturnInFlight.current ||
+                        !readEnvironmentScope(action.environmentId, AuthOrchestrationOperateScope)
+                      )
+                        return;
+                      handoffReturnInFlight.current = true;
+                      setReturningHandoff(true);
+                      setFailedHandoffReturn(null);
+                      try {
+                        const result = await reverseHandoff(action);
+                        if (AsyncResult.isSuccess(result)) {
+                          if (!navigation.isFocused()) return;
+                          openOriginalThread({
+                            environmentId: action.environmentId,
+                            threadId: result.value,
+                          });
+                        } else {
+                          setFailedHandoffReturn(handoffReturnKey);
+                        }
+                      } finally {
+                        handoffReturnInFlight.current = false;
+                        setReturningHandoff(false);
+                      }
+                    }}
+                  />
+                ) : null}
+                {handoffReturnKey !== null && failedHandoffReturn === handoffReturnKey ? (
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    className="text-xs text-foreground-secondary"
+                  >
+                    Could not return. Try again if Return is still available.
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </>
         }
         canOperateThread={canOperateThread}
         selectedThread={selectedThreadWithDraftSettings ?? selectedThread}

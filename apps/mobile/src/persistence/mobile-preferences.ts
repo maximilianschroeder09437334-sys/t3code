@@ -189,15 +189,11 @@ export interface Preferences {
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
   readonly dismissedDatabaseStorageNotices?: readonly string[];
-<<<<<<< ours
   /** The server version this device last saw per environment, so an update toast shows once. */
   readonly lastSeenServerVersions?: Readonly<Record<string, string>>;
-||||||| base
-=======
   /** Per host, when the newest T3 Connect device this phone has announced first signed in. */
   readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
   readonly hostPressureDismissals?: HostPressureDismissals;
->>>>>>> theirs
   /** Hardware-keyboard Return behavior in the composer. */
   readonly composerEnterBehavior?: ComposerEnterBehavior;
   readonly followUpBehavior?: FollowUpBehavior;
@@ -229,13 +225,9 @@ export interface Preferences {
   readonly threadSearchHistory?: ReadonlyArray<string>;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
-<<<<<<< ours
   readonly usageEstimate?: UsageEstimatePreferences;
-||||||| base
-=======
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
->>>>>>> theirs
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -326,13 +318,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
     dismissedDatabaseStorageNotices?: readonly string[];
-<<<<<<< ours
     lastSeenServerVersions?: Readonly<Record<string, string>>;
-||||||| base
-=======
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
     hostPressureDismissals?: HostPressureDismissals;
->>>>>>> theirs
     composerEnterBehavior?: ComposerEnterBehavior;
     followUpBehavior?: FollowUpBehavior;
     streamingHapticsEnabled?: boolean;
@@ -356,13 +344,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadSearchHistory?: ReadonlyArray<string>;
     pullRequestListFilters?: PullRequestListPreferences;
     workspaceSelections?: WorkspaceSelections;
-<<<<<<< ours
     usageEstimate?: UsageEstimatePreferences;
-||||||| base
-=======
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
->>>>>>> theirs
   } = {};
 
   if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
@@ -468,7 +452,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
       (value): value is string => typeof value === "string",
     );
   }
-<<<<<<< ours
   if (
     typeof parsed.lastSeenServerVersions === "object" &&
     parsed.lastSeenServerVersions !== null &&
@@ -480,8 +463,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
       ),
     );
   }
-||||||| base
-=======
   if (
     typeof parsed.connectDevicesSeenThrough === "object" &&
     parsed.connectDevicesSeenThrough !== null
@@ -496,7 +477,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.hostPressureDismissals =
       parsed.hostPressureDismissals.filter(isHostPressureDismissal);
   }
->>>>>>> theirs
   if (parsed.composerEnterBehavior === "send" || parsed.composerEnterBehavior === "newline") {
     preferences.composerEnterBehavior = parsed.composerEnterBehavior;
   }
@@ -592,19 +572,15 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (isWorkspaceSelections(parsed.workspaceSelections)) {
     preferences.workspaceSelections = parsed.workspaceSelections;
   }
-<<<<<<< ours
   if (typeof parsed.usageEstimate === "object" && parsed.usageEstimate !== null) {
     preferences.usageEstimate = sanitizeUsageEstimate(parsed.usageEstimate);
   }
-||||||| base
-=======
   if (Array.isArray(parsed.pullRequestSavedViews)) {
     preferences.pullRequestSavedViews = parsed.pullRequestSavedViews.filter(isPullRequestSavedView);
   }
   if (Array.isArray(parsed.issueSavedViews)) {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
   }
->>>>>>> theirs
   return preferences;
 }
 

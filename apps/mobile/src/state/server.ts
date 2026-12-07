@@ -14,12 +14,8 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
   omitKeybindings: true,
   sparseSettings: true,
   usageLimitSources: true,
-<<<<<<< ours
   safeUpdate: true,
-||||||| base
-=======
   hostPressure: true,
->>>>>>> theirs
   usageLimitsCommand: true,
   providerCatalogsOnDemand: true,
   providerCatalogDigests: true,

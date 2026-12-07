@@ -122,21 +122,11 @@ function returnUnsentAttachmentsToThreadDraft(
 
 // Resolution can come from anywhere: another device, an interrupt, the turn
 // ending, or a reload over drafts for requests that resolved meanwhile.
-<<<<<<< ours
-onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) => {
-  pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds);
-  userInputDraftSync.requestsResolved(environmentId, threadId, pendingRequestIds);
-});
-||||||| base
-onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) =>
-  pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds),
-);
-=======
 onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
   returnUnsentAttachmentsToThreadDraft(environmentId, threadId, unansweredRequestIds);
   pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds, unansweredRequestIds);
+  userInputDraftSync.requestsResolved(environmentId, threadId, pendingRequestIds);
 });
->>>>>>> theirs
 
 /**
  * Drops `answeredRequestId`'s drafts as soon as the server accepts the
