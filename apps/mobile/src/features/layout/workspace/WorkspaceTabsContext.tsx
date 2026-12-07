@@ -107,8 +107,6 @@ export function WorkspaceTabsProvider(props: {
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const dispatch = (action: WorkspaceTabsAction) => {
     registry.set(model.stored, workspaceTabsReducer(registry.get(model.resolved), action));
-    if (action.type === "select" && isSharedSlotTab(action.tab))
-      void savePreferences({ sharedSlotTab: action.tab });
   };
   const context = {
     stateAtom: model.resolved,

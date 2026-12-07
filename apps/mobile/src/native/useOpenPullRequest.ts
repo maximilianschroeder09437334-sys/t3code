@@ -54,7 +54,7 @@ export function useNavigateToPullRequest(options?: { readonly replace?: boolean 
       const issuesEnabled = false as boolean;
       // Only a standalone tracker's link needs the bindings, whose read probes the tracker.
       const connections =
-        issuesEnabled && isStandaloneIssueLink(url)
+        issuesEnabled && environmentId !== null && isStandaloneIssueLink(url)
           ? await readTrackerConnections({ environmentId, input: {} })
           : null;
       if (!isLatestPress()) return true;

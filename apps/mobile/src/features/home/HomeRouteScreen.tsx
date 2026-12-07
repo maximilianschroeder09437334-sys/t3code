@@ -8,23 +8,21 @@ import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
-import {
-  enterThreadSelection,
-  exitThreadSelection,
-  IDLE_THREAD_SELECTION,
-  type ThreadSelectionState,
-} from "@t3tools/client-runtime/state/thread-selection";
 import { useThreadSearchHistory } from "./useThreadSearchHistory";
 
 import { useDelegatedUnderParent, useProjects } from "../../state/entities";
-import { useThreadSearch } from "../../state/queries";
 import {
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
 } from "../../state/threads";
 import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
+import {
+  useSavedEnvironmentLabels,
+  useSavedRemoteConnections,
+} from "../../state/use-remote-environment-registry";
 import { useWorkspaceState } from "../../state/workspace";
+import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -72,6 +70,9 @@ export function HomeRouteScreen() {
   const { primarySidebarSearchQuery } = useWorkspacePaneState();
   const selectDetail = useSelectWorkspaceDetail();
   const projects = useProjects();
+  const { savedConnectionsById } = useSavedRemoteConnections();
+  const environmentLabelsById = useSavedEnvironmentLabels();
+  const [noticeClearance, setNoticeClearance] = useState(0);
   const delegatedUnderParent = useDelegatedUnderParent();
   // Stop rebuilding the streaming thread list while Thread covers Home.
   const visible = useHomeRouteVisible();
@@ -236,12 +237,14 @@ export function HomeRouteScreen() {
         (selectedEnvironmentId === null || environment.environmentId === selectedEnvironmentId),
     )
     .map((environment) => environment.environmentId);
-  const threadSearch = useThreadSearch(
-    searchEnvironmentIds,
-    searchQuery,
-    projectRefs === null ? {} : { projectIds: projectRefs.map((ref) => ref.projectId) },
-  );
-  const threadSearchMatchByKey = useThreadListSearchMatches(threads, threadSearch);
+  const { searchMatches: threadSearchMatchByKey } = useThreadListSearchMatches({
+    threads,
+    projects,
+    environmentLabelsById,
+    environmentIds: searchEnvironmentIds,
+    projectRefs,
+    query: searchQuery,
+  });
   const listNow = useThreadListNow(threads);
   const pinReorder = useHomePinReorder(threads, listNow);
   const { threads: homeThreads, contentOnlyKeys } = filterHomeThreadsWithMatches({
@@ -373,8 +376,13 @@ export function HomeRouteScreen() {
           onMoveThread: moveThread,
         }}
         pinReorder={pinReorder}
+        noticeClearance={noticeClearance}
       />
-      <ThreadUndoNotice visible={visible} />
+      <ThreadUndoNotice
+        visible={visible}
+        onOpenThread={selectThreadRoute}
+        onClearanceChange={setNoticeClearance}
+      />
     </>
   );
 }

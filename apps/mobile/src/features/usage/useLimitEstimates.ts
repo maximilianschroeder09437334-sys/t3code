@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
   ESTIMATE_PROVIDERS,
@@ -22,7 +22,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { UsageEstimatePreferences } from "../../persistence/mobile-preferences";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
@@ -73,7 +73,7 @@ export function useLimitEstimates(input: {
   const hourly = useUsage(windows.hourly, null, enabled);
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomSet(updateMobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const stored = AsyncResult.isSuccess(preferences) ? preferences.value.usageEstimate : undefined;
   const loaded = AsyncResult.isSuccess(preferences);
@@ -101,7 +101,7 @@ export function useLimitEstimates(input: {
   const persistAccounts = useEffectEvent(() => {
     if (accounts === null) return;
     setSeenAccounts(accounts);
-    savePreferences({
+    void savePreferences({
       transform: (current) => ({
         usageEstimate: {
           ...current.usageEstimate,
@@ -162,7 +162,7 @@ export function useLimitEstimates(input: {
   const rememberKey = calibrationRememberKey(estimates, refreshing);
   const persistCalibrations = useEffectEvent(() => {
     const settled = estimates.filter((estimate) => estimate.account !== null);
-    savePreferences({
+    void savePreferences({
       transform: (current) => {
         const prior = current.usageEstimate?.remembered ?? {};
         const next = rememberCalibrations(prior, settled, nowMs);
@@ -190,13 +190,13 @@ export function useLimitEstimates(input: {
       measure: stored?.limitMeasure ?? "weekly",
       byProvider: new Map(estimates.map((estimate) => [estimate.provider, estimate])),
       onMeasureChange: (limitMeasure) =>
-        savePreferences({
+        void savePreferences({
           transform: (current) => ({
             usageEstimate: { ...current.usageEstimate, limitMeasure },
           }),
         }),
       onPlanChange: (provider, planId) => {
-        savePreferences({
+        void savePreferences({
           transform: (current) => ({
             usageEstimate: {
               ...current.usageEstimate,

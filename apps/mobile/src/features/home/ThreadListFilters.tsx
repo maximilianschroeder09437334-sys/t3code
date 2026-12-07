@@ -132,17 +132,6 @@ export function ThreadListFilters(props: {
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />
         </Pressable>
       ) : null}
-      {props.onToggleSelectionMode ? (
-        <Chip
-          label={gt({ context: "verb, enters multi-select mode for threads" })`Select`}
-          accessibilityLabel={props.selectionActive ? gt`Cancel selection` : gt`Select threads`}
-          icon="checkmark.circle"
-          selected={props.selectionActive}
-          glass
-          colorScheme={themeAppearance}
-          onPress={props.onToggleSelectionMode}
-        />
-      ) : null}
     </ScrollView>
   );
 }

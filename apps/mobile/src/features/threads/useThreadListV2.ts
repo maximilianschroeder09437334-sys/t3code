@@ -4,6 +4,7 @@ import {
   toProjectFolderGroups,
   type HomeProjectScope,
 } from "@t3tools/client-runtime/state/home-project-scopes";
+import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,

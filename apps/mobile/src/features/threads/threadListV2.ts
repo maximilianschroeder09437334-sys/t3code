@@ -19,8 +19,9 @@ import {
 import {
   filterSearchableThreads,
   threadSearchMatchKey,
+  threadSearchSubject,
 } from "@t3tools/client-runtime/state/thread-search";
-import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
+import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
 import { createInboxReturnTracker } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   buildProjectFolderSections,
@@ -718,6 +719,11 @@ export function buildThreadListV2ListItems(input: {
       ? entry
       : { ...entry, showTrailingDivider };
   });
+}
+
+function parseTimestampMs(isoDate: string): number {
+  const parsed = Date.parse(isoDate);
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 const sortSettledThreadsReusingLast = createMemoizedSettledThreadSorter<EnvironmentThreadShell>();

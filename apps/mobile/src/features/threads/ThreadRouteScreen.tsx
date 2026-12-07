@@ -1,7 +1,5 @@
 import { AsyncResult } from "effect/reactivity";
-import { View } from "react-native";
 import { deriveParkedHandoffRecovery } from "@t3tools/client-runtime/state/thread-requests";
-import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import * as Dialog from "../../components/ui/Dialog";

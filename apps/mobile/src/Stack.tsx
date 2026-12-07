@@ -191,6 +191,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
     context: "settings page of one source control provider",
   })`Provider`,
   SettingsIssueTracker: msg("Issue tracker"),
+  SettingsHooks: msg("Hooks and safeguards"),
   SettingsEnvironmentAgentBehavior: msg("Threads"),
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
@@ -290,7 +291,7 @@ const SETTINGS_SCREENS = {
   SettingsHooks: createNativeStackScreen({
     screen: SettingsHooksRouteScreen,
     linking: "settings/hooks",
-    options: settingsPage("Hooks and safeguards"),
+    options: settingsPage(),
   }),
   SettingsEnvironmentAgentBehavior: createNativeStackScreen({
     screen: SettingsThreadsRouteScreen,

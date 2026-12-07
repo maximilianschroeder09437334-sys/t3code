@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import {
   decideUpdateInstalledToast,
   updateVersionLabel,
@@ -11,7 +11,8 @@ import { Toast } from "../../components/ui/Toast";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { MOBILE_MOTION } from "../../lib/designTokens";
 import { useEnvironments } from "../../state/environments";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
 
 /** The notice hides itself; the update is done, so it asks nothing of anyone. */
 const UPDATE_INSTALLED_NOTICE_MS = 8_000;
@@ -23,7 +24,7 @@ const UPDATE_INSTALLED_NOTICE_MS = 8_000;
 export function UpdateInstalledNotice() {
   const { environments } = useEnvironments();
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const updatePreferences = useAtomSet(updateMobilePreferencesAtom);
+  const updatePreferences = useAtomCommand(saveMobilePreferences);
   const top = useBarInset() + 8;
   const [version, setVersion] = useState<string | null>(null);
   const handled = useRef(new Map<string, string>());
@@ -54,7 +55,7 @@ export function UpdateInstalledNotice() {
       if (decision.show) setVersion(serverVersion);
     }
     if (Object.keys(seen).length > 0) {
-      updatePreferences({
+      void updatePreferences({
         transform: (current) => ({
           lastSeenServerVersions: { ...current.lastSeenServerVersions, ...seen },
         }),

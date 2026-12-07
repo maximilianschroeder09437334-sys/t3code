@@ -115,6 +115,7 @@ export function useCompactComposerEditor(
     height: compactRowHeight + (expandedRowHeight - compactRowHeight) * expansion.value,
   }));
   return {
+    inset,
     isExpanded,
     containerStyle,
     // The expanded toolbar takes the row the text is leaving; reveal it once the text has lifted.

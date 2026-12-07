@@ -28,6 +28,8 @@ import {
   enumerateDays,
   enumerateHourStarts,
   formatCount,
+  formatDayShort,
+  formatHourShort,
   formatPercent,
   formatTokens,
   formatUsd,

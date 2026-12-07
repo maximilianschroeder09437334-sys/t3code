@@ -181,7 +181,7 @@ export function usePendingUserInputSurvey(input: {
     },
     onNativePasteImages: async (uris: ReadonlyArray<string>) => {
       const target = attachmentTarget();
-      if (target) pasteQuestionImages(target, uris);
+      return target ? pasteQuestionImages(target, uris) : false;
     },
     // Typing, voice and short pastes in the composer edit the open question's note, not the thread's draft.
     onChangeDraftText: (text: string) => {

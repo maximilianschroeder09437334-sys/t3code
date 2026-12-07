@@ -69,10 +69,10 @@ function draftScope(target: QuestionAttachmentTarget, key: string) {
 export function pasteQuestionImages(
   target: QuestionAttachmentTarget,
   uris: ReadonlyArray<string>,
-): void {
+): Promise<boolean> {
   const key = questionDraftKey(target);
   const preparation = startQuestionImagePreparation(key);
-  void convertPastedImagesToAttachments({ uris })
+  return convertPastedImagesToAttachments({ uris })
     .then((result) => preparation.complete(result, draftScope(target, key)))
     .then(({ error, rejected }) => {
       const problems = [
@@ -80,10 +80,12 @@ export function pasteQuestionImages(
         ...(rejected > 0 ? ["Too many attachments."] : []),
       ];
       if (problems.length) Dialog.alert("Could not paste image", problems.join("\n\n"));
+      return problems.length === 0;
     })
-    .catch((error) =>
-      Dialog.alert("Could not paste image", errorDisplayMessage(error) ?? "Try again."),
-    )
+    .catch((error) => {
+      Dialog.alert("Could not paste image", errorDisplayMessage(error) ?? "Try again.");
+      return false;
+    })
     .finally(preparation.finish);
 }
 

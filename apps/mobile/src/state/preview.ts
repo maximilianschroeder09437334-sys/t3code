@@ -3,7 +3,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import { PREVIEW_STREAM_BASE_PATH } from "@t3tools/client-runtime/preview/server-browser-stream";
 import { createPreviewEnvironmentAtoms } from "@t3tools/client-runtime/state/preview";
 import { resolveDeviceHubAccess } from "@t3tools/client-runtime/state/deviceHubAccess";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, PreviewSessionSnapshot, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -92,10 +92,12 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
 interface ServerBrowserTabs {
   readonly tabs: ReadonlyArray<PreviewSessionSnapshot>;
   readonly loaded: boolean;
+  readonly listError: string | null;
 }
 
 const sameServerBrowserTabs = (previous: ServerBrowserTabs, next: ServerBrowserTabs) =>
   previous.loaded === next.loaded &&
+  previous.listError === next.listError &&
   previous.tabs.length === next.tabs.length &&
   previous.tabs.every((tab, index) => tab === next.tabs[index]);
 
@@ -107,10 +109,15 @@ export const serverBrowserTabsAtom = Atom.family((threadKey: string) =>
     return {
       tabs: tabs.sessions.filter((session) => session.runtime === "server"),
       loaded: tabs.listed,
+      listError: tabs.listError,
     };
   }).pipe(Atom.withEquality(sameServerBrowserTabs), Atom.setIdleTTL(1_000)),
 );
-const emptyServerBrowserTabsAtom = Atom.make<ServerBrowserTabs>({ tabs: [], loaded: false });
+const emptyServerBrowserTabsAtom = Atom.make<ServerBrowserTabs>({
+  tabs: [],
+  loaded: false,
+  listError: null,
+});
 const serverBrowserTabCountAtom = Atom.family((threadKey: string) =>
   Atom.make((get) => get(serverBrowserTabsAtom(threadKey)).tabs.length),
 );
@@ -143,8 +150,6 @@ export function useThreadServerBrowserTabCount(input: {
         )
       : noServerBrowserTabsAtom,
   );
-  const sessions = tabs.sessions.filter((session) => session.runtime === "server");
-  return { tabs: sessions, loaded: tabs.listed, listError: tabs.listError };
 }
 
 /** Asks the server for this thread's tabs again, e.g. after an open or a failed first list. */
