@@ -2857,6 +2857,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         {
           cwd: "/workspace",
           model: "gpt-5.4",
+          threadSource: "user",
           config: {
             "tools.update_plan.enabled": true,
             mcp_optional_startup_grace_ms: 10_000,
@@ -2872,7 +2873,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "mcp_servers.t3-code-direct": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
-              http_headers: { Authorization: "Bearer secret-codex-token" },
+              http_headers: {
+                Authorization: "Bearer secret-codex-token",
+                "t3-direct-tools": "1",
+              },
               enabled_tools: ["t3_thread_wait", "delegate_task"],
               omit_tools_from: ["code_mode", "deferred"],
               tools: {
@@ -2957,7 +2961,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         modelSelection: CODEX_TEST_MODEL_SELECTION,
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
       });
-      assert.deepEqual(threadSources, [undefined, "subagent"]);
+      assert.deepEqual(threadSources, ["user", "subagent"]);
       // R4: owners keep Codex memories, delegated children start without them.
       assert.deepEqual(memories, [undefined, false]);
     }).pipe(
@@ -3124,6 +3128,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "mcp_servers.t3-code": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
+              ...CodexAdapterV2.codexT3McpToolOverrides(CODEX_TEST_RUNTIME_POLICY),
               http_headers: { Authorization: "Bearer secret-codex-token" },
               disabled_tools: ["t3_thread_wait", "delegate_task"],
             },
@@ -3136,6 +3141,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               },
               enabled_tools: ["t3_thread_wait", "delegate_task"],
               omit_tools_from: ["code_mode", "deferred"],
+              tools: {
+                t3_thread_wait: { approval_mode: "approve" },
+                delegate_task: { approval_mode: "approve" },
+              },
             },
           },
         },
@@ -8150,7 +8159,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         "thread:background-stop-untracked",
         yield* HostProcess.Platform,
       );
-      const replayDriver = yield* CodexReplay.makeReplayDriver(withConfigReads(localTranscript));
+      const replayDriver = yield* CodexReplay.makeReplayDriver(
+        withConfigReads(localTranscript, "Background stop untracked"),
+      );
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       for (const args of [
         ["init", "--quiet"],

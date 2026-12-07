@@ -58,7 +58,6 @@ export interface SettlementPullRequest {
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const MINUTE_MS = 60 * 1_000;
-const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
 const SETTLE_SCRIPT_SLOT_TIMEOUT = "5 minutes";
 
 function toMillis(value: DateTime.Utc | null | undefined): number | null {
@@ -373,6 +372,8 @@ export function resolveAgentThreadSettlementAt(input: {
   if (!input.resultDelivered || input.hasActiveChildren) return null;
   // No thread-wait check: a wait lives inside an active run, which candidates already exclude.
   if (!isAutoSettlementCandidate(thread, nowMs)) return null;
+  // Settling would drop a snooze the thread is still under.
+  if (isSnoozed(thread, nowMs)) return null;
   if (hasUnfinishedPullRequest(thread)) return null;
   const idleSinceMs = inactiveSinceMs(thread, nowMs);
   return idleSinceMs <= nowMs - input.graceMs ? DateTime.makeUnsafe(idleSinceMs) : null;

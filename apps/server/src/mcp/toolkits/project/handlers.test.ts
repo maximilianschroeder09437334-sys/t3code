@@ -658,6 +658,11 @@ it.effect("a worker launched by a thread starts with that thread's tool override
         runtimeMode: "full-access",
         interactionMode: "default",
         toolOverrides,
+        lineage: {
+          rootThreadId: ThreadId.make("thread:bot"),
+          parentThreadId: null,
+          relationshipToParent: null,
+        },
         providerInstanceId: ProviderInstanceId.make("claudeAgent"),
         activeRunId: "run:bot",
         archivedAt: null,
@@ -722,7 +727,21 @@ it.effect("a launch with a model its provider does not advertise creates no thre
                 skills: [],
                 models: [
                   { slug: "gpt-5.4", name: "GPT", isCustom: false, capabilities: null },
-                  { slug: "folder-local", name: "Local", isCustom: false, capabilities: null },
+                  {
+                    slug: "folder-local",
+                    name: "Local",
+                    isCustom: false,
+                    capabilities: {
+                      optionDescriptors: [
+                        {
+                          id: "effort",
+                          label: "Effort",
+                          type: "select",
+                          options: [{ id: "medium", label: "Medium" }],
+                        },
+                      ],
+                    },
+                  },
                 ],
               },
             ]
@@ -819,6 +838,12 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
                         ],
                         currentValue: "default",
                       },
+                      {
+                        id: "effort",
+                        label: "Effort",
+                        type: "select",
+                        options: [{ id: "medium", label: "Medium" }],
+                      },
                     ],
                   },
                 },
@@ -843,7 +868,10 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
             modelSelection: {
               instanceId: agent,
               model: "default",
-              options: [{ id: "_t3/session-mode", value: "yolo" }],
+              options: [
+                { id: "_t3/session-mode", value: "yolo" },
+                { id: "effort", value: "medium" },
+              ],
             },
           })
           .pipe(
@@ -861,7 +889,10 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
 
     const fullAccess = yield* launchAs("full-access");
     expect(fullAccess.launched.map((launch) => launch.modelSelection.options)).toEqual([
-      [{ id: "_t3/session-mode", value: "yolo" }],
+      [
+        { id: "_t3/session-mode", value: "yolo" },
+        { id: "effort", value: "medium" },
+      ],
     ]);
   }),
 );
@@ -1583,7 +1614,7 @@ it.effect("a launch that omits its workspace follows the new-threads-in-a-worktr
     for (const source of ["setting", "t3.json"] as const) {
       const repo = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-env-mode-" });
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const { projectId, dependencies } = clientLaunchHarness({
+      const { projectId, modelSelection, dependencies } = clientLaunchHarness({
         runtimeModeCeiling: "auto",
         launched,
         workspaceRoot: repo,
@@ -1613,6 +1644,7 @@ it.effect("a launch that omits its workspace follows the new-threads-in-a-worktr
           .handle("t3_thread_launch", {
             title: "Fix",
             projectId,
+            modelSelection,
             ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
           })
           .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
@@ -1638,7 +1670,7 @@ it.effect("a defaulted worktree launch stays shared only when Git says HEAD has 
     ] as const) {
       const repo = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-head-" });
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const { projectId, dependencies } = clientLaunchHarness({
+      const { projectId, modelSelection, dependencies } = clientLaunchHarness({
         runtimeModeCeiling: "auto",
         launched,
         workspaceRoot: repo,
@@ -1674,7 +1706,7 @@ it.effect("a defaulted worktree launch stays shared only when Git says HEAD has 
         ),
       );
       const result = (yield* toolkit
-        .handle("t3_thread_launch", { title: "Fix", projectId })
+        .handle("t3_thread_launch", { title: "Fix", projectId, modelSelection })
         .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies))).at(-1)?.result;
 
       if (expected === "refused") {

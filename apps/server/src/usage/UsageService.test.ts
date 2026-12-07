@@ -1211,7 +1211,7 @@ describe("UsageService", () => {
   );
 
   it.effect.each([
-    { label: "default", retention: undefined, cutoff: CURSOR_NOW - 92 * 24 * HOUR_MS },
+    { label: "92-day", retention: 92 as const, cutoff: CURSOR_NOW - 92 * 24 * HOUR_MS },
     { label: "unlimited", retention: "unlimited" as const, cutoff: 0 },
   ])(
     "propagates the $label cutoff and restores the Cursor account cache after a restart",
@@ -1253,7 +1253,7 @@ describe("UsageService", () => {
               home,
               settings: {
                 ...withDefaultInstances(settings, "cursor"),
-                ...(retention === undefined ? {} : { usageHistoryRetentionDays: retention }),
+                usageHistoryRetentionDays: retention,
               },
             }),
           ),
@@ -1652,7 +1652,7 @@ describe("UsageService", () => {
     }),
   );
 
-  it.effect("asks before reading an enabled instance's history and reads it once allowed", () =>
+  it.effect("reads an enabled instance's history without asking and stops when it is denied", () =>
     Effect.gen(function* () {
       const { transcript, settings, home } = yield* setup;
       yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
@@ -1674,24 +1674,11 @@ describe("UsageService", () => {
         // layerService grants every initial instance, so the grant is withdrawn here.
         yield* setClaude({ ...claude, enabled: true });
         const service = yield* UsageService.make;
-        const asked = yield* service.readSummary(WINDOW);
-        assert.isFalse(asked.buckets.some((bucket) => bucket.provider === "claude"));
-        assert.isFalse(asked.sources.some((source) => source.fingerprint.provider === "claude"));
-        assert.deepStrictEqual(asked.accessRequests, [
-          {
-            instanceId: ProviderInstanceId.make("claudeAgent"),
-            driver: ProviderDriverKind.make("claudeAgent"),
-            provider: "claude",
-            paths: [NodePath.join(home, "claude", "projects")],
-          },
-        ]);
+        const unasked = yield* service.readSummary(WINDOW);
+        assert.strictEqual(totalOutputTokens(unasked), 5);
+        assert.deepStrictEqual(unasked.accessRequests, []);
 
-        yield* setClaude({ ...claude, enabled: true, usageAccess: "allowed" });
-        const allowed = yield* service.readSummary(WINDOW);
-        assert.strictEqual(totalOutputTokens(allowed), 5);
-        assert.deepStrictEqual(allowed.accessRequests, []);
-
-        // Denying stops counting history already scanned, and a denied agent is not asked again.
+        // Denying stops counting history already scanned, without asking again.
         yield* setClaude({ ...claude, enabled: true, usageAccess: "denied" });
         const denied = yield* service.readSummary(WINDOW);
         assert.isFalse(denied.buckets.some((bucket) => bucket.provider === "claude"));
@@ -1700,7 +1687,7 @@ describe("UsageService", () => {
         Effect.scoped,
         Effect.provide(
           layerService({
-            prefix: "usage-service-access-request-test",
+            prefix: "usage-service-access-test",
             home,
             settings,
           }),
@@ -2427,7 +2414,7 @@ describe("UsageService", () => {
   );
 
   it.effect.each([
-    { label: "the default 92 days", retention: undefined, expected: 1 },
+    { label: "92 days", retention: 92 as const, expected: 1 },
     { label: "unlimited", retention: "unlimited" as const, expected: 15 },
   ])(
     "retains deleted transcripts according to $label across restart and settings changes",
@@ -2479,7 +2466,7 @@ describe("UsageService", () => {
               home,
               settings: {
                 ...settings,
-                ...(retention === undefined ? {} : { usageHistoryRetentionDays: retention }),
+                usageHistoryRetentionDays: retention,
               },
             }),
           ),
@@ -2912,7 +2899,8 @@ describe("UsageService", () => {
           assert.notInclude(persistedText, cursorSecret);
           assert.notInclude(persistedText, mcpSecret);
           assert.notInclude(persistedText, "--no-mcp");
-          assert.include(persistedText, piSessionDir);
+          // As written in the JSON file, where Windows separators are escaped.
+          assert.include(persistedText, JSON.stringify(piSessionDir).slice(1, -1));
           assert.include(persistedText, "sha256:");
 
           // Restart serves provisional directly from usage-summary-cache-v1.json with refreshing: true.

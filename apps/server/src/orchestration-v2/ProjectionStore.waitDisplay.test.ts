@@ -485,13 +485,11 @@ it.effect("both shell builders wait on pending PR checks whatever the session do
       (shell) => (shell.pendingBackgroundTasks ?? []).map((task) => [task.taskId, task.awaited]),
       [[prTarget.taskId, true]],
     );
-    // Checks complete, merged, unwatched, removed: nothing holds.
-    for (const links of [
-      [link({ checksPending: false })],
-      [link({ checksPending: true }, "merged")],
-      [link(undefined)],
-      [],
-    ]) {
+    // A merged PR's watch holds until the watcher wakes the agent with the merge.
+    yield* setLinks([link({ checksPending: false }, "merged")]);
+    yield* h.assertShells("owner", waitOf, { waitingOn: [prTarget], waitPhase: "waiting" });
+    // Checks complete, unwatched, removed: nothing holds.
+    for (const links of [[link({ checksPending: false })], [link(undefined)], []]) {
       yield* setLinks(links);
       yield* h.assertShells("owner", waitOf, { waitingOn: [], waitPhase: "ended" });
     }

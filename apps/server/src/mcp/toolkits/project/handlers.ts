@@ -490,20 +490,6 @@ const launchThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "A launch retry must use the original project.",
         });
-      if (!replaying) {
-        const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-        const modelPolicyError = agentModelPolicy({
-          selection: input.modelSelection,
-          provider: providers.find(
-            (candidate) => candidate.instanceId === input.modelSelection?.instanceId,
-          ),
-        });
-        if (modelPolicyError !== null)
-          return yield* new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: modelPolicyError,
-          });
-      }
       const project =
         replaying && input.workspaceStrategy?.type !== "existing_worktree"
           ? undefined
@@ -534,6 +520,8 @@ const launchThread = McpToolAccess.startsThreads(
             }
           : input.workspaceStrategy;
       let validatedModelSelection = input.modelSelection;
+      // The provider as the checks below saw it, with the models its folder adds.
+      let checkedProvider: ServerProvider | undefined;
       if (!replaying && input.modelSelection !== undefined) {
         const requestedSelection = input.modelSelection;
         const { instanceId, model } = requestedSelection;
@@ -549,6 +537,7 @@ const launchThread = McpToolAccess.startsThreads(
           const provider = OrchestrationMcp.withWorkspaceModels(providers, cwd).find(
             (candidate) => candidate.instanceId === instanceId,
           );
+          checkedProvider = provider;
           // Checked with the same provider snapshot that validates the options below.
           yield* refuseAgentModePick({
             callerRuntimeMode: context.limits.runtimeMode,
@@ -594,6 +583,18 @@ const launchThread = McpToolAccess.startsThreads(
                   ),
               ),
             );
+      }
+      // Agent-created work names its provider, model and effort.
+      if (!replaying) {
+        const modelPolicyError = agentModelPolicy({
+          selection: input.modelSelection,
+          provider: checkedProvider,
+        });
+        if (modelPolicyError !== null)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: modelPolicyError,
+          });
       }
       const projectSettings =
         replaying || project === undefined
