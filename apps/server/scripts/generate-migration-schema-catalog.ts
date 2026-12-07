@@ -56,7 +56,7 @@ export interface SchemaCatalog {
   >;
 }
 
-class NoFtsSchemaError extends Schema.TaggedErrorClass<NoFtsSchemaError>()("NoFtsSchemaError", {
+class NoFtsSchemaError extends Schema.TaggedError<NoFtsSchemaError>()("NoFtsSchemaError", {
   history: Schema.String,
 }) {
   override get message() {
@@ -81,7 +81,7 @@ const creationRank = (object: SchemaObject) => {
   return ["table", "index", "view", "trigger"].indexOf(object.type) + 1;
 };
 
-const materialize = Effect.fn("generateMigrationSchemaCatalog.materialize")(function* (
+export const materialize = Effect.fn("generateMigrationSchemaCatalog.materialize")(function* (
   objects: ReadonlyArray<SchemaObject>,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -93,21 +93,20 @@ const materialize = Effect.fn("generateMigrationSchemaCatalog.materialize")(func
 });
 
 // Answers as SQLite without these FTS5 options does, so migration 69 takes its own fallback.
-const withoutFts = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const unsupported = new Proxy(sql, {
-      apply(target, thisArg, args) {
-        if (String(args[0]).includes(`CREATE VIRTUAL TABLE ${FTS_TABLE}`)) {
-          return Effect.fail(
-            new SqlError({ reason: new SqlSyntaxError({ cause: { errcode: 1 } }) }),
-          );
-        }
-        return Reflect.apply(target, thisArg, args);
-      },
-    });
-    return yield* effect.pipe(Effect.provideService(SqlClient.SqlClient, unsupported));
+const withoutFts = Effect.fn("generateMigrationSchemaCatalog.withoutFts")(function* <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const unsupported = new Proxy(sql, {
+    apply(target, thisArg, args) {
+      if (String(args[0]).includes(`CREATE VIRTUAL TABLE ${FTS_TABLE}`)) {
+        return Effect.fail(new SqlError({ reason: new SqlSyntaxError({ cause: { errcode: 1 } }) }));
+      }
+      return Reflect.apply(target, thisArg, args);
+    },
   });
+  return yield* effect.pipe(Effect.provideService(SqlClient.SqlClient, unsupported));
+});
 
 const memoryDatabase = () => NodeSqliteClient.layer({ filename: ":memory:" });
 
