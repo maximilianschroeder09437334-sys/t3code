@@ -108,11 +108,13 @@ export function resolveMessageDispatch(
     Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     "dispatchMode" | "deliveryIntent" | "text" | "attachments"
   >,
+  options: { readonly steerWhenReady?: boolean } = {},
 ): MessageDispatchMode {
   const mode = resolveMessageDispatchIntent(
     projection,
     message.dispatchMode,
     message.deliveryIntent,
+    options,
   );
   // A provider runs a steered command in place of the turn's task, so commands wait.
   return mode.type === "steer_active" && isSlashCommand(message)
