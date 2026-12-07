@@ -1885,15 +1885,15 @@ it.layer(layerForwardTestWithQuestions)("thread takeover guard, forward and reco
         });
         const receipt = yield* predecessorTask(s.predecessor, s.child);
         assert.equal(receipt.completionDelivery?.state, "acknowledged");
-        // b: a real Q->C turn; no follow-up task records it.
+        // b: a real Q->C turn; any thread's send counts as P's work, so a follow-up task records it.
         const b = yield* thirdPartyTurn(s, name);
-        assert.isUndefined(b.delegatedTaskId);
+        assert.isDefined(b.delegatedTaskId);
         assert.lengthOf(
           (yield* orchestrator.getThreadProjection(s.predecessor)).subagents.filter(
             (task) => task.childThreadId === s.child,
           ),
-          1,
-          "the third thread's turn creates no task",
+          2,
+          "the third thread's turn is a follow-up task",
         );
         if (variant === "finished") {
           yield* replyOnChild(s.child, "Result of b.");
@@ -2262,6 +2262,20 @@ const endTurn = (threadId: ThreadId, options: { readonly newRun?: string } = {})
       ],
     });
     return run.id;
+  });
+
+/** S reads C's result; until then an owed delivery keeps S listed as waiting on C. */
+const takeResult = (successor: ThreadId, child: ThreadId) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projection = yield* orchestrator.getThreadProjection(successor);
+    yield* orchestrator.dispatch({
+      type: "delegated_task.completion-delivery.acknowledge",
+      commandId: CommandId.make(`take-result:${successor}:${child}`),
+      parentThreadId: successor,
+      taskId: projection.subagents.find((task) => task.childThreadId === child)!.id,
+      observedByRunId: projection.runs.toSorted((a, b) => b.ordinal - a.ordinal)[0]!.id,
+    });
   });
 
 /**
@@ -2702,6 +2716,7 @@ it.layer(layerTest)("thread takeover display (WP4)", (it) => {
       assert.isTrue(notifiable(yield* recordedTask(successor, child, runId)), "S is notified");
       // [G] the wake turn that takes C's result ends with S's usual done push and identity.
       const wakeRun = yield* endTurn(successor, { newRun: "t14-s-wake" });
+      yield* takeResult(successor, child);
       assert.deepInclude(pushEventFor(yield* shellOf(successor)) ?? {}, {
         kind: "done",
         key: `done:${successor}:${wakeRun}`,
@@ -2767,7 +2782,8 @@ it.layer(layerTest)("thread takeover display (WP4)", (it) => {
           ),
           "C's result transfers to S",
         );
-        // [F] S no longer waits on C, nor lists it as running work, in either shell builder.
+        // [F] Once S reads the result it no longer waits on C, in either shell builder.
+        yield* takeResult(successor, child);
         const sqlShell = (yield* store.getShellSnapshot({ location: "active" })).threads.find(
           (row) => row.id === successor,
         )!;
@@ -2913,7 +2929,8 @@ it.layer(layerTest)("thread takeover display (WP4)", (it) => {
         if (variant === "opens and completes") {
           assert.equal(anchor?.result, "Result after the move.");
         }
-        // [F] S no longer waits on C in either shell builder.
+        // [F] Once S reads the result it no longer waits on C, in either shell builder.
+        yield* takeResult(successor, child);
         const sqlShell = (yield* store.getShellSnapshot({ location: "active" })).threads.find(
           (row) => row.id === successor,
         )!;
