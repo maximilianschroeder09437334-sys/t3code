@@ -376,12 +376,8 @@ function startWithMissingWorktree(
       .start({ threadId, runId, willRetry: true })
       .pipe(Effect.flip);
   }).pipe(Effect.provide(layer), Effect.runPromise);
-  const startOnce = Effect.gen(function* () {
-    return yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
-  }).pipe(Effect.provide(layer), Effect.runPromiseExit);
   return {
     start,
-    startOnce,
     pruneWorktrees,
     createWorktree,
     writeIfRunCurrent,
