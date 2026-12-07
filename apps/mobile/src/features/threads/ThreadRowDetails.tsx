@@ -32,7 +32,7 @@ import {
 import { ThreadPrBadge } from "./ThreadPrBadge";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import {
-  resolveThreadListV2ProviderDrivers,
+  resolveThreadListV2ProviderStack,
   resolveThreadListV2RowStatus,
   resolveThreadListV2Status,
   threadHasUnseenCompletion,
@@ -47,6 +47,24 @@ export interface StatusLabel {
   readonly iconTintClassName: string;
 }
 export const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLabel>> = {
+  connecting: {
+    label: "Connecting",
+    icon: "wifi.slash",
+    className: "text-foreground-muted",
+    iconTintClassName: "accent-foreground-muted",
+  },
+  reconnecting: {
+    label: "Reconnecting",
+    icon: "wifi.slash",
+    className: "text-foreground-muted",
+    iconTintClassName: "accent-foreground-muted",
+  },
+  offline: {
+    label: "Offline",
+    icon: "wifi.slash",
+    className: "text-foreground-muted",
+    iconTintClassName: "accent-foreground-muted",
+  },
   approval: {
     label: "Approval",
     icon: "exclamationmark.shield",
@@ -64,6 +82,12 @@ export const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLa
     icon: "person.crop.circle",
     className: "text-warning-foreground",
     iconTintClassName: "accent-warning-foreground",
+  },
+  preparing: {
+    label: "Setting up",
+    icon: "circle.dashed",
+    className: "text-adaptive-sky-600-400",
+    iconTintClassName: "accent-adaptive-sky-600-400",
   },
   working: {
     label: null,
@@ -226,7 +250,7 @@ export function ThreadRowStatusBadge(props: {
         )}
       >
         {statusLabel.label}
-        {status === "working" ? (
+        {status === "working" || status === "preparing" ? (
           <ThreadListV2Duration
             environmentId={thread.environmentId}
             startedAt={resolveThreadWorkingStartedAt(thread)}
@@ -244,20 +268,20 @@ export function ThreadRowStatusBadge(props: {
   );
 }
 
-/** A row's provider: the drivers it has used, the icon of the current one and its name. */
+/** A row's provider: the providers it has used, the icon of the current one and its name. */
 export function useThreadRowProviderDisplay(
   thread: EnvironmentThreadShell,
   providers: ReadonlyArray<ThreadListProvider> | undefined,
   providerInstance: ThreadRowProviderInstance | null,
 ) {
-  const { providerDrivers, providerIconUrl } = useMemo(() => {
+  const { providerStack, providerIconUrl } = useMemo(() => {
     const provider = providers?.find(
       (candidate) =>
         candidate.instanceId ===
         (thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId),
     );
     return {
-      providerDrivers: resolveThreadListV2ProviderDrivers(thread, providers),
+      providerStack: resolveThreadListV2ProviderStack(thread, providers),
       providerIconUrl: provider?.iconUrl,
     };
   }, [thread, providers]);
@@ -269,7 +293,7 @@ export function useThreadRowProviderDisplay(
         showBadge: providerInstance.showBadge,
       })
     : null;
-  return { providerDrivers, providerIconUrl, providerNameLabel };
+  return { providerStack, providerIconUrl, providerNameLabel };
 }
 
 /**
@@ -298,7 +322,7 @@ export function ThreadRowMetaLine(props: {
   const rowAppearance = getThreadListV2RowAppearance(theme, props.pane === "sidebar", selected);
   const rawStatus = resolveThreadListV2Status(thread);
   const status = resolveThreadListV2RowStatus(thread);
-  const { providerDrivers, providerIconUrl, providerNameLabel } = useThreadRowProviderDisplay(
+  const { providerStack, providerIconUrl, providerNameLabel } = useThreadRowProviderDisplay(
     thread,
     props.providers,
     providerInstance,
@@ -368,16 +392,11 @@ export function ThreadRowMetaLine(props: {
       ) : null}
       {providerInstance ? (
         <View className="flex-row items-center">
-          {providerDrivers.slice(0, -1).map(
-            (driver, index) => (
-              /* oxlint-disable react/no-array-index-key -- Provider history can repeat a driver; these decorative icons have no local state. */ <View
-                key={`${driver}:${index}`}
-                className="-mr-1 opacity-30"
-              >
-                <ProviderIcon provider={driver} size={12} />
-              </View>
-            ) /* oxlint-enable react/no-array-index-key */,
-          )}
+          {providerStack.slice(0, -1).map((provider) => (
+            <View key={provider.instanceId} className="-mr-1 opacity-30">
+              <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={12} />
+            </View>
+          ))}
           <ProviderInstanceIcon
             iconUrl={providerIconUrl}
             provider={providerInstance.driverKind}

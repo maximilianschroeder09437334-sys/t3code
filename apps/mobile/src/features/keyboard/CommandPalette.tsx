@@ -55,7 +55,6 @@ import {
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
-import { useCanMoveThreads } from "../../state/threadHandoff";
 import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
@@ -306,7 +305,6 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
-  const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = useMemo(
     () =>
@@ -482,20 +480,6 @@ export function CommandPalette(props: {
             navigation.navigate("ThreadWorkspace", { ...activeThreadRef, mode: "project" }),
         });
       }
-      if (
-        canMoveThreads &&
-        activeThread != null &&
-        threadCanStartHandoff(activeThread.handoff) &&
-        threadRuntimeCanArchive(activeThread.runtime)
-      ) {
-        actions.push({
-          key: "continueElsewhere",
-          kind: "action",
-          title: gt`Continue on another machine`,
-          searchTerms: ["continue", "move", "hand off", "handoff", "machine", "environment"],
-          run: () => navigation.navigate("ThreadHandoff", activeThreadRef),
-        });
-      }
     }
     const projectItems: CommandPaletteItem[] = sidebarOrderedProjects
       .filter((project) => project.archivedAt == null)
@@ -562,7 +546,6 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
-    canMoveThreads,
     canMoveWorkspace,
     navigation,
     projects,
