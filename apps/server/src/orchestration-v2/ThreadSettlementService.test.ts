@@ -72,6 +72,7 @@ type SettlementShell = OrchestrationV2ThreadShell &
 
 function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
   return {
+    latestUserAuthoredMessageAt: null,
     id: ThreadId.make("thread-1"),
     projectId: ProjectId.make("project-1"),
     title: "Thread",

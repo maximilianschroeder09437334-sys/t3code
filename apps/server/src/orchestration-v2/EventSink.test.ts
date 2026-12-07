@@ -23,6 +23,7 @@ import * as EventStore from "./EventStore.ts";
 import { planProjectCommand } from "./ProjectCommands.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ThreadViewers from "./ThreadViewers.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
 const layer = EventSink.layer.pipe(
@@ -148,9 +149,10 @@ const crossThreadLayer = EventSink.layerFromStores.pipe(
       ProjectStore.layer,
       TurnItemPositionStore.layer,
       EventStore.layer,
-      ProjectionStore.layer,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
     ),
   ),
+  Layer.provide(ThreadViewers.layer),
   Layer.provideMerge(Sqlite.layerMemory),
 );
 

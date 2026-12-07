@@ -133,6 +133,12 @@ function layerProjectionStore(
     ProjectionStore.ProjectionStoreV2,
     ProjectionStore.ProjectionStoreV2.of({
       apply: () => Effect.void,
+      listHandoffSessionWrites: () => Effect.die("unused listHandoffSessionWrites"),
+      hasForeignHandoffCheckoutOwner: () => Effect.die("unused hasForeignHandoffCheckoutOwner"),
+      hasUndeliveredDelegatedCompletion: () =>
+        Effect.die("unused hasUndeliveredDelegatedCompletion"),
+      getAutoTakeoverPage: () => Effect.die("unused getAutoTakeoverPage"),
+      getTakeoverObligations: () => Effect.die("unused getTakeoverObligations"),
       getLimitRecoveryCandidates: () => Effect.die("unused getLimitRecoveryCandidates"),
       getLimitRecoveryWakeAt: () => Effect.die("unused getLimitRecoveryWakeAt"),
       getOpenRemoteDelegatedTasks: Effect.die("unused getOpenRemoteDelegatedTasks"),

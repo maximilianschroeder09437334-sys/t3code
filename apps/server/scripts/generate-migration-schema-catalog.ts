@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off - offline generator for a checked-in catalog.
 /**
  * Adds the schema histories `migrationSchemaValidation.ts` needs after new official migrations
  * arrive. It only appends: recorded histories are what shipped databases look like.

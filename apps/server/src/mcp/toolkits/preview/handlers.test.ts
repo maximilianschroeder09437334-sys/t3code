@@ -48,9 +48,13 @@ const withPreviewScope = flow(
     issuedAt: 1,
   }),
   Effect.provide(
-    Layer.mergeAll(PreviewAutomationBroker.layer, liveThreadsLayer).pipe(
-      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-    ),
+    Layer.mergeAll(
+      PreviewAutomationBroker.layer,
+      liveThreadsLayer,
+      Layer.mock(HookRegistry.HookRegistry)({
+        runEvent: () => Effect.succeed({ allowed: true, messages: [] }),
+      }),
+    ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   ),
 );
 

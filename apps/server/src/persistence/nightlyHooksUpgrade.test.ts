@@ -158,7 +158,9 @@ const rowsOfPreserved = Effect.gen(function* () {
   const rows: Record<string, ReadonlyArray<Record<string, unknown>>> = {};
   for (const table of preservedTables) {
     if (yield* tableExists(table)) {
-      rows[table] = yield* sql.unsafe(`SELECT * FROM "${table}" ORDER BY 1, 2`);
+      rows[table] = (yield* sql.unsafe(`SELECT * FROM "${table}" ORDER BY 1, 2`)) as ReadonlyArray<
+        Record<string, unknown>
+      >;
     }
   }
   rows.scheduled_tasks = yield* sql`

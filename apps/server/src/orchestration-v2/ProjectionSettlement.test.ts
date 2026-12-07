@@ -280,6 +280,7 @@ it.effect(
             ...settings,
             thread: {
               ...expected,
+              latestUserAuthoredMessageAt: candidate.latestUserAuthoredMessageAt,
               latestResumingMessageAt: candidate.latestResumingMessageAt,
             },
           }),

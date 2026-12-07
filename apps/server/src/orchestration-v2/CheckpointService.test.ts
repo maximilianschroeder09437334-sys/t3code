@@ -522,6 +522,7 @@ it.effect(
       const layerTest = CheckpointService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
+            layerNoTrackedFolders,
             IdAllocator.layer,
             Layer.mock(CheckpointStore.CheckpointStore)({
               isGitRepository: () => Effect.succeed(true),
@@ -530,6 +531,7 @@ it.effect(
               captureCheckpoint: ({ cwd }) =>
                 Ref.update(snapshots, (current) => [...current, cwd]).pipe(
                   Effect.andThen(cwd === slow.cwd ? Effect.sleep("30 seconds") : Effect.void),
+                  Effect.as(null),
                 ),
             }),
           ),

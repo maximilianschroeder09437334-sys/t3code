@@ -489,6 +489,7 @@ it.effect("task_cancel cancels the follow-up its parent queued in the child", ()
         clientRequestId: "queue-follow-up",
       });
       yield* worker.drain();
+      if (sent.delivered === false) return yield* Effect.die(sent.hint);
       assert.equal(sent.status, "queued");
 
       const cancelled = yield* service.cancelTask(scope, {

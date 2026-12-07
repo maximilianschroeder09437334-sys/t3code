@@ -1,4 +1,5 @@
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
+import { ThreadToolkit } from "./thread/tools.ts";
 import * as DateTime from "effect/DateTime";
 import * as HookAutomation from "../../hooks/HookAutomation.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
@@ -731,6 +732,7 @@ it.effect("search names the calling thread, so an agent can tell its own match a
     Effect.provide(
       McpHttpServer.layerThreadToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(
@@ -1363,6 +1365,7 @@ it.effect(
         layerOrchestratorToolkit.pipe(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
+          Layer.provide(HandoffTestkit.layerUnused),
           Layer.provide(
             Layer.mock(ThreadManagement.ThreadManagementService)({
               listProjectThreads: () => Effect.succeed([unsettled, settled]),
@@ -1453,6 +1456,7 @@ it.effect(
           Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
+          Layer.provide(HandoffTestkit.layerUnused),
           Layer.provide(
             Layer.mock(ThreadManagement.ThreadManagementService)({
               getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),

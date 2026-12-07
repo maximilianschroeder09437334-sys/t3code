@@ -3741,6 +3741,7 @@ it.effect(
         pointers: [],
       };
       const historyStores = Layer.merge(ProjectionStore.layer, CommandReceiptStore.layer).pipe(
+        Layer.provide(NodeCrypto.layerDigest),
         Layer.provideMerge(harness.layer),
       );
       const recoveryLayer = ActivityLedger.layer.pipe(Layer.provideMerge(historyStores));

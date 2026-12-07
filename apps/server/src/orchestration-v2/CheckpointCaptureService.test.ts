@@ -305,12 +305,13 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                 ? CheckpointService.layer.pipe(
                     Layer.provide(
                       Layer.mergeAll(
+                        layerNoTrackedFolders,
                         IdAllocator.layer,
                         NodeCrypto.layer,
                         Layer.mock(CheckpointStore.CheckpointStore)({
                           listAuthoredPaths: () => Effect.succeed(null),
                           isGitRepository: () => Effect.succeed(true),
-                          captureCheckpoint: () => Effect.void,
+                          captureCheckpoint: () => Effect.succeed(null),
                           hasCheckpointRef: () =>
                             Effect.fail(
                               new VcsProcessTimeoutError({
@@ -657,6 +658,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                 ? CheckpointService.layer.pipe(
                     Layer.provide(
                       Layer.mergeAll(
+                        layerNoTrackedFolders,
                         IdAllocator.layer,
                         NodeCrypto.layer,
                         layerNoTrackedFolders,

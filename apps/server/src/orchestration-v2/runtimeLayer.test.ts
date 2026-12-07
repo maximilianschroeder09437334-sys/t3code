@@ -14566,7 +14566,7 @@ const guardedHandoffClient = Effect.fn("test.guardedHandoffClient")(function* (
         group.toLayerHandler(method, (command) =>
           withAuthenticatedHandoffResponse(
             session,
-            ThreadMessageIntake.dispatchCommand(command),
+            ThreadMessageIntake.dispatchCommand(command, { managesProviders: true }),
           ).pipe(
             Effect.provide(context),
             Effect.map(({ sequence }) => ({ sequence })),
@@ -15692,6 +15692,7 @@ it.layer(Layer.empty)(
             }),
           ).pipe(
             Layer.provide(Layer.merge(ProjectionStore.layer, ThreadCommandExecutor.layer)),
+            Layer.provide(NodeCrypto.layerDigest),
             Layer.provide(ProcessRunner.layer),
           );
           yield* Effect.scoped(

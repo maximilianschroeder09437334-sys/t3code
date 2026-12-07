@@ -1,4 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off - Measures real local HTTP, SSE, and WebSocket sockets.
+import * as WebPushNotifications from "../src/notifications/WebPushNotifications.ts";
+import * as UserInputDrafts from "../src/userInputDrafts/UserInputDrafts.ts";
+import * as UsageLimitHistory from "../src/usage/UsageLimitHistory.ts";
+import * as UsageBudgetService from "../src/usage/UsageBudgetService.ts";
+import { UpstreamUpdatesService } from "../src/upstreamUpdates/UpstreamUpdatesService.ts";
+import * as HookRegistry from "../src/hooks/HookRegistry.ts";
+import * as HookAutomation from "../src/hooks/HookAutomation.ts";
+import * as ChatUsage from "../src/usage/ChatUsage.ts";
+import * as ActivityLedger from "../src/activity/ActivityLedger.ts";
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
@@ -315,6 +324,7 @@ const CLIENT_SERVER_CONFIG_OPT_INS = {
   modelCapabilityProfiles: true,
   discoveryDeltas: true,
   checkStampDeltas: true,
+  safeUpdate: true,
 } satisfies Required<typeof WsSubscribeServerConfigRpc.payloadSchema.Type>;
 
 const query = (optIns: Readonly<Record<string, string>>) => new URLSearchParams(optIns).toString();
@@ -1307,6 +1317,15 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
 
       const layerUnusedServices = Layer.mergeAll(
+        Layer.mock(ActivityLedger.ActivityLedger)({}),
+        Layer.mock(ChatUsage.ChatUsage)({}),
+        Layer.mock(HookAutomation.HookAutomation)({}),
+        Layer.mock(HookRegistry.HookRegistry)({}),
+        Layer.mock(UpstreamUpdatesService)({}),
+        Layer.mock(UsageBudgetService.UsageBudgetService)({}),
+        Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
+        Layer.mock(UserInputDrafts.UserInputDrafts)({}),
+        Layer.mock(WebPushNotifications.WebPushNotifications)({}),
         Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),

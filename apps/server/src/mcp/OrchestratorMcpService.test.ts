@@ -5701,6 +5701,7 @@ describe("OrchestratorMcpService thread list", () => {
               shells.map((thread) => ({
                 ...thread,
                 mayBeLive: isLiveSubagentShell(thread),
+                openRunSenderThreadId: null,
                 hasRemoteTasks: false,
               })),
             ),
