@@ -398,13 +398,13 @@ it.effect.each(
         yield* Fiber.join(delivery);
       }
       if (delivery !== null && !question) {
-        // The turn settled while the steer was in flight, so the fallback starts the message as
-        // the next run at once rather than queueing it behind a turn that already ended.
+        // The turn settled while the steer was in flight, but its checkpoint is not saved yet, so
+        // the fallback waits as the next turn and starts by itself once the capture commits.
         const fallback = yield* orchestrator.getThreadProjection(threadId);
         const fallbackRun = fallback.runs.find((run) => run.userMessageId === messageId);
         assert.notEqual(fallbackRun?.id, first.runId);
-        assert.equal(fallbackRun?.status, "starting");
-        assert.isFalse(fallback.runs.some((run) => run.status === "queued"));
+        assert.equal(fallbackRun?.status, "queued");
+        assert.notEqual(fallbackRun?.queueHeld, true);
         assert.equal(
           fallback.messages.find((message) => message.id === messageId)?.runId,
           fallbackRun?.id,
@@ -417,6 +417,15 @@ it.effect.each(
           fallbackRun?.id,
           "a steer that missed the turn must not appear delivered into it",
         );
+        // No resume call: the capture's own commit has to start it.
+        const promoted = yield* watch(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === fallbackRun?.id &&
+            event.payload.status === "starting",
+        );
+        yield* worker.drain();
+        yield* Fiber.join(promoted);
       }
       if (timing === "before dispatch") yield* dispatchSteer;
       yield* worker.drain();
@@ -1310,18 +1319,36 @@ it.effect("holds an agent notice on an idle thread and delivers it after its nex
         started.map((turn) => turn.message.text),
         ["first", sentByTool("notice")],
       );
+      // A released notice starts when the finished turn's checkpoint commits.
+      const finishAndStart = (turn: ProviderAdapter.ProviderAdapterV2TurnInput, next: string) =>
+        Effect.gen(function* () {
+          const promoted = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "run.updated" &&
+                event.payload.id === runFor(idle, next)!.id &&
+                event.payload.status === "starting",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          yield* finishTurn(turn);
+          yield* Fiber.join(promoted);
+          yield* worker.drain();
+        });
       const otherRunning = yield* nextTurnRunning;
-      yield* finishTurn(started[1]!);
+      yield* finishAndStart(started[1]!, "other");
       yield* Fiber.join(otherRunning);
       assert.deepEqual(
         started.map((turn) => turn.message.text),
-        ["first", "notice", "other"],
+        ["first", sentByTool("notice"), sentByTool("other")],
       );
       // The completed run released the remaining held notice behind it.
-      yield* finishTurn(started[2]!);
+      yield* finishAndStart(started[2]!, "third");
       assert.deepEqual(
         started.map((turn) => turn.message.text),
-        ["first", "notice", "other", "third"],
+        ["first", sentByTool("notice"), sentByTool("other"), sentByTool("third")],
       );
     }).pipe(Effect.provide(layer));
   }),
@@ -3784,19 +3811,33 @@ it.effect(
         assert.isNotNull(done.completedAt);
         assert.isNull(done.checkpointId);
 
-        // Another agent's message starts the idle thread rather than queueing behind it...
+        // A message sent meanwhile waits as the next turn, unheld...
         yield* agentSend(threadId, "agent follow-up");
         const next = (yield* orchestrator.getThreadProjection(threadId)).runs[1]!;
-        assert.notEqual(next.status, "queued");
+        assert.equal(next.status, "queued");
+        assert.notEqual(next.queueHeld, true);
         // ...but its turn reaches the provider only after the capture on the same lane.
+        const promoted = yield* orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.id === next.id &&
+              event.payload.status === "starting",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped({ startImmediately: true }),
+        );
         const draining = yield* worker.drain().pipe(Effect.forkScoped);
         yield* Deferred.await(captureEntered);
         assert.equal(started.length, 1);
         // The capture gives up at its 5 second budget instead of Git's 30 second timeout.
         yield* TestClock.adjust("5 seconds");
         yield* Fiber.join(draining);
+        yield* Fiber.join(promoted);
+        yield* worker.drain();
         assert.equal(started.length, 2);
-        assert.equal(started[1]?.message.text, "agent follow-up");
+        assert.equal(started[1]?.message.text, sentByTool("agent follow-up"));
         const final = yield* orchestrator.getThreadProjection(threadId);
         const firstRun = final.runs.find((run) => run.id === first.runId)!;
         assert.equal(firstRun.status, "completed");
@@ -4545,6 +4586,9 @@ it.effect("an agent's auto send steers past its own explicitly queued message", 
           createdBy: "agent",
           creationSource: "mcp",
           senderThreadId: ThreadId.make("thread:sender"),
+          // Another agent's plain queued send is delivered like an automatic one, so only a
+          // fresh-context send still waits in the queue as its own turn.
+          ...(mode === "queue" ? { freshContext: true } : {}),
         });
       const later = yield* send("later", "queue");
       const now = yield* send("now", "auto");
