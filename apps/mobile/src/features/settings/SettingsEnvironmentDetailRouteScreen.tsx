@@ -451,7 +451,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                         {canUpdateEnvironmentProvider(provider) ? (
                           <SettingsActionRow
                             icon="arrow.up.circle"
-                            label={gt`Update ${{ provider: provider.displayName ?? provider.driver }}`}
+                            label={gt`Update ${{ provider: provider.displayName ?? provider.driver }} CLI`}
                             disabled={
                               providerUpdateBlocked ||
                               updatingProviders.has(provider.instanceId) ||

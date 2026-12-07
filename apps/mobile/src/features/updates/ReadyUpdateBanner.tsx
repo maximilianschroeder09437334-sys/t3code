@@ -36,7 +36,7 @@ export function ReadyUpdateBanner(props: {
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Install update"
+        accessibilityLabel="Install T3 update"
         disabled={installing}
         onPress={install}
         hitSlop={8}
