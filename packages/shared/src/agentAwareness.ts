@@ -93,6 +93,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "notificationsMuted"
     | "latestRunHumanAuthored"
     | "activityRunStatus"
+    | "delegatedFrom"
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
@@ -127,6 +128,10 @@ export function projectThreadAwarenessV2(
     return null;
   }
   if (phase === "completed" && thread.latestRunStopRequested === true) return null;
+  // Like a local subagent's, a linked environment's task outcome reaches the user through its parent.
+  if (thread.delegatedFrom != null && (phase === "completed" || phase === "failed")) {
+    return null;
+  }
   if (
     input.notificationsOnly === true &&
     (phase === "completed" || phase === "failed") &&
