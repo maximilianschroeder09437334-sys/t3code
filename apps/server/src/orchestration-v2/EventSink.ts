@@ -488,7 +488,14 @@ const layerBase: Layer.Layer<
       ) {
         let parentId: ThreadId | null = event.payload.lineage.parentThreadId;
         for (let depth = 0; parentId !== null && depth < 32; depth++) {
-          const parent: OrchestrationV2AppThread = yield* projectionStore.getThread(parentId);
+          // An unsaved parent has no transfer. One created in this same atomic batch is checked
+          // by its own thread.created event, which covers its descendants.
+          const parent: OrchestrationV2AppThread | null = yield* projectionStore
+            .getThread(parentId)
+            .pipe(
+              Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
+            );
+          if (parent === null) break;
           if (parent.handoffTransfer !== undefined && parent.handoffTransfer.state !== "cancelled")
             return yield* new EventSinkWriteError({
               eventCount: 1,

@@ -29,6 +29,7 @@ import {
 } from "./HandoffTransferAdmission.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import { contextNoticeOfSteerMessage } from "./ContextRollover.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -816,9 +817,11 @@ export const make = Effect.gen(function* () {
             // So does a feedback card, answered from what it recorded.
             candidate.type !== "feedback_request" &&
             candidate.type !== "handoff_request" &&
-            // The orchestrator queues a steer the provider never reported reading.
+            // The orchestrator queues a steer the provider never reported reading. A context
+            // notice steer is never queued, so it is cancelled here with its lost turn.
             !(
               candidate.type === "user_message" &&
+              contextNoticeOfSteerMessage(candidate.messageId) === undefined &&
               candidate.status === "pending" &&
               (candidate.inputIntent === "steer" ||
                 candidate.inputIntent === "promoted_queued_to_steer")

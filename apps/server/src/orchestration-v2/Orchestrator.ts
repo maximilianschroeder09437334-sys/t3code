@@ -4087,10 +4087,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       turnItemStatuses: ["pending"],
       ...(runIds === undefined ? {} : { turnItemRunIds: runIds }),
     });
+    // A context notice steer never becomes a run of its own; the next run start inlines it.
     const unread = turnItems.filter(
       (item) =>
         item.type === "user_message" &&
-        (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer"),
+        (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer") &&
+        contextNoticeOfSteerMessage(item.messageId) === undefined,
     );
     if (unread.length === 0) return;
     const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "messages"], {

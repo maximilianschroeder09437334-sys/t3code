@@ -361,7 +361,13 @@ const scenario = (input: {
         threadDisposition: "reusable",
       });
       yield* Fiber.join(done);
-      yield* worker.drain();
+      // The queue may promote the notice just after the run completes, so keep draining.
+      yield* worker
+        .drain()
+        .pipe(
+          Effect.andThen(Effect.yieldNow),
+          Effect.repeat({ until: () => next.pollUnsafe() !== undefined }),
+        );
       yield* Fiber.join(next);
       assert.lengthOf(started, 2);
       assert.include(started[1]!.message.text, "Child finished");
