@@ -301,6 +301,7 @@ it.effect.each([
           parentNodeId: parentRun.rootNodeId!,
           task: "Review the change",
           modelSelection,
+          agentExecutionIntent: { modelSelection },
           runtimeMode: "full-access",
           interactionMode: "default",
           completionWake: "always",
@@ -464,6 +465,7 @@ it.effect("task_cancel cancels the follow-up its parent queued in the child", ()
         parentNodeId: parentRun.rootNodeId!,
         task: "Run sleep 150",
         modelSelection,
+        agentExecutionIntent: { modelSelection },
         runtimeMode: "full-access",
         interactionMode: "default",
         completionWake: "always",
@@ -515,6 +517,8 @@ it.effect("task_cancel cancels the follow-up its parent queued in the child", ()
         threadId: childThreadId,
         message: "Also check the logs",
         mode: "queue",
+        // Any other queued send from an agent joins the running turn instead.
+        outputSchema: { type: "object" },
         clientRequestId: "queue-follow-up",
       });
       yield* worker.drain();
@@ -628,6 +632,7 @@ const withListedDelegate = <A, E>(
         parentNodeId: parentRun.rootNodeId!,
         task: "Run sleep 900",
         modelSelection,
+        agentExecutionIntent: { modelSelection },
         runtimeMode: "full-access",
         interactionMode: "default",
         completionWake: "always",
