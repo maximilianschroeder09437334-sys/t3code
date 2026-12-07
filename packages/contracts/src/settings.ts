@@ -1775,7 +1775,7 @@ export const ServerSettings = Schema.Struct({
   ),
 
   usageHistoryRetentionDays: UsageHistoryRetentionDays.pipe(
-    Schema.withDecodingDefault(Effect.succeed(92)),
+    Schema.withDecodingDefault(Effect.succeed(120)),
   ),
 
   usagePriceOverrides: Schema.Record(TrimmedNonEmptyString, UsageModelPriceOverride).pipe(
