@@ -35,7 +35,7 @@ const renderPanel = (questions: Question[], questionIndex = 0, hidden = false) =
       respondingRequestIds={[]}
       answers={{}}
       questionIndex={questionIndex}
-      onToggleOption={() => {}}
+      onToggleOption={() => true}
       onAdvance={() => {}}
       onDismiss={() => {}}
       hidden={hidden}
