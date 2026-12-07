@@ -74,6 +74,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { SurveyActions } from "./SurveyActions";
+import { showsComposerExtraControls } from "./surveyComposerControls";
 import {
   ComposerAttachmentStrip,
   ComposerAttachmentThumbnail,
@@ -196,6 +197,7 @@ function useCompactComposerEditor(text: ScaledTextRole, value: string, forceExpa
   }));
   return {
     isExpanded,
+    inset,
     containerStyle: { height: isExpanded ? height + 52 : compactRowHeight },
     editorStyle,
     onRowLayout: (event: { nativeEvent: { layout: { width: number } } }) => {
@@ -212,6 +214,8 @@ function useCompactComposerEditor(text: ScaledTextRole, value: string, forceExpa
     },
     editorProps: {
       singleLineCentered: !isExpanded,
+      // The survey's long placeholder wraps over its two lines.
+      wrapPlaceholder: forceExpanded,
       scrollEnabled: Platform.OS === "android" || contentHeight >= text.lineHeight * 4,
       contentInsetVertical: inset,
       onContentSizeChange: (size: { width: number; height: number }) => {
@@ -456,7 +460,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const { themeVariables: materialTheme } = useAppearancePreferences();
   const composerPanel = materialTheme["--color-composer-panel"];
   const navigation = useNavigation();
-  const foregroundColor = useUniwindTheme()["--color-foreground"];
+  const themeColors = useUniwindTheme();
+  const foregroundColor = themeColors["--color-foreground"];
   const bodyText = useComposerTextRole();
   const fallbackInputRef = useRef<ComposerEditorHandle>(null);
   const inputRef = props.editorRef ?? fallbackInputRef;
@@ -644,6 +649,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const surfacePaddingVertical = usesLargeControls ? 9 : floatingSidebarComposer ? 6 : 2;
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
+  const drawsSurveyPlaceholder = props.survey != null && Platform.OS === "android";
   const compactEditor = useCompactComposerEditor(bodyText, draftMessage, props.survey != null);
   const showsCompactDictation = isVoiceInputPresented;
   const isToolbarVisible = isVoiceInputPresented;
@@ -1127,7 +1133,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     }
                     insertPaste();
                   }}
-                  placeholder={props.placeholder}
+                  // A native Android hint is cut to one line; the survey draws its own two-line one below.
+                  placeholder={drawsSurveyPlaceholder ? "" : props.placeholder}
                   onFocus={handleFocus}
                   onBlur={handleBlur}
                   onSubmit={(alternate) =>
@@ -1151,6 +1158,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     color: foregroundColor,
                   }}
                 />
+                {drawsSurveyPlaceholder && draftMessage.length === 0 ? (
+                  <View
+                    pointerEvents="none"
+                    style={{ position: "absolute", left: 0, right: 0, top: compactEditor.inset }}
+                  >
+                    <Text
+                      numberOfLines={2}
+                      style={{ ...bodyText, color: themeColors["--color-placeholder"] }}
+                    >
+                      {props.placeholder}
+                    </Text>
+                  </View>
+                ) : null}
               </Animated.View>
               {!isExpanded && stripAttachments.length > 0 ? (
                 <View className="h-[44px] shrink-0 flex-row items-center gap-1 pl-1">
@@ -1178,14 +1198,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               <View
                 className="min-w-0 shrink flex-row items-center"
                 style={
-                  compactEditor.isExpanded
-                    ? { flex: 1, justifyContent: survey ? "space-between" : "flex-end" }
-                    : undefined
+                  compactEditor.isExpanded ? { flex: 1, justifyContent: "flex-end" } : undefined
                 }
               >
-                {compactControl}
-                {modelControl}
-                {survey ? null : (
+                {showsComposerExtraControls(survey) ? compactControl : null}
+                {showsComposerExtraControls(survey) ? modelControl : null}
+                {showsComposerExtraControls(survey) ? (
                   <ComposerDictationStartAction
                     size={usesLargeControls ? "large" : "regular"}
                     state={voiceInput.state}
@@ -1194,7 +1212,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     onStart={voiceInput.start}
                     onCancel={voiceInput.cancel}
                   />
-                )}
+                ) : null}
                 {survey ? (
                   <SurveyActions
                     survey={survey}
