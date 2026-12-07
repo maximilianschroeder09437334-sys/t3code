@@ -27,9 +27,7 @@ const prompt: PendingUserInput = {
   ],
 };
 
-function Panel(props: {
-  onToggleOption: (questionId: string, optionValue: string) => boolean;
-}) {
+function Panel(props: { onToggleOption: (questionId: string, optionValue: string) => boolean }) {
   const [hidden, setHidden] = useState(false);
   return (
     <ComposerPendingUserInputPanel

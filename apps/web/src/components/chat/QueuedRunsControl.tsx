@@ -130,7 +130,6 @@ export function QueuedRunsControl({
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
-  const gt = useGT();
   const safeUpdate = useAtomValue(environmentSafeUpdateAtom(props.environmentId));
   const [showAll, setShowAll] = useState(false);
   const queueListId = useId();
@@ -331,21 +330,15 @@ export function QueuedRunsControl({
           <p className="font-medium" data-thread-queue-held>
             {safeUpdateNote === null
               ? heldLabel
-              : gt("Queued until T3 restarts (update to {version})", {
-                  version: safeUpdateNote.versionLabel,
-                })}
+              : gt`Queued until T3 restarts (update to ${{ version: safeUpdateNote.versionLabel }})`}
           </p>
           {safeUpdateNote === null ? null : (
             <p data-thread-queue-held-note="safe-update">
               {safeUpdateNote.backAt !== null
-                ? gt("Sends by itself after the update (~{time})", {
-                    time: safeUpdateClockLabel(safeUpdateNote.backAt),
-                  })
+                ? gt`Sends by itself after the update (~${{ time: safeUpdateClockLabel(safeUpdateNote.backAt) }})`
                 : safeUpdateNote.minutes === null
-                  ? gt("Sends by itself after the update")
-                  : gt("Sends by itself after the update (about {minutes} min)", {
-                      minutes: safeUpdateNote.minutes,
-                    })}
+                  ? gt`Sends by itself after the update`
+                  : gt`Sends by itself after the update (about ${{ minutes: safeUpdateNote.minutes }} min)`}
             </p>
           )}
         </div>

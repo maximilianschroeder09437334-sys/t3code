@@ -30,6 +30,7 @@ import {
   DialogPanel,
   DialogFooter,
 } from "./ui/dialog";
+import { useFormattingLocale } from "../i18n/I18nProvider";
 
 function startOfLocalDay(ms: number) {
   const day = new Date(ms);
@@ -39,6 +40,7 @@ function startOfLocalDay(ms: number) {
 
 export function CustomSnoozeDialog() {
   const gt = useGT();
+  const locale = useFormattingLocale();
   const id = useId();
   const navigate = useNavigate();
   const [initial] = useState(() => new Date(Date.now() + 3_600_000));

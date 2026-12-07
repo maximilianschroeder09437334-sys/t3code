@@ -99,13 +99,13 @@ export function useSafeUpdateBannerItem(
   const model = safeUpdateBannerModel(serverConfig?.safeUpdate, connected);
   if (model === null) return null;
   const stepLabels: Record<SafeUpdateStep, string> = {
-    checking: gt("Checking"),
-    saving: gt("Saving"),
-    installing: gt("Installing"),
-    restarting: gt("Restarting"),
+    checking: gt`Checking`,
+    saving: gt`Saving`,
+    installing: gt`Installing`,
+    restarting: gt`Restarting`,
   };
   const minutesLabel =
-    model.minutesLeft === null ? null : gt("~{minutes} min left", { minutes: model.minutesLeft });
+    model.minutesLeft === null ? null : gt`~${{ minutes: model.minutesLeft }} min left`;
   const restarting = model.kind === "restarting";
   const backLabel = model.backAt === null ? null : safeUpdateClockLabel(model.backAt);
   if (model.kind === "waiting")
@@ -114,10 +114,8 @@ export function useSafeUpdateBannerItem(
       variant: "info",
       group: "environment",
       icon: <InfoIcon />,
-      title: gt("Update ready, waiting for: {threads}", {
-        threads: safeUpdateWaitingLabel(model.waitingFor),
-      }),
-      description: gt("Nothing is held. T3 updates as soon as they finish."),
+      title: gt`Update ready, waiting for: ${{ threads: safeUpdateWaitingLabel(model.waitingFor) }}`,
+      description: gt`Nothing is held. T3 updates as soon as they finish.`,
     };
   return {
     id: "safe-update",
@@ -126,25 +124,22 @@ export function useSafeUpdateBannerItem(
     icon: restarting ? <RefreshCwIcon /> : <InfoIcon />,
     title: restarting
       ? backLabel === null
-        ? gt("T3 is updating, back in about 1 min")
-        : gt("T3 is updating, back ~{time}", { time: backLabel })
+        ? gt`T3 is updating, back in about 1 min`
+        : gt`T3 is updating, back ~${{ time: backLabel }}`
       : model.minutesLeft === null
-        ? gt("T3 closes soon, update to {version}", { version: model.versionLabel })
-        : gt("T3 closes in about {minutes} min, update to {version}", {
-            minutes: model.minutesLeft,
-            version: model.versionLabel,
-          }),
+        ? gt`T3 closes soon, update to ${{ version: model.versionLabel }}`
+        : gt`T3 closes in about ${{ minutes: model.minutesLeft }} min, update to ${{ version: model.versionLabel }}`,
     description: restarting
-      ? gt("Don't reopen it. It reopens by itself.")
+      ? gt`Don't reopen it. It reopens by itself.`
       : backLabel === null
-        ? gt("It reopens by itself.")
-        : gt("It reopens by itself at ~{time}", { time: backLabel }),
+        ? gt`It reopens by itself.`
+        : gt`It reopens by itself at ~${{ time: backLabel }}`,
     children: (
       <SafeUpdateSteps
         model={model}
         stepLabels={stepLabels}
         minutesLabel={minutesLabel}
-        countdownLabel={gt("left")}
+        countdownLabel={gt`left`}
       />
     ),
   };

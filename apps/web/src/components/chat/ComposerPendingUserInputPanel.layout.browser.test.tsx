@@ -9,7 +9,7 @@ import type { PendingUserInput } from "../../session-logic";
 import { ComposerBanner } from "./ComposerBanner";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
-import { ComposerSurface } from "./ComposerSurface";
+import { ComposerSurface, composerMainSurfaceClassName } from "./ComposerSurface";
 
 // Set VITE_T3_PROOF_DIR (a folder inside the repo, which Vite may write to) to also save PNGs there.
 const PROOF_DIR: string | undefined = import.meta.env.VITE_T3_PROOF_DIR;
@@ -77,7 +77,7 @@ function Scene(props: { readonly hidden: boolean }) {
             </ComposerBanner.Attachment>
           </ComposerBanner.Column>
         </ComposerBanner.Dock>
-        <ComposerSurface.Main>
+        <div className={composerMainSurfaceClassName()}>
           {/* The prompt editor is a stand-in; the Next pill and its wrapper are ChatComposer's. */}
           <form className="relative" onSubmit={(event) => event.preventDefault()}>
             <div className="px-4 pt-3 pb-12 text-base text-muted-foreground">
@@ -116,7 +116,7 @@ function Scene(props: { readonly hidden: boolean }) {
               />
             </div>
           </form>
-        </ComposerSurface.Main>
+        </div>
       </ComposerSurface.Shell>
     </div>
   );

@@ -559,6 +559,8 @@ const USAGE_COMMAND_LABELS: Record<
 > = {
   "usage.cost": msg("Usage: Cost"),
   "usage.tokens": msg("Usage: Tokens"),
+  // The fork's share view; like its other additions, not in the translation catalogs.
+  "usage.share": "Usage: Usage",
   "usage.limits": msg("Usage: Limits"),
   "usage.period.day": msg("Usage: Period: Past 24h"),
   "usage.period.week": msg("Usage: Period: 7 days"),

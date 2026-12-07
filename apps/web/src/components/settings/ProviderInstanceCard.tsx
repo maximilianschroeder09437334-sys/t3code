@@ -238,6 +238,7 @@ type ProviderVersionAdvisory = NonNullable<
 // The popover and the Status row both offer the same update action, so the
 // label, busy state and progress line live in one place.
 function ProviderVersionUpdateAction(props: {
+  readonly providerName: string;
   readonly advisory: ProviderVersionAdvisory;
   readonly isReinstall: boolean;
   readonly isUpdating: boolean;
@@ -246,7 +247,8 @@ function ProviderVersionUpdateAction(props: {
   readonly stretch: boolean;
   readonly onRun: () => void;
 }) {
-  const { advisory, isReinstall, isUpdating, progress, problem, stretch, onRun } = props;
+  const { advisory, isReinstall, isUpdating, progress, problem, stretch, onRun, providerName } =
+    props;
   const gt = useGT();
   return (
     <>
@@ -265,7 +267,7 @@ function ProviderVersionUpdateAction(props: {
             ? gt`Install ${{ version: getProviderVersionLabel(advisory.targetVersion) }}`
             : isReinstall
               ? gt`Reinstall`
-              : gt`Update now`}
+              : gt`Update ${{ provider: providerName }} CLI`}
       </Button>
       {progress || problem ? (
         <p
@@ -1162,6 +1164,7 @@ export function ProviderInstanceCard({
           </div>
           {onRunVersionAction ? (
             <ProviderVersionUpdateAction
+              providerName={displayName}
               advisory={versionAdvisory}
               isReinstall={isReinstall}
               isUpdating={isUpdating}
@@ -1349,6 +1352,7 @@ export function ProviderInstanceCard({
       {versionAdvisory && onRunVersionAction ? (
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <ProviderVersionUpdateAction
+            providerName={displayName}
             advisory={versionAdvisory}
             isReinstall={isReinstall}
             isUpdating={isUpdating}

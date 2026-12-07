@@ -26,7 +26,6 @@ import { threadContextReference } from "../../lib/composerContextRecords";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
 import { questionAttachmentDraftId } from "../../questionAttachments";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
-import { toastManager } from "../ui/toast";
 import {
   ComposerPromptEditorTiptap,
   type ComposerPromptEditorHandle,

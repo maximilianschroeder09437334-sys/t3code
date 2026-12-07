@@ -59,7 +59,6 @@ import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
-import { useMemo } from "react";
 
 export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
 export const lastUsedProjectKeySchema = Schema.NullOr(Schema.String);
@@ -94,7 +93,7 @@ function pickExplicitWorkspaceOptions(options: NewThreadWorkspaceOptions | undef
 
 export function useNewThreadHandler() {
   const router = useRouter();
-  return useMemo(() => createNewThreadHandler(router), [router]);
+  return createNewThreadHandler(router);
 }
 
 export type NewThreadHandler = ReturnType<typeof createNewThreadHandler>;

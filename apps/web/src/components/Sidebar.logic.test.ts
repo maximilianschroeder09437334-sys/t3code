@@ -30,8 +30,6 @@ import {
   type SidebarSection,
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
-  resolveSidebarFolderDot,
-  sidebarFolderExpansionKeys,
   isSidebarThreadWrappedUp,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
@@ -138,7 +136,7 @@ describe("resolveThreadStatusPill", () => {
       dotClass: "bg-muted-foreground",
       pulse: false,
     });
-    expect(resolveSidebarThreadStatus(held)).toBe("ready");
+    expect(resolveThreadListStatus(held)).toBe("ready");
     expect(resolveThreadStatusPill({ thread: { ...held, heldRunCount: 0 } })).toBeNull();
     expect(resolveThreadStatusPill({ thread: { ...baseThread, heldRunCount: 3 } })).toMatchObject({
       label: "Working",
@@ -148,7 +146,7 @@ describe("resolveThreadStatusPill", () => {
 
   it("shows an active thread wait without a pulse and resumes Working when it ends", () => {
     const blocked = { ...baseThread, blockedOnThreadWait: true };
-    expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");
+    expect(resolveThreadListStatus(blocked)).toBe("waiting");
     expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({
       label: "Waiting",
       colorClass: "text-info-foreground",
@@ -157,7 +155,7 @@ describe("resolveThreadStatusPill", () => {
     });
 
     const resumed = { ...blocked, blockedOnThreadWait: false };
-    expect(resolveSidebarThreadStatus(resumed)).toBe("working");
+    expect(resolveThreadListStatus(resumed)).toBe("working");
     expect(resolveThreadStatusPill({ thread: resumed })).toMatchObject({
       label: "Working",
       colorClass: "text-info-foreground",
