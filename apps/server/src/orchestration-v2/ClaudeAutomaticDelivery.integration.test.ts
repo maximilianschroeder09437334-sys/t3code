@@ -403,11 +403,12 @@ it.effect.each(deliveries)(
           assert.equal(steer.inputIntent, "promoted_queued_to_steer");
         }
         yield* worker.drain();
-        // A child's completion steers like a person's message, though that ends Claude's pending
-        // tools; only a scheduled delivery waits for the turn.
-        const explicitSteer = delivery !== "scheduled message";
-        assert.equal(batchAbort.signal.aborted, explicitSteer);
-        assert.equal(offers.length, explicitSteer ? 2 : 1);
+        const queuesBehindActiveTurn = delivery === "scheduled message";
+        // A steer joins the turn without cancelling Claude's pending tools.
+        const explicitSteer = !queuesBehindActiveTurn;
+        assert.equal(batchAbort.signal.aborted, false);
+        assert.lengthOf(offers, queuesBehindActiveTurn ? 1 : 2);
+        if (!queuesBehindActiveTurn) assert.equal(offers[1]?.priority, "next");
         const finished = yield* watch(
           (event) =>
             event.type === "run.updated" &&
@@ -417,13 +418,17 @@ it.effect.each(deliveries)(
         yield* Queue.offer(sdkMessages, toolResult("build", false));
         for (const id of statusIds)
           yield* Queue.offer(sdkMessages, toolResult(id, batchAbort.signal.aborted));
-        if (explicitSteer) yield* Queue.offer(sdkMessages, result("aborted", true));
-        yield* Queue.offer(sdkMessages, result("completed", false));
+        yield* Queue.offer(
+          sdkMessages,
+          delivery === "child completion"
+            ? frame({ ...result("completed", false), user_message_uuid: offers[1]!.uuid })
+            : result("completed", false),
+        );
         yield* Fiber.join(finished);
         yield* worker.drain();
         yield* orchestrator.resumeQueuedRuns;
         yield* worker.drain();
-        if (!explicitSteer) {
+        if (queuesBehindActiveTurn) {
           const queued = (yield* orchestrator.getThreadProjection(threadId)).runs[1]!;
           const noticeFinished = yield* watch(
             (event) =>
@@ -441,15 +446,12 @@ it.effect.each(deliveries)(
         );
         assert.equal(reads.length, 4);
         for (const read of reads) {
-          assert.equal(read.status, explicitSteer ? "cancelled" : "completed");
-          assert.equal(read.toolNonExecutionKind, explicitSteer ? "cancelled" : undefined);
-          assert.equal(read.type === "dynamic_tool" && read.output === refusal, explicitSteer);
+          assert.equal(read.status, "completed");
+          assert.equal(read.toolNonExecutionKind, undefined);
+          assert.equal(read.type === "dynamic_tool" && read.output === refusal, false);
         }
-        assert.equal(offers.length, 2);
-        assert.equal(
-          offers.filter((offer) => offer.priority === "now").length,
-          explicitSteer ? 1 : 0,
-        );
+        assert.lengthOf(offers, 2);
+        assert.equal(offers.filter((offer) => offer.priority === "now").length, 0);
         if (!explicitSteer) {
           assert.equal(after.runs.length, 2);
           assert.equal(
