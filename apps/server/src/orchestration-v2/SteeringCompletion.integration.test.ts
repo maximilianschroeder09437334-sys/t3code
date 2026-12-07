@@ -528,6 +528,10 @@ const composerSelection = {
 
 const supervised = { runtimeMode: "approval-required", interactionMode: "default" } as const;
 
+/** A message sent through T3 Code's tools, as the provider receives it. */
+const sentByTool = (text: string) =>
+  `[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\n${text}`;
+
 const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function* (
   name: string,
   canRestart = false,
@@ -1304,7 +1308,7 @@ it.effect("holds an agent notice on an idle thread and delivers it after its nex
       assert.deepInclude(runFor(busy, "third"), { status: "queued", queueHeld: true });
       assert.deepEqual(
         started.map((turn) => turn.message.text),
-        ["first", "notice"],
+        ["first", sentByTool("notice")],
       );
       const otherRunning = yield* nextTurnRunning;
       yield* finishTurn(started[1]!);
@@ -3553,7 +3557,7 @@ it.effect("queues sends while new runs are held and starts them when the hold is
       yield* worker.drain();
       assert.deepEqual(
         started.map((turn) => turn.message.text),
-        ["first", "held-send"],
+        ["first", sentByTool("held-send")],
       );
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(DispatchHold.layer))));
   }),
@@ -3875,7 +3879,7 @@ it.effect("steers another agent's message into a turn that is still starting", (
       yield* Fiber.join(promoted);
       yield* worker.drain();
       assert.equal(started.length, 1);
-      assert.deepEqual(steered, ["agent note"]);
+      assert.deepEqual(steered, [sentByTool("agent note")]);
     }).pipe(Effect.provide(layer));
   }),
 );
