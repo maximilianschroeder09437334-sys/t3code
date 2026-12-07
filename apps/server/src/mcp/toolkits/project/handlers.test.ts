@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - a directory junction needs no privilege on Windows.
+import * as Exit from "effect/Exit";
+import * as Cause from "effect/Cause";
 import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { describe, expect, it } from "@effect/vitest";

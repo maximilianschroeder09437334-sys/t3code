@@ -205,11 +205,14 @@ const ensureNotInUse = Effect.fn("ensureDevDbNotInUse")(function* (databasePath:
 // fails typecheck when a kind is added and not listed here.
 const RECOVERY_KIND_SET = {
   "queued-runs": true,
+  "held-queued-runs": true,
   runtime: true,
   "restart-continuations": true,
   "subagent-results": true,
+  "owned-subagent-results": true,
   "delegated-completions": true,
   "unread-steers": true,
+  "superseded-unsettled": true,
 } satisfies Record<ProjectionStore.ProjectionRecoveryKind, true>;
 const RECOVERY_KINDS = Object.keys(
   RECOVERY_KIND_SET,

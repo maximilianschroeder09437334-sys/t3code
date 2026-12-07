@@ -1,8 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- The concurrency regression uses real timers under the test clock.
+import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
+import * as Schema from "effect/Schema";
+import { type ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as Cause from "effect/Cause";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  type ServerProvider,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -416,21 +421,19 @@ layer("running context thresholds", (it) => {
   );
 
   // Forks and side chats are user-driven; only agent-driven threads finish instead of handing off.
-  for (const [kind, nudged] of [
-    ["fork", true],
-    ["subagent", false],
-    ["delegated", false],
-  ] as const) {
-    it.effect(`${nudged ? "nudges" : "skips the 150k nudge in"} a ${kind} thread and caps it`, () =>
-      Effect.gen(function* () {
-        const sample = yield* contextNoticeSampler(`${kind}-context-threshold`, kind);
-        assert.deepEqual(yield* sample(150_000), nudged ? ["Context is getting large"] : []);
-        assert.deepEqual(yield* sample(200_000), []);
-        assert.deepEqual(yield* sample(252_960), ["Context rollover required"]);
-        assert.deepEqual(yield* sample(253_000), []);
-      }),
-    );
-  }
+  it.effect.each([
+    ["fork", true, "nudges"],
+    ["subagent", false, "skips the 150k nudge in"],
+    ["delegated", false, "skips the 150k nudge in"],
+  ] as const)("%s thread: 150k nudge %s, then caps it", ([kind, nudged]) =>
+    Effect.gen(function* () {
+      const sample = yield* contextNoticeSampler(`${kind}-context-threshold`, kind);
+      assert.deepEqual(yield* sample(150_000), nudged ? ["Context is getting large"] : []);
+      assert.deepEqual(yield* sample(200_000), []);
+      assert.deepEqual(yield* sample(252_960), ["Context rollover required"]);
+      assert.deepEqual(yield* sample(253_000), []);
+    }),
+  );
 });
 
 it.effect("takes a hub's reset for an unreset usage_limit, then refreshes the snapshot", () =>

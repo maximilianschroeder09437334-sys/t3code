@@ -5,6 +5,7 @@ import {
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
+  isOrchestratorMcpThreadSendRefused,
   OrchestratorMcpThreadWaitResult,
 } from "@t3tools/contracts";
 import {
@@ -211,6 +212,9 @@ export const make = Effect.gen(function* () {
         ...outputSchema,
         clientRequestId: requestId,
       });
+      if (isOrchestratorMcpThreadSendRefused(sent)) {
+        return yield* new WorkflowAgentError({ reason: sent.hint });
+      }
       return { threadId: sent.threadId, turnId: sent.runId, environment };
     }
     if (input.project === undefined) {

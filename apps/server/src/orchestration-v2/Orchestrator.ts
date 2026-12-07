@@ -20396,6 +20396,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               generation: pair.generation,
             },
             [],
+            undefined,
           );
           cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
           const pending = yield* getProjectionWithPendingEvents(source.id, events);

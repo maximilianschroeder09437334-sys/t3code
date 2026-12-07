@@ -13,7 +13,6 @@ import {
   ProjectId,
   HOOK_EVENT_COVERAGE,
   type AgentExecutionIntent,
-  type ModelSelection,
   type ProviderInteractionMode,
   type RuntimeMode,
   type TaskFolderError,

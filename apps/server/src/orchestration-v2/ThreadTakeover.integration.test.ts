@@ -82,7 +82,8 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartService.testkit.ts";
-import { activeShellRowsForSubscriber } from "./ShellStream.ts";
+import * as ModelManifest from "../provider/ModelManifest.ts";
+import { omitIdleSubagentShells } from "./ShellStream.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 
@@ -197,6 +198,7 @@ const makeLayerTest = <ROut, E, R>(
     ),
     Layer.provide(layerServerConfig),
     Layer.provide(ServerSettings.layerTest()),
+    Layer.provide(ModelManifest.layerTest),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
         getInstance: (instanceId) =>
@@ -2472,7 +2474,7 @@ it.layer(layerTest)("thread takeover display (WP4)", (it) => {
       // [N] the former owners the client normalises senders over.
       assert.deepEqual(sqlShell(child).formerOwnerThreadIds, [predecessor]);
       // [F] a trimmed subscriber snapshot keeps C and its owner S, with C shown under S.
-      const trimmed = activeShellRowsForSubscriber(sqlShells, true).threads;
+      const trimmed = omitIdleSubagentShells(sqlShells);
       assert.isTrue(trimmed.some((shell) => shell.id === successor));
       assert.equal(shownUnder(trimmed.find((shell) => shell.id === child)!), successor);
 

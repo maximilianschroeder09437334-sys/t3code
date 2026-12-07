@@ -3446,15 +3446,17 @@ export const make = Effect.gen(function* () {
     }
     const push = needsPush
       ? yield* pushCurrentBranch(input.cwd, status.branch, input.headBranch).pipe(
-          Effect.mapError(
-            (cause) =>
-              pushHooksUnapproved(status.branch ?? "HEAD", cause) ??
-              new GitManagerError({
-                operation: "createPullRequest",
-                cwd: input.cwd,
-                detail: `Could not push ${status.branch}: ${cause.detail}${cause.reason === undefined ? "" : ` (${cause.reason})`}`,
-                cause,
-              }),
+          Effect.mapError((cause) =>
+            // A pre-push hook's refusal already says what blocked the push.
+            cause._tag === "GitManagerError"
+              ? cause
+              : (pushHooksUnapproved(status.branch ?? "HEAD", cause) ??
+                new GitManagerError({
+                  operation: "createPullRequest",
+                  cwd: input.cwd,
+                  detail: `Could not push ${status.branch}: ${cause.detail}${cause.reason === undefined ? "" : ` (${cause.reason})`}`,
+                  cause,
+                })),
           ),
         )
       : null;

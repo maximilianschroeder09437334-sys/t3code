@@ -1,3 +1,4 @@
+import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
 import { hasHandoffResponseAuthority } from "./auth/HandoffResponseAuthority.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";

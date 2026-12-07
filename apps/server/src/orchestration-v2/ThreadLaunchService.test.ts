@@ -1,3 +1,4 @@
+import * as SqlClient from "effect/sql/SqlClient";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as CoreHandoff from "./CoreHandoff.ts";
 import * as ActivityLedger from "../activity/ActivityLedger.ts";

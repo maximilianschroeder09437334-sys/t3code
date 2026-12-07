@@ -1,5 +1,11 @@
+import { resolveAutoSettlementAt } from "./ThreadSettlementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Layer from "effect/Layer";
+import * as Effect from "effect/Effect";
 import { assert, it } from "@effect/vitest";
 import {
+  EnvironmentId,
+  CommandId,
   type ModelSelection,
   NodeId,
   RunId,
@@ -17,6 +23,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import {
+  makeSubagentChildThread,
   delegatedTaskProgress,
   subagentResultForRun,
   makeSubagentConversationArtifacts,
@@ -25,6 +32,12 @@ import {
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 const parentThreadId = ThreadId.make("thread:subagent-snoozed-parent");
+const childThreadId = ThreadId.make("thread:subagent-awake-child");
+const childProviderInstanceId = ProviderInstanceId.make("claude");
+const childModelSelection = {
+  instanceId: ProviderInstanceId.make("claude"),
+  model: "claude-opus-4-1",
+} satisfies ModelSelection;
 const parentProviderInstanceId = ProviderInstanceId.make("codex");
 const parentModelSelection = {
   instanceId: parentProviderInstanceId,

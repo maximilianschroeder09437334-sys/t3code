@@ -1,3 +1,4 @@
+import * as SqlClient from "effect/sql/SqlClient";
 import { assert, it } from "@effect/vitest";
 import { EventId, ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";

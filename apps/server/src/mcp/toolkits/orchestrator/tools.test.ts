@@ -1,3 +1,4 @@
+import { Tool } from "effect/ai";
 import { expect, it } from "@effect/vitest";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";

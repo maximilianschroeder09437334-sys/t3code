@@ -27,7 +27,7 @@ import * as Statement from "effect/sql/Statement";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { activeShellRowsForSubscriber, loadSubscriberShellSnapshot } from "./ShellStream.ts";
+import { loadSubscriberShellSnapshot, omitIdleSubagentShells } from "./ShellStream.ts";
 import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
 import {
   resolveThreadWaits,
@@ -856,7 +856,7 @@ it.effect(
           full,
           indexed: yield* subscribe({ omitIdleSubagents: true, omitOlderSettled: true }),
           indexedIdleOnly: yield* subscribe({ omitIdleSubagents: true, omitOlderSettled: false }),
-          inMemory: activeShellRowsForSubscriber(full, true).threads,
+          inMemory: omitIdleSubagentShells(full),
         };
       });
 
