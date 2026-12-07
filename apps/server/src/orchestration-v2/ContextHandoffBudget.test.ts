@@ -693,7 +693,7 @@ describe("handoff delivery", () => {
         ]);
         assert.deepEqual(decodeHandoff(durable).delivery, durable.delivery);
       }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   );
 
   it.effect("persists successful injection before turn start and skips it on retry", () =>

@@ -3260,6 +3260,6 @@ it.effect("refuses a live question answer keyed by an unknown question id", () =
     assert.isTrue(Result.isFailure(result));
     assert.equal((yield* projections.getRuntimeRequest(threadId, requestId))?.status, "pending");
     assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   }).pipe(Effect.provide(layerTest)),
 );

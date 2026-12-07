@@ -562,7 +562,7 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
       ),
     ),
   ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 );
 
 it.effect("waitForThread can wait past an ended run for the thread's delegated work", () =>
@@ -1408,7 +1408,6 @@ it.effect("Force stop refuses once a newer run has started, before killing anyth
     expect(killed).toBe(false);
   }),
 );
-<<<<<<< HEAD
 
 it.effect(
   "binds internal reminders to their owner and forwards the atomic idle recovery guard",
@@ -1787,5 +1786,3 @@ it.effect(
       }).pipe(Effect.provide(layerTest));
     }),
 );
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640

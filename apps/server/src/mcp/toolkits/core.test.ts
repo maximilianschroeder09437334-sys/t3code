@@ -623,7 +623,6 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
   ),
 );
 
-<<<<<<< HEAD
 it.effect("an MCP pin lands above every existing pin, as a client pin does", () => {
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   let targetPinnedAt: DateTime.Utc | null = null;
@@ -750,8 +749,6 @@ it.effect("search names the calling thread, so an agent can tell its own match a
   ),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 it.effect("a read-only client reads threads and is refused every write before it runs", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -1325,7 +1322,6 @@ it.effect("only the caller that prepared a pending upload can discard it", () =>
     ),
   ),
 );
-<<<<<<< HEAD
 
 it.effect(
   "t3_thread_list settled:false with an empty statuses list lists the unsettled threads",
@@ -1489,5 +1485,3 @@ it.effect(
     );
   },
 );
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640

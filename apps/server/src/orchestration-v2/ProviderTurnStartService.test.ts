@@ -107,7 +107,7 @@ const layerWorktreeLocation = (worktreesDir = managedWorktreesDir, nativePaths =
       worktreesDir,
       stateDir: "/tmp/provider-turn-start-state",
     } as ServerConfig.ServerConfig["Service"]),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
     ServerSettings.layerTest(),
   );
 
@@ -151,7 +151,7 @@ function startWithMissingWorktree(
   }> = [],
 =======
   createWorktreeFailure?: GitCommandError,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 ) {
   const threadId = ThreadId.make("thread_provider_turn_start_projection_failure");
   const runId = RunId.make("run_provider_turn_start_projection_failure");
@@ -229,7 +229,7 @@ function startWithMissingWorktree(
 =======
     messages: [{ id: messageId, text: "Continue", attachments: [] }],
     providerTurns: [],
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
     checkpointScopes: [{ id: checkpointScopeId }],
     contextHandoffs: [],
     contextTransfers: [],
@@ -302,7 +302,7 @@ function startWithMissingWorktree(
           pendingSetup: () => Effect.undefined,
           setupDone: () => Effect.void,
           runSetupOnce: (_worktreePath, setup) => setup,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         }),
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
         Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
@@ -1161,7 +1161,7 @@ function makeLocalCommandHarness(input: {
       runtimeMode: input.runtimeMode ?? "auto-accept-edits",
 =======
       runtimeMode: "full-access",
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       interactionMode: "default",
       branch: input.worktreePath === undefined ? null : "feature/restore",
       worktreePath: input.worktreePath ?? null,
@@ -1881,7 +1881,7 @@ function makeLocalCommandHarness(input: {
   const updateWorktreeSubmodules = vi.fn<
     GitWorkflow.GitWorkflowService["Service"]["updateWorktreeSubmodules"]
   >(() => Effect.void);
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   const createWorktree = vi.fn<GitWorkflow.GitWorkflowService["Service"]["createWorktree"]>(() =>
     Effect.succeed({} as never),
   );
@@ -1997,7 +1997,7 @@ function makeLocalCommandHarness(input: {
         }),
         layerWorktreeLocation(input.worktreesDir),
         layerNoTaskFolders,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
           : Layer.succeed(FileSystem.FileSystem, input.fileSystem),
@@ -2028,7 +2028,7 @@ function makeLocalCommandHarness(input: {
           getTurnItem: () => Effect.succeed(null),
           getInheritedBackgroundTurnItems,
           getThread,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           getRun,
           getTurnStartHistory: () =>
             input.sideChat !== undefined || input.previousTurn !== undefined
@@ -3519,7 +3519,6 @@ effectIt.effect("fails the run without a retry when the provider needs sign-in",
   }),
 );
 
-<<<<<<< HEAD
 effectIt.effect("does not terminalize a provider-session open interruption", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({ text: "Continue", interruptOpen: true });
@@ -3630,8 +3629,6 @@ effectIt.effect("checks the run's status without loading the thread's history", 
   }),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 effectIt.effect("fails the run instead of replacing a native thread another client holds", () =>
   Effect.gen(function* () {
     const detail = "This conversation is open in another Codex client.";

@@ -138,7 +138,7 @@ it("readThread preserves caller access errors and matches shell status and lates
     activeRunId,
     activityRunStatus: "running",
   };
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   let pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"] = [
     {
       taskId: "task-subagent",
@@ -359,7 +359,7 @@ it("readThread preserves caller access errors and matches shell status and lates
     });
 =======
     expect(released.thread.latestRunId).toBe(activeRunId);
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 
     callerUnavailable = true;
     const denied = yield* service

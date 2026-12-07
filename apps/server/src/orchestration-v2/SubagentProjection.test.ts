@@ -68,7 +68,6 @@ function makeParentThread(): OrchestrationV2AppThread {
   };
 }
 
-<<<<<<< HEAD
 it("resets a subagent child's snooze, title job and remote delegation but keeps its workspace", () => {
   const parentThread: OrchestrationV2AppThread = {
     ...makeParentThread(),
@@ -201,8 +200,6 @@ it.effect.each(["provider", "mcp"] as const)(
     ),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 function taskFixture() {
   const projection = ProjectionStore.emptyProjection({
     type: "thread.created",

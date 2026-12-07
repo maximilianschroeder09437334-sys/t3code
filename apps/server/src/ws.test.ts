@@ -1641,7 +1641,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
     managedDirectory: "/unused",
     supported: true,
   }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
@@ -1704,7 +1704,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
 =======
   Workflows.layerDisabled,
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(FeedbackStore.FeedbackStore)({}),
   Layer.mock(SecretResolver.SecretResolver)({}),
@@ -7095,7 +7095,7 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
             if (includeRefsDigest) return fullStatus;
             const { refsDigest: _refsDigest, ...withoutDigest } = fullStatus;
             return withoutDigest;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           }),
       }),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
@@ -7131,7 +7131,7 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
             subject: "vcs-refresh-test",
             method: "browser-session-cookie",
             scopes,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           },
           {},
           yield* ServerBrowser.ServerBrowser,
@@ -7280,5 +7280,5 @@ it.effect("handoff RPC binds only the authenticated non-MCP operate client conte
       { cwd: "/repo", localOnly: true },
     ]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 );

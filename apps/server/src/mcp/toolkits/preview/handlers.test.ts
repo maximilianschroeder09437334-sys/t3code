@@ -134,7 +134,7 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
   ),
 =======
   }).pipe(withPreviewScope),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 );
 
 it.effect("blocks a browser retry until status and snapshot have been inspected", () =>

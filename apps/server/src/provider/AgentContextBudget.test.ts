@@ -83,7 +83,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(SafeUpdateService.SafeUpdateService)({}),
 =======
   Layer.mock(AnalyticsService)({}),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),

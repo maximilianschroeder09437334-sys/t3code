@@ -2996,7 +2996,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
   ] as const)(
 =======
   it.effect.each([{ type: "terminal.cleanup" }] as const)(
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
     "retires live provider effects and requeues $type after process loss",
     (replayRequest) =>
       Effect.gen(function* () {

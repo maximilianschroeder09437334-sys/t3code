@@ -245,7 +245,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     getWorkspaceMoveBlocker: unused,
     hasUnsettledCheckpointCapture: unused,
     awaitActiveSteerDelivery: unused,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
     getThreadProjection: unused,
     getCheckpointContext: unused,
     getThreadSnapshot: unused,
@@ -648,7 +648,6 @@ describe("AgentAwarenessRelay", () => {
       assert.equal(publications.at(-1)?.state ?? null, null);
     }),
   );
-<<<<<<< HEAD
 
   it.effect("keeps settled live work until its awaited monitor finishes", () =>
     Effect.gen(function* () {
@@ -838,8 +837,6 @@ describe("AgentAwarenessRelay", () => {
       Effect.provide(ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
     ),
   );
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 });
 
 it.effect("catches up after startup without polling after success", () =>

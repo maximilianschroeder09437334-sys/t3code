@@ -532,7 +532,7 @@ const forkSideChat = (
     .pipe(Effect.as(targetThreadId));
 };
 
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 it.effect.each(
   (["new", "existing"] as const).flatMap((target) =>
     (["user", "agent"] as const).map((createdBy) => ({ target, createdBy })),
@@ -3692,7 +3692,6 @@ it.effect("refuses a new worktree whose explicit branch already exists", () =>
   ),
 );
 
-<<<<<<< HEAD
 it.effect("replays an accepted send after the project disables the instance", () => {
   const harness = makeHarness();
   const layerFiles = ServerConfig.layerTest(process.cwd(), { prefix: "t3-send-retry-" }).pipe(
@@ -3939,7 +3938,9 @@ it.effect(
         assert.equal(events.length, 1);
         assert.equal(events[0]!.links?.successorThreadId, input.threadId);
       }).pipe(Effect.provide(recoveryLayer));
-=======
+    }),
+);
+
 it.effect.each([{ requested: "werkstatt/baseline", blocking: "werkstatt" }])(
   "refuses a new worktree branch $requested that collides with branch $blocking",
   (testCase) =>
@@ -3974,6 +3975,5 @@ it.effect.each([{ requested: "werkstatt/baseline", blocking: "werkstatt" }])(
         );
         yield* check(testCase.requested);
       }).pipe(Effect.provide(harness.layer));
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
     }),
 );

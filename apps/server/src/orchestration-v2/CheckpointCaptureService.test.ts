@@ -925,7 +925,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         );
         yield* projectionStore.apply({
           id: EventId.make("event:checkpoint-capture-cancelled:thread"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           type: "thread.created",
           threadId: cancelledThreadId,
           occurredAt: now,
@@ -938,7 +938,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             title: `Checkpoint capture after ${settledStatus}`,
 =======
             title: "Checkpoint capture after cancel",
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
             providerInstanceId,
             modelSelection,
             runtimeMode: "full-access",
@@ -972,7 +972,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           userMessageId: MessageId.make(`message:checkpoint-capture-${settledStatus}`),
 =======
           userMessageId: MessageId.make("message:checkpoint-capture-cancelled"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           rootNodeId: cancelledRootNodeId,
           activeAttemptId: null,
           status: "running",
@@ -1017,7 +1017,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           id: EventId.make(`event:checkpoint-capture-${settledStatus}:provider-thread`),
 =======
           id: EventId.make("event:checkpoint-capture-cancelled:provider-thread"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           type: "provider-thread.updated",
           threadId: cancelledThreadId,
           nodeId: cancelledRootNodeId,
@@ -1047,7 +1047,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           id: EventId.make(`event:checkpoint-capture-${settledStatus}:scope`),
 =======
           id: EventId.make("event:checkpoint-capture-cancelled:scope"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           type: "checkpoint-scope.created",
           threadId: cancelledThreadId,
           runId: cancelledRunId,
@@ -1060,7 +1060,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           id: EventId.make(`event:checkpoint-capture-${settledStatus}:baseline`),
 =======
           id: EventId.make("event:checkpoint-capture-cancelled:baseline"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           type: "checkpoint.captured",
           threadId: cancelledThreadId,
           nodeId: cancelledRootNodeId,
@@ -1072,7 +1072,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             id: CheckpointId.make(`checkpoint:${settledStatus}-baseline-0`),
 =======
             id: CheckpointId.make("checkpoint:cancelled-baseline-0"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
             threadId: cancelledThreadId,
             scopeId: cancelledScopeId,
             runId: null,
@@ -1084,7 +1084,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             ref: CheckpointRef.make(`checkpoint-ref:${settledStatus}-baseline-0`),
 =======
             ref: CheckpointRef.make("checkpoint-ref:cancelled-baseline-0"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
             status: "ready",
             files: [],
             capturedAt: now,
@@ -1148,7 +1148,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
 
         const captured = {
           id: CheckpointId.make("checkpoint:cancelled-captured-1"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           threadId: cancelledThreadId,
           scopeId: cancelledScopeId,
           runId: cancelledRunId,
@@ -1163,7 +1163,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           ordinalWithinScope: 1,
           appRunOrdinal: 1,
           ref: CheckpointRef.make("checkpoint-ref:cancelled-captured-1"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           status: "ready" as const,
           files: [],
           capturedAt: cancelledAt,
@@ -1188,7 +1188,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                     Effect.as(captured),
                     Effect.orDie,
                   ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
               }),
               Layer.mock(EventSink.EventSinkV2)({
                 commitCommand: (input) =>
@@ -1225,7 +1225,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         assert.equal(projected.run?.status, settledStatus);
 =======
         assert.equal(projected.run?.status, "cancelled");
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         assert.equal(projected.run?.checkpointId, captured.id);
         const completedAt = projected.run?.completedAt;
         assert.equal(
@@ -1236,7 +1236,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         assert.equal(projected.rootNode?.status, settledStatus);
 =======
         assert.equal(projected.rootNode?.status, "cancelled");
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         assert.deepEqual([...projected.preservedCheckpointOrdinals].toSorted(), [0, 1]);
 
         // A rewind leaves the run's checkpoint stale; the next capture must rebaseline it.
@@ -1245,7 +1245,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           id: EventId.make(`event:checkpoint-capture-${settledStatus}:captured-stale`),
 =======
           id: EventId.make("event:checkpoint-capture-cancelled:captured-stale"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           type: "checkpoint.captured",
           threadId: cancelledThreadId,
           runId: cancelledRunId,
@@ -1259,8 +1259,6 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           scopeId: cancelledScopeId,
         });
         assert.deepEqual(afterRewind.preservedCheckpointOrdinals, [0]);
-<<<<<<< HEAD
-=======
 
         // A failed capture still records which run ended there; the next capture must keep that link.
         yield* projectionStore.apply({
@@ -1278,7 +1276,6 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           { runId: cancelledRunId, scopeId: cancelledScopeId },
         );
         assert.deepEqual([...afterFailedCapture.preservedCheckpointOrdinals].toSorted(), [0, 1]);
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
       }),
   );
 

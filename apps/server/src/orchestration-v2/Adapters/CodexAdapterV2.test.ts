@@ -1,9 +1,6 @@
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
-<<<<<<< HEAD
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import {
   makeProviderTextDeltaCoalescer,
   type ProviderTextDeltaUpdate,
@@ -65,10 +62,7 @@ import * as Cause from "effect/Cause";
 import * as PlatformError from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-<<<<<<< HEAD
 import * as Scope from "effect/Scope";
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -3056,7 +3050,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           Effect.sync(() => {
             if (method === "thread/start") {
               requests.push(params as { readonly config: Record<string, unknown> });
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
             }
           }),
       );
@@ -3079,7 +3073,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
 =======
       assert.isUndefined(config.mcp_servers);
       assert.deepEqual(config.skills, { config: [{ name: "grill-me", enabled: false }] });
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -3093,7 +3087,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-<<<<<<< HEAD
   it.effect("defers T3's tool schemas only for its supported search model", () =>
     Effect.sync(() => {
       assert.deepEqual(CodexAdapterV2.codexT3McpExposureForModel("gpt-6-luna"), {
@@ -3244,8 +3237,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }),
   );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   it.effect("waits for native start before interrupting an acknowledged queued turn", () =>
     Effect.gen(function* () {
       const nativeThreadId = "early-stop-thread";
@@ -5888,7 +5879,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const driver = yield* CodexReplay.makeReplayDriver(
           withConfigReads(localTranscript, "Capacity retry"),
         );
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -8011,7 +8002,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const replayDriver = yield* CodexReplay.makeReplayDriver(
         withConfigReads(localTranscript, "Background stop"),
       );
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       assert.equal(
         Number(yield* spawner.exitCode(ChildProcess.make("git", ["init", "--quiet"], { cwd }))),
@@ -8230,7 +8221,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               driver: replayDriver,
 =======
               transcript: withConfigReads(localTranscript, "Background stop untracked"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
             }),
             { runEffectWorker: false },
           ),

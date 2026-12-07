@@ -61,7 +61,6 @@ import {
   THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT,
 } from "./threadHistoryPaging.ts";
 import { buildBoundedThreadStreamSnapshot } from "./ThreadStream.ts";
-<<<<<<< HEAD
 import { loadSubscriberShellSnapshot, omitIdleSubagentShells } from "./ShellStream.ts";
 import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
 import {
@@ -69,8 +68,6 @@ import {
   threadWaitKey,
 } from "../../../../packages/client-runtime/src/state/threadWait.ts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
 import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 
@@ -1806,7 +1803,7 @@ it.effect("record reads keep only the named messages a given actor wrote", () =>
 it.effect("shells flag a latest run triggered by a provider background wake", () =>
 =======
 it.effect("reads a delegated child's recent, unfinished and task runs without its history", () =>
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = yield* addRolledBackRecoveryCandidate("delegated-child-runs");
@@ -2652,7 +2649,7 @@ it.effect("SQL shells use the latest subagent owner for duplicate provider-threa
           },
         },
       };
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       yield* store.apply({
         id: EventId.make("event:running-subagent-count:earlier-completed"),
         type: "run.updated",
@@ -7882,7 +7879,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect("reads shell runs and item counts without walking a thread's history", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -7943,8 +7939,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   it.effect("reads a run's turn-start items by thread and run, not by walking thread history", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

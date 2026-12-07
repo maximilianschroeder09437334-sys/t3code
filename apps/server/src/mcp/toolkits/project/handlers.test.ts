@@ -21,12 +21,9 @@ import {
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-<<<<<<< HEAD
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -36,12 +33,9 @@ import * as Stream from "effect/Stream";
 
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
-<<<<<<< HEAD
 import * as HookRegistry from "../../../hooks/HookRegistry.ts";
 import * as HookStagingManager from "../../../hooks/HookStagingManager.ts";
-=======
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -141,7 +135,7 @@ const clientLaunchHarness = (input: {
 =======
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 }) => {
   const successors = new Map<ThreadId, OrchestrationV2ThreadShell>();
   /** A successor started with a workspace strategy waits in "preparing", as the orchestrator's does. */
@@ -158,7 +152,7 @@ const clientLaunchHarness = (input: {
 =======
       getProviders: Effect.succeed(input.providers ?? []),
       refreshWorkspaceSnapshot: () => Effect.succeed(input.providers ?? []),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
     }),
     ServerSettings.layerTest({
       fallbackModelSelection: input.fallbackModel ?? null,
@@ -221,7 +215,7 @@ const clientLaunchHarness = (input: {
               hostedAppUrl: input.hostedAppUrl,
             }
           : undefined,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       issuedAt: 0,
       capabilities: new Set(["orchestration" as const]),
     }),
@@ -302,7 +296,7 @@ const clientLaunchHarness = (input: {
                 deletedAt: null,
               } as unknown as OrchestrationV2ThreadShell),
         );
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       },
     }),
     Layer.mock(ThreadLaunch.ThreadLaunchService)({
@@ -470,7 +464,7 @@ it.effect(
         expect(schemaWithoutAsk.result).toMatchObject({ code: "invalid_request" });
         expect(schemaWithoutAsk.launched).toHaveLength(0);
       }
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 
       const aboveCeiling = yield* launchWith("auto-accept-edits", "full-access", {
         title: "Fix",
@@ -948,7 +942,6 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
   }),
 );
 
-<<<<<<< HEAD
 it.effect("MCP staged writes edit only a candidate already in the active run manifest", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -1319,8 +1312,6 @@ it.effect("a retried launch replays after the project loses its default model", 
   }),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 it.effect("a launch binds only an existing checkout that is one of the project's worktrees", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -1585,7 +1576,7 @@ it.effect("a launch into a new worktree creates nothing when its branch collides
           })
           .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
       }
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 
       expect(
         launched.map((launch) => launch.workspaceStrategy.type),
@@ -1690,7 +1681,7 @@ it.effect("a client that is not a linked environment cannot import a thread", ()
         title: "Moved",
         modelSelection,
         messages: [],
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       })
       .pipe(
         Stream.unwrap,
@@ -1834,7 +1825,6 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
     });
   }),
 );
-<<<<<<< HEAD
 
 it.effect("an update the project refuses tells the agent why", () =>
   Effect.gen(function* () {
@@ -2218,5 +2208,3 @@ describe("t3_thread_launch from a delegated child", () => {
     }),
   );
 });
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640

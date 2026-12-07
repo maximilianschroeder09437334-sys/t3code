@@ -125,7 +125,7 @@ it.each(["preparing", "starting"] as const)(
 =======
 it.each(["preparing"] as const)(
   "queues an automatic message while the handoff run is %s",
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   (status) => {
     const projection = dispatchProjection(baseCapabilities);
     const starting = { ...projection, runs: projection.runs.map((run) => ({ ...run, status })) };

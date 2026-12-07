@@ -33,11 +33,8 @@ import {
   sendToThread,
   threadCommand,
   type ThreadTools,
-<<<<<<< HEAD
   titleFromMessage,
   validateSendFlags,
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   waitForRun,
 } from "./thread.ts";
 

@@ -1396,7 +1396,7 @@ const seedRestartCancelledChild = (input: {
   readonly hookOriginalText?: string;
 =======
   readonly runStatus?: "cancelled" | "completed" | "interrupted";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   readonly lostWork?: OrchestrationV2Run["restartCancelledBackgroundWork"];
   readonly now: DateTime.Utc;
 }) =>

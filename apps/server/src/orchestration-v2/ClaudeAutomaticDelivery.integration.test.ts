@@ -414,7 +414,7 @@ it.effect.each(deliveries)(
         assert.equal(batchAbort.signal.aborted, false);
         assert.lengthOf(offers, queuesBehindActiveTurn ? 1 : 2);
         if (!queuesBehindActiveTurn) assert.equal(offers[1]?.priority, "next");
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         const finished = yield* watch(
           (event) =>
             event.type === "run.updated" &&
@@ -478,18 +478,15 @@ it.effect.each(deliveries)(
           assert.equal(after.subagents[0]?.completionDelivery?.state, "delivered");
         } else if (queuesBehindActiveTurn) {
           assert.lengthOf(after.runs, 2);
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           assert.equal(
             after.messages.filter((message) => message.scheduledTaskId !== undefined).length,
             1,
           );
-<<<<<<< HEAD
         } else if (delivery === "child completion") {
           assert.equal(after.runs.length, 1);
           assert.equal(after.messages.filter((message) => message.id === messageId).length, 1);
           assert.equal(after.subagents[0]?.completionDelivery?.state, "delivered");
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
         }
         yield* orchestrator.recoverDelegatedTasks;
         yield* orchestrator.resumeQueuedRuns;

@@ -39,11 +39,8 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
-<<<<<<< HEAD
 import * as DispatchHold from "./DispatchHold.ts";
-=======
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -549,7 +546,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
   > = {},
 =======
   needsOwnTurn?: ProviderAdapter.ProviderAdapterV2["Service"]["needsOwnTurn"],
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 ) {
   const driver = ProviderDriverKind.make(nativeGoals === undefined ? "codex" : "opencode");
   const cwd = yield* checkpointWorkspace(name);
@@ -1646,7 +1643,7 @@ it.effect.each(["complete", "stop-before-end"] as const)(
     Effect.gen(function* () {
       const { events, started, steered, layer, startFirstTurn } = yield* nextTurnSelectionHarness(
         `steering-selection-follow-up-${timing}`,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       );
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3046,7 +3043,7 @@ it.effect.each([
         Stream.take(1),
         Stream.runDrain,
         Effect.forkScoped,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       );
       const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
       yield* Queue.offer(events, {
@@ -3648,7 +3645,7 @@ it.effect(
         Deferred.succeed(interruptReached, undefined).pipe(
           Effect.andThen(Deferred.await(releaseInterrupt)),
         ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       );
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3737,7 +3734,7 @@ it.effect(
             item.type === "run_interrupt_result" ? [item.message] : [],
           ),
           ["Stopped by user"],
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         );
       }).pipe(Effect.provide(layer));
     }),
@@ -3907,7 +3904,7 @@ const goalHarness = Effect.fn("goalHarness")(function* (
   nativeGoals?: boolean,
   needsOwnTurn?: ProviderAdapter.ProviderAdapterV2["Service"]["needsOwnTurn"],
 ) {
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   const harness = yield* nextTurnSelectionHarness(
     name,
     false,
@@ -4204,7 +4201,7 @@ it.effect(
         yield* send("skill", "list it using $aso", "queue");
         const queuedRun = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
           (run) => run.userMessageId === MessageId.make("message:skill"),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         )!;
         const promote = (id: string) =>
           orchestrator.dispatch({
@@ -4419,7 +4416,7 @@ it.effect("an agent's auto send steers past its own explicitly queued message", 
 =======
       const later = yield* send("later", "queue");
       const now = yield* send("now", "auto");
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       yield* worker.drain();
 
       const projection = yield* orchestrator.getThreadProjection(threadId);

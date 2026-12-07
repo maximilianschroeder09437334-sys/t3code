@@ -888,7 +888,6 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
   ),
 );
 
-<<<<<<< HEAD
 it.effect("fails the run when its ownership check cannot be read before calling the provider", () =>
   Effect.gen(function* () {
     const guardCalls = yield* Ref.make(0);
@@ -998,8 +997,6 @@ it.effect("fails the run when its ownership check cannot be read before calling 
   }),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 it.effect(
   "dispatches only attachment-free compact commands through the native compaction path",
   () =>
@@ -1777,7 +1774,6 @@ it.effect("ingests new member threads of an owned child after the root turn term
   }),
 );
 
-<<<<<<< HEAD
 it.effect("ends a nested native subagent and its thread when the root run is interrupted", () =>
   Effect.gen(function* () {
     const key = "run-execution-nested-native";
@@ -1929,8 +1925,6 @@ it.effect("ends a nested native subagent and its thread when the root run is int
   }),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 it.effect("drains queued child output after the root loses provider-thread ownership", () =>
   Effect.gen(function* () {
     const childEvents: Array<string> = [];
@@ -3532,7 +3526,6 @@ it.effect("does not start a turn whose run settled during the app context read",
   }),
 );
 
-<<<<<<< HEAD
 it.effect("keeps completed runs completed when pull request refresh fails", () =>
   Effect.gen(function* () {
     const { observed, finalEvents, committedEffects } = yield* captureRootRunTermination({
@@ -3550,7 +3543,8 @@ it.effect("keeps completed runs completed when pull request refresh fails", () =
       ["checkpoint.capture"],
     );
   }),
-=======
+);
+
 it.effect.each(["completed", "failed"] as const)(
   "persists a background-task roster clear that arrives after a %s turn",
   (status) =>
@@ -3600,7 +3594,6 @@ it.effect.each(["completed", "failed"] as const)(
       );
       assert.deepEqual(rosters.at(-1), [], "an ended task must leave the persisted roster");
     }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 );
 
 function captureRootRunTermination(input: {

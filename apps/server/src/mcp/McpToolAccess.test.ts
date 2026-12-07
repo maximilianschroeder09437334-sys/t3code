@@ -147,7 +147,7 @@ const ProbeToolkit = Toolkit.make(
   Tool.make("writes_hook_draft", { ...probe, parameters: Schema.Struct({ projectId: ProjectId }) }),
 =======
   Tool.make("writes_owner_work", probe),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 );
 const ran = Effect.succeed({ ran: "ran" });
 const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
@@ -175,7 +175,7 @@ const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
   ),
 =======
   writes_owner_work: McpToolAccess.writesOwnerWork("drive owner work", () => ran),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 };
 const layerProbeHandlers = McpToolAccess.toLayer(ProbeToolkit, probeHandlers);
 
@@ -220,7 +220,7 @@ export const refusedAtCompileTime = () => {
       writes_hook_draft: unchecked,
 =======
       writes_owner_work: unchecked,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
     }),
   );
 };
@@ -383,7 +383,6 @@ it.effect.each([
   ),
 );
 
-<<<<<<< HEAD
 it.effect("keeps thread-scoped staging available in Auto without granting environment writes", () =>
   Effect.gen(function* () {
     expect(yield* call("writes_thread_scoped", auto)).toBe("ran");
@@ -429,8 +428,6 @@ it.effect("refuses a change when the calling thread cannot be read", () =>
   ),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 const box = EnvironmentId.make("environment-box");
 const here = EnvironmentId.make("environment");
 const linkedProbe = {

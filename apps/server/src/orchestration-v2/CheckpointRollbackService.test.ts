@@ -854,7 +854,7 @@ const seedRollbackHistory = Effect.gen(function* () {
 =======
   // Stands in for the folder lock a running turn-end capture holds.
   const cleanupLock = { wait: Effect.void };
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
   const serviceLayer = layerCheckpointRollbackService.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -1106,7 +1106,7 @@ it.layer(layerProjections)("rollback history reads", (it) => {
         markdown: "# Discarded plan",
       });
       assert.isTrue((yield* store.getThreadShell(threadId))?.hasActionableProposedPlan);
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 
       yield* history.rollback(2, false);
 

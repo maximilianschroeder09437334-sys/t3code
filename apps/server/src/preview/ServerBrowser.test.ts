@@ -667,7 +667,6 @@ beforeEach(() => {
   desktopConnections.length = 0;
 });
 
-<<<<<<< HEAD
 it.effect(
   "a phone viewport emulates touch on a desktop tab and restores it when the viewer disconnects",
   () =>
@@ -788,8 +787,6 @@ it.effect("tells the desktop once per thread when its agent turns start and end"
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 it.effect("preview_open reports its navigation timeout instead of the request budget", () =>
   Effect.scoped(
     Effect.gen(function* () {

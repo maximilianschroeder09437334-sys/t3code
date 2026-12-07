@@ -2550,7 +2550,7 @@ describe("OrchestratorMcpService provider resolution", () => {
   it.effect(
     "starts a worktree child of a multi-repository project from the parent task folder's branch",
     () =>
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       Effect.gen(function* () {
         // The parent works in its task folder on its own branch; the project folder is not a repository.
         const workspaceRoot = "/work/several-repos";
@@ -2570,11 +2570,8 @@ describe("OrchestratorMcpService provider resolution", () => {
           NodeCrypto.layer,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             hasReceipt: () => Effect.succeed(false),
-<<<<<<< HEAD
             isProviderInstanceEnabledForProject: () => Effect.succeed(true),
             assertProviderInstanceEnabled: () => Effect.void,
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
             getThreadRecords: (threadId) =>
               Effect.succeed(
                 threadId === parentThreadId
@@ -2661,7 +2658,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               isolation: "worktree",
               mode: "async",
               clientRequestId: "worktree-several-repos-parent-branch",
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
             })
             .pipe(Effect.result);
           assert.isTrue(
@@ -2745,7 +2742,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         const git = yield* GitVcsDriver.GitVcsDriver;
         const workspaceRoot = yield* fileSystem.realPath(
           yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-delegate-base-" }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         );
         for (const args of [
           ["init", "-b", "main"],
@@ -2963,7 +2960,7 @@ describe("OrchestratorMcpService provider resolution", () => {
   it.effect.each(["async", "wait"] as const)(
     "prepares a delegated child whose %s caller goes away after its run commits",
     (mode) =>
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       Effect.gen(function* () {
         const runCommitted = yield* Deferred.make<void>();
         const wakePolicies = yield* Ref.make<ReadonlyArray<string>>([]);
@@ -3104,7 +3101,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           yield* Deferred.await(prepared);
           assert.deepEqual(yield* Ref.get(wakePolicies), mode === "wait" ? ["always"] : []);
         }).pipe(Effect.provide(layerService.pipe(Layer.provide(layerDependencies))));
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       }),
   );
 
@@ -3518,7 +3515,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               ...(placement === "remote"
                 ? { target: { environmentId: remoteChild.environmentId } }
                 : {}),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
               mode: "wait",
               clientRequestId: "delegate-wait-cancelled",
             })
@@ -3724,7 +3721,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           );
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -4478,7 +4475,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               options: [
                 { id: "effort", value: "xhigh" },
                 { id: "ultracode", value: true },
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
               ],
             },
             providerSnapshot({ instanceId: peerId, driver, model: inherited.model }),
@@ -4588,7 +4585,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           );
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
       }
@@ -4782,7 +4779,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             ...(held === undefined ? {} : { options: held }),
           });
         const dependencies = Layer.mergeAll(
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           NodeServices.layer,
           NodeCrypto.layer,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -5286,7 +5283,6 @@ describe("OrchestratorMcpService thread list", () => {
       assert.deepStrictEqual(shellRequests, [[ThreadId.make("thread:a-snoozed")]]);
     }).pipe(Effect.provide(service)),
   );
-<<<<<<< HEAD
 
   it.effect("10: names a moved subagent's owner as its parent and keeps its lineage parent", () =>
     Effect.gen(function* () {
@@ -5313,8 +5309,6 @@ describe("OrchestratorMcpService thread list", () => {
       assert.include(error.message, "allProjects");
     }).pipe(Effect.provide(service)),
   );
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 });
 
 describe("OrchestratorMcpService thread stop", () => {

@@ -121,7 +121,7 @@ it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemor
     it.effect("keeps pin and archive times across later updates", () =>
 =======
     it.effect("keeps pin and archive times and tracked folders across later updates", () =>
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       Effect.gen(function* () {
         const projects = yield* ProjectStore.ProjectStoreV2;
         const projectId = ProjectId.make("project-organized");

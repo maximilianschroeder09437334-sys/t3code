@@ -59,7 +59,6 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect("publishes server tab opens and closes to every viewer's authoritative list", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();
@@ -117,8 +116,6 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   it.effect("reissues presentation requests without replaying them on navigation", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();

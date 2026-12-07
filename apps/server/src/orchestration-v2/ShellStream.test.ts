@@ -393,7 +393,6 @@ describe("omitOlderSettledShells", () => {
     });
   });
 
-<<<<<<< HEAD
   it("does not count older settled chain members, which nest under their head (B3)", () => {
     const result = omit([
       ...newest,
@@ -423,8 +422,6 @@ describe("omitOlderSettledShells", () => {
     expect(result.olderSettled.counts).toEqual([]);
   });
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   it("keeps older rows that are snoozed, live, or above a kept subagent or side chat, and still counts them", () => {
     const threads = [
       ...newest,

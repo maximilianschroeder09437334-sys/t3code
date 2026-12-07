@@ -72,7 +72,7 @@ type SettlementShell = OrchestrationV2ThreadShell &
   >;
 =======
   Pick<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 
 function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
   return {
@@ -751,7 +751,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
                 (thread) => readOptions?.includeArchived === true || thread.archivedAt === null,
               )
               .map((thread) => ({ ...thread, pullRequests: thread.pullRequests ?? [] })),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
           ),
         ),
       ...options.projections,
@@ -1342,7 +1342,6 @@ describe("ThreadSettlementServiceV2 worker", () => {
       }).pipe(Effect.provide(projectionStoreSql)),
   );
 
-<<<<<<< HEAD
   it.effect(
     "coalesces bulk cleanup wakes and still drains children discovered during a sweep",
     () =>
@@ -1788,8 +1787,6 @@ describe("ThreadSettlementServiceV2 worker", () => {
     }),
   );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   it.effect("reevaluates immediately after a pull request merge", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));

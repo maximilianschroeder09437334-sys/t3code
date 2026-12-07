@@ -699,7 +699,7 @@ const boxToolkitLayer = (thread: BoxThread, legacy = false) => {
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerThreadToolkit,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
@@ -750,7 +750,7 @@ const boxToolkitLayer = (thread: BoxThread, legacy = false) => {
       Layer.merge(
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         Layer.mock(ThreadSearch.ThreadSearch)({}),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
       ),
     ),
     Layer.provide(
@@ -1214,7 +1214,7 @@ const captureThreadReads = (nativeFetch: typeof globalThis.fetch) => {
   };
   return { reads, fetch };
 };
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
   Effect.scoped(
@@ -1629,7 +1629,6 @@ it.effect("a task naming another driver there never runs its model on the parent
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-<<<<<<< HEAD
 it.effect("refuses worktree isolation for a task there before launching anything", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1660,8 +1659,6 @@ it.effect("refuses worktree isolation for a task there before launching anything
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 it.effect("follows an open task again after the laptop restarts", () =>
   Effect.scoped(
     Effect.gen(function* () {

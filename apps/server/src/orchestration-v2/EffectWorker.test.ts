@@ -119,7 +119,7 @@ function layerExecutorFor(input: {
         observeHandoffSession: () => Effect.succeedNone,
 =======
         checkCompatible: () => Effect.void,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
         open: () => Effect.die("unused open"),
         get: () => Effect.succeedNone,
         isLive: () => Effect.succeed(false),
@@ -377,7 +377,6 @@ it.effect("keeps requeueing a failed claim while the database is locked", () =>
   }),
 );
 
-<<<<<<< HEAD
 it.effect("releases a hung handoff attempt after the timeout and schedules a retry", () =>
   Effect.gen(function* () {
     const now = DateTime.formatIso(yield* DateTime.now);
@@ -505,8 +504,6 @@ it.effect.each([
   }),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 it.effect("arms cancellation before the durable pre-execution check", () =>
   Effect.gen(function* () {
     const now = DateTime.formatIso(yield* DateTime.now);

@@ -40,13 +40,10 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
-<<<<<<< HEAD
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-=======
 import * as Tracer from "effect/Tracer";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -57,11 +54,8 @@ import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
-<<<<<<< HEAD
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as HookStagingManager from "../hooks/HookStagingManager.ts";
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -251,7 +245,6 @@ function threadCreatedEvent(
 
 const layer = it.layer(layerTest);
 
-<<<<<<< HEAD
 const contextNoticeSampler = Effect.fn(function* (
   key: string,
   kind: "top-level" | "fork" | "subagent" | "delegated",
@@ -724,8 +717,6 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 layer("ProviderEventIngestorV2", (it) => {
   it.effect("normalizes provider events through the real event log and projection store", () =>
     Effect.gen(function* () {
@@ -3411,7 +3402,6 @@ it.effect.each([
     assert.deepEqual(persisted, route === "write" ? [providerTurnId] : []);
   }).pipe(Effect.provide(layerFailingWrites([lockTimeout, lockTimeout]))),
 );
-<<<<<<< HEAD
 
 // The write after the queued errors would succeed, so failing proves the retries stopped.
 it.effect.each([
@@ -3507,5 +3497,3 @@ it.effect(
     }).pipe(Effect.provide(ProviderEventIngestor.layer.pipe(Layer.provide(dependencies))));
   },
 );
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640

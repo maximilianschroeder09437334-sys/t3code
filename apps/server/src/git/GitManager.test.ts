@@ -68,11 +68,8 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-<<<<<<< HEAD
 import * as HookRegistry from "../hooks/HookRegistry.ts";
-=======
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -2302,7 +2299,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect("runs the parent project push hook for a recorded worktree", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-hook-worktree-push-");
@@ -2478,8 +2474,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   it.effect.each([undefined, ["README.md"]])(
     "a failed generation preserves staging changed while generating (paths: %s)",
     (filePaths) =>

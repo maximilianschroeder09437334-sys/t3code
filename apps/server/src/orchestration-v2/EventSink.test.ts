@@ -12,11 +12,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
-<<<<<<< HEAD
 import * as Option from "effect/Option";
-=======
 import * as Result from "effect/Result";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -321,5 +318,5 @@ it.effect("skips a project command's pre-commit write when a thread command owns
       .pipe(Effect.flip);
     assert.isFalse(wrote);
   }).pipe(Effect.provide(layer)),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+>>>>>>> theirs
 );
