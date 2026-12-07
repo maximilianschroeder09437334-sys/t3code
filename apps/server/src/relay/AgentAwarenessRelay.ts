@@ -67,6 +67,91 @@ function eventThreadId(event: OrchestrationV2DomainEvent): ThreadId {
   return event.threadId;
 }
 
+<<<<<<< HEAD
+=======
+function isTurnItemPayload(
+  payload: unknown,
+): payload is Pick<OrchestrationV2TurnItem, "type" | "status"> {
+  return (
+    typeof payload === "object" && payload !== null && "type" in payload && "status" in payload
+  );
+}
+
+function shouldPublishAgentAwarenessEvent(
+  event: Pick<OrchestrationV2DomainEvent, "type"> & { readonly payload?: unknown },
+): boolean {
+  if (
+    event.type === "thread.created" &&
+    typeof event.payload === "object" &&
+    event.payload !== null &&
+    "historyOrigin" in event.payload &&
+    event.payload.historyOrigin === "v1_import"
+  ) {
+    return false;
+  }
+  switch (event.type) {
+    case "thread.created":
+    case "thread.archived":
+    case "thread.unarchived":
+    case "thread.deleted":
+    case "thread.metadata-updated":
+    case "thread.pull-request-link-updated":
+    case "thread.pull-request-synced":
+    case "thread.issue-synced":
+    case "thread.settled":
+    case "thread.model-selection-updated":
+    case "thread.provider-switched":
+    case "run.created":
+    case "run.updated":
+    case "runtime-request.updated":
+    case "subagent.updated":
+    case "provider-thread.updated":
+      return true;
+    // Unsettling must not re-alert a dismissed result.
+    case "thread.unsettled":
+    case "thread.guest-share-updated":
+    case "thread.snoozed":
+    case "thread.unsnoozed":
+    case "thread.auto-settle-set":
+    case "thread.pinned":
+    case "thread.unpinned":
+    case "thread.pin-reordered":
+    case "thread.active-reordered":
+    case "thread.tags-updated":
+    case "thread.tool-overrides-updated":
+    case "thread.visited":
+    case "thread.visit-recorded":
+    case "thread.marked-unread":
+    case "thread.runtime-mode-updated":
+    case "thread.interaction-mode-updated":
+    case "run.background-work-cancelled":
+    case "run.output-submitted":
+    case "run-attempt.created":
+    case "run-attempt.updated":
+    case "node.updated":
+    case "provider-session.attached":
+    case "provider-session.updated":
+    case "provider-session.detached":
+    case "provider-turn.updated":
+    case "turn-item.updated":
+      return (
+        isTurnItemPayload(event.payload) &&
+        (turnItemUpdateCanEndBackgroundWork(event.payload) ||
+          turnItemCanChangeUserWait(event.payload))
+      );
+    case "message.updated":
+    case "plan.updated":
+    case "checkpoint-scope.created":
+    case "checkpoint.captured":
+    case "checkpoint.rollback-requested":
+    case "context-handoff.updated":
+    case "context-transfer.created":
+    case "context-transfer.updated":
+      return false;
+  }
+}
+
+>>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 export const makeAgentAwarenessPublishWorker = Effect.fnUntraced(function* <R>(
   publish: (threadId: ThreadId) => Effect.Effect<void, never, R>,
 ) {
@@ -123,6 +208,8 @@ function resolveAgentActivityPublishingStartupState(input: {
 const RELAY_AGENT_ACTIVITY_DETAIL_MAX_LENGTH = 160;
 const REDACTED_RELAY_AGENT_FAILURE_DETAIL = "The agent run failed.";
 const RELAY_AGENT_ACTIVITY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const;
+// Nothing else re-queues a thread when the network returns, so a lost terminal state is retried until it lands.
+const RELAY_AGENT_ACTIVITY_STEADY_RETRY_DELAY_MS = 60_000;
 
 function sanitizeRelayAgentActivityState(
   state: RelayAgentActivityState | null,
@@ -740,11 +827,15 @@ export const make = Effect.gen(function* () {
 
   schedulePublishRetry = Effect.fnUntraced(function* (threadId: ThreadId) {
     const attempts = publishRetries.get(threadId)?.attempts ?? 0;
-    const delayMs = RELAY_AGENT_ACTIVITY_RETRY_DELAYS_MS[attempts];
-    if (delayMs === undefined) {
-      // Retain exhausted budgets until activity or success resets them; old timers must not restart retries.
-      yield* Effect.logWarning("agent activity publish retry budget exhausted", { threadId });
-      return;
+    const delayMs =
+      RELAY_AGENT_ACTIVITY_RETRY_DELAYS_MS[attempts] ?? RELAY_AGENT_ACTIVITY_STEADY_RETRY_DELAY_MS;
+    if (attempts === RELAY_AGENT_ACTIVITY_RETRY_DELAYS_MS.length) {
+      yield* Effect.logWarning(
+        "agent activity publish retry budget exhausted; retrying every minute",
+        {
+          threadId,
+        },
+      );
     }
     const retry = {
       attempts: attempts + 1,
@@ -790,19 +881,14 @@ export const make = Effect.gen(function* () {
     }
     const environmentId = yield* serverEnvironment.getEnvironmentId;
     const projectSnapshot = yield* projects.snapshot;
-    const activitySnapshot = yield* threads.getAgentAwarenessSnapshot();
-    // Live children aren't listed, but a waiting one makes its top-level thread wait.
-    const liveChildren = yield* Effect.forEach(
-      (yield* threads.listActiveShellIndex()).filter(
-        (thread) => thread.lineage.relationshipToParent === "subagent" && thread.mayBeLive,
-      ),
-      (thread) => readAwarenessThread(thread.id),
-    );
+    const activitySnapshot = yield* threads.getAgentAwarenessSnapshot(undefined, {
+      completedAfter: DateTime.formatIso(DateTime.makeUnsafe(startedAt)),
+    });
     const activeThreadIds = resolveAgentAwarenessRelayActiveThreadIds({
       environmentId,
       startedAt,
       projects: projectSnapshot.projects,
-      threads: [...activitySnapshot.threads, ...liveChildren.filter((thread) => thread !== null)],
+      threads: activitySnapshot.threads,
     });
     if (activeThreadIds.length === 0) {
       yield* Effect.logDebug("agent activity snapshot has no publishable threads");

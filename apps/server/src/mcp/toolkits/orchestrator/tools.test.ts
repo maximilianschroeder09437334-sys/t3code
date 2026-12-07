@@ -1,10 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { Tool } from "effect/ai";
 
 import { OrchestratorToolkit } from "./tools.ts";
 
+<<<<<<< HEAD
 // Oversized page sizes clamp on decode, so the schema has no `maximum`; Codex also drops
 // bounds from its TypeScript view. The description is the only place a model sees a limit.
 it("states t3_thread_read page size limits in the parameter descriptions", () => {
@@ -18,6 +18,8 @@ it("states t3_thread_read page size limits in the parameter descriptions", () =>
   }
 });
 
+=======
+>>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 it("refuses a t3_thread_update whose fields do not fit its action", () => {
   const decode = Schema.decodeUnknownExit(
     OrchestratorToolkit.tools.t3_thread_update.parametersSchema,

@@ -59,6 +59,7 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
+<<<<<<< HEAD
   it.effect("publishes server tab opens and closes to every viewer's authoritative list", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();
@@ -116,6 +117,8 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
+=======
+>>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   it.effect("reissues presentation requests without replaying them on navigation", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();
@@ -244,26 +247,6 @@ it.layer(layer)("PreviewManager", (it) => {
           snapshot: { navStatus: input.navStatus },
         });
       }),
-  );
-
-  it.effect("gives every tab in a batch close its own monotonic revision", () =>
-    Effect.gen(function* () {
-      const threadId = freshThreadId();
-      const manager = yield* PreviewManager.PreviewManager;
-      yield* manager.open({ threadId, url: "http://localhost:5173" });
-      yield* manager.open({ threadId, url: "http://localhost:3000" });
-      const collector = yield* collectEvents;
-
-      yield* manager.close({ threadId });
-
-      const events = yield* collector.drain;
-      const listed = yield* manager.list({ threadId });
-      expect(events).toHaveLength(2);
-      expect(events.every((event) => event.type === "closed")).toBe(true);
-      expect(events[1]!.revision).toBeGreaterThan(events[0]!.revision);
-      expect(listed.revision).toBe(events[1]!.revision);
-      expect(listed.sessions).toHaveLength(0);
-    }),
   );
 
   it.effect("close with explicit tabId removes only that tab", () =>

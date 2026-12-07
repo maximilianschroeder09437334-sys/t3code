@@ -48,12 +48,18 @@ export class DesktopBrowserChannel extends Context.Service<
     readonly isAttached: (key: DesktopTabKey) => Effect.Effect<boolean>;
     /** Whether a desktop window draws the tab on screen, which no streamed viewer counts. */
     readonly isShown: (key: DesktopTabKey) => boolean;
+    /** Resolves true once the tab is shown, or false on timeout. */
+    readonly awaitShown: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     /** A load failure the desktop saw, possibly before the server connected to the tab. */
     readonly loadFailure: (key: DesktopTabKey) => PreviewAutomationLoadError | undefined;
     readonly endpoint: (key: DesktopTabKey) => Effect.Effect<string, never, Scope.Scope>;
     readonly pointer: (
       key: DesktopTabKey,
       pointer: { readonly phase: "move" | "click"; readonly x: number; readonly y: number },
+    ) => Effect.Effect<void>;
+    readonly viewerSize: (
+      key: DesktopTabKey,
+      size: { readonly width: number; readonly height: number } | null,
     ) => Effect.Effect<void>;
     /** Never fails. A failed write means a broken channel; the next backend starts with no turns. */
     readonly turn: (threadId: string, active: boolean) => Effect.Effect<void>;
@@ -69,6 +75,7 @@ const make = Effect.gen(function* () {
   const attachedTabs = new Set<string>();
   // Missing reports protect desktop tabs until the renderer explicitly marks them hidden.
   const shownTabs = new Map<string, boolean>();
+  const shownReports = yield* PubSub.unbounded<string>();
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
   const writeLock = yield* Semaphore.make(1);
@@ -94,7 +101,13 @@ const make = Effect.gen(function* () {
       pointer: Effect.fn("DesktopBrowserChannel.pointer")(function () {
         return Effect.void;
       }),
+      viewerSize: Effect.fn("DesktopBrowserChannel.viewerSize")(function () {
+        return Effect.void;
+      }),
       isShown: () => false,
+      awaitShown: Effect.fn("DesktopBrowserChannel.awaitShown")(function () {
+        return Effect.succeed(false);
+      }),
       loadFailure: () => undefined,
     });
   }
@@ -152,7 +165,7 @@ const make = Effect.gen(function* () {
         }
         case "shown":
           shownTabs.set(id, event.shown);
-          return Effect.void;
+          return event.shown ? PubSub.publish(shownReports, id) : Effect.void;
         case "interacted":
           return PubSub.publish(interactions, key);
       }
@@ -229,6 +242,8 @@ const make = Effect.gen(function* () {
     return `ws://127.0.0.1:${address.port}/${secret}`;
   });
 
+  const isShown = (key: DesktopTabKey) => shownTabs.get(keyOf(key)) ?? true;
+
   return DesktopBrowserChannel.of({
     available: true,
     awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function (key, timeout) {
@@ -258,7 +273,22 @@ const make = Effect.gen(function* () {
     isAttached: Effect.fn("DesktopBrowserChannel.isAttached")(function (key) {
       return Effect.sync(() => attachedTabs.has(keyOf(key)));
     }),
-    isShown: (key) => shownTabs.get(keyOf(key)) ?? true,
+    isShown,
+    awaitShown: Effect.fn("DesktopBrowserChannel.awaitShown")(function (key, timeout) {
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const subscription = yield* PubSub.subscribe(shownReports);
+          if (isShown(key)) return true;
+          return yield* Stream.fromSubscription(subscription).pipe(
+            Stream.filter((id) => id === keyOf(key)),
+            Stream.runHead,
+            Effect.map(Option.isSome),
+            Effect.timeoutOption(timeout),
+            Effect.map((result) => Option.getOrElse(result, () => false)),
+          );
+        }),
+      );
+    }),
     loadFailure: (key) => loadFailures.get(keyOf(key)),
     endpoint,
     turn: Effect.fn("DesktopBrowserChannel.turn")(function (threadId, active) {
@@ -266,6 +296,9 @@ const make = Effect.gen(function* () {
     }),
     pointer: Effect.fn("DesktopBrowserChannel.pointer")(function (key, pointer) {
       return command({ type: "pointer", ...key, ...pointer });
+    }),
+    viewerSize: Effect.fn("DesktopBrowserChannel.viewerSize")(function (key, size) {
+      return command({ type: "viewerSize", ...key, size });
     }),
   });
 });

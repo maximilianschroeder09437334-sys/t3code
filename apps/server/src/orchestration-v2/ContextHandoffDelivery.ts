@@ -1,6 +1,7 @@
 import type {
   OrchestrationV2ContextHandoff,
   OrchestrationV2ProviderThread,
+  RunId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { ContextHandoffBudgetError } from "@t3tools/provider-core/server/failure";
@@ -12,8 +13,22 @@ import {
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
 
+<<<<<<< HEAD
 const LONG_NATIVE_CONTEXT_TOKENS = 150_000;
 const LONG_CONTEXT_HISTORY_BYTE_CAP = 6_000;
+=======
+// A first word with a second slash is a path, not a command.
+const SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
+// agy runs a known command found anywhere in the prompt, so a word joiner keeps quoted ones inert.
+const QUOTED_SLASH_COMMAND = /(?<=^|\s)\/(?=[^\s/]+(?:\s|$))/gu;
+const quoteSlashCommands = (text: string) => text.replace(QUOTED_SLASH_COMMAND, "/\u2060");
+
+/** Providers only run a native command that opens the prompt, so its turn defers inline context to the next one. */
+export const isSlashCommandMessage = (message: {
+  readonly role: string;
+  readonly text: string;
+}): boolean => message.role === "user" && SLASH_COMMAND.test(message.text);
+>>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
 /** The provider prompt for a turn that carries inline context ahead of the user's text. */
 export const withInlineContext = (context: string, userText: string): string =>
@@ -24,6 +39,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
   function* <InjectError = never, PersistError = never, BudgetError = never>(input: {
     readonly handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
     readonly providerThread: OrchestrationV2ProviderThread;
+    readonly runId?: RunId;
     readonly budget: number | Effect.Effect<number, BudgetError>;
     readonly deferInline?: boolean;
     readonly alreadyDeliveredItemIds: ReadonlySet<string>;
@@ -40,6 +56,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         handoff.delivery.status === "pending",
     );
     if (pending.length === 0 || (input.deferInline && input.inject === undefined))
+<<<<<<< HEAD
       return { context: "", delivered: Effect.void, unsent: Effect.void };
     const availableBudget = typeof input.budget === "number" ? input.budget : yield* input.budget;
     const summaryContext = pending
@@ -52,6 +69,10 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       summaryContext === "" && measuredTokens >= LONG_NATIVE_CONTEXT_TOKENS
         ? Math.min(availableBudget, LONG_CONTEXT_HISTORY_BYTE_CAP)
         : availableBudget;
+=======
+      return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
+    const budget = typeof input.budget === "number" ? input.budget : yield* input.budget;
+>>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
     let coverage = pending
       .map(
         (handoff) =>
@@ -72,7 +93,18 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         if (seen.has(message.itemId)) return false;
         seen.add(message.itemId);
         return true;
+<<<<<<< HEAD
       });
+=======
+      })
+      .map((message) => ({ ...message, text: quoteSlashCommands(message.text) }));
+    const oldContext = quoteSlashCommands(
+      pending
+        .filter((handoff) => handoff.history === undefined)
+        .map((handoff) => handoff.summaryText)
+        .join("\n\n"),
+    );
+>>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
     const fullCoverage =
       summaryContext && historyCost([], `${coverage}\n${summaryContext}`) + 512 <= budget
         ? `${coverage}\n${summaryContext}`
@@ -85,7 +117,8 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       budget,
     });
     if (historyCost(selected.messages, selected.context) > budget) {
-      if (input.deferInline) return { context: "", delivered: Effect.void, unsent: Effect.void };
+      if (input.deferInline)
+        return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
       return yield* new ContextHandoffBudgetError();
     }
     const omittedItemIds = new Set(selected.omittedItemIds);
@@ -101,6 +134,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
                   delivery: {
                     nativeThreadId,
                     status,
+                    ...(input.runId === undefined ? {} : { runId: input.runId }),
                     omittedItemIds: [
                       ...(handoff.history?.omittedItemIds ?? []),
                       ...(handoff.history?.messages ?? [])
@@ -136,7 +170,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       });
       if (injected) {
         yield* persist("injected");
-        return { context: "", delivered: Effect.void, unsent: Effect.void };
+        return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
       }
     } else {
       yield* persist("pending");
@@ -144,12 +178,13 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     if (input.deferInline) {
       // Compaction cannot carry inline transcripts; retain for the next turn if native injection is unsupported.
       yield* Effect.forEach(pending, input.persist, { discard: true });
-      return { context: "", delivered: Effect.void, unsent: Effect.void };
+      return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
     }
     return {
       context: renderHistory(selected.messages, selected.context),
       delivered: persist("inline"),
       unsent: Effect.forEach(pending, input.persist, { discard: true }),
+      inlineHandoffs: pending,
     };
   },
 );

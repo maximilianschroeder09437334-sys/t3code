@@ -3,10 +3,10 @@ import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 import catalog from "./migrationSchemaCatalog.json" with { type: "json" };
 
-// Captured from unchanged official 1-96 and custom modules on NodeSqliteClient, SQLite 3.53.2.
+// Official histories are written by scripts/generate-migration-schema-catalog.ts; add new ids with it.
 // Deduplicated sqlite_master definitions retain constraints, index predicates and trigger bodies.
 const histories: Readonly<Record<string, readonly number[]>> = catalog.histories;
-const normalize = (sql: string | null) =>
+export const normalizeSchemaSql = (sql: string | null) =>
   (sql?.match(/'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|\[[^\]]*\]|[^\s'"`[]+/g) ?? []).join(" ");
 
 export const validateMigrationSchema = Effect.fn("validateMigrationSchema")(function* (
@@ -32,11 +32,16 @@ export const validateMigrationSchema = Effect.fn("validateMigrationSchema")(func
       kind: "BadState",
       message: "Unknown schema history. Nothing was changed.",
     });
-  // Exact whole-schema variants supported by pending official modules 27/28, 51, 74, 87, 92.
-  const variants =
-    options.allowPendingRepairs !== false && key === history
-      ? Object.keys(histories).filter((key) => key.startsWith(`repair${history}-`))
-      : [];
+  // `alt` entries are the same history reached through another build's version of a module's
+  // helpers (a fresh install versus an upgraded database). `repair` entries are exact schemas
+  // that a pending official module supports.
+  const variants = Object.keys(histories).filter(
+    (name) =>
+      name.startsWith(`alt${key}-`) ||
+      (options.allowPendingRepairs !== false &&
+        key === history &&
+        name.startsWith(`repair${history}-`)),
+  );
   // The verified four-entry legacy hook ledger used the pre-81 FTS update trigger.
   // Migration 81 replaces it. No other history can select this exact variant.
   if (key === "80" && options.acceptLegacyHooks80 === true) variants.push("legacyHooks80");
@@ -56,7 +61,9 @@ export const validateMigrationSchema = Effect.fn("validateMigrationSchema")(func
       (row) =>
         !actual.some(
           (a) =>
-            a.type === row.type && a.name === row.name && normalize(a.sql) === normalize(row.sql),
+            a.type === row.type &&
+            a.name === row.name &&
+            normalizeSchemaSql(a.sql) === normalizeSchemaSql(row.sql),
         ),
     );
     const extra = actual.some(
