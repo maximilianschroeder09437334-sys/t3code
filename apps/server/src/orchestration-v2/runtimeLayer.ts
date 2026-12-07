@@ -495,7 +495,6 @@ export const layerProduction = Layer.mergeAll(
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
-<<<<<<< HEAD
   SafeUpdateService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -507,9 +506,7 @@ export const layerProduction = Layer.mergeAll(
       ),
     ),
   ),
-=======
   layerFeedbackStoreProvided,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   GuestShareService.layer.pipe(
     Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),
   ),

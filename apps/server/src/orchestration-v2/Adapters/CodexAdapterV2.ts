@@ -1858,16 +1858,13 @@ function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
-<<<<<<< HEAD
       // A delegated child works from its brief; only owners get Codex memories.
       ...(input.threadId !== null && IdAllocator.isDelegatedTaskThread(input.threadId)
         ? { "features.memories": false }
         : {}),
-=======
       ...(input.reasoningEffort === undefined
         ? {}
         : { model_reasoning_effort: input.reasoningEffort }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}
@@ -1884,26 +1881,19 @@ function codexThreadRuntimeParams(input: {
       ...(t3Server === undefined
         ? {}
         : {
-<<<<<<< HEAD
-            // Override only T3's servers so launch-argument MCP servers survive.
-            "mcp_servers.t3-code": {
-              ...t3Server,
-              ...codexT3McpToolOverrides(input.runtimePolicy),
-              ...codexT3McpExposureForModel(input.modelSelection?.model),
-=======
             // Override only T3's servers so launch-argument MCP servers survive;
             // the user's servers go in the same way, one key each.
             ...codexUserMcpServers(tools.servers),
             [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
               ...t3Server,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+              ...codexT3McpToolOverrides(input.runtimePolicy),
+              ...codexT3McpExposureForModel(input.modelSelection?.model),
               disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
             },
             // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
             // keeps polling it. A second, direct-only registration makes it a plain tool call.
             [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
               ...t3Server,
-<<<<<<< HEAD
               ...(input.runtimePolicy?.runtimeMode === "full-access"
                 ? {
                     tools: {
@@ -1912,12 +1902,10 @@ function codexThreadRuntimeParams(input: {
                     },
                   }
                 : {}),
-=======
               http_headers: {
                 ...t3Server.http_headers,
                 [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
               },
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
               enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
               omit_tools_from: ["code_mode", "deferred"],
             },
@@ -4835,14 +4823,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             ...(declined ? { toolNonExecutionKind: "declined" } : {}),
             type: "command_execution",
             input: item.command,
-<<<<<<< HEAD
             reportedCwd: item.cwd,
-            ...(item.aggregatedOutput === null || item.aggregatedOutput === undefined
-              ? {}
-              : { output: item.aggregatedOutput }),
-=======
             ...(output === null || output === undefined ? {} : { output }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
             ...(item.exitCode === null || item.exitCode === undefined
               ? {}
               : { exitCode: item.exitCode }),
@@ -8946,16 +8928,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           events: Stream.fromEffectRepeat(Queue.take(events)),
           canReuseContextUsage: canReuseCodexContextUsage,
           normalizeThreadLoadModelSelection: normalizeCodexThreadLoadModelSelection,
-<<<<<<< HEAD
           handoffReadinessCoverage: {
             scope: "all-app-owned-work",
             nativeSubagents: true,
             detachedTasks: true,
           },
-=======
           // Exec sessions, background terminals and subagents all live in the app-server process.
           backgroundTasksEndWithProcess: true,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
           // Idle release can beat delayed subagent resumes: Codex reports them completed between turns with no resume-expected signal.
           hasPendingBackgroundWork: Effect.gen(function* () {
             for (const items of (yield* Ref.get(runningCommandItemsByTurn)).values()) {

@@ -57,12 +57,9 @@ export interface SettlementPullRequest {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
-<<<<<<< HEAD
 const MINUTE_MS = 60 * 1_000;
 const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
-=======
 const SETTLE_SCRIPT_SLOT_TIMEOUT = "5 minutes";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
 function toMillis(value: DateTime.Utc | null | undefined): number | null {
   return value == null ? null : DateTime.toEpochMillis(value);
@@ -192,14 +189,13 @@ function pullRequestSettles(
   return pullRequestAtMs >= userAnchorMs;
 }
 
-<<<<<<< HEAD
-export function isAutoSettlementCandidate(thread: SettlementThread, nowMs: number): boolean {
-=======
 export function isAutoSettlementCandidate(
-  thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">,
+  thread: Omit<
+    ProjectionStore.ProjectionSettlementCandidate,
+    "latestUserAuthoredMessageAt" | "latestResumingMessageAt"
+  >,
   nowMs: number,
 ): boolean {
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   if (thread.archivedAt !== null || thread.settledOverride !== null) return false;
   if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
@@ -588,13 +584,9 @@ export const make = Effect.gen(function* () {
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
     const candidates = threads.filter(
       (thread) =>
-<<<<<<< HEAD
         !agentSettled.has(thread.id) &&
         thread.subagentParentOpen !== true &&
-        (automaticSettlementEnabled || thread.lineage.relationshipToParent === "subagent") &&
-=======
         (automaticSettlementEnabled || isDelegatedAppThread(thread)) &&
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
         isAutoSettlementCandidate(thread, nowMs),
     );
 

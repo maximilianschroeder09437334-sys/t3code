@@ -1176,15 +1176,10 @@ export const layerWithOptions = (
             ? yield* outbox
                 .succeed({ effectId: effect.id, workerId })
                 .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
-<<<<<<< HEAD
             : parkedHandoff ||
                 contextNoticeSteer ||
                 (effect.attemptCount >= maxAttempts &&
-                  (!ownsStartingRun(effect.request.type) || cannotSettleRun(exit.cause)))
-=======
-            : effect.attemptCount >= maxAttempts &&
-                (!ownsStartingRun(effect.request) || cannotSettleRun(exit.cause))
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+                  (!ownsStartingRun(effect.request) || cannotSettleRun(exit.cause)))
               ? yield* outbox
                   .fail({ effectId: effect.id, workerId, error })
                   .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))

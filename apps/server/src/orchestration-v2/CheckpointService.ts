@@ -42,17 +42,14 @@ const ROOT_CHECKPOINT_SCOPE_NAME = "root";
 // The provider turn waits on the baseline, so a workspace too slow for this starts without one.
 // It bounds a copy and the snapshot each; waiting on the lock lets a capture finish the same ref.
 const BASELINE_CAPTURE_BUDGET = "5 seconds";
-<<<<<<< HEAD
 // The thread's next turn starts behind the end-of-turn capture on the same effect lane, so its git
 // work (snapshot, then diff summary) shares this budget instead of Git's 30 second default.
 const CAPTURE_BUDGET = Duration.seconds(5);
 // After a snapshot overruns, a workspace that slow (huge untracked trees) would cost every turn the
 // whole budget again. Its checkpoints are skipped until this passes, then retried once.
 const SLOW_WORKSPACE_SKIP = Duration.minutes(30);
-=======
 // Git processes are already capped server-wide; this keeps one thread from taking every slot.
 const REPOSITORY_SCOPE_CONCURRENCY = 6;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
 export class CheckpointRootScopePrepareError extends Schema.TaggedError<CheckpointRootScopePrepareError>()(
   "CheckpointRootScopePrepareError",
@@ -405,7 +402,6 @@ export const layer: Layer.Layer<
     const withWorkspaceLock = <A, E, R>(cwd: string, effect: Effect.Effect<A, E, R>) =>
       workspaceLocks.withLock(cwd, effect);
 
-<<<<<<< HEAD
     // Workspace path -> epoch millis until which its snapshots are skipped.
     const slowWorkspaces = new Map<string, number>();
     const isSlowWorkspace = (cwd: string) =>
@@ -429,7 +425,6 @@ export const layer: Layer.Layer<
         { scopeId: scope.id, cwd: scope.cwd, stage },
       );
     });
-=======
     const captureTimeouts = yield* Cache.make<string, number>({
       capacity: 128,
       lookup: () => Effect.succeed(0),
@@ -456,7 +451,7 @@ export const layer: Layer.Layer<
         const bounded: Effect.Effect<
           CheckpointStore.CheckpointRange | null,
           CheckpointStoreError | Cause.TimeoutError
-        > = baseline ? capture.pipe(Effect.timeout(BASELINE_CAPTURE_BUDGET)) : capture;
+        > = capture.pipe(Effect.timeout(baseline ? BASELINE_CAPTURE_BUDGET : CAPTURE_BUDGET));
         return yield* bounded.pipe(
           Effect.tap(() =>
             Effect.andThen(
@@ -479,7 +474,6 @@ export const layer: Layer.Layer<
         );
       },
     );
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
     // A failed probe is an operational error, not proof that the workspace has no repository.
     const probeRepository = (scope: OrchestrationV2CheckpointScope) =>
@@ -578,31 +572,15 @@ export const layer: Layer.Layer<
             {
               cwd: input.scope.cwd,
               checkpointRef,
-<<<<<<< HEAD
-            })
-            .pipe(
-              Effect.timeoutOption(BASELINE_CAPTURE_BUDGET),
-              Effect.flatMap((captured) =>
-                Option.isSome(captured)
-                  ? Effect.void
-                  : markSlowWorkspace(input.scope, "baseline").pipe(
-                      Effect.andThen(Effect.fail("Checkpoint baseline overran its budget.")),
-                    ),
-              ),
-              Effect.catchTags({
-                VcsUnsupportedOperationError: () => Effect.void,
-              }),
-            );
-=======
               ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
             },
             true,
           ).pipe(
+            Effect.tapErrorTag("TimeoutError", () => markSlowWorkspace(input.scope, "baseline")),
             Effect.catchTags({
               VcsUnsupportedOperationError: () => Effect.void,
             }),
           );
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
         }),
       ).pipe(
         Effect.mapError(
@@ -752,39 +730,6 @@ export const layer: Layer.Layer<
                 ? "error"
                 : yield* probeRepository(input.scope);
           if (repository !== "repository") {
-<<<<<<< HEAD
-            return makeCheckpoint({
-              id: checkpointId,
-              scope: input.scope,
-              runId: input.runId,
-              nodeId: input.nodeId,
-              parentCheckpointId,
-              ordinalWithinScope: input.ordinalWithinScope,
-              appRunOrdinal: input.appRunOrdinal,
-              ref: checkpointRef,
-              status: repository,
-              files: [],
-              capturedAt: input.capturedAt,
-            });
-          }
-
-          const startedAt = yield* Clock.currentTimeMillis;
-          const captureStatus = yield* checkpointStore
-            .captureCheckpoint({
-              cwd: input.scope.cwd,
-              checkpointRef,
-              ...(input.ordinalWithinScope > 0 ? { previousCheckpointRef } : {}),
-            })
-            .pipe(
-              Effect.timeoutOption(CAPTURE_BUDGET),
-              Effect.flatMap((captured) =>
-                Option.isSome(captured)
-                  ? Effect.succeed("ready" as const)
-                  : markSlowWorkspace(input.scope, "capture").pipe(Effect.as("error" as const)),
-              ),
-              Effect.catchTags({
-                VcsUnsupportedOperationError: () => Effect.succeed("missing" as const),
-=======
             return {
               checkpoint: makeCheckpoint({
                 id: checkpointId,
@@ -798,7 +743,6 @@ export const layer: Layer.Layer<
                 status: repository,
                 files: [],
                 capturedAt: input.capturedAt,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
               }),
               summaryFailed: false,
             };
@@ -812,6 +756,7 @@ export const layer: Layer.Layer<
             lastCapture !== undefined &&
             lastCapture.timedOut &&
             lastCapture.count > capturesBeforeLock;
+          const startedAt = yield* Clock.currentTimeMillis;
           // `range` is undefined when the capture did not read the previous checkpoint itself.
           type Captured = {
             readonly status: "ready" | "missing" | "error";
@@ -838,6 +783,7 @@ export const layer: Layer.Layer<
                 { scopeId: input.scope.id, checkpointRef },
               ).pipe(Effect.as({ status: "error" as const }))
             : yield* snapshot.pipe(
+                Effect.tapErrorTag("TimeoutError", () => markSlowWorkspace(input.scope, "capture")),
                 Effect.catchTags({
                   VcsUnsupportedOperationError: () =>
                     Effect.succeed({ status: "missing" as const }),
@@ -943,40 +889,16 @@ export const layer: Layer.Layer<
                       cause: String(cause),
                     }).pipe(Effect.as(null)),
                   ),
-<<<<<<< HEAD
-                ),
-              ]).pipe(
-                Effect.map(([diff, authoredPaths]) =>
-                  parseTurnDiffFilesFromNumstat(diff)
-                    .filter((file) => !isGitImport(file, authoredPaths))
-                    .map((file) => ({
-                      path: file.path,
-                      kind: "modified" as const,
-                      additions: file.additions,
-                      deletions: file.deletions,
-                    })),
-                ),
-                Effect.timeoutOption(summaryBudget),
-                Effect.flatMap((summary) =>
-                  Option.isSome(summary)
-                    ? Effect.succeed(summary.value)
-                    : Effect.logWarning(
-                        "orchestration V2 checkpoint diff summary overran its budget",
-                        { scopeId: input.scope.id, checkpointRef },
-                      ).pipe(Effect.as([])),
-                ),
-                Effect.catch((cause) =>
-                  Effect.logWarning("orchestration V2 checkpoint diff summary failed", {
-                    scopeId: input.scope.id,
-                    checkpointRef,
-                    cause: String(cause),
-                  }).pipe(Effect.as([])),
-                ),
-              )
-            : [];
-=======
+                  Effect.timeoutOption(summaryBudget),
+                  Effect.flatMap((summary) =>
+                    Option.isSome(summary)
+                      ? Effect.succeed(summary.value)
+                      : Effect.logWarning(
+                          "orchestration V2 checkpoint diff summary overran its budget",
+                          { scopeId: input.scope.id, checkpointRef },
+                        ).pipe(Effect.as(null)),
+                  ),
                 );
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
           return {
             checkpoint: makeCheckpoint({

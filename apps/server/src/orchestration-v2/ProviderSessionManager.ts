@@ -1014,21 +1014,16 @@ export const layerWithOptions = (
           }),
         );
         if (events.length > 0) {
-<<<<<<< HEAD
           const handoffWrite = yield* HandoffProviderSessionWrite;
           yield* eventSink.write({
             events,
+            ...(input.onlyIf === undefined ? {} : { onlyIf: input.onlyIf }),
             ...(handoffWrite !== undefined &&
             input.type === "provider-session.attached" &&
             events.length === 1 &&
             events[0]?.threadId === handoffWrite.threadId
               ? { commandId: handoffWrite.commandId }
               : {}),
-=======
-          yield* eventSink.write({
-            events,
-            ...(input.onlyIf === undefined ? {} : { onlyIf: input.onlyIf }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
           });
         }
       });
@@ -2928,7 +2923,6 @@ export const layerWithOptions = (
               modelFamily: normalizeModelMetricLabel(model),
             },
           });
-<<<<<<< HEAD
         const guardHandoffStart = Effect.fn("ProviderSessionManager.guardHandoffStart")(
           function* (
             input: Pick<
@@ -2974,7 +2968,7 @@ export const layerWithOptions = (
               ),
             ),
         );
-=======
+
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
@@ -3049,7 +3043,6 @@ export const layerWithOptions = (
               ),
             ),
           );
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
         return {
           ...runtime,
           // Pi replaces its session snapshot as metadata changes.
@@ -3180,123 +3173,48 @@ export const layerWithOptions = (
               ),
               Effect.map(({ loaded }) => loaded),
             ),
-<<<<<<< HEAD
-          startTurn: Effect.fn("ProviderSessionManager.startTurn")(function* (
-            input: ProviderAdapter.ProviderAdapterV2TurnInput,
-          ) {
-            yield* guardHandoffStart(input, true);
-            yield* observeActivity(
-              providerSessionId,
-              ensureThreadAttached({
-                providerSessionId,
-                threadId: input.threadId,
-                providerInstanceId: runtime.instanceId,
-              }),
-            ).pipe(
-              // Failed or stopped starts may omit turn.terminal; clear their turns so sessions can idle.
+          startTurn: (input) =>
+            guardHandoffStart(input, true).pipe(
               Effect.andThen(
-                holdThreadLoaded({
-                  providerSessionId,
-                  threadId: input.threadId,
-                  providerThread: input.providerThread,
-                }),
-              ),
-              Effect.andThen(
-                Effect.acquireUseRelease(
-                  markBusy(
-                    providerSessionId,
-                    busyTurnKey(input.providerThread.id, input.runOrdinal),
-                    runtime,
-                  ).pipe(
-                    Effect.catchCause((cause) =>
-                      Effect.logWarning("orchestration-v2.driver-session.activity-failed", {
-                        providerSessionId,
-                        cause,
-                      }).pipe(Effect.as(true)),
+                busyTurn(input, () =>
+                  guardHandoffStart(input).pipe(
+                    Effect.andThen(agentFeedbackMode),
+                    Effect.flatMap((agentFeedback) =>
+                      runtime.startTurn({ ...input, agentFeedback }),
                     ),
-                    // A release between attach and markBusy leaves nothing to mark: fail the
-                    // start instead of running it on a runtime being torn down.
-                    Effect.flatMap((marked) =>
-                      marked
-                        ? Effect.void
-                        : Effect.fail(
-                            new ProviderAdapter.ProviderAdapterTurnStartError({
-                              driver: runtime.driver,
-                              threadId: input.threadId,
-                              providerThreadId: input.providerThread.id,
-                              runId: input.runId,
-                              cause: "The provider session was released while the turn started.",
-                            }),
-                          ),
-                    ),
+                    turnMetrics("send", input.modelSelection.model),
                   ),
-                  () =>
-                    Effect.gen(function* () {
-                      yield* guardHandoffStart(input);
-                      yield* runtime
-                        .startTurn(input)
-                        .pipe(turnMetrics("send", input.modelSelection.model));
-                    }).pipe(
-                      Effect.mapError(
-                        (cause) =>
-                          new ProviderAdapter.ProviderAdapterTurnStartError({
-                            driver: runtime.driver,
-                            threadId: input.threadId,
-                            providerThreadId: input.providerThread.id,
-                            runId: input.runId,
-                            cause,
-                          }),
-                      ),
-                    ),
-                  (_, exit) =>
-                    Exit.isFailure(exit)
-                      ? observeActivity(
-                          providerSessionId,
-                          markIdle(providerSessionId, input.providerThread.id, input.runOrdinal),
-                        )
-                      : Effect.void,
                 ),
               ),
-            );
-          }),
-
-=======
-          startTurn: (input) =>
-            busyTurn(input, () =>
-              agentFeedbackMode.pipe(
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
-                turnMetrics("send", input.modelSelection.model),
-              ),
             ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
           ...(runtime.resumeTurn === undefined
             ? {}
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
-<<<<<<< HEAD
-                  guardHandoffStart(input).pipe(
-                    Effect.andThen(Effect.suspend(() => runtime.resumeTurn!(input))),
-=======
-                  busyTurn(input, () =>
-                    runtime.resumeTurn!(input).pipe(
-                      turnMetrics("resume", input.modelSelection.model),
+                  guardHandoffStart(input, true).pipe(
+                    Effect.andThen(
+                      busyTurn(input, () =>
+                        guardHandoffStart(input).pipe(
+                          Effect.andThen(Effect.suspend(() => runtime.resumeTurn!(input))),
+                          turnMetrics("resume", input.modelSelection.model),
+                        ),
+                      ),
                     ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
                   ),
               }),
           ...(runtime.compactThread === undefined
             ? {}
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
-<<<<<<< HEAD
-                  guardHandoffStart(input).pipe(
-                    Effect.andThen(Effect.suspend(() => runtime.compactThread!(input))),
-=======
-                  busyTurn(input, () =>
-                    runtime.compactThread!(input).pipe(
-                      turnMetrics("compact", input.modelSelection.model),
+                  guardHandoffStart(input, true).pipe(
+                    Effect.andThen(
+                      busyTurn(input, () =>
+                        guardHandoffStart(input).pipe(
+                          Effect.andThen(Effect.suspend(() => runtime.compactThread!(input))),
+                          turnMetrics("compact", input.modelSelection.model),
+                        ),
+                      ),
                     ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
                   ),
               }),
           steerTurn: (input) =>

@@ -273,26 +273,20 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   // With fewer than 25, the oldest one is the cut, so nothing is older.
   const olderSettledBeforeMs = settledTimes[NEWEST_SETTLED_KEPT - 1] ?? settledTimes.at(-1);
   const counts = new Map<ProjectId, number>();
-<<<<<<< HEAD
-  if (olderSettledBeforeMs !== undefined) {
-    const byId = new Map<string, ShellTrimRow>(rows.map((row) => [row.id, row]));
-    for (const row of rows) {
-      if (isOlderSettledThreadShell(row, olderSettledBeforeMs) && !isChainMember(row, byId)) {
-        counts.set(row.projectId, (counts.get(row.projectId) ?? 0) + 1);
-      }
-=======
+  const byId = new Map<string, ShellTrimRow>(rows.map((row) => [row.id, row]));
   const nestedSubagentAncestorIds = new Set<string>();
   for (const row of rows) {
     if (
       olderSettledBeforeMs !== undefined &&
-      isOlderSettledThreadShell(row, olderSettledBeforeMs)
+      isOlderSettledThreadShell(row, olderSettledBeforeMs) &&
+      !isChainMember(row, byId)
     ) {
       counts.set(row.projectId, (counts.get(row.projectId) ?? 0) + 1);
     }
     if (row.lineage.relationshipToParent === "subagent" && subagentParentIds.has(row.id)) {
-      if (row.lineage.parentThreadId) nestedSubagentAncestorIds.add(row.lineage.parentThreadId);
+      const parentId = displayParentThreadId(row);
+      if (parentId) nestedSubagentAncestorIds.add(parentId);
       nestedSubagentAncestorIds.add(row.lineage.rootThreadId);
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
     }
   }
   return {
@@ -308,7 +302,9 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
  * The subagents `keep` picks and every subagent above them, so a walk from a kept child to the
  * row that badges it never meets a gap.
  */
-function subagentChainIds<Row extends Pick<OrchestrationV2ThreadShell, "id" | "lineage">>(
+function subagentChainIds<
+  Row extends Pick<OrchestrationV2ThreadShell, "id" | "lineage" | "ownerThreadId">,
+>(
   rows: ReadonlyArray<Row>,
   keep: (row: Row) => boolean,
 ): ReadonlySet<string> {
@@ -319,7 +315,7 @@ function subagentChainIds<Row extends Pick<OrchestrationV2ThreadShell, "id" | "l
     let current: Row | undefined = row;
     while (current?.lineage.relationshipToParent === "subagent" && !kept.has(current.id)) {
       kept.add(current.id);
-      const parentId: string | null = current.lineage.parentThreadId;
+      const parentId: string | null = displayParentThreadId(current);
       current = parentId === null ? undefined : byId.get(parentId);
     }
   }
@@ -373,28 +369,21 @@ function omitIdleSubagentShellsWith(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   facts: Pick<ShellTrimFacts, "remoteTaskParentIds">,
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
-<<<<<<< HEAD
   // From the shells themselves: an indexed read includes every live child, so both reads agree.
   const senderIds = new Set<string>();
   for (const thread of threads) {
     const sender = openRunSenderId(thread);
     if (sender !== null) senderIds.add(sender);
   }
-  return threads.filter(
-    (thread) =>
-      thread.lineage.relationshipToParent !== "subagent" ||
-      isLiveSubagentShell(thread) ||
-      senderIds.has(thread.id) ||
-      facts.subagentParentIds.has(thread.id) ||
-      facts.remoteTaskParentIds.has(thread.id),
-=======
   const kept = subagentChainIds(
     threads,
-    (thread) => isLiveSubagentShell(thread) || facts.remoteTaskParentIds.has(thread.id),
+    (thread) =>
+      isLiveSubagentShell(thread) ||
+      senderIds.has(thread.id) ||
+      facts.remoteTaskParentIds.has(thread.id),
   );
   return threads.filter(
     (thread) => thread.lineage.relationshipToParent !== "subagent" || kept.has(thread.id),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   );
 }
 
@@ -439,15 +428,10 @@ function omitOlderSettledShellsWith(
 }
 
 /**
-<<<<<<< HEAD
- * Idle subagent children have no sidebar row; opted-in clients read them from their thread family.
- * A child stays while live, the parent of another child (no gaps in nested walks), the sender of
- * another child's open run (so its Waiting resolves), or the parent of a linked-environment task.
-=======
  * Idle subagents have no sidebar row; opted-in clients read them from their thread family. A child
- * stays while live or the parent of a linked environment's task, with every subagent above it, so
- * walks over shell rows never meet a gap. `guardShellChains` covers a dormant chain that wakes.
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+ * stays while live, the sender of another child's open run (so its Waiting resolves) or the parent
+ * of a linked environment's task, with every subagent above it, so walks over shell rows never meet
+ * a gap. `guardShellChains` covers a dormant chain that wakes.
  */
 export function omitIdleSubagentShells(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
@@ -502,7 +486,6 @@ function shellSubscriberThreadIds(
   options: ShellSubscriberOptions,
 ): ReadonlyArray<ThreadId> {
   const facts = shellTrimFacts(index);
-<<<<<<< HEAD
   // A superset of the senders `omitIdleSubagentShellsWith` keeps: senders of every live child.
   const senderIds = new Set<string>();
   for (const entry of index) {
@@ -510,22 +493,16 @@ function shellSubscriberThreadIds(
       senderIds.add(entry.openRunSenderThreadId);
     }
   }
-  const subagents = index.filter(
-    (entry) =>
-      entry.lineage.relationshipToParent === "subagent" &&
-      (!options.omitIdleSubagents ||
-        entry.mayBeLive ||
-        entry.hasRemoteTasks ||
-        senderIds.has(entry.id) ||
-        facts.subagentParentIds.has(entry.id)),
-=======
   const keptSubagentIds = subagentChainIds(
     index,
-    (entry) => !options.omitIdleSubagents || entry.mayBeLive || entry.hasRemoteTasks,
+    (entry) =>
+      !options.omitIdleSubagents ||
+      entry.mayBeLive ||
+      entry.hasRemoteTasks ||
+      senderIds.has(entry.id),
   );
   const ancestorIds = hiddenChildAncestorIds(
     index.filter((entry) => keptSubagentIds.has(entry.id) || entry.lineage.sideChat === true),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   );
   const beforeMs = facts.olderSettledBeforeMs;
   return index.flatMap((entry) =>
@@ -1221,7 +1198,7 @@ export function shellStreamItemFromThreadShell(input: {
 
 /** Where a client's walk from a row goes next: its parent, or nowhere once the row is listed. */
 const nextInWalk = (thread: OrchestrationV2ThreadShell) =>
-  isListedThreadLineage(thread.lineage) ? null : thread.lineage.parentThreadId;
+  isListedThreadLineage(thread.lineage) ? null : displayParentThreadId(thread);
 
 /** A live child row's walk must reach its listed ancestor to show what it is doing there. */
 const needsChain = (thread: OrchestrationV2ThreadShell) =>

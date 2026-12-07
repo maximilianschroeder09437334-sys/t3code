@@ -21,11 +21,8 @@ import * as Stream from "effect/Stream";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-<<<<<<< HEAD
 import { contextNoticeOfSteerMessage } from "./ContextRollover.ts";
-=======
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -130,7 +127,6 @@ export const layer: Layer.Layer<
     const eventSink = yield* EventSink.EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-<<<<<<< HEAD
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
 
     // A context notice steer is persisted pending. Only a provider that took it moves it to
@@ -163,9 +159,8 @@ export const layer: Layer.Layer<
               ],
             });
           }).pipe(Effect.ignore);
-=======
+
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
     const load = Effect.fn("ProviderTurnControlService.load")(function* (input: {
       readonly threadId: ThreadId;

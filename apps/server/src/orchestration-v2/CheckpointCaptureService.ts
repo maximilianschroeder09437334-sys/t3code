@@ -78,14 +78,8 @@ export const layer: Layer.Layer<
         preservedCheckpoints: "baselines",
       });
       const { run, rootNode, scope, providerThread, preservedCheckpointOrdinals, sideChat } =
-<<<<<<< HEAD
-        yield* projections.getCheckpointCaptureContext(input.threadId, input);
-      // Settled runs keep their status and completion time; the checkpoint is the next message's
-      // rollback point. Only a run finalized by an older build still waits here to complete.
-=======
         context;
       // Runs settle before capture; `waiting` is a run persisted before captures ran after settling.
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
       const settled =
         run?.status === "completed" || run?.status === "interrupted" || run?.status === "cancelled";
 
@@ -164,113 +158,6 @@ export const layer: Layer.Layer<
         });
         return { threadStartCheckpoint, baselineCheckpoint, checkpoint };
       });
-<<<<<<< HEAD
-      // Omit delegatedCompletion and delegatedTaskId to preserve cohort writes and a takeover's
-      // rebind made after capture loaded the run.
-      const {
-        delegatedCompletion: _delegatedCompletion,
-        delegatedTaskId: _delegatedTaskId,
-        ...runWithoutDelegatedFields
-      } = run;
-      const commandId = CommandId.make(`command:effect:checkpoint.capture:${run.id}`);
-      yield* eventSink.commitCommand({
-        commandId,
-        threadId: input.threadId,
-        commandType: "checkpoint.capture",
-        acceptedAt: capturedAt,
-        effects: [],
-        events: [
-          ...(threadStartCheckpoint === null
-            ? []
-            : [
-                {
-                  id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                  type: "checkpoint.captured" as const,
-                  threadId: input.threadId,
-                  nodeId: threadStartCheckpoint.nodeId,
-                  driver: providerThread.driver,
-                  providerInstanceId: run.providerInstanceId,
-                  occurredAt: capturedAt,
-                  payload: threadStartCheckpoint,
-                },
-              ]),
-          ...(baselineCheckpoint === null
-            ? []
-            : [
-                {
-                  id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                  type: "checkpoint.captured" as const,
-                  threadId: input.threadId,
-                  nodeId: baselineCheckpoint.nodeId,
-                  driver: providerThread.driver,
-                  providerInstanceId: run.providerInstanceId,
-                  occurredAt: capturedAt,
-                  payload: baselineCheckpoint,
-                },
-              ]),
-          {
-            id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-            type: "checkpoint.captured",
-            threadId: input.threadId,
-            runId: run.id,
-            nodeId: rootNode.id,
-            driver: providerThread.driver,
-            providerInstanceId: run.providerInstanceId,
-            occurredAt: capturedAt,
-            payload: checkpoint,
-          },
-          {
-            id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-            type: "turn-item.updated",
-            threadId: input.threadId,
-            runId: run.id,
-            nodeId: rootNode.id,
-            driver: providerThread.driver,
-            providerInstanceId: run.providerInstanceId,
-            occurredAt: capturedAt,
-            payload: makeCheckpointTurnItem({
-              idAllocator: ids,
-              run,
-              rootNode,
-              providerThread,
-              checkpoint,
-              completedAt: capturedAt,
-            }),
-          },
-          {
-            id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-            type: "run.updated",
-            threadId: input.threadId,
-            runId: run.id,
-            nodeId: rootNode.id,
-            providerInstanceId: run.providerInstanceId,
-            occurredAt: capturedAt,
-            payload: settled
-              ? { ...runWithoutDelegatedFields, checkpointId: checkpoint.id }
-              : {
-                  ...runWithoutDelegatedFields,
-                  status: "completed",
-                  completedAt: capturedAt,
-                  checkpointId: checkpoint.id,
-                },
-          },
-          ...(settled
-            ? []
-            : [
-                {
-                  id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                  type: "node.updated" as const,
-                  threadId: input.threadId,
-                  runId: run.id,
-                  nodeId: rootNode.id,
-                  providerInstanceId: run.providerInstanceId,
-                  occurredAt: capturedAt,
-                  payload: {
-                    ...rootNode,
-                    status: "completed" as const,
-                    completedAt: capturedAt,
-                    checkpointScopeId: scope.id,
-=======
       const recordedScopes = new Map(
         context.repositoryScopes.map((recorded) => [recorded.id, recorded]),
       );
@@ -349,7 +236,6 @@ export const layer: Layer.Layer<
                     providerInstanceId: run.providerInstanceId,
                     occurredAt: capturedAt,
                     payload: capture.scope,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
                   },
                 ]),
             ...(capture.baseline === null ? [] : [yield* checkpointEvent(capture.baseline)]),
@@ -393,9 +279,13 @@ export const layer: Layer.Layer<
           const settledStatus =
             stopRequest === undefined ? ("completed" as const) : ("interrupted" as const);
           const settlesRun = legacyWaiting || stopRequest !== undefined;
-          // Omit delegatedCompletion to preserve cohort writes made after capture loaded the run.
-          const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } =
-            currentRun;
+          // Omit delegatedCompletion and delegatedTaskId to preserve cohort writes and a takeover's
+          // rebind made after capture loaded the run.
+          const {
+            delegatedCompletion: _delegatedCompletion,
+            delegatedTaskId: _delegatedTaskId,
+            ...runWithoutDelegatedCompletion
+          } = currentRun;
           yield* eventSink.commitCommand({
             commandId,
             threadId: input.threadId,

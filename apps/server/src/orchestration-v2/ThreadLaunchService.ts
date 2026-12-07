@@ -116,11 +116,8 @@ export interface ThreadLaunchInput {
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
-<<<<<<< HEAD
   readonly agentExecutionIntent?: import("@t3tools/contracts").AgentExecutionIntent;
-=======
   readonly toolOverrides?: ThreadToolOverrides;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
@@ -137,15 +134,12 @@ export interface ThreadLaunchInput {
   readonly linkOrigin?: OrchestrationV2LinkOrigin;
   /** The parent there, when that environment's agent delegated this as a task. */
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
-<<<<<<< HEAD
   /** The bound agent thread that launched this one. A reuse launch never changes the thread's value. */
   readonly launchedBy?: OrchestrationV2ThreadLaunchedBy;
   /** The predecessor an admitted `successorOf` names; the launch folds it under this thread. */
   readonly succeeds?: OrchestrationV2ThreadSucceeds;
-=======
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 }
 
 type PreparationInput = Pick<
@@ -1686,12 +1680,9 @@ const make = Effect.gen(function* () {
                 ...(input.delegatedFrom === undefined
                   ? {}
                   : { delegatedFrom: input.delegatedFrom }),
-<<<<<<< HEAD
                 ...(input.launchedBy === undefined ? {} : { launchedBy: input.launchedBy }),
                 ...(input.succeeds === undefined ? {} : { succeeds: input.succeeds }),
-=======
                 ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
                 ...(initialMessage === undefined

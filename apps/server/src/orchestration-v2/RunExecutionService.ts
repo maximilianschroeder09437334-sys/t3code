@@ -858,7 +858,6 @@ export const layer: Layer.Layer<
                 allocateEventId,
               })
             : [];
-<<<<<<< HEAD
         // A finished turn settles now; its checkpoint follows on this thread's effect lane. The
         // lane runs one effect at a time in enqueue order, so the next turn's start (enqueued
         // later) cannot reach the provider before this capture ends, as with stopped runs.
@@ -870,13 +869,6 @@ export const layer: Layer.Layer<
           delegatedTaskId: _delegatedTaskId,
           ...runWithoutDelegatedFields
         } = input.run;
-=======
-        // The run settles now; turn-end checkpoint capture follows on this thread's effect lane.
-        const persistedStatus = input.terminal.status;
-        // Omit delegatedCompletion; the startup snapshot must not overwrite newer acknowledgements, successors, or Stop barriers.
-        const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } =
-          input.run;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
         const finalizedRun: OrchestrationV2Run = {
           ...runWithoutDelegatedFields,
           status: persistedStatus,
@@ -1040,25 +1032,8 @@ export const layer: Layer.Layer<
                     nodeId: input.rootNode.id,
                     providerInstanceId: input.run.providerInstanceId,
                     occurredAt: completedAt,
-<<<<<<< HEAD
                     payload: {
                       ...makeProviderFailureTurnItem({
-                        driver: input.terminal.driver,
-                        threadId: input.run.threadId,
-                        runId: input.run.id,
-                        nodeId: input.rootNode.id,
-                        providerThreadId: input.terminal.providerThreadId,
-                        providerTurnId: input.terminal.providerTurnId,
-                        itemOrdinal: input.terminal.failureItemOrdinal,
-                        failure: input.terminal.failure,
-                        occurredAt: completedAt,
-                      }),
-                      ...(input.terminal.failure.code === "hook_blocked"
-                        ? { title: "Blocked by hook" }
-                        : {}),
-                    },
-=======
-                    payload: makeProviderFailureTurnItem({
                       ...(input.terminal.failureItemId === undefined
                         ? {}
                         : { id: input.terminal.failureItemId }),
@@ -1072,7 +1047,10 @@ export const layer: Layer.Layer<
                       failure: input.terminal.failure,
                       occurredAt: completedAt,
                     }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+                      ...(input.terminal.failure.code === "hook_blocked"
+                        ? { title: "Blocked by hook" }
+                        : {}),
+                    },
                   },
                 ]
               : []),
@@ -1388,51 +1366,6 @@ export const layer: Layer.Layer<
           }
           const providerThread = yield* Ref.get(latestProviderThread);
           const openSubagents = yield* Ref.get(openRunOwnedSubagents);
-<<<<<<< HEAD
-          const writeTerminal = (settledTerminal: ProviderTerminalEvent) =>
-            writeFinalRunEvents({
-              run: input.run,
-              rootNode: input.rootNode,
-              checkpointScope: input.checkpointScope,
-              providerThread,
-              attempt: input.attempt,
-              ...(input.shouldFinalizeRun === undefined
-                ? {}
-                : {
-                    shouldFinalizeRun: input.shouldFinalizeRun,
-                    // Stop may commit between the ownership read and this
-                    // terminal write. Gate the events and checkpoint together.
-                    writeIfRunCurrent: {
-                      activeAttemptId: input.attempt.id,
-                      expectedStatus: "running" as const,
-                      unlessInterruptRequested: settledTerminal !== terminal,
-                    },
-                  }),
-              ...(input.hasUnpairedRunInterruptRequest === undefined
-                ? {}
-                : {
-                    hasUnpairedRunInterruptRequest: input.hasUnpairedRunInterruptRequest,
-                  }),
-              ...(input.loadRunInterruptReason === undefined
-                ? {}
-                : { loadRunInterruptReason: input.loadRunInterruptReason }),
-              openRunOwnedSubagents: openSubagents,
-              openRunOwnedSubagentsTerminal: terminal,
-              ...(abandonedProviderTurn === undefined ? {} : { abandonedProviderTurn }),
-              terminal: settledTerminal,
-              continueWork: settledTerminal === terminal ? continueWork : false,
-              ...(hookDenialMessages === undefined ? {} : { hookDenialMessages }),
-              ...(repair === undefined ? {} : { repair }),
-              ...(stageWorkspaceRoot === undefined ? {} : { stageWorkspaceRoot }),
-              failureItemPersisted:
-                settledTerminal === terminal
-                  ? failureItemPersisted
-                  : settledTerminal.status === "failed",
-              refreshAfterTurn,
-            }).pipe(
-              Effect.mapError(
-                (cause) => new RunExecutionIngestError({ runId: input.run.id, cause }),
-=======
           const writeTerminal = Effect.fnUntraced(
             function* (settledTerminal: ProviderTerminalEvent) {
               const restoredHandoffs =
@@ -1471,7 +1404,14 @@ export const layer: Layer.Layer<
                 ...(abandonedProviderTurn === undefined ? {} : { abandonedProviderTurn }),
                 ...(restoredHandoffs === undefined ? {} : { restoredHandoffs }),
                 terminal: settledTerminal,
-                failureItemPersisted: settledTerminal.status === "failed",
+                continueWork: settledTerminal === terminal ? continueWork : false,
+                ...(hookDenialMessages === undefined ? {} : { hookDenialMessages }),
+                ...(repair === undefined ? {} : { repair }),
+                ...(stageWorkspaceRoot === undefined ? {} : { stageWorkspaceRoot }),
+                failureItemPersisted:
+                  settledTerminal === terminal
+                    ? failureItemPersisted
+                    : settledTerminal.status === "failed",
                 refreshAfterTurn,
               });
             },
@@ -1480,7 +1420,6 @@ export const layer: Layer.Layer<
                 Effect.mapError(
                   (cause) => new RunExecutionIngestError({ runId: input.run.id, cause }),
                 ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
               ),
           );
           // A workspace handoff detaches the session and stops the turn that asked

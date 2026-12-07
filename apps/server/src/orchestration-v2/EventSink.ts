@@ -450,7 +450,6 @@ const layerBase: Layer.Layer<
         });
       });
 
-<<<<<<< HEAD
     const guardHandoffEvent = Effect.fn("EventSink.guardHandoffEvent")(function* (
       event: OrchestrationV2DomainEvent,
       handoffMutation: boolean,
@@ -611,11 +610,7 @@ const layerBase: Layer.Layer<
       handoffMutation = false,
       takeoverMutation = false,
       supersedeMutation = false,
-=======
-    const normalizeEvents = (
-      events: ReadonlyArray<OrchestrationV2DomainEvent>,
       moveTurnItemToEnd?: OrchestrationV2TurnItem["id"],
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
     ) => {
       const runOrdinals = new Map(
         events.flatMap((event) =>
@@ -626,7 +621,6 @@ const layerBase: Layer.Layer<
       );
       return Effect.forEach(
         events,
-<<<<<<< HEAD
         (incoming) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
             const event = yield* guardHandoffEvent(
@@ -639,21 +633,10 @@ const layerBase: Layer.Layer<
             const payload = yield* turnItemPositions.normalize(
               event.payload,
               event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
+              event.payload.id === moveTurnItemToEnd,
             );
             return { ...event, payload };
           }),
-=======
-        (event): Effect.Effect<OrchestrationV2DomainEvent, unknown> =>
-          event.type === "turn-item.updated"
-            ? turnItemPositions
-                .normalize(
-                  event.payload,
-                  event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
-                  event.payload.id === moveTurnItemToEnd,
-                )
-                .pipe(Effect.map((payload) => ({ ...event, payload })))
-            : Effect.succeed(event),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
         { concurrency: 1 },
       );
     };
@@ -835,6 +818,9 @@ const layerBase: Layer.Layer<
             input.guardPendingUserInputCancellations === true
               ? yield* guardUserInputCancellations(events)
               : events,
+            false,
+            false,
+            false,
             input.moveTurnItemToEnd,
           );
           const committed = yield* eventStore.append({
