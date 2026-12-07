@@ -5,6 +5,7 @@ import {
   BoundedThreadSnapshotLoader,
   ThreadHistoryController,
 } from "@t3tools/client-runtime/state/threads";
+import { Platform } from "react-native";
 import * as Layer from "effect/Layer";
 import { Atom } from "effect/reactivity";
 
@@ -39,12 +40,17 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
     Connection.layerWithOptions({
       pingInterval: "1 second",
       pingTimeout: "2 seconds",
+      routeOrder: Platform.OS === "android" ? "saved" : "responsive",
+      omitKeybindings: true,
+      sparseSettings: true,
       usageLimitSources: true,
       safeUpdate: true,
+      hostPressure: true,
       usageLimitsCommand: true,
       providerCatalogsOnDemand: true,
       providerCatalogDigests: true,
       providerStatusDeltas: true,
+      modelCapabilityProfiles: true,
     }),
   ),
   Layer.provideMerge(

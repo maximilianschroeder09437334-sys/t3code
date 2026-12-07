@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as PendingUploadOwners from "../../../assets/PendingUploadOwners.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
@@ -31,6 +32,7 @@ it.effect("holds an attachment send to an idle thread unless it is urgent with a
   Effect.gen(function* () {
     const sends: Array<ThreadManagement.ThreadManagementSendInput> = [];
     const dependencies = Layer.mergeAll(
+      PendingUploadOwners.layer,
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
         environmentId: EnvironmentId.make("environment:attachment-send"),
         requestNamespace: "provider:attachment-send",

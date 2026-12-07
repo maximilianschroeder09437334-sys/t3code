@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import { cn } from "../../lib/cn";
+import type { ComposerMediaSource } from "../../lib/composerImages";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useNavigation } from "@react-navigation/native";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -98,7 +99,7 @@ export function QuestionAttachments(props: {
       )
     : null;
   const attachments = (key ? drafts[key]?.attachments : undefined) ?? [];
-  const pick = (kind: "media" | "files") =>
+  const pick = (kind: ComposerMediaSource | "files") =>
     selectedThread
       ? pickQuestionAttachments(
           attachmentTarget(selectedThread),
@@ -142,7 +143,7 @@ export function QuestionAttachments(props: {
           <ComposerAttachmentButton
             disabled={props.disabled}
             supportsFiles
-            onPickMedia={() => pick("media")}
+            onPickMedia={pick}
             onPickFiles={() => pick("files")}
           />
         ) : null}

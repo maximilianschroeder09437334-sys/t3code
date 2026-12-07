@@ -21,13 +21,14 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { activeShellRowsForSubscriber, loadSubscriberShellSnapshot } from "./ShellStream.ts";
+import { loadSubscriberShellSnapshot, omitIdleSubagentShells } from "./ShellStream.ts";
 import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
 import {
   resolveThreadWaits,
@@ -39,7 +40,10 @@ import {
 // on the new wait targets and the run sender, and nothing a notification reads changes.
 
 const layerTest = Layer.mergeAll(
-  ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+  ProjectionStore.layer.pipe(
+    Layer.provide(NodeCrypto.layerDigest),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  ),
   SqlitePersistence.layerMemory,
 );
 const modelSelection = {
@@ -481,13 +485,11 @@ it.effect("both shell builders wait on pending PR checks whatever the session do
       (shell) => (shell.pendingBackgroundTasks ?? []).map((task) => [task.taskId, task.awaited]),
       [[prTarget.taskId, true]],
     );
-    // Checks complete, merged, unwatched, removed: nothing holds.
-    for (const links of [
-      [link({ checksPending: false })],
-      [link({ checksPending: true }, "merged")],
-      [link(undefined)],
-      [],
-    ]) {
+    // A merged PR's watch holds until the watcher wakes the agent with the merge.
+    yield* setLinks([link({ checksPending: false }, "merged")]);
+    yield* h.assertShells("owner", waitOf, { waitingOn: [prTarget], waitPhase: "waiting" });
+    // Checks complete, unwatched, removed: nothing holds.
+    for (const links of [[link({ checksPending: false })], [link(undefined)], []]) {
       yield* setLinks(links);
       yield* h.assertShells("owner", waitOf, { waitingOn: [], waitPhase: "ended" });
     }
@@ -856,7 +858,7 @@ it.effect(
           full,
           indexed: yield* subscribe({ omitIdleSubagents: true, omitOlderSettled: true }),
           indexedIdleOnly: yield* subscribe({ omitIdleSubagents: true, omitOlderSettled: false }),
-          inMemory: activeShellRowsForSubscriber(full, true).threads,
+          inMemory: omitIdleSubagentShells(full),
         };
       });
 

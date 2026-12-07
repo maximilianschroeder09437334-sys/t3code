@@ -1,20 +1,28 @@
 import { uuidv4 } from "../../lib/uuid";
-import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import { use } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
 import { Platform } from "react-native";
+import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { useThreadSearchHistory } from "./useThreadSearchHistory";
 
 import { useDelegatedUnderParent, useProjects } from "../../state/entities";
-import { useThreadSearch } from "../../state/queries";
-import { steadyNavigationThreadShellsAtom } from "../../state/threads";
+import {
+  searchThreadShellsAtom,
+  steadyNavigationThreadShellsAtom,
+  useThreadListOnScreen,
+} from "../../state/threads";
 import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
+import {
+  useSavedEnvironmentLabels,
+  useSavedRemoteConnections,
+} from "../../state/use-remote-environment-registry";
 import { useWorkspaceState } from "../../state/workspace";
-import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -40,7 +48,10 @@ import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useThreadListSearchMatches } from "../threads/useThreadListSearchMatches";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
 import { useThreadListActions } from "./useThreadListActions";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import {
+  useWorkspaceTabControls,
+  useWorkspaceTabsSelector,
+} from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
@@ -52,35 +63,49 @@ import { HomeChecklistSection } from "./HomeChecklistSection";
 import { deriveHomeEmptyState } from "./home-empty-state";
 
 export function HomeRouteScreen() {
+  const gt = useGT();
+  const m = useMessages();
   const nativePrimaryColumn = use(NativePrimaryColumnContext);
   const { layout, setPrimarySidebarSearchQuery, startNewTask } = useAdaptiveWorkspaceLayout();
   const { primarySidebarSearchQuery } = useWorkspacePaneState();
   const selectDetail = useSelectWorkspaceDetail();
   const projects = useProjects();
+  const { savedConnectionsById } = useSavedRemoteConnections();
+  const environmentLabelsById = useSavedEnvironmentLabels();
+  const [noticeClearance, setNoticeClearance] = useState(0);
   const delegatedUnderParent = useDelegatedUnderParent();
   // Stop rebuilding the streaming thread list while Thread covers Home.
   const visible = useHomeRouteVisible();
-  const threads = useLaunchingThreads(
-    useAtomValueWhileVisible(steadyNavigationThreadShellsAtom, visible),
-  );
-  const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
-  const { savedConnectionsById } = useSavedRemoteConnections();
-  const navigation = useNavigation();
-  const workspace = useWorkspaceTabs();
+  const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
   const [localSearchQuery, setLocalSearchQuery] = useState("");
   const searchQuery =
-    Platform.OS === "android"
-      ? primarySidebarSearchQuery
-      : (workspace?.state.tabs.threads.query ?? localSearchQuery);
+    Platform.OS === "android" ? primarySidebarSearchQuery : (threadsTab?.query ?? localSearchQuery);
+  // From the query, not its setters, which the native search bar and recents bypass. Results
+  // read live rows, so the held list is off screen and catches up meanwhile.
+  const searching = searchQuery.trim().length > 0;
+  useThreadListOnScreen(
+    visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
+  );
+  const threads = useLaunchingThreads(
+    useAtomValueWhileVisible(
+      searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
+      visible,
+    ),
+  );
+  const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
+  const navigation = useNavigation();
+  const workspace = useWorkspaceTabControls();
   const setSearchQuery = (query: string) => {
     if (Platform.OS === "android") setPrimarySidebarSearchQuery(query);
     else if (workspace) workspace.dispatch({ type: "query", query, tab: "threads" });
     else setLocalSearchQuery(query);
   };
+  const { remember: rememberQuery } = useThreadSearchHistory(setSearchQuery);
   // Split layouts keep the query; only the stacked layout opens the thread over the list.
   // Android's search field keeps its own open state, which a cleared query would leave open.
   const clearsSearchOnOpen = Platform.OS !== "android" && !layout.usesSplitView;
   const selectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) => {
+    rememberQuery(searchQuery);
     if (searchQuery !== "" && clearsSearchOnOpen && workspace)
       runWhenHomeCovered(() => workspace.cancelSearch("threads"));
     selectDetail({ name: "Thread", params });
@@ -110,6 +135,7 @@ export function HomeRouteScreen() {
     });
   };
 
+  const threadListActions = useThreadListActions();
   const {
     archiveThread,
     confirmDeleteThread,
@@ -124,7 +150,7 @@ export function HomeRouteScreen() {
     renameThread,
     regenerateThreadTitle,
     unsettleThread,
-  } = useThreadListActions();
+  } = threadListActions;
   const openThreadPullRequests = useOpenThreadPullRequests();
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
@@ -146,12 +172,15 @@ export function HomeRouteScreen() {
   const selectedEnvironmentId = listOptions.selectedEnvironmentId;
   const projectScopes = useMemo(
     () =>
-      buildHomeProjectScopes({
-        projects,
-        environmentId: selectedEnvironmentId,
-        projectGroupingMode: listOptions.projectGroupingMode,
-      }),
-    [listOptions.projectGroupingMode, projects, selectedEnvironmentId],
+      buildHomeProjectScopes(
+        {
+          projects,
+          environmentId: selectedEnvironmentId,
+          projectGroupingMode: listOptions.projectGroupingMode,
+        },
+        m,
+      ),
+    [listOptions.projectGroupingMode, projects, selectedEnvironmentId, m],
   );
   const projectPills = useMemo(
     () =>
@@ -208,12 +237,14 @@ export function HomeRouteScreen() {
         (selectedEnvironmentId === null || environment.environmentId === selectedEnvironmentId),
     )
     .map((environment) => environment.environmentId);
-  const threadSearch = useThreadSearch(
-    searchEnvironmentIds,
-    searchQuery,
-    projectRefs === null ? {} : { projectIds: projectRefs.map((ref) => ref.projectId) },
-  );
-  const threadSearchMatchByKey = useThreadListSearchMatches(threads, threadSearch);
+  const { searchMatches: threadSearchMatchByKey } = useThreadListSearchMatches({
+    threads,
+    projects,
+    environmentLabelsById,
+    environmentIds: searchEnvironmentIds,
+    projectRefs,
+    query: searchQuery,
+  });
   const listNow = useThreadListNow(threads);
   const pinReorder = useHomePinReorder(threads, listNow);
   const { threads: homeThreads, contentOnlyKeys } = filterHomeThreadsWithMatches({
@@ -234,13 +265,13 @@ export function HomeRouteScreen() {
   const homeEmptyState = hasAnyThreads ? null : deriveHomeEmptyState(catalogState, projects.length);
   const listHeader = (
     <WorkspaceListHeader
-      accessibilityLabel="T3 Code, Threads"
+      accessibilityLabel={gt`T3 Code, Threads`}
       onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
       search={{
         value: searchQuery,
         onChangeText: setSearchQuery,
-        placeholder: "Search",
-        accessibilityLabel: "Search threads",
+        placeholder: gt({ context: "search field placeholder" })`Search`,
+        accessibilityLabel: gt`Search threads`,
       }}
       filter={{
         customized: selectedEnvironmentId !== null || selectedProjectKeys.length > 0,
@@ -345,8 +376,13 @@ export function HomeRouteScreen() {
           onMoveThread: moveThread,
         }}
         pinReorder={pinReorder}
+        noticeClearance={noticeClearance}
       />
-      <ThreadUndoNotice visible={visible} />
+      <ThreadUndoNotice
+        visible={visible}
+        onOpenThread={selectThreadRoute}
+        onClearanceChange={setNoticeClearance}
+      />
     </>
   );
 }

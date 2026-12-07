@@ -9,6 +9,7 @@ import {
 import { deriveThreadWaitState } from "@t3tools/shared/orchestrationV2WaitState";
 import { describe, expect, it } from "vite-plus/test";
 
+import { m } from "../i18n/messages";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
 import type { Thread } from "../types";
 import { deriveHomeRows, formatHomeTimeLabel } from "./home/Home.logic";
@@ -87,7 +88,7 @@ describe("Waiting from the resolved wait", () => {
     expect(resolveSidebarRowStatus(a, wait)).toBe("waiting");
     expect(resolveThreadStatusPill({ thread: a, wait })?.label).toBe("Waiting");
     // A blocked running wait is still this turn: the window title keeps saying Working.
-    expect(resolveWindowTitleThreadStatus(a, wait)).toBe(THREAD_STATUS_TEXT.working);
+    expect(resolveWindowTitleThreadStatus(a)).toBe(m(THREAD_STATUS_TEXT.working));
 
     const row = homeRow([a, b]);
     expect(row?.section).toBe("waiting");

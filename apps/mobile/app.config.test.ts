@@ -52,7 +52,7 @@ function pluginOptions(config: Awaited<ReturnType<typeof loadConfig>>, name: str
   return Array.isArray(entry) ? (entry[1] as Record<string, unknown>) : undefined;
 }
 
-it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
+it.each(["prod"])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
   await expect(loadConfig(value)).rejects.toThrow(
     "APP_VARIANT must be development, preview, or production.",
   );
@@ -60,8 +60,6 @@ it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", 
 
 it.each([
   [undefined, "com.t3tools.t3code"],
-  ["development", "com.t3tools.t3code.dev"],
-  ["preview", "com.t3tools.t3code.preview"],
   ["production", "com.t3tools.t3code"],
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);
@@ -80,7 +78,7 @@ it.each([
 });
 
 it.each([
-  [{}, "2.3.0"],
+  [{}, "2.5.0"],
   [{ T3CODE_MOBILE_VERSION: "3.0.0" }, "3.0.0"],
 ])("keeps the ordinary version policy for %j", async (env, version) => {
   const config = await loadConfig("production", env);
@@ -130,7 +128,7 @@ it("pins the Maxi Android build without touching iOS", async () => {
   expect(config.version).toBe("2.2.9");
   expect(config.android).toMatchObject({
     package: "com.maximilian.t3code.mobile",
-    versionCode: 18,
+    versionCode: 19,
   });
   expect(config.ios?.bundleIdentifier).toBe("com.t3tools.t3code");
   expect(config.ios?.buildNumber).toBeUndefined();

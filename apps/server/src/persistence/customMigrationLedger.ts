@@ -536,12 +536,16 @@ export const validateCustomMigrationState = Effect.fn("customMigrationLedger.val
       readonly migration_id: number;
       readonly name: string;
     }>`SELECT migration_id,name FROM effect_sql_migrations ORDER BY migration_id`;
+    // Custom rows were written once official history was complete for that build; a newer build
+    // finds it shorter than its own list. They all sit on the official 1-79 base.
     if (
-      current.length !== official.length ||
-      official.some(([id, name], i) => current[i]?.migration_id !== id || current[i]?.name !== name)
+      current.length < official.filter(([id]) => id < 80).length ||
+      current.some(
+        (row, i) => row.migration_id !== official[i]?.[0] || row.name !== official[i]?.[1],
+      )
     )
       return yield* badState(
-        "Custom execution ledger requires completed official history. Nothing was changed.",
+        "Custom execution ledger requires an official history prefix. Nothing was changed.",
       );
   }
   const legacy = recorded.filter((row) => row.origin === "legacy");

@@ -45,7 +45,7 @@ function UpdateFailureDetails() {
       data-update-failure-details
     >
       {detail === undefined || detail === ""
-        ? gt("No reason was recorded. The update log has the details.")
+        ? gt`No reason was recorded. The update log has the details.`
         : detail}
     </p>
   );
@@ -76,14 +76,12 @@ export function UpdateInstalledToast() {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt("Update failed, rolled back to {version}: nothing lost", {
-          version: failed.rolledBackTo,
-        }),
-        description: gt("T3 kept running the previous version. Details are in the update log."),
+        title: gt`Update failed, rolled back to ${{ version: failed.rolledBackTo }}: nothing lost`,
+        description: gt`T3 kept running the previous version. Details are in the update log.`,
         timeout: UPDATE_INSTALLED_TOAST_MS * 2,
         data: {
           expandableContent: <UpdateFailureDetails />,
-          expandableLabels: { expand: gt("Details"), collapse: gt("Hide details") },
+          expandableLabels: { expand: gt`Details`, collapse: gt`Hide details` },
         },
       }),
     );
@@ -101,8 +99,8 @@ export function UpdateInstalledToast() {
     toastManager.add(
       stackedThreadToast({
         type: "success",
-        title: gt("Update installed: {version}", { version: updateVersionLabel(serverVersion) }),
-        description: gt("T3 is up to date."),
+        title: gt`Update installed: ${{ version: updateVersionLabel(serverVersion) }}`,
+        description: gt`T3 is up to date.`,
         timeout: UPDATE_INSTALLED_TOAST_MS,
       }),
     );

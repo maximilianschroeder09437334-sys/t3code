@@ -1,4 +1,16 @@
 import { ThreadScreenOverlay } from "./ThreadScreenHost";
+import { useGT } from "gt-react-native";
+import { useAtomValue } from "@effect/atom-react";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
+
+import * as Dialog from "../../components/ui/Dialog";
+import { serverEnvironment } from "../../state/server";
+import { shellEnvironment } from "../../state/shell";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
@@ -45,6 +57,7 @@ export function ThreadHeader(props: {
   readonly onReturnToThread?: () => void;
   readonly draft?: boolean;
   readonly hasThreadCwd: boolean;
+  readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
   readonly onOpenGitInspector: () => void;
@@ -57,6 +70,7 @@ export function ThreadHeader(props: {
   readonly onStartNewSideChat?: () => Promise<MobileSidePanelTabId | null>;
   readonly renderSidePanelSurface?: (tab: MobileSidePanelTabId, sideChatId?: string) => ReactNode;
 }) {
+  const gt = useGT();
   const goBack = useWorkspaceBackNavigation();
   const { startNewTask } = useAdaptiveWorkspaceLayout();
   const openHome = useOpenHome();
@@ -67,6 +81,10 @@ export function ThreadHeader(props: {
   >(null);
   const [skipDismissAnimation, setSkipDismissAnimation] = useState(false);
   const [pendingDismissedAction, setPendingDismissedAction] = useState<(() => void) | null>(null);
+  const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const threadRef = {
     environmentId: EnvironmentId.make(String(props.gitControls.environmentId)),
     threadId: ThreadId.make(String(props.gitControls.threadId)),
@@ -138,6 +156,26 @@ export function ThreadHeader(props: {
           ...sideViewAction,
         },
       ];
+  if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
+    actions.push({
+      accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
+      icon: "desktopcomputer",
+      subtitle: serverConfig.environment.label,
+      overflowOnly: true,
+      disabled: !canOperate,
+      onPress: async () => {
+        if (!props.cwd || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+          return;
+        const result = await openInEditor({
+          environmentId,
+          input: { cwd: props.cwd, editor: "devin" },
+        });
+        if (AsyncResult.isFailure(result)) {
+          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
+        }
+      },
+    });
+  }
   const menus: AppBarMenu[] = [];
   const dismiss = () => setSheet(null);
   const completeDismiss = (action = pendingDismissedAction) => {
@@ -576,7 +614,7 @@ export function ThreadHeader(props: {
         backInSplitView={
           props.onReturnToThread
             ? {
-                accessibilityLabel: "Return to chat",
+                accessibilityLabel: gt`Return to chat`,
                 icon: "chevron.left",
                 onPress: props.onReturnToThread,
               }

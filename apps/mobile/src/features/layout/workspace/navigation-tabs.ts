@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { msg } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
 import { Platform } from "react-native";
 import {
   NAVIGATION_TAB_LABELS,
-  navigationCustomizationAvailable,
   resolveHiddenNavigationTabs,
   enabledNavigationTabs,
   type NavigationTab,
@@ -15,12 +15,19 @@ import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
 
 export const WORKSPACE_TAB_LABELS = {
   ...NAVIGATION_TAB_LABELS,
-  ...(Platform.OS === "ios" ? { threads: "Chats", pullRequests: "PRs" } : {}),
+  ...(Platform.OS === "ios"
+    ? {
+        threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
+        pullRequests: msg({ context: "navigation tab, pull requests" })`PRs`,
+      }
+    : {}),
 };
 
 export const NAVIGATION_TAB_ICONS = {
   threads: "text.bubble",
   pullRequests: PullRequestGlyph.pullRequest,
+  issues: "git.issue",
+  workflows: "point.3.connected.trianglepath.dotted",
   usage: "chart.bar.xaxis",
 } as const satisfies Readonly<Record<NavigationTab, AppSymbolName>>;
 
@@ -34,10 +41,8 @@ export function useNavigationTabOrder() {
 
 export function useHiddenNavigationTabs() {
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const saved = AsyncResult.isSuccess(preferences)
-    ? preferences.value.hiddenNavigationTabs
-    : undefined;
-  return navigationCustomizationAvailable() ? resolveHiddenNavigationTabs(saved) : [];
+  const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
+  return resolveHiddenNavigationTabs(saved?.hiddenNavigationTabs);
 }
 
 export function useEnabledNavigationTabs() {

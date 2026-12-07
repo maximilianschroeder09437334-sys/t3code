@@ -1,4 +1,5 @@
 import * as TestClock from "effect/testing/TestClock";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as Duration from "effect/Duration";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
@@ -191,8 +192,9 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
           Effect.provide(
             Layer.mergeAll(
               Layer.mock(SourceControlProviders.SourceControlProviderRegistry)({
-                resolveLink: () => undefined,
+                resolveLink: () => Effect.undefined,
               }),
+              Layer.mock(PullRequestService.PullRequestService)({}),
               Layer.mock(TextGeneration.TextGeneration)({}),
               Layer.mock(ProviderRegistry.ProviderRegistry)({}),
               Layer.mock(ProjectSetup.ProjectSetupScriptRunner)({}),

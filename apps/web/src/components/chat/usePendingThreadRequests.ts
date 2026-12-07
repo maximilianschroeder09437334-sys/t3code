@@ -1,4 +1,7 @@
 import { canRespondToApproval } from "@t3tools/client-runtime/state/thread-requests";
+import { msg } from "gt-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { m } from "~/i18n/messages";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import {
   AuthOrchestrationOperateScope,
@@ -47,7 +50,10 @@ import {
   threadContextsReferencedByAnswer,
 } from "../../pendingUserInput";
 import {
+  changeQuestionAttachmentPreparation,
+  moveDraftAttachments,
   questionAttachmentDraftId,
+  setQuestionAttachmentsAside,
   usePendingUserInputAnswers,
   usePendingUserInputQuestionIndex,
   useQuestionAttachmentPreparation,
@@ -65,6 +71,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { toastManager } from "../ui/toast";
 
 import type { ChatComposerHandle } from "./ChatComposer";
+import { returnPreparingComposerImagesFromThread } from "./preparingComposerImages";
 
 const EMPTY_PENDING_USER_INPUT_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
 const NO_PENDING_REQUESTS = { approvals: [], userInputs: [] } as const;
@@ -308,7 +315,12 @@ export function usePendingThreadRequests(input: {
   const userInputResponsesInFlight = useRef(new Set<string>());
   // In the order the text went into the thread draft, which is how a copy is found again.
   const displacedAnswers = useRef<
-    Array<{ readonly draft: string; readonly key: string; readonly text: string }>
+    Array<{
+      readonly draft: string;
+      readonly key: string;
+      readonly text: string;
+      readonly attachmentIds: ReadonlyArray<string>;
+    }>
   >([]);
   // This hook outlives a thread switch, and each thread has its own draft.
   const displacedDraftKey =
@@ -382,7 +394,7 @@ export function usePendingThreadRequests(input: {
       const error = squashAtomCommandFailure(result);
       setThreadError(
         activeThreadId,
-        error instanceof Error ? error.message : "Failed to submit approval decision.",
+        thrownErrorMessage(error, m) ?? m(msg("Failed to submit approval decision.")),
       );
     }
     setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
@@ -422,10 +434,13 @@ export function usePendingThreadRequests(input: {
       });
       for (const { question, target, draft } of questionDrafts) {
         if ((useQuestionAttachmentPreparation.getState().counts[target] ?? 0) > 0) return;
-        providerAnswers[question.id] = projectPendingUserInputAnswer(
-          answers[question.id],
-          answerContextRecords(draft, threadDraft),
-        );
+        // A skipped optional question has no entry and must not gain an undefined one.
+        if (Object.hasOwn(answers, question.id)) {
+          providerAnswers[question.id] = projectPendingUserInputAnswer(
+            answers[question.id],
+            answerContextRecords(draft, threadDraft),
+          );
+        }
         const attachments = draft ? [...draft.images, ...draft.files] : [];
         if (attachments.length === 0) continue;
         await refreshExpiredAttachmentUploads({
@@ -441,7 +456,7 @@ export function usePendingThreadRequests(input: {
         ) {
           setThreadError(
             activeThreadId,
-            "Answer changed while preparing attachments. Review it and send again.",
+            m(msg("Answer changed while preparing attachments. Review it and send again.")),
           );
           return;
         }
@@ -449,7 +464,7 @@ export function usePendingThreadRequests(input: {
         if (!uploaded) {
           setThreadError(
             activeThreadId,
-            "Wait for attachments to finish uploading, or remove failed uploads.",
+            m(msg("Wait for attachments to finish uploading, or remove failed uploads.")),
           );
           return;
         }
@@ -468,7 +483,7 @@ export function usePendingThreadRequests(input: {
       ) {
         setThreadError(
           activeThreadId,
-          "Answer changed while preparing attachments. Review it and send again.",
+          m(msg("Answer changed while preparing attachments. Review it and send again.")),
         );
         return;
       }
@@ -487,7 +502,7 @@ export function usePendingThreadRequests(input: {
         const error = squashAtomCommandFailure(result);
         setThreadError(
           activeThreadId,
-          error instanceof Error ? error.message : "Failed to submit user input.",
+          thrownErrorMessage(error, m) ?? m(msg("Failed to submit user input.")),
         );
       }
       return result;
@@ -512,7 +527,7 @@ export function usePendingThreadRequests(input: {
       const error = squashAtomCommandFailure(result);
       setThreadError(
         activeThreadId,
-        error instanceof Error ? error.message : "Failed to dismiss the question.",
+        thrownErrorMessage(error, m) ?? m(msg("Failed to dismiss the question.")),
       );
     }
     setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
@@ -549,11 +564,12 @@ export function usePendingThreadRequests(input: {
 
   const onSelectActivePendingUserInputOption = (questionId: string, optionValue: string) => {
     if (!activePendingUserInput) {
-      return;
+      return false;
     }
     // A free note rides along with the selected options. Only a question with a suggested
     // answer keeps option and text exclusive: there the option replaces the typed text, which is
-    // the user's, so it goes back to the thread draft instead of vanishing.
+    // the user's, so it goes back to the thread draft instead of vanishing, with what was
+    // attached to it.
     const replacesTypedText =
       activePendingUserInput.questions.find((entry) => entry.id === questionId)?.initialAnswer !==
       undefined;
@@ -563,27 +579,47 @@ export function usePendingThreadRequests(input: {
     const currentPrompt =
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
     const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(currentPrompt, displacedAnswer);
+    const questionTarget = activeThreadId
+      ? questionAttachmentDraftId(
+          environmentId,
+          activeThreadId,
+          activePendingUserInput.requestId,
+          questionId,
+        )
+      : null;
+    // The answer can be attachments alone, so they leave the question with or without text.
+    // Without room for them the option is not taken: they would be sent with it.
+    const attachmentIds =
+      replacesTypedText && activeThreadId && questionTarget
+        ? setQuestionAttachmentsAside(questionTarget, composerDraftTarget, {
+            environmentId,
+            threadId: activeThreadId,
+          })
+        : [];
+    if (attachmentIds === null) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("The attachment limit has been reached.")),
+        data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
+      });
+      return false;
+    }
     if (nextPrompt !== currentPrompt) {
       setComposerDraftPrompt(composerDraftTarget, nextPrompt);
       displacedAnswers.current.push({
         draft: displacedDraftKey,
         key: `${activePendingRequestKey}:${questionId}`,
         text: displacedAnswer ?? "",
+        attachmentIds,
       });
       toastManager.add({
         type: "info",
-        title: "Your typed text was set aside",
-        description: "It will be back in the composer once the question is answered.",
+        title: m(msg("Your typed text was set aside")),
+        description: m(msg("It will be back in the composer once the question is answered.")),
         data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
       });
-      if (activeThreadId) {
+      if (questionTarget) {
         const store = useComposerDraftStore.getState();
-        const questionTarget = questionAttachmentDraftId(
-          environmentId,
-          activeThreadId,
-          activePendingUserInput.requestId,
-          questionId,
-        );
         store.addThreadContexts(
           composerDraftTarget,
           threadContextsReferencedByAnswer(
@@ -617,6 +653,7 @@ export function usePendingThreadRequests(input: {
       promptRef.current = "";
       composerRef.current?.resetCursorState({ cursor: 0 });
     }
+    return true;
   };
   const onSelectActivePendingUserInputOptionStable = useStableCallback(
     onSelectActivePendingUserInputOption,
@@ -650,6 +687,24 @@ export function usePendingThreadRequests(input: {
       later,
     );
     if (nextPrompt !== currentPrompt) setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    if (activeThreadId && activePendingUserInput && displaced.attachmentIds.length > 0) {
+      const questionTarget = questionAttachmentDraftId(
+        environmentId,
+        activeThreadId,
+        activePendingUserInput.requestId,
+        questionId,
+      );
+      const ids = new Set(displaced.attachmentIds);
+      const moved = moveDraftAttachments(composerDraftTarget, questionTarget, ids);
+      for (const id of moved) ids.delete(id);
+      // Images set aside while preparing finish, or are still preparing, in the thread draft.
+      if (ids.size > 0) {
+        const thread = { environmentId, threadId: activeThreadId };
+        for (const id of moveDraftAttachments(thread, questionTarget, ids)) ids.delete(id);
+        const preparing = returnPreparingComposerImagesFromThread(thread, questionTarget, ids);
+        changeQuestionAttachmentPreparation(questionTarget, preparing.length);
+      }
+    }
   });
   const onChangeActivePendingUserInputCustomAnswer = makePendingCustomAnswerSetter({
     shareAnswer: shareActivePendingAnswer,

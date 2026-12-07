@@ -80,7 +80,7 @@ import {
   resolveThreadRowStatusDisplay,
   useAcknowledgeThreadWoke,
 } from "../threads/ThreadRowDetails";
-import { shouldRecedeThreadRow } from "../threads/thread-row-emphasis";
+import { shouldFadeThreadRow } from "../threads/thread-row-emphasis";
 import { QueuedMessageIcon } from "../threads/queued-message-icon";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import {
@@ -210,6 +210,8 @@ export function HomeDashboardScreen(props: {
   }) => void;
   /** The pinned threads' order and which moves each row offers. */
   readonly pinReorder: HomePinReorder;
+  /** How far above the bottom the list must end to stay clear of the notice pill. */
+  readonly noticeClearance?: number;
   /** The Chats list's thread actions, offered on long press. */
   readonly threadActions: HomeThreadActions;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -483,6 +485,7 @@ export function HomeDashboardScreen(props: {
           {props.pendingTasks.map((pendingTask) => (
             <ThreadListV2PendingRow
               key={pendingTask.key}
+              projectIconFallbacks={undefined}
               pane={sidebarSurface ? "sidebar" : "screen"}
               pendingTask={pendingTask}
               selected={
@@ -534,7 +537,7 @@ export function HomeDashboardScreen(props: {
           paddingLeft: surfaceLayout.paddingLeft,
           paddingRight: surfaceLayout.paddingRight,
           paddingTop: Platform.OS === "android" ? 8 : contentTopInset + 8,
-          paddingBottom: composerHeight + 16,
+          paddingBottom: Math.max(composerHeight + 16, props.noticeClearance ?? 0),
         }}
         keyboardShouldPersistTaps="handled"
         ref={scrollRef}
@@ -709,7 +712,7 @@ function HomeDashboardRow(props: {
   const pr = useThreadPr(thread);
   const acknowledgeWoke = useAcknowledgeThreadWoke(thread, props.wokeAt);
   // Working and waiting rows sit back, as in the Chats list.
-  const recede = shouldRecedeThreadRow({
+  const recede = shouldFadeThreadRow({
     status: resolveThreadRowStatusDisplay(thread, props.wokeAt).status,
     selected: props.selected,
   });

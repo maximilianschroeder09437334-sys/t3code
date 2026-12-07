@@ -13,6 +13,7 @@ import { useThreadWait } from "../../state/threadWaits";
 import { makeThreadFixture } from "../../test-fixtures";
 import type { SidebarThreadSummary } from "../../types";
 import { SortableThreadRow } from "./SidebarThreadRow";
+import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebarRowLayout";
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock(import("@tanstack/react-router"), async (importOriginal) => ({
@@ -115,7 +116,8 @@ async function mountRow(
             currentEnvironmentId={env}
             environmentLabel={null}
             environmentMachine="server"
-            scratchMachineLabel={null}
+            layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
+            multiplePullRequestsSupported={false}
             project={null}
             projectDisplayName="Project"
             providerEntryByInstanceId={new Map()}

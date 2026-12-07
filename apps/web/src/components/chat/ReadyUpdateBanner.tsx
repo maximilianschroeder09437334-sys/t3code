@@ -5,6 +5,7 @@ import {
   updateVersionLabel,
 } from "@t3tools/client-runtime/state/safe-update";
 import { Atom } from "effect/reactivity";
+import { T, useGT, Var } from "gt-react";
 import { DownloadIcon } from "lucide-react";
 
 import { useReadyUpdate } from "~/hooks/useReadyUpdate";
@@ -23,6 +24,7 @@ export function useReadyUpdateBannerItem(
   environmentId: EnvironmentId | null,
   serverConfig: EnvironmentPresentation["serverConfig"] | null,
 ): ComposerBannerStackItem | null {
+  const gt = useGT();
   const { model, installing, install } = useReadyUpdate(environmentId, serverConfig);
   const dismissedKey = useAtomValue(dismissedReadyUpdateAtom);
   const dismiss = useAtomSet(dismissedReadyUpdateAtom);
@@ -32,19 +34,22 @@ export function useReadyUpdateBannerItem(
     variant: "info",
     group: "environment",
     icon: <DownloadIcon />,
-    title: `Update ready: ${updateVersionLabel(model.version)}`,
+    title: gt`Update ready: ${{ version: updateVersionLabel(model.version) }}`,
     description: (
-      <>
-        Built <RelativeTime timestamp={model.builtAt} />. T3 restarts once threads reach a save
-        point.
-      </>
+      <T>
+        Built{" "}
+        <Var>
+          <RelativeTime timestamp={model.builtAt} />
+        </Var>
+        . T3 restarts once threads reach a save point.
+      </T>
     ),
     actions: (
       <Button size="xs" variant="ghost" disabled={installing} onClick={() => void install()}>
-        {installing ? "Installing…" : "Install update"}
+        {installing ? gt`Installing…` : gt`Install T3 update`}
       </Button>
     ),
-    dismissLabel: "Dismiss update notice",
+    dismissLabel: gt`Dismiss update notice`,
     onDismiss: () => dismiss(model.key),
   };
 }

@@ -25,9 +25,7 @@ export const layer = McpToolAccess.toLayer(UpdateToolkit, {
     Effect.gen(function* () {
       const issuingThreadId = yield* callerThread;
       const service = yield* SafeUpdateService.SafeUpdateService;
-      return yield* service
-        .enqueue({ ...input, issuingThreadId })
-        .pipe(Effect.mapError(invalid));
+      return yield* service.enqueue({ ...input, issuingThreadId }).pipe(Effect.mapError(invalid));
     }),
   ),
   t3_update_eta: McpToolAccess.writesThreadScoped((input) =>

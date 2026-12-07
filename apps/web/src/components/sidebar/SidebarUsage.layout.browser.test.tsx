@@ -21,6 +21,7 @@ import {
   THREAD_SIDEBAR_LIST_GROUP_CLASS,
 } from "./sidebarLayoutClasses";
 import { SortableThreadRow } from "./SidebarThreadRow";
+import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebarRowLayout";
 
 // Set VITE_T3_PROOF_DIR (a folder inside the repo, which Vite may write to) to also save one PNG
 // per viewport there.
@@ -163,9 +164,12 @@ const noop = () => {};
 // scrolling content, row list and footer. Classes come from the module both components use.
 function ProductionShapedSidebar() {
   return (
+    // oxlint-disable-next-line shadcn/require-static-classes -- the class the app uses
     <SidebarProvider className={APP_SIDEBAR_PROVIDER_CLASS}>
       <Sidebar side="left" collapsible="offcanvas" role="navigation" aria-label="Threads">
+        {/* oxlint-disable-next-line shadcn/require-static-classes -- the class the app uses */}
         <SidebarContent className={THREAD_SIDEBAR_CONTENT_CLASS}>
+          {/* oxlint-disable-next-line shadcn/require-static-classes -- the class the app uses */}
           <SidebarGroup className={THREAD_SIDEBAR_LIST_GROUP_CLASS} role="presentation">
             <DndContext>
               <SortableContext items={rows.map((row) => row.key)}>
@@ -195,7 +199,8 @@ function ProductionShapedSidebar() {
                       currentEnvironmentId={env}
                       environmentLabel={null}
                       environmentMachine="server"
-                      scratchMachineLabel={null}
+                      layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
+                      multiplePullRequestsSupported={false}
                       project={null}
                       projectDisplayName="Project"
                       providerEntryByInstanceId={new Map()}

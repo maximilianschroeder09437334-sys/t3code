@@ -1,7 +1,9 @@
 import type { Matcher } from "@daypicker/react";
+import { T, useGT } from "gt-react";
 import { CalendarIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import {
   addMinutesToLocalDateTime,
   formatTimeOfDay,
@@ -31,7 +33,9 @@ export function DateField(props: {
   readonly "aria-label"?: string;
   readonly className?: string;
 }) {
+  const gt = useGT();
   const fallbackId = useId();
+  const locale = useFormattingLocale();
   const [open, setOpen] = useState(false);
   const [startMonth] = useState(() => new Date());
   const { value, min, max } = props;
@@ -54,17 +58,19 @@ export function DateField(props: {
         }
       >
         <span className={cn("truncate", value === null && "text-muted-foreground")}>
-          {value === null
-            ? "Date"
-            : value.toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
+          {value === null ? (
+            <T context="calendar date">Date</T>
+          ) : (
+            value.toLocaleDateString(locale, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })
+          )}
         </span>
         <CalendarIcon className="size-4 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverPopup align="start" aria-label="Choose date">
+      <PopoverPopup align="start" aria-label={gt`Choose date`}>
         <Calendar
           mode="single"
           selected={value ?? undefined}
@@ -104,7 +110,7 @@ export function DateTimeFields(props: {
   const id = props.idPrefix ?? generatedId;
   const parsed = parseLocalDateTime(props.value);
   const timeValue = parsed === null ? "" : props.value.slice(11);
-  const field = (label: string, htmlFor: string, control: ReactNode) =>
+  const field = (label: ReactNode, htmlFor: string, control: ReactNode) =>
     props.labels === true ? (
       <div className="flex min-w-0 flex-col gap-2">
         <Label htmlFor={htmlFor}>{label}</Label>
@@ -121,7 +127,7 @@ export function DateTimeFields(props: {
       )}
     >
       {field(
-        "Date",
+        <T context="calendar date">Date</T>,
         `${id}-date`,
         <DateField
           id={`${id}-date`}
@@ -143,7 +149,7 @@ export function DateTimeFields(props: {
         />,
       )}
       {field(
-        "Time",
+        <T context="time of day">Time</T>,
         `${id}-time`,
         <TimeField
           id={`${id}-time`}

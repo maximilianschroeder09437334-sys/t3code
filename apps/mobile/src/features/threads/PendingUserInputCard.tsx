@@ -12,7 +12,7 @@ import Animated from "react-native-reanimated";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
-import type { PendingUserInput } from "../../lib/threadActivity";
+import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 import { proseDirectionStyle, QuestionText } from "./PendingUserInputForm";
 
 /** How long a single-select pick shows before the survey moves on, as on web. */

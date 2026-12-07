@@ -1,3 +1,4 @@
+import { T } from "gt-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -33,17 +34,21 @@ export function UsageModelTable({
       <thead>
         <tr className="border-b border-border text-right text-xs text-muted-foreground">
           <th className="hidden w-10 py-2 pr-3 pl-2 text-left font-normal sm:table-cell">#</th>
-          <th className="py-2 pl-2 text-left font-normal sm:pl-0">Model</th>
+          <th className="py-2 pl-2 text-left font-normal sm:pl-0">
+            <T>Model</T>
+          </th>
           <th className="w-24 py-2 pl-3 font-normal sm:w-28 sm:pl-6">{headings.primary}</th>
           <th className="hidden w-28 py-2 pl-6 font-normal sm:table-cell">{headings.secondary}</th>
-          <th className="w-20 py-2 pr-2 pl-3 font-normal sm:w-28 sm:pl-6">Tokens</th>
+          <th className="w-20 py-2 pr-2 pl-3 font-normal sm:w-28 sm:pl-6">
+            <T>Tokens</T>
+          </th>
         </tr>
       </thead>
       <tbody>
         {rows.length === 0 ? (
           <tr>
             <td colSpan={5} className="py-6 text-center text-muted-foreground">
-              No activity in this window.
+              <T>No activity in this window.</T>
             </td>
           </tr>
         ) : (

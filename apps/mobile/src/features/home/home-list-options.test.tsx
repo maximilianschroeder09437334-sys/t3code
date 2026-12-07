@@ -5,10 +5,9 @@ import { expect, it, vi } from "vite-plus/test";
 
 const harness = vi.hoisted(() => ({ saved: [] as unknown[] }));
 
-vi.mock("../../state/preferences", () => ({ updateMobilePreferencesAtom: {} }));
-vi.mock("@effect/atom-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@effect/atom-react")>()),
-  useAtomSet: () => (value: unknown) => harness.saved.push(value),
+vi.mock("../../state/preferences", () => ({ saveMobilePreferences: {} }));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: () => (value: unknown) => harness.saved.push(value),
 }));
 
 import { HomeListOptionsProvider, useHomeListOptions } from "./home-list-options";

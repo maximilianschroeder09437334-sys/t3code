@@ -9,7 +9,6 @@ import {
 } from "../../state/thread-pr-presentation";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
-import { THREAD_LIST_V2_MONO_FONT as MONO_FONT } from "./thread-list-v2-row-appearance";
 
 /** The pull request chip on a thread row: its glyph by state and its label; a tap opens it. */
 export function ThreadPrBadge(props: {
@@ -52,8 +51,7 @@ export function ThreadPrBadge(props: {
       />
       <Text
         accessibilityLabel={pr.accessibilityLabel}
-        className={cn("text-xs", pr.textClassName)}
-        style={{ fontFamily: MONO_FONT }}
+        className={cn("font-mono text-xs", pr.textClassName)}
       >
         {pr.label}
       </Text>

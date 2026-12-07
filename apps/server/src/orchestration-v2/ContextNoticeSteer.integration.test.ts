@@ -245,7 +245,13 @@ const threadDriver = (fake: FakeProvider, input: ScenarioInput) =>
             createdBy: "user",
             creationSource: "web",
           });
-          yield* worker.drain();
+          // The queue may start the run just after the previous one completes, so keep draining.
+          yield* worker
+            .drain()
+            .pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.repeat({ until: () => running.pollUnsafe() !== undefined }),
+            );
           yield* Fiber.join(running);
         });
       // A new notice that can steer is awaited through its steer message.

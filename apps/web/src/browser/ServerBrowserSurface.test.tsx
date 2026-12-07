@@ -22,6 +22,10 @@ const harness = vi.hoisted(() => ({
 }));
 
 // Run the real component's effects in Node; no DOM, browser, transport or decoder is started.
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useGT: () => () => "", useMessages: () => gt.mFallback };
+});
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (initial: unknown) => {
@@ -44,6 +48,8 @@ vi.mock("react", async (original) => ({
   },
   useEffectEvent: (callback: unknown) => callback,
   useImperativeHandle: () => undefined,
+  useInsertionEffect: () => undefined,
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }));
 vi.mock("@t3tools/client-runtime/preview/server-browser-stream", () => ({
   createPreviewFramePainter: (
@@ -57,7 +63,7 @@ vi.mock("@t3tools/client-runtime/preview/server-browser-stream", () => ({
   },
   createPreviewStreamClient: (_target: unknown, events: PreviewStreamEvents) => {
     harness.clients.push(events);
-    return { send: vi.fn(), stop: vi.fn() };
+    return { send: vi.fn(), stop: vi.fn(), setPaused: vi.fn() };
   },
   previewStreamControlLabel: () => "",
 }));

@@ -42,7 +42,7 @@ export function useReadyUpdate(
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Install update",
+          text: "Install T3 update",
           onPress: () => {
             setInstalling(true);
             void install({ environmentId, input: {} })

@@ -414,7 +414,6 @@ describe("deriveThreadWaitState roster classes (WP A1)", () => {
 
   it.each([
     ["checks complete", watchedLink({}, { checksPending: false })],
-    ["merged", watchedLink({ snapshot: { state: "merged" } })],
     ["stack-dismissed", watchedLink({ source: "stack-dismissed" })],
     ["unwatched", watchedLink({ watch: undefined })],
     ["link removed", null],

@@ -1,4 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as BuiltInDrivers from "../../../sourceControl/builtInDrivers.ts";
+import * as WorkspacePreviewRevisions from "../../../assets/WorkspacePreviewRevisions.ts";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 // @effect-diagnostics nodeBuiltinImport:off
@@ -98,6 +100,10 @@ const serverLayer = McpHttpServer.layerThreadNotesToolkit.pipe(
     ),
   ),
   Layer.provideMerge(NodeHttpPlatform.layer),
+  Layer.provideMerge(WorkspacePreviewRevisions.layer),
+  Layer.provideMerge(
+    Layer.succeed(BuiltInDrivers.SourceControlDrivers, BuiltInDrivers.fromInstances([])),
+  ),
   Layer.provideMerge(
     Layer.mock(Orchestrator.OrchestratorV2)({ getTurnItem: () => Effect.succeed(null) }),
   ),

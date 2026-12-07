@@ -2,13 +2,20 @@ import { EnvironmentId, ProviderDriverKind, ThreadId } from "@t3tools/contracts"
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const plain = (strings: TemplateStringsArray, ...values: ReadonlyArray<object>) =>
+    String.raw({ raw: strings }, ...values.map((value) => Object.values(value)[0]));
+  return { ...gt, useGT: () => plain, useMessages: () => gt.mFallback };
+});
+
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { useComposerMenuItems } from "./useComposerMenuItems";
 
 // The slash menu reads none of these; they are stubbed whole so the hook runs without a
 // connected environment.
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => false }));
-vi.mock("~/state/entities", () => ({ useVisibleThreadShells: () => [] }));
+vi.mock("~/state/entities", () => ({ useProjects: () => [], useVisibleThreadShells: () => [] }));
 vi.mock("~/state/environments", () => ({
   useEnvironmentIdentities: () => [],
   useEnvironmentMachines: () => new Map(),

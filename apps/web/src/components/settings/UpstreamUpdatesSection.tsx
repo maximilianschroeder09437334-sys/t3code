@@ -21,9 +21,11 @@ import {
   upstreamUpdateThreadTitle,
 } from "@t3tools/shared/upstreamUpdatePrompt";
 import { useNavigate } from "@tanstack/react-router";
+import { msg, T, useGT, Var } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { m } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
 import { newMessageId, newThreadId } from "../../lib/utils";
 import { providerInstanceEntriesFor } from "../../providerInstances";
@@ -44,7 +46,7 @@ import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
 import {
@@ -89,6 +91,8 @@ export function UpstreamUpdatesSection() {
 }
 
 function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const setting = useSearchableSetting();
   const navigate = useNavigate();
   const environment = useEnvironment(environmentId);
   const settings = useEnvironmentSettings(environmentId);
@@ -156,7 +160,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
       setStatus(result.value);
       setExpanded(false);
     } else if (!isAtomCommandInterrupted(result)) {
-      reportFailure("Could not check upstream", squashAtomCommandFailure(result));
+      reportFailure(m(msg("Could not check upstream")), squashAtomCommandFailure(result));
     }
   };
 
@@ -174,7 +178,10 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
       providerInstanceEntriesFor(providers, settings, launch.project.id),
     );
     if (modelSelection === null) {
-      reportFailure("No model available", "Set up a provider and model, then try again.");
+      reportFailure(
+        m(msg("No model available")),
+        m(msg("Set up a provider and model, then try again.")),
+      );
       return;
     }
     setStarting(true);
@@ -240,7 +247,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
       title: upstreamUpdateThreadTitle(promptInput.date),
       prompt: buildUpstreamUpdatePrompt(promptInput),
       confirmMessage: startConfirmMessage(status),
-      failureTitle: "Could not start the update thread",
+      failureTitle: m(msg("Could not start the update thread")),
     });
   };
 
@@ -252,7 +259,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
     if (result._tag === "Success") {
       setRollback(result.value);
     } else if (!isAtomCommandInterrupted(result)) {
-      reportFailure("Could not list rollback points", squashAtomCommandFailure(result));
+      reportFailure(m(msg("Could not list rollback points")), squashAtomCommandFailure(result));
     }
   };
 
@@ -265,7 +272,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
       title: upstreamRollbackThreadTitle(point.tag),
       prompt: buildUpstreamRollbackPrompt(promptInput),
       confirmMessage: rollbackConfirmMessage(rollback, point),
-      failureTitle: "Could not start the go-back thread",
+      failureTitle: m(msg("Could not start the go-back thread")),
     });
   };
 
@@ -273,17 +280,21 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
   const hiddenCount = status === null ? 0 : status.featureCount - shownFeatures.length;
 
   return (
-    <SettingsSection id="upstream-updates" title="Upstream updates">
+    <SettingsSection id="upstream-updates" title={gt`Upstream updates`}>
       <SettingsRow
-        {...searchableSetting("upstream-updates")}
+        {...setting("upstream-updates")}
         status={behindBadge(status)}
         description={
           status === null ? (
-            "Compares your T3 Code source checkout with upstream. The server checks on its own; nothing is merged until you start the update thread."
+            gt`Compares your T3 Code source checkout with upstream. The server checks on its own; nothing is merged until you start the update thread.`
           ) : (
-            <>
-              {upstreamSummary(status)} Checked <RelativeTime timestamp={status.checkedAt} />.
-            </>
+            <T>
+              <Var>{upstreamSummary(status)}</Var> Checked{" "}
+              <Var>
+                <RelativeTime timestamp={status.checkedAt} />
+              </Var>
+              .
+            </T>
           )
         }
         control={
@@ -294,7 +305,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
               disabled={checking || !canCheck}
               onClick={() => void check()}
             >
-              {checking ? "Checking…" : "Check now"}
+              {checking ? gt`Checking…` : gt`Check now`}
             </Button>
             <Button
               size="sm"
@@ -320,12 +331,12 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
             {hiddenCount > 0 || expanded ? (
               <div>
                 <Button size="sm" variant="ghost" onClick={() => setExpanded((value) => !value)}>
-                  {expanded ? "Show fewer" : `Show all ${status.features.length}`}
+                  {expanded ? gt`Show fewer` : gt`Show all ${{ count: status.features.length }}`}
                 </Button>
                 {status.featureCount > status.features.length ? (
                   <span className="text-muted-foreground">
                     {" "}
-                    {status.featureCount - status.features.length} smaller features not listed.
+                    {gt`${{ count: status.featureCount - status.features.length }} smaller features not listed.`}
                   </span>
                 ) : null}
               </div>
@@ -334,14 +345,18 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
         ) : null}
       </SettingsRow>
       <SettingsRow
-        title="Go back"
+        title={gt`Go back`}
         description={
           rollback === null ? (
-            "Go back to a rollback point the update thread made before an earlier merge. Listing is read-only; going back starts a thread that asks first."
+            gt`Go back to a rollback point the update thread made before an earlier merge. Listing is read-only; going back starts a thread that asks first.`
           ) : (
-            <>
-              {rollbackSummary(rollback)} Listed <RelativeTime timestamp={rollback.checkedAt} />.
-            </>
+            <T>
+              <Var>{rollbackSummary(rollback)}</Var> Listed{" "}
+              <Var>
+                <RelativeTime timestamp={rollback.checkedAt} />
+              </Var>
+              .
+            </T>
           )
         }
         control={
@@ -351,7 +366,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
             disabled={listing || !canCheck}
             onClick={() => void showRollbackPoints()}
           >
-            {listing ? "Loading…" : rollback === null ? "Go back…" : "Refresh list"}
+            {listing ? gt`Loading…` : rollback === null ? gt`Go back…` : gt`Refresh list`}
           </Button>
         }
       >
@@ -374,7 +389,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
                   }
                   onClick={() => void startRollbackThread(point)}
                 >
-                  Go back
+                  <T>Go back</T>
                 </Button>
               </div>
             ))}
@@ -386,7 +401,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
           key={row.instanceId}
           title={row.label}
           description={providerRowText(row)}
-          status={row.behind ? "Update available" : undefined}
+          status={row.behind ? gt`Update available` : undefined}
         />
       ))}
     </SettingsSection>

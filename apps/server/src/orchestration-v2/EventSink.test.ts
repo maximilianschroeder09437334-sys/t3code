@@ -10,20 +10,29 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
+import { planProjectCommand } from "./ProjectCommands.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ThreadViewers from "./ThreadViewers.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
 const layer = EventSink.layer.pipe(
-  Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+  Layer.provideMerge(
+    Layer.merge(
+      EventStore.layer,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    ),
+  ),
   Layer.provide(Sqlite.layerMemory),
 );
 
@@ -140,9 +149,10 @@ const crossThreadLayer = EventSink.layerFromStores.pipe(
       ProjectStore.layer,
       TurnItemPositionStore.layer,
       EventStore.layer,
-      ProjectionStore.layer,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
     ),
   ),
+  Layer.provide(ThreadViewers.layer),
   Layer.provideMerge(Sqlite.layerMemory),
 );
 
@@ -272,4 +282,42 @@ it.effect(
       assert.deepEqual(yield* outbox.listByCommandId(failingReceiptCommandId), []);
       assert.isTrue(Option.isNone(yield* receipts.getByCommandId(failingReceiptCommandId)));
     }).pipe(Effect.provide(crossThreadLayer)),
+);
+
+it.effect("skips a project command's pre-commit write when a thread command owns its id", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const commandId = CommandId.make("shared-command");
+    yield* sink.commitRejectedCommand({
+      commandId,
+      threadId: ThreadId.make("thread"),
+      commandType: "thread.archive",
+      rejectedAt: now,
+      error: "rejected",
+    });
+    const projectId = ProjectId.make("project");
+    const planned = planProjectCommand({
+      command: { type: "project.create", commandId, projectId, title: "P", workspaceRoot: "/p" },
+      state: { project: undefined, workspaceOwner: undefined },
+      eventId: EventId.make("project-created"),
+      now,
+    });
+    assert.isTrue(Result.isSuccess(planned));
+    if (!Result.isSuccess(planned)) return;
+    let wrote = false;
+    yield* sink
+      .commitProjectCommand({
+        commandId,
+        projectId,
+        commandType: "project.create",
+        acceptedAt: now,
+        event: planned.success,
+        beforeCommit: Effect.sync(() => {
+          wrote = true;
+        }),
+      })
+      .pipe(Effect.flip);
+    assert.isFalse(wrote);
+  }).pipe(Effect.provide(layer)),
 );

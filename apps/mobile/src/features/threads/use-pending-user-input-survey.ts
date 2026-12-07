@@ -2,11 +2,12 @@ import {
   surveyRootRequestId,
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
+import type { ComposerMediaSource } from "../../lib/composerImages";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import type { PendingUserInput } from "../../lib/threadActivity";
+import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   pasteQuestionImages,
   pickQuestionAttachments,
@@ -170,9 +171,9 @@ export function usePendingUserInputSurvey(input: {
             ? "Type your own answer, or leave this blank to use the selected option"
             : "Type your answer",
     // The composer's attachment actions, aimed at the open question's draft.
-    onPickDraftMedia: async () => {
+    onPickDraftMedia: async (source: ComposerMediaSource = "library") => {
       const target = attachmentTarget();
-      if (target) await pickQuestionAttachments(target, "media", input.maxUploadBytes);
+      if (target) await pickQuestionAttachments(target, source, input.maxUploadBytes);
     },
     onPickDraftFiles: async () => {
       const target = attachmentTarget();
@@ -180,7 +181,7 @@ export function usePendingUserInputSurvey(input: {
     },
     onNativePasteImages: async (uris: ReadonlyArray<string>) => {
       const target = attachmentTarget();
-      if (target) pasteQuestionImages(target, uris);
+      return target ? pasteQuestionImages(target, uris) : false;
     },
     // Typing, voice and short pastes in the composer edit the open question's note, not the thread's draft.
     onChangeDraftText: (text: string) => {

@@ -12,9 +12,15 @@ import { SqlError, SqlSyntaxError } from "effect/sql/SqlError";
 
 import { validateMigrationSchema } from "./migrationSchemaValidation.ts";
 import schemaCatalog from "./migrationSchemaCatalog.json" with { type: "json" };
-import { ensureCustomMigrationTables, legacyCustomPrefix } from "./customMigrationLedger.ts";
+import {
+  ensureCustomMigrationTables,
+  legacyCustomPrefix,
+  runCustomMigrations,
+} from "./customMigrationLedger.ts";
+import { materialize } from "../../scripts/generate-migration-schema-catalog.ts";
 import {
   hasPendingMigrations,
+  migrationEntries,
   migrationManifest,
   runMigrations,
   skippedV2Migrations,
@@ -62,10 +68,24 @@ const legacyLedgerNames = [
 
 const memory = NodeSqliteClient.layer({ filename: ":memory:" });
 
-// The ledger the pre-merge Maxi build wrote: official 1-79 plus its own 80-83 on the same table.
-const buildLegacy = (count: number) =>
+// A database as an installed build left it. Current modules build a newer schema for old ids.
+const shippedSchema = (through: number) =>
   Effect.gen(function* () {
-    yield* runMigrations({ toMigrationInclusive: 79 });
+    const histories: Record<string, number[]> = schemaCatalog.histories;
+    yield* materialize(histories[String(through)]!.map((index) => schemaCatalog.objects[index]!));
+    yield* Migrator.make({})({
+      loader: Migrator.fromRecord(
+        Object.fromEntries(
+          migrationEntries.slice(0, through).map(([id, name]) => [`${id}_${name}`, Effect.void]),
+        ),
+      ),
+    });
+  });
+
+// The ledger the pre-merge Maxi build wrote: official 1-79 plus its own 80-83 on the same table.
+const buildLegacy = (count: number, { shipped = false } = {}) =>
+  Effect.gen(function* () {
+    yield* shipped ? shippedSchema(79) : runMigrations({ toMigrationInclusive: 79 });
     if (count === 0) return;
     yield* Migrator.make({})({
       loader: Migrator.fromRecord(Object.fromEntries(legacyModules.slice(0, count))),
@@ -135,10 +155,12 @@ const tableExists = (table: string) =>
 // Rows of every populated table that exists, keyed by table.
 const rowsOfPreserved = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const rows: Record<string, unknown> = {};
+  const rows: Record<string, ReadonlyArray<Record<string, unknown>>> = {};
   for (const table of preservedTables) {
     if (yield* tableExists(table)) {
-      rows[table] = yield* sql.unsafe(`SELECT * FROM "${table}" ORDER BY 1, 2`);
+      rows[table] = (yield* sql.unsafe(`SELECT * FROM "${table}" ORDER BY 1, 2`)) as ReadonlyArray<
+        Record<string, unknown>
+      >;
     }
   }
   rows.scheduled_tasks = yield* sql`
@@ -147,11 +169,15 @@ const rowsOfPreserved = Effect.gen(function* () {
   return rows;
 });
 
-const expectPreserved = (before: Record<string, unknown>) =>
+// Newer migrations may add columns; the ones a row already had must be unchanged.
+const expectPreserved = (before: Record<string, ReadonlyArray<Record<string, unknown>>>) =>
   Effect.gen(function* () {
     const after = yield* rowsOfPreserved;
     for (const [table, rows] of Object.entries(before)) {
-      assert.deepStrictEqual(after[table], rows, table);
+      const kept = after[table]!.map((row, index) =>
+        Object.fromEntries(Object.keys(rows[index] ?? row).map((key) => [key, row[key]])),
+      );
+      assert.deepStrictEqual(kept, [...rows], table);
     }
   });
 
@@ -457,7 +483,7 @@ describe("custom-through-83 histories", () => {
 describe("official histories", () => {
   it.effect("accepts every unchanged official prefix against the durable schema catalog", () =>
     Effect.gen(function* () {
-      for (let id = 1; id <= 96; id++) yield* runMigrations({ toMigrationInclusive: id });
+      for (const [id] of migrationManifest) yield* runMigrations({ toMigrationInclusive: id });
       yield* runMigrations();
       yield* expectCurrent;
     }).pipe(Effect.provide(memory)),
@@ -511,7 +537,7 @@ describe("official histories", () => {
     }).pipe(Effect.provide(memory)),
   );
 
-  it.effect("adds the custom tables to an official history through 96", () =>
+  it.effect("adds the custom tables to a complete official history", () =>
     Effect.gen(function* () {
       yield* runMigrations();
       const sql = yield* SqlClient.SqlClient;
@@ -541,6 +567,48 @@ describe("official histories", () => {
       yield* expectPreserved(rows);
       assert.isTrue(yield* tableExists("thread_notes"));
       assert.isTrue(yield* tableExists("web_push_deliveries"));
+      yield* expectCurrent;
+    }).pipe(Effect.provide(memory)),
+  );
+});
+
+const convertedLegacy96 = Effect.gen(function* () {
+  yield* buildLegacy(4);
+  yield* runMigrations({ toMigrationInclusive: 96 });
+});
+
+describe("upgrades from 96 with the custom ledger present", () => {
+  const sources = { shipped: shippedSchema(96), converted: convertedLegacy96 };
+  it.effect.each(["shipped", "converted"] as const)(
+    "runs every newer official migration over a %s database and keeps its rows",
+    (source) =>
+      Effect.gen(function* () {
+        yield* sources[source];
+        yield* runCustomMigrations();
+        yield* populate(4);
+        const rows = yield* rowsOfPreserved;
+        const ledger = yield* customLedger;
+        assert.deepStrictEqual(
+          ledger.map((row) => row.migration_id),
+          [80, ...(source === "converted" ? [81] : []), 82, 83, 84, 97, 98, 99],
+        );
+
+        assert.deepStrictEqual(yield* runMigrations(), officialExecutedFrom(97));
+
+        yield* expectPreserved(rows);
+        assert.deepStrictEqual(yield* customLedger, ledger);
+        yield* expectCurrent;
+      }).pipe(Effect.provide(memory)),
+  );
+
+  // Every call revalidates what the previous one left, as a restart after any migration does.
+  it.effect("resumes from every id after 96", () =>
+    Effect.gen(function* () {
+      yield* shippedSchema(96);
+      yield* runCustomMigrations();
+      for (const [id, name] of officialExecutedFrom(97)) {
+        assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: id }), [[id, name]]);
+      }
       yield* expectCurrent;
     }).pipe(Effect.provide(memory)),
   );
@@ -880,10 +948,10 @@ describe("repair round 2 reserved bookkeeping", () => {
 });
 
 describe("repair round 2 supported no-FTS history", () => {
-  it.effect("accepts no-FTS prefixes 69 through 96 and upgrades with custom migrations", () =>
+  it.effect("accepts every no-FTS prefix from 69 and upgrades with custom migrations", () =>
     Effect.gen(function* () {
       yield* buildNoFts;
-      for (let id = 69; id <= 96; id++) {
+      for (let id = 69; id <= migrationManifest.length; id++) {
         yield* runMigrations({ toMigrationInclusive: id });
         assert.deepStrictEqual(yield* officialHistory, migrationManifest.slice(0, id));
         assert.isFalse(yield* tableExists("orchestration_v2_message_search"));
@@ -928,7 +996,7 @@ describe("repair round 2 supported no-FTS history", () => {
     (exact) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* buildLegacy(4);
+        yield* buildLegacy(4, { shipped: true });
         yield* populate(4);
         const variant = schemaCatalog.histories.legacyHooks80
           .map((id) => schemaCatalog.objects[id]!)
@@ -1105,13 +1173,15 @@ it.effect.each([
   },
 ])("completes supported pending repair $name and preserves rows", ({ through, changes }) =>
   Effect.gen(function* () {
-    yield* runMigrations({ toMigrationInclusive: through });
+    yield* shippedSchema(through);
     const sql = yield* SqlClient.SqlClient;
     yield* sql`INSERT INTO provider_session_runtime (thread_id, provider_name, adapter_key, status, last_seen_at) VALUES ('kept', 'codex', 'codex', 'idle', '2026-11-16')`;
     const before = yield* sql`SELECT * FROM provider_session_runtime`;
     for (const change of changes) yield* sql.unsafe(change);
     yield* runMigrations();
-    yield* validateMigrationSchema("96", [], { allowPendingRepairs: false });
+    yield* validateMigrationSchema(String(migrationManifest.length), [], {
+      allowPendingRepairs: false,
+    });
     const after = yield* sql`SELECT * FROM provider_session_runtime`;
     assert.deepInclude(after[0], before[0]);
     yield* expectCurrent;

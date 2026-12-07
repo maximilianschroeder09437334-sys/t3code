@@ -37,7 +37,7 @@ export function ReadyUpdateSection(props: {
       {model.canInstall ? (
         <ListActionRow
           icon="arrow.up.circle"
-          label="Install update"
+          label="Install T3 update"
           loading={installing}
           onPress={install}
         />

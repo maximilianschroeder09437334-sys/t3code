@@ -4,12 +4,12 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
-  formatDuration,
   hasActiveSessionLimit,
   type LimitPoolWindow,
   paceRemainingPercent,
   poolWindowResetCredits,
 } from "@t3tools/shared/usageLimits";
+import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";

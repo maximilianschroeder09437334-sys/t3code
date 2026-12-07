@@ -1,3 +1,4 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -8,22 +9,14 @@ import {
 import { AsyncResult } from "effect/reactivity";
 
 import * as Dialog from "../components/ui/Dialog";
-import {
-  convertPastedImagesToAttachments,
-  pickComposerFiles,
-  pickComposerMedia,
-} from "../lib/composerImages";
+import { convertPastedImagesToAttachments, type ComposerMediaSource } from "../lib/composerImages";
 import { appAtomRegistry } from "./atom-registry";
 import {
-  appendComposerDraftAttachments,
-  composerDraftsAtom,
-  releaseUnusedComposerAttachmentFiles,
-} from "./use-composer-drafts";
-import {
-  changeQuestionAttachmentPreparation,
-  questionAttachmentDraftKey,
-  questionAttachmentPreparationAtom,
-} from "./question-attachments";
+  pickQuestionAttachments as pickIntoQuestionDraft,
+  startQuestionImagePreparation,
+} from "./question-attachment-preparation";
+import { appendComposerDraftAttachments, composerDraftsAtom } from "./use-composer-drafts";
+import { questionAttachmentDraftKey } from "./question-attachments";
 
 /** One question's attachment draft, as the survey card and its note field both reach it. */
 export interface QuestionAttachmentTarget {
@@ -65,62 +58,55 @@ export function questionDraftKey(target: QuestionAttachmentTarget): string {
   );
 }
 
+function draftScope(target: QuestionAttachmentTarget, key: string) {
+  return {
+    isActive: () => target.scope.active,
+    append: (attachments: Parameters<typeof appendComposerDraftAttachments>[1]) =>
+      appendToQuestion(target, key, attachments),
+  };
+}
+
 export function pasteQuestionImages(
   target: QuestionAttachmentTarget,
   uris: ReadonlyArray<string>,
-): void {
+): Promise<boolean> {
   const key = questionDraftKey(target);
-  changeQuestionAttachmentPreparation(key, 1);
-  void convertPastedImagesToAttachments({ uris })
-    .then(async (result) => {
-      if (
-        target.scope.active &&
-        (appAtomRegistry.get(questionAttachmentPreparationAtom)[key] ?? 0) > 0
-      ) {
-        const problems = [
-          ...(result.error ? [result.error] : []),
-          ...(appendToQuestion(target, key, result.attachments) > 0
-            ? ["Too many attachments."]
-            : []),
-        ];
-        if (problems.length) Dialog.alert("Could not paste image", problems.join("\n\n"));
-      } else await releaseUnusedComposerAttachmentFiles(result.attachments);
+  const preparation = startQuestionImagePreparation(key);
+  return convertPastedImagesToAttachments({ uris })
+    .then((result) => preparation.complete(result, draftScope(target, key)))
+    .then(({ error, rejected }) => {
+      const problems = [
+        ...(error ? [error] : []),
+        ...(rejected > 0 ? ["Too many attachments."] : []),
+      ];
+      if (problems.length) Dialog.alert("Could not paste image", problems.join("\n\n"));
+      return problems.length === 0;
     })
-    .catch((error) =>
-      Dialog.alert("Could not paste image", error instanceof Error ? error.message : "Try again."),
-    )
-    .finally(() => changeQuestionAttachmentPreparation(key, -1));
+    .catch((error) => {
+      Dialog.alert("Could not paste image", errorDisplayMessage(error) ?? "Try again.");
+      return false;
+    })
+    .finally(preparation.finish);
 }
 
 export async function pickQuestionAttachments(
   target: QuestionAttachmentTarget,
-  kind: "media" | "files",
+  kind: ComposerMediaSource | "files",
   maxUploadBytes: number | undefined,
 ): Promise<void> {
   const key = questionDraftKey(target);
-  changeQuestionAttachmentPreparation(key, 1);
   const picked = await settlePromise(async () => {
-    const existingCount = appAtomRegistry.get(composerDraftsAtom)[key]?.attachments.length ?? 0;
-    const result =
-      kind === "files"
-        ? await pickComposerFiles({ existingCount, maxBytes: maxUploadBytes })
-        : await pickComposerMedia({ existingCount, maxVideoBytes: maxUploadBytes });
-    const files = "files" in result ? result.files : result.attachments;
-    // Resolution on another client clears the reservation while the picker is open.
-    if (
-      !target.scope.active ||
-      (appAtomRegistry.get(questionAttachmentPreparationAtom)[key] ?? 0) === 0
-    ) {
-      await releaseUnusedComposerAttachmentFiles(files);
-      return;
-    }
-    const rejected = appendToQuestion(target, key, files);
-    if (result.error || rejected > 0)
+    const result = await pickIntoQuestionDraft({
+      key,
+      kind,
+      maxUploadBytes,
+      ...draftScope(target, key),
+    });
+    if (result.error || result.rejected > 0)
       Dialog.alert("Could not attach file", result.error ?? "Too many attachments.");
   });
-  changeQuestionAttachmentPreparation(key, -1);
   if (AsyncResult.isFailure(picked)) {
     const error = squashAtomCommandFailure(picked);
-    Dialog.alert("Could not attach file", error instanceof Error ? error.message : "Try again.");
+    Dialog.alert("Could not attach file", errorDisplayMessage(error) ?? "Try again.");
   }
 }
