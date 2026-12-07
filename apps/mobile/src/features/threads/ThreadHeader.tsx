@@ -1,5 +1,5 @@
 import { ThreadScreenOverlay } from "./ThreadScreenHost";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -71,7 +71,6 @@ export function ThreadHeader(props: {
   readonly renderSidePanelSurface?: (tab: MobileSidePanelTabId, sideChatId?: string) => ReactNode;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const goBack = useWorkspaceBackNavigation();
   const { startNewTask } = useAdaptiveWorkspaceLayout();
   const openHome = useOpenHome();

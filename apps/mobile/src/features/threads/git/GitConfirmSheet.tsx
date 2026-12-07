@@ -6,7 +6,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import { View } from "react-native";
 
 import { SheetHeader } from "../../../components/ui/SheetHeader";
@@ -101,7 +101,7 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
     });
   };
 
-  const movePendingActionToFeatureBranch = useCallback(async () => {
+  const movePendingActionToFeatureBranch = async () => {
     if (!canCreateFeatureBranch || !confirmAction || !copy) return;
     if (navigation.getState()?.routeNames.includes("Root")) {
       navigation.dispatch(StackActions.replace("Root", undefined));
@@ -118,16 +118,7 @@ export function GitConfirmSheet(props: GitConfirmSheetProps) {
     const created = await gitActions.onCreateSelectedThreadBranch(newBranchName);
     if (created === null) return;
     await gitActions.onRunSelectedThreadGitAction({ action: confirmAction });
-  }, [
-    canCreateFeatureBranch,
-    confirmAction,
-    copy,
-    gitActions,
-    includesCommit,
-    returnToThread,
-    environmentId,
-    threadId,
-  ]);
+  };
 
   return (
     <FitSheet

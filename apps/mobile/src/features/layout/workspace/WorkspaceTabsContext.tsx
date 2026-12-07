@@ -2,8 +2,7 @@ import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react"
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, use, useMemo, useState, type Dispatch, type ReactNode } from "react";
 
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
-import { useAtomCommand } from "../../../state/use-atom-command";
+import { mobilePreferencesAtom } from "../../../state/preferences";
 import { resolveHiddenNavigationTabs, resolveSelectedNavigationTab } from "./navigation-tab-order";
 import {
   initialWorkspaceTabsState,
@@ -101,7 +100,6 @@ export function WorkspaceTabsProvider(props: {
   const [model] = useState(() => createWorkspaceTabsModel(props.initialTab));
   // Keeps the tab state alive without re-rendering this provider on each change.
   useAtomMount(model.resolved);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
   const dispatch = (action: WorkspaceTabsAction) => {
     registry.set(model.stored, workspaceTabsReducer(registry.get(model.resolved), action));
   };

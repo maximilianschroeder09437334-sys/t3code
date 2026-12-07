@@ -4,7 +4,6 @@ import {
   fillNewTaskWorkspaceBranch,
   filterNewTaskBranches,
   resolveNewTaskBranchDisplay,
-  resolveNewTaskBranchLabel,
   resolveNewTaskBranchWorktreePath,
   resolveNewTaskWorkspaceSelection,
 } from "./new-task-context-presentation";
