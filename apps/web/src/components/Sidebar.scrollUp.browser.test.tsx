@@ -1,11 +1,12 @@
 import appCss from "../index.css?inline";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useProjects, useQuietThreadShells, useServerConfigs } from "../state/entities";
 import type { Project } from "../types";
@@ -96,6 +97,10 @@ async function renderLongSidebar(rootFontSize: string | null) {
   style.textContent = appCss;
   document.head.append(style);
   stack.defer(() => style.remove());
+  // This list is the status sidebar's; the folder sidebar is the default.
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
   if (rootFontSize !== null) {
     const previous = document.documentElement.style.fontSize;
     document.documentElement.style.fontSize = rootFontSize;
