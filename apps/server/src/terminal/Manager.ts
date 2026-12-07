@@ -4015,7 +4015,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
-<<<<<<< HEAD
   const withHandoffAdmission = <A, E, R>(
     input: TerminalObserveInput & {
       readonly cwd?: string | undefined;
@@ -4063,14 +4062,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   };
 
-  const open: TerminalManager["Service"]["open"] = (input) =>
+  const open: TerminalManager["Service"]["open"] = (input, options) =>
     withHandoffAdmission(
       input,
-      resolveLaunchInputEnvironment(input).pipe(Effect.flatMap(openLocked)),
-=======
-  const open: TerminalManager["Service"]["open"] = (input, options) =>
-    withThreadLock(
-      input.threadId,
       resolveLaunchInputEnvironment(input).pipe(
         Effect.flatMap(openLocked),
         options?.closeOnInterrupt
@@ -4079,7 +4073,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             )
           : (effect) => effect,
       ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
     );
 
   const getShell = Effect.fn("terminal.getShell")(function* (input: TerminalObserveInput) {
@@ -4389,22 +4382,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       });
     return Stream.unwrap(
       Effect.acquireRelease(
-<<<<<<< HEAD
         withHandoffAdmission(
           input,
           Effect.sync(() => retainViewerOnce(input, viewerId, null)),
           false,
         ),
-        (release) => Effect.sync(release),
-=======
-        Effect.sync(() => retainViewerOnce(input, viewerId, null)),
         (release) =>
           Effect.sync(() => {
             setBehind(false);
             ended = true;
             release();
           }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
       ).pipe(
         Effect.as(
           terminalOutputStream(
@@ -4529,7 +4517,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         terminalPid: process.pid,
         cause,
       });
-    const writeData = (data: string, binary?: boolean) =>
+    const writeUnfenced = (data: string, binary?: boolean) =>
       Effect.try({
         try: () => {
           session.inputCount += 1;
@@ -4537,6 +4525,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         },
         catch: writeError,
       });
+    // The handoff fence guards each PTY write, not the whole call: a write may wait for a paste
+    // whose next chunk needs the same thread lock.
+    const writeData = (data: string, binary?: boolean) =>
+      withHandoffAdmission(input, writeUnfenced(data, binary), false);
     if (
       phase &&
       (viewerId === undefined || input.binary || input.reply || (bracketed && input.plainWrite))
@@ -4562,22 +4554,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         paste.trailingData = (paste.trailingData + input.data).slice(-pasteEndOverlap);
         return;
       }
-<<<<<<< HEAD
-      session.inputCount += 1;
-      yield* Effect.try({
-        try: () => process.write(PtyAdapter.ptyInput(input.data, input.binary)),
-        catch: (cause) =>
-          new TerminalWriteError({
-            threadId: input.threadId,
-            terminalId,
-            terminalPid: process.pid,
-            cause,
-          }),
-      });
-    },
-    (effect, input) => withHandoffAdmission(input, effect, false),
-  );
-=======
       if (phase !== "abort" || bracketed) {
         yield* writeData(phase === "abort" ? TERMINAL_BRACKETED_PASTE_END : input.data);
       }
@@ -4683,7 +4659,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             const remaining = paste.lastWrite + pasteIdleMillis - clock.currentTimeMillisUnsafe();
             if (remaining <= 0) {
               if (bracketed) {
-                yield* writeData(TERMINAL_BRACKETED_PASTE_END).pipe(
+                yield* writeUnfenced(TERMINAL_BRACKETED_PASTE_END).pipe(
                   Effect.ignoreCause({ log: true }),
                 );
               }
@@ -4717,7 +4693,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     performWrite(input, viewerId).pipe(Effect.asVoid);
   const writeAuthorized: TerminalManager["Service"]["writeAuthorized"] = (input, canWrite) =>
     performWrite(input, undefined, canWrite).pipe(Effect.map((result) => result === true));
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 
   const resizeLocked = Effect.fn("terminal.resize")(function* (
     input: TerminalResizeInput,
@@ -4896,7 +4871,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     yield* closeIdle(input);
   });
 
-<<<<<<< HEAD
   const observeHandoff: TerminalManager["Service"]["observeHandoff"] = Effect.fn(
     "TerminalManager.observeHandoff",
   )(function* (threadIds, cwd) {
@@ -4946,7 +4920,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
   });
-=======
+
   const hasActiveSubprocess = Effect.fn("terminal.hasActiveSubprocess")(function* (input: {
     readonly threadId: string;
   }) {
@@ -4970,7 +4944,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return Option.isSome(yield* Effect.findFirst(running, isActive));
   });
 
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   return TerminalManager.of({
     observeHandoff,
     open,

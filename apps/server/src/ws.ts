@@ -1,16 +1,12 @@
-<<<<<<< HEAD
 import * as WebPushNotifications from "./notifications/WebPushNotifications.ts";
 import * as ActivityLedger from "./activity/ActivityLedger.ts";
 import { HookRegistryError } from "@t3tools/contracts";
 import * as HookAutomation from "./hooks/HookAutomation.ts";
-import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
-=======
 import {
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@t3tools/contracts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -167,11 +163,8 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
-<<<<<<< HEAD
 import * as ThreadNotes from "./mcp/ThreadNotes.ts";
-=======
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
@@ -2160,7 +2153,6 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
-<<<<<<< HEAD
       // The Home checklist's files come from settings, read each time so a change applies live.
       const checklistFileSettings = serverSettings.getSettings.pipe(
         Effect.map((settings) => ({
@@ -2174,9 +2166,7 @@ export const layerWsRpc = (
       const hookAutomation = yield* HookAutomation.HookAutomation;
       const webPush = yield* WebPushNotifications.WebPushNotifications;
       const activityLedger = yield* ActivityLedger.ActivityLedger;
-=======
       const hostEnvironment = yield* HostProcess.Environment;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -3641,7 +3631,6 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
-<<<<<<< HEAD
         [WS_METHODS.hooksList]: (input) =>
           hookRegistry
             .list(input.projectId)
@@ -3675,7 +3664,6 @@ export const layerWsRpc = (
         [WS_METHODS.hooksApprove]: (input) => hookRegistry.approve(input),
         [WS_METHODS.hooksSetEnabled]: (input) => hookRegistry.setEnabled(input),
         [WS_METHODS.hooksDelete]: (input) => hookRegistry.remove(input),
-=======
         [WS_METHODS.toolsAgentMcpServers]: () => agentMcpServers.list,
         [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
           const thread =
@@ -3744,7 +3732,6 @@ export const layerWsRpc = (
             Effect.andThen(threadHandoff.cancel(input)),
             Effect.as({}),
           ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
         [WS_METHODS.serverGetSettings]: (_input) =>
           Effect.map(serverSettings.getSettings, (settings) =>
             ServerSettings.redactServerSettingsForClient(settings, settingsClient),
@@ -3769,7 +3756,6 @@ export const layerWsRpc = (
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
-<<<<<<< HEAD
             if (previousResetPlans) {
               // Agents learn about a newly scheduled reset from the board; a failed post is only logged.
               yield* UsageResetPlanBoardPost.announceResetPlans(
@@ -3779,14 +3765,11 @@ export const layerWsRpc = (
                 ),
               );
             }
-            return ServerSettings.redactServerSettingsForClient(settings, settingsClient);
-=======
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
               ? { ...redacted, sparseWire: true as const }
               : redacted;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
@@ -4830,7 +4813,6 @@ export const layerWsRpc = (
                       })),
                     )
                   : Stream.empty;
-<<<<<<< HEAD
               // The first event is the current status: it follows the snapshot and clears a status
               // the client held from a server that has since restarted.
               const safeUpdateUpdates =
@@ -4846,7 +4828,9 @@ export const layerWsRpc = (
                         version: 1 as const,
                         type: "safeUpdateUpdated" as const,
                         payload: { status, ...(failure === null ? {} : { failure }) },
-=======
+                      })),
+                    )
+                  : Stream.empty;
               const hostPressureUpdates =
                 input.hostPressure === true
                   ? hostResources.pressure.pipe(
@@ -4854,7 +4838,6 @@ export const layerWsRpc = (
                         version: 1 as const,
                         type: "hostPressureUpdated" as const,
                         payload,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
                       })),
                     )
                   : Stream.empty;
@@ -4877,11 +4860,10 @@ export const layerWsRpc = (
                     settingsUpdates,
                     Stream.merge(
                       environmentThemeUpdates,
-<<<<<<< HEAD
-                      Stream.merge(usageLimitSourceUpdates, safeUpdateUpdates),
-=======
-                      Stream.merge(usageLimitSourceUpdates, hostPressureUpdates),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+                      Stream.merge(
+                        usageLimitSourceUpdates,
+                        Stream.merge(safeUpdateUpdates, hostPressureUpdates),
+                      ),
                     ),
                   ),
                 ),
@@ -5138,7 +5120,6 @@ export const layer = Layer.unwrap(
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
-<<<<<<< HEAD
               Layer.provide(
                 Layer.mergeAll(
                   Layer.succeed(HookAutomation.HookAutomation, hookAutomation),
@@ -5146,8 +5127,6 @@ export const layer = Layer.unwrap(
                   Layer.succeed(ActivityLedger.ActivityLedger, activityLedger),
                 ),
               ),
-              Layer.provide(ProviderMaintenanceRunner.layer),
-=======
               // Installs outlive the connection that started them and lock across clients.
               Layer.provide(
                 Layer.succeed(
@@ -5155,7 +5134,6 @@ export const layer = Layer.unwrap(
                   providerMaintenanceRunner,
                 ),
               ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.

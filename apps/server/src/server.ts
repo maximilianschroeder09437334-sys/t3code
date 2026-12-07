@@ -125,17 +125,14 @@ import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
-<<<<<<< HEAD
 import * as HookRegistry from "./hooks/HookRegistry.ts";
 import * as HookScriptRunner from "./hooks/HookScriptRunner.ts";
-=======
 import * as McpClientOAuth from "./mcp/McpClientOAuth.ts";
 import * as McpGateway from "./mcp/McpGateway.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import * as McpServerIcons from "./mcp/McpServerIcons.ts";
 import * as McpSignInNotices from "./mcp/McpSignInNotices.ts";
 import * as McpGatewayHttp from "./mcp/McpGatewayHttp.ts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as UserInputDrafts from "./userInputDrafts/UserInputDrafts.ts";
@@ -269,12 +266,9 @@ import * as UsageBudgetService from "./usage/UsageBudgetService.ts";
 import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
-<<<<<<< HEAD
 import * as ProviderTurnStartService from "./orchestration-v2/ProviderTurnStartService.ts";
-=======
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as UpstreamUpdatesService from "./upstreamUpdates/UpstreamUpdatesService.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
@@ -699,11 +693,9 @@ const layerTaskFolders = TaskFolders.layer.pipe(
 );
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
-<<<<<<< HEAD
   Layer.provideMerge(ProviderTurnStartService.layerProviderTurnStartHooks),
   Layer.provideMerge(ProviderTurnStartService.layerProviderTurnStartModels),
   Layer.provideMerge(ProviderEventIngestor.layerProviderTurnEndHooks),
-=======
   Layer.provide(
     WorkflowForge.layer.pipe(
       Layer.provide(layerIssueService),
@@ -711,7 +703,6 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
       Layer.provide(RuntimeLayer.layerProjectService),
     ),
   ),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
@@ -831,15 +822,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* service.start();
     }),
   ).pipe(Layer.provide(DelegatedTaskQuestionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
-<<<<<<< HEAD
   Layer.effectDiscard(UserInputDrafts.clearResolvedDrafts),
-=======
   Layer.effectDiscard(
     Effect.gen(function* () {
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   ProviderUsageLimitsIngestion.layer,
   UsageLimitHistory.layerRecorder,
   UsageBudgetService.layer,
