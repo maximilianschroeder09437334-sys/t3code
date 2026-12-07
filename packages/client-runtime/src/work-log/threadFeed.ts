@@ -12,6 +12,7 @@ import {
 import { formatSubagentDisplayTitle } from "../state/subagentDisplay.ts";
 import { isLiveSubagentTurnItem, waitingOnSubagentsLabel } from "../state/subagentRuntime.ts";
 import { extractToolActivityPresentation } from "./toolPresentation.ts";
+import { getQuestionTextPreview } from "./userInput.ts";
 import {
   turnItemDetailRevision,
   turnItemHasDetail,
@@ -309,6 +310,8 @@ export function workEntryRowLabel(
     return entry.toolLifecycleStatus === "inProgress"
       ? resolve(msg("Thinking"))
       : resolve(msg("Thought"));
+  const questionHeading = entry.questionAnswer ? getQuestionTextPreview(entry.questionAnswer) : "";
+  if (questionHeading) return compactWorkEntryText(questionHeading);
   const presentation = resolveWorkEntryToolPresentation(entry, undefined, resolve);
   if (presentation) return presentation.displayName;
   if (entry.command?.trim()) return compactWorkEntryText(commandDisplayText(entry.command));
@@ -358,6 +361,11 @@ export function workEntryRowLabel(
 }
 
 type ThreadFeedActivityGroup = Extract<ThreadFeedEntry, { readonly type: "activity-group" }>;
+
+/** Same rule as web: every system notice above info level reads as a warning. */
+export function isWarningNotice(item: OrchestrationV2TurnItem): boolean {
+  return item.type === "system_notice" && item.level !== "info";
+}
 
 // Immutable source rows let retained history keep its identities while the active item streams.
 const projectedEntriesCache = new WeakMap<

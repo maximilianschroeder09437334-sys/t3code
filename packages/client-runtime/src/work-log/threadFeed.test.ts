@@ -17,6 +17,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { summarizeToolGroup } from "./presentation.ts";
+import { getQuestionAnswerPreview } from "./userInput.ts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -25,6 +26,7 @@ import {
   createWorkRowCopyCoordinator,
   formatItemCopyText,
   resolveWorkRowCopyText,
+  isWarningNotice,
   workEntryRowLabel,
   threadFeedCompactionLabels,
   createThreadFeedCache,
@@ -54,8 +56,33 @@ it.each(["info", "warning", "error", undefined] as const)(
     )[0];
     expect(activity?.icon).toBe(level === "info" ? "zap" : "warning");
     expect(activity?.summary).toBe(item.message);
+    expect(isWarningNotice(item)).toBe(level !== "info");
   },
 );
+
+it("labels a closed survey with its questions beside the closed answer", () => {
+  const closed = "Maxi closed the survey without answering.";
+  const requestId = RuntimeRequestId.make("closed-survey");
+  const item: OrchestrationV2TurnItem = {
+    ...base("closed-survey", "2026-08-29T00:00:00.000Z", 1),
+    type: "user_input_request",
+    requestId,
+    questions: [],
+    questionAnswer: {
+      requestId,
+      questionTextById: { folder: "Where to export?", naming: "How to name files?" },
+      answers: { folder: closed, naming: closed },
+      attachmentsByQuestionId: {},
+    },
+  };
+  const activity = buildThreadFeed([projected(item, 0)]).flatMap((entry) =>
+    entry.type === "activity-group" ? entry.activities : [],
+  )[0]!;
+  expect(workEntryRowLabel(activity.workEntry)).toBe("Where to export? · How to name files?");
+  expect(getQuestionAnswerPreview(activity.workEntry.questionAnswer!)).toBe(
+    `${closed} · ${closed}`,
+  );
+});
 
 it("shows a captured MCP app for a failed deferred write", () => {
   const mcpApp = {
