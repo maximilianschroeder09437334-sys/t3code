@@ -214,8 +214,6 @@ function useCompactComposerEditor(text: ScaledTextRole, value: string, forceExpa
     },
     editorProps: {
       singleLineCentered: !isExpanded,
-      // The survey's long placeholder wraps over its two lines.
-      wrapPlaceholder: forceExpanded,
       scrollEnabled: Platform.OS === "android" || contentHeight >= text.lineHeight * 4,
       contentInsetVertical: inset,
       onContentSizeChange: (size: { width: number; height: number }) => {
@@ -1161,6 +1159,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 {drawsSurveyPlaceholder && draftMessage.length === 0 ? (
                   <View
                     pointerEvents="none"
+                    // The native editor has no label prop, so TalkBack reads this drawn hint instead.
+                    accessible
                     style={{ position: "absolute", left: 0, right: 0, top: compactEditor.inset }}
                   >
                     <Text
