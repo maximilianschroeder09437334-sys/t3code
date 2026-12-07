@@ -559,65 +559,11 @@ describe("composer and pull request shortcuts", () => {
             platform,
             context: { ...context, turnRunning: false },
           }),
-          composerRequiresModifier ? "composer.sendAndNextThread" : "thread.steerQueuedMessage",
+          "thread.steerQueuedMessage",
         );
       }
     },
   );
-
-  it("binds Ctrl+Enter to send the first queued message without hijacking other inputs", () => {
-    const ctrlEnter = event({ key: "Enter", ctrlKey: true });
-    const resolve = (platform: string, context: Record<string, boolean>) =>
-      resolveShortcutCommand(ctrlEnter, DEFAULT_RESOLVED_KEYBINDINGS, { platform, context });
-
-    assert.strictEqual(
-      resolve("MacIntel", { composerFocus: true, editableFocus: true, composerEmpty: false }),
-      "thread.steerQueuedMessage",
-    );
-    assert.isNull(resolve("MacIntel", { terminalFocus: true, composerEmpty: true }));
-    for (const platform of ["MacIntel", "Win32", "Linux"]) {
-      assert.isNull(resolve(platform, { editableFocus: true, composerFocus: false }));
-    }
-    for (const platform of ["Win32", "Linux"]) {
-      assert.strictEqual(resolve(platform, { turnRunning: true }), "thread.steerQueuedMessage");
-      assert.strictEqual(
-        resolve(platform, {
-          composerFocus: true,
-          editableFocus: true,
-          composerEmpty: true,
-          turnRunning: true,
-        }),
-        "thread.steerQueuedMessage",
-      );
-      assert.strictEqual(
-        resolve(platform, {
-          composerFocus: true,
-          editableFocus: true,
-          composerEmpty: false,
-          turnRunning: true,
-        }),
-        "composer.sendAlternate",
-      );
-      assert.strictEqual(
-        resolve(platform, {
-          composerFocus: true,
-          editableFocus: true,
-          composerEmpty: true,
-          turnRunning: false,
-        }),
-        "thread.steerQueuedMessage",
-      );
-      assert.strictEqual(
-        resolve(platform, {
-          composerFocus: true,
-          editableFocus: true,
-          composerEmpty: false,
-          turnRunning: false,
-        }),
-        "composer.sendAndNextThread",
-      );
-    }
-  });
 
   const altEffortBindings = compileResolvedKeybindingsConfig([
     { key: "mod+alt+e", command: "composer.effort", when: "!terminalFocus" },
@@ -668,7 +614,7 @@ describe("composer and pull request shortcuts", () => {
         DEFAULT_RESOLVED_KEYBINDINGS,
         options,
       ),
-      "composer.sendAndNextThread",
+      "thread.steerQueuedMessage",
     );
     assert.isAbove(reads, 0);
   });

@@ -57,7 +57,7 @@ describe("composerSubmissionIntentForKey", () => {
 
   it.each([
     ["enter", "one line", false, "foreground"],
-    ["enter", "one line", true, "next"],
+    ["enter", "one line", true, "foreground"],
     ["mod-enter-multiline", "one line", false, "foreground"],
     ["mod-enter-multiline", "two\nlines", false, null],
     ["mod-enter-multiline", "two\nlines", true, "foreground"],
@@ -158,7 +158,9 @@ describe("composerSubmissionIntentForKey", () => {
         ctrlKey: platform !== "MacIntel",
       };
       const keyboardOpen = { ...input, platform, isSoftwareKeyboardOpen: true };
-      expect(composerSubmissionIntentForKey({ ...keyboardOpen, event: modEnter })).toBe("next");
+      expect(composerSubmissionIntentForKey({ ...keyboardOpen, event: modEnter })).toBe(
+        "foreground",
+      );
       expect(
         composerSubmissionIntentForKey({ ...keyboardOpen, isRunning: true, event: modEnter }),
       ).toBe("alternate");

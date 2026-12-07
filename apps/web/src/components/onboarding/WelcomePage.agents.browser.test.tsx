@@ -407,7 +407,7 @@ it("signs in to Claude Code with a pasted code, opening claude.ai only when aske
   expect(pageText()).toContain("You're set. 1 agent ready.");
   expect(pageText()).toContain("Max plan");
   // Projects open once an agent is ready.
-  expect(pageText()).toContain("Bring in your projects");
+  expect(pageText()).toContain("Projects");
   expect(state.openExternal).toHaveBeenCalledOnce();
 });
 

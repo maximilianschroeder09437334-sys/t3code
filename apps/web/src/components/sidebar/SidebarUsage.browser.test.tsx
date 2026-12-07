@@ -17,7 +17,7 @@ vi.mock("../../state/presentation", async (importOriginal) => ({
 }));
 vi.mock("../../state/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/server")>()),
-  serverEnvironment: { refreshProviders: {} },
+  serverEnvironment: { refreshProviders: {}, settingsValueAtom: () => "settings" },
   primaryServerKeybindingsAtom: "keys",
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => () => Promise.resolve() }));

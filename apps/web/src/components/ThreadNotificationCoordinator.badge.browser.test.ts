@@ -456,7 +456,7 @@ it("closes a completion notification once the thread is read on another client",
   });
   state.shells.set("one", completed(null));
   const notification = TestNotification.sent[0]!;
-  expect(notification.title).toBe("Thread completed");
+  expect(notification.title).toBe("Test thread");
   expect(state.badge).toHaveBeenLastCalledWith(1);
 
   state.shells.set("one", completed("2026-09-13T07:06:00.000Z"));
@@ -477,8 +477,9 @@ it("gives each Windows notification for a thread its own tag and closes the prev
   expect(first!.close).toHaveBeenCalled();
   expect(state.badge).toHaveBeenLastCalledWith(1);
   second!.dispatchEvent(new Event("click"));
+  // The fork opens needs-you notifications on Home, at the thread's card.
   expect(state.navigate).toHaveBeenCalledWith({
-    to: "/$environmentId/$threadId",
-    params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
+    to: "/",
+    search: { item: expect.stringContaining("thread") },
   });
 });

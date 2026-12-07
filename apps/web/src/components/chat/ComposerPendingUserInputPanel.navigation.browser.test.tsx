@@ -48,7 +48,18 @@ const prompt = {
   })),
 };
 
-function questionProjection(threadId: ThreadId, requestIds = ["first", "second"]) {
+// Only a question with a suggested answer lets an option replace what was typed; elsewhere the
+// fork keeps the text as a note beside the option.
+const suggestedAnswerQuestions = prompt.questions.map((question) => ({
+  ...question,
+  initialAnswer: "",
+}));
+
+function questionProjection(
+  threadId: ThreadId,
+  requestIds = ["first", "second"],
+  questions: typeof prompt.questions = prompt.questions,
+) {
   const projection = makeThreadProjectionFixture();
   return {
     ...projection,
@@ -81,7 +92,7 @@ function questionProjection(threadId: ThreadId, requestIds = ["first", "second"]
       updatedAt: projection.updatedAt,
       type: "user_input_request" as const,
       requestId: RuntimeRequestId.make(id),
-      questions: prompt.questions,
+      questions,
     })),
   } satisfies OrchestrationV2ThreadProjection;
 }
@@ -341,7 +352,11 @@ it.each([
   const environmentId = EnvironmentId.make(
     `displaced-attachments-environment-${held}-${text.length}`,
   );
-  const projection = questionProjection(threadRef.threadId, ["displaced"]);
+  const projection = questionProjection(
+    threadRef.threadId,
+    ["displaced"],
+    suggestedAnswerQuestions,
+  );
   const threadDraft = { environmentId, threadId: projection.thread.id };
   const questionDraft = questionAttachmentDraftId(
     environmentId,
@@ -397,7 +412,7 @@ it.each([
 it("gives the image back to a custom answer restored with undo, which keeps its thread chip", async () => {
   using _timers = fakeTimers();
   const environmentId = EnvironmentId.make("restored-attachments-environment");
-  const projection = questionProjection(threadRef.threadId, ["restored"]);
+  const projection = questionProjection(threadRef.threadId, ["restored"], suggestedAnswerQuestions);
   const threadDraft = { environmentId, threadId: projection.thread.id };
   const questionDraft = questionAttachmentDraftId(
     environmentId,
