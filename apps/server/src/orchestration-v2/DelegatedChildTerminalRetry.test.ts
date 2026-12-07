@@ -16,6 +16,7 @@ import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -25,11 +26,40 @@ import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
 const driver = ProviderDriverKind.make("claudeAgent");
 const instanceId = ProviderInstanceId.make("claudeAgent");
-const modelSelection = { instanceId, model: "claude-test" };
+const modelSelection = {
+  instanceId,
+  model: "claude-test",
+  options: [{ id: "effort", value: "high" }],
+};
+// Agent-created child runs only start on an advertised model and effort.
+const layerModels = Layer.succeed(ProviderTurnStart.ProviderTurnStartModels, {
+  getProviders: Effect.succeed([
+    {
+      instanceId,
+      models: [
+        {
+          slug: modelSelection.model,
+          name: "Claude test",
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "effort",
+                label: "Effort",
+                type: "select",
+                options: [{ id: "high", label: "High" }],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  ] as never),
+});
 const parentThreadId = ThreadId.make("thread:delegated-terminal-retry-parent");
 const stopRaceParentId = ThreadId.make("thread:delegated-stop-race-parent");
 const childError = "Failed to initialize session: No space left on device";
@@ -170,7 +200,7 @@ const runDelegation = (input: {
           },
         }),
       },
-    );
+    ).pipe(Layer.provide(layerModels));
 
     return yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -429,7 +459,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       { name: "delegated-stop-race" },
       ProviderAdapterRegistry.layerSingle(adapter),
       { runEffectWorker: false, runContinuationWorker: true },
-    );
+    ).pipe(Layer.provide(layerModels));
 
     return yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

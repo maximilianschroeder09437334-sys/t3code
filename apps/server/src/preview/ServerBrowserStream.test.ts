@@ -641,6 +641,9 @@ it.effect("pauses and resumes frame streaming over the wire for read-only viewer
         maxHeight: 800,
         quality: 70,
         canOperate: false,
+        mobile: false,
+        localDesktop: false,
+        deviceScaleFactor: 1,
         paused: true,
       },
     ]);

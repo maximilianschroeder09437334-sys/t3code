@@ -525,7 +525,8 @@ describe("handoff delivery", () => {
       const estimated = yield* deliver(undefined);
       const below = yield* deliver(149_999);
       const above = yield* deliver(250_000);
-      const configured = yield* deliver(150_000, 1_024);
+      // 256 tokens is a 1 KiB history cap, below the long-context cap.
+      const configured = yield* deliver(150_000, 256);
       const atCap = yield* deliver(150_000);
       assert.equal(estimated.context, below.context);
       assert.equal(above.context, atCap.context);

@@ -30,6 +30,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderTurnStart from "../orchestration-v2/ProviderTurnStartService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -49,7 +50,35 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 
 const driver = ProviderDriverKind.make("claudeAgent");
 const instanceId = ProviderInstanceId.make("claudeAgent");
-const modelSelection = { instanceId, model: "claude-test" };
+const modelSelection = {
+  instanceId,
+  model: "claude-test",
+  options: [{ id: "effort", value: "high" }],
+};
+// Agent-created child runs only start on an advertised model and effort.
+const layerModels = Layer.succeed(ProviderTurnStart.ProviderTurnStartModels, {
+  getProviders: Effect.succeed([
+    {
+      instanceId,
+      models: [
+        {
+          slug: modelSelection.model,
+          name: modelSelection.model,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "effort",
+                label: "Effort",
+                type: "select",
+                options: [{ id: "high", label: "High" }],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  ] as never),
+});
 
 type StartedTurn = {
   readonly turn: ProviderAdapter.ProviderAdapterV2TurnInput;
@@ -146,7 +175,7 @@ const makeLayer = (
     { name: "task-cancel-usage-limit" },
     layerAdapters,
     { runEffectWorker: false },
-  );
+  ).pipe(Layer.provide(layerModels));
   const layerOrchestration = Layer.merge(
     layerOrchestrator,
     ThreadManagementService.layer.pipe(

@@ -35,6 +35,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderTurnStart from "../orchestration-v2/ProviderTurnStartService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -57,7 +58,12 @@ const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
 
 const driver = ProviderDriverKind.make("claudeAgent");
 const instanceId = ProviderInstanceId.make("claudeAgent");
-const modelSelection = { instanceId, model: "claude-test" };
+const modelSelection = {
+  instanceId,
+  model: "claude-test",
+  options: [{ id: "effort", value: "high" }],
+};
+// Agent-created child runs only start on an advertised model and effort.
 const provider = {
   instanceId,
   driver,
@@ -65,8 +71,27 @@ const provider = {
   installed: true,
   status: "ready",
   auth: { status: "authenticated" },
-  models: [{ slug: modelSelection.model, name: modelSelection.model, isCustom: false }],
+  models: [
+    {
+      slug: modelSelection.model,
+      name: modelSelection.model,
+      isCustom: false,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "effort",
+            label: "Effort",
+            type: "select",
+            options: [{ id: "high", label: "High" }],
+          },
+        ],
+      },
+    },
+  ],
 } as unknown as ServerProvider;
+const layerModels = Layer.succeed(ProviderTurnStart.ProviderTurnStartModels, {
+  getProviders: Effect.succeed([provider]),
+});
 
 // Cancellation races with turn completion and checkpoint capture; "recorded" restarts before the Stop outbox runs.
 const cancelBackgroundOnlyTask = (
@@ -188,7 +213,7 @@ const cancelBackgroundOnlyTask = (
           restarted
             ? { databaseLayer, recoverOnStartup: true }
             : { databaseLayer, runEffectWorker: false },
-        ),
+        ).pipe(Layer.provide(layerModels)),
       );
       const layerOrchestration = Layer.merge(
         layerOrchestrator,

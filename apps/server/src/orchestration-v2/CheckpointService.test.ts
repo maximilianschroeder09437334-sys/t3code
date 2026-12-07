@@ -181,23 +181,22 @@ it.effect(
         assert.strictEqual((yield* Fiber.join(postTurn)).status, "ready");
         assert.strictEqual((yield* Fiber.join(waitingBaseline))._tag, "Success");
 
-        for (const ordinalWithinScope of [2, 3]) {
-          const slowBaseline = yield* checkpoints
-            .captureBaseline({ scope, ordinalWithinScope })
-            .pipe(Effect.result, Effect.forkChild);
-          yield* TestClock.adjust("5 seconds");
-          const result = yield* Fiber.join(slowBaseline);
-          assert.strictEqual(result._tag, "Failure");
-          if (result._tag === "Failure") {
-            assert.isTrue(Cause.isTimeoutError(result.failure.cause));
-          }
+        const slowBaseline = yield* checkpoints
+          .captureBaseline({ scope, ordinalWithinScope: 2 })
+          .pipe(Effect.result, Effect.forkChild);
+        yield* TestClock.adjust("5 seconds");
+        const result = yield* Fiber.join(slowBaseline);
+        assert.strictEqual(result._tag, "Failure");
+        if (result._tag === "Failure") {
+          assert.isTrue(Cause.isTimeoutError(result.failure.cause));
         }
+        // One overrun is enough here: the workspace's snapshots are skipped for a while.
         const backedOffBaseline = yield* checkpoints
-          .captureBaseline({ scope, ordinalWithinScope: 4 })
+          .captureBaseline({ scope, ordinalWithinScope: 3 })
           .pipe(Effect.result, Effect.forkChild);
         yield* TestClock.adjust("5 seconds");
         assert.strictEqual((yield* Fiber.join(backedOffBaseline))._tag, "Success");
-        assert.strictEqual(yield* Ref.get(snapshots), 3);
+        assert.strictEqual(yield* Ref.get(snapshots), 2);
         assert.strictEqual((yield* Ref.get(refs)).size, 1);
       }).pipe(Effect.provide(layerTest));
     }),
