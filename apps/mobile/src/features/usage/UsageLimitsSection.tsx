@@ -17,12 +17,8 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
-<<<<<<< ours
   resetCreditCountForWindow,
-||||||| base
-=======
   resetCountdown,
->>>>>>> theirs
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
@@ -290,14 +286,9 @@ export function ResetCredits(props: {
   });
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-<<<<<<< ours
-||||||| base
-  if (dense && credits.availableCount === 0 && status === null) return null;
-=======
   const gt = useGT();
   const m = useMessages();
   if (dense && credits.availableCount === 0 && status === null) return null;
->>>>>>> theirs
 
   const redeem = async (choice: ResetCreditChoice) => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
@@ -314,26 +305,14 @@ export function ResetCredits(props: {
 
   const confirm = (choice: ResetCreditChoice) => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
-<<<<<<< ours
     Dialog.alert(
-      "Use a reset credit?",
+      resolveNow(msg("Use a reset credit?")),
       `${choice.confirmDescription} Credits remaining after use: ${Math.max(0, choice.availableCount - 1)}.`,
       [
-        { text: "Cancel", style: "cancel" },
-        { text: "Use credit", onPress: () => void redeem(choice) },
+        { text: resolveNow(msg("Cancel")), style: "cancel" },
+        { text: resolveNow(msg("Use credit")), onPress: () => void redeem(choice) },
       ],
     );
-||||||| base
-    Dialog.alert("Use a reset credit?", choice.confirmDescription, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Use credit", onPress: () => void redeem(choice) },
-    ]);
-=======
-    Dialog.alert(resolveNow(msg("Use a reset credit?")), choice.confirmDescription, [
-      { text: resolveNow(msg("Cancel")), style: "cancel" },
-      { text: resolveNow(msg("Use credit")), onPress: () => void redeem(choice) },
-    ]);
->>>>>>> theirs
   };
 
   return (

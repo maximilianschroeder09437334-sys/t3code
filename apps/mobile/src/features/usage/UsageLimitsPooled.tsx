@@ -4,17 +4,13 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
-<<<<<<< ours
   formatPacePerHour,
   formatResetStamp,
   hasActiveSessionLimit,
   plannedResetPace,
   RESET_PACE_LABEL,
   resetCreditCountForWindow,
-||||||| base
-=======
   collectHttpQuotaSources,
->>>>>>> theirs
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
@@ -44,19 +40,13 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
-<<<<<<< ours
 import { ResetPlanner } from "./ResetPlanner";
 import { ResetMarker, type ResetMarkerSpec, resetMarkerFor } from "./ResetMarker";
 import { useAccountResetPlan } from "./useAccountResetPlan";
 import { ResetCreditBadge } from "./ResetCreditBadge";
-import { ResetCredits } from "./UsageLimitsSection";
-||||||| base
-import { ResetCredits } from "./UsageLimitsSection";
-=======
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
->>>>>>> theirs
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 
 const PACE_LABEL = {
@@ -329,16 +319,8 @@ function PoolWindowCard({
           );
         const { account, window } = member;
         const timeLeft = paceRemainingPercent(window, now);
-<<<<<<< ours
         const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
-        const resetsIn = formatResetsIn(window, now)?.replace("resets in ", "");
-||||||| base
-        const credits = account.limits.resetCredits?.availableCount ?? 0;
-        const resetsIn = formatResetsIn(window, now)?.replace("resets in ", "");
-=======
-        const credits = account.limits.resetCredits?.availableCount ?? 0;
         const resetsIn = resetLabels(window, now, m)?.compact;
->>>>>>> theirs
         return (
           <Pressable
             key={account.key}
@@ -429,17 +411,9 @@ function PoolWindowCard({
       {pool.columns.map(({ account, window }, index) => {
         if (!window) return null;
         const segmentColor = normalizeProviderAccentColor(account.accentColor) ?? color;
-<<<<<<< ours
         const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
-        const resetsIn = formatResetsIn(window, now);
-||||||| base
-        const credits = account.limits.resetCredits?.availableCount ?? 0;
-        const resetsIn = formatResetsIn(window, now);
-=======
-        const credits = account.limits.resetCredits?.availableCount ?? 0;
         const reset = resetLabels(window, now, m);
         const resetsIn = reset?.full;
->>>>>>> theirs
         return (
           <Pressable
             key={account.key}
@@ -552,30 +526,16 @@ export function UsageLimitsSection({
     selectedEnvironmentIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
-<<<<<<< ours
   const accounts = collectLimitAccounts(selected);
   const pools = collectLimitPools(accounts, now);
-  const notices = collectLimitNotices(selected);
-  const externalLinks = collectExternalUsageLinks(selected);
-||||||| base
-  const pools = collectLimitPools(collectLimitAccounts(selected), now);
-  const notices = collectLimitNotices(selected);
-  const externalLinks = collectExternalUsageLinks(selected);
-=======
-  const pools = collectLimitPools(collectLimitAccounts(selected), now);
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
->>>>>>> theirs
   const colors = useProviderColors();
-<<<<<<< ours
   // A 5-hour bar shows only while a 5-hour limit is running.
   const fiveHourActive = hasActiveSessionLimit(accounts, now);
-||||||| base
-=======
   const gt = useGT();
->>>>>>> theirs
   return (
     <View className="gap-6">
       {pools.length === 0 &&

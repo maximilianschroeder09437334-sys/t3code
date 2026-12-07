@@ -63,7 +63,6 @@ import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-con
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
-import { UsageAccessCard, type UsageAccessPrompt } from "./UsageAccessCard";
 import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
@@ -74,23 +73,11 @@ import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usagePro
 
 type UsageView = UsageChartMetric | "share" | "limits";
 const VIEW_OPTIONS = [
-<<<<<<< ours
-  { value: "cost", label: "Cost" },
-  { value: "tokens", label: "Tokens" },
-  { value: "share", label: "Usage" },
-  { value: "limits", label: "Limits" },
-] as const satisfies readonly { value: UsageView; label: string }[];
-||||||| base
-  { value: "cost", label: "Cost" },
-  { value: "tokens", label: "Tokens" },
-  { value: "limits", label: "Limits" },
-] as const satisfies readonly { value: UsageView; label: string }[];
-=======
   { value: "cost", label: msg({ context: "usage view tab" })`Cost` },
   { value: "tokens", label: msg({ context: "usage view tab" })`Tokens` },
+  { value: "share", label: msg("Usage") },
   { value: "limits", label: msg({ context: "usage view tab, subscription limits" })`Limits` },
 ] as const satisfies readonly { value: UsageView; label: string | Msg }[];
->>>>>>> theirs
 
 const WINDOW_OPTIONS = [
   {
@@ -206,14 +193,6 @@ function UsageScreen(props: {
   const canReadDiagnostics = selectedEnvironments.some(
     (environment) => environment.canReadDiagnostics,
   );
-  const accessPrompts: UsageAccessPrompt[] = selectedEnvironments.flatMap((environment) =>
-    environment.accessRequests.map((request) => ({
-      ...request,
-      environmentId: environment.environmentId,
-      environmentLabel: environment.label,
-    })),
-  );
-
   const days = enumerateDays(window.sinceDay, window.untilDay);
   const chartDays =
     isPast24Hours && window.sinceTime !== undefined && window.untilTime !== undefined
@@ -384,9 +363,7 @@ function UsageScreen(props: {
               entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
               className="gap-6"
             >
-              {accessPrompts.length > 0 ? (
-                <UsageAccessCard prompts={accessPrompts} />
-              ) : showingLimits ? (
+              {showingLimits ? (
                 <UsageLimitsSection
                   now={limits.now}
                   failedLabels={limits.failedLabels}
@@ -612,15 +589,7 @@ function ChartCard(props: {
     />
   ) : (
     <View style={{ height }} className="items-center justify-center">
-<<<<<<< ours
       <Text className="text-base text-foreground-muted">No activity in this window yet.</Text>
-||||||| base
-      <Text className="text-base text-foreground-muted">No activity in this window.</Text>
-=======
-      <Text className="text-base text-foreground-muted">
-        <T>No activity in this window.</T>
-      </Text>
->>>>>>> theirs
     </View>
   );
 
@@ -727,31 +696,9 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
         {metric === "cost" ? gt`Raw token cost` : gt`Processed tokens`}
       </Text>
       <Text className="text-4xl font-t3-bold tabular-nums text-foreground">
-<<<<<<< ours
-        {metric === "cost" ? formatUsd(merged.costUsd) : formatTokens(merged.totalTokens)}
-||||||| base
-        {metric === "cost" ? `${formatUsd(merged.costUsd)}*` : formatTokens(merged.totalTokens)}
-      </Text>
-      <Text className="text-sm text-foreground-muted">
         {metric === "cost"
-          ? "* if billed at full API rate"
-          : `Across ${formatCount(merged.sessions)} sessions`}
-=======
-        {metric === "cost"
-          ? `${formatUsd(merged.costUsd, locale)}*`
+          ? formatUsd(merged.costUsd, locale)
           : formatTokens(merged.totalTokens, locale)}
-      </Text>
-      <Text className="text-sm text-foreground-muted">
-        {metric === "cost"
-          ? gt`* if billed at full API rate`
-          : gt`${plural(
-              { count: merged.sessions },
-              {
-                one: part`Across ${{ sessions: formatCount(merged.sessions, locale) }} session`,
-                other: part`Across ${{ sessions: formatCount(merged.sessions, locale) }} sessions`,
-              },
-            )}`}
->>>>>>> theirs
       </Text>
       {metric === "cost" ? null : (
         <Text className="text-sm text-foreground-muted">
