@@ -791,7 +791,10 @@ export const layerAssetRoute = HttpRouter.add(
       servedAsset = plainAsset;
     }
     return yield* assetFileResponse(
-      { ...servedAsset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },
+      {
+        ...servedAsset,
+        forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM),
+      },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],
       request.method === "HEAD" ? "HEAD" : "GET",

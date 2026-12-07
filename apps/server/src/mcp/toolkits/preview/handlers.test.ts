@@ -108,33 +108,7 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
     ]);
     expect(requests[1]?.tabId).toBe(tabId);
     expect(requests[1]?.tabIdExplicit).toBe(true);
-<<<<<<< HEAD
-  }).pipe(
-    Effect.provideService(McpInvocationContext.McpInvocationContext, {
-      environmentId: EnvironmentId.make("environment-1"),
-      requestNamespace: "provider-session-1",
-      thread: {
-        threadId: ThreadId.make("thread-1"),
-        providerSessionId: "provider-session-1",
-        providerInstanceId: ProviderInstanceId.make("codex"),
-      },
-      client: undefined,
-      capabilities: new Set(["preview"] as const),
-      issuedAt: 1,
-    }),
-    Effect.provide(
-      Layer.mergeAll(
-        PreviewAutomationBroker.layer,
-        liveThreadsLayer,
-        Layer.mock(HookRegistry.HookRegistry)({
-          runEvent: () => Effect.succeed({ allowed: true, messages: [] }),
-        }),
-      ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-    ),
-  ),
-=======
   }).pipe(withPreviewScope),
->>>>>>> theirs
 );
 
 it.effect("blocks a browser retry until status and snapshot have been inspected", () =>

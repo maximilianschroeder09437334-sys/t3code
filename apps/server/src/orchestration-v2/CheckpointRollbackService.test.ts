@@ -848,13 +848,10 @@ const seedRollbackHistory = Effect.gen(function* () {
   const deletedRefs: CheckpointId[] = [];
   const discardedRepositoryOrdinals: number[] = [];
   const committed: OrchestrationV2DomainEvent[] = [];
-<<<<<<< HEAD
   // Runs while the provider rolls back, before the service takes the thread lock.
   let duringProviderRollback: Effect.Effect<void> = Effect.void;
-=======
   // Stands in for the folder lock a running turn-end capture holds.
   const cleanupLock = { wait: Effect.void };
->>>>>>> theirs
   const serviceLayer = layerCheckpointRollbackService.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -1026,41 +1023,30 @@ it.layer(layerProjections)("rollback history reads", (it) => {
     }),
   );
 
-<<<<<<< HEAD
-    // A takeover rebinds a run's delegatedTaskId without changing its status; the rollback's
-    // run snapshot, loaded before the provider rollback, must not restore the old task id.
-    it.effect("keeps a takeover's rebind made while the provider rolls back", () =>
-      Effect.gen(function* () {
-        const history = yield* seedRollbackHistory;
-        const sql = yield* SqlClient.SqlClient;
-        const { threadId, runId } = history;
-        const bind = (delegatedTaskId: string) =>
-          sql`UPDATE orchestration_v2_projection_runs
+  // A takeover rebinds a run's delegatedTaskId without changing its status; the rollback's
+  // run snapshot, loaded before the provider rollback, must not restore the old task id.
+  it.effect("keeps a takeover's rebind made while the provider rolls back", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory;
+      const sql = yield* SqlClient.SqlClient;
+      const { threadId, runId } = history;
+      const bind = (delegatedTaskId: string) =>
+        sql`UPDATE orchestration_v2_projection_runs
             SET payload_json = json_set(payload_json, '$.delegatedTaskId', ${delegatedTaskId})
             WHERE run_id = ${runId(3)}`.pipe(Effect.orDie, Effect.asVoid);
-        yield* bind("task:owner-follow-up");
-        history.setDuringProviderRollback(bind("takeover:successor-anchor"));
+      yield* bind("task:owner-follow-up");
+      history.setDuringProviderRollback(bind("takeover:successor-anchor"));
 
-        yield* history.rollback(2);
+      yield* history.rollback(2);
 
-        const run = (yield* history.store.getThreadRecords(threadId, ["runs"])).runs.find(
-          (candidate) => candidate.id === runId(3),
-        );
-        assert.equal(run?.status, "rolled_back");
-        assert.equal(run?.delegatedTaskId, "takeover:successor-anchor");
-      }),
-    );
+      const run = (yield* history.store.getThreadRecords(threadId, ["runs"])).runs.find(
+        (candidate) => candidate.id === runId(3),
+      );
+      assert.equal(run?.status, "rolled_back");
+      assert.equal(run?.delegatedTaskId, "takeover:successor-anchor");
+    }),
+  );
 
-    it.effect(
-      "rewinds stopped runs repeatedly without counting discarded provider turns again",
-      () =>
-        Effect.gen(function* () {
-          const history = yield* seedRollbackHistory;
-          yield* history.rollback(5);
-          yield* history.rollback(2);
-          yield* history.rollback(0);
-          yield* history.rollback(0);
-=======
   it.effect("retires the task list and proposed plan of a rolled-back run", () =>
     Effect.gen(function* () {
       const history = yield* seedRollbackHistory;
@@ -1106,7 +1092,6 @@ it.layer(layerProjections)("rollback history reads", (it) => {
         markdown: "# Discarded plan",
       });
       assert.isTrue((yield* store.getThreadShell(threadId))?.hasActionableProposedPlan);
->>>>>>> theirs
 
       yield* history.rollback(2, false);
 

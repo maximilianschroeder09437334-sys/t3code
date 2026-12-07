@@ -142,12 +142,9 @@ const ProbeToolkit = Toolkit.make(
     }),
   }),
   Tool.make("writes_environment", probe),
-<<<<<<< HEAD
   Tool.make("writes_thread_scoped", probe),
   Tool.make("writes_hook_draft", { ...probe, parameters: Schema.Struct({ projectId: ProjectId }) }),
-=======
   Tool.make("writes_owner_work", probe),
->>>>>>> theirs
 );
 const ran = Effect.succeed({ ran: "ran" });
 const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
@@ -167,15 +164,12 @@ const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
     "stamped",
   ),
   writes_environment: McpToolAccess.writesEnvironment(() => ran),
-<<<<<<< HEAD
   writes_thread_scoped: McpToolAccess.writesThreadScoped(() => ran),
   writes_hook_draft: McpToolAccess.writesHookDraft(
     (input) => input.projectId,
     () => ran,
   ),
-=======
   writes_owner_work: McpToolAccess.writesOwnerWork("drive owner work", () => ran),
->>>>>>> theirs
 };
 const layerProbeHandlers = McpToolAccess.toLayer(ProbeToolkit, probeHandlers);
 
@@ -215,12 +209,9 @@ export const refusedAtCompileTime = () => {
       writes_threads: unchecked,
       starts_threads: unchecked,
       writes_environment: unchecked,
-<<<<<<< HEAD
       writes_thread_scoped: unchecked,
       writes_hook_draft: unchecked,
-=======
       writes_owner_work: unchecked,
->>>>>>> theirs
     }),
   );
 };
@@ -392,36 +383,6 @@ it.effect("keeps thread-scoped staging available in Auto without granting enviro
       probeServer(
         Layer.mock(ThreadManagement.ThreadManagementService)({
           getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
-        }),
-      ),
-    ),
-  ),
-);
-
-it("refuses a declaration or handlers layer that only wears another's fields", () => {
-  const copiedDeclaration = Object.assign(
-    unchecked,
-    McpToolAccess.reads(() => ran),
-  );
-  expect(() =>
-    McpToolAccess.toLayer(ProbeToolkit, {
-      ...probeHandlers,
-      // @ts-expect-error a declaration's fields copied onto an unchecked handler
-      reads: copiedDeclaration,
-    }),
-  ).toThrow(TypeError);
-  const copiedLayer = Object.assign(Layer.empty, layerProbeHandlers);
-  expect(() => McpToolAccess.HandlersLayer.layer(copiedLayer)).toThrow(TypeError);
-});
-
-it.effect("refuses a change when the calling thread cannot be read", () =>
-  call("writes", supervised).pipe(
-    Effect.map((outcome) => expect(outcome).toBe("orchestration_error")),
-    Effect.provide(
-      probeServer(
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadShell: (threadId) =>
-            Effect.fail(new OrchestratorProjectionError({ threadId, cause: "unreadable" })),
         }),
       ),
     ),

@@ -9315,26 +9315,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (yield* limitForbidsParkedSteer) {
           dispatchMode = { type: "queue_after_active" };
         } else {
-        const adapter = yield* providerAdapters
-          .get(target.providerInstanceId)
-          .pipe(mapDispatchError(command));
-        const capabilities = yield* adapter.getCapabilities().pipe(mapDispatchError(command));
-        const steerable = yield* commandPolicy
-          .decideSteeringExecution({
-            commandId: command.commandId,
-            threadId: command.threadId,
-            providerInstanceId: target.providerInstanceId,
-            capabilities,
-          })
-          .pipe(
-            mapDispatchError(command),
-            Effect.andThen(ensureSteeringMessage(command, command)),
-            Effect.as(true),
-            // An agent's automatic send that cannot steer this turn runs after it instead.
-            agentAutoSend ? Effect.orElseSucceed(() => false) : (effect) => effect,
-          );
-        if (steerable) steerWhenReadyRunId = target.id;
-        dispatchMode = { type: "queue_after_active" };
+          const adapter = yield* providerAdapters
+            .get(target.providerInstanceId)
+            .pipe(mapDispatchError(command));
+          const capabilities = yield* adapter.getCapabilities().pipe(mapDispatchError(command));
+          const steerable = yield* commandPolicy
+            .decideSteeringExecution({
+              commandId: command.commandId,
+              threadId: command.threadId,
+              providerInstanceId: target.providerInstanceId,
+              capabilities,
+            })
+            .pipe(
+              mapDispatchError(command),
+              Effect.andThen(ensureSteeringMessage(command, command)),
+              Effect.as(true),
+              // An agent's automatic send that cannot steer this turn runs after it instead.
+              agentAutoSend ? Effect.orElseSucceed(() => false) : (effect) => effect,
+            );
+          if (steerable) steerWhenReadyRunId = target.id;
+          dispatchMode = { type: "queue_after_active" };
         }
       }
     }

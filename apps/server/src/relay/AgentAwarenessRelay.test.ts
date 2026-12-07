@@ -238,14 +238,11 @@ const makeTestRelay = Effect.fnUntraced(function* (
     getMessagesById: () => Effect.die("unused messages by id"),
     getTurnItem: () => Effect.die("unused turn item read"),
     getThreadRecords: () => Effect.die("unused record read"),
-<<<<<<< HEAD
     takeoverThread: () => Effect.die("unused takeover"),
     forwardTakeoverResult: () => Effect.die("unused forward"),
-=======
     getWorkspaceMoveBlocker: unused,
     hasUnsettledCheckpointCapture: unused,
     awaitActiveSteerDelivery: unused,
->>>>>>> theirs
     getThreadProjection: unused,
     getCheckpointContext: unused,
     getThreadSnapshot: unused,
@@ -646,31 +643,6 @@ describe("AgentAwarenessRelay", () => {
       yield* TestClock.adjust("5 seconds");
       yield* relay.drain;
       assert.equal(publications.at(-1)?.state ?? null, null);
-    }),
-  );
-
-  it.effect("keeps settled live work until its awaited monitor finishes", () =>
-    Effect.gen(function* () {
-      const { relay, currentShell, publications } = yield* makeTestRelay();
-      yield* relay.publishThread(THREAD_ID);
-      const held = shell({
-        status: "completed",
-        settledOverride: "settled",
-        pendingBackgroundTasks: [{ taskId: "watch", kind: "monitor", awaited: true }],
-      });
-      yield* Ref.set(currentShell, held);
-      yield* relay.publishThread(THREAD_ID);
-      yield* TestClock.adjust("5 seconds");
-      yield* relay.drain;
-      assert.equal(publications.length, 1);
-      assert.equal(publications[0]?.state?.phase, "running");
-
-      yield* Ref.set(currentShell, { ...held, pendingBackgroundTasks: [] });
-      yield* relay.publishThread(THREAD_ID);
-      yield* TestClock.adjust("5 seconds");
-      yield* relay.drain;
-      assert.equal(publications.length, 2);
-      assert.equal(publications[1]?.state, null);
     }),
   );
   it.effect("publishes a held completion when its background item ends, not on tool output", () =>

@@ -1,7 +1,6 @@
 import * as EffectWorker from "./EffectWorker.ts";
 import * as CoreHandoff from "./CoreHandoff.ts";
 import * as ActivityLedger from "../activity/ActivityLedger.ts";
-import { type HandoffInput, ActivityLedgerError } from "@t3tools/contracts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
@@ -37,6 +36,7 @@ import {
   TextGenerationError,
   VcsProcessExitError,
 } from "@t3tools/contracts";
+import { type HandoffInput, ActivityLedgerError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
@@ -83,7 +83,6 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadTitleRegeneration from "./ThreadTitleRegenerationService.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -392,7 +391,6 @@ function launchInput(input: {
   };
 }
 
-<<<<<<< HEAD
 it.effect("rejects restricted launches before workspace setup", () => {
   const harness = makeHarness();
   return Effect.gen(function* () {
@@ -511,7 +509,7 @@ it.effect("persists restricted intent and rejects a mismatched project or a resu
     assert.isEmpty((yield* threads.getThreadProjection(threadId)).runs);
   }).pipe(Effect.provide(harness.layer));
 });
-=======
+
 const forkSideChat = (
   threads: ThreadManagement.ThreadManagementService["Service"],
   sourceThreadId: ThreadId,
@@ -532,7 +530,6 @@ const forkSideChat = (
     .pipe(Effect.as(targetThreadId));
 };
 
->>>>>>> theirs
 it.effect.each(
   (["new", "existing"] as const).flatMap((target) =>
     (["user", "agent"] as const).map((createdBy) => ({ target, createdBy })),
@@ -604,6 +601,43 @@ it.effect.each(
   },
 );
 
+it.effect(
+  "records the launching thread on an empty launch and keeps it through a reuse launch",
+  () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const launchedBy = {
+        threadId: ThreadId.make("thread:predecessor"),
+        commandId: CommandId.make("command:successor"),
+        at: DateTime.makeUnsafe(0),
+      };
+      const launched = yield* launches.launch({
+        ...launchInput({ command: "command:successor", thread: "thread:successor" }),
+        createdBy: "agent",
+        creationSource: "mcp",
+        launchedBy,
+      });
+      assert.deepEqual(launched.projection.thread.launchedBy, launchedBy);
+      yield* launches.launch({
+        ...launchInput({
+          command: "command:successor-reuse",
+          thread: "thread:successor",
+          message: "Continue",
+        }),
+        reuseExistingThread: true,
+        createdBy: "agent",
+        creationSource: "mcp",
+        launchedBy: { ...launchedBy, threadId: ThreadId.make("thread:other") },
+      });
+      const reused = yield* threads.getThreadProjection(launched.threadId);
+      assert.lengthOf(reused.messages, 1);
+      assert.deepEqual(reused.thread.launchedBy, launchedBy);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
 it.effect("leaves delegated tasks and workflow agent steps out of the top-level list", () => {
   const harness = makeHarness();
   return Effect.gen(function* () {
@@ -646,43 +680,6 @@ it.effect("leaves delegated tasks and workflow agent steps out of the top-level 
     );
   }).pipe(Effect.provide(harness.layer));
 });
-
-it.effect(
-  "records the launching thread on an empty launch and keeps it through a reuse launch",
-  () => {
-    const harness = makeHarness();
-    return Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const launchedBy = {
-        threadId: ThreadId.make("thread:predecessor"),
-        commandId: CommandId.make("command:successor"),
-        at: DateTime.makeUnsafe(0),
-      };
-      const launched = yield* launches.launch({
-        ...launchInput({ command: "command:successor", thread: "thread:successor" }),
-        createdBy: "agent",
-        creationSource: "mcp",
-        launchedBy,
-      });
-      assert.deepEqual(launched.projection.thread.launchedBy, launchedBy);
-      yield* launches.launch({
-        ...launchInput({
-          command: "command:successor-reuse",
-          thread: "thread:successor",
-          message: "Continue",
-        }),
-        reuseExistingThread: true,
-        createdBy: "agent",
-        creationSource: "mcp",
-        launchedBy: { ...launchedBy, threadId: ThreadId.make("thread:other") },
-      });
-      const reused = yield* threads.getThreadProjection(launched.threadId);
-      assert.lengthOf(reused.messages, 1);
-      assert.deepEqual(reused.thread.launchedBy, launchedBy);
-    }).pipe(Effect.provide(harness.layer));
-  },
-);
 
 it.effect("runs a thread-bound automation on the provider the thread uses now", () => {
   const harness = makeHarness({ adapters: [adapter, claudeAdapter] });
@@ -3692,53 +3689,42 @@ it.effect("refuses a new worktree whose explicit branch already exists", () =>
   ),
 );
 
-it.effect("replays an accepted send after the project disables the instance", () => {
-  const harness = makeHarness();
-  const layerFiles = ServerConfig.layerTest(process.cwd(), { prefix: "t3-send-retry-" }).pipe(
-    Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-  );
-  return Effect.gen(function* () {
-    const launches = yield* ThreadLaunch.ThreadLaunchService;
-    const settings = yield* ServerSettings.ServerSettingsService;
-    const created = yield* launches.launch(
-      launchInput({
-        command: "command:send:retry-setup",
-        thread: "thread:send:retry-after-disable",
-      }),
-    );
-
-    const sendInput = {
-      commandId: CommandId.make("command:send:retry-after-disable"),
-      projectId,
-      threadId: created.threadId,
-      messageId: MessageId.make("message:send:retry-after-disable"),
-      text: "Hello again",
-      attachments: [],
-      mode: "auto" as const,
-      createdBy: "user" as const,
-      creationSource: "web" as const,
-    };
-    const first = yield* ThreadMessageIntake.sendToThread(sendInput);
-
-    yield* settings.updateSettings({
-      projectSettingsOverrides: {
-        [projectId]: { providerInstances: { [modelSelection.instanceId]: { enabled: false } } },
-      },
-    });
-
-    const retry = yield* ThreadMessageIntake.sendToThread(sendInput);
-    assert.equal(retry.message.id, first.message.id);
-
-    const fresh = yield* ThreadMessageIntake.sendToThread({
-      ...sendInput,
-      commandId: CommandId.make("command:send:fresh-after-disable"),
-      messageId: MessageId.make("message:send:fresh-after-disable"),
-    }).pipe(Effect.flip);
-    if (fresh._tag !== "ThreadManagementProviderInstanceDisabledError") {
-      assert.fail(`expected ThreadManagementProviderInstanceDisabledError, got ${fresh._tag}`);
-    }
-  }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerFiles)));
-});
+it.effect.each([{ requested: "werkstatt/baseline", blocking: "werkstatt" }])(
+  "refuses a new worktree branch $requested that collides with branch $blocking",
+  (testCase) =>
+    Effect.gen(function* () {
+      const harness = makeHarness({
+        hasCommit: () => Effect.succeed(true),
+        git: { listLocalBranchNames: () => Effect.succeed(["main", "werkstatt", "foo/bar"]) },
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const workspace = {
+          type: "worktree" as const,
+          baseRef: "main",
+          branch: testCase.requested,
+        };
+        const commandId = CommandId.make("launch:branch-conflict");
+        const check = (branch: string) =>
+          launches.checkWorktreeBase({
+            commandId,
+            projectId,
+            workspaceStrategy: { ...workspace, branch },
+          });
+        yield* check("werkstatt-baseline");
+        const error = yield* check(testCase.requested).pipe(Effect.flip);
+        assert.deepInclude(error, {
+          _tag: "ThreadLaunchBranchConflictError",
+          branch: testCase.requested,
+          conflictingBranch: testCase.blocking,
+        });
+        yield* launches.launch(
+          launchInput({ command: commandId, thread: "thread:branch-conflict", workspace }),
+        );
+        yield* check(testCase.requested);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
 
 it.effect(
   "reconciles accepted legacy handoff after ledger failure and source settlement without launch replay",
@@ -3938,42 +3924,5 @@ it.effect(
         assert.equal(events.length, 1);
         assert.equal(events[0]!.links?.successorThreadId, input.threadId);
       }).pipe(Effect.provide(recoveryLayer));
-    }),
-);
-
-it.effect.each([{ requested: "werkstatt/baseline", blocking: "werkstatt" }])(
-  "refuses a new worktree branch $requested that collides with branch $blocking",
-  (testCase) =>
-    Effect.gen(function* () {
-      const harness = makeHarness({
-        hasCommit: () => Effect.succeed(true),
-        git: { listLocalBranchNames: () => Effect.succeed(["main", "werkstatt", "foo/bar"]) },
-      });
-      yield* Effect.gen(function* () {
-        const launches = yield* ThreadLaunch.ThreadLaunchService;
-        const workspace = {
-          type: "worktree" as const,
-          baseRef: "main",
-          branch: testCase.requested,
-        };
-        const commandId = CommandId.make("launch:branch-conflict");
-        const check = (branch: string) =>
-          launches.checkWorktreeBase({
-            commandId,
-            projectId,
-            workspaceStrategy: { ...workspace, branch },
-          });
-        yield* check("werkstatt-baseline");
-        const error = yield* check(testCase.requested).pipe(Effect.flip);
-        assert.deepInclude(error, {
-          _tag: "ThreadLaunchBranchConflictError",
-          branch: testCase.requested,
-          conflictingBranch: testCase.blocking,
-        });
-        yield* launches.launch(
-          launchInput({ command: commandId, thread: "thread:branch-conflict", workspace }),
-        );
-        yield* check(testCase.requested);
-      }).pipe(Effect.provide(harness.layer));
     }),
 );

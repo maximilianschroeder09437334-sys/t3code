@@ -1034,19 +1034,19 @@ export const layer: Layer.Layer<
                     occurredAt: completedAt,
                     payload: {
                       ...makeProviderFailureTurnItem({
-                      ...(input.terminal.failureItemId === undefined
-                        ? {}
-                        : { id: input.terminal.failureItemId }),
-                      driver: input.terminal.driver,
-                      threadId: input.run.threadId,
-                      runId: input.run.id,
-                      nodeId: input.rootNode.id,
-                      providerThreadId: input.terminal.providerThreadId,
-                      providerTurnId: input.terminal.providerTurnId,
-                      itemOrdinal: input.terminal.failureItemOrdinal,
-                      failure: input.terminal.failure,
-                      occurredAt: completedAt,
-                    }),
+                        ...(input.terminal.failureItemId === undefined
+                          ? {}
+                          : { id: input.terminal.failureItemId }),
+                        driver: input.terminal.driver,
+                        threadId: input.run.threadId,
+                        runId: input.run.id,
+                        nodeId: input.rootNode.id,
+                        providerThreadId: input.terminal.providerThreadId,
+                        providerTurnId: input.terminal.providerTurnId,
+                        itemOrdinal: input.terminal.failureItemOrdinal,
+                        failure: input.terminal.failure,
+                        occurredAt: completedAt,
+                      }),
                       ...(input.terminal.failure.code === "hook_blocked"
                         ? { title: "Blocked by hook" }
                         : {}),

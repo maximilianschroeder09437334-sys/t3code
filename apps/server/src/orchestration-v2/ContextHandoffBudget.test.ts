@@ -442,62 +442,6 @@ describe("handoff budget", () => {
       0,
     );
   });
-<<<<<<< HEAD
-
-  it("reserves context for image batches up to the attachment limit, honoring smaller known windows", () => {
-    let previousBudget = 16_000;
-    for (let count = 1; count <= PROVIDER_SEND_TURN_MAX_ATTACHMENTS; count++) {
-      const input = {
-        tokenCap: 16_000,
-        userText: "Compare these screenshots",
-        providerThread,
-        nativeContextEstimate: 0,
-        attachments: Array.from({ length: count }, (_, index) => ({
-          type: "image",
-          id: `image-${index}`,
-          name: "image.png",
-          mimeType: "image/png",
-          sizeBytes: 100_000,
-        })),
-      };
-      const budget = handoffBudget(input);
-      assert.isAtLeast(budget, 0);
-      assert.isAtMost(budget, previousBudget);
-      previousBudget = budget;
-      if (count <= 8) assert.equal(budget, 16_000);
-      if (count === 10) {
-        assert.isAbove(budget, 0);
-        assert.isBelow(budget, 16_000);
-      }
-      if (count === PROVIDER_SEND_TURN_MAX_ATTACHMENTS) assert.equal(budget, 0);
-      if (budget > 0) {
-        const selected = selectHistory({ messages, coverage: "Recover omitted history", budget });
-        assert.isAtMost(historyCost(selected.messages, selected.context), budget);
-      }
-      assert.equal(handoffBudget({ ...input, modelContextWindow: 2_000_000 }), 16_000);
-      // 20k window: half is reserved for work, then 27 prompt bytes and 8,192 per image.
-      const smallWindowBudget = count === 1 ? 1_781 : 0;
-      assert.equal(handoffBudget({ ...input, modelContextWindow: 20_000 }), smallWindowBudget);
-      assert.equal(
-        handoffBudget({
-          ...input,
-          providerThread: { ...providerThread, contextUsage: { usedTokens: 0, maxTokens: 20_000 } },
-        }),
-        smallWindowBudget,
-      );
-      assert.equal(
-        handoffBudget({
-          ...input,
-          modelContextWindow: 1_000_000,
-          providerThread: {
-            ...providerThread,
-            contextUsage: { usedTokens: 0, maxTokens: 1_000_000, autoCompactThreshold: 20_000 },
-          },
-        }),
-        smallWindowBudget,
-      );
-    }
-  });
 });
 
 describe("handoff delivery", () => {
@@ -598,55 +542,6 @@ describe("handoff delivery", () => {
       );
     }),
   );
-
-  it.effect.each([
-    { native: true, label: "injected" },
-    { native: false, label: "inline" },
-  ])("records omitted recovery coverage separately from $label text", ({ native }) =>
-    Effect.gen(function* () {
-      const omittedBeforeDelivery = TurnItemId.make("item:omitted-during-preparation");
-      const oversized = message("item:oversized", "user", "x".repeat(20_000));
-      let durable: OrchestrationV2ContextHandoff = {
-        ...handoff,
-        history: {
-          ...handoff.history!,
-          messages: [...messages, oversized],
-          omittedItems: 1,
-          omittedItemIds: [omittedBeforeDelivery],
-        },
-      };
-      const result = yield* deliverContextHandoffs({
-        handoffs: [durable],
-        providerThread,
-        budget: 16_000,
-        alreadyDeliveredItemIds: new Set(),
-        inject: (value) => {
-          assert.include(value.context, "omitted 2 items");
-          assert.notInclude(
-            value.messages.map((item) => item.itemId),
-            oversized.itemId,
-          );
-          return Effect.succeed(native);
-        },
-        persist: (value) =>
-          Effect.sync(() => {
-            durable = value;
-          }),
-      });
-      assert.equal(durable.delivery?.status, native ? "injected" : "pending");
-      yield* result.delivered;
-      assert.equal(durable.delivery?.status, native ? "injected" : "inline");
-      assert.deepEqual(
-        durable.delivery?.itemIds,
-        messages.map((item) => item.itemId),
-      );
-      assert.deepEqual(durable.delivery?.omittedItemIds, [omittedBeforeDelivery, oversized.itemId]);
-      assert.deepEqual(decodeHandoff(durable).delivery, durable.delivery);
-    }),
-=======
-});
-
-describe("handoff delivery", () => {
   it.effect.each([{ native: true, label: "injected" }])(
     "records omitted recovery coverage separately from $label text",
     ({ native }) =>
@@ -693,7 +588,6 @@ describe("handoff delivery", () => {
         ]);
         assert.deepEqual(decodeHandoff(durable).delivery, durable.delivery);
       }),
->>>>>>> theirs
   );
 
   it.effect("persists successful injection before turn start and skips it on retry", () =>

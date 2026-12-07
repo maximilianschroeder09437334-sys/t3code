@@ -2988,15 +2988,11 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect.each([
     { type: "terminal.cleanup" },
     { type: "provider-runtime.continue", sourceRunId: RunId.make("run:restart-replay") },
     { type: "hook.continue", sourceRunId: RunId.make("run:hook-replay") },
   ] as const)(
-=======
-  it.effect.each([{ type: "terminal.cleanup" }] as const)(
->>>>>>> theirs
     "retires live provider effects and requeues $type after process loss",
     (replayRequest) =>
       Effect.gen(function* () {

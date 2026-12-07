@@ -1,6 +1,4 @@
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   makeProviderTextDeltaCoalescer,
   type ProviderTextDeltaUpdate,
@@ -62,7 +60,6 @@ import * as Cause from "effect/Cause";
 import * as PlatformError from "effect/PlatformError";
 import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as Scope from "effect/Scope";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -285,37 +282,6 @@ describe("CodexAdapterV2 runtime policy", () => {
     }),
   );
 
-  it.effect("grants a multi-folder thread's other folders only to a writable sandbox", () =>
-    Effect.gen(function* () {
-      const workspace = {
-        folders: [{ name: "api", path: "/work/api", isGitRepository: true }],
-        extraRoots: ["/work/api"],
-      };
-      const build = (runtimeMode: "approval-required" | "auto-accept-edits" | "full-access") =>
-        CodexAdapterV2.buildCodexTurnStartParams({
-          nativeThreadId: `native-workspace-${runtimeMode}`,
-          codexInput: [{ type: "text", text: "test" }],
-          runtimePolicy: { runtimeMode, interactionMode: "default", cwd: "/work/app", workspace },
-          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-          hasT3Mcp: false,
-        });
-
-      const autoAcceptEdits = yield* build("auto-accept-edits");
-      assert.deepEqual(autoAcceptEdits.sandboxPolicy, {
-        type: "workspaceWrite",
-        writableRoots: ["/work/api"],
-      });
-      assert.deepEqual((yield* build("approval-required")).sandboxPolicy, { type: "readOnly" });
-      assert.deepEqual((yield* build("full-access")).sandboxPolicy, { type: "dangerFullAccess" });
-      // The folder list reaches the model without T3 Code's MCP tools.
-      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), ["t3_code_workspace"]);
-      assert.include(
-        autoAcceptEdits.additionalContext?.["t3_code_workspace"]?.value,
-        "- api (Git repository): /work/api",
-      );
-    }),
-  );
-
   it.effect("preserves explicitly resolved Codex workspace-write settings", () =>
     Effect.gen(function* () {
       const stagePath = "/projects/demo/backups/T3 Code/staging/T3Hooks/run/new";
@@ -370,6 +336,37 @@ describe("CodexAdapterV2 runtime policy", () => {
       });
       assert.equal(params.approvalPolicy, "untrusted");
       assert.deepEqual(params.sandboxPolicy, { type: "readOnly" });
+    }),
+  );
+
+  it.effect("grants a multi-folder thread's other folders only to a writable sandbox", () =>
+    Effect.gen(function* () {
+      const workspace = {
+        folders: [{ name: "api", path: "/work/api", isGitRepository: true }],
+        extraRoots: ["/work/api"],
+      };
+      const build = (runtimeMode: "approval-required" | "auto-accept-edits" | "full-access") =>
+        CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: `native-workspace-${runtimeMode}`,
+          codexInput: [{ type: "text", text: "test" }],
+          runtimePolicy: { runtimeMode, interactionMode: "default", cwd: "/work/app", workspace },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          hasT3Mcp: false,
+        });
+
+      const autoAcceptEdits = yield* build("auto-accept-edits");
+      assert.deepEqual(autoAcceptEdits.sandboxPolicy, {
+        type: "workspaceWrite",
+        writableRoots: ["/work/api"],
+      });
+      assert.deepEqual((yield* build("approval-required")).sandboxPolicy, { type: "readOnly" });
+      assert.deepEqual((yield* build("full-access")).sandboxPolicy, { type: "dangerFullAccess" });
+      // The folder list reaches the model without T3 Code's MCP tools.
+      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), ["t3_code_workspace"]);
+      assert.include(
+        autoAcceptEdits.additionalContext?.["t3_code_workspace"]?.value,
+        "- api (Git repository): /work/api",
+      );
     }),
   );
 
@@ -2827,7 +2824,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
-  it.effect("adds the session MCP server and gives stdio servers the thread id", () =>
+  it.effect("adds the session MCP server without replacing launch-argument servers", () =>
     Effect.gen(function* () {
       const scenario = "launch-mcp-servers";
       yield* (yield* McpProviderSessions.McpProviderSessions).set({
@@ -2840,40 +2837,14 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         browserToolsAvailable: true,
       });
       const requests: Array<unknown> = [];
-      const preamble = codexReplayPreamble({
-        nativeThreadId: "launch-mcp-thread",
-        nativeTurnId: "unused",
-        prompt: "unused",
-      });
       yield* makeCodexReplayHarness(
         makeCodexReplayTranscript({
           scenario,
-          entries: [
-            ...preamble.slice(0, 3),
-            {
-              type: "expect_outbound",
-              label: "config/read",
-              frame: { id: 2, method: "config/read", params: { includeLayers: false } },
-            },
-            {
-              type: "emit_inbound",
-              label: "config/read",
-              frame: {
-                id: 2,
-                result: {
-                  config: {
-                    mcp_servers: {
-                      envprobe: { command: "python3", env: { FOO: "bar" } },
-                      remote: { url: "https://example.com/mcp" },
-                      "dotted.name": { command: "node" },
-                    },
-                  },
-                  origins: {},
-                },
-              },
-            },
-            ...preamble.slice(3, 5).map((entry) => withReplayRequestId(entry, 3)),
-          ],
+          entries: codexReplayPreamble({
+            nativeThreadId: "launch-mcp-thread",
+            nativeTurnId: "unused",
+            prompt: "unused",
+          }).slice(0, 5),
         }),
         () => Effect.void,
         (method, params) =>
@@ -2885,13 +2856,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         {
           cwd: "/workspace",
           model: "gpt-5.4",
-          threadSource: "user",
           config: {
             "tools.update_plan.enabled": true,
             mcp_optional_startup_grace_ms: 10_000,
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
-            "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.t3-code": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
@@ -2902,10 +2871,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "mcp_servers.t3-code-direct": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
-              http_headers: {
-                Authorization: "Bearer secret-codex-token",
-                "t3-direct-tools": "1",
-              },
+              http_headers: { Authorization: "Bearer secret-codex-token" },
               enabled_tools: ["t3_thread_wait", "delegate_task"],
               omit_tools_from: ["code_mode", "deferred"],
               tools: {
@@ -2929,9 +2895,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  it.effect("adds the user's MCP servers and skill switches as their own config keys", () =>
+  // regression: #36520 MCP servers can tell a delegate_task child from a user thread
+  it.effect("starts delegate_task children with the subagent thread source", () =>
     Effect.gen(function* () {
-<<<<<<< HEAD
       const scenario = "delegated-thread-source";
       const preamble = codexReplayPreamble({
         nativeThreadId: "delegated-parent-thread",
@@ -2979,101 +2945,20 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   ? params["config"]["features.memories"]
                   : undefined,
               );
-=======
-      const scenario = "user-mcp-servers";
-      yield* (yield* McpProviderSessions.McpProviderSessions).set({
-        environmentId: EnvironmentId.make("environment-codex-user-tools"),
-        threadId: ThreadId.make(`thread-${scenario}`),
-        providerSessionId: `provider-session-${scenario}`,
-        providerInstanceId: ProviderInstanceId.make("codex"),
-        endpoint: "http://127.0.0.1:43123/mcp",
-        authorizationHeader: "Bearer secret-codex-token",
-        browserToolsAvailable: true,
-        tools: {
-          servers: [
-            {
-              name: "linear",
-              transport: {
-                type: "http",
-                url: "https://mcp.linear.app/mcp",
-                headers: [{ name: "Authorization", value: "Bearer lin", sensitive: true }],
-              },
-            },
-            {
-              name: "gmail",
-              transport: {
-                type: "http",
-                url: "https://gmailmcp.googleapis.com/mcp/v1",
-                headers: [],
-                oauth: {
-                  clientId: "client-id",
-                  clientSecret: { value: "client-secret", sensitive: true },
-                },
-              },
-            },
-          ],
-          disabledSkills: ["grill-me"],
-          fingerprint: "a",
-        },
-      });
-      const requests: Array<{ readonly config: Record<string, unknown> }> = [];
-      yield* makeCodexReplayHarness(
-        makeCodexReplayTranscript({
-          scenario,
-          // The thread's skill switches are owned config, which replay checks.
-          entries: codexReplayPreamble({
-            nativeThreadId: "user-mcp-thread",
-            nativeTurnId: "unused",
-            prompt: "unused",
-          })
-            .slice(0, 5)
-            .map((entry) =>
-              entry.type === "expect_outbound" && entry.label === "thread/start"
-                ? {
-                    ...entry,
-                    frame: {
-                      id: 2,
-                      method: "thread/start",
-                      params: {
-                        config: {
-                          ...CodexAdapterV2.CODEX_THREAD_CONFIG,
-                          skills: { config: [{ name: "grill-me", enabled: false }] },
-                        },
-                      },
-                    },
-                  }
-                : entry,
-            ),
-        }),
-        () => Effect.void,
-        (method, params) =>
-          Effect.sync(() => {
-            if (method === "thread/start") {
-              requests.push(params as { readonly config: Record<string, unknown> });
->>>>>>> theirs
             }
           }),
       );
-      const config = requests[0]?.config ?? {};
-      // One key per server, so launch-argument servers survive like with t3-code.
-      assert.deepEqual(config["mcp_servers.linear"], {
-        url: "https://mcp.linear.app/mcp",
-        http_headers: { Authorization: "Bearer lin" },
+      const childThreadId = (yield* IdAllocator.IdAllocatorV2).derive.delegatedTaskThread({
+        commandId: CommandId.make(`mcp:${scenario}:delegate-task:child`),
       });
-      // A client the user registered with Google, which offers no self-registration.
-      assert.deepEqual(config["mcp_servers.gmail"], {
-        url: "https://gmailmcp.googleapis.com/mcp/v1",
-        http_headers: {},
-        oauth: { client_id: "client-id", client_secret: "client-secret" },
+      yield* harness.runtime.ensureThread({
+        threadId: childThreadId,
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
       });
-<<<<<<< HEAD
       assert.deepEqual(threadSources, [undefined, "subagent"]);
       // R4: owners keep Codex memories, delegated children start without them.
       assert.deepEqual(memories, [undefined, false]);
-=======
-      assert.isUndefined(config.mcp_servers);
-      assert.deepEqual(config.skills, { config: [{ name: "grill-me", enabled: false }] });
->>>>>>> theirs
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -3170,71 +3055,203 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }),
   );
 
-  // regression: #15839 launch-arg MCP servers survive the thread's t3-code server
-  it.effect("replays historical and dotted MCP config while enforcing other thread config", () =>
+  it.effect("adds the session MCP server and gives stdio servers the thread id", () =>
     Effect.gen(function* () {
-      const recordedServer = {
-        url: "http://127.0.0.1:41000/mcp",
-        http_headers: { Authorization: "Bearer recorded-token" },
-      };
-      const currentConfig = {
-        "tools.update_plan.enabled": true,
-        "mcp_servers.t3-code": {
-          url: "http://127.0.0.1:42000/mcp",
-          http_headers: { Authorization: "Bearer current-token" },
-        },
-        "mcp_servers.extra.command": "cat",
-      };
-      for (const recordedMcp of [
-        { mcp_servers: { "t3-code": recordedServer } },
-        { "mcp_servers.t3-code": recordedServer, "mcp_servers.extra.command": "echo" },
-      ]) {
-        const entries = codexReplayPreamble({
-          nativeThreadId: "replayed-mcp-thread",
-          nativeTurnId: "unused",
-          prompt: "unused",
-        })
-          .slice(3, 5)
-          .map((entry) => withReplayRequestId(entry, 1));
-        entries[0] = {
-          type: "expect_outbound",
-          frame: {
-            id: 1,
-            method: "thread/start",
-            params: { config: { "tools.update_plan.enabled": true, ...recordedMcp } },
-          },
-        };
-        entries.push({
-          ...entries[0],
-          frame: {
-            id: 2,
-            method: "thread/start",
-            params: { config: { "tools.update_plan.enabled": true, ...recordedMcp } },
-          },
-        });
-        const driver = yield* CodexReplay.makeReplayDriver(
-          makeCodexReplayTranscript({
-            scenario: "mcp-config-normalization",
-            entries,
+      const scenario = "launch-mcp-servers";
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-codex-mcp"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-codex-token",
+        browserToolsAvailable: true,
+      });
+      const requests: Array<unknown> = [];
+      const preamble = codexReplayPreamble({
+        nativeThreadId: "launch-mcp-thread",
+        nativeTurnId: "unused",
+        prompt: "unused",
+      });
+      yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario,
+          entries: [
+            ...preamble.slice(0, 3),
+            {
+              type: "expect_outbound",
+              label: "config/read",
+              frame: { id: 2, method: "config/read", params: { includeLayers: false } },
+            },
+            {
+              type: "emit_inbound",
+              label: "config/read",
+              frame: {
+                id: 2,
+                result: {
+                  config: {
+                    mcp_servers: {
+                      envprobe: { command: "python3", env: { FOO: "bar" } },
+                      remote: { url: "https://example.com/mcp" },
+                      "dotted.name": { command: "node" },
+                    },
+                  },
+                  origins: {},
+                },
+              },
+            },
+            ...preamble.slice(3, 5).map((entry) => withReplayRequestId(entry, 3)),
+          ],
+        }),
+        () => Effect.void,
+        (method, params) =>
+          Effect.sync(() => {
+            if (method === "thread/start") requests.push(params);
           }),
-        );
-        yield* Effect.gen(function* () {
-          const client = yield* CodexClient.CodexAppServerClient;
-          const response = yield* client.request("thread/start", { config: currentConfig });
-          assert.equal(response.thread.id, "replayed-mcp-thread");
-          assert.isNull((yield* Ref.get(driver.state)).failure);
-          yield* client
-            .request("thread/start", {
-              config: { ...currentConfig, "tools.update_plan.enabled": false },
-            })
-            .pipe(Effect.flip);
-          assert.instanceOf(
-            (yield* Ref.get(driver.state)).failure,
-            CodexReplay.CodexAppServerReplayFrameMismatchError,
-          );
-        }).pipe(Effect.provide(CodexReplay.layerReplayWithDriver(driver)));
-      }
-    }),
+      );
+      assert.deepEqual(requests, [
+        {
+          cwd: "/workspace",
+          model: "gpt-5.4",
+          threadSource: "user",
+          config: {
+            "tools.update_plan.enabled": true,
+            mcp_optional_startup_grace_ms: 10_000,
+            "features.concurrent_reasoning_summaries": true,
+            "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
+            "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}`,
+            "mcp_servers.t3-code": {
+              url: "http://127.0.0.1:43123/mcp",
+              tool_timeout_sec: 3_900,
+              http_headers: { Authorization: "Bearer secret-codex-token" },
+              disabled_tools: ["t3_thread_wait", "delegate_task"],
+            },
+            "mcp_servers.t3-code-direct": {
+              url: "http://127.0.0.1:43123/mcp",
+              tool_timeout_sec: 3_900,
+              http_headers: {
+                Authorization: "Bearer secret-codex-token",
+                "t3-direct-tools": "1",
+              },
+              enabled_tools: ["t3_thread_wait", "delegate_task"],
+              omit_tools_from: ["code_mode", "deferred"],
+            },
+          },
+        },
+      ]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("adds the user's MCP servers and skill switches as their own config keys", () =>
+    Effect.gen(function* () {
+      const scenario = "user-mcp-servers";
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-codex-user-tools"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-codex-token",
+        browserToolsAvailable: true,
+        tools: {
+          servers: [
+            {
+              name: "linear",
+              transport: {
+                type: "http",
+                url: "https://mcp.linear.app/mcp",
+                headers: [{ name: "Authorization", value: "Bearer lin", sensitive: true }],
+              },
+            },
+            {
+              name: "gmail",
+              transport: {
+                type: "http",
+                url: "https://gmailmcp.googleapis.com/mcp/v1",
+                headers: [],
+                oauth: {
+                  clientId: "client-id",
+                  clientSecret: { value: "client-secret", sensitive: true },
+                },
+              },
+            },
+          ],
+          disabledSkills: ["grill-me"],
+          fingerprint: "a",
+        },
+      });
+      const requests: Array<{ readonly config: Record<string, unknown> }> = [];
+      yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario,
+          // The thread's skill switches are owned config, which replay checks.
+          entries: codexReplayPreamble({
+            nativeThreadId: "user-mcp-thread",
+            nativeTurnId: "unused",
+            prompt: "unused",
+          })
+            .slice(0, 5)
+            .map((entry) =>
+              entry.type === "expect_outbound" && entry.label === "thread/start"
+                ? {
+                    ...entry,
+                    frame: {
+                      id: 2,
+                      method: "thread/start",
+                      params: {
+                        config: {
+                          ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                          skills: { config: [{ name: "grill-me", enabled: false }] },
+                        },
+                      },
+                    },
+                  }
+                : entry,
+            ),
+        }),
+        () => Effect.void,
+        (method, params) =>
+          Effect.sync(() => {
+            if (method === "thread/start") {
+              requests.push(params as { readonly config: Record<string, unknown> });
+            }
+          }),
+      );
+      const config = requests[0]?.config ?? {};
+      // One key per server, so launch-argument servers survive like with t3-code.
+      assert.deepEqual(config["mcp_servers.linear"], {
+        url: "https://mcp.linear.app/mcp",
+        http_headers: { Authorization: "Bearer lin" },
+      });
+      // A client the user registered with Google, which offers no self-registration.
+      assert.deepEqual(config["mcp_servers.gmail"], {
+        url: "https://gmailmcp.googleapis.com/mcp/v1",
+        http_headers: {},
+        oauth: { client_id: "client-id", client_secret: "client-secret" },
+      });
+      assert.isUndefined(config.mcp_servers);
+      assert.deepEqual(config.skills, { config: [{ name: "grill-me", enabled: false }] });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
 
   it.effect("waits for native start before interrupting an acknowledged queued turn", () =>
@@ -5867,19 +5884,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             makeCodexReplayTranscript({ scenario, entries }),
           )).replaceAll(yield* encodeStringJson("/workspace"), yield* encodeStringJson(cwd)),
         );
-<<<<<<< HEAD
         const localTranscript = withStagedRuntimePolicy(
           localizedTranscript,
           cwd,
           "thread:capacity-retry",
           yield* HostProcess.Platform,
         );
-        const driver = yield* CodexReplay.makeReplayDriver(withConfigReads(localTranscript));
-=======
         const driver = yield* CodexReplay.makeReplayDriver(
           withConfigReads(localTranscript, "Capacity retry"),
         );
->>>>>>> theirs
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -7990,19 +8003,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           yield* encodeStringJson(cwd),
         ),
       );
-<<<<<<< HEAD
       const localTranscript = withStagedRuntimePolicy(
         localizedTranscript,
         cwd,
         "thread:background-stop",
         yield* HostProcess.Platform,
       );
-      const replayDriver = yield* CodexReplay.makeReplayDriver(withConfigReads(localTranscript));
-=======
       const replayDriver = yield* CodexReplay.makeReplayDriver(
         withConfigReads(localTranscript, "Background stop"),
       );
->>>>>>> theirs
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       assert.equal(
         Number(yield* spawner.exitCode(ChildProcess.make("git", ["init", "--quiet"], { cwd }))),
@@ -8216,12 +8225,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ProviderReplayHarness.layerWithRegistry(
             { name: "codex-background-stop-untracked", runtimePolicyOverride: { cwd } },
             CodexAdapterV2Testkit.layer({
-<<<<<<< HEAD
-              transcript: withConfigReads(localTranscript),
-              driver: replayDriver,
-=======
               transcript: withConfigReads(localTranscript, "Background stop untracked"),
->>>>>>> theirs
+              driver: replayDriver,
             }),
             { runEffectWorker: false },
           ),

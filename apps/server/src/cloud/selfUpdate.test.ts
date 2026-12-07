@@ -84,7 +84,11 @@ const recordUpdate = Effect.fn("test.recordSafeUpdate")(function* (
       targetVersion: "1.1.0",
       message: "Armed",
       updatedAt: "2026-12-04T10:01:00.000Z",
-      rollback: { installerPath: "C:/T3-Code-1.0.0-x64.exe", sha256: "b".repeat(64), verified: true },
+      rollback: {
+        installerPath: "C:/T3-Code-1.0.0-x64.exe",
+        sha256: "b".repeat(64),
+        verified: true,
+      },
     }),
   );
 });
@@ -399,24 +403,24 @@ it.layer(NodeServices.layer)("server self update", (it) => {
   it.effect.each(["none", "unarmed", "quiescing"] as const)(
     "refuses to restart for an update without an armed, paused safe update (%s)",
     (resumeIntent) =>
-    Effect.gen(function* () {
-      const { selfUpdate, order } = yield* makeHarness({
-        resumeIntent,
-        desktopAppUpdate: {
-          available: true,
-          run: () => Effect.die("unexpected desktop app update run"),
-          commit: () => Effect.die("the desktop app must not be asked to install"),
-        },
-      });
-      const refusal = "Update restart denied: authoritative safety is not proven.";
-      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
-        refusal,
-      );
-      expect(order).toEqual(["download", "extract", "preflight"]);
-      expect((yield* selfUpdate.commitDesktopUpdate("request").pipe(Effect.flip)).reason).toBe(
-        refusal,
-      );
-    }),
+      Effect.gen(function* () {
+        const { selfUpdate, order } = yield* makeHarness({
+          resumeIntent,
+          desktopAppUpdate: {
+            available: true,
+            run: () => Effect.die("unexpected desktop app update run"),
+            commit: () => Effect.die("the desktop app must not be asked to install"),
+          },
+        });
+        const refusal = "Update restart denied: authoritative safety is not proven.";
+        expect(
+          (yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason,
+        ).toBe(refusal);
+        expect(order).toEqual(["download", "extract", "preflight"]);
+        expect((yield* selfUpdate.commitDesktopUpdate("request").pipe(Effect.flip)).reason).toBe(
+          refusal,
+        );
+      }),
   );
 
   it.effect("stages the runtime without asking the launcher to restart", () =>

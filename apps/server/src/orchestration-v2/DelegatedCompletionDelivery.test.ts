@@ -1390,13 +1390,9 @@ const seedRestartCancelledChild = (input: {
   readonly name: string;
   readonly completionWake: "always" | "settled_only";
   readonly continuationPending: boolean;
-<<<<<<< HEAD
-  readonly runStatus?: "cancelled" | "completed" | "failed";
+  readonly runStatus?: "cancelled" | "completed" | "failed" | "interrupted";
   readonly hookContinuationPending?: boolean;
   readonly hookOriginalText?: string;
-=======
-  readonly runStatus?: "cancelled" | "completed" | "interrupted";
->>>>>>> theirs
   readonly lostWork?: OrchestrationV2Run["restartCancelledBackgroundWork"];
   readonly now: DateTime.Utc;
 }) =>

@@ -119,13 +119,8 @@ it("resolves automatic message delivery from authoritative provider capabilities
   );
 });
 
-<<<<<<< HEAD
 it.each(["preparing", "starting"] as const)(
   "queues a person's automatic message while the handoff run is %s, but steers an agent's",
-=======
-it.each(["preparing"] as const)(
-  "queues an automatic message while the handoff run is %s",
->>>>>>> theirs
   (status) => {
     const projection = dispatchProjection(baseCapabilities);
     const starting = { ...projection, runs: projection.runs.map((run) => ({ ...run, status })) };
@@ -169,6 +164,21 @@ it("starts an agent's automatic message on an idle thread and queues it after a 
     { type: "queue_after_active" },
   );
 });
+
+it.each(["preparing"] as const)(
+  "queues an automatic message while the handoff run is %s",
+  (status) => {
+    const projection = dispatchProjection(baseCapabilities);
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        { ...projection, runs: projection.runs.map((run) => ({ ...run, status })) },
+        { type: "start_immediately" },
+        "auto",
+      ),
+      { type: "queue_after_active" },
+    );
+  },
+);
 
 it.each([
   ["has completed", [{ runAttemptId: activeAttemptId, status: "completed" }]],

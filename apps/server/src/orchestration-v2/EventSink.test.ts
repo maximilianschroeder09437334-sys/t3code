@@ -121,7 +121,6 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
   }).pipe(Effect.provide(layer)),
 );
 
-<<<<<<< HEAD
 const failingReceiptCommandId = CommandId.make("cross-thread-rollback");
 // The receipt is the last write of a command transaction, after its events, projections and outbox rows.
 const receiptFailsLast = Layer.effect(
@@ -281,7 +280,8 @@ it.effect(
       assert.deepEqual(yield* outbox.listByCommandId(failingReceiptCommandId), []);
       assert.isTrue(Option.isNone(yield* receipts.getByCommandId(failingReceiptCommandId)));
     }).pipe(Effect.provide(crossThreadLayer)),
-=======
+);
+
 it.effect("skips a project command's pre-commit write when a thread command owns its id", () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;
@@ -318,5 +318,4 @@ it.effect("skips a project command's pre-commit write when a thread command owns
       .pipe(Effect.flip);
     assert.isFalse(wrote);
   }).pipe(Effect.provide(layer)),
->>>>>>> theirs
 );

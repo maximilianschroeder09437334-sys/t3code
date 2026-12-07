@@ -304,10 +304,7 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
  */
 function subagentChainIds<
   Row extends Pick<OrchestrationV2ThreadShell, "id" | "lineage" | "ownerThreadId">,
->(
-  rows: ReadonlyArray<Row>,
-  keep: (row: Row) => boolean,
-): ReadonlySet<string> {
+>(rows: ReadonlyArray<Row>, keep: (row: Row) => boolean): ReadonlySet<string> {
   const byId = new Map<string, Row>(rows.map((row) => [row.id, row]));
   const kept = new Set<string>();
   for (const row of rows) {

@@ -1,10 +1,22 @@
-<<<<<<< HEAD
 import {
   CONTEXT_HANDOFF_NUDGE,
   contextRolloverNoticeId,
   contextRolloverFollowupId,
 } from "./ContextRollover.ts";
-import { OrchestrationV2Run as OrchestrationV2RunSchema } from "@t3tools/contracts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as WorkflowAgentThreads from "../workflows/WorkflowAgentThreads.ts";
+import { WorkflowAgents } from "../workflows/WorkflowAgents.ts";
+import { WorkflowForge, unavailable as unavailableForge } from "../workflows/WorkflowForge.ts";
+import * as ThreadIssueService from "./ThreadIssueService.ts";
+import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
+import { SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  PullRequestUnavailableError,
+  OrchestrationV2Run as OrchestrationV2RunSchema,
+} from "@t3tools/contracts";
 import * as HandoffIds from "@t3tools/provider-core/server/IdAllocator";
 import * as TransferAdmission from "./HandoffTransferAdmission.ts";
 import * as CoreHandoff from "./CoreHandoff.ts";
@@ -22,34 +34,6 @@ import { queryHandoffReadiness } from "./CoreHandoffReadiness.ts";
 import * as Schema from "effect/Schema";
 
 import * as HandoffGit from "../git/GitManager.ts";
-import { OrchestrationV2ProviderThread, HandoffWorkspace } from "@t3tools/contracts";
-import {
-  WsRpcGroup,
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationV2DispatchCommandError,
-} from "@t3tools/contracts";
-import * as RpcTest from "effect/rpc/RpcTest";
-import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
-import { withAuthenticatedHandoffResponse } from "../auth/HandoffResponseAuthority.ts";
-import {
-  AuthSessionId,
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  OrchestrationV2ThreadProjection as ThreadProjectionSchema,
-} from "@t3tools/contracts";
-import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
-=======
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as PeerLinks from "../peer/PeerLinks.ts";
-import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as WorkflowAgentThreads from "../workflows/WorkflowAgentThreads.ts";
-import { WorkflowAgents } from "../workflows/WorkflowAgents.ts";
-import { WorkflowForge, unavailable as unavailableForge } from "../workflows/WorkflowForge.ts";
-import * as ThreadIssueService from "./ThreadIssueService.ts";
->>>>>>> theirs
-import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
-import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools/contracts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -70,7 +54,6 @@ import {
   DEFAULT_TERMINAL_ID,
   EnvironmentId,
   EventId,
-  IssueTrackerKind,
   MessageId,
   NodeId,
   RuntimeRequestId,
@@ -78,7 +61,6 @@ import {
   type ModelSelection,
   type OrchestrationV2Command,
   type TerminalAttachStreamEvent,
-  type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
@@ -86,17 +68,38 @@ import {
   type PullRequestDetail,
   type PullRequestComment,
   PullRequestOperationError,
-  type PullRequestWatchUntil,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  RunAttemptId,
   RunId,
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  IssueTrackerKind,
+  type OrchestrationV2DomainEvent,
+  type PullRequestWatchUntil,
+  RunAttemptId,
+  OrchestrationV2ProviderThread,
+  HandoffWorkspace,
+} from "@t3tools/contracts";
+import {
+  WsRpcGroup,
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2DispatchCommandError,
+} from "@t3tools/contracts";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
+import { withAuthenticatedHandoffResponse } from "../auth/HandoffResponseAuthority.ts";
+import {
+  AuthSessionId,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  OrchestrationV2ThreadProjection as ThreadProjectionSchema,
+} from "@t3tools/contracts";
+import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as DateTime from "effect/DateTime";
@@ -171,16 +174,12 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
-<<<<<<< HEAD
 const decodeHandoffFixtureProvider = Schema.decodeEffect(OrchestrationV2ProviderThread);
 
-const layerPlatformTest = Layer.merge(
-=======
 const layerPlatformTest = Layer.mergeAll(
   Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
     runForThread: () => Effect.succeed({ status: "no-script" }),
   }),
->>>>>>> theirs
   Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
@@ -1668,7 +1667,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         }
       }),
   );
-
   const seedFailingRollbackThread = (name: string) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

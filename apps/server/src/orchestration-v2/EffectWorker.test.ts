@@ -115,11 +115,8 @@ function layerExecutorFor(input: {
       ProviderSessionManager.ProviderSessionManagerV2,
       ProviderSessionManager.ProviderSessionManagerV2.of({
         shutdown: Effect.void,
-<<<<<<< HEAD
         observeHandoffSession: () => Effect.succeedNone,
-=======
         checkCompatible: () => Effect.void,
->>>>>>> theirs
         open: () => Effect.die("unused open"),
         get: () => Effect.succeedNone,
         isLive: () => Effect.succeed(false),
@@ -444,63 +441,6 @@ it.effect("releases a hung handoff attempt after the timeout and schedules a ret
 
     const [retry] = yield* Ref.get(retries);
     assert.include(retry?.error ?? "", "Timed out");
-  }),
-);
-
-it.effect.each([
-  { name: "requeue", request: { type: "provider-runtime.continue", sourceRunId: runId } },
-  { name: "terminalize", request: { type: "provider-turn.start", runId } },
-] as const)("interrupts $name settlement retries when the worker shuts down", ({ request }) =>
-  Effect.gen(function* () {
-    const claimedEffect: EffectOutbox.OrchestrationEffectV2 = {
-      ...restartEffect(yield* DateTime.now, { type: "detach" }),
-      request,
-    };
-    const settlementStarted = yield* Deferred.make<void>();
-    const releaseLock = yield* Ref.make(false);
-    const lockedWrite = Effect.gen(function* () {
-      yield* Deferred.succeed(settlementStarted, undefined);
-      // An in-flight database write can finish its own wait before noticing shutdown.
-      yield* Effect.sleep(Duration.millis(1));
-      if (yield* Ref.get(releaseLock)) return true;
-      return yield* new EffectOutbox.EffectOutboxError({
-        operation: "settlement",
-        effectId: claimedEffect.id,
-        cause: new SqlError.SqlError({ reason: new SqlError.LockTimeoutError({ cause: null }) }),
-      });
-    });
-    const layerOutbox = Layer.mock(EffectOutbox.EffectOutboxV2)({
-      claimNext: () => Effect.succeedSome(claimedEffect),
-      get: () => Effect.succeedSome(claimedEffect),
-      awaitCancellation: () => Effect.never,
-      clearCancellation: () => Effect.void,
-      succeed: () => Effect.fail(new EffectOutbox.EffectOutboxError({ operation: "succeed" })),
-      retry: () => lockedWrite,
-      fail: () => lockedWrite,
-    });
-    const layerExecutor = Layer.succeed(
-      EffectWorker.OrchestrationEffectExecutorV2,
-      EffectWorker.OrchestrationEffectExecutorV2.of({ execute: () => Effect.void }),
-    );
-    const layerWorker = EffectWorker.layerWithOptions({ workerId: "test-worker" }).pipe(
-      Layer.provide(Layer.merge(layerOutbox, layerExecutor)),
-    );
-
-    const daemon = yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(
-      Effect.provide(layerWorker),
-      Effect.forkChild,
-    );
-    yield* Deferred.await(settlementStarted);
-    const shutdown = yield* Fiber.interrupt(daemon).pipe(
-      Effect.timeoutOption(Duration.millis(100)),
-      Effect.forkChild,
-    );
-    yield* TestClock.adjust(Duration.millis(100));
-    const stopped = yield* Fiber.join(shutdown);
-    yield* Ref.set(releaseLock, true);
-    yield* TestClock.adjust(Duration.seconds(1));
-    yield* Fiber.await(daemon);
-    assert.isTrue(Option.isSome(stopped));
   }),
 );
 

@@ -665,8 +665,7 @@ const boxToolkitLayer = (thread: BoxThread, legacy = false) => {
         ),
       ),
   });
-<<<<<<< HEAD
-  return Layer.merge(
+  return Layer.mergeAll(
     legacy
       ? McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(
           Layer.provide(
@@ -695,11 +694,7 @@ const boxToolkitLayer = (thread: BoxThread, legacy = false) => {
           Layer.provide(ThreadMetadataMcpService.layer),
         )
       : McpHttpServer.layerOrchestratorToolkit,
-=======
-  return Layer.mergeAll(
-    McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerThreadToolkit,
->>>>>>> theirs
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
@@ -739,18 +734,13 @@ const boxToolkitLayer = (thread: BoxThread, legacy = false) => {
       }),
     ),
     Layer.provide(
-<<<<<<< HEAD
       Layer.mergeAll(
         Layer.mock(UsageBudgetService.UsageBudgetService)({}),
         Layer.mock(HookAutomation.HookAutomation)({
           emit: () => Effect.succeed({ allowed: true, messages: [] }),
         }),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-=======
-      Layer.merge(
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         Layer.mock(ThreadSearch.ThreadSearch)({}),
->>>>>>> theirs
       ),
     ),
     Layer.provide(
@@ -1164,7 +1154,6 @@ const taskResult = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, ta
       ),
     );
 
-<<<<<<< HEAD
 it.effect("refuses remote delegation when the peer cannot attest model policy", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1192,7 +1181,7 @@ it.effect("refuses remote delegation when the peer cannot attest model policy", 
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
-=======
+
 const captureThreadReads = (nativeFetch: typeof globalThis.fetch) => {
   const reads: Array<OrchestratorMcpThreadReadInput> = [];
   const fetch: typeof globalThis.fetch = (input, init) => {
@@ -1214,7 +1203,6 @@ const captureThreadReads = (nativeFetch: typeof globalThis.fetch) => {
   };
   return { reads, fetch };
 };
->>>>>>> theirs
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
   Effect.scoped(

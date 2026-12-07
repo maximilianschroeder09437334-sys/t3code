@@ -1,11 +1,3 @@
-import { GitManager } from "../git/GitManager.ts";
-import { ProviderSessionManagerV2 } from "../orchestration-v2/ProviderSessionManager.ts";
-import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
-import { TerminalManager } from "../terminal/Manager.ts";
-import * as HookAutomation from "../hooks/HookAutomation.ts";
-import * as UsageBudgetService from "../usage/UsageBudgetService.ts";
-import * as ActivityLedger from "../activity/ActivityLedger.ts";
-import * as SafeUpdateService from "../safeUpdate/SafeUpdateService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -25,6 +17,13 @@ import { ServerConfig } from "../config.ts";
 import { DeviceService } from "../device/DeviceService.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { GitManager } from "../git/GitManager.ts";
+import { ProviderSessionManagerV2 } from "../orchestration-v2/ProviderSessionManager.ts";
+import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
+import { TerminalManager } from "../terminal/Manager.ts";
+import * as HookAutomation from "../hooks/HookAutomation.ts";
+import * as UsageBudgetService from "../usage/UsageBudgetService.ts";
+import * as ActivityLedger from "../activity/ActivityLedger.ts";
+import * as SafeUpdateService from "../safeUpdate/SafeUpdateService.ts";
 import { GitWorkflowService } from "../git/GitWorkflowService.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { McpSignIn } from "../mcpApps/McpSignIn.ts";
@@ -75,15 +74,12 @@ import budget from "./agentContextBudget.json" with { type: "json" };
 
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
-<<<<<<< HEAD
   Layer.mock(GitManager)({}),
   Layer.mock(ProviderSessionManagerV2)({}),
   Layer.mock(ProjectStoreV2)({}),
   Layer.mock(TerminalManager)({}),
   Layer.mock(SafeUpdateService.SafeUpdateService)({}),
-=======
   Layer.mock(AnalyticsService)({}),
->>>>>>> theirs
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),

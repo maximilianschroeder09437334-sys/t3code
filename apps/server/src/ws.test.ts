@@ -1,8 +1,4 @@
 import { hasHandoffResponseAuthority } from "./auth/HandoffResponseAuthority.ts";
-import { RuntimeRequestId, CommandId, ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
-import * as WebPushNotifications from "./notifications/WebPushNotifications.ts";
-import * as ActivityLedger from "./activity/ActivityLedger.ts";
-import * as HookAutomation from "./hooks/HookAutomation.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
@@ -13,44 +9,53 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
-  AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  type ManagedPolicySummary,
-  type WorkflowRun,
-  type WorkflowStep,
   AuthSessionId,
   AuthSourceControlWriteScope,
-  AuthTerminalOperateScope,
-  CheckpointId,
-  CheckpointRef,
-  CheckpointScopeId,
-  NodeId,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationV2ThreadFamily,
-  OrchestrationV2WorktreeThreadIds,
   EnvironmentId,
   EventId,
   GitManagerError,
   VcsProcessSpawnError,
   MessageId,
-  mcpClientScopes,
   ProjectId,
   ThreadId,
   TurnItemId,
   ProviderDriverKind,
   ProviderInstanceId,
-  ProviderSessionId,
   ProviderThreadId,
   RunId,
   WS_METHODS,
   WsRpcGroup,
   WsServerRefreshProvidersRpc,
   WsSubscribeServerConfigRpc,
+  type AuthAccessStreamEvent,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2StoredEvent,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationProjectShell,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import {
+  AuthEnvironmentScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  type ManagedPolicySummary,
+  type WorkflowRun,
+  type WorkflowStep,
+  AuthTerminalOperateScope,
+  CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
+  NodeId,
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2ThreadFamily,
+  OrchestrationV2WorktreeThreadIds,
+  mcpClientScopes,
+  ProviderSessionId,
   isListedThreadLineage,
   OrchestrationV2ThreadStreamItem,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
@@ -60,24 +65,22 @@ import {
   applyServerSettingsWirePatch,
   expandCompactServerConfig,
   expandProviderModelCapabilities,
-  type AuthAccessStreamEvent,
-  type OrchestrationV2AppThread,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2CheckpointScope,
-  type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2SearchThreadInput,
   type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2StoredEvent,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationProjectShell,
   type ProviderOptionDescriptor,
-  type ServerProvider,
   UsageLimitSourceId,
   type UsageLimitSourceSnapshot,
+  RuntimeRequestId,
+  CommandId,
 } from "@t3tools/contracts";
+import * as WebPushNotifications from "./notifications/WebPushNotifications.ts";
+import * as ActivityLedger from "./activity/ActivityLedger.ts";
+import * as HookAutomation from "./hooks/HookAutomation.ts";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   KEYBINDINGS_DEFAULTS_DIGEST,
@@ -105,7 +108,6 @@ import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.t
 import * as Ws from "./ws.ts";
 import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
-import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   applyShellStreamEvents,
@@ -153,6 +155,7 @@ import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
+import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -1633,15 +1636,11 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
   Layer.mock(AgentSessionScanner.AgentSessionScanner)({}),
   Layer.mock(AnalyticsService.AnalyticsService)({}),
-<<<<<<< HEAD
   Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-  Layer.mock(AntigravityInstallation.AntigravityInstallation)({ managedDirectory: "/unused" }),
-=======
   Layer.mock(AntigravityInstallation.AntigravityInstallation)({
     managedDirectory: "/unused",
     supported: true,
   }),
->>>>>>> theirs
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
@@ -1698,13 +1697,10 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
   Layer.mock(ReviewService.ReviewService)({}),
   Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
-<<<<<<< HEAD
   Layer.mock(ServerEnvironment.ServerEnvironment)({}),
   Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
-=======
   Workflows.layerDisabled,
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
->>>>>>> theirs
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(FeedbackStore.FeedbackStore)({}),
   Layer.mock(SecretResolver.SecretResolver)({}),
@@ -4928,7 +4924,6 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
   ),
 );
 
-<<<<<<< HEAD
 it.effect("direct project writes give hooks the same path field as staged writes", () =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("project:write-hook-test");
@@ -4957,7 +4952,148 @@ it.effect("direct project writes give hooks the same path field as staged writes
             return payload.path === "protected.ts"
               ? { allowed: false, messages: ["Protected"] }
               : { allowed: true, messages: [] };
-=======
+          }),
+      }),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: process.cwd() }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    );
+    const handler = yield* WsRpcGroup.accessHandler(WS_METHODS.projectsWriteFile).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("write-hook-test"),
+            subject: "test",
+            method: "browser-session-cookie",
+            scopes: [],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: false },
+        ).pipe(Layer.provide(services)),
+      ),
+    );
+    const call = (relativePath: string) =>
+      handler(
+        { cwd: "C:/fixture", relativePath, contents: "example" },
+        {
+          client: { id: 0 } as never,
+          requestId: RpcMessage.RequestId("write"),
+          headers: Headers.empty,
+        },
+      );
+    const blocked = yield* call("protected.ts").pipe(Effect.flip);
+    assert.include(blocked.message, "Protected");
+    assert.include(blocked.message, "Follow the hook rule and relevant AGENTS.md instructions");
+    assert.deepEqual(written, []);
+    yield* call("allowed.ts");
+    assert.deepEqual(written, ["allowed.ts"]);
+    assert.deepEqual(
+      seen.map((entry) => (entry as { payload: unknown }).payload),
+      [
+        { cwd: "C:/fixture", relativePath: "protected.ts", path: "protected.ts", byteLength: 7 },
+        { cwd: "C:/fixture", relativePath: "allowed.ts", path: "allowed.ts", byteLength: 7 },
+      ],
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
+    Effect.scoped,
+  ),
+);
+
+it.effect("handoff RPC binds only the authenticated non-MCP operate client context", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("handoff-rpc-source");
+    const requestId = RuntimeRequestId.make("handoff-rpc-pending");
+    const responses: boolean[] = [];
+    for (const subject of ["paired-client", "mcp-client"]) {
+      const services = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+          enqueueCommand: (effect) => effect,
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          dispatch: (command) =>
+            Effect.gen(function* () {
+              assert.equal(command.type, "runtime-request.respond");
+              if (command.type !== "runtime-request.respond") throw new Error("Wrong command");
+              assert.equal(command.requestId, requestId);
+              assert.equal(command.threadId, threadId);
+              assert.equal(command.handoffGeneration, "bound-generation");
+              responses.push(yield* hasHandoffResponseAuthority);
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+      );
+      const rpcLayer = layerWsRpc(
+        {
+          sessionId: AuthSessionId.make(`handoff-${subject}`),
+          subject,
+          method: "browser-session-cookie",
+          scopes: [AuthOrchestrationOperateScope],
+        },
+        {},
+        yield* ServerBrowser.ServerBrowser,
+        () => Effect.void,
+        { secretReferences: false },
+      ).pipe(Layer.provide(services));
+      const handler = yield* WsRpcGroup.accessHandler(
+        ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+      ).pipe(Effect.provide(rpcLayer));
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+            typeof ORCHESTRATION_V2_WS_METHODS.dispatchCommand
+          > => tag !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+        ),
+      );
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            group.toLayerHandler(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, (payload, context) =>
+              handler(payload, context),
+            ),
+            RpcAuthorization.layer([AuthOrchestrationOperateScope]),
+          ),
+        ),
+      );
+      yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+        type: "runtime-request.respond",
+        commandId: CommandId.make(`handoff-rpc-${subject}`),
+        threadId,
+        requestId,
+        decision: "accept",
+        handoffGeneration: "bound-generation",
+      });
+    }
+    assert.deepEqual(responses, [true, false]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
+  ),
+);
+
 const workflowTags = [
   WS_METHODS.workflowsGet,
   WS_METHODS.workflowsAnswer,
@@ -7095,7 +7231,6 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
             if (includeRefsDigest) return fullStatus;
             const { refsDigest: _refsDigest, ...withoutDigest } = fullStatus;
             return withoutDigest;
->>>>>>> theirs
           }),
       }),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
@@ -7103,21 +7238,6 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
       Layer.mock(UsageLimitSources.UsageLimitSources)({}),
       Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-<<<<<<< HEAD
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: process.cwd() }),
-      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
-      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
-    );
-    const handler = yield* WsRpcGroup.accessHandler(WS_METHODS.projectsWriteFile).pipe(
-      Effect.provide(
-        layerWsRpc(
-          {
-            sessionId: AuthSessionId.make("write-hook-test"),
-            subject: "test",
-            method: "browser-session-cookie",
-            scopes: [],
-=======
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
       Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
       Layer.mock(ServerEnvironment.ServerEnvironment)({}),
@@ -7131,129 +7251,10 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
             subject: "vcs-refresh-test",
             method: "browser-session-cookie",
             scopes,
->>>>>>> theirs
           },
           {},
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
-<<<<<<< HEAD
-          { secretReferences: false },
-        ).pipe(Layer.provide(services)),
-      ),
-    );
-    const call = (relativePath: string) =>
-      handler(
-        { cwd: "C:/fixture", relativePath, contents: "example" },
-        {
-          client: { id: 0 } as never,
-          requestId: RpcMessage.RequestId("write"),
-          headers: Headers.empty,
-        },
-      );
-    const blocked = yield* call("protected.ts").pipe(Effect.flip);
-    assert.include(blocked.message, "Protected");
-    assert.include(blocked.message, "Follow the hook rule and relevant AGENTS.md instructions");
-    assert.deepEqual(written, []);
-    yield* call("allowed.ts");
-    assert.deepEqual(written, ["allowed.ts"]);
-    assert.deepEqual(
-      seen.map((entry) => (entry as { payload: unknown }).payload),
-      [
-        { cwd: "C:/fixture", relativePath: "protected.ts", path: "protected.ts", byteLength: 7 },
-        { cwd: "C:/fixture", relativePath: "allowed.ts", path: "allowed.ts", byteLength: 7 },
-      ],
-    );
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
-        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
-      ),
-    ),
-    Effect.scoped,
-  ),
-);
-
-it.effect("handoff RPC binds only the authenticated non-MCP operate client context", () =>
-  Effect.gen(function* () {
-    const threadId = ThreadId.make("handoff-rpc-source");
-    const requestId = RuntimeRequestId.make("handoff-rpc-pending");
-    const responses: boolean[] = [];
-    for (const subject of ["paired-client", "mcp-client"]) {
-      const services = Layer.mergeAll(
-        layerUnusedConfigRpcServices,
-        Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
-          enqueueCommand: (effect) => effect,
-        }),
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          dispatch: (command) =>
-            Effect.gen(function* () {
-              assert.equal(command.type, "runtime-request.respond");
-              if (command.type !== "runtime-request.respond") throw new Error("Wrong command");
-              assert.equal(command.requestId, requestId);
-              assert.equal(command.threadId, threadId);
-              assert.equal(command.handoffGeneration, "bound-generation");
-              responses.push(yield* hasHandoffResponseAuthority);
-              return { sequence: 1, storedEvents: [] };
-            }),
-        }),
-      );
-      const rpcLayer = layerWsRpc(
-        {
-          sessionId: AuthSessionId.make(`handoff-${subject}`),
-          subject,
-          method: "browser-session-cookie",
-          scopes: [AuthOrchestrationOperateScope],
-        },
-        {},
-        yield* ServerBrowser.ServerBrowser,
-        () => Effect.void,
-        { secretReferences: false },
-      ).pipe(Layer.provide(services));
-      const handler = yield* WsRpcGroup.accessHandler(
-        ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-      ).pipe(Effect.provide(rpcLayer));
-      const group = WsRpcGroup.omit(
-        ...[...WsRpcGroup.requests.keys()].filter(
-          (
-            tag,
-          ): tag is Exclude<
-            keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
-            typeof ORCHESTRATION_V2_WS_METHODS.dispatchCommand
-          > => tag !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-        ),
-      );
-      const client = yield* RpcTest.makeClient(group).pipe(
-        Effect.provide(
-          Layer.merge(
-            group.toLayerHandler(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, (payload, context) =>
-              handler(payload, context),
-            ),
-            RpcAuthorization.layer([AuthOrchestrationOperateScope]),
-          ),
-        ),
-      );
-      yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
-        type: "runtime-request.respond",
-        commandId: CommandId.make(`handoff-rpc-${subject}`),
-        threadId,
-        requestId,
-        decision: "accept",
-        handoffGeneration: "bound-generation",
-      });
-    }
-    assert.deepEqual(responses, [true, false]);
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
-        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
-      ),
-    ),
-  ),
-=======
           { secretReferences: true },
         ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
       ),
@@ -7280,5 +7281,4 @@ it.effect("handoff RPC binds only the authenticated non-MCP operate client conte
       { cwd: "/repo", localOnly: true },
     ]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
->>>>>>> theirs
 );

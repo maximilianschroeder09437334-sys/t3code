@@ -10,48 +10,6 @@ import * as ProjectStore from "./ProjectStore.ts";
 it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))(
   "ProjectStoreV2",
   (it) => {
-<<<<<<< HEAD
-    it.effect("stores a model selection without options as JSON without an options key", () =>
-      Effect.gen(function* () {
-        const projects = yield* ProjectStore.ProjectStoreV2;
-        const sql = yield* SqlClient.SqlClient;
-        const projectId = ProjectId.make("project-null-options");
-        const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
-        yield* projects.apply({
-          sequence: 1,
-          eventId: EventId.make("event-null-options"),
-          aggregateKind: "project",
-          aggregateId: projectId,
-          occurredAt: "2026-03-24T00:00:00.000Z",
-          commandId: null,
-          causationEventId: null,
-          correlationId: null,
-          metadata: {},
-          type: "project.created",
-          payload: {
-            projectId,
-            title: "Null options project",
-            workspaceRoot: "/tmp/project-null-options",
-            defaultModelSelection: modelSelection,
-            scripts: [],
-            createdAt: "2026-03-24T00:00:00.000Z",
-            updatedAt: "2026-03-24T00:00:00.000Z",
-          },
-        });
-
-        const rows = yield* sql<{ readonly defaultModelSelection: string | null }>`
-          SELECT default_model_selection_json AS "defaultModelSelection"
-          FROM projection_projects
-          WHERE project_id = ${projectId}
-        `;
-        assert.strictEqual(rows[0]?.defaultModelSelection, JSON.stringify(modelSelection));
-        assert.deepStrictEqual(
-          Option.getOrNull(yield* projects.get(projectId))?.defaultModelSelection,
-          modelSelection,
-        );
-      }),
-    );
-
     it.effect(
       "resolves hook scope for exact project roots and linked worktrees, rejecting ambiguity",
       () =>
@@ -118,10 +76,7 @@ it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemor
           assert.include(conflict.message, "Multiple projects match this workspace");
         }),
     );
-    it.effect("keeps pin and archive times across later updates", () =>
-=======
     it.effect("keeps pin and archive times and tracked folders across later updates", () =>
->>>>>>> theirs
       Effect.gen(function* () {
         const projects = yield* ProjectStore.ProjectStoreV2;
         const projectId = ProjectId.make("project-organized");

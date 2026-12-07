@@ -94,25 +94,16 @@ it.effect.each([
     const delivered = Promise.withResolvers<void>();
     const frame = new Uint8Array([255, 216, 255, 217]);
     const output = yield* Queue.make<ServerBrowser.ServerBrowserViewerOutput>();
-<<<<<<< HEAD
     yield* Queue.offer(output, {
       _tag: "viewport",
       width: 1280,
       height: 800,
       isActiveSizer: false,
     });
-    yield* Queue.offer(output, {
-      _tag: "frame",
-      data: frame,
-      ack: Effect.sync(() => acked.resolve()),
-    });
-=======
-    yield* Queue.offer(output, { _tag: "viewport", width: 1280, height: 800 });
     yield* Queue.offerAll(output, [
       { _tag: "frame", data: frame, ack: Effect.void },
       { _tag: "frame", data: frame, ack: Effect.void },
     ]);
->>>>>>> theirs
     const browser = ServerBrowser.ServerBrowser.of({
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
@@ -168,19 +159,12 @@ it.effect.each([
     });
     // The second frame waits for the ack that follows every mutation: a barrier without sleeps.
     yield* Effect.promise(() => received.promise);
-<<<<<<< HEAD
-    // The socket ack follows every mutation, providing a barrier without sleeps.
-    yield* Effect.promise(() => acked.promise);
-    expect(frames).toEqual([frame]);
-    expect(viewports).toEqual([
-      { type: "viewport", width: 1280, height: 800, isActiveSizer: false },
-    ]);
-=======
     // Input is forked, so a viewer allowed to operate also waits for the last of it.
     if (canOperate) yield* Effect.promise(() => delivered.promise);
     expect(frames).toEqual([frame, frame]);
-    expect(viewports).toEqual([{ type: "viewport", width: 1280, height: 800 }]);
->>>>>>> theirs
+    expect(viewports).toEqual([
+      { type: "viewport", width: 1280, height: 800, isActiveSizer: false },
+    ]);
     expect(inputs).toEqual(canOperate ? [...mutations, null] : []);
     expect(attachments).toEqual([
       {

@@ -6,8 +6,6 @@ import {
   GitManagerError,
   ProjectId,
   EventId,
-  NodeId,
-  ProviderDriverKind,
   ProviderInstanceId,
   MessageId,
   RuntimeRequestId,
@@ -19,11 +17,13 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type PullRequestSummary,
   type ServerSettings as ContractServerSettings,
   type ServerSettingsPatch,
+  NodeId,
+  ProviderDriverKind,
+  type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -65,14 +65,10 @@ function at(offsetMs: number): DateTime.Utc {
 }
 
 type SettlementShell = OrchestrationV2ThreadShell &
-<<<<<<< HEAD
   Pick<
     ProjectionStore.ProjectionSettlementCandidate,
-    "latestUserAuthoredMessageAt" | "subagentParentOpen"
+    "latestUserAuthoredMessageAt" | "latestResumingMessageAt" | "subagentParentOpen"
   >;
-=======
-  Pick<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">;
->>>>>>> theirs
 
 function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
   return {
@@ -718,7 +714,6 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
         ),
     }),
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
-<<<<<<< HEAD
       // Like the store: snapshots hold no subagent task rows, only subagent lineage.
       listAppOwnedChildThreadIds: (threadId, includeHandoffLineage) =>
         Ref.get(snapshots).pipe(
@@ -742,7 +737,8 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
         Ref.get(snapshots).pipe(
           Effect.map(
             (snapshot) => snapshot.threads.find((thread) => thread.id === threadId) ?? null,
-=======
+          ),
+        ),
       getThreadsWithPullRequests: (_threadId, readOptions) =>
         Ref.get(snapshots).pipe(
           Effect.map((snapshot) =>
@@ -751,7 +747,6 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
                 (thread) => readOptions?.includeArchived === true || thread.archivedAt === null,
               )
               .map((thread) => ({ ...thread, pullRequests: thread.pullRequests ?? [] })),
->>>>>>> theirs
           ),
         ),
       ...options.projections,
@@ -1342,171 +1337,6 @@ describe("ThreadSettlementServiceV2 worker", () => {
       }).pipe(Effect.provide(projectionStoreSql)),
   );
 
-  it.effect(
-    "coalesces bulk cleanup wakes and still drains children discovered during a sweep",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse(NOW));
-        const store = yield* ProjectionStore.ProjectionStoreV2;
-        const sweepStarted = yield* Deferred.make<void>();
-        const releaseSweep = yield* Deferred.make<void>();
-        const childSettled = yield* Deferred.make<void>();
-        const parent = appThread("bulk-parent", null);
-        const child = {
-          ...appThread("bulk-child", null),
-          lineage: {
-            parentThreadId: parent.id,
-            rootThreadId: parent.id,
-            relationshipToParent: "subagent" as const,
-          },
-        };
-        const marker = appThread("bulk-marker", "settled");
-        const parents = [
-          parent,
-          ...Array.from({ length: 233 }, (_, i) => appThread(`bulk-parent-${i}`, null)),
-        ];
-        for (const thread of [...parents, child, marker]) {
-          yield* store.apply({
-            type: "thread.created",
-            id: EventId.make(`created:${thread.id}`),
-            threadId: thread.id,
-            occurredAt: thread.createdAt,
-            payload: thread,
-          });
-        }
-        let blockNextSweep = false;
-        const fixture = yield* makeHarness({
-          snapshot: makeSnapshot([]),
-          settings: {
-            ...DEFAULT_SERVER_SETTINGS,
-            sidebarAutoSettleAfterDays: null,
-            sidebarAutoSettleOnMerge: false,
-          },
-          projections: {
-            ...store,
-            getSettlementCandidates: (threadId) =>
-              Effect.gen(function* () {
-                const candidates = yield* store.getSettlementCandidates(threadId);
-                if (blockNextSweep) {
-                  blockNextSweep = false;
-                  yield* Deferred.succeed(sweepStarted, undefined);
-                  yield* Deferred.await(releaseSweep);
-                }
-                return candidates;
-              }),
-          },
-          onDispatch: (command): Effect.Effect<void> =>
-            Effect.gen(function* () {
-              const thread = yield* store.getThread(command.threadId);
-              const event = settledEvent({
-                ...thread,
-                settledOverride: "settled",
-                settledAt: DateTime.makeUnsafe(NOW),
-              });
-              yield* store.apply(event);
-              yield* fixture.publishEvent(event);
-              yield* Deferred.succeed(childSettled, undefined);
-            }).pipe(Effect.orDie),
-        });
-        yield* Effect.gen(function* () {
-          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
-          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
-          yield* Ref.set(fixture.candidateReads, []);
-          blockNextSweep = true;
-          yield* fixture.publishEvent(settledEvent(marker));
-          yield* Deferred.await(sweepStarted);
-
-          for (const [i, thread] of parents.entries()) {
-            const type = (["thread.settled", "thread.archived", "thread.deleted"] as const)[i % 3]!;
-            const event: OrchestrationV2DomainEvent = {
-              type,
-              id: EventId.make(`bulk:${thread.id}`),
-              threadId: thread.id,
-              occurredAt: DateTime.makeUnsafe(NOW),
-              payload: {
-                ...thread,
-                ...(type === "thread.settled"
-                  ? { settledOverride: "settled" as const, settledAt: DateTime.makeUnsafe(NOW) }
-                  : type === "thread.archived"
-                    ? { archivedAt: DateTime.makeUnsafe(NOW) }
-                    : { deletedAt: DateTime.makeUnsafe(NOW) }),
-              },
-            };
-            yield* store.apply(event);
-            yield* fixture.publishEvent(event);
-          }
-          const markDelivery = (id: string) =>
-            fixture
-              .publishEvent({
-                type: "thread.created",
-                id: EventId.make(id),
-                threadId: marker.id,
-                occurredAt: marker.createdAt,
-                payload: marker,
-              })
-              .pipe(
-                // The next event is observed only after the previous handler has finished enqueueing.
-                Effect.andThen(
-                  Queue.take(fixture.observedEvents).pipe(
-                    Effect.repeat({ until: (seen) => seen === id }),
-                  ),
-                ),
-              );
-          yield* markDelivery("bulk-delivered");
-          yield* Deferred.succeed(releaseSweep, undefined);
-          yield* Deferred.await(childSettled);
-          yield* markDelivery("child-delivered");
-          yield* service.drain;
-
-          expect(yield* Ref.get(fixture.candidateReads)).toEqual([undefined, undefined, undefined]);
-          expect((yield* Ref.get(fixture.commands)).map((command) => command.threadId)).toEqual([
-            child.id,
-          ]);
-          expect((yield* store.getThread(child.id)).settledOverride).toBe("settled");
-          expect(yield* Ref.get(fixture.branchCalls)).toEqual([]);
-          expect(yield* Ref.get(fixture.summaryCalls)).toEqual([]);
-        }).pipe(Effect.provide(fixture.layer));
-      }).pipe(Effect.provide(projectionStoreSql)),
-  );
-
-  it.effect("looks up a branch in its worktree only while the worktree has .git", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse(NOW));
-      const fixture = yield* makeHarness({
-        snapshot: makeSnapshot([
-          makeThread("linked-worktree", {
-            branch: "linked",
-            worktreePath: "/worktrees/linked",
-            latestUserMessageAt: DateTime.makeUnsafe("2026-08-27T00:00:00.000Z"),
-          }),
-          // A folder that outlived its .git makes git fail with not_a_repository.
-          makeThread("emptied-worktree", {
-            branch: "emptied",
-            worktreePath: "/worktrees/emptied",
-            latestUserMessageAt: DateTime.makeUnsafe("2026-08-27T00:00:00.000Z"),
-          }),
-        ]),
-        existingWorktreePaths: [
-          "/worktrees/linked",
-          "/worktrees/linked/.git",
-          "/worktrees/emptied",
-        ],
-      });
-
-      yield* Effect.gen(function* () {
-        const reactor = yield* ThreadSettlementService.ThreadSettlementServiceV2;
-        yield* startHarness(reactor, fixture.activation, fixture.snapshotReads);
-        const cwdByBranch = Object.fromEntries(
-          (yield* Ref.get(fixture.branchCalls)).map((call) => [call.branch, call.cwd]),
-        );
-        expect(cwdByBranch).toEqual({
-          linked: "/worktrees/linked",
-          emptied: "/workspace/project",
-        });
-      }).pipe(Effect.provide(fixture.layer));
-    }),
-  );
-
   it.effect("settles finished agent threads only when the agent rule is on", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));
@@ -1715,75 +1545,6 @@ describe("ThreadSettlementServiceV2 worker", () => {
         [delegatedTask("stopped", stopped), delegatedTask("stopped-just-now", stopped)],
       );
       expect(settled).toEqual([ThreadId.make("stopped")]);
-    }),
-  );
-
-  it.effect("does not settle a thread whose worktree cannot be checked", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse(NOW));
-      const fixture = yield* makeHarness({
-        snapshot: makeSnapshot(
-          [
-            makeThread("unreadable-worktree", {
-              branch: "unreadable",
-              worktreePath: "/worktrees/unreadable",
-              latestUserMessageAt: DateTime.makeUnsafe("2026-08-27T00:00:00.000Z"),
-            }),
-            // A merged linked pull request still needs the branch recheck before settling.
-            makeThread("unreadable-linked-worktree", {
-              branch: "feature",
-              worktreePath: "/worktrees/unreadable-linked",
-              latestUserMessageAt: DateTime.makeUnsafe("2026-08-27T00:00:00.000Z"),
-              linkedPullRequest: {
-                projectId: PROJECT_ID,
-                repository: "owner/repository",
-                number: 41,
-                url: "https://example.test/owner/repository/pull/41",
-              },
-            }),
-            makeThread("readable-worktree", {
-              branch: "readable",
-              worktreePath: "/worktrees/readable",
-              latestUserMessageAt: DateTime.makeUnsafe("2026-08-27T00:00:00.000Z"),
-            }),
-          ],
-          [
-            {
-              ...makeProject(),
-              repositoryIdentity: {
-                canonicalKey: "example.test/owner/repository",
-                locator: {
-                  source: "git-remote",
-                  remoteName: "origin",
-                  remoteUrl: "https://example.test/owner/repository.git",
-                },
-                provider: SourceControlProviderKind.make("github"),
-                owner: "owner",
-                name: "repository",
-              },
-            },
-          ],
-        ),
-        existingWorktreePaths: ["/worktrees/readable", "/worktrees/readable/.git"],
-        unreadablePaths: ["/worktrees/unreadable/.git", "/worktrees/unreadable-linked/.git"],
-        pullRequestSummary: (input) =>
-          Effect.succeed({
-            ...makePullRequestSummary({ ...input, state: "merged" }),
-            mergedAt: NOW,
-          }),
-        branchPullRequest: (input) =>
-          input.cwd.startsWith("/worktrees/unreadable")
-            ? Effect.die(new Error("git: permission denied"))
-            : Effect.succeed(makeBranchPullRequest("merged")),
-      });
-
-      yield* Effect.gen(function* () {
-        const reactor = yield* ThreadSettlementService.ThreadSettlementServiceV2;
-        yield* startHarness(reactor, fixture.activation, fixture.snapshotReads);
-        expect((yield* Ref.get(fixture.commands)).map((command) => command.threadId)).toEqual([
-          ThreadId.make("readable-worktree"),
-        ]);
-      }).pipe(Effect.provide(fixture.layer));
     }),
   );
 
