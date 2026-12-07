@@ -333,6 +333,7 @@ const cancelBackgroundOnlyTask = (
           parentNodeId: parentRun.rootNodeId!,
           task: "Review the change",
           modelSelection,
+          agentExecutionIntent: { modelSelection },
           runtimeMode: "full-access",
           interactionMode: "default",
           completionWake: "always",
@@ -579,7 +580,14 @@ const cancelBackgroundOnlyTask = (
             ...scope,
             thread: { ...scope.thread!, threadId: task.childThreadId! },
           };
-          const delegated = yield* service.delegateTask(childScope, { task: "Reply OK." });
+          const delegated = yield* service.delegateTask(childScope, {
+            task: "Reply OK.",
+            target: {
+              providerInstanceId: instanceId,
+              model: modelSelection.model,
+              options: modelSelection.options,
+            },
+          });
           assert.equal(delegated.status, "starting");
           return undefined;
         }
