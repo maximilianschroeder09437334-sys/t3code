@@ -184,13 +184,10 @@ export interface ThreadManagementSendInput {
   readonly mode: ThreadManagementSendMode;
   /** Start a new provider session; the orchestrator queues it instead of steering. */
   readonly freshContext?: boolean;
-<<<<<<< HEAD
   /** An agent's reason to wake an idle target instead of holding its message. */
   readonly urgentReason?: string;
-=======
   /** Ask the run for a result as data matching this JSON Schema; it is queued, never steered. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>>;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
 }
@@ -217,18 +214,16 @@ export interface ThreadManagementWaitInput {
    */
   readonly untilDelegatedWorkSettled?: boolean;
   /**
-<<<<<<< HEAD
    * The waiter's own delegated task on `threadId`: the wait follows the task's current child
    * across handoffs and answers for the last successor. `runId` names a run of `threadId` only;
    * once the task moved on, the wait follows the successor's latest run instead.
    */
   readonly followTask?: { readonly parentThreadId: ThreadId; readonly taskId: NodeId };
-=======
+  /**
    * Also wait until the run has the result it was asked for. A turn may end without one while
    * its agent waits to be woken, and submit it from a later turn.
    */
   readonly untilOutput?: boolean;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 }
 
 export interface ThreadManagementWaitResult {
@@ -474,14 +469,11 @@ export interface ThreadManagementServiceShape {
   readonly readHandoffRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
   readonly readHandoffChildIds: Orchestrator.OrchestratorV2["Service"]["listAppOwnedChildThreadIds"];
   readonly getThreadRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
-<<<<<<< HEAD
   readonly takeoverThread: Orchestrator.OrchestratorV2["Service"]["takeoverThread"];
   readonly forwardTakeoverResult: Orchestrator.OrchestratorV2["Service"]["forwardTakeoverResult"];
-=======
   readonly getWorkspaceMoveBlocker: Orchestrator.OrchestratorV2["Service"]["getWorkspaceMoveBlocker"];
   readonly hasUnsettledCheckpointCapture: Orchestrator.OrchestratorV2["Service"]["hasUnsettledCheckpointCapture"];
   readonly awaitActiveSteerDelivery: Orchestrator.OrchestratorV2["Service"]["awaitActiveSteerDelivery"];
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, Orchestrator.OrchestratorV2Error>;
@@ -641,7 +633,6 @@ function latestRun(
   return projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
-<<<<<<< HEAD
 /**
  * The answer of a thread rolled back past all its work, with nothing left running: its latest
  * run. Nothing will run or record a result there again. Undefined while it has work or a result.
@@ -654,22 +645,6 @@ function rolledBackPastWork(
     ? latestRun(records)
     : undefined;
 }
-
-function latestRestartContinuation(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  run: OrchestrationV2Run,
-): OrchestrationV2Run {
-  let current = run;
-  for (let hops = 0; hops < runs.length; hops++) {
-    const next = runs.find((candidate) => candidate.restartContinuationOfRunId === current.id);
-    if (next === undefined) break;
-    current = next;
-  }
-  return current;
-}
-
-=======
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 export function latestActiveRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs">,
 ): OrchestrationV2Run | undefined {
@@ -1061,26 +1036,6 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     // A fresh send, or one that asks for a result, never joins a running turn.
     const startsNewTurn = input.freshContext === true || input.outputSchema !== undefined;
-    const mode =
-      startsNewTurn && (input.mode === "steer" || input.mode === "restart") ? "queue" : input.mode;
-    const target =
-      mode === "queue"
-        ? { ...(yield* getProjectThreadRecords(input, [])), runs: [], providerTurns: [] }
-        : yield* getProjectThreadRecords(input, ["runs", "providerTurns"]);
-    if (target.thread.archivedAt !== null) {
-      return yield* new ThreadManagementThreadArchivedError({
-        threadId: input.threadId,
-      });
-    }
-<<<<<<< HEAD
-    const steerableRun = latestSteerableRun(target);
-    if (input.expectedRunId !== undefined && steerableRun?.id !== input.expectedRunId) {
-      return yield* new ThreadManagementNoSteerableRunError({
-        threadId: input.threadId,
-        mode: "steer",
-      });
-    }
-    // A fresh send never joins a running turn, so it needs none to steer or restart.
     // Another agent's message never waits behind the target's turn: a queued one is delivered
     // like an automatic one, which steers active work and starts an idle thread. A person's
     // sends and scheduled deliveries keep the mode they asked for.
@@ -1088,26 +1043,29 @@ const make = Effect.gen(function* () {
       input.mode === "queue" &&
       input.createdBy !== "user" &&
       input.scheduledTaskId === undefined &&
-      !input.freshContext;
+      !startsNewTurn;
     const mode =
-      input.freshContext && (input.mode === "steer" || input.mode === "restart")
+      startsNewTurn && (input.mode === "steer" || input.mode === "restart")
         ? "queue"
         : agentQueuedSend
           ? "auto"
           : input.mode;
-    const heldNotice =
-      input.urgentReason === undefined || input.senderThreadId === undefined
-        ? undefined
-        : yield* sendersHeldNotice(input, target);
-    // An urgent retry starts its held copy; an urgent resend in other words replaces it.
-    const promotedRun = heldNotice?.userMessageId === input.messageId ? heldNotice : undefined;
-    const replacedRun = promotedRun === undefined ? heldNotice : undefined;
-    const holdWhileIdle =
-      promotedRun === undefined &&
-      mode === "auto" &&
-      steerableRun === undefined &&
-      (yield* holdsAgentNotice(input, target));
-=======
+    const target =
+      mode === "queue" && input.urgentReason === undefined && input.expectedRunId === undefined
+        ? { ...(yield* getProjectThreadRecords(input, [])), runs: [], providerTurns: [] }
+        : yield* getProjectThreadRecords(input, ["runs", "providerTurns"]);
+    if (target.thread.archivedAt !== null) {
+      return yield* new ThreadManagementThreadArchivedError({
+        threadId: input.threadId,
+      });
+    }
+    const steerableRun = mode === "queue" ? undefined : latestSteerableRun(target);
+    if (input.expectedRunId !== undefined && steerableRun?.id !== input.expectedRunId) {
+      return yield* new ThreadManagementNoSteerableRunError({
+        threadId: input.threadId,
+        mode: "steer",
+      });
+    }
     const schemaProblem =
       input.outputSchema === undefined ? null : outputRequestProblem(input.outputSchema, input);
     if (schemaProblem !== null) {
@@ -1116,7 +1074,6 @@ const make = Effect.gen(function* () {
         problem: schemaProblem,
       });
     }
-    const steerableRun = mode === "queue" ? undefined : latestSteerableRun(target);
     const explicitSteer = mode === "steer" || mode === "restart";
     const missingSteeringTarget = explicitSteer && steerableRun === undefined;
     // A command receipt outlives its target turn. Dispatch validates and replays it.
@@ -1126,25 +1083,27 @@ const make = Effect.gen(function* () {
         mode,
       });
     }
-
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+    const heldNotice =
+      input.urgentReason === undefined || input.senderThreadId === undefined
+        ? undefined
+        : yield* sendersHeldNotice(input, target);
+    // An urgent retry starts its held copy; an urgent resend in other words replaces it.
+    const promotedRun = heldNotice?.userMessageId === input.messageId ? heldNotice : undefined;
+    const replacedRun = promotedRun === undefined ? heldNotice : undefined;
+    // A send that asks for a result has a caller waiting, so it is never held.
+    const holdWhileIdle =
+      promotedRun === undefined &&
+      mode === "auto" &&
+      input.outputSchema === undefined &&
+      steerableRun === undefined &&
+      (yield* holdsAgentNotice(input, target));
     let dispatchMode: Extract<
       OrchestrationV2Command,
       { readonly type: "message.dispatch" }
     >["dispatchMode"];
-<<<<<<< HEAD
     if (input.hookContinuationOfRunId !== undefined) {
       dispatchMode = { type: "start_immediately" };
-    } else if (mode === "steer" || mode === "restart") {
-      if (steerableRun === undefined) {
-        return yield* new ThreadManagementNoSteerableRunError({
-          threadId: input.threadId,
-          mode,
-        });
-      }
-=======
-    if (!startsNewTurn && (explicitSteer || mode === "auto") && steerableRun !== undefined) {
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+    } else if (!startsNewTurn && (explicitSteer || mode === "auto") && steerableRun !== undefined) {
       dispatchMode = {
         type: mode === "restart" ? "restart_active" : "steer_active",
         targetRunId: steerableRun.id,
@@ -1159,15 +1118,9 @@ const make = Effect.gen(function* () {
     }
 
     // Turn start would fail on its own after the send reported success; a replay keeps its answer.
-<<<<<<< HEAD
-    // A live steer or a held notice starts no turn, so it needs no workspace.
+    // A live steer, a held notice and a receipt replay without a target turn need no workspace.
     const restoreWorktree = () =>
       worktreeRestore
-=======
-    // A live steer and a receipt replay without a target turn need no workspace.
-    if (!missingSteeringTarget && dispatchMode.type !== "steer_active") {
-      yield* worktreeRestore
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
         .restore(target.thread)
         .pipe(
           Effect.catch((cause) =>
@@ -1182,9 +1135,10 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
-    if (dispatchMode.type !== "steer_active" && !holdWhileIdle) yield* restoreWorktree();
+    if (!missingSteeringTarget && dispatchMode.type !== "steer_active" && !holdWhileIdle) {
+      yield* restoreWorktree();
+    }
 
-<<<<<<< HEAD
     const dispatchMessage = (held: boolean) =>
       dispatch({
         type: "message.dispatch",
@@ -1208,6 +1162,8 @@ const make = Effect.gen(function* () {
         attachments: input.attachments,
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         ...(input.freshContext ? { freshContext: true } : {}),
+        ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
+        ...(mode === "queue" ? { explicitQueue: true as const } : {}),
         ...(held
           ? { dispatchMode: { type: "queue_after_active" } as const, holdWhileIdle: true }
           : { dispatchMode, ...(mode === "auto" ? { deliveryIntent: "auto" as const } : {}) }),
@@ -1257,27 +1213,6 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-=======
-    const dispatched = yield* dispatch({
-      type: "message.dispatch",
-      commandId: input.commandId,
-      threadId: input.threadId,
-      messageId: input.messageId,
-      ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
-      ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
-      ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
-      text: input.text,
-      attachments: input.attachments,
-      ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
-      ...(input.freshContext ? { freshContext: true } : {}),
-      ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
-      dispatchMode,
-      ...(mode === "auto" ? { deliveryIntent: "auto" } : {}),
-      ...(mode === "queue" ? { explicitQueue: true as const } : {}),
-      createdBy: input.createdBy,
-      creationSource: input.creationSource,
-    });
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
     const projection = yield* getProjectThreadRecords(input, ["runs", "messages", "turnItems"], {
       messageIds: [input.messageId],
       runForMessageId: input.messageId,
@@ -1318,7 +1253,6 @@ const make = Effect.gen(function* () {
     const delivery: ThreadManagementSendResult["delivery"] = promotedRun
       ? run.status === "queued"
         ? "queued"
-<<<<<<< HEAD
         : "started"
       : restartedAsNextTurn
         ? "restarted"
@@ -1336,14 +1270,7 @@ const make = Effect.gen(function* () {
       (holdWhileIdle || promotedRun !== undefined) &&
       run.status === "queued" &&
       run.queueHeld === true;
-    return { dispatch: dispatched, projection, message, run, turnItem, delivery, held };
-=======
-        : turnItem.inputIntent === "turn_start"
-          ? "started"
-          : mode === "restart"
-            ? "restarted"
-            : "steered";
-    return { dispatch: dispatched, message, run, turnItem, delivery };
+    return { dispatch: dispatched, message, run, turnItem, delivery, held };
   });
 
   const submitRunOutput: ThreadManagementServiceShape["submitRunOutput"] = Effect.fn(
@@ -1411,7 +1338,6 @@ const make = Effect.gen(function* () {
       value: checked.success,
     });
     return { runId: run.id };
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
   });
 
   const waitForOneThread: ThreadManagementServiceShape["waitForThread"] = Effect.fn(
@@ -1479,21 +1405,7 @@ const make = Effect.gen(function* () {
     });
     const untilDelegatedWorkSettled = input.untilDelegatedWorkSettled === true;
     const delegatedWorkResult = Effect.gen(function* () {
-<<<<<<< HEAD
-      const records = yield* delegatedWorkRecords(input);
-      const rolledBack = rolledBackPastWork(records);
-      if (rolledBack !== undefined) return rolledBack;
-      const progress = delegatedTaskProgress(records);
-      if (progress.state !== "result_available") return undefined;
-      const pending = yield* orchestrator
-        .delegatedTaskResultPending(input.threadId)
-        .pipe(Effect.mapError(loadError));
-=======
-      const all = yield* getProjectThreadRecords(
-        input,
-        ["runs", "messages", "subagents", "providerThreads"],
-        { messageRoles: ["user"], monitorNotificationsOnly: true },
-      );
+      const all = yield* delegatedWorkRecords(input);
       // A run's work is its own tasks and the wakes they lead to, not what a message sent to the
       // thread after it started: that would hold it until the whole queue drains. A later run
       // counts when it continues a counted run or received a counted run's task results; one a
@@ -1552,7 +1464,6 @@ const make = Effect.gen(function* () {
               .delegatedTaskResultPending(input.threadId)
               .pipe(Effect.mapError(loadError))
           : yield* orchestrator.restartContinuationPending(progress.resultRun);
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
       return pending ? undefined : progress.resultRun;
     });
     const evaluate = Effect.fn("orchestrationV2.threadManagement.evaluate")(function* (
@@ -2540,14 +2451,11 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-<<<<<<< HEAD
     takeoverThread: orchestrator.takeoverThread,
     forwardTakeoverResult: orchestrator.forwardTakeoverResult,
-=======
     getWorkspaceMoveBlocker: orchestrator.getWorkspaceMoveBlocker,
     hasUnsettledCheckpointCapture: orchestrator.hasUnsettledCheckpointCapture,
     awaitActiveSteerDelivery: orchestrator.awaitActiveSteerDelivery,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
     getThreadProjection,
     getCheckpointContext,
     getThreadSnapshot,

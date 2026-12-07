@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import {
   CurrentHandoffProviderStart,
   HandoffProviderSessionWrite,
@@ -10,10 +9,8 @@ import {
   intentRunsUserPick,
   withAdvertisedDefaultEffort,
 } from "./AgentModelPolicy.ts";
-=======
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -66,18 +63,14 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-<<<<<<< HEAD
 import * as HookRegistry from "../hooks/HookRegistry.ts";
 import * as HookStagingManager from "../hooks/HookStagingManager.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
-import { makeRestoreMissingWorktree } from "../workspace/restoreMissingWorktree.ts";
-=======
 import {
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as EventSink from "./EventSink.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
@@ -102,7 +95,6 @@ import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
-<<<<<<< HEAD
 import * as EffectOutbox from "./EffectOutbox.ts";
 import {
   CONTEXT_HANDOFF_NUDGE,
@@ -114,10 +106,7 @@ import {
   contextNoticeSteerMessageId,
 } from "./ContextRollover.ts";
 import { isUsageBudgetNotice } from "../usage/UsageBudgetNoticeText.ts";
-import { unsentManualContinuationSource } from "./manualContinuation.ts";
-=======
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
@@ -1530,7 +1519,12 @@ export const layer: Layer.Layer<
         checkpointScope,
         sourceOrdinalWithinScope,
       });
-<<<<<<< HEAD
+      const brokenNativeThread = providerThread.status === "error";
+      // Opened without the broken native id, a session that was not live starts fresh.
+      const opensFreshSession =
+        brokenNativeThread &&
+        providerThread.nativeThreadRef !== null &&
+        !(yield* providerSessions.isLive(providerSessionId));
       const sourceId = projection.thread.handoffSourceThreadId;
       const pair =
         sourceId === undefined
@@ -1548,37 +1542,10 @@ export const layer: Layer.Layer<
       const sessionResult = yield* Effect.result(
         providerSessions
           .open({
-            threadId: projection.thread.id,
-            providerSessionId,
-            modelSelection: run.modelSelection,
-            runtimePolicy: providerRuntimePolicy,
-            ...(existingSessionProjection === undefined
-              ? {}
-              : { resumeFromSession: existingSessionProjection }),
-            ...(providerThread.nativeThreadRef?.nativeId == null
-              ? {}
-              : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
-            ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
-              ? {}
-              : {
-                  initialProviderItemIdentityVersion:
-                    providerThread.nativeMetadata.itemIdentityVersion,
-                }),
-          })
-          .pipe(Effect.provideService(HandoffProviderSessionWrite, handoffWrite)),
-=======
-      const brokenNativeThread = providerThread.status === "error";
-      // Opened without the broken native id, a session that was not live starts fresh.
-      const opensFreshSession =
-        brokenNativeThread &&
-        providerThread.nativeThreadRef !== null &&
-        !(yield* providerSessions.isLive(providerSessionId));
-      const sessionResult = yield* Effect.result(
-        providerSessions.open({
           threadId: projection.thread.id,
           providerSessionId,
           modelSelection: run.modelSelection,
-          runtimePolicy: resolvedRuntimePolicy,
+          runtimePolicy: providerRuntimePolicy,
           expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
           ...(existingSessionProjection === undefined
             ? {}
@@ -1592,8 +1559,8 @@ export const layer: Layer.Layer<
                 initialProviderItemIdentityVersion:
                   providerThread.nativeMetadata.itemIdentityVersion,
               }),
-        }),
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+          })
+          .pipe(Effect.provideService(HandoffProviderSessionWrite, handoffWrite)),
       );
       if (sessionResult._tag === "Failure") {
         const failure = sessionResult.failure;
@@ -2525,12 +2492,8 @@ export const layer: Layer.Layer<
                 providerThread,
                 threadId: projection.thread.id,
                 modelSelection: run.modelSelection,
-<<<<<<< HEAD
                 runtimePolicy: providerRuntimePolicy,
-=======
-                runtimePolicy: resolvedRuntimePolicy,
                 importedNativeSession,
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
               }),
         );
         if (resumed._tag === "Success") {
@@ -2539,17 +2502,12 @@ export const layer: Layer.Layer<
           resumedHandoffContext = context;
           resumedRetryHandoff = yield* prepareRetryHandoff(context);
           const fits = yield* deliverContextHandoffs({
-<<<<<<< HEAD
-            handoffs: [...handoffs, ...resumedRetryHandoff],
+            handoffs: [...handoffs, ...resumedRetryHandoff.handoffs],
             providerThread: {
               ...resumed.success,
               id: providerThread.id,
               contextUsage: context.handoffUsage,
             },
-=======
-            handoffs: [...handoffs, ...resumedRetryHandoff.handoffs],
-            providerThread: { ...resumed.success, id: providerThread.id },
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
             budget: context.budget,
             deferInline: slashCommand,
             alreadyDeliveredItemIds: context.deliveredItemIds,
@@ -2952,7 +2910,6 @@ export const layer: Layer.Layer<
           ],
         });
       });
-<<<<<<< HEAD
       let rolloverContext = "";
       if (
         !goalCommand &&
@@ -3060,7 +3017,6 @@ export const layer: Layer.Layer<
             .filter((part) => part !== "")
             .join("\n\n");
       }
-=======
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
@@ -3071,7 +3027,6 @@ export const layer: Layer.Layer<
         deliveredItemIds,
         retryHandoff,
       };
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
@@ -3101,14 +3056,6 @@ export const layer: Layer.Layer<
             sideChatHandoff === undefined || compact || slashCommand
               ? ""
               : sideChatHandoff.summaryText;
-<<<<<<< HEAD
-          const context = [
-            delivery.context,
-            sideChatContext,
-            restartNote,
-            compact ? "" : rolloverContext,
-          ]
-=======
           // Record inline handoffs before startTurn so an immediate dropped terminal can restore them.
           inlineDeliveredHandoffs = [
             ...delivery.inlineHandoffs.map((handoff) =>
@@ -3118,15 +3065,18 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+          const context = [
+            delivery.context,
+            sideChatContext,
+            restartNote,
+            compact ? "" : rolloverContext,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
           const startInput = noteContinuation ? promptedInput : turnInput;
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
-<<<<<<< HEAD
           const sessionWrite =
             handoffWrite === undefined
               ? undefined
@@ -3173,7 +3123,6 @@ export const layer: Layer.Layer<
                 cause: "Handoff admission unavailable.",
               });
           }
-=======
           const missedAttachments =
             compact || slashCommand
               ? []
@@ -3187,7 +3136,6 @@ export const layer: Layer.Layer<
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
           const text = slashCommand ? userText : withInlineContext(context, requestText);
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
@@ -3277,19 +3225,6 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-<<<<<<< HEAD
-      const deliverySession =
-        projection.thread.handoffSourceThreadId === undefined &&
-        projection.thread.handoffTransfer === undefined &&
-        effectiveHandoffs.length === 0 &&
-        retryHandoff.length === 0 &&
-        sideChatHandoff === undefined &&
-        rolloverContext === "" &&
-        restartNote === "" &&
-        !noteContinuation
-          ? session
-          : makeDeliverySession(session, startWithHandoffs);
-=======
       // The start, not the resume, found the native session gone (resume was skipped for a loaded
       // thread), and nothing was prompted. Recover as a failed resume does, within this run.
       const recoverLostNativeSession = Effect.fn(
@@ -3403,10 +3338,14 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
->>>>>>> 026cb37ba97241113ac20dc11849747393c3e640
+      // A handoff successor needs its start admitted, and a context notice is only known by now.
+      const deliverySession =
+        carriesPendingContext ||
+        projection.thread.handoffSourceThreadId !== undefined ||
+        projection.thread.handoffTransfer !== undefined ||
+        rolloverContext !== ""
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
