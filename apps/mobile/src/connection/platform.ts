@@ -24,7 +24,7 @@ import * as MobileStorage from "../persistence/mobile-storage";
 import { appAtomRegistry } from "../state/atom-registry";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import { createMobileNetworkState } from "./network-state";
-import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
+import { mobileApplicationActiveWakeup, type MobileApplicationActiveWakeup } from "./app-state-wakeups";
 import * as ConnectionStorage from "./storage";
 
 const mobileNetworkState = createMobileNetworkState({
@@ -39,7 +39,7 @@ const networkPathChanges = mobileNetworkState.networkPathChanges;
 const layerWakeups = Wakeups.layer({
   changes: Stream.mergeAll(
     [
-      Stream.callback<"application-active-long" | "application-background">((queue) =>
+      Stream.callback<MobileApplicationActiveWakeup | "application-background">((queue) =>
         Effect.acquireRelease(
           Effect.gen(function* () {
             const nowMs = yield* Clock.currentTimeMillis;
@@ -47,6 +47,7 @@ const layerWakeups = Wakeups.layer({
             return AppState.addEventListener("change", (state) => {
               if (state === "background") {
                 backgroundedAtMs = Date.now();
+                Queue.offerUnsafe(queue, "application-background");
                 return;
               }
               if (state === "active") {
