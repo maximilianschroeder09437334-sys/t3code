@@ -8787,6 +8787,7 @@
   "feb74aaaa671c005": "Ten czas uśpienia już minął. Wybierz inny czas.",
   "9fc9c45ad6a9bd17": "Działanie na wątku niedostępne",
   "c09ae2eda0c0bdb5": "To połączenie nie może zmieniać jednego lub więcej wybranych wątków.",
+  "77f7840b6dd6eb8a": "Nie udało się zmienić powiadomień wątku",
   "b80b9f86f2172c46": "Wszystkie projekty",
   "7f1ecb85ce32596b": "Nie udało się skopiować gałęzi",
   "373e4ba119612e4e": "Nie udało się skopiować identyfikatora wątku",
@@ -10405,6 +10406,7 @@
   "162c2231ff3c1679": "Przeszukiwanie plików obszaru roboczego...",
   "e5dfaa50846e9451": ["Wiadomość do ", ["title"]],
   "3cb31c997484d8aa": "Wiadomość",
+  "23e93b551abba713": "Oczekiwanie na powrót T3...",
   "84f4cf2931251360": "Wyślij opinię, aby odrzucić to żądanie",
   "071b8c1c6ac06f60": "Wyślij wiadomość, aby odrzucić żądanie i przekierować agenta",
   "a3bbbf319e38df99": "Wybierz opcję powyżej",
@@ -10426,7 +10428,9 @@
   "5c0eb4217bb673bd": "Użycie planu ChatGPT",
   "5ccdfad88d67abce": "Ścieżka nawigacyjna wątku",
   "e250dd3ecc9f364a": ["Otwórz nadrzędny wątek: ", ["title"]],
+  "4b06fec62e92b94f": ["Wcześniejsze wątki dla ", ["title"]],
   "8db02b98d4297404": ["Działania wątku dla ", ["title"]],
+  "3a36fe383011f9c0": "Wcześniejsze wątki",
   "6776c8c65bce6d94": [
     "Nowy wątek w ",
     {
@@ -11437,6 +11441,18 @@
   "3156457de567e2e3": "Szybkość czytania na głos",
   "88e63f144acff25e": "Zatrzymaj czytanie",
   "912fdb97fe4427d7": "Anuluj generowanie mowy",
+  "3089619260147ae7": ["Aktualizacja gotowa: ", ["version"]],
+  "bb13948928f4ce11": "Instalowanie…",
+  "00949ac9ba0efb15": "Zainstaluj aktualizację T3",
+  "34c0716e0a543b58": "Zamknij powiadomienie o aktualizacji",
+  "849e1778ea0b64ea": [
+    "Zbudowano ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 uruchomi się ponownie, gdy wątki dojdą do punktu zapisu."
+  ],
   "6f0e108a57a89d78": "Pull requesty niedostępne",
   "41a63028636d3638": "Zaktualizuj serwer T3 Code tego środowiska, aby przeglądać pull requesty.",
   "9d4dd7d1d3c2c1bf": "Zgłoszenia niedostępne",
@@ -11842,6 +11858,7 @@
   "b00acc791a8e0a29": "Powyżej tempa",
   "552e139c0166cffe": "W tempie",
   "e9a32d3bc6c4b17d": "Poniżej tempa",
+  "d0b470b652443ec7": "Budżet tygodniowy",
   "0424f7ef1bbd30f8": "Limity",
   "000eb0d8ff801e9b": "Kontekst",
   "0f31682a17c49180": [["used"], "% w użyciu"],
@@ -12332,7 +12349,6 @@
       }
     ]
   ],
-  "34c0716e0a543b58": "Zamknij powiadomienie o aktualizacji",
   "fb8b1585e3724cda": "Wymagana ręczna aktualizacja",
   "9d12409279d83ea5": ["Nie udało się uruchomić skryptu \\\"", ["name"], "\\\"."],
   "0a58171324dc365f": "Nie udało się otworzyć podglądu",
@@ -13200,7 +13216,6 @@
   "fe07417ad744e88c": "Dostęp agenta",
   "aef0117743a4cfda": "Włącz centrum urządzeń",
   "3e49cb6102c735e1": "Zezwól agentom na sterowanie urządzeniami",
-  "bb13948928f4ce11": "Instalowanie…",
   "f2a8281b4b9a0ea7": "Instalowanie centrum urządzeń…",
   "6167b12a3a0fa3de": "Uruchamianie centrum urządzeń…",
   "ddca2d2d63ab2f5e": "Aktualizowanie centrum urządzeń…",
@@ -14294,7 +14309,6 @@
   "ee4d104c54e60bd3": "Agenci",
   "179565d65b7426ab": "Dodaj więcej agentów",
   "df94c015517e1027": "Skonfiguruj agenta",
-  "1f8486f9b5a75976": "Nie udało się zapisać dostępu do użycia",
   "76b95046237ec3d3": ["Nie udało się sprawdzić projektów. ", ["error"]],
   "9af3044441db5f02": [
     [
@@ -14442,17 +14456,6 @@
   ],
   "41c978af6006ea19": "Więcej agentów w rejestrze ACP",
   "2e2db5059c528f47": "Przeglądaj",
-  "53d6f3510e1d2505": "Zaimportuj swoje projekty",
-  "01c6bbc1f4d6794d": [
-    "T3 Code może odczytać historię sesji ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", aby znaleźć foldery, w których pracowano, oraz ich zdalne repozytoria git."
-  ],
-  "f38cfff76578bff1": "Znajdź moje projekty",
-  "1c90379ba4454864": "Pokaż też moje statystyki użycia z tych agentów, co może odczytać ich dane logowania w celu sprawdzenia limitów",
   "2b05cda909713662": [
     "Przeglądanie ",
     {
@@ -19703,8 +19706,6 @@
   "2ae162803828606a": "Status",
   "c2beebce85252a36": "Nazwa wyświetlana",
   "502e1de56ce98af5": "Etykieta instancji",
-  "9cd256a649ccf009": "Dostęp do użycia",
-  "8b47a54db7cec7b7": ["Dostęp do użycia dla ", ["provider"]],
   "35ec87449559ba42": "Konfiguracja",
   "7785b9c923092c58": "Runtime",
   "245c4473a9c5c88f": "Modele",
@@ -20122,6 +20123,16 @@
   "6793112a0a873441": "Zarządzaj kluczem",
   "172bd168010e1783": "Żaden model mowy nie pasuje.",
   "15cf1e5f6faf65ee": "Żaden głos nie pasuje.",
+  "e53efea34895f488": "Aktualizacja gotowa",
+  "e59368d09e0a8667": "Aktualizacja już trwa. T3 uruchomi się ponownie po jej zakończeniu.",
+  "efe92e6d06857b56": [
+    "Zbudowano ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 uruchomi się ponownie, gdy każdy wątek dojdzie do punktu zapisu."
+  ],
   "add9fe899cdbb545": "Połącz się z tym środowiskiem, aby zmienić jego nazwę.",
   "b628f596e7e9e45d": "Zaktualizuj T3 Code w tym środowisku, aby zmienić jego nazwę.",
   "d9b307729a2ddeaf": "Nazwa komputera",
@@ -20812,6 +20823,8 @@
   "f636a06002e8be68": "Bezpośrednio",
   "3f661cf6f276edfa": "Przytrzymanie",
   "555bc7814e684f24": "Podwójne naciśnięcie",
+  "0beb4e529824f88b": "Próba na sucho",
+  "b447d6cc43e835b5": "Włączone",
   "99143ca58211f28b": "Ukryj udane",
   "729aee320c60dae6": "Ukryj wszystkie",
   "4163cfa6a394f351": "Zen",
@@ -21004,6 +21017,13 @@
   "f04a742044ab187f": "Zresetuj automatyczne dokańczanie do domyślnego",
   "35529621835469c0": "Każda nowa aktywność automatycznie przywraca wątek.",
   "a615ef88ebb1a9d0": "Bezczynność nie dokańcza wątków z pull requestem. Scalanie i zamykanie nadal to robią.",
+  "f9ad51f91a81d152": [
+    "Odkładaj zakończone wątki delegowane i wątki podagentów, gdy wątek nadrzędny ma wynik i minie ",
+    ["minutes"],
+    " minut bezczynności. Próba na sucho tylko zapisuje je w logu serwera."
+  ],
+  "1db2e300e1440469": "Przywróć domyślne automatyczne odkładanie wątków agentów",
+  "15b70d58b58d0323": "Automatycznie odkładaj wątki agentów",
   "2817cd8f9d90912d": "Generowanie tekstu",
   "2853fd05d87932f7": "Do tytułów wątków i innego generowanego tekstu. Kontrola wersji ma własne ustawienie. Generatory tekstu z sekcji Dostawcy też się tu pojawiają.",
   "539e8eba01e1978b": "Zresetuj model generowania tekstu do domyślnego",
@@ -22891,6 +22911,46 @@
       "v": "v"
     }
   ],
+  "2c6e26d2061b1768": "Nie udało się sprawdzić upstream",
+  "96ae6672e460e753": "Brak dostępnego modelu",
+  "f4a7b5365b28fff4": "Skonfiguruj dostawcę i model, a potem spróbuj ponownie.",
+  "d451a75efcece92c": "Nie udało się uruchomić wątku aktualizacji",
+  "637beebcb5623df9": "Nie udało się wyświetlić punktów przywracania",
+  "0cc9623cd249e04c": "Nie udało się uruchomić wątku cofania",
+  "cb4abdce957e0eaa": "Aktualizacje upstream",
+  "860513f083a5a732": "Porównuje Twoją kopię źródeł T3 Code z upstream. Serwer sprawdza to sam; nic nie jest scalane, dopóki nie uruchomisz wątku aktualizacji.",
+  "0c2929c8027270be": "Sprawdź teraz",
+  "557302853a6fc25b": ["Pokaż wszystkie (", ["count"], ")"],
+  "8a5f76d671eeccff": ["Mniejsze funkcje spoza listy: ", ["count"], "."],
+  "2fbd421139ce3c29": "Wstecz",
+  "db04e41de390d493": "Wróć do punktu przywracania utworzonego przez wątek aktualizacji przed wcześniejszym scaleniem. Wyświetlenie listy niczego nie zmienia; cofnięcie uruchamia wątek, który najpierw pyta.",
+  "dda400c995fa872f": "Cofnij…",
+  "56b86f660c9b8ae6": "Odśwież listę",
+  "a5be7246ebe7a305": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Sprawdzono ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "f5b9c6e66c5f6ff9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Pobrano listę ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "454bb336dd9f898e": "Cofnij",
   "72c93eccca3a0af2": "Nie skonfigurowano żadnych źródeł użycia.",
   "2a942f0bc16dcc63": "Źródło limitów HTTP",
   "d0c48c036ea14b08": [["name"], " · Wyłączony"],
@@ -23037,7 +23097,6 @@
   "d013fecdabd3c75f": "Domyślnie zaczynaj nowe worktree od zdalnego repo",
   "f679a90b37c71003": "Tworzenie",
   "c7dc5fc7033b8b8f": "Gałęzie",
-  "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
   "18600b36873c0a35": "Strona główna T3 Code",
   "aba2fe3ecdb4e1ed": [
@@ -23177,6 +23236,7 @@
   ],
   "5b43574dce682f85": "Wystąpił błąd",
   "f923e3ed6cf7fd31": "Uśpij wątek",
+  "69bfbec70cefa33c": "Pokaż, na co czeka ten wątek",
   "9440a93941cd8f94": "Konfigurowanie",
   "9d97a7f9e1151ede": "Cel",
   "a64bf8a49e0b84ca": "Pracuje",
@@ -23187,8 +23247,10 @@
   "4e2cda7e59c8b279": "Ograniczone",
   "f2c2d92538d121a6": "Niepowodzenie",
   "615d2fdc0a93bb24": "Obudzony",
+  "e2a0cb6ac7489835": "Domknięte",
   "3289313a9cc92802": "Gotowe",
   "915c92ecde05b381": "Oczekujące",
+  "4b4347a583a51a97": "Wymaga Ciebie",
   "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -23350,6 +23412,7 @@
       "v": "v"
     }
   ],
+  "282dabf9ed16ef3f": "Limity użycia: czas do resetu i pozostały procent. Otwórz limity użycia.",
   "c7a96a282279387e": "zaktualizuj T3 Code na tym komputerze",
   "4a537961b4c9ed6d": "niepołączony",
   "b65827a0bb2842d9": "wymaga ręcznej aktualizacji",
@@ -23751,6 +23814,7 @@
   "d147da2eb1172649": ["Jasność: ", ["label"]],
   "acf04563f65f2f57": ["Jasność ", ["value"], "%"],
   "9c015d3d034316cb": "Użyj klawiszy strzałek, aby dostosować zaznaczoną wartość. Przytrzymaj Shift, aby uzyskać większe kroki. Użyj Home i End dla wartości minimalnej i maksymalnej. Naciśnij Tab, aby przełączać się między nasyceniem a jasnością.",
+  "6d09b30dbbaa23cf": "Wybierz datę",
   "81af3d2f7e49ea5b": "Data",
   "4e847f9c1811718f": "Godzina",
   "d1e37949be64f38d": "Zamknij",
@@ -23770,11 +23834,6 @@
   "4e3651869ea68676": "Postęp konfiguracji",
   "e7bc1ae8c3cc7ad1": [["step"], ", krok ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", krok ", ["number"]],
-  "bdce0ad68690fdc1": "Odczytuje historię sesji oraz dane logowania, aby przypisać limity do Twojego konta i zapytać Anthropic o Twoje kredyty resetu.",
-  "693a46777fff9c2c": "Odczytuje bazę danych użycia oraz klucz Go, aby zapytać OpenCode o Twoje limity Go.",
-  "642b2fc0473884a4": "Odczytuje historię konwersacji oraz dane logowania, aby zapytać Google o Twoje limity.",
-  "c28218a21b0c1bc4": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w T3 Code.",
-  "dd05e52097323d6a": "Odczytuje historię sesji.",
   "5012753505e77a68": "Wejście",
   "28b61d66af6934a2": "Odczyt cache",
   "8a51da6d48b38844": "Zapis cache",
@@ -23812,6 +23871,7 @@
   "b7d2b3e87fd73e81": ["Zostało ", ["remaining"], "%"],
   "8916271b7399914a": ["Resetuje się ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Resetuje się ", ["resetsAt"]],
+  "0bed480ef4b7042e": ["Pozostałe kredyty po użyciu: ", ["count"], "."],
   "c517732cc9303a51": "Używanie…",
   "59e6cdf357f52c19": "Linia pokazuje, gdzie byłoby zużycie w równym tempie.",
   "82f94ffdb2c10992": "Wykorzystać kredyt resetu?",
@@ -23891,6 +23951,20 @@
   "748868c96e771b99": "Wybierz środowisko, aby zobaczyć limity.",
   "9f69134e21a5865e": "Wybierz środowisko, aby zobaczyć użycie.",
   "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
+  "d5ae2c67950f7dcb": "Brak użycia Claude Code i Codex",
+  "1e0a913a0f12ccf1": [
+    [
+      "measure",
+      "select",
+      {
+        "weekly": "tygodniowego",
+        "other": "5-godzinnego"
+      }
+    ],
+    " limitu ",
+    ["provider"],
+    " · szacunek"
+  ],
   "fb8d1b27c581abb5": [
     [
       "count",
@@ -23926,16 +24000,39 @@
   "f1c45cccbcfd7a51": "Koszt godzinowy",
   "0c581a229e4b9f18": "Dziennie przetworzone tokeny",
   "49d64133cd934a93": "Koszt dzienny",
+  "183a90ddd3bfba0c": [
+    [
+      "cadence",
+      "select",
+      {
+        "hourly": "Godzinowy",
+        "other": "Dzienny"
+      }
+    ],
+    " udział w limicie ",
+    [
+      "measure",
+      "select",
+      {
+        "weekly": "tygodniowym",
+        "other": "5-godzinnym"
+      }
+    ]
+  ],
+  "658edac1674e4d9e": "Okres limitu",
   "1970dd579f8318a4": "Przetworzone tokeny",
   "30337227be32fc13": "Wejście z cache",
   "75c9bfc379dc7215": "Wejście bez cache",
   "4d2f2a8680252882": "Wyjście",
   "3871b65032981a52": "Oszczędności cache",
+  "a8329fced97b4854": "Użycie według typu",
+  "0216942f72a480f0": "Użycie według szybkości",
   "d31a081b889a9bd7": "Podział użycia",
   "867635f7b1a0258b": "Godzina",
   "1a0bf0162853daed": "Dzień",
   "25bd58de0aa833fb": "Udział",
   "0aa37dcd9bafb7d8": "Podział użycia w czasie",
+  "08dc595244427f63": "Jak szacowane są limity",
   "59e2cb8caa77614c": [
     "Liczone raz w środowiskach współdzielących katalog transkrypcji: ",
     ["sources"]
@@ -23979,10 +24076,30 @@
     " rekordy bez ceny."
   ],
   "6753deea17e91bf5": "Współdzielone użycie ChatGPT",
+  "9dfc51bf39fa490e": "· szacunek",
+  "72e9658f41c00064": "Tygodniowy",
+  "93512f610e0ccbb8": "5-godzinny",
   "b3481abb98960bd9": "Sumy",
   "8a86175b5560c0b4": "Podział",
   "0a492183a4c7bb3d": "Bez ceny",
   "7853bd9e23f25bb6": "Razem",
+  "129e3d310b7f47c6": "Szacowane na podstawie kosztu według cen API podzielonego przez pojemność pełnego okna. Modele liczą się według ceny API.",
+  "df694ca555218bbc": "Wykryj automatycznie",
+  "8bbf0dbfd6268c79": [
+    "Tygodniowy: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "944cb0a21da09ddb": [
+    "5-godzinny: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "47cecd487098cbf7": "Kalibracja porównuje bieżący odczyt limitu z kosztem widzianym przez T3. Użycie poza tymi środowiskami, np. w aplikacjach Claude lub ChatGPT, zaniża skalibrowane wartości.",
   "873ae13250e5bc5c": "Wszystkie środowiska",
   "e051bdc6c63a0b4b": "Brak połączonych środowisk.",
   "b11af3f3da3d494e": "Sumy są częściowe, dopóki wybrane środowiska się skanują.",

@@ -7861,6 +7861,7 @@
   "feb74aaaa671c005": "That snooze time has passed. Choose another time.",
   "9fc9c45ad6a9bd17": "Thread action unavailable",
   "c09ae2eda0c0bdb5": "This connection cannot change one or more selected threads.",
+  "77f7840b6dd6eb8a": "Could not update thread notifications",
   "b80b9f86f2172c46": "All projects",
   "7f1ecb85ce32596b": "Failed to copy branch",
   "373e4ba119612e4e": "Failed to copy thread ID",
@@ -9301,6 +9302,7 @@
   "162c2231ff3c1679": "Searching workspace files...",
   "e5dfaa50846e9451": ["Message ", ["title"]],
   "3cb31c997484d8aa": "Message",
+  "23e93b551abba713": "Waiting for T3 to come back...",
   "84f4cf2931251360": "Send feedback to decline this request",
   "071b8c1c6ac06f60": "Send a message to decline and redirect the agent",
   "a3bbbf319e38df99": "Choose an option above",
@@ -9322,7 +9324,9 @@
   "5c0eb4217bb673bd": "Using ChatGPT plan",
   "5ccdfad88d67abce": "Thread breadcrumb",
   "e250dd3ecc9f364a": ["Open parent thread: ", ["title"]],
+  "4b06fec62e92b94f": ["Earlier threads for ", ["title"]],
   "8db02b98d4297404": ["Thread actions for ", ["title"]],
+  "3a36fe383011f9c0": "Earlier threads",
   "6776c8c65bce6d94": [
     "New thread in ",
     {
@@ -10261,6 +10265,19 @@
   "3156457de567e2e3": "Read-aloud speed",
   "88e63f144acff25e": "Stop reading",
   "912fdb97fe4427d7": "Cancel speech generation",
+  "3089619260147ae7": ["Update ready: ", ["version"]],
+  "bb13948928f4ce11": "Installing…",
+  "00949ac9ba0efb15": "Install T3 update",
+  "34c0716e0a543b58": "Dismiss update notice",
+  "849e1778ea0b64ea": [
+    "Built",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 restarts once threads reach a save point."
+  ],
   "6f0e108a57a89d78": "Pull requests unavailable",
   "41a63028636d3638": "Update this environment's T3 Code server to browse pull requests.",
   "9d4dd7d1d3c2c1bf": "Issues unavailable",
@@ -10653,6 +10670,7 @@
   "b00acc791a8e0a29": "Ahead of pace",
   "552e139c0166cffe": "On pace",
   "e9a32d3bc6c4b17d": "Under pace",
+  "d0b470b652443ec7": "Weekly budget",
   "0424f7ef1bbd30f8": "Limits",
   "000eb0d8ff801e9b": "Context",
   "0f31682a17c49180": [["used"], "% used"],
@@ -11127,7 +11145,6 @@
       }
     ]
   ],
-  "34c0716e0a543b58": "Dismiss update notice",
   "fb8b1585e3724cda": "Manual update required",
   "9d12409279d83ea5": ["Failed to run script \"", ["name"], "\"."],
   "0a58171324dc365f": "Could not open preview",
@@ -11949,7 +11966,6 @@
   "fe07417ad744e88c": "Agent access",
   "aef0117743a4cfda": "Enable device hub",
   "3e49cb6102c735e1": "Allow agents to control devices",
-  "bb13948928f4ce11": "Installing…",
   "f2a8281b4b9a0ea7": "Installing device hub…",
   "6167b12a3a0fa3de": "Starting device hub…",
   "ddca2d2d63ab2f5e": "Updating device hub…",
@@ -12984,7 +13000,6 @@
   "ee4d104c54e60bd3": "Agents",
   "179565d65b7426ab": "Add more agents",
   "df94c015517e1027": "Set up an agent",
-  "1f8486f9b5a75976": "Could not save usage access",
   "76b95046237ec3d3": ["Could not check projects. ", ["error"]],
   "9af3044441db5f02": [
     [
@@ -13102,17 +13117,6 @@
   ],
   "41c978af6006ea19": "More agents in the ACP Registry",
   "2e2db5059c528f47": "Browse",
-  "53d6f3510e1d2505": "Bring in your projects",
-  "01c6bbc1f4d6794d": [
-    "T3 Code can read your ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " session history to find the folders you worked in, and their git remotes."
-  ],
-  "f38cfff76578bff1": "Find my projects",
-  "1c90379ba4454864": "Also show my usage stats from these agents, which can read their sign-in to check limits",
   "2b05cda909713662": [
     "Looking for projects in your ",
     {
@@ -18037,8 +18041,6 @@
   "2ae162803828606a": "Status",
   "c2beebce85252a36": "Display name",
   "502e1de56ce98af5": "Instance label",
-  "9cd256a649ccf009": "Usage access",
-  "8b47a54db7cec7b7": ["Usage access for ", ["provider"]],
   "35ec87449559ba42": "Setup",
   "7785b9c923092c58": "Runtime",
   "245c4473a9c5c88f": "Models",
@@ -18454,6 +18456,17 @@
   "6793112a0a873441": "Manage key",
   "172bd168010e1783": "No speech model matches.",
   "15cf1e5f6faf65ee": "No voice matches.",
+  "e53efea34895f488": "Update ready",
+  "e59368d09e0a8667": "An update is already running. T3 restarts when it is done.",
+  "efe92e6d06857b56": [
+    "Built",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 restarts once every thread has reached a save point."
+  ],
   "add9fe899cdbb545": "Connect to this environment to rename it.",
   "b628f596e7e9e45d": "Update T3 Code on this environment to rename it.",
   "d9b307729a2ddeaf": "Machine name",
@@ -19124,6 +19137,8 @@
   "f636a06002e8be68": "Direct",
   "3f661cf6f276edfa": "Hold",
   "555bc7814e684f24": "Double press",
+  "0beb4e529824f88b": "Dry run",
+  "b447d6cc43e835b5": "On",
   "99143ca58211f28b": "Hide successful",
   "729aee320c60dae6": "Hide all",
   "4163cfa6a394f351": "Zen",
@@ -19314,6 +19329,13 @@
   "f04a742044ab187f": "Reset auto-settle to default",
   "35529621835469c0": "Any new activity un-settles a thread automatically.",
   "a615ef88ebb1a9d0": "Inactivity does not settle threads with a pull request. Merge and close still do.",
+  "f9ad51f91a81d152": [
+    "Settle finished delegated and subagent threads once their parent has the result and ",
+    ["minutes"],
+    " idle minutes pass. Dry run only logs them on the server."
+  ],
+  "1db2e300e1440469": "Reset auto-settle agent threads to default",
+  "15b70d58b58d0323": "Auto-settle agent threads",
   "2817cd8f9d90912d": "Text generation",
   "2853fd05d87932f7": "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
   "539e8eba01e1978b": "Reset text generation model to default",
@@ -21103,6 +21125,48 @@
       "v": "v"
     }
   ],
+  "2c6e26d2061b1768": "Could not check upstream",
+  "96ae6672e460e753": "No model available",
+  "f4a7b5365b28fff4": "Set up a provider and model, then try again.",
+  "d451a75efcece92c": "Could not start the update thread",
+  "637beebcb5623df9": "Could not list rollback points",
+  "0cc9623cd249e04c": "Could not start the go-back thread",
+  "cb4abdce957e0eaa": "Upstream updates",
+  "860513f083a5a732": "Compares your T3 Code source checkout with upstream. The server checks on its own; nothing is merged until you start the update thread.",
+  "0c2929c8027270be": "Check now",
+  "557302853a6fc25b": ["Show all ", ["count"]],
+  "8a5f76d671eeccff": [["count"], " smaller features not listed."],
+  "2fbd421139ce3c29": "Go back",
+  "db04e41de390d493": "Go back to a rollback point the update thread made before an earlier merge. Listing is read-only; going back starts a thread that asks first.",
+  "dda400c995fa872f": "Go back…",
+  "56b86f660c9b8ae6": "Refresh list",
+  "a5be7246ebe7a305": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Checked",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "f5b9c6e66c5f6ff9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Listed",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "454bb336dd9f898e": "Go back",
   "72c93eccca3a0af2": "No usage sources configured.",
   "2a942f0bc16dcc63": "HTTP quota source",
   "d0c48c036ea14b08": [["name"], " · Disabled"],
@@ -21246,7 +21310,6 @@
   "d013fecdabd3c75f": "Start new worktrees from remote by default",
   "f679a90b37c71003": "Creation",
   "c7dc5fc7033b8b8f": "Branches",
-  "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
   "18600b36873c0a35": "T3 Code home",
   "aba2fe3ecdb4e1ed": [
@@ -21337,6 +21400,7 @@
   ],
   "5b43574dce682f85": "Error occurred",
   "f923e3ed6cf7fd31": "Snooze thread",
+  "69bfbec70cefa33c": "Show what this thread is waiting on",
   "9440a93941cd8f94": "Setting up",
   "9d97a7f9e1151ede": "Goal",
   "a64bf8a49e0b84ca": "Working",
@@ -21347,8 +21411,10 @@
   "4e2cda7e59c8b279": "Limited",
   "f2c2d92538d121a6": "Failed",
   "615d2fdc0a93bb24": "Woke",
+  "e2a0cb6ac7489835": "Wrapped up",
   "3289313a9cc92802": "Done",
   "915c92ecde05b381": "Pending",
+  "4b4347a583a51a97": "Needs you",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -21492,6 +21558,7 @@
       "v": "v"
     }
   ],
+  "282dabf9ed16ef3f": "Usage limits: time until reset and percentage remaining. Open usage limits.",
   "c7a96a282279387e": "update T3 Code on that machine",
   "4a537961b4c9ed6d": "not connected",
   "b65827a0bb2842d9": "needs a manual update",
@@ -21836,6 +21903,7 @@
   "d147da2eb1172649": [["label"], " brightness"],
   "acf04563f65f2f57": ["Brightness ", ["value"], "%"],
   "9c015d3d034316cb": "Use arrow keys to adjust the focused value. Hold Shift for larger steps. Use Home and End for the minimum and maximum. Press Tab to move between saturation and brightness.",
+  "6d09b30dbbaa23cf": "Choose date",
   "81af3d2f7e49ea5b": "Date",
   "4e847f9c1811718f": "Time",
   "d1e37949be64f38d": "Close",
@@ -21855,11 +21923,6 @@
   "4e3651869ea68676": "Setup progress",
   "e7bc1ae8c3cc7ad1": [["step"], ", step ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", step ", ["number"]],
-  "bdce0ad68690fdc1": "Reads its session history, and its sign-in to match limits to your account and ask Anthropic for your reset credits.",
-  "693a46777fff9c2c": "Reads its usage database, and its Go key to ask OpenCode for your Go limits.",
-  "642b2fc0473884a4": "Reads its conversation history, and its sign-in to ask Google for your limits.",
-  "c28218a21b0c1bc4": "Asks Grok Build for your account's usage, using the API key you gave T3 Code.",
-  "dd05e52097323d6a": "Reads its session history.",
   "5012753505e77a68": "Input",
   "28b61d66af6934a2": "Cache read",
   "8a51da6d48b38844": "Cache write",
@@ -21897,6 +21960,7 @@
   "b7d2b3e87fd73e81": [["remaining"], "% left"],
   "8916271b7399914a": ["Resets ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Resets ", ["resetsAt"]],
+  "0bed480ef4b7042e": ["Credits remaining after use: ", ["count"], "."],
   "c517732cc9303a51": "Using…",
   "59e6cdf357f52c19": "The line is where even spending would be.",
   "82f94ffdb2c10992": "Use a reset credit?",
@@ -21985,6 +22049,21 @@
   "748868c96e771b99": "Select an environment to see limits.",
   "9f69134e21a5865e": "Select an environment to see usage.",
   "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
+  "d5ae2c67950f7dcb": "No Claude Code or Codex usage",
+  "1e0a913a0f12ccf1": [
+    "of the ",
+    ["provider"],
+    " ",
+    [
+      "measure",
+      "select",
+      {
+        "other": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " limit · estimate"
+  ],
   "fb8d1b27c581abb5": [
     [
       "count",
@@ -22016,16 +22095,40 @@
   "f1c45cccbcfd7a51": "Hourly cost",
   "0c581a229e4b9f18": "Daily processed tokens",
   "49d64133cd934a93": "Daily cost",
+  "183a90ddd3bfba0c": [
+    [
+      "cadence",
+      "select",
+      {
+        "hourly": "Hourly",
+        "other": "Daily"
+      }
+    ],
+    " share of ",
+    [
+      "measure",
+      "select",
+      {
+        "other": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " limit"
+  ],
+  "658edac1674e4d9e": "Limit window",
   "1970dd579f8318a4": "Processed tokens",
   "30337227be32fc13": "Cached input",
   "75c9bfc379dc7215": "Uncached input",
   "4d2f2a8680252882": "Output",
   "3871b65032981a52": "Cache savings",
+  "a8329fced97b4854": "Usage by type",
+  "0216942f72a480f0": "Usage by speed",
   "d31a081b889a9bd7": "Usage breakdown",
   "867635f7b1a0258b": "Hour",
   "1a0bf0162853daed": "Day",
   "25bd58de0aa833fb": "Share",
   "0aa37dcd9bafb7d8": "Usage breakdown by time",
+  "08dc595244427f63": "How limits are estimated",
   "59e2cb8caa77614c": [
     "Counted once across environments sharing a transcript directory: ",
     ["sources"]
@@ -22065,10 +22168,30 @@
     " unpriced records."
   ],
   "6753deea17e91bf5": "ChatGPT shared usage",
+  "9dfc51bf39fa490e": "· estimate",
+  "72e9658f41c00064": "Weekly",
+  "93512f610e0ccbb8": "5-hour",
   "b3481abb98960bd9": "Totals",
   "8a86175b5560c0b4": "Breakdown",
   "0a492183a4c7bb3d": "Unpriced",
   "7853bd9e23f25bb6": "Total",
+  "129e3d310b7f47c6": "Estimated from API-priced cost divided by what a full window holds. Models count by their API price.",
+  "df694ca555218bbc": "Detect automatically",
+  "8bbf0dbfd6268c79": [
+    "Weekly: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "944cb0a21da09ddb": [
+    "5-hour: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "47cecd487098cbf7": "Calibration compares the live limit reading with the cost T3 sees. Use outside these environments, such as the Claude or ChatGPT apps, makes calibrated figures read low.",
   "873ae13250e5bc5c": "All environments",
   "e051bdc6c63a0b4b": "No environments connected.",
   "b11af3f3da3d494e": "Totals are partial while selected environments scan.",

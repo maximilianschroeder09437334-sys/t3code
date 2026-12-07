@@ -31,7 +31,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon, TicketIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { Atom } from "effect/reactivity";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -53,7 +53,6 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ResetPlanner } from "./ResetPlanner";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
@@ -342,7 +341,13 @@ export function LimitWindows({
                 {bankedCredits > 0 ? (
                   <span
                     role="img"
-                    aria-label={`${bankedCredits} reset ${bankedCredits === 1 ? "credit" : "credits"} banked`}
+                    aria-label={gt`${plural(
+                      { count: bankedCredits },
+                      {
+                        one: part`${{ count: bankedCredits }} reset credit banked`,
+                        other: part`${{ count: bankedCredits }} reset credits banked`,
+                      },
+                    )}`}
                     className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-foreground"
                   >
                     <TicketIcon className="size-3" aria-hidden />
@@ -351,6 +356,7 @@ export function LimitWindows({
                 ) : null}
                 <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
                   {gt`${{ remaining: remainingPercent(window) }}% left`}
+                </span>
               </span>
               <div className={cn("min-w-0", marker && "pt-6")}>
                 <WindowBar color={color} window={window} now={now} marker={marker} />
@@ -464,6 +470,7 @@ export function ResetCreditDialog({
   readonly onConfirm: () => void;
   readonly disabled?: boolean;
 }) {
+  const gt = useGT();
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogPopup>
@@ -474,7 +481,7 @@ export function ResetCreditDialog({
           <AlertDialogDescription>
             {choice?.confirmDescription}{" "}
             {choice
-              ? `Credits remaining after use: ${Math.max(0, choice.availableCount - 1)}.`
+              ? gt`Credits remaining after use: ${{ count: Math.max(0, choice.availableCount - 1) }}.`
               : ""}
           </AlertDialogDescription>
         </AlertDialogHeader>

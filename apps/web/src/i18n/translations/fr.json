@@ -8058,6 +8058,7 @@
   "feb74aaaa671c005": "Cette heure de report est passée. Choisissez-en une autre.",
   "9fc9c45ad6a9bd17": "Action sur le fil indisponible",
   "c09ae2eda0c0bdb5": "Cette connexion ne peut pas modifier un ou plusieurs des fils sélectionnés.",
+  "77f7840b6dd6eb8a": "Impossible de modifier les notifications du fil",
   "b80b9f86f2172c46": "Tous les projets",
   "7f1ecb85ce32596b": "Échec de la copie de la branche",
   "373e4ba119612e4e": "Échec de la copie de l’ID du fil",
@@ -9510,6 +9511,7 @@
   "162c2231ff3c1679": "Recherche des fichiers de l’espace de travail...",
   "e5dfaa50846e9451": ["Message à ", ["title"]],
   "3cb31c997484d8aa": "Message",
+  "23e93b551abba713": "En attente du retour de T3...",
   "84f4cf2931251360": "Envoyez un commentaire pour refuser cette demande",
   "071b8c1c6ac06f60": "Envoyez un message pour refuser et réorienter l’agent",
   "a3bbbf319e38df99": "Choisissez une option ci-dessus",
@@ -9531,7 +9533,9 @@
   "5c0eb4217bb673bd": "Forfait ChatGPT utilisé",
   "5ccdfad88d67abce": "Fil d’Ariane du fil",
   "e250dd3ecc9f364a": ["Ouvrir le fil parent : ", ["title"]],
+  "4b06fec62e92b94f": ["Fils précédents de ", ["title"]],
   "8db02b98d4297404": ["Actions du fil ", ["title"]],
+  "3a36fe383011f9c0": "Fils précédents",
   "6776c8c65bce6d94": [
     "Nouveau fil dans ",
     {
@@ -10503,6 +10507,18 @@
   "3156457de567e2e3": "Vitesse de lecture à voix haute",
   "88e63f144acff25e": "Arrêter la lecture",
   "912fdb97fe4427d7": "Annuler la génération vocale",
+  "3089619260147ae7": ["Mise à jour prête : ", ["version"]],
+  "bb13948928f4ce11": "Installation…",
+  "00949ac9ba0efb15": "Installer la mise à jour de T3",
+  "34c0716e0a543b58": "Ignorer l’avis de mise à jour",
+  "849e1778ea0b64ea": [
+    "Compilée ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 redémarre dès que les fils atteignent un point de sauvegarde."
+  ],
   "6f0e108a57a89d78": "Pull requests indisponibles",
   "41a63028636d3638": "Mettez à jour le serveur T3 Code de cet environnement pour parcourir les pull requests.",
   "9d4dd7d1d3c2c1bf": "Tickets indisponibles",
@@ -10900,6 +10916,7 @@
   "b00acc791a8e0a29": "En avance sur le rythme",
   "552e139c0166cffe": "Dans le rythme",
   "e9a32d3bc6c4b17d": "En dessous du rythme",
+  "d0b470b652443ec7": "Budget hebdomadaire",
   "0424f7ef1bbd30f8": "Limites",
   "000eb0d8ff801e9b": "Contexte",
   "0f31682a17c49180": [["used"], " % utilisé"],
@@ -11378,7 +11395,6 @@
       }
     ]
   ],
-  "34c0716e0a543b58": "Ignorer l’avis de mise à jour",
   "fb8b1585e3724cda": "Mise à jour manuelle requise",
   "9d12409279d83ea5": ["Échec de l’exécution du script « ", ["name"], " »."],
   "0a58171324dc365f": "Impossible d’ouvrir l’aperçu",
@@ -12234,7 +12250,6 @@
   "fe07417ad744e88c": "Accès des agents",
   "aef0117743a4cfda": "Activer le hub d’appareils",
   "3e49cb6102c735e1": "Autoriser les agents à contrôler les appareils",
-  "bb13948928f4ce11": "Installation…",
   "f2a8281b4b9a0ea7": "Installation du hub d’appareils…",
   "6167b12a3a0fa3de": "Démarrage du hub d’appareils…",
   "ddca2d2d63ab2f5e": "Mise à jour du hub d’appareils…",
@@ -13284,7 +13299,6 @@
   "ee4d104c54e60bd3": "Agents",
   "179565d65b7426ab": "Ajouter d’autres agents",
   "df94c015517e1027": "Configurer un agent",
-  "1f8486f9b5a75976": "Impossible d'enregistrer l'accès à l'utilisation",
   "76b95046237ec3d3": ["Impossible de vérifier les projets. ", ["error"]],
   "9af3044441db5f02": [
     [
@@ -13402,17 +13416,6 @@
   ],
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
-  "53d6f3510e1d2505": "Importez vos projets",
-  "01c6bbc1f4d6794d": [
-    "T3 Code peut lire votre historique de sessions ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " pour trouver les dossiers dans lesquels vous avez travaillé et leurs remotes git."
-  ],
-  "f38cfff76578bff1": "Trouver mes projets",
-  "1c90379ba4454864": "Afficher aussi mes statistiques d’utilisation de ces agents, ce qui peut lire leur connexion pour vérifier les limites",
   "2b05cda909713662": [
     "Recherche de projets dans votre historique ",
     {
@@ -18357,8 +18360,6 @@
   "2ae162803828606a": "Statut",
   "c2beebce85252a36": "Nom affiché",
   "502e1de56ce98af5": "Libellé de l’instance",
-  "9cd256a649ccf009": "Accès à l'utilisation",
-  "8b47a54db7cec7b7": ["Accès à l'utilisation pour ", ["provider"]],
   "35ec87449559ba42": "Configuration",
   "7785b9c923092c58": "Environnement d’exécution",
   "245c4473a9c5c88f": "Modèles",
@@ -18787,6 +18788,16 @@
   "6793112a0a873441": "Gérer la clé",
   "172bd168010e1783": "Aucun modèle vocal ne correspond.",
   "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
+  "e53efea34895f488": "Mise à jour prête",
+  "e59368d09e0a8667": "Une mise à jour est déjà en cours. T3 redémarre une fois qu'elle est terminée.",
+  "efe92e6d06857b56": [
+    "Compilée ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 redémarre une fois que chaque fil a atteint un point de sauvegarde."
+  ],
   "add9fe899cdbb545": "Connectez-vous à cet environnement pour le renommer.",
   "b628f596e7e9e45d": "Mettez à jour T3 Code dans cet environnement pour le renommer.",
   "d9b307729a2ddeaf": "Nom de la machine",
@@ -19465,6 +19476,8 @@
   "f636a06002e8be68": "Immédiat",
   "3f661cf6f276edfa": "Appui long",
   "555bc7814e684f24": "Double appui",
+  "0beb4e529824f88b": "Essai à blanc",
+  "b447d6cc43e835b5": "Activé",
   "99143ca58211f28b": "Masquer les réussis",
   "729aee320c60dae6": "Tout masquer",
   "4163cfa6a394f351": "Zen",
@@ -19655,6 +19668,13 @@
   "f04a742044ab187f": "Réinitialiser la clôture automatique à la valeur par défaut",
   "35529621835469c0": "Toute nouvelle activité rouvre automatiquement un fil clos.",
   "a615ef88ebb1a9d0": "L’inactivité ne clôt pas les fils qui ont une pull request. La fusion et la fermeture le font toujours.",
+  "f9ad51f91a81d152": [
+    "Classe les fils délégués et de sous-agents terminés dès que leur fil parent a le résultat et que ",
+    ["minutes"],
+    " minutes d'inactivité sont passées. L'essai à blanc les note seulement sur le serveur."
+  ],
+  "1db2e300e1440469": "Rétablir le classement automatique des fils d'agents par défaut",
+  "15b70d58b58d0323": "Classer automatiquement les fils d'agents",
   "2817cd8f9d90912d": "Génération de texte",
   "2853fd05d87932f7": "Pour les titres des fils et les autres textes générés. La gestion de versions a son propre paramètre. Les générateurs de texte des Fournisseurs apparaissent aussi ici.",
   "539e8eba01e1978b": "Réinitialiser le modèle de génération de texte à la valeur par défaut",
@@ -21487,6 +21507,46 @@
       "v": "v"
     }
   ],
+  "2c6e26d2061b1768": "Impossible de vérifier upstream",
+  "96ae6672e460e753": "Aucun modèle disponible",
+  "f4a7b5365b28fff4": "Configurez un fournisseur et un modèle, puis réessayez.",
+  "d451a75efcece92c": "Impossible de démarrer le fil de mise à jour",
+  "637beebcb5623df9": "Impossible de lister les points de restauration",
+  "0cc9623cd249e04c": "Impossible de démarrer le fil de retour en arrière",
+  "cb4abdce957e0eaa": "Mises à jour upstream",
+  "860513f083a5a732": "Compare votre copie des sources de T3 Code avec upstream. Le serveur vérifie de lui-même ; rien n'est fusionné tant que vous ne démarrez pas le fil de mise à jour.",
+  "0c2929c8027270be": "Vérifier maintenant",
+  "557302853a6fc25b": ["Tout afficher (", ["count"], ")"],
+  "8a5f76d671eeccff": [["count"], " fonctionnalités mineures non listées."],
+  "2fbd421139ce3c29": "Revenir en arrière",
+  "db04e41de390d493": "Revenez à un point de restauration créé par le fil de mise à jour avant une fusion précédente. Lister ne modifie rien ; revenir en arrière démarre un fil qui demande d'abord.",
+  "dda400c995fa872f": "Revenir en arrière…",
+  "56b86f660c9b8ae6": "Actualiser la liste",
+  "a5be7246ebe7a305": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Vérifié ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "f5b9c6e66c5f6ff9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Listé ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "454bb336dd9f898e": "Revenir en arrière",
   "72c93eccca3a0af2": "Aucune source de suivi de l’utilisation configurée.",
   "2a942f0bc16dcc63": "Source de quotas HTTP",
   "d0c48c036ea14b08": [["name"], " · Désactivé"],
@@ -21633,7 +21693,6 @@
   "d013fecdabd3c75f": "Faire partir les nouveaux worktrees du distant par défaut",
   "f679a90b37c71003": "Création",
   "c7dc5fc7033b8b8f": "Branches",
-  "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
   "18600b36873c0a35": "Accueil T3 Code",
   "aba2fe3ecdb4e1ed": [
@@ -21725,6 +21784,7 @@
   ],
   "5b43574dce682f85": "Une erreur s’est produite",
   "f923e3ed6cf7fd31": "Reporter le fil",
+  "69bfbec70cefa33c": "Afficher ce que ce fil attend",
   "9440a93941cd8f94": "Configuration",
   "9d97a7f9e1151ede": "Objectif",
   "a64bf8a49e0b84ca": "En cours",
@@ -21735,8 +21795,10 @@
   "4e2cda7e59c8b279": "Limité",
   "f2c2d92538d121a6": "Échec",
   "615d2fdc0a93bb24": "Réveillé",
+  "e2a0cb6ac7489835": "Terminé",
   "3289313a9cc92802": "Terminé",
   "915c92ecde05b381": "En attente",
+  "4b4347a583a51a97": "A besoin de vous",
   "231c9f85d96ddef0": ["Ticket ", ["key"], " : ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -21880,6 +21942,7 @@
       "v": "v"
     }
   ],
+  "282dabf9ed16ef3f": "Limites d'utilisation : temps avant réinitialisation et pourcentage restant. Ouvrir les limites d'utilisation.",
   "c7a96a282279387e": "mettez à jour T3 Code sur cette machine",
   "4a537961b4c9ed6d": "non connecté",
   "b65827a0bb2842d9": "nécessite une mise à jour manuelle",
@@ -22231,6 +22294,7 @@
   "d147da2eb1172649": ["Luminosité de ", ["label"]],
   "acf04563f65f2f57": ["Luminosité ", ["value"], " %"],
   "9c015d3d034316cb": "Utilisez les flèches pour ajuster la valeur active. Maintenez Shift pour des pas plus grands. Utilisez Home et End pour le minimum et le maximum. Appuyez sur Tab pour passer de la saturation à la luminosité.",
+  "6d09b30dbbaa23cf": "Choisir la date",
   "81af3d2f7e49ea5b": "Date",
   "4e847f9c1811718f": "Heure",
   "d1e37949be64f38d": "Fermer",
@@ -22250,11 +22314,6 @@
   "4e3651869ea68676": "Progression de la configuration",
   "e7bc1ae8c3cc7ad1": [["step"], ", étape ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", étape ", ["number"]],
-  "bdce0ad68690fdc1": "Lit son historique de sessions, ainsi que sa connexion pour rattacher les limites à votre compte et demander à Anthropic vos crédits de réinitialisation.",
-  "693a46777fff9c2c": "Lit sa base de données d’utilisation, ainsi que sa clé Go pour demander à OpenCode vos limites Go.",
-  "642b2fc0473884a4": "Lit son historique de conversations, ainsi que sa connexion pour demander à Google vos limites.",
-  "c28218a21b0c1bc4": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à T3 Code.",
-  "dd05e52097323d6a": "Lit son historique de sessions.",
   "5012753505e77a68": "Entrée",
   "28b61d66af6934a2": "Lecture du cache",
   "8a51da6d48b38844": "Écriture du cache",
@@ -22292,6 +22351,7 @@
   "b7d2b3e87fd73e81": [["remaining"], " % restant"],
   "8916271b7399914a": ["Réinitialisation ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Réinitialisation ", ["resetsAt"]],
+  "0bed480ef4b7042e": ["Crédits restants après utilisation : ", ["count"], "."],
   "c517732cc9303a51": "Utilisation…",
   "59e6cdf357f52c19": "La ligne indique où en serait une consommation régulière.",
   "82f94ffdb2c10992": "Utiliser un crédit de réinitialisation ?",
@@ -22380,6 +22440,21 @@
   "748868c96e771b99": "Sélectionnez un environnement pour voir les limites.",
   "9f69134e21a5865e": "Sélectionnez un environnement pour voir l’utilisation.",
   "451292eabe8e5d5a": [["environment"], " : ", ["error"]],
+  "d5ae2c67950f7dcb": "Aucune utilisation de Claude Code ou Codex",
+  "1e0a913a0f12ccf1": [
+    "de la limite ",
+    [
+      "measure",
+      "select",
+      {
+        "weekly": "hebdomadaire",
+        "other": "sur 5 heures"
+      }
+    ],
+    " de ",
+    ["provider"],
+    " · estimation"
+  ],
   "fb8d1b27c581abb5": [
     [
       "count",
@@ -22411,16 +22486,40 @@
   "f1c45cccbcfd7a51": "Coût par heure",
   "0c581a229e4b9f18": "Tokens traités par jour",
   "49d64133cd934a93": "Coût par jour",
+  "183a90ddd3bfba0c": [
+    "Part ",
+    [
+      "cadence",
+      "select",
+      {
+        "hourly": "horaire",
+        "other": "quotidienne"
+      }
+    ],
+    " de la limite ",
+    [
+      "measure",
+      "select",
+      {
+        "weekly": "hebdomadaire",
+        "other": "sur 5 heures"
+      }
+    ]
+  ],
+  "658edac1674e4d9e": "Période de la limite",
   "1970dd579f8318a4": "Tokens traités",
   "30337227be32fc13": "Entrée en cache",
   "75c9bfc379dc7215": "Entrée hors cache",
   "4d2f2a8680252882": "Sortie",
   "3871b65032981a52": "Économies de cache",
+  "a8329fced97b4854": "Utilisation par type",
+  "0216942f72a480f0": "Utilisation par vitesse",
   "d31a081b889a9bd7": "Répartition de l’utilisation",
   "867635f7b1a0258b": "Heure",
   "1a0bf0162853daed": "Jour",
   "25bd58de0aa833fb": "Part",
   "0aa37dcd9bafb7d8": "Répartition de l’utilisation dans le temps",
+  "08dc595244427f63": "Comment les limites sont estimées",
   "59e2cb8caa77614c": [
     "Compté une seule fois pour les environnements qui partagent un répertoire de transcriptions : ",
     ["sources"]
@@ -22460,10 +22559,30 @@
     " enregistrements sans prix."
   ],
   "6753deea17e91bf5": "Utilisation partagée ChatGPT",
+  "9dfc51bf39fa490e": "· estimation",
+  "72e9658f41c00064": "Hebdomadaire",
+  "93512f610e0ccbb8": "5 heures",
   "b3481abb98960bd9": "Totaux",
   "8a86175b5560c0b4": "Répartition",
   "0a492183a4c7bb3d": "Sans prix",
   "7853bd9e23f25bb6": "Total",
+  "129e3d310b7f47c6": "Estimé à partir du coût au tarif de l'API divisé par ce qu'une fenêtre complète contient. Les modèles comptent selon leur tarif d'API.",
+  "df694ca555218bbc": "Détecter automatiquement",
+  "8bbf0dbfd6268c79": [
+    "Hebdomadaire : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "944cb0a21da09ddb": [
+    "5 heures : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "47cecd487098cbf7": "L'étalonnage compare le relevé actuel de la limite au coût que voit T3. Une utilisation hors de ces environnements, comme dans les applications Claude ou ChatGPT, fait paraître les chiffres étalonnés trop bas.",
   "873ae13250e5bc5c": "Tous les environnements",
   "e051bdc6c63a0b4b": "Aucun environnement connecté.",
   "b11af3f3da3d494e": "Les totaux sont partiels pendant l’analyse des environnements sélectionnés.",

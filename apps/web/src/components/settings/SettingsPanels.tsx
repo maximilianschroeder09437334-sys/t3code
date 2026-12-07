@@ -822,9 +822,9 @@ export function useSettingsRestore(onRestored?: () => void) {
 
 const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ?? 7;
 const AGENT_THREAD_AUTO_SETTLE_MODES = [
-  { value: "off", label: "Off" },
-  { value: "dry-run", label: "Dry run" },
-  { value: "on", label: "On" },
+  { value: "off", label: msg("Off") },
+  { value: "dry-run", label: msg("Dry run") },
+  { value: "on", label: msg("On") },
 ] as const satisfies ReadonlyArray<{
   readonly value: (typeof DEFAULT_UNIFIED_SETTINGS)["agentThreadAutoSettleMode"];
   readonly label: string;
@@ -2201,13 +2201,13 @@ export function ThreadsSettingsPanel() {
           ) : null}
           {supportsAgentThreadAutoSettle ? (
             <SettingsRow
-              {...searchableSetting("auto-settle-agent-threads")}
-              description={`Settle finished delegated and subagent threads once their parent has the result and ${settings.agentThreadAutoSettleGraceMinutes} idle minutes pass. Dry run only logs them on the server.`}
+              {...setting("auto-settle-agent-threads")}
+              description={gt`Settle finished delegated and subagent threads once their parent has the result and ${{ minutes: settings.agentThreadAutoSettleGraceMinutes }} idle minutes pass. Dry run only logs them on the server.`}
               resetAction={
                 settings.agentThreadAutoSettleMode !==
                 DEFAULT_UNIFIED_SETTINGS.agentThreadAutoSettleMode ? (
                   <SettingResetButton
-                    label="auto-settle agent threads"
+                    ariaLabel={gt`Reset auto-settle agent threads to default`}
                     onClick={() =>
                       updateSettings({
                         agentThreadAutoSettleMode:
@@ -2230,20 +2230,18 @@ export function ThreadsSettingsPanel() {
                   <SelectTrigger
                     size="sm"
                     className="w-full sm:w-40"
-                    aria-label="Auto-settle agent threads"
+                    aria-label={gt`Auto-settle agent threads`}
                   >
                     <SelectValue>
-                      {
-                        AGENT_THREAD_AUTO_SETTLE_MODES.find(
-                          (option) => option.value === settings.agentThreadAutoSettleMode,
-                        )?.label
-                      }
+                      {AGENT_THREAD_AUTO_SETTLE_MODES.filter(
+                        (option) => option.value === settings.agentThreadAutoSettleMode,
+                      ).map((option) => messages(option.label))}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup align="end" alignItemWithTrigger={false}>
                     {AGENT_THREAD_AUTO_SETTLE_MODES.map((option) => (
                       <SelectItem hideIndicator key={option.value} value={option.value}>
-                        {option.label}
+                        {messages(option.label)}
                       </SelectItem>
                     ))}
                   </SelectPopup>

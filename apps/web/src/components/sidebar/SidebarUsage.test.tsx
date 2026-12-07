@@ -1,7 +1,18 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { initializeI18n } from "../../i18n/initializeI18n";
 import { SidebarUsage } from "./SidebarUsage";
+
+// Static markup renders without a GT provider, so `gt` resolves to the English source here.
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const english = (strings: TemplateStringsArray, ...values: ReadonlyArray<never>) =>
+    gt.mFallback(gt.msg(strings, ...values));
+  return { ...gt, useGT: () => english };
+});
+
+initializeI18n();
 
 const state = vi.hoisted(() => ({
   presentations: new Map<string, unknown>(),

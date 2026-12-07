@@ -12,7 +12,7 @@ import {
   type UsageSummaryInput,
 } from "@t3tools/contracts";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
-import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
+import { T, useGT, useLocale, useMessages, Var, plural, part, select } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -844,8 +844,11 @@ function UsageOverview({
               <p className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                 <span>
                   {topShare === undefined
-                    ? "No Claude Code or Codex usage"
-                    : `of the ${PROVIDER_PRESENTATION[topShare.provider].label} ${LIMIT_MEASURE_LABEL[estimates.measure]} limit · estimate`}
+                    ? gt`No Claude Code or Codex usage`
+                    : gt`of the ${{ provider: PROVIDER_PRESENTATION[topShare.provider].label }} ${select(
+                        { measure: estimates.measure },
+                        { weekly: "weekly", other: "5-hour" },
+                      )} limit · estimate`}
                 </span>
                 <LimitEstimateDetails estimates={estimates} />
               </p>
@@ -985,11 +988,19 @@ function UsageOverview({
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <h2 className="text-sm font-medium text-foreground">
-                {shownHourly ? "Hourly" : "Daily"} share of {LIMIT_MEASURE_LABEL[estimates.measure]}{" "}
-                limit <span className="font-normal text-muted-foreground">· estimate</span>
+                {gt`${select(
+                  { cadence: shownHourly ? "hourly" : "daily" },
+                  { hourly: "Hourly", other: "Daily" },
+                )} share of ${select(
+                  { measure: estimates.measure },
+                  { weekly: "weekly", other: "5-hour" },
+                )} limit`}{" "}
+                <span className="font-normal text-muted-foreground">
+                  <T>· estimate</T>
+                </span>
               </h2>
               <ToggleGroup
-                aria-label="Limit window"
+                aria-label={gt`Limit window`}
                 variant="segmented"
                 value={[estimates.measure]}
                 onValueChange={(next) => {
@@ -997,8 +1008,14 @@ function UsageOverview({
                   if (value === "weekly" || value === "session") estimates.onMeasureChange(value);
                 }}
               >
-                <Toggle value="weekly">Weekly</Toggle>
-                {fiveHourActive ? <Toggle value="session">5-hour</Toggle> : null}
+                <Toggle value="weekly">
+                  <T>Weekly</T>
+                </Toggle>
+                {fiveHourActive ? (
+                  <Toggle value="session">
+                    <T>5-hour</T>
+                  </Toggle>
+                ) : null}
               </ToggleGroup>
             </div>
           )}
@@ -1071,7 +1088,7 @@ function UsageOverview({
               return (
                 <Fragment key={part.provider}>
                   <UsageShareBar
-                    label="Usage by type"
+                    label={gt`Usage by type`}
                     aside={pool}
                     segments={limitShareSegments(
                       costTypeSegments(part.usage.categoryCost),
@@ -1081,7 +1098,7 @@ function UsageOverview({
                   />
                   {part.usage.speedCost.fast + part.usage.speedCost.ultrafast > 0 ? (
                     <UsageShareBar
-                      label="Usage by speed"
+                      label={gt`Usage by speed`}
                       aside={pool}
                       segments={limitShareSegments(
                         speedCostSegments(part.usage.speedCost),
@@ -1150,7 +1167,10 @@ function UsageOverview({
           <UsageModelTable
             headings={
               estimates === null
-                ? { primary: gt`Cost`, secondary: gt({ message: "Share", context: "column heading, percentage share" }) }
+                ? {
+                    primary: gt`Cost`,
+                    secondary: gt({ context: "column heading, percentage share" })`Share`,
+                  }
                 : {
                     primary: MEASURE_HEADING[shareColumns.primary],
                     secondary: MEASURE_HEADING[shareColumns.secondary],
@@ -1316,11 +1336,12 @@ function UsageOverview({
 const PLAN_AUTO = "auto";
 
 function LimitEstimateDetails({ estimates }: { readonly estimates: LimitEstimates }) {
+  const gt = useGT();
   return (
     <Popover>
       <PopoverTrigger
         render={<InlineButton tone="muted" touchTarget="padded" />}
-        aria-label="How limits are estimated"
+        aria-label={gt`How limits are estimated`}
       >
         <InfoIcon className="size-3" aria-hidden />
       </PopoverTrigger>
@@ -1328,8 +1349,10 @@ function LimitEstimateDetails({ estimates }: { readonly estimates: LimitEstimate
       <PopoverPopup side="bottom" align="start" width="md">
         <div className="flex max-h-[min(70vh,32rem)] flex-col gap-4 overflow-y-auto text-xs text-muted-foreground">
           <p>
-            Estimated from API-priced cost divided by what a full window holds. Models count by
-            their API price.
+            <T>
+              Estimated from API-priced cost divided by what a full window holds. Models count by
+              their API price.
+            </T>
           </p>
           {[...estimates.byProvider.values()].map((estimate) => (
             <div key={estimate.provider} className="flex flex-col gap-1.5">
@@ -1360,7 +1383,9 @@ function LimitEstimateDetails({ estimates }: { readonly estimates: LimitEstimate
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup align="end" alignItemWithTrigger={false}>
-                    <SelectItem value={PLAN_AUTO}>Detect automatically</SelectItem>
+                    <SelectItem value={PLAN_AUTO}>
+                      <T>Detect automatically</T>
+                    </SelectItem>
                     {plansFor(estimate.provider as EstimateProvider).map((plan) => (
                       <SelectItem key={plan.id} value={plan.id}>
                         {plan.label}
@@ -1369,13 +1394,23 @@ function LimitEstimateDetails({ estimates }: { readonly estimates: LimitEstimate
                   </SelectPopup>
                 </Select>
               </div>
-              <p>Weekly: {rateBasisText(estimate.rates.weekly, "weekly", estimate)}</p>
-              <p>5-hour: {rateBasisText(estimate.rates.session, "session", estimate)}</p>
+              <p>
+                <T>
+                  Weekly: <Var>{rateBasisText(estimate.rates.weekly, "weekly", estimate)}</Var>
+                </T>
+              </p>
+              <p>
+                <T>
+                  5-hour: <Var>{rateBasisText(estimate.rates.session, "session", estimate)}</Var>
+                </T>
+              </p>
             </div>
           ))}
           <p>
-            Calibration compares the live limit reading with the cost T3 sees. Use outside these
-            environments, such as the Claude or ChatGPT apps, makes calibrated figures read low.
+            <T>
+              Calibration compares the live limit reading with the cost T3 sees. Use outside these
+              environments, such as the Claude or ChatGPT apps, makes calibrated figures read low.
+            </T>
           </p>
         </div>
       </PopoverPopup>

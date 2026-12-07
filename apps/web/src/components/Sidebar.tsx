@@ -3111,7 +3111,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               toastManager.add(
                 stackedThreadToast({
                   type: "error",
-                  title: "Could not update thread notifications",
+                  title: m(msg("Could not update thread notifications")),
                   description: String(squashAtomCommandFailure(result)),
                 }),
               );
@@ -3867,6 +3867,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                           jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
                           environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
+                          currentEnvironmentId={primaryEnvironmentId}
                           environmentMachine={
                             environmentMachineById.get(thread.environmentId) ?? "server"
                           }

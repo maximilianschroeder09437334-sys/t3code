@@ -8081,6 +8081,7 @@
   "feb74aaaa671c005": "Dieser Zeitpunkt ist bereits vorbei. Wähle einen anderen.",
   "9fc9c45ad6a9bd17": "Thread-Aktion nicht verfügbar",
   "c09ae2eda0c0bdb5": "Diese Verbindung kann einen oder mehrere der ausgewählten Threads nicht ändern.",
+  "77f7840b6dd6eb8a": "Thread-Benachrichtigungen konnten nicht geändert werden",
   "b80b9f86f2172c46": "Alle Projekte",
   "7f1ecb85ce32596b": "Branch konnte nicht kopiert werden",
   "373e4ba119612e4e": "Thread-ID konnte nicht kopiert werden",
@@ -9538,6 +9539,7 @@
   "162c2231ff3c1679": "Dateien im Arbeitsbereich werden durchsucht...",
   "e5dfaa50846e9451": ["Nachricht an ", ["title"]],
   "3cb31c997484d8aa": "Nachricht",
+  "23e93b551abba713": "Warten, bis T3 wieder da ist...",
   "84f4cf2931251360": "Sende Feedback, um diese Anfrage abzulehnen",
   "071b8c1c6ac06f60": "Sende eine Nachricht, um abzulehnen und den Agenten umzulenken",
   "a3bbbf319e38df99": "Wähle oben eine Option",
@@ -9559,7 +9561,9 @@
   "5c0eb4217bb673bd": "ChatGPT-Abo wird verwendet",
   "5ccdfad88d67abce": "Thread-Pfad",
   "e250dd3ecc9f364a": ["Übergeordneten Thread öffnen: ", ["title"]],
+  "4b06fec62e92b94f": ["Frühere Threads zu ", ["title"]],
   "8db02b98d4297404": ["Thread-Aktionen für ", ["title"]],
+  "3a36fe383011f9c0": "Frühere Threads",
   "6776c8c65bce6d94": [
     "Neuer Thread in ",
     {
@@ -10534,6 +10538,18 @@
   "3156457de567e2e3": "Vorlesegeschwindigkeit",
   "88e63f144acff25e": "Vorlesen beenden",
   "912fdb97fe4427d7": "Sprachausgabe abbrechen",
+  "3089619260147ae7": ["Update bereit: ", ["version"]],
+  "bb13948928f4ce11": "Wird installiert…",
+  "00949ac9ba0efb15": "T3-Update installieren",
+  "34c0716e0a543b58": "Update-Hinweis schließen",
+  "849e1778ea0b64ea": [
+    "Erstellt ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 startet neu, sobald die Threads einen Speicherpunkt erreichen."
+  ],
   "6f0e108a57a89d78": "Pull Requests nicht verfügbar",
   "41a63028636d3638": "Aktualisiere den T3-Code-Server dieser Umgebung, um Pull Requests zu durchsuchen.",
   "9d4dd7d1d3c2c1bf": "Issues nicht verfügbar",
@@ -10949,6 +10965,7 @@
   "b00acc791a8e0a29": "Über dem Tempo",
   "552e139c0166cffe": "Im Tempo",
   "e9a32d3bc6c4b17d": "Unter dem Tempo",
+  "d0b470b652443ec7": "Wochenbudget",
   "0424f7ef1bbd30f8": "Limits",
   "000eb0d8ff801e9b": "Kontext",
   "0f31682a17c49180": [["used"], " % genutzt"],
@@ -11427,7 +11444,6 @@
       }
     ]
   ],
-  "34c0716e0a543b58": "Update-Hinweis schließen",
   "fb8b1585e3724cda": "Manuelles Update erforderlich",
   "9d12409279d83ea5": ["Skript „", ["name"], "“ konnte nicht ausgeführt werden."],
   "0a58171324dc365f": "Vorschau konnte nicht geöffnet werden",
@@ -12272,7 +12288,6 @@
   "fe07417ad744e88c": "Agentenzugriff",
   "aef0117743a4cfda": "Geräte-Hub aktivieren",
   "3e49cb6102c735e1": "Agenten die Steuerung von Geräten erlauben",
-  "bb13948928f4ce11": "Wird installiert…",
   "f2a8281b4b9a0ea7": "Geräte-Hub wird installiert…",
   "6167b12a3a0fa3de": "Geräte-Hub wird gestartet…",
   "ddca2d2d63ab2f5e": "Geräte-Hub wird aktualisiert…",
@@ -13338,7 +13353,6 @@
   "ee4d104c54e60bd3": "Agenten",
   "179565d65b7426ab": "Weitere Agenten hinzufügen",
   "df94c015517e1027": "Einen Agenten einrichten",
-  "1f8486f9b5a75976": "Nutzungszugriff konnte nicht gespeichert werden",
   "76b95046237ec3d3": ["Projekte konnten nicht geprüft werden. ", ["error"]],
   "9af3044441db5f02": [
     [
@@ -13461,17 +13475,6 @@
   ],
   "41c978af6006ea19": "Weitere Agenten in der ACP Registry",
   "2e2db5059c528f47": "Durchsuchen",
-  "53d6f3510e1d2505": "Bring deine Projekte mit",
-  "01c6bbc1f4d6794d": [
-    "T3 Code kann deinen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " Sitzungsverlauf lesen, um die Ordner zu finden, in denen du gearbeitet hast, und ihre Git-Remotes."
-  ],
-  "f38cfff76578bff1": "Meine Projekte finden",
-  "1c90379ba4454864": "Auch meine Nutzungsstatistiken dieser Agents anzeigen, wofür ihre Anmeldung gelesen werden kann, um Limits abzufragen",
   "2b05cda909713662": [
     "Suche nach Projekten in deinem ",
     {
@@ -18346,8 +18349,6 @@
   "2ae162803828606a": "Status",
   "c2beebce85252a36": "Anzeigename",
   "502e1de56ce98af5": "Instanzbezeichnung",
-  "9cd256a649ccf009": "Nutzungszugriff",
-  "8b47a54db7cec7b7": ["Nutzungszugriff für ", ["provider"]],
   "35ec87449559ba42": "Einrichtung",
   "7785b9c923092c58": "Laufzeit",
   "245c4473a9c5c88f": "Modelle",
@@ -18765,6 +18766,16 @@
   "6793112a0a873441": "Schlüssel verwalten",
   "172bd168010e1783": "Kein Sprachmodell passt.",
   "15cf1e5f6faf65ee": "Keine Stimme passt.",
+  "e53efea34895f488": "Update bereit",
+  "e59368d09e0a8667": "Ein Update läuft bereits. T3 startet neu, sobald es fertig ist.",
+  "efe92e6d06857b56": [
+    "Erstellt ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 startet neu, sobald jeder Thread einen Speicherpunkt erreicht hat."
+  ],
   "add9fe899cdbb545": "Verbinde dich mit dieser Umgebung, um sie umzubenennen.",
   "b628f596e7e9e45d": "Aktualisiere T3 Code in dieser Umgebung, um sie umzubenennen.",
   "d9b307729a2ddeaf": "Rechnername",
@@ -19419,6 +19430,8 @@
   "f636a06002e8be68": "Direkt",
   "3f661cf6f276edfa": "Gedrückt halten",
   "555bc7814e684f24": "Doppelt drücken",
+  "0beb4e529824f88b": "Probelauf",
+  "b447d6cc43e835b5": "Ein",
   "99143ca58211f28b": "Erfolgreiche ausblenden",
   "729aee320c60dae6": "Alle ausblenden",
   "4163cfa6a394f351": "Zen",
@@ -19609,6 +19622,13 @@
   "f04a742044ab187f": "Automatisch erledigen auf Standard zurücksetzen",
   "35529621835469c0": "Jede neue Aktivität hebt den Erledigt-Status eines Threads automatisch auf.",
   "a615ef88ebb1a9d0": "Inaktivität erledigt keine Threads mit Pull Request. Mergen und Schließen schon.",
+  "f9ad51f91a81d152": [
+    "Fertige delegierte Threads und Subagent-Threads ablegen, sobald der übergeordnete Thread das Ergebnis hat und ",
+    ["minutes"],
+    " Minuten ohne Aktivität vergangen sind. Im Probelauf werden sie nur auf dem Server protokolliert."
+  ],
+  "1db2e300e1440469": "Automatisches Ablegen von Agent-Threads auf Standard zurücksetzen",
+  "15b70d58b58d0323": "Agent-Threads automatisch ablegen",
   "2817cd8f9d90912d": "Textgenerierung",
   "2853fd05d87932f7": "Für Thread-Titel und andere generierte Texte. Die Versionskontrolle hat eine eigene Einstellung. Textgeneratoren aus „Anbieter“ erscheinen ebenfalls hier.",
   "539e8eba01e1978b": "Modell für Textgenerierung auf Standard zurücksetzen",
@@ -21447,6 +21467,46 @@
     },
     " wechseln"
   ],
+  "2c6e26d2061b1768": "Upstream konnte nicht geprüft werden",
+  "96ae6672e460e753": "Kein Modell verfügbar",
+  "f4a7b5365b28fff4": "Richte einen Anbieter und ein Modell ein und versuche es erneut.",
+  "d451a75efcece92c": "Der Update-Thread konnte nicht gestartet werden",
+  "637beebcb5623df9": "Rollback-Punkte konnten nicht aufgelistet werden",
+  "0cc9623cd249e04c": "Der Thread zum Zurücksetzen konnte nicht gestartet werden",
+  "cb4abdce957e0eaa": "Upstream-Updates",
+  "860513f083a5a732": "Vergleicht deinen T3-Code-Quellcheckout mit Upstream. Der Server prüft selbstständig; nichts wird gemergt, bis du den Update-Thread startest.",
+  "0c2929c8027270be": "Jetzt prüfen",
+  "557302853a6fc25b": ["Alle ", ["count"], " anzeigen"],
+  "8a5f76d671eeccff": [["count"], " kleinere Funktionen nicht aufgeführt."],
+  "2fbd421139ce3c29": "Zurück",
+  "db04e41de390d493": "Kehre zu einem Rollback-Punkt zurück, den der Update-Thread vor einem früheren Merge angelegt hat. Das Auflisten ändert nichts; das Zurücksetzen startet einen Thread, der zuerst nachfragt.",
+  "dda400c995fa872f": "Zurücksetzen…",
+  "56b86f660c9b8ae6": "Liste aktualisieren",
+  "a5be7246ebe7a305": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Geprüft ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "f5b9c6e66c5f6ff9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Aufgelistet ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "454bb336dd9f898e": "Zurücksetzen",
   "72c93eccca3a0af2": "Keine Nutzungsquellen konfiguriert.",
   "2a942f0bc16dcc63": "HTTP-Kontingentquelle",
   "d0c48c036ea14b08": [["name"], " · Deaktiviert"],
@@ -21593,7 +21653,6 @@
   "d013fecdabd3c75f": "Neue Worktrees standardmäßig vom Remote starten",
   "f679a90b37c71003": "Erstellung",
   "c7dc5fc7033b8b8f": "Branches",
-  "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
   "18600b36873c0a35": "T3-Code-Startseite",
   "aba2fe3ecdb4e1ed": [
@@ -21685,6 +21744,7 @@
   ],
   "5b43574dce682f85": "Fehler aufgetreten",
   "f923e3ed6cf7fd31": "Thread zurückstellen",
+  "69bfbec70cefa33c": "Anzeigen, worauf dieser Thread wartet",
   "9440a93941cd8f94": "Wird eingerichtet",
   "9d97a7f9e1151ede": "Ziel",
   "a64bf8a49e0b84ca": "Arbeitet",
@@ -21695,8 +21755,10 @@
   "4e2cda7e59c8b279": "Limitiert",
   "f2c2d92538d121a6": "Fehlgeschlagen",
   "615d2fdc0a93bb24": "Aufgeweckt",
+  "e2a0cb6ac7489835": "Abgeschlossen",
   "3289313a9cc92802": "Fertig",
   "915c92ecde05b381": "Ausstehend",
+  "4b4347a583a51a97": "Braucht dich",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -21840,6 +21902,7 @@
       "v": "v"
     }
   ],
+  "282dabf9ed16ef3f": "Nutzungslimits: Zeit bis zum Zurücksetzen und verbleibender Prozentsatz. Nutzungslimits öffnen.",
   "c7a96a282279387e": "T3 Code auf diesem Rechner aktualisieren",
   "4a537961b4c9ed6d": "nicht verbunden",
   "b65827a0bb2842d9": "erfordert manuelles Update",
@@ -22196,6 +22259,7 @@
   "d147da2eb1172649": ["Helligkeit von ", ["label"]],
   "acf04563f65f2f57": ["Helligkeit ", ["value"], " %"],
   "9c015d3d034316cb": "Verwende die Pfeiltasten, um den fokussierten Wert anzupassen. Halte Shift für größere Schritte. Pos1 und Ende setzen Minimum und Maximum. Mit Tab wechselst du zwischen Sättigung und Helligkeit.",
+  "6d09b30dbbaa23cf": "Datum wählen",
   "81af3d2f7e49ea5b": "Datum",
   "4e847f9c1811718f": "Uhrzeit",
   "d1e37949be64f38d": "Schließen",
@@ -22215,11 +22279,6 @@
   "4e3651869ea68676": "Einrichtungsfortschritt",
   "e7bc1ae8c3cc7ad1": [["step"], ", Schritt ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", Schritt ", ["number"]],
-  "bdce0ad68690fdc1": "Liest den Sitzungsverlauf und die Anmeldung, um Limits deinem Konto zuzuordnen und bei Anthropic deine Reset-Guthaben abzufragen.",
-  "693a46777fff9c2c": "Liest die Nutzungsdatenbank und den Go-Schlüssel, um bei OpenCode deine Go-Limits abzufragen.",
-  "642b2fc0473884a4": "Liest den Gesprächsverlauf und die Anmeldung, um bei Google deine Limits abzufragen.",
-  "c28218a21b0c1bc4": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du T3 Code gegeben hast.",
-  "dd05e52097323d6a": "Liest den Sitzungsverlauf.",
   "5012753505e77a68": "Eingabe",
   "28b61d66af6934a2": "Cache-Lesen",
   "8a51da6d48b38844": "Cache-Schreiben",
@@ -22257,6 +22316,7 @@
   "b7d2b3e87fd73e81": [["remaining"], " % übrig"],
   "8916271b7399914a": ["Zurückgesetzt ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Zurückgesetzt ", ["resetsAt"]],
+  "0bed480ef4b7042e": ["Verbleibende Guthaben nach der Nutzung: ", ["count"], "."],
   "c517732cc9303a51": "Wird verwendet…",
   "59e6cdf357f52c19": "Die Linie zeigt, wo gleichmäßiger Verbrauch läge.",
   "82f94ffdb2c10992": "Ein Reset-Guthaben verwenden?",
@@ -22345,6 +22405,21 @@
   "748868c96e771b99": "Wähle eine Umgebung, um Limits zu sehen.",
   "9f69134e21a5865e": "Wähle eine Umgebung, um die Nutzung zu sehen.",
   "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
+  "d5ae2c67950f7dcb": "Keine Nutzung von Claude Code oder Codex",
+  "1e0a913a0f12ccf1": [
+    "vom ",
+    [
+      "measure",
+      "select",
+      {
+        "weekly": "Wochen",
+        "other": "5-Stunden"
+      }
+    ],
+    "-Limit von ",
+    ["provider"],
+    " · Schätzung"
+  ],
   "fb8d1b27c581abb5": [
     [
       "count",
@@ -22376,16 +22451,40 @@
   "f1c45cccbcfd7a51": "Kosten pro Stunde",
   "0c581a229e4b9f18": "Verarbeitete Tokens pro Tag",
   "49d64133cd934a93": "Kosten pro Tag",
+  "183a90ddd3bfba0c": [
+    [
+      "cadence",
+      "select",
+      {
+        "hourly": "Stündlicher",
+        "other": "Täglicher"
+      }
+    ],
+    " Anteil am ",
+    [
+      "measure",
+      "select",
+      {
+        "weekly": "Wochen",
+        "other": "5-Stunden"
+      }
+    ],
+    "-Limit"
+  ],
+  "658edac1674e4d9e": "Limit-Zeitraum",
   "1970dd579f8318a4": "Verarbeitete Tokens",
   "30337227be32fc13": "Gecachte Eingabe",
   "75c9bfc379dc7215": "Nicht gecachte Eingabe",
   "4d2f2a8680252882": "Ausgabe",
   "3871b65032981a52": "Cache-Ersparnis",
+  "a8329fced97b4854": "Nutzung nach Typ",
+  "0216942f72a480f0": "Nutzung nach Geschwindigkeit",
   "d31a081b889a9bd7": "Nutzungsaufschlüsselung",
   "867635f7b1a0258b": "Stunde",
   "1a0bf0162853daed": "Tag",
   "25bd58de0aa833fb": "Anteil",
   "0aa37dcd9bafb7d8": "Nutzungsaufschlüsselung nach Zeit",
+  "08dc595244427f63": "Wie Limits geschätzt werden",
   "59e2cb8caa77614c": [
     "Einmal gezählt über Umgebungen mit gemeinsamem Transkriptverzeichnis: ",
     ["sources"]
@@ -22425,10 +22524,30 @@
     " Einträge ohne Preis aus."
   ],
   "6753deea17e91bf5": "Geteilte ChatGPT-Nutzung",
+  "9dfc51bf39fa490e": "· Schätzung",
+  "72e9658f41c00064": "Wöchentlich",
+  "93512f610e0ccbb8": "5 Stunden",
   "b3481abb98960bd9": "Summen",
   "8a86175b5560c0b4": "Aufschlüsselung",
   "0a492183a4c7bb3d": "Ohne Preis",
   "7853bd9e23f25bb6": "Gesamt",
+  "129e3d310b7f47c6": "Geschätzt aus den Kosten zu API-Preisen, geteilt durch das, was ein volles Zeitfenster fasst. Modelle zählen nach ihrem API-Preis.",
+  "df694ca555218bbc": "Automatisch erkennen",
+  "8bbf0dbfd6268c79": [
+    "Wöchentlich: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "944cb0a21da09ddb": [
+    "5 Stunden: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "47cecd487098cbf7": "Die Kalibrierung vergleicht den aktuellen Limitstand mit den Kosten, die T3 sieht. Nutzung außerhalb dieser Umgebungen, etwa in den Apps von Claude oder ChatGPT, lässt kalibrierte Werte zu niedrig erscheinen.",
   "873ae13250e5bc5c": "Alle Umgebungen",
   "e051bdc6c63a0b4b": "Keine Umgebungen verbunden.",
   "b11af3f3da3d494e": "Die Summen sind unvollständig, während ausgewählte Umgebungen scannen.",

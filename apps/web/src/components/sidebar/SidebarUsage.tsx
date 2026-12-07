@@ -4,17 +4,18 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
+import { part, plural, useGT } from "gt-react";
 import { TicketIcon } from "lucide-react";
 import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
-  formatDuration,
   type LimitPoolWindow,
   paceRemainingPercent,
   poolWindowResetCredits,
   showsPoolWindow,
 } from "@t3tools/shared/usageLimits";
+import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { environmentPresentations } from "../../state/presentation";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
@@ -49,6 +50,7 @@ function UsageRow({
   readonly now: number;
   readonly classes: (typeof TONES)[keyof typeof TONES];
 }) {
+  const gt = useGT();
   const reset = window.resets[0]?.at;
   const credits = poolWindowResetCredits(window);
   const single = window.members.length === 1 ? window.members[0]! : null;
@@ -71,7 +73,13 @@ function UsageRow({
           {credits > 0 ? (
             <span
               role="img"
-              aria-label={`${credits} reset ${credits === 1 ? "credit" : "credits"} banked`}
+              aria-label={gt`${plural(
+                { count: credits },
+                {
+                  one: part`${{ count: credits }} reset credit banked`,
+                  other: part`${{ count: credits }} reset credits banked`,
+                },
+              )}`}
               className="inline-flex shrink-0 items-center gap-0.5 font-semibold"
             >
               <TicketIcon className="size-3" aria-hidden />
@@ -104,6 +112,7 @@ function UsageRow({
 }
 
 export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeof TONES }) {
+  const gt = useGT();
   const classes = TONES[tone];
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const now = Date.parse(`${useNowMinute()}Z`);
@@ -136,7 +145,7 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
     <div className="shrink-0" data-testid="sidebar-usage-overlay">
       <Link
         to="/usage"
-        aria-label="Usage limits: time until reset and percentage remaining. Open usage limits."
+        aria-label={gt`Usage limits: time until reset and percentage remaining. Open usage limits.`}
         className={`pointer-events-auto flex flex-col gap-2 ${classes.link}`}
       >
         {rows.map(({ driver, window }) => {

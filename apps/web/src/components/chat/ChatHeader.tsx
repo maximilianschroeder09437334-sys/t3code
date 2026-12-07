@@ -306,21 +306,20 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label="Home"
-              onClick={() => void navigate({ to: "/" })}
-              className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            />
-          }
-        >
-          <HomeIcon aria-hidden="true" className="size-3.5" />
-        </TooltipTrigger>
-        <TooltipPopup side="top">Home</TooltipPopup>
-      </Tooltip>
+      <SharedTooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label="Home"
+            onClick={() => void navigate({ to: "/" })}
+            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        }
+        side="top"
+        label="Home"
+      >
+        <HomeIcon aria-hidden="true" className="size-3.5" />
+      </SharedTooltipTrigger>
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
@@ -421,7 +420,7 @@ export const ChatHeader = memo(function ChatHeader({
                   type="button"
                   aria-label={
                     predecessors.length > 0
-                      ? `Earlier threads for ${activeThreadTitle}`
+                      ? gt`Earlier threads for ${{ title: activeThreadTitle }}`
                       : gt`Thread actions for ${{ title: activeThreadTitle }}`
                   }
                   aria-haspopup={predecessors.length > 0 ? "dialog" : "menu"}
@@ -476,7 +475,7 @@ export const ChatHeader = memo(function ChatHeader({
                 padding="compact"
                 data-testid="thread-predecessors-popover"
               >
-                <ul aria-label="Earlier threads" className="flex w-full flex-col text-sm">
+                <ul aria-label={gt`Earlier threads`} className="flex w-full flex-col text-sm">
                   {predecessors.length === 0 ? (
                     <li className="px-1 py-1 text-muted-foreground">{NO_PREDECESSORS_LABEL}</li>
                   ) : (

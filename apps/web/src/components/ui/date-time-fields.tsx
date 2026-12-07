@@ -1,5 +1,5 @@
 import type { Matcher } from "@daypicker/react";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { CalendarIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
@@ -33,6 +33,7 @@ export function DateField(props: {
   readonly "aria-label"?: string;
   readonly className?: string;
 }) {
+  const gt = useGT();
   const fallbackId = useId();
   const locale = useFormattingLocale();
   const [open, setOpen] = useState(false);
@@ -57,17 +58,19 @@ export function DateField(props: {
         }
       >
         <span className={cn("truncate", value === null && "text-muted-foreground")}>
-          {value === null
-            ? <T context="calendar date">Date</T>
-            : value.toLocaleDateString(locale, {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
+          {value === null ? (
+            <T context="calendar date">Date</T>
+          ) : (
+            value.toLocaleDateString(locale, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })
+          )}
         </span>
         <CalendarIcon className="size-4 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverPopup align="start" aria-label="Choose date">
+      <PopoverPopup align="start" aria-label={gt`Choose date`}>
         <Calendar
           mode="single"
           selected={value ?? undefined}

@@ -2530,11 +2530,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
-    options?: {
-      readonly afterDictation?: boolean;
-      readonly fromShortcut?: boolean;
-      readonly ctrlEnter?: boolean;
-    },
+    options?: { readonly afterDictation?: boolean; readonly fromShortcut?: boolean },
   ) => {
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
@@ -2630,14 +2626,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (
       options?.fromShortcut &&
-      // Send-and-next shares Mod+Shift+Enter with the queue shortcut when sending needs a modifier,
-      // and migrated non-Mac configs keep composer Mod+Enter after prepended Ctrl+Enter.
+      // Send-and-next shares Mod+Shift+Enter with the queue shortcut when sending needs a modifier.
       ((submissionIntent === "next" &&
-        (composerRequiresModifier(settings.sendShortcut, promptRef.current) ||
-          (options.ctrlEnter === true && !isMacPlatform(navigator.platform)))) ||
-        (submissionIntent === "alternate" &&
-          (dispatchMode === "steer" ||
-            (options.ctrlEnter === true && !isMacPlatform(navigator.platform))))) &&
+        composerRequiresModifier(settings.sendShortcut, promptRef.current)) ||
+        (submissionIntent === "alternate" && dispatchMode === "steer")) &&
       !activePendingProgress &&
       !isEditingQueuedMessage &&
       promptRef.current.trim().length === 0 &&
@@ -2878,15 +2870,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readComposerSnapshot,
       applyPromptReplacement,
       submitComposer: (submitEvent, mode, intent) =>
-        submitComposer(submitEvent, mode, intent, {
-          fromShortcut: true,
-          ctrlEnter:
-            event.key === "Enter" &&
-            event.ctrlKey &&
-            !event.metaKey &&
-            !event.shiftKey &&
-            !event.altKey,
-        }),
+        submitComposer(submitEvent, mode, intent, { fromShortcut: true }),
       promptSuggestion: offeredPromptSuggestion,
       dismissPromptSuggestion,
     })(key, event, isTaskItem);
@@ -4596,7 +4580,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPaste={onComposerPasteStable}
                     placeholder={
                       waitingForUpdate
-                        ? "Waiting for T3 to come back..."
+                        ? gt`Waiting for T3 to come back...`
                         : isComposerApprovalState
                           ? activePendingApproval?.supportsFeedback
                             ? gt`Send feedback to decline this request`

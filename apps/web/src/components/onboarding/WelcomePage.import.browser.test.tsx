@@ -297,10 +297,6 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function pageText() {
-  return document.body.textContent ?? "";
-}
-
 function button(label: string) {
   const found = [...document.querySelectorAll("button")].find(
     (element) => element.textContent?.trim() === label,
@@ -315,8 +311,7 @@ async function click(label: string) {
   await act(async () => target.click());
 }
 
-// Agent history is read only after "Find my projects", so most cases press it right away.
-async function mountWelcome({ findProjects = true } = {}) {
+async function mountWelcome() {
   await using stack = new AsyncDisposableStack();
   const screen = stack.use(
     await render(
@@ -325,7 +320,6 @@ async function mountWelcome({ findProjects = true } = {}) {
       </RegistryContext.Provider>,
     ),
   );
-  if (findProjects && pageText().includes("Find my projects")) await click("Find my projects");
   const owned = stack.move();
   return Object.assign(screen, { [Symbol.asyncDispose]: () => owned.disposeAsync() });
 }
@@ -378,32 +372,6 @@ function setup() {
   return now;
 }
 
-it("reads no agent history until Find my projects is pressed, which can also allow usage stats", async () => {
-  using _now = setup();
-  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
-    environment: { platform: { os: "darwin" } },
-    settings: { providerInstances: {} },
-  });
-  await using _screen = await mountWelcome({ findProjects: false });
-  expect(pageText()).toContain("Bring in your projects");
-  expect(state.scan).not.toHaveBeenCalled();
-
-  await click("Find my projects");
-  expect(state.scan).toHaveBeenCalledWith({ environmentId: primaryId });
-  expect(state.mutateProviderInstance).toHaveBeenCalledWith({
-    environmentId: primaryId,
-    input: {
-      patch: {},
-      providerInstanceMutation: {
-        operation: "upsert",
-        instanceId: readyClaude.instanceId,
-        instance: { driver: readyClaude.driver, usageAccess: "allowed" },
-      },
-    },
-  });
-  await vi.waitFor(() => button("Import 2 projects and start"));
-});
-
 it("completes accepted imports when permission is revoked after the final server write", async () => {
   using _now = setup();
   appAtomRegistry.set(candidatesAtom(), [candidate("/projects/first")]);
@@ -429,9 +397,6 @@ it("waits for a ready agent to start, and Start without an agent still finishes 
   appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, []);
   await using _screen = await mountWelcome();
   expect(button("Start").disabled).toBe(true);
-  // With no agent turned on there is no history to look through.
-  expect(pageText()).not.toContain("Find my projects");
-  expect(state.scan).not.toHaveBeenCalled();
 
   await click("Start without an agent");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());

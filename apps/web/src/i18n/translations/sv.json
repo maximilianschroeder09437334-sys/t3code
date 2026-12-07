@@ -7957,6 +7957,7 @@
   "feb74aaaa671c005": "Den snooze-tiden har passerat. Välj en annan tid.",
   "9fc9c45ad6a9bd17": "Trådåtgärden är inte tillgänglig",
   "c09ae2eda0c0bdb5": "Den här anslutningen kan inte ändra en eller flera av de valda trådarna.",
+  "77f7840b6dd6eb8a": "Det gick inte att ändra trådens aviseringar",
   "b80b9f86f2172c46": "Alla projekt",
   "7f1ecb85ce32596b": "Det gick inte att kopiera grenen",
   "373e4ba119612e4e": "Det gick inte att kopiera tråd-ID",
@@ -9404,6 +9405,7 @@
   "162c2231ff3c1679": "Söker filer i arbetsytan...",
   "e5dfaa50846e9451": ["Meddelande till ", ["title"]],
   "3cb31c997484d8aa": "Meddelande",
+  "23e93b551abba713": "Väntar på att T3 ska komma tillbaka...",
   "84f4cf2931251360": "Skicka feedback för att avböja den här begäran",
   "071b8c1c6ac06f60": "Skicka ett meddelande för att avböja och styra om agenten",
   "a3bbbf319e38df99": "Välj ett alternativ ovan",
@@ -9425,7 +9427,9 @@
   "5c0eb4217bb673bd": "Använder ChatGPT-abonnemang",
   "5ccdfad88d67abce": "Trådens sökväg",
   "e250dd3ecc9f364a": ["Öppna överordnad tråd: ", ["title"]],
+  "4b06fec62e92b94f": ["Tidigare trådar för ", ["title"]],
   "8db02b98d4297404": ["Trådåtgärder för ", ["title"]],
+  "3a36fe383011f9c0": "Tidigare trådar",
   "6776c8c65bce6d94": [
     "Ny tråd i ",
     {
@@ -10387,6 +10391,18 @@
   "3156457de567e2e3": "Uppläsningshastighet",
   "88e63f144acff25e": "Sluta läsa upp",
   "912fdb97fe4427d7": "Avbryt talgenereringen",
+  "3089619260147ae7": ["Uppdatering klar: ", ["version"]],
+  "bb13948928f4ce11": "Installerar…",
+  "00949ac9ba0efb15": "Installera T3-uppdateringen",
+  "34c0716e0a543b58": "Stäng uppdateringsmeddelandet",
+  "849e1778ea0b64ea": [
+    "Byggd ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 startar om när trådarna når en sparpunkt."
+  ],
   "6f0e108a57a89d78": "Pull requests är inte tillgängliga",
   "41a63028636d3638": "Uppdatera den här miljöns T3 Code-server för att bläddra bland pull requests.",
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
@@ -10779,6 +10795,7 @@
   "b00acc791a8e0a29": "Före takten",
   "552e139c0166cffe": "I takt",
   "e9a32d3bc6c4b17d": "Under takten",
+  "d0b470b652443ec7": "Veckobudget",
   "0424f7ef1bbd30f8": "Gränser",
   "000eb0d8ff801e9b": "Kontext",
   "0f31682a17c49180": [["used"], " % använt"],
@@ -11257,7 +11274,6 @@
       }
     ]
   ],
-  "34c0716e0a543b58": "Stäng uppdateringsmeddelandet",
   "fb8b1585e3724cda": "Manuell uppdatering krävs",
   "9d12409279d83ea5": ["Det gick inte att köra skriptet ”", ["name"], "”."],
   "0a58171324dc365f": "Kunde inte öppna förhandsvisningen",
@@ -12091,7 +12107,6 @@
   "fe07417ad744e88c": "Agentåtkomst",
   "aef0117743a4cfda": "Aktivera enhetshubben",
   "3e49cb6102c735e1": "Låt agenter styra enheter",
-  "bb13948928f4ce11": "Installerar…",
   "f2a8281b4b9a0ea7": "Installerar enhetshubben…",
   "6167b12a3a0fa3de": "Startar enhetshubben…",
   "ddca2d2d63ab2f5e": "Uppdaterar enhetshubben…",
@@ -13138,7 +13153,6 @@
   "ee4d104c54e60bd3": "Agenter",
   "179565d65b7426ab": "Lägg till fler agenter",
   "df94c015517e1027": "Konfigurera en agent",
-  "1f8486f9b5a75976": "Det gick inte att spara användningsåtkomsten",
   "76b95046237ec3d3": ["Kunde inte kontrollera projekt. ", ["error"]],
   "9af3044441db5f02": [
     [
@@ -13256,17 +13270,6 @@
   ],
   "41c978af6006ea19": "Fler agenter i ACP Registry",
   "2e2db5059c528f47": "Bläddra",
-  "53d6f3510e1d2505": "Ta med dina projekt",
-  "01c6bbc1f4d6794d": [
-    "T3 Code kan läsa din sessionshistorik från ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " för att hitta mapparna du arbetat i och deras git-remotes."
-  ],
-  "f38cfff76578bff1": "Hitta mina projekt",
-  "1c90379ba4454864": "Visa även min användningsstatistik från dessa agenter, vilket kan läsa deras inloggning för att kontrollera gränser",
   "2b05cda909713662": [
     "Letar efter projekt i din ",
     {
@@ -18162,8 +18165,6 @@
   "2ae162803828606a": "Status",
   "c2beebce85252a36": "Visningsnamn",
   "502e1de56ce98af5": "Instansetikett",
-  "9cd256a649ccf009": "Användningsåtkomst",
-  "8b47a54db7cec7b7": ["Användningsåtkomst för ", ["provider"]],
   "35ec87449559ba42": "Konfiguration",
   "7785b9c923092c58": "Körmiljö",
   "245c4473a9c5c88f": "Modeller",
@@ -18576,6 +18577,16 @@
   "6793112a0a873441": "Hantera nyckel",
   "172bd168010e1783": "Ingen talmodell matchar.",
   "15cf1e5f6faf65ee": "Ingen röst matchar.",
+  "e53efea34895f488": "Uppdatering klar",
+  "e59368d09e0a8667": "En uppdatering körs redan. T3 startar om när den är klar.",
+  "efe92e6d06857b56": [
+    "Byggd ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 startar om när varje tråd har nått en sparpunkt."
+  ],
   "add9fe899cdbb545": "Anslut till den här miljön för att byta namn på den.",
   "b628f596e7e9e45d": "Uppdatera T3 Code i den här miljön för att byta namn på den.",
   "d9b307729a2ddeaf": "Datornamn",
@@ -19243,6 +19254,8 @@
   "f636a06002e8be68": "Direkt",
   "3f661cf6f276edfa": "Håll ned",
   "555bc7814e684f24": "Dubbeltryck",
+  "0beb4e529824f88b": "Testkörning",
+  "b447d6cc43e835b5": "På",
   "99143ca58211f28b": "Dölj lyckade",
   "729aee320c60dae6": "Dölj alla",
   "4163cfa6a394f351": "Zen",
@@ -19433,6 +19446,13 @@
   "f04a742044ab187f": "Återställ markera som klar automatiskt till standard",
   "35529621835469c0": "All ny aktivitet markerar automatiskt en tråd som ej klar.",
   "a615ef88ebb1a9d0": "Inaktivitet markerar inte trådar med en pull request som klara. Merge och stängning gör det fortfarande.",
+  "f9ad51f91a81d152": [
+    "Lägg undan färdiga delegerade trådar och underagenttrådar när den överordnade tråden har resultatet och ",
+    ["minutes"],
+    " minuter utan aktivitet har gått. Testkörningen loggar dem bara på servern."
+  ],
+  "1db2e300e1440469": "Återställ automatisk undanläggning av agenttrådar till standard",
+  "15b70d58b58d0323": "Lägg undan agenttrådar automatiskt",
   "2817cd8f9d90912d": "Textgenerering",
   "2853fd05d87932f7": "För trådtitlar och annan genererad text. Versionshantering har en egen inställning. Textgeneratorer från Leverantörer visas också här.",
   "539e8eba01e1978b": "Återställ modell för textgenerering till standard",
@@ -21258,6 +21278,46 @@
       "v": "v"
     }
   ],
+  "2c6e26d2061b1768": "Det gick inte att kontrollera upstream",
+  "96ae6672e460e753": "Ingen modell tillgänglig",
+  "f4a7b5365b28fff4": "Ställ in en leverantör och en modell och försök igen.",
+  "d451a75efcece92c": "Det gick inte att starta uppdateringstråden",
+  "637beebcb5623df9": "Det gick inte att lista återställningspunkter",
+  "0cc9623cd249e04c": "Det gick inte att starta återgångstråden",
+  "cb4abdce957e0eaa": "Uppdateringar från upstream",
+  "860513f083a5a732": "Jämför din utcheckning av T3 Codes källkod med upstream. Servern kontrollerar själv; inget slås ihop förrän du startar uppdateringstråden.",
+  "0c2929c8027270be": "Kontrollera nu",
+  "557302853a6fc25b": ["Visa alla ", ["count"]],
+  "8a5f76d671eeccff": [["count"], " mindre funktioner visas inte."],
+  "2fbd421139ce3c29": "Gå tillbaka",
+  "db04e41de390d493": "Gå tillbaka till en återställningspunkt som uppdateringstråden skapade före en tidigare sammanslagning. Listningen ändrar inget; att gå tillbaka startar en tråd som frågar först.",
+  "dda400c995fa872f": "Gå tillbaka…",
+  "56b86f660c9b8ae6": "Uppdatera listan",
+  "a5be7246ebe7a305": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Kontrollerad ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "f5b9c6e66c5f6ff9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Listad ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "454bb336dd9f898e": "Gå tillbaka",
   "72c93eccca3a0af2": "Inga användningskällor har konfigurerats.",
   "2a942f0bc16dcc63": "HTTP-källa för kvoter",
   "d0c48c036ea14b08": [["name"], " · Inaktiverad"],
@@ -21401,7 +21461,6 @@
   "d013fecdabd3c75f": "Starta nya worktrees från fjärrgrenen som standard",
   "f679a90b37c71003": "Skapande",
   "c7dc5fc7033b8b8f": "Grenar",
-  "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "18600b36873c0a35": "T3 Code start",
   "aba2fe3ecdb4e1ed": [
@@ -21492,6 +21551,7 @@
   ],
   "5b43574dce682f85": "Ett fel uppstod",
   "f923e3ed6cf7fd31": "Snooza tråd",
+  "69bfbec70cefa33c": "Visa vad den här tråden väntar på",
   "9440a93941cd8f94": "Konfigurerar",
   "9d97a7f9e1151ede": "Mål",
   "a64bf8a49e0b84ca": "Arbetar",
@@ -21502,8 +21562,10 @@
   "4e2cda7e59c8b279": "Begränsad",
   "f2c2d92538d121a6": "Misslyckades",
   "615d2fdc0a93bb24": "Väckt",
+  "e2a0cb6ac7489835": "Avrundad",
   "3289313a9cc92802": "Klar",
   "915c92ecde05b381": "Väntar",
+  "4b4347a583a51a97": "Behöver dig",
   "231c9f85d96ddef0": ["Ärende ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -21647,6 +21709,7 @@
       "v": "v"
     }
   ],
+  "282dabf9ed16ef3f": "Användningsgränser: tid till återställning och återstående procent. Öppna användningsgränser.",
   "c7a96a282279387e": "uppdatera T3 Code på den datorn",
   "4a537961b4c9ed6d": "inte ansluten",
   "b65827a0bb2842d9": "behöver uppdateras manuellt",
@@ -21992,6 +22055,7 @@
   "d147da2eb1172649": ["Ljusstyrka för ", ["label"]],
   "acf04563f65f2f57": ["Ljusstyrka ", ["value"], " %"],
   "9c015d3d034316cb": "Använd piltangenterna för att justera det fokuserade värdet. Håll ned Shift för större steg. Använd Home och End för minsta och högsta värde. Tryck Tab för att växla mellan mättnad och ljusstyrka.",
+  "6d09b30dbbaa23cf": "Välj datum",
   "81af3d2f7e49ea5b": "Datum",
   "4e847f9c1811718f": "Tid",
   "d1e37949be64f38d": "Stäng",
@@ -22011,11 +22075,6 @@
   "4e3651869ea68676": "Konfigurationsförlopp",
   "e7bc1ae8c3cc7ad1": [["step"], ", steg ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", steg ", ["number"]],
-  "bdce0ad68690fdc1": "Läser sessionshistoriken och inloggningen för att koppla gränserna till ditt konto och fråga Anthropic om dina återställningskrediter.",
-  "693a46777fff9c2c": "Läser användningsdatabasen och Go-nyckeln för att fråga OpenCode om dina Go-gränser.",
-  "642b2fc0473884a4": "Läser konversationshistoriken och inloggningen för att fråga Google om dina gränser.",
-  "c28218a21b0c1bc4": "Frågar Grok Build om kontots användning med API-nyckeln du gav T3 Code.",
-  "dd05e52097323d6a": "Läser sessionshistoriken.",
   "5012753505e77a68": "Indata",
   "28b61d66af6934a2": "Cacheläsning",
   "8a51da6d48b38844": "Cacheskrivning",
@@ -22053,6 +22112,7 @@
   "b7d2b3e87fd73e81": [["remaining"], " % kvar"],
   "8916271b7399914a": ["Återställs ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Återställs ", ["resetsAt"]],
+  "0bed480ef4b7042e": ["Återstående krediter efter användning: ", ["count"], "."],
   "c517732cc9303a51": "Använder…",
   "59e6cdf357f52c19": "Linjen visar var jämn förbrukning skulle ligga.",
   "82f94ffdb2c10992": "Använda en återställningskredit?",
@@ -22132,6 +22192,21 @@
   "748868c96e771b99": "Välj en miljö för att se gränser.",
   "9f69134e21a5865e": "Välj en miljö för att se användning.",
   "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
+  "d5ae2c67950f7dcb": "Ingen användning av Claude Code eller Codex",
+  "1e0a913a0f12ccf1": [
+    "av ",
+    ["provider"],
+    "s ",
+    [
+      "measure",
+      "select",
+      {
+        "weekly": "veckogräns",
+        "other": "5-timmarsgräns"
+      }
+    ],
+    " · uppskattning"
+  ],
   "fb8d1b27c581abb5": [
     [
       "count",
@@ -22150,16 +22225,40 @@
   "f1c45cccbcfd7a51": "Kostnad per timme",
   "0c581a229e4b9f18": "Bearbetade token per dag",
   "49d64133cd934a93": "Kostnad per dag",
+  "183a90ddd3bfba0c": [
+    "Andel ",
+    [
+      "cadence",
+      "select",
+      {
+        "hourly": "per timme",
+        "other": "per dag"
+      }
+    ],
+    " av ",
+    [
+      "measure",
+      "select",
+      {
+        "weekly": "veckogränsen",
+        "other": "5-timmarsgränsen"
+      }
+    ]
+  ],
+  "658edac1674e4d9e": "Gränsperiod",
   "1970dd579f8318a4": "Bearbetade token",
   "30337227be32fc13": "Cachad indata",
   "75c9bfc379dc7215": "Ej cachad indata",
   "4d2f2a8680252882": "Utdata",
   "3871b65032981a52": "Cachebesparingar",
+  "a8329fced97b4854": "Användning per typ",
+  "0216942f72a480f0": "Användning per hastighet",
   "d31a081b889a9bd7": "Användningsfördelning",
   "867635f7b1a0258b": "Timme",
   "1a0bf0162853daed": "Dag",
   "25bd58de0aa833fb": "Andel",
   "0aa37dcd9bafb7d8": "Användningsfördelning över tid",
+  "08dc595244427f63": "Så uppskattas gränserna",
   "59e2cb8caa77614c": ["Räknas en gång för miljöer som delar en transkriptkatalog: ", ["sources"]],
   "5758f87ffa26c1a3": [
     [
@@ -22196,10 +22295,30 @@
     " poster utan pris."
   ],
   "6753deea17e91bf5": "Delad användning i ChatGPT",
+  "9dfc51bf39fa490e": "· uppskattning",
+  "72e9658f41c00064": "Vecka",
+  "93512f610e0ccbb8": "5 timmar",
   "b3481abb98960bd9": "Totalt",
   "8a86175b5560c0b4": "Fördelning",
   "0a492183a4c7bb3d": "Utan pris",
   "7853bd9e23f25bb6": "Totalt",
+  "129e3d310b7f47c6": "Uppskattas från kostnaden enligt API-priser delad med vad ett helt fönster rymmer. Modeller räknas efter sitt API-pris.",
+  "df694ca555218bbc": "Identifiera automatiskt",
+  "8bbf0dbfd6268c79": [
+    "Vecka: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "944cb0a21da09ddb": [
+    "5 timmar: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "47cecd487098cbf7": "Kalibreringen jämför den aktuella gränsavläsningen med kostnaden som T3 ser. Användning utanför de här miljöerna, till exempel i Claude- eller ChatGPT-apparna, gör att kalibrerade siffror blir för låga.",
   "873ae13250e5bc5c": "Alla miljöer",
   "e051bdc6c63a0b4b": "Inga miljöer anslutna.",
   "b11af3f3da3d494e": "Summorna är ofullständiga medan valda miljöer genomsöks.",
