@@ -176,6 +176,7 @@ export function threadRuntimeCanArchive(runtime: ThreadRuntimeSummary | null | u
  * so every client shows this label instead of Working or Thinking. A live run wins over it.
  */
 export function heldQueueLabel(heldRunCount: number): `Held (${number})` | null {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- fork-only label, English only
   return heldRunCount > 0 ? `Held (${heldRunCount})` : null;
 }
 

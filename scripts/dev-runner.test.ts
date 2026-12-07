@@ -188,7 +188,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
   });
 
   describe("runDevRunnerWithInput", () => {
-  it.effect.each(["linux", "win32"] as const)(
+    it.effect.each(["linux", "win32"] as const)(
       "detaches the Vite+ child only off Windows: platform=%s",
       (platform) =>
         Effect.gen(function* () {

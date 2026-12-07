@@ -557,6 +557,7 @@ export function derivePendingThreadRequests(
     if (request.responseCapability.type === "handoff") {
       const review = request.responseCapability;
       if (request.kind !== "permission" || review.requestId !== request.id) continue;
+      /* oxlint-disable t3code/no-untranslated-copy -- fork-only handoff review, English only */
       approvals.push({
         requestId: request.id,
         requestKind: "permission",
@@ -572,6 +573,7 @@ export function derivePendingThreadRequests(
           { decision: "cancel", label: "Cancel" },
         ],
       });
+      /* oxlint-enable t3code/no-untranslated-copy */
       continue;
     }
     if (request.kind === "user_input") {
