@@ -1,3 +1,4 @@
+import { T, useGT, useLocale, Var, plural, part } from "gt-react";
 import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { LIMIT_MEASURE_LABEL, formatLimitShare } from "@t3tools/shared/usageEstimate";
 import { isModelCostUnknown, type ModelTotals } from "@t3tools/shared/usageMerge";
@@ -52,6 +53,8 @@ export function UsageModelDialog({
   readonly onSetPrice: () => void;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const locale = useLocale();
   const usage = mergeAnsweredUsage(
     environments,
     (bucket) => bucket.provider === model.provider && bucket.model === model.model,
@@ -74,19 +77,26 @@ export function UsageModelDialog({
       : formatLimitShare(value);
   };
   const usdPerWindow = estimates?.rates.get(model.provider);
+  const cacheHit =
+    hitRate === null
+      ? null
+      : { label: gt`Cache hit`, value: formatPercent(hitRate, undefined, locale) };
+  const tokens = { label: gt`Tokens`, value: formatTokens(model.totalTokens, locale) };
   const stats = (
     estimates === null
       ? [
-          { label: "Cost", value: costUnknown ? "Unpriced" : formatUsd(model.costUsd) },
-          { label: "Tokens", value: formatTokens(model.totalTokens) },
-          perMillion === null ? null : { label: "Per 1M tokens", value: formatUsd(perMillion) },
-          hitRate === null ? null : { label: "Cache hit", value: formatPercent(hitRate) },
+          { label: gt`Cost`, value: costUnknown ? gt`Unpriced` : formatUsd(model.costUsd, locale) },
+          tokens,
+          perMillion === null
+            ? null
+            : { label: gt`Per 1M tokens`, value: formatUsd(perMillion, locale) },
+          cacheHit,
         ]
       : [
-          { label: "Weekly", value: costUnknown ? "Unpriced" : shareText("weekly") },
-          { label: "5-hour", value: costUnknown ? "Unpriced" : shareText("session") },
-          { label: "Tokens", value: formatTokens(model.totalTokens) },
-          hitRate === null ? null : { label: "Cache hit", value: formatPercent(hitRate) },
+          { label: "Weekly", value: costUnknown ? gt`Unpriced` : shareText("weekly") },
+          { label: "5-hour", value: costUnknown ? gt`Unpriced` : shareText("session") },
+          tokens,
+          cacheHit,
         ]
   ).filter((stat) => stat !== null);
   const measureShare = estimates === null ? null : share(estimates.measure);
@@ -116,7 +126,7 @@ export function UsageModelDialog({
                 : ` · ${formatLimitShare(measureShare)} of the ${LIMIT_MEASURE_LABEL[estimates.measure]} limit · estimate`
               : costUnknown
                 ? ""
-                : ` · ${formatPercent(model.costShare)} of cost`}
+                : ` · ${gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`}`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -166,15 +176,15 @@ export function UsageModelDialog({
                 )
               ) : (
                 <UsageShareBar
-                  label="Cost by type"
+                  label={gt`Cost by type`}
                   segments={costTypeSegments(usage.categoryCost)}
-                  format={formatUsd}
+                  format={(value: number) => formatUsd(value, locale)}
                 />
               )}
               <UsageShareBar
-                label="Tokens by type"
+                label={gt`Tokens by type`}
                 segments={tokenTypeSegments(model.tokens)}
-                format={formatTokens}
+                format={(value) => formatTokens(value, locale)}
               />
               {usage.speedCost.fast + usage.speedCost.ultrafast > 0 ? (
                 estimates !== null ? (
@@ -190,9 +200,9 @@ export function UsageModelDialog({
                   )
                 ) : (
                   <UsageShareBar
-                    label="Cost by speed"
+                    label={gt`Cost by speed`}
                     segments={speedCostSegments(usage.speedCost)}
-                    format={formatUsd}
+                    format={(value: number) => formatUsd(value, locale)}
                     aside={<SpeedPremium premiumUsd={usage.speedCost.premium} />}
                   />
                 )
@@ -202,10 +212,18 @@ export function UsageModelDialog({
         </DialogPanel>
         {model.unpricedTokens > 0 ? (
           <DialogFooter variant="bare" className="items-center sm:justify-between">
-            <span className="text-xs text-muted-foreground">
-              {formatTokens(model.unpricedTokens)} tokens have no known price
+            <span className="text-xs text-muted-foreground sm:flex-1">
+              {gt`${plural(
+                { n: Math.round(model.unpricedTokens) },
+                {
+                  one: part`${{ tokens: formatTokens(model.unpricedTokens, locale) }} token has no known price`,
+                  other: part`${{ tokens: formatTokens(model.unpricedTokens, locale) }} tokens have no known price`,
+                },
+              )}`}
             </span>
-            <Button onClick={onSetPrice}>Set price</Button>
+            <Button onClick={onSetPrice}>
+              <T>Set price</T>
+            </Button>
           </DialogFooter>
         ) : null}
       </DialogPopup>
@@ -214,9 +232,15 @@ export function UsageModelDialog({
 }
 
 export function SpeedPremium({ premiumUsd }: { readonly premiumUsd: number }) {
+  const locale = useLocale();
   return (
     <span className="text-xs text-muted-foreground">
-      Premium <span className="text-foreground tabular-nums">{formatUsd(premiumUsd)}</span>
+      <T>
+        Premium{" "}
+        <span className="text-foreground tabular-nums">
+          <Var>{formatUsd(premiumUsd, locale)}</Var>
+        </span>
+      </T>
     </span>
   );
 }
