@@ -1,7 +1,8 @@
-import { expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   browserOpenErrorMessage,
+  loopbackUrlForDevice,
   resolveBrowserAddressDraft,
   shouldFitTabViewportToScreen,
 } from "./browserTabs";
@@ -36,4 +37,21 @@ it("fits a fixed-size tab to the phone once, only while the phone drives the str
   expect(shouldFitTabViewportToScreen({ ...base, streaming: false })).toBe(false);
   expect(shouldFitTabViewportToScreen({ ...base, canControl: false })).toBe(false);
   expect(shouldFitTabViewportToScreen({ ...base, alreadyFitted: true })).toBe(false);
+});
+
+describe("loopbackUrlForDevice", () => {
+  it("opens only the environment's loopback pages on this device", () => {
+    expect(loopbackUrlForDevice("http://localhost:5173/app?x=1")).toBe(
+      "http://localhost:5173/app?x=1",
+    );
+    expect(loopbackUrlForDevice("http://127.0.0.1:3000/")).toBe("http://127.0.0.1:3000/");
+    expect(loopbackUrlForDevice("http://[::1]:3000/")).toBe("http://[::1]:3000/");
+    // The unspecified address would name the phone's own interfaces.
+    expect(loopbackUrlForDevice("http://0.0.0.0:3000/")).toBe("http://localhost:3000/");
+    expect(loopbackUrlForDevice("http://[::]:3000/")).toBe("http://localhost:3000/");
+    expect(loopbackUrlForDevice("https://example.com/")).toBeNull();
+    expect(loopbackUrlForDevice("http://192.168.1.5:3000/")).toBeNull();
+    expect(loopbackUrlForDevice("file:///tmp/a.html")).toBeNull();
+    expect(loopbackUrlForDevice("")).toBeNull();
+  });
 });

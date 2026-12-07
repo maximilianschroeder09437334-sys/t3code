@@ -20,6 +20,7 @@ export const previewEnvironment = createPreviewEnvironmentAtoms(connectionAtomRu
 
 const emptyTabsAtom = Atom.make(EMPTY_TABS).pipe(Atom.withLabel("mobile-preview-tabs:empty"));
 
+const PREVIEW_TABS_IDLE_TTL_MS = 5 * 60_000;
 const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
   const ref = parseScopedThreadKey(threadKey);
   if (ref === null) return emptyTabsAtom;
@@ -30,6 +31,7 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
   const eventsAtom = previewEnvironment.events({ environmentId: ref.environmentId, input: {} });
   return Atom.make((get) => {
     let disposed = false;
+    let sawLiveList = false;
     let eventsDown = false;
     const model = createPreviewTabsModel();
     const publish = (next: ThreadPreviewTabs | null) => {
@@ -48,7 +50,10 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
         publish(model.failList(browserOpenErrorMessage(Cause.squash(result.cause))));
         return;
       }
-      if (AsyncResult.isSuccess(result)) publish(model.applyList(result.value));
+      if (AsyncResult.isSuccess(result)) {
+        sawLiveList = true;
+        publish(model.applyList(result.value));
+      }
     });
     get.subscribe(eventsAtom, (result) => {
       if (AsyncResult.isFailure(result)) {
@@ -70,24 +75,73 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
     get.mount(eventsAtom);
     const cached = get.once(listAtom);
     if (AsyncResult.isSuccess(cached)) model.applyList(cached.value);
-    queueMicrotask(() => {
-      if (!disposed) get.refresh(listAtom);
-    });
+    if (!sawLiveList && !AsyncResult.isInitial(cached) && !cached.waiting) {
+      queueMicrotask(() => {
+        if (disposed || sawLiveList) return;
+        const current = get.once(listAtom);
+        if (!AsyncResult.isInitial(current) && !current.waiting) get.refresh(listAtom);
+      });
+    }
     return model.state;
-  }).pipe(Atom.setIdleTTL(1_000), Atom.withLabel(`mobile-preview-tabs:${threadKey}`));
+  }).pipe(
+    Atom.setIdleTTL(PREVIEW_TABS_IDLE_TTL_MS),
+    Atom.withLabel(`mobile-preview-tabs:${threadKey}`),
+  );
 });
+
+interface ServerBrowserTabs {
+  readonly tabs: ReadonlyArray<PreviewSessionSnapshot>;
+  readonly loaded: boolean;
+}
+
+const sameServerBrowserTabs = (previous: ServerBrowserTabs, next: ServerBrowserTabs) =>
+  previous.loaded === next.loaded &&
+  previous.tabs.length === next.tabs.length &&
+  previous.tabs.every((tab, index) => tab === next.tabs[index]);
+
+// A list or event that leaves the thread's server tabs as they were notifies no one, so the
+// thread screen does not re-render each time it reads the list again.
+export const serverBrowserTabsAtom = Atom.family((threadKey: string) =>
+  Atom.make((get): ServerBrowserTabs => {
+    const tabs = get(threadPreviewTabsAtom(threadKey));
+    return {
+      tabs: tabs.sessions.filter((session) => session.runtime === "server"),
+      loaded: tabs.listed,
+    };
+  }).pipe(Atom.withEquality(sameServerBrowserTabs), Atom.setIdleTTL(1_000)),
+);
+const emptyServerBrowserTabsAtom = Atom.make<ServerBrowserTabs>({ tabs: [], loaded: false });
+const serverBrowserTabCountAtom = Atom.family((threadKey: string) =>
+  Atom.make((get) => get(serverBrowserTabsAtom(threadKey)).tabs.length),
+);
+const noServerBrowserTabsAtom = Atom.make(0);
 
 export function useThreadServerBrowserTabs(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly enabled: boolean;
-}) {
-  const tabs = useAtomValue(
+}): ServerBrowserTabs {
+  return useAtomValue(
     input.enabled
-      ? threadPreviewTabsAtom(
+      ? serverBrowserTabsAtom(
           scopedThreadKey({ environmentId: input.environmentId, threadId: input.threadId }),
         )
-      : emptyTabsAtom,
+      : emptyServerBrowserTabsAtom,
+  );
+}
+
+/** How many server browser tabs the thread has, for screens that only show the count. */
+export function useThreadServerBrowserTabCount(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly enabled: boolean;
+}): number {
+  return useAtomValue(
+    input.enabled
+      ? serverBrowserTabCountAtom(
+          scopedThreadKey({ environmentId: input.environmentId, threadId: input.threadId }),
+        )
+      : noServerBrowserTabsAtom,
   );
   const sessions = tabs.sessions.filter((session) => session.runtime === "server");
   return { tabs: sessions, loaded: tabs.listed, listError: tabs.listError };

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import {
   isEveryProjectSelected,
@@ -35,6 +36,7 @@ export function ThreadListFilters(props: {
   /** List padding the scroller bleeds through so pills start where row content does. */
   readonly gutter: number;
 }) {
+  const gt = useGT();
   const { themeAppearance } = useAppearancePreferences();
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
@@ -49,13 +51,13 @@ export function ThreadListFilters(props: {
     >
       {props.showEnvironmentMenu ? (
         <ListFilterMenu
-          label={selectedEnvironment?.label ?? "All environments"}
-          accessibilityLabel="Filter threads by environment"
+          label={selectedEnvironment?.label ?? gt`All environments`}
+          accessibilityLabel={gt`Filter threads by environment`}
           active={selectedEnvironment !== undefined}
           actions={[
             {
               id: "all",
-              title: "All environments",
+              title: gt`All environments`,
               state: props.selectedEnvironmentId === null ? "on" : "off",
             },
             ...props.environments.map((environment) => ({
@@ -79,8 +81,8 @@ export function ThreadListFilters(props: {
         />
       ) : null}
       <Chip
-        label="All"
-        accessibilityLabel="Select all projects"
+        label={gt`All`}
+        accessibilityLabel={gt`Select all projects`}
         selected={isEveryProjectSelected(props.selectedProjectKeys, projectKeys)}
         selectedStyle="glow"
         glass
@@ -93,7 +95,7 @@ export function ThreadListFilters(props: {
         <Chip
           key={project.key}
           label={project.label}
-          accessibilityLabel={`Filter threads by project ${project.label}`}
+          accessibilityLabel={gt`Filter threads by project ${{ project: project.label }}`}
           selected={props.selectedProjectKeys.includes(project.key)}
           selectedStyle="glow"
           glass
@@ -120,7 +122,7 @@ export function ThreadListFilters(props: {
       {props.selectedEnvironmentId !== null || props.selectedProjectKeys.length > 0 ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Reset thread filters"
+          accessibilityLabel={gt`Reset thread filters`}
           className="h-8 w-8 items-center justify-center"
           onPress={() => {
             props.onEnvironmentChange(null);
@@ -129,6 +131,17 @@ export function ThreadListFilters(props: {
         >
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />
         </Pressable>
+      ) : null}
+      {props.onToggleSelectionMode ? (
+        <Chip
+          label={gt({ context: "verb, enters multi-select mode for threads" })`Select`}
+          accessibilityLabel={props.selectionActive ? gt`Cancel selection` : gt`Select threads`}
+          icon="checkmark.circle"
+          selected={props.selectionActive}
+          glass
+          colorScheme={themeAppearance}
+          onPress={props.onToggleSelectionMode}
+        />
       ) : null}
     </ScrollView>
   );

@@ -10,14 +10,17 @@ import {
 } from "@t3tools/contracts";
 import { previewPdfAssetUrl } from "@t3tools/shared/preview";
 import * as Option from "effect/Option";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Modal, Platform, Pressable, View } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { ControlPill } from "../../components/ui/ControlPill";
 import { AppText } from "../../components/ui/AppText";
+import { ControlPill } from "../../components/ui/ControlPill";
+import { Menu } from "../../components/ui/Menu";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import { m } from "../../i18n/messages";
 import { useAppForeground } from "../../lib/appState";
 
 import {
@@ -25,9 +28,10 @@ import {
   refreshThreadServerBrowserTabs,
   useThreadServerBrowserTabs,
 } from "../../state/preview";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { usePreparedConnection } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu } from "./BrowserTabMenu";
 import {
   browserTabTitle,
@@ -88,6 +92,7 @@ export function BrowserPreviewInline(props: {
 }
 
 function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void }) {
+  const gt = useGT();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   return (
@@ -95,7 +100,11 @@ function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void })
       className="flex-1 bg-sheet"
       style={{ paddingTop: contentTopInset, paddingBottom: insets.bottom }}
     >
-      <SheetHeader title="Browser" onClose={onClose} accessibilityLabel="Close browser" />
+      <SheetHeader
+        title={gt({ context: "screen title" })`Browser`}
+        onClose={onClose}
+        accessibilityLabel={gt`Close browser`}
+      />
     </View>
   );
 }
@@ -113,8 +122,9 @@ function BrowserPreviewScreen({
   readonly onClose: () => void;
   readonly embedded: boolean;
 }) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const insets = useSafeAreaInsets();
-  const contentTopInset = useContentTopInset();
   const { themeVariables } = useAppearancePreferences();
   const prepared = usePreparedConnection(environmentId);
   const httpBaseUrl = Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
@@ -123,7 +133,7 @@ function BrowserPreviewScreen({
   const [selectedTabId, setSelectedTabId] = useState(initialTabId);
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
   const [streaming, setStreaming] = useState(false);
-  // Hides the headers, tab strip and address row so the page fills the screen.
+  // Hides the browser bar so the page fills the screen.
   const [fullScreen, setFullScreen] = useState(false);
   const [canControl, setCanControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
@@ -230,7 +240,10 @@ function BrowserPreviewScreen({
     if (tab === null) return openAddress(address);
     const url = resolveBrowserAddressDraft(address);
     if (url === null) {
-      Dialog.alert("Could not open this address", "Enter a web address or a search.");
+      Dialog.alert(
+        m(msg("Could not open this address")),
+        m(msg("Enter a web address or a search.")),
+      );
       return false;
     }
     streamRef.current?.command({ type: "navigate", url });
@@ -238,121 +251,123 @@ function BrowserPreviewScreen({
   };
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
     setPictureInPicture({ supported: state.supported, active: state.active });
-    if (detail) Dialog.alert("Picture in picture is unavailable", detail);
+    if (detail) Dialog.alert(m(msg("Picture in picture is unavailable")), detail);
   };
   const selectTab = (next: string) => {
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(next);
   };
   const live = (focused && foreground) || pictureInPicture.active;
-  const streamView = tab ? (
-    <PreviewStreamWebView
-      key={`stream:${tab.tabId}`}
-      environmentId={environmentId}
-      threadId={threadId}
-      tabId={tab.tabId}
-      pdfUri={pdfUri}
-      ref={streamRef}
-      interactive
-      background={themeVariables["--color-sheet-solid"]}
-      onPictureInPicture={onPictureInPicture}
-      onStreamingChange={setStreaming}
-      onControl={(control) => setCanControl(control?.controller === "you")}
-    />
-  ) : null;
+
+  // The address stays typed until the server accepts it.
+  const [typedAddress, setTypedAddress] = useState("");
+  const ready = streaming && canControl;
+  const command: PreviewStreamRef["command"] = (input) => streamRef.current?.command(input);
+  const showPictureInPicture =
+    // Android WebView cannot play video in picture in picture.
+    Platform.OS === "ios" &&
+    pictureInPicture.supported &&
+    (pictureInPicture.active || pdfUri === null);
+
+  const streamView = (onScrollDirection?: (direction: "up" | "down") => void) =>
+    tab ? (
+      <PreviewStreamWebView
+        key={`stream:${tab.tabId}`}
+        environmentId={environmentId}
+        threadId={threadId}
+        tabId={tab.tabId}
+        pdfUri={pdfUri}
+        ref={streamRef}
+        interactive
+        background={themeVariables["--color-sheet-solid"]}
+        onPictureInPicture={onPictureInPicture}
+        onStreamingChange={setStreaming}
+        onScrollDirection={onScrollDirection}
+        onControl={(control) => setCanControl(control?.controller === "you")}
+      />
+    ) : null;
 
   return (
-    <View
-      className="flex-1 bg-sheet"
-      style={{ paddingTop: embedded ? 0 : contentTopInset, paddingBottom: insets.bottom }}
+    // The route spans the Duo's rail, so the screen insets its own sides.
+    <SafeAreaView
+      edges={["left", "right"]}
+      style={{ flex: 1, backgroundColor: themeVariables["--color-sheet-solid"] }}
     >
-      {embedded ? null : (
-        <SheetHeader
-          title={tab ? browserTabTitle(tab) : "Browser"}
-          onClose={onClose}
-          accessibilityLabel="Close browser"
-          actions={
-            // Android WebView cannot play video in picture in picture.
-            Platform.OS === "ios" &&
-            pictureInPicture.supported &&
-            (pictureInPicture.active || pdfUri === null)
-              ? [
-                  {
-                    accessibilityLabel: pictureInPicture.active
-                      ? "Exit picture in picture"
-                      : "Picture in picture",
-                    icon: {
-                      ios: pictureInPicture.active ? "pip.exit" : "pip.enter",
-                      android: "visibility",
-                    },
-                    selected: pictureInPicture.active,
-                    onPress: () => streamRef.current?.togglePictureInPicture(),
-                  },
-                ]
-              : []
-          }
-          menus={
-            tabs.length > 1
-              ? [
-                  {
-                    title: "Tabs",
-                    icon: "square.on.square",
-                    items: tabs.map((entry) => ({
-                      id: entry.tabId,
-                      title: browserTabTitle(entry),
-                      subtitle: browserTabUrl(entry),
-                      selected: entry.tabId === tabId,
-                      onPress: () => selectTab(entry.tabId),
-                    })),
-                  },
-                ]
-              : []
-          }
-        />
-      )}
-      {embedded && tabs.length > 1 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          className="max-h-12 border-b border-border"
-          contentContainerClassName="items-center gap-2 px-3 py-2"
-        >
-          {tabs.map((entry) => (
-            <Pressable
-              key={entry.tabId}
-              accessibilityRole="button"
-              accessibilityLabel={`Show ${browserTabTitle(entry)}`}
-              accessibilityState={{ selected: entry.tabId === tabId }}
-              onPress={() => selectTab(entry.tabId)}
-              className={`rounded-full px-3 py-1.5 ${entry.tabId === tabId ? "bg-accent" : "bg-subtle"}`}
-            >
-              <AppText className="max-w-48 text-xs text-foreground">
-                {browserTabTitle(entry)}
-              </AppText>
-            </Pressable>
-          ))}
-        </ScrollView>
-      ) : null}
-      <BrowserAddressBar
-        key={`address:${tab?.tabId ?? "none"}`}
-        environmentId={environmentId}
-        tab={tab}
-        streaming={streaming}
-        ready={tab !== null && streaming && canControl}
-        busy={openingTab}
-        onSubmitAddress={submitAddress}
-        onCommand={(input) => streamRef.current?.command(input)}
-        onPaste={() => streamRef.current?.paste()}
-        onFullScreen={() => setFullScreen(true)}
-      />
-      {tab ? (
-        // The stream mounts once: in the full-screen modal while it is open, otherwise here.
-        live && !fullScreen ? (
-          streamView
-        ) : (
-          <View className="flex-1" />
-        )
-      ) : (
+      <BrowserChrome
+        key={tab ? `address:${tab.tabId}` : "address"}
+        scrollsUnderBar={false}
+        embedded={embedded}
+        bar={{
+          url: tab ? browserTabUrl(tab) : typedAddress,
+          // Without a tab the bar opens one; with a tab it navigates once the stream accepts input.
+          editable: tab ? ready : !openingTab,
+          search: true,
+          canGoBack: ready && (tab?.canGoBack ?? false),
+          onClose: embedded ? undefined : onClose,
+          onBack: () => command({ type: "history", delta: -1 }),
+          onReload: () => command({ type: "reload" }),
+          onSubmit: (value) => {
+            if (tab === null) setTypedAddress(value);
+            void submitAddress(value).then((accepted) => {
+              if (accepted) setTypedAddress("");
+            });
+          },
+          trailing: (
+            <>
+              {showPictureInPicture ? (
+                <ControlPill
+                  icon={{
+                    ios: pictureInPicture.active ? "pip.exit" : "pip.enter",
+                    android: "visibility",
+                  }}
+                  accessibilityLabel={
+                    pictureInPicture.active ? gt`Exit picture in picture` : gt`Picture in picture`
+                  }
+                  onPress={() => streamRef.current?.togglePictureInPicture()}
+                />
+              ) : null}
+              {tabs.length > 1 ? (
+                <Menu
+                  accessible
+                  accessibilityLabel={gt({ context: "browser tabs menu" })`Tabs`}
+                  accessibilityRole="button"
+                  actions={tabs.map((entry) => ({
+                    id: entry.tabId,
+                    title: browserTabTitle(entry, resolveMessage),
+                    subtitle: browserTabUrl(entry),
+                    state: entry.tabId === tabId ? "on" : "off",
+                  }))}
+                  onPressAction={({ nativeEvent }) => selectTab(nativeEvent.event)}
+                >
+                  <ControlPill
+                    icon="square.on.square"
+                    accessibilityLabel={gt({ context: "browser tabs menu" })`Tabs`}
+                  />
+                </Menu>
+              ) : null}
+              {tab ? (
+                <BrowserTabMenu
+                  environmentId={environmentId}
+                  tab={tab}
+                  streaming={streaming}
+                  onPaste={ready ? () => streamRef.current?.paste() : undefined}
+                  onReleaseControl={ready ? () => command({ type: "releaseControl" }) : undefined}
+                  onFullScreen={() => setFullScreen(true)}
+                />
+              ) : null}
+            </>
+          ),
+        }}
+      >
+        {({ onScrollDirection }) =>
+          tab ? (
+            // The stream mounts once: in the full-screen modal while it is open, otherwise here.
+            live && !fullScreen ? (
+              streamView(onScrollDirection)
+            ) : (
+              <View className="flex-1" />
+            )
+          ) : (
         <View className="flex-1 items-center gap-3 px-5 pt-6">
           {openError !== null ? (
             <AppText selectable className="text-center text-sm text-danger-foreground">
@@ -361,12 +376,12 @@ function BrowserPreviewScreen({
           ) : null}
           <AppText className="text-center text-sm text-foreground-muted">
             {openingTab
-              ? "Opening page…"
+              ? gt`Opening page…`
               : loaded
-                ? "Enter a web address or a search to open a browser tab. Tabs stay in sync with the desktop browser."
+                ? gt`Enter a web address or a search to open a browser tab. Tabs stay in sync with the desktop browser.`
                 : listError !== null || connectTimedOut
-                  ? "Could not reach the browser."
-                  : "Connecting to the browser…"}
+                  ? gt`Could not reach the browser.`
+                  : gt`Connecting to the browser…`}
           </AppText>
           {!loaded && listError !== null ? (
             <AppText selectable className="text-center text-xs text-foreground-muted">
@@ -376,8 +391,8 @@ function BrowserPreviewScreen({
           {!loaded && (listError !== null || connectTimedOut) ? (
             <ControlPill
               icon="arrow.clockwise"
-              accessibilityLabel="Retry connecting to the browser"
-              label="Retry"
+              accessibilityLabel={gt`Retry connecting to the browser`}
+              label={gt`Retry`}
               variant="pill"
               onPress={retryConnect}
             />
@@ -386,7 +401,9 @@ function BrowserPreviewScreen({
             <AppActivityIndicator color={themeVariables["--color-icon"]} />
           ) : null}
         </View>
-      )}
+          )
+        }
+      </BrowserChrome>
       {fullScreen && tab ? (
         <Modal
           visible
@@ -401,10 +418,10 @@ function BrowserPreviewScreen({
             className="flex-1 bg-sheet"
             style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
           >
-            {live ? streamView : <View className="flex-1" />}
+            {live ? streamView() : <View className="flex-1" />}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Exit full screen"
+              accessibilityLabel={gt`Exit full screen`}
               hitSlop={8}
               onPress={() => setFullScreen(false)}
               className="absolute right-3 size-9 items-center justify-center rounded-full bg-black/55"
@@ -420,116 +437,6 @@ function BrowserPreviewScreen({
           </View>
         </Modal>
       ) : null}
-    </View>
-  );
-}
-
-function BrowserAddressBar({
-  environmentId,
-  tab,
-  ready,
-  streaming,
-  busy,
-  onSubmitAddress,
-  onCommand,
-  onPaste,
-  onFullScreen,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly tab: PreviewSessionSnapshot | null;
-  readonly ready: boolean;
-  readonly streaming: boolean;
-  readonly busy: boolean;
-  /** Resolves true once the address was accepted; the typed text stays until then. */
-  readonly onSubmitAddress: (address: string) => Promise<boolean>;
-  readonly onCommand: PreviewStreamRef["command"];
-  readonly onPaste: () => void;
-  readonly onFullScreen: () => void;
-}) {
-  const url = tab ? browserTabUrl(tab) : "";
-  const [draft, setDraft] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
-  const value = draft ?? url;
-  // Without a tab the bar opens one; with a tab it navigates once the stream accepts input.
-  const editable = tab ? ready : !busy;
-  const canSubmit = editable && value.trim().length > 0;
-  const submit = () => {
-    if (!canSubmit) return;
-    void onSubmitAddress(value).then((accepted) => {
-      if (accepted) setDraft(null);
-    });
-  };
-  // At 360dp a tab's bar is crowded; Open only shows while editing (Go on the keyboard also submits).
-  const showOpen = tab === null || focused;
-  return (
-    <View className="flex-row items-center gap-1 px-2 pb-2">
-      {tab ? (
-        <>
-          <ControlPill
-            icon="chevron.left"
-            accessibilityLabel="Back"
-            disabled={!ready || !tab.canGoBack}
-            onPress={() => onCommand({ type: "history", delta: -1 })}
-          />
-          <ControlPill
-            icon="chevron.right"
-            accessibilityLabel="Forward"
-            disabled={!ready || !tab.canGoForward}
-            onPress={() => onCommand({ type: "history", delta: 1 })}
-          />
-        </>
-      ) : null}
-      <TextInput
-        accessibilityLabel="Address"
-        editable={editable}
-        value={value}
-        onChangeText={setDraft}
-        onFocus={() => setFocused(true)}
-        onBlur={() => {
-          setFocused(false);
-          // With a tab, leaving the field shows the page's address again; without one the typed text stays.
-          if (tab) setDraft(null);
-        }}
-        onSubmitEditing={submit}
-        placeholder="Search or enter a web address"
-        placeholderTextColorClassName="accent-placeholder"
-        autoCapitalize="none"
-        autoCorrect={false}
-        // "url" keyboards can lack a space key, which a web search needs.
-        keyboardType="web-search"
-        returnKeyType="go"
-        selectTextOnFocus
-        lineBreakModeIOS="tail"
-        className="h-10 min-w-0 flex-1 rounded-full border border-input-border bg-input px-4 font-sans text-sm text-foreground"
-      />
-      {/* Activates on press-in so the field's blur cannot discard the typed address first. */}
-      {showOpen ? (
-        <ControlPill
-          icon="arrow.up.right"
-          accessibilityLabel="Open address"
-          variant="primary"
-          activateOnPressIn
-          disabled={!canSubmit}
-          onPress={submit}
-        />
-      ) : null}
-      {tab ? (
-        <>
-          <ControlPill
-            icon="arrow.clockwise"
-            accessibilityLabel="Reload page"
-            disabled={!ready}
-            onPress={() => onCommand({ type: "reload" })}
-          />
-          <BrowserTabMenu
-            environmentId={environmentId}
-            tab={tab}
-            streaming={streaming}
-            onPaste={ready ? onPaste : undefined}
-            onFullScreen={onFullScreen}
-          />
-        </>
-      ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
