@@ -71,6 +71,7 @@ import { THREAD_WORK_ROW_MIN_HEIGHT, type deriveThreadWorkLogSizing } from "../.
 import {
   formatItemFullDetail,
   type ThreadFeedActivity,
+  isWarningNotice,
   workEntryRowLabel,
 } from "../../lib/threadActivity";
 import {
@@ -1025,6 +1026,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const accessiblePreview = [previewText, answerPreview].filter(Boolean).join(": ");
   const displayText = row.groupStandIn?.label ?? workEntryRowLabel(row.workEntry, expanded);
   const isSystemNotice = row.projectedItem.item.type === "system_notice";
+  const warningNotice = isWarningNotice(row.projectedItem.item);
   const isUsageLimit =
     row.projectedItem.item.type === "error" &&
     row.projectedItem.item.failure.class === "usage_limit" &&
@@ -1033,7 +1035,11 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     !isSystemNotice && !isUsageLimit && (row.icon === "alert" || row.icon === "warning");
   const failed = row.status === "failure";
   const toolIcon = row.workEntry.toolIcon ?? row.workEntry.toolSource?.icon;
-  const icon = reasoning ? "brain" : (toolPresentation?.icon ?? workRowSymbolName(row.icon));
+  const icon = reasoning
+    ? "brain"
+    : warningNotice
+      ? "exclamationmark.circle"
+      : (toolPresentation?.icon ?? workRowSymbolName(row.icon));
 
   return (
     <Animated.View
@@ -1095,7 +1101,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                   icon={icon}
                   color={props.iconSubtleColor}
                   colorClassName={
-                    isUsageLimit
+                    isUsageLimit || warningNotice
                       ? "accent-warning-foreground"
                       : iconIsDestructive
                         ? "accent-adaptive-rose-600-400"
@@ -1106,22 +1112,44 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                 />
               )}
             </WorkLogIconSlot>
-            <WorkLogLabel
-              tone={isUsageLimit ? "warning" : iconIsDestructive ? "danger" : "default"}
-            >
-              {displayText}
-              {answerPreview ? (
+            {answerPreview ? (
+              // Question and answer truncate side by side, so a long question can't hide it.
+              <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
                 <Text
-                  className={
+                  selectable={false}
+                  numberOfLines={1}
+                  className="min-w-0 shrink text-sm text-foreground-muted"
+                >
+                  {displayText}
+                </Text>
+                <Text
+                  selectable={false}
+                  numberOfLines={1}
+                  className={cn(
+                    "min-w-0 shrink text-sm",
                     !expanded &&
-                    row.workEntry.questionAnswer &&
-                    hasQuestionAnswer(row.workEntry.questionAnswer)
+                      row.workEntry.questionAnswer &&
+                      hasQuestionAnswer(row.workEntry.questionAnswer)
                       ? "text-foreground"
-                      : "text-foreground-subtle"
-                  }
-                >{`  ${answerPreview}`}</Text>
-              ) : null}
-            </WorkLogLabel>
+                      : "text-foreground-subtle",
+                  )}
+                >
+                  {answerPreview}
+                </Text>
+              </View>
+            ) : (
+              <WorkLogLabel
+                tone={
+                  isUsageLimit || warningNotice
+                    ? "warning"
+                    : iconIsDestructive
+                      ? "danger"
+                      : "default"
+                }
+              >
+                {displayText}
+              </WorkLogLabel>
+            )}
           </>
         )}
 
@@ -1149,7 +1177,9 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             {canExpand ? (
               <ThreadDisclosureChevron
                 expanded={expanded}
-                collapsedDirection="down"
+                collapsedDirection={
+                  warningNotice || row.workEntry.questionAnswer ? "right" : "down"
+                }
                 size={11}
                 tintColor={props.iconSubtleColor}
               />

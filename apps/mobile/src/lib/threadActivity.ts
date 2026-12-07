@@ -11,6 +11,7 @@ import {
   waitingOnSubagentsLabel,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
+import { getQuestionTextPreview } from "@t3tools/client-runtime/work-log/user-input";
 import {
   turnItemDetailRevision,
   turnItemHasDetail,
@@ -284,6 +285,8 @@ export function workEntryRowLabel(entry: WorkLogPresentationEntry, expanded = fa
   if (entry.itemType === "fork") return entry.label;
   if (expanded && entry.itemType === "reasoning")
     return entry.toolLifecycleStatus === "inProgress" ? "Thinking" : "Thought";
+  const questionHeading = entry.questionAnswer ? getQuestionTextPreview(entry.questionAnswer) : "";
+  if (questionHeading) return compactWorkEntryText(questionHeading);
   const presentation = resolveWorkEntryToolPresentation(entry);
   if (presentation) return presentation.displayName;
   if (entry.command?.trim()) return compactWorkEntryText(commandDisplayText(entry.command));
@@ -322,6 +325,11 @@ export function workEntryRowLabel(entry: WorkLogPresentationEntry, expanded = fa
 }
 
 type ThreadFeedActivityGroup = Extract<ThreadFeedEntry, { readonly type: "activity-group" }>;
+
+/** Same rule as web: every system notice above info level reads as a warning. */
+export function isWarningNotice(item: OrchestrationV2TurnItem): boolean {
+  return item.type === "system_notice" && item.level !== "info";
+}
 
 // Immutable source rows let retained history keep its identities while the active item streams.
 const projectedEntriesCache = new WeakMap<
