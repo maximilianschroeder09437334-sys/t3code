@@ -145,6 +145,7 @@ const questions = [
     header: "Checks",
     question: "Which checks?",
     multiSelect: true,
+    required: true,
     options: [{ label: "Lint" }, { label: "Tests" }],
   },
 ] as never as PendingUserInput["questions"];

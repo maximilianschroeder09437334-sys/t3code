@@ -16,7 +16,7 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ goBack: () => {} }),
+  useNavigation: () => ({ goBack: () => {}, getState: () => undefined }),
 }));
 vi.mock("../../../components/ui/SheetHeader", () => ({ SheetHeader: () => null }));
 vi.mock("../../../components/ui/FitSheet", () => ({

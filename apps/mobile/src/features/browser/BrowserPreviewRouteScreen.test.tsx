@@ -31,27 +31,9 @@ vi.mock("react-native", () => ({
       {children}
     </div>
   ),
-  TextInput: (props: {
-    accessibilityLabel?: string;
-    value?: string;
-    editable?: boolean;
-    keyboardType?: string;
-    onChangeText?: (value: string) => void;
-    onSubmitEditing?: () => void;
-  }) => (
-    <input
-      aria-label={props.accessibilityLabel}
-      data-keyboard={props.keyboardType}
-      value={props.value}
-      disabled={props.editable === false}
-      onChange={(event) => props.onChangeText?.(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") props.onSubmitEditing?.();
-      }}
-    />
-  ),
 }));
 vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: Children) => <div>{children}</div>,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
 vi.mock("@react-navigation/native", () => ({
@@ -103,6 +85,33 @@ vi.mock("./BrowserTabMenu", () => ({
     <button aria-label="Full screen" onClick={onFullScreen} />
   ),
 }));
+vi.mock("../../components/ui/Menu", () => ({ Menu: ({ children }: Children) => children }));
+vi.mock("./BrowserBar", () => ({
+  BrowserChrome: (props: {
+    bar: {
+      url: string;
+      editable: boolean;
+      search?: boolean;
+      onSubmit: (value: string) => void;
+      trailing?: ReactNode;
+    };
+    children: (page: { topInset: number; onScrollDirection: () => void }) => ReactNode;
+  }) => (
+    <div>
+      <input
+        aria-label="Address"
+        data-search={String(props.bar.search)}
+        defaultValue={props.bar.url}
+        disabled={!props.bar.editable}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") props.bar.onSubmit(event.currentTarget.value);
+        }}
+      />
+      {props.bar.trailing}
+      {props.children({ topInset: 0, onScrollDirection: () => {} })}
+    </div>
+  ),
+}));
 vi.mock("./PreviewStreamWebView", () => ({
   PreviewStreamWebView: () => <i data-stream="" />,
 }));
@@ -120,11 +129,11 @@ function mount() {
   return { container, unmount: () => act(() => root.unmount()) };
 }
 
-function type(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-  act(() => {
-    setter.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+async function submit(container: HTMLElement, value: string) {
+  const input = container.querySelector("input")!;
+  input.value = value;
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
 }
 
@@ -140,20 +149,13 @@ function reset() {
   harness.alerts = [];
 }
 
-it("puts the address bar first and opens a server tab from the empty state", async () => {
+it("opens a server tab from the address bar in the empty state", async () => {
   reset();
   const { container, unmount } = mount();
-  const input = container.querySelector("input")!;
-  // Top of the screen: the bar comes before the hint, not a centered form.
-  const order = [...container.querySelectorAll("input, span")].map((node) => node.tagName);
-  expect(order[0]).toBe("INPUT");
-  expect(input.dataset.keyboard).toBe("web-search");
-  const go = container.querySelector<HTMLButtonElement>('button[aria-label="Open address"]')!;
-  expect(go.disabled).toBe(true);
+  // The bar takes searches as well as addresses.
+  expect(container.querySelector("input")!.dataset.search).toBe("true");
 
-  type(input, "youtube.com");
-  expect(go.disabled).toBe(false);
-  await act(async () => go.click());
+  await submit(container, "youtube.com");
 
   expect(vi.mocked(harness.open)).toHaveBeenCalledTimes(1);
   expect(vi.mocked(harness.open).mock.calls[0]![0].input).toMatchObject({
@@ -168,11 +170,7 @@ it("puts the address bar first and opens a server tab from the empty state", asy
 it("searches the web for plain text typed in the bar", async () => {
   reset();
   const { container, unmount } = mount();
-  const input = container.querySelector("input")!;
-  type(input, "cute cats");
-  await act(async () => {
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  });
+  await submit(container, "cute cats");
   expect(vi.mocked(harness.open).mock.calls[0]![0].input.url).toBe(
     "https://duckduckgo.com/?q=cute%20cats",
   );
@@ -186,10 +184,7 @@ it("shows the failure inline and in an alert instead of staying silent", async (
     return AsyncResult.failure(Cause.fail(new Error("preview is unavailable")));
   });
   const { container, unmount } = mount();
-  type(container.querySelector("input")!, "a.com");
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Open address"]')!.click(),
-  );
+  await submit(container, "a.com");
   expect(container.textContent).toContain("preview is unavailable");
   expect(harness.alerts[0]?.[1]).toBe("preview is unavailable");
   unmount();

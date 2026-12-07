@@ -19,6 +19,8 @@ const multi: PendingUserInputQuestion = {
   id: "checks",
   options: [{ label: "Lint" }, { label: "Tests" }],
   multiSelect: true,
+  // An optional multi-select left empty already answers "none of these".
+  required: true,
 };
 const questions = [single, multi];
 

@@ -272,10 +272,10 @@ export function useThreadUserInput(
       selectedThreadShell.id,
       requestId,
     );
-    // The option replaces the custom answer, which can be attachments alone. Left on the
-    // question they would be sent with the option, so they move to the thread's own draft,
+    // Only a suggested answer is replaced by the option; a note and its images go with it.
+    // A replaced answer can be attachments alone, so they move to the thread's own draft,
     // and the option is not taken while they cannot: still being prepared, or no room.
-    if (question.allowCustomAnswer !== false) {
+    if (question.allowCustomAnswer !== false && question.initialAnswer !== undefined) {
       const key = questionAttachmentDraftKey(
         selectedThreadShell.environmentId,
         selectedThreadShell.id,

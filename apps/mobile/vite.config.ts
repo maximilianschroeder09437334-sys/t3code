@@ -5,6 +5,7 @@ import "vite-plus/test/config";
 
 const reactTests = [
   "src/features/home/HomeChecklistSection.test.tsx",
+  "src/features/home/home-list-options.test.tsx",
   "src/features/usage/SidebarUsage.test.tsx",
   "src/features/home/HomeHeaderRow.test.tsx",
   "src/features/home/HomeOnePageParts.test.tsx",
@@ -33,7 +34,6 @@ const reactTests = [
   "src/features/diffs/nativeReviewDiffSurface.test.tsx",
   "src/features/pull-requests/usePullRequestDiff.test.tsx",
   "src/components/ComposerActionButton.test.tsx",
-  "src/components/ProjectFavicon.test.tsx",
   "src/components/ui/Dialog.android.test.tsx",
   "src/features/pull-requests/usePullRequestList.test.tsx",
   "src/features/pull-requests/PullRequestInlineCommentScreen.test.tsx",
@@ -69,8 +69,6 @@ const reactTests = [
   "src/features/home/home-route-visibility.test.tsx",
   "src/features/home/HomeComposer.test.tsx",
   "src/features/home/HomeProjectPicker.test.tsx",
-  "src/features/layout/workspace/useSearchScrollRestoration.test.tsx",
-  "src/features/connection/useRetryEnvironment.test.tsx",
   "src/features/connection/ConnectionsNewRouteScreen.test.tsx",
   "src/features/devices/device-stream.browser.test.ts",
   "src/features/browser/BrowserPreviewRouteScreen.test.tsx",

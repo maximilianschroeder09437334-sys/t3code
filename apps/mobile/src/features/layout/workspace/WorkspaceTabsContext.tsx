@@ -4,10 +4,7 @@ import { createContext, use, useMemo, useState, type Dispatch, type ReactNode } 
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
-import {
-  resolveHiddenNavigationTabs,
-  resolveSelectedNavigationTab,
-} from "./navigation-tab-order";
+import { resolveHiddenNavigationTabs, resolveSelectedNavigationTab } from "./navigation-tab-order";
 import {
   initialWorkspaceTabsState,
   resolveWorkspaceTabOrder,

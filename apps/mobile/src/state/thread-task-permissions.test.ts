@@ -589,6 +589,8 @@ describe("mobile task permissions", () => {
     "moves %s answer's image to the thread draft when an option replaces it, and sends the option alone",
     async (_kind, typed) => {
       state.grantedEnvironments.add("secondary");
+      // A suggested answer is the kind an option replaces.
+      const replacing = { ...state.question, initialAnswer: "Python" };
       const requestId = RuntimeRequestId.make("input");
       state.pendingRequests = {
         approvals: [],
@@ -598,7 +600,7 @@ describe("mobile task permissions", () => {
             createdAt: "2026-09-05T00:00:00.000Z",
             responseCapability: "live",
             dismissible: false,
-            questions: [state.question],
+            questions: [replacing],
           },
         ],
       };
@@ -635,7 +637,7 @@ describe("mobile task permissions", () => {
         );
       }
 
-      useSelectedThreadRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
+      useSelectedThreadRequests().onSelectUserInputOption(requestId, replacing, "TypeScript");
 
       expect(state.appendAttachments).toHaveBeenCalledWith(
         "secondary:thread",
@@ -657,6 +659,8 @@ describe("mobile task permissions", () => {
     "does not take an option over an image-only answer while %s",
     async (_reason, alert, preparing) => {
       state.grantedEnvironments.add("secondary");
+      // A suggested answer is the kind an option replaces.
+      const replacing = { ...state.question, initialAnswer: "Python" };
       const requestId = RuntimeRequestId.make(`refused-${preparing}`);
       state.pendingRequests = {
         approvals: [],
@@ -666,7 +670,7 @@ describe("mobile task permissions", () => {
             createdAt: "2026-09-05T00:00:00.000Z",
             responseCapability: "live",
             dismissible: false,
-            questions: [state.question],
+            questions: [replacing],
           },
         ],
       };
@@ -695,7 +699,7 @@ describe("mobile task permissions", () => {
       // One paste or picker batch is one preparation, however many images it holds.
       appAtomRegistry.set(questionAttachmentPreparationAtom, preparing ? { [key]: preparing } : {});
 
-      useSelectedThreadRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
+      useSelectedThreadRequests().onSelectUserInputOption(requestId, replacing, "TypeScript");
 
       expect(Alert.alert).toHaveBeenCalledWith(alert);
       expect(state.clearDraft).not.toHaveBeenCalled();

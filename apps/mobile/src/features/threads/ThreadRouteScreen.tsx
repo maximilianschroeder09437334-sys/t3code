@@ -695,9 +695,7 @@ function ThreadRouteHeader(
     : null;
   const subtitle =
     statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
-  return (
-    <ThreadHeader {...headerProps} environmentLabel={environmentLabel} subtitle={subtitle} />
-  );
+  return <ThreadHeader {...headerProps} environmentLabel={environmentLabel} subtitle={subtitle} />;
 }
 
 function ThreadRouteContent(
@@ -1524,138 +1522,138 @@ function ThreadRouteContent(
                 cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
                 inspectorMode={inspectorMode}
                 onOpenFilesInspector={handleOpenFilesInspector}
-              onOpenGitInspector={handleOpenGitInspector}
-              previousAgentCount={threadAgents?.settledCount ?? 0}
-              canOpenBrowser={serverConfig?.environment.capabilities.serverBrowser === true}
-              onOpenBrowserPreview={() =>
-                navigation.navigate("ThreadBrowserPreview", {
-                  environmentId: selectedThread.environmentId,
-                  threadId: selectedThread.id,
-                })
-              }
-              onStartNewSideChat={async () => {
-                let tab: MobileSidePanelTabId | null = null;
-                const created = await startSideChat(
-                  scopeThreadRef(selectedThread.environmentId, selectedThread.id),
-                  undefined,
-                  undefined,
-                  {
-                    onCreated: (target) => {
-                      tab = `side-chat:${target.threadId}`;
-                    },
-                  },
-                );
-                return created ? tab : null;
-              }}
-              renderSidePanelSurface={(tab) => {
-                const parentSurfaceKey = `${String(selectedThread.environmentId)}:${String(selectedThread.id)}`;
-                const closeTab = () => mobileSidePanelStore.close(parentSurfaceKey, tab);
-                if (tab === "browser") {
-                  return (
-                    <BrowserPreviewInline
-                      environmentId={String(selectedThread.environmentId)}
-                      threadId={String(selectedThread.id)}
-                    />
-                  );
-                }
-                if (tab === "files") {
-                  return selectedThreadCwd ? (
-                    <InlineThreadFilesPane
-                      cwd={selectedThreadCwd}
-                      environmentId={selectedThread.environmentId}
-                      threadId={String(selectedThread.id)}
-                      projectName={selectedThreadProject?.title ?? "Files"}
-                    />
-                  ) : null;
-                }
-                if (tab === "diff") return renderGitInspector();
-                if (tab === "pull-request" || tab === "linked-pull-requests") {
-                  return (
-                    <ThreadPullRequestsSheet
-                      route={{
-                        params: {
-                          environmentId: String(selectedThread.environmentId),
-                          threadId: String(selectedThread.id),
-                        },
-                      }}
-                      onCloseInline={closeTab}
-                    />
-                  );
-                }
-                if (tab === "terminal") {
-                  return (
-                    <ThreadTerminalRouteScreen
-                      route={{
-                        params: {
-                          environmentId: String(selectedThread.environmentId),
-                          threadId: String(selectedThread.id),
-                          terminalId: threadGitControlProps.terminalSessions[0]?.terminalId,
-                        },
-                      }}
-                      onCloseInline={closeTab}
-                    />
-                  );
-                }
-                if (tab === "device") {
-                  return (
-                    <DevicePreviewScreen
-                      environmentId={selectedThread.environmentId}
-                      threadId={selectedThread.id}
-                      onClose={closeTab}
-                      keepOpenWhenEmpty
-                    />
-                  );
-                }
-                if (tab === "lineage") {
-                  return (
-                    <ThreadAgentsSheet
-                      route={{
-                        params: {
-                          environmentId: selectedThread.environmentId,
-                          threadId: selectedThread.id,
-                        },
-                      }}
-                      onCloseInline={closeTab}
-                      onOpenChildThread={(child) =>
-                        mobileSidePanelStore.open(
-                          parentSurfaceKey,
-                          mobileAgentTabId(String(child.environmentId), String(child.threadId)),
-                        )
-                      }
-                    />
-                  );
-                }
-                const childTarget = mobileSidePanelThreadTarget(
-                  tab,
-                  String(selectedThread.environmentId),
-                );
-                if (childTarget) {
-                  return (
-                    <ThreadPreviewRoute
-                      key={`${childTarget.environmentId}:${childTarget.threadId}`}
-                      environmentId={childTarget.environmentId}
-                      threadId={childTarget.threadId}
-                    >
-                      {(route) => (
-                        <ThreadRouteScreen
-                          key={`${route.params.environmentId}:${route.params.threadId}`}
-                          route={route}
-                          inspectorPresentation={{ onClose: closeTab }}
-                        />
-                      )}
-                    </ThreadPreviewRoute>
-                  );
-                }
-                return null;
-              }}
-              onOpenLineage={() => {
-                if (selectedThread) {
-                  navigation.navigate("ThreadAgents", {
+                onOpenGitInspector={handleOpenGitInspector}
+                previousAgentCount={threadAgents?.settledCount ?? 0}
+                canOpenBrowser={serverConfig?.environment.capabilities.serverBrowser === true}
+                onOpenBrowserPreview={() =>
+                  navigation.navigate("ThreadBrowserPreview", {
                     environmentId: selectedThread.environmentId,
                     threadId: selectedThread.id,
-                  });
+                  })
                 }
-              }}
+                onStartNewSideChat={async () => {
+                  let tab: MobileSidePanelTabId | null = null;
+                  const created = await startSideChat(
+                    scopeThreadRef(selectedThread.environmentId, selectedThread.id),
+                    undefined,
+                    undefined,
+                    {
+                      onCreated: (target) => {
+                        tab = `side-chat:${target.threadId}`;
+                      },
+                    },
+                  );
+                  return created ? tab : null;
+                }}
+                renderSidePanelSurface={(tab) => {
+                  const parentSurfaceKey = `${String(selectedThread.environmentId)}:${String(selectedThread.id)}`;
+                  const closeTab = () => mobileSidePanelStore.close(parentSurfaceKey, tab);
+                  if (tab === "browser") {
+                    return (
+                      <BrowserPreviewInline
+                        environmentId={String(selectedThread.environmentId)}
+                        threadId={String(selectedThread.id)}
+                      />
+                    );
+                  }
+                  if (tab === "files") {
+                    return selectedThreadCwd ? (
+                      <InlineThreadFilesPane
+                        cwd={selectedThreadCwd}
+                        environmentId={selectedThread.environmentId}
+                        threadId={String(selectedThread.id)}
+                        projectName={selectedThreadProject?.title ?? "Files"}
+                      />
+                    ) : null;
+                  }
+                  if (tab === "diff") return renderGitInspector();
+                  if (tab === "pull-request" || tab === "linked-pull-requests") {
+                    return (
+                      <ThreadPullRequestsSheet
+                        route={{
+                          params: {
+                            environmentId: String(selectedThread.environmentId),
+                            threadId: String(selectedThread.id),
+                          },
+                        }}
+                        onCloseInline={closeTab}
+                      />
+                    );
+                  }
+                  if (tab === "terminal") {
+                    return (
+                      <ThreadTerminalRouteScreen
+                        route={{
+                          params: {
+                            environmentId: String(selectedThread.environmentId),
+                            threadId: String(selectedThread.id),
+                            terminalId: threadGitControlProps.terminalSessions[0]?.terminalId,
+                          },
+                        }}
+                        onCloseInline={closeTab}
+                      />
+                    );
+                  }
+                  if (tab === "device") {
+                    return (
+                      <DevicePreviewScreen
+                        environmentId={selectedThread.environmentId}
+                        threadId={selectedThread.id}
+                        onClose={closeTab}
+                        keepOpenWhenEmpty
+                      />
+                    );
+                  }
+                  if (tab === "lineage") {
+                    return (
+                      <ThreadAgentsSheet
+                        route={{
+                          params: {
+                            environmentId: selectedThread.environmentId,
+                            threadId: selectedThread.id,
+                          },
+                        }}
+                        onCloseInline={closeTab}
+                        onOpenChildThread={(child) =>
+                          mobileSidePanelStore.open(
+                            parentSurfaceKey,
+                            mobileAgentTabId(String(child.environmentId), String(child.threadId)),
+                          )
+                        }
+                      />
+                    );
+                  }
+                  const childTarget = mobileSidePanelThreadTarget(
+                    tab,
+                    String(selectedThread.environmentId),
+                  );
+                  if (childTarget) {
+                    return (
+                      <ThreadPreviewRoute
+                        key={`${childTarget.environmentId}:${childTarget.threadId}`}
+                        environmentId={childTarget.environmentId}
+                        threadId={childTarget.threadId}
+                      >
+                        {(route) => (
+                          <ThreadRouteScreen
+                            key={`${route.params.environmentId}:${route.params.threadId}`}
+                            route={route}
+                            inspectorPresentation={{ onClose: closeTab }}
+                          />
+                        )}
+                      </ThreadPreviewRoute>
+                    );
+                  }
+                  return null;
+                }}
+                onOpenLineage={() => {
+                  if (selectedThread) {
+                    navigation.navigate("ThreadAgents", {
+                      environmentId: selectedThread.environmentId,
+                      threadId: selectedThread.id,
+                    });
+                  }
+                }}
                 onReturnToThread={props.onReturnToThread}
               />
             )}

@@ -368,39 +368,39 @@ function BrowserPreviewScreen({
               <View className="flex-1" />
             )
           ) : (
-        <View className="flex-1 items-center gap-3 px-5 pt-6">
-          {openError !== null ? (
-            <AppText selectable className="text-center text-sm text-danger-foreground">
-              {openError}
-            </AppText>
-          ) : null}
-          <AppText className="text-center text-sm text-foreground-muted">
-            {openingTab
-              ? gt`Opening page…`
-              : loaded
-                ? gt`Enter a web address or a search to open a browser tab. Tabs stay in sync with the desktop browser.`
-                : listError !== null || connectTimedOut
-                  ? gt`Could not reach the browser.`
-                  : gt`Connecting to the browser…`}
-          </AppText>
-          {!loaded && listError !== null ? (
-            <AppText selectable className="text-center text-xs text-foreground-muted">
-              {listError}
-            </AppText>
-          ) : null}
-          {!loaded && (listError !== null || connectTimedOut) ? (
-            <ControlPill
-              icon="arrow.clockwise"
-              accessibilityLabel={gt`Retry connecting to the browser`}
-              label={gt`Retry`}
-              variant="pill"
-              onPress={retryConnect}
-            />
-          ) : null}
-          {!loaded && listError === null && !connectTimedOut && focused && foreground ? (
-            <AppActivityIndicator color={themeVariables["--color-icon"]} />
-          ) : null}
-        </View>
+            <View className="flex-1 items-center gap-3 px-5 pt-6">
+              {openError !== null ? (
+                <AppText selectable className="text-center text-sm text-danger-foreground">
+                  {openError}
+                </AppText>
+              ) : null}
+              <AppText className="text-center text-sm text-foreground-muted">
+                {openingTab
+                  ? gt`Opening page…`
+                  : loaded
+                    ? gt`Enter a web address or a search to open a browser tab. Tabs stay in sync with the desktop browser.`
+                    : listError !== null || connectTimedOut
+                      ? gt`Could not reach the browser.`
+                      : gt`Connecting to the browser…`}
+              </AppText>
+              {!loaded && listError !== null ? (
+                <AppText selectable className="text-center text-xs text-foreground-muted">
+                  {listError}
+                </AppText>
+              ) : null}
+              {!loaded && (listError !== null || connectTimedOut) ? (
+                <ControlPill
+                  icon="arrow.clockwise"
+                  accessibilityLabel={gt`Retry connecting to the browser`}
+                  label={gt`Retry`}
+                  variant="pill"
+                  onPress={retryConnect}
+                />
+              ) : null}
+              {!loaded && listError === null && !connectTimedOut && focused && foreground ? (
+                <AppActivityIndicator color={themeVariables["--color-icon"]} />
+              ) : null}
+            </View>
           )
         }
       </BrowserChrome>
