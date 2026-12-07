@@ -5,9 +5,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { TestClock } from "effect/testing";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLimitHistory from "./UsageLimitHistory.ts";
 
-const layer = UsageLimitHistory.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+const layer = UsageLimitHistory.layer.pipe(
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(ServerSettings.layerTest()),
+);
 
 const reading = (
   accountId: string,
@@ -135,35 +139,37 @@ it.layer(layer)("UsageLimitHistory", (it) => {
     }),
   );
 
-  it.effect("prunes rows older than 120 days when it inserts, and skips unavailable limits", () =>
-    Effect.gen(function* () {
-      const history = yield* UsageLimitHistory.UsageLimitHistory;
-      const sql = yield* SqlClient.SqlClient;
-      yield* TestClock.setTime(Date.parse("2026-12-05T00:00:00.000Z"));
-      yield* sql`
+  it.effect(
+    "prunes rows older than the 180-day default when it inserts, and skips unavailable limits",
+    () =>
+      Effect.gen(function* () {
+        const history = yield* UsageLimitHistory.UsageLimitHistory;
+        const sql = yield* SqlClient.SqlClient;
+        yield* TestClock.setTime(Date.parse("2026-12-05T00:00:00.000Z"));
+        yield* sql`
         INSERT INTO usage_limit_history (
           recorded_at, provider, account_id, window_id, window_kind, window_label, used_percent, early_reset
         ) VALUES
-          ('2026-08-05T00:00:00.000Z', 'codex', 'prune', 'weekly', 'weekly', 'Weekly', 10, 0),
-          ('2026-08-07T00:00:00.000Z', 'codex', 'prune', 'weekly', 'weekly', 'Weekly', 20, 0)
+          ('2026-06-07T00:00:00.000Z', 'codex', 'prune', 'weekly', 'weekly', 'Weekly', 10, 0),
+          ('2026-06-09T00:00:00.000Z', 'codex', 'prune', 'weekly', 'weekly', 'Weekly', 20, 0)
       `;
-      yield* history.record([
-        {
-          ...reading("prune", "2026-12-04T10:00:00.000Z", { usedPercent: 30 }),
-          limits: {
-            checkedAt: "2026-12-04T10:00:00.000Z",
-            windows: [],
-            unavailable: { reason: "probeFailed" },
+        yield* history.record([
+          {
+            ...reading("prune", "2026-12-04T10:00:00.000Z", { usedPercent: 30 }),
+            limits: {
+              checkedAt: "2026-12-04T10:00:00.000Z",
+              windows: [],
+              unavailable: { reason: "probeFailed" },
+            },
           },
-        },
-      ]);
-      assert.strictEqual((yield* rows(history, "prune")).length, 2);
-      yield* history.record([reading("prune", "2026-12-04T10:00:00.000Z", { usedPercent: 30 })]);
-      assert.deepStrictEqual(
-        (yield* rows(history, "prune")).map((entry) => entry.usedPercent),
-        [30, 20],
-      );
-    }),
+        ]);
+        assert.strictEqual((yield* rows(history, "prune")).length, 2);
+        yield* history.record([reading("prune", "2026-12-04T10:00:00.000Z", { usedPercent: 30 })]);
+        assert.deepStrictEqual(
+          (yield* rows(history, "prune")).map((entry) => entry.usedPercent),
+          [30, 20],
+        );
+      }),
   );
 
   it.effect("reads newest first within the requested range and limit", () =>

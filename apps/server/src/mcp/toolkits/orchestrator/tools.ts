@@ -338,7 +338,8 @@ const ThreadHandoffTool = Tool.make("t3_thread_handoff", {
   .annotate(Tool.Title, "Ask to move this thread to a linked environment")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
+  // The fork continues work in successor threads, so the cross-machine move is not offered.
+  .annotate(McpSchema.EnabledWhen, () => false);
 
 const EnvironmentLinksTool = Tool.make("t3_environment_links", {
   description:

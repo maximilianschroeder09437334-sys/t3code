@@ -261,11 +261,9 @@ function ProviderVersionUpdateAction(props: {
         {isUpdating ? <Spinner /> : <DownloadIcon />}
         {isUpdating
           ? gt`Updating`
-          : advisory.targetVersion
-            ? gt`Install ${{ version: getProviderVersionLabel(advisory.targetVersion) }}`
-            : isReinstall
-              ? gt`Reinstall`
-              : gt`Update ${{ provider: providerName }} CLI`}
+          : isReinstall && !advisory.targetVersion
+            ? gt`Reinstall`
+            : gt`Update ${{ provider: providerName }} CLI`}
       </Button>
       {progress || problem ? (
         <p

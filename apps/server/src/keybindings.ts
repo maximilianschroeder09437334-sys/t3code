@@ -114,11 +114,6 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     alongside: defaultKeybinding("composer.sendBackground", "mod+alt+enter"),
     rule: defaultKeybinding("composer.sendBackground", "mod+enter"),
   },
-  {
-    id: "thread.steerQueuedMessage:ctrl+enter",
-    alongside: defaultKeybinding("thread.steerQueuedMessage", "mod+shift+enter"),
-    rule: defaultKeybinding("thread.steerQueuedMessage", "ctrl+enter"),
-  },
 ];
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {

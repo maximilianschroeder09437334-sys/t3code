@@ -235,7 +235,8 @@ export const make = Effect.gen(function* () {
       fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },
       pullRequests: true,
       pullRequestChecks: true,
-      issues: true,
+      // The fork ships without Issues; clients hide every entry point on false.
+      issues: false,
       linkedThreadRefreshes: true,
       userInputDraftSync: true,
       issueLinkedThreads: true,

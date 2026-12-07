@@ -17,9 +17,9 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
 
-const RETENTION_DAYS = 120;
 const MIN_PERCENT_STEP = 1;
 /** Providers derive `resetsAt` from a countdown, so it drifts by seconds between polls. */
 const RESET_TIME_JITTER_MS = 60_000;
@@ -96,6 +96,7 @@ const normalizeTime = (value: string | undefined) =>
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const settingsService = yield* ServerSettings.ServerSettingsService;
 
   const recordWindow = Effect.fn("UsageLimitHistory.recordWindow")(function* (
     account: UsageLimitAccountReading,
@@ -144,8 +145,11 @@ const make = Effect.gen(function* () {
         }
       }
       if (!inserted) return;
+      // Limit history shares the usage history retention setting.
+      const { usageHistoryRetentionDays } = yield* settingsService.getSettings;
+      if (usageHistoryRetentionDays === "unlimited") return;
       const cutoff = DateTime.formatIso(
-        DateTime.subtract(yield* DateTime.now, { days: RETENTION_DAYS }),
+        DateTime.subtract(yield* DateTime.now, { days: usageHistoryRetentionDays }),
       );
       yield* sql`DELETE FROM usage_limit_history WHERE recorded_at < ${cutoff}`;
     },
