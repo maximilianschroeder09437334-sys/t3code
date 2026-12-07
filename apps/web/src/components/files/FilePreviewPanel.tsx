@@ -374,36 +374,19 @@ export function WorkspaceBrowserPreview(props: {
       </div>
     );
   }
-<<<<<<< ours
+  const documentId = `${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`;
   const htmlStateKey = isHtmlFilePath(props.title)
     ? htmlFileStateKey(props.environmentId, props.workspaceRoot, props.title)
     : undefined;
-  const src = `${assetUrl.url}${revisionSuffix}`;
-||||||| base
-=======
-  const documentId = `${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`;
->>>>>>> theirs
+  const src = `${url}${revisionSuffix}`;
   return (
     <BrowserDocumentFrame
-<<<<<<< ours
       src={htmlStateKey === undefined ? src : withHtmlPageStateQuery(src)}
-      documentKey={`${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}:${revision}`}
-      documentId={`${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`}
-||||||| base
-      src={`${assetUrl.url}${revisionSuffix}`}
-      documentKey={`${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}:${revision}`}
-      documentId={`${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`}
-=======
-      src={`${url}${revisionSuffix}`}
       documentKey={`${documentId}:${revision}${pdf ? "" : `:${frame?.renewAt}`}`}
       documentId={documentId}
->>>>>>> theirs
       title={props.title}
       pdf={pdf}
-<<<<<<< ours
       htmlStateKey={htmlStateKey}
-||||||| base
-=======
       isLocalFile={isLocalFile}
       threadRef={props.threadRef}
       pdfActions={
@@ -413,7 +396,6 @@ export function WorkspaceBrowserPreview(props: {
           name={props.title}
         />
       }
->>>>>>> theirs
     />
   );
 }

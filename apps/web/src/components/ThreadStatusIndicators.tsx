@@ -952,16 +952,8 @@ export function terminalStatusFromRunningIds(
     return null;
   }
   return {
-<<<<<<< ours
-    label: "Terminal process running",
-    colorClass: "text-info-foreground",
-||||||| base
-    label: "Terminal process running",
-    colorClass: "text-teal-600 dark:text-teal-300/90",
-=======
     label: resolve(msg("Terminal process running")),
-    colorClass: "text-teal-600 dark:text-teal-300/90",
->>>>>>> theirs
+    colorClass: "text-info-foreground",
     pulse: true,
   };
 }

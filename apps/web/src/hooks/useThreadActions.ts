@@ -1040,7 +1040,6 @@ export function useThreadActions() {
     return result;
   };
 
-<<<<<<< ours
   /**
    * Marks each thread's current "Blocked on your step" ask as read (askKey null marks it unread
    * again). One command per thread; marking shows a single Undo toast for the whole batch.
@@ -1084,16 +1083,9 @@ export function useThreadActions() {
     return results;
   };
 
-  const runUndoPlan = (target: ScopedThreadRef, plan: ThreadUndo.ThreadUndoPlan) =>
-    ThreadUndo.executeThreadUndo(
-||||||| base
-  const runUndoPlan = (target: ScopedThreadRef, plan: ThreadUndo.ThreadUndoPlan) =>
-    ThreadUndo.executeThreadUndo(
-=======
   const runUndoPlan = (target: ScopedThreadRef, plan: ThreadUndo.ThreadUndoPlan) => {
     let cancelledOnDevice = false;
     return ThreadUndo.executeThreadUndo(
->>>>>>> theirs
       plan,
       async (step) => {
         if (

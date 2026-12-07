@@ -2,7 +2,6 @@
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
 
-<<<<<<< ours
 /* Home embeds the real thread composer over its own list: the chat surface itself stays
    transparent and click-through so only the composer host covers Home. */
 [data-chat-home-composer-only="true"] {
@@ -47,8 +46,6 @@
   pointer-events: auto !important;
 }
 
-||||||| base
-=======
 /* Resizing changes this value every frame. Only width consumers opt into inheriting it. */
 @property --resizable-width {
   syntax: "<length>";
@@ -56,7 +53,6 @@
   initial-value: 0px;
 }
 
->>>>>>> theirs
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */

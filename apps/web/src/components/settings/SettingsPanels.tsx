@@ -1,10 +1,6 @@
-<<<<<<< ours
 import { WebPushNotifications } from "./WebPushNotifications";
-||||||| base
-=======
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
->>>>>>> theirs
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
@@ -2623,17 +2619,11 @@ export function AboutSettingsPanel() {
         )}
       </SettingsSection>
 
-<<<<<<< ours
       <ReadyUpdateSection />
 
       <UpstreamUpdatesSection />
 
-      <SettingsSection id="legal" title="Legal">
-||||||| base
-      <SettingsSection id="legal" title="Legal">
-=======
       <SettingsSection id="legal" title={gt`Legal`}>
->>>>>>> theirs
         <SettingsRow
           {...setting("privacy-policy")}
           description={

@@ -516,7 +516,6 @@ export function useThreadRelationshipShells(
   return useAtomValue(relationshipShellsAtomFamily(threadKey(ref)));
 }
 
-<<<<<<< ours
 export function readEnvironmentSupportsThreadNotifications(environmentId: EnvironmentId): boolean {
   return (
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
@@ -524,8 +523,6 @@ export function readEnvironmentSupportsThreadNotifications(environmentId: Enviro
   );
 }
 
-||||||| base
-=======
 const reopenedRemoteTasksAtomFamily = Atom.family((key: string) => {
   const ref = parseThreadKey(key);
   return Atom.make((get) => {
@@ -555,7 +552,6 @@ export function useReopenedRemoteTasks(ref: ScopedThreadRef): ReadonlySet<NodeId
   return useAtomValue(reopenedRemoteTasksAtomFamily(threadKey(ref)));
 }
 
->>>>>>> theirs
 interface SubagentChild {
   readonly threadId: ThreadId;
   /** Set when the task ran on a linked environment, which holds its thread. */

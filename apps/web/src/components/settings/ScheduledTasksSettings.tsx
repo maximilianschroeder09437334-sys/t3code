@@ -754,7 +754,6 @@ function ScheduledTaskEnvironmentSection({
   );
 }
 
-<<<<<<< ours
 /** Tasks that will still run, then a collapsed Archive of finished and hand-archived ones. */
 function ScheduledTaskRows({
   environmentId,
@@ -828,8 +827,6 @@ function ScheduledTaskArchive({
   );
 }
 
-||||||| base
-=======
 const SKELETON_ROWS = [0, 1] as const;
 
 function ScheduledTaskRowsSkeleton() {
@@ -861,7 +858,6 @@ function ScheduledTaskRowsSkeleton() {
   );
 }
 
->>>>>>> theirs
 function ScheduledTaskRow({
   environmentId,
   task,
@@ -977,30 +973,14 @@ function ScheduledTaskRow({
       }
       control={
         <div className="flex items-center gap-2">
-<<<<<<< ours
           {archivedByHand || finished ? null : (
             <Switch
               checked={task.enabled}
               disabled={busy || !canOperate}
-              aria-label={`Enable ${task.title}`}
+              aria-label={gt`Enable ${{ title: task.title }}`}
               onCheckedChange={() => void act("toggle")}
             />
           )}
-||||||| base
-          <Switch
-            checked={task.enabled}
-            disabled={busy || !canOperate}
-            aria-label={`Enable ${task.title}`}
-            onCheckedChange={() => void act("toggle")}
-          />
-=======
-          <Switch
-            checked={task.enabled}
-            disabled={busy || !canOperate}
-            aria-label={gt`Enable ${{ title: task.title }}`}
-            onCheckedChange={() => void act("toggle")}
-          />
->>>>>>> theirs
           <Menu>
             <MenuTrigger
               render={
@@ -1027,13 +1007,7 @@ function ScheduledTaskRow({
               ) : (
                 <MenuItem onClick={() => void act("run")}>
                   <PlayIcon />
-<<<<<<< ours
-                  {finished ? "Run again" : "Run now"}
-||||||| base
-                  Run now
-=======
-                  <T>Run now</T>
->>>>>>> theirs
+                  {finished ? "Run again" : <T>Run now</T>}
                 </MenuItem>
               )}
               {archiveAction ? (
@@ -2360,28 +2334,12 @@ function ScheduledTaskEditorForm({
               </div>
             ) : draft.scheduleMode === "once" ? (
               <div className="flex items-center gap-2">
-<<<<<<< ours
-                <Label htmlFor="scheduled-task-run-at-date">Run on</Label>
+                <Label htmlFor="scheduled-task-run-at-date">
+                  <T>Run on</T>
+                </Label>
                 <DateTimeFields
                   idPrefix="scheduled-task-run-at"
                   className="w-80 max-w-full"
-||||||| base
-                <Label htmlFor="scheduled-task-run-at">Run on</Label>
-                <Input
-                  type="datetime-local"
-                  id="scheduled-task-run-at"
-                  nativeInput
-                  className="w-56"
-=======
-                <Label htmlFor="scheduled-task-run-at">
-                  <T>Run on</T>
-                </Label>
-                <Input
-                  type="datetime-local"
-                  id="scheduled-task-run-at"
-                  nativeInput
-                  className="w-56"
->>>>>>> theirs
                   value={draft.runAt}
                   onChange={(runAt) => setDraft((current) => ({ ...current, runAt }))}
                 />
@@ -2389,8 +2347,9 @@ function ScheduledTaskEditorForm({
             ) : draft.scheduleMode === "fixed" ? (
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
-<<<<<<< ours
-                  <Label htmlFor="scheduled-task-time">Run at</Label>
+                  <Label htmlFor="scheduled-task-time">
+                    <T>Run at</T>
+                  </Label>
                   <div className="w-36">
                     <TimeField
                       id="scheduled-task-time"
@@ -2401,39 +2360,6 @@ function ScheduledTaskEditorForm({
                       onChange={(timeOfDay) => setDraft((current) => ({ ...current, timeOfDay }))}
                     />
                   </div>
-||||||| base
-                  <Label htmlFor="scheduled-task-time">Run at</Label>
-                  <Input
-                    type="time"
-                    id="scheduled-task-time"
-                    aria-describedby={
-                      runAtZone === undefined ? undefined : "scheduled-task-time-zone"
-                    }
-                    nativeInput
-                    className="w-32"
-                    value={draft.timeOfDay}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, timeOfDay: event.target.value }))
-                    }
-                  />
-=======
-                  <Label htmlFor="scheduled-task-time">
-                    <T>Run at</T>
-                  </Label>
-                  <Input
-                    type="time"
-                    id="scheduled-task-time"
-                    aria-describedby={
-                      runAtZone === undefined ? undefined : "scheduled-task-time-zone"
-                    }
-                    nativeInput
-                    className="w-32"
-                    value={draft.timeOfDay}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, timeOfDay: event.target.value }))
-                    }
-                  />
->>>>>>> theirs
                   {runAtZone === undefined ? null : (
                     <span id="scheduled-task-time-zone" className="text-xs text-muted-foreground">
                       {runAtZone}

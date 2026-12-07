@@ -1,5 +1,5 @@
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -27,7 +27,10 @@ const prompt: PendingUserInput = {
   ],
 };
 
-function panel(onToggleOption: (questionId: string, optionValue: string) => boolean) {
+function Panel(props: {
+  onToggleOption: (questionId: string, optionValue: string) => boolean;
+}) {
+  const [hidden, setHidden] = useState(false);
   return (
     <ComposerPendingUserInputPanel
       pendingUserInputs={[prompt]}
@@ -36,12 +39,18 @@ function panel(onToggleOption: (questionId: string, optionValue: string) => bool
       respondingRequestIds={[]}
       answers={{}}
       questionIndex={0}
-      onToggleOption={onToggleOption}
+      onToggleOption={props.onToggleOption}
       onAdvance={vi.fn()}
       onDismiss={vi.fn()}
+      hidden={hidden}
+      onHiddenChange={setHidden}
     />
   );
 }
+
+const panel = (onToggleOption: (questionId: string, optionValue: string) => boolean) => (
+  <Panel onToggleOption={onToggleOption} />
+);
 
 it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
   { focus: "a page button", control: <button type="button" aria-label="Focused" />, toggles: true },
@@ -61,35 +70,7 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
     await using screen = await render(
       <>
         {control}
-<<<<<<< ours
-        <ComposerPendingUserInputPanel
-          pendingUserInputs={[prompt]}
-          cwd={undefined}
-          threadRef={threadRef}
-          respondingRequestIds={[]}
-          answers={{}}
-          questionIndex={0}
-          onToggleOption={onToggleOption}
-          onAdvance={vi.fn()}
-          onDismiss={vi.fn()}
-          hidden={false}
-          onHiddenChange={vi.fn()}
-        />
-||||||| base
-        <ComposerPendingUserInputPanel
-          pendingUserInputs={[prompt]}
-          cwd={undefined}
-          threadRef={threadRef}
-          respondingRequestIds={[]}
-          answers={{}}
-          questionIndex={0}
-          onToggleOption={onToggleOption}
-          onAdvance={vi.fn()}
-          onDismiss={vi.fn()}
-        />
-=======
         {panel(onToggleOption)}
->>>>>>> theirs
       </>,
     );
     await expect.element(screen.getByText("Incremental")).toBeVisible();
@@ -100,7 +81,6 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
     expect(onToggleOption.mock.calls).toEqual(toggles ? [["question", "Incremental"]] : []);
   },
 );
-<<<<<<< ours
 
 const singleSelectPrompt: PendingUserInput = {
   ...prompt,
@@ -110,7 +90,7 @@ const singleSelectPrompt: PendingUserInput = {
 
 it("pressing the selected single-select option again toggles it off without advancing", async () => {
   using _timers = fakeTimers();
-  const onToggleOption = vi.fn();
+  const onToggleOption = vi.fn(() => true);
   const onAdvance = vi.fn();
   await using screen = await render(
     <ComposerPendingUserInputPanel
@@ -148,7 +128,7 @@ const surveyPanel = (overrides: {
     respondingRequestIds={[]}
     answers={{}}
     questionIndex={0}
-    onToggleOption={vi.fn()}
+    onToggleOption={() => true}
     onAdvance={vi.fn()}
     onDismiss={overrides.onDismiss ?? vi.fn()}
     hidden={overrides.hidden}
@@ -176,8 +156,6 @@ it("tucks the hidden survey into a slim bar with no X that opens it again", asyn
   await screen.getByTitle("Show the question and its options").click();
   expect(onHiddenChange.mock.calls).toEqual([[false]]);
 });
-||||||| base
-=======
 
 it.each<{ focus: string; html: string; nested?: boolean; typed: string; toggles: boolean }>([
   {
@@ -276,4 +254,3 @@ it("lets active option digits answer the question before type-to-focus types int
   expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
   expect(composerKeys).toEqual(["2", "a", "1"]);
 });
->>>>>>> theirs

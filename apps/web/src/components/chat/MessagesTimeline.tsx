@@ -111,14 +111,8 @@ import {
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
-<<<<<<< ours
 import { useTimelineItemReveal } from "./useTimelineItemReveal";
-import { TooltipScrollDismissArea } from "../ui/tooltip";
-||||||| base
-import { TooltipScrollDismissArea } from "../ui/tooltip";
-=======
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
->>>>>>> theirs
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";

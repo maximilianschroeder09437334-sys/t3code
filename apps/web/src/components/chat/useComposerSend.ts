@@ -123,12 +123,8 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
-<<<<<<< ours
 import { handOffOptimisticMessagesToRoute } from "./optimisticUserMessages";
-||||||| base
-=======
 import type { SideChatMessage } from "./useSideChat";
->>>>>>> theirs
 import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
   getUploadedAttachments,

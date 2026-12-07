@@ -187,14 +187,10 @@ interface RightPanelStoreState {
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
   userActionRevisionByThreadKey: Record<string, number>;
   closeRevisionByThreadKey: Record<string, number>;
-<<<<<<< ours
   /** Threads that already took their predecessor's tabs; persisted so closing them stays closed. */
   panelsInheritedByThreadKey: Record<string, true>;
-||||||| base
-=======
   /** Panel terminals the server last listed, per thread and terminal manager snapshot. */
   terminalObservationsByThreadKey: Record<string, PanelTerminalObservation>;
->>>>>>> theirs
   getUserActionRevision: (ref: ScopedThreadRef) => number;
   markUserAction: (ref: ScopedThreadRef) => number;
   /** Refused if the user chose a panel after expectedUserActionRevision was read. */
@@ -995,12 +991,8 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       threadPanelVisibilityByThreadKey: {},
       userActionRevisionByThreadKey: {},
       closeRevisionByThreadKey: {},
-<<<<<<< ours
       panelsInheritedByThreadKey: {},
-||||||| base
-=======
       terminalObservationsByThreadKey: {},
->>>>>>> theirs
       getUserActionRevision: (ref) =>
         get().userActionRevisionByThreadKey[scopedThreadKey(ref)] ?? 0,
       markUserAction: (ref) => {
@@ -1467,70 +1459,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       moveSurfaces: (ref, surfaceIds, targetId) =>
         set((state) =>
-<<<<<<< ours
-          automaticUpdate(state, scopedThreadKey(ref), (current) => {
-            const validIds = new Set(tabIds.map((tabId) => `browser:${tabId}`));
-            const kept = current.surfaces.filter(
-              (surface) =>
-                surface.kind !== "preview" ||
-                (surface.id !== "browser:new" && validIds.has(surface.id)),
-            );
-            const knownIds = new Set(kept.map((surface) => surface.id));
-            const added = tabIds
-              .filter((tabId) => !knownIds.has(`browser:${tabId}`) && !hiddenTabIds?.has(tabId))
-              .map((tabId) => browserSurface(tabId));
-            const surfaces = [...kept, ...added];
-            const activeStillExists = surfaces.some(
-              (surface) => surface.id === current.activeSurfaceId,
-            );
-            const fallbackBrowser = surfaces.find((surface) => surface.kind === "preview");
-            // A closed session tab was the last surface: hide the panel rather than leave it on
-            // the empty picker, as a user close would. A dropped `browser:new` placeholder does not count.
-            const closedLastSessionTab =
-              surfaces.length === 0 &&
-              (current.surfaces.some(
-                (surface) => surface.kind === "preview" && surface.resourceId,
-              ) ||
-                current.activeSurfaceId?.startsWith("browser:") === true);
-            return {
-              ...current,
-              isOpen: closedLastSessionTab ? false : current.isOpen,
-              surfaces,
-              activeSurfaceId: activeStillExists
-                ? current.activeSurfaceId
-                : (fallbackBrowser?.id ?? surfaces[0]?.id ?? null),
-            };
-||||||| base
-          automaticUpdate(state, scopedThreadKey(ref), (current) => {
-            const validIds = new Set(tabIds.map((tabId) => `browser:${tabId}`));
-            const kept = current.surfaces.filter(
-              (surface) =>
-                surface.kind !== "preview" ||
-                (surface.id !== "browser:new" && validIds.has(surface.id)),
-            );
-            const knownIds = new Set(kept.map((surface) => surface.id));
-            const added = tabIds
-              .filter((tabId) => !knownIds.has(`browser:${tabId}`) && !hiddenTabIds?.has(tabId))
-              .map((tabId) => browserSurface(tabId));
-            const surfaces = [...kept, ...added];
-            const activeStillExists = surfaces.some(
-              (surface) => surface.id === current.activeSurfaceId,
-            );
-            const fallbackBrowser = surfaces.find((surface) => surface.kind === "preview");
-            // A closed session tab was the last surface: hide the panel rather than leave it on
-            // the empty picker, as a user close would. A dropped `browser:new` placeholder does not count.
-            const closedLastSessionTab =
-              surfaces.length === 0 &&
-              current.surfaces.some((surface) => surface.kind === "preview" && surface.resourceId);
-            return {
-              ...current,
-              isOpen: closedLastSessionTab ? false : current.isOpen,
-              surfaces,
-              activeSurfaceId: activeStillExists
-                ? current.activeSurfaceId
-                : (fallbackBrowser?.id ?? surfaces[0]?.id ?? null),
-            };
-=======
           updateThread(state, scopedThreadKey(ref), (current) => {
             const movingIds = new Set(surfaceIds);
             if (movingIds.has(targetId)) return current;
@@ -1550,7 +1478,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               Number(firstIndex < targetIndex);
             surfaces.splice(insertIndex, 0, ...moving);
             return { ...current, surfaces };
->>>>>>> theirs
           }),
         ),
       reconcileBrowserSurfaces: (ref, tabIds, hiddenTabIds, openerTabIds) => {
@@ -1594,7 +1521,8 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           // the empty picker, as a user close would. A dropped `browser:new` placeholder does not count.
           const closedLastSessionTab =
             surfaces.length === 0 &&
-            current.surfaces.some((surface) => surface.kind === "preview" && surface.resourceId);
+            (current.surfaces.some((surface) => surface.kind === "preview" && surface.resourceId) ||
+              current.activeSurfaceId?.startsWith("browser:") === true);
           return {
             ...current,
             isOpen: closedLastSessionTab ? false : current.isOpen,
@@ -1784,15 +1712,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             !(threadKey in state.byThreadKey) &&
             !(threadKey in state.threadPanelVisibilityByThreadKey) &&
             !(threadKey in state.userActionRevisionByThreadKey) &&
-<<<<<<< ours
             !(threadKey in state.closeRevisionByThreadKey) &&
-            !(threadKey in state.panelsInheritedByThreadKey)
-||||||| base
-            !(threadKey in state.closeRevisionByThreadKey)
-=======
-            !(threadKey in state.closeRevisionByThreadKey) &&
+            !(threadKey in state.panelsInheritedByThreadKey) &&
             !(threadKey in state.terminalObservationsByThreadKey)
->>>>>>> theirs
           ) {
             return state;
           }
@@ -1803,25 +1725,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             state.userActionRevisionByThreadKey;
           const { [threadKey]: _closeRevision, ...closeRevisionByThreadKey } =
             state.closeRevisionByThreadKey;
-<<<<<<< ours
           const { [threadKey]: _inherited, ...panelsInheritedByThreadKey } =
             state.panelsInheritedByThreadKey;
-||||||| base
-=======
           const { [threadKey]: _observation, ...terminalObservationsByThreadKey } =
             state.terminalObservationsByThreadKey;
->>>>>>> theirs
           return {
             byThreadKey,
             threadPanelVisibilityByThreadKey,
             userActionRevisionByThreadKey,
             closeRevisionByThreadKey,
-<<<<<<< ours
             panelsInheritedByThreadKey,
-||||||| base
-=======
             terminalObservationsByThreadKey,
->>>>>>> theirs
           };
         }),
     }),

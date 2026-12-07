@@ -30,16 +30,10 @@ import {
   type SidebarSection,
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
-<<<<<<< ours
   resolveSidebarFolderDot,
   sidebarFolderExpansionKeys,
   isSidebarThreadWrappedUp,
-||||||| base
-  resolveSidebarFolderDot,
-  sidebarFolderExpansionKeys,
-=======
   withoutRemovedCheckout,
->>>>>>> theirs
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -135,7 +129,6 @@ describe("resolveThreadStatusPill", () => {
     },
   };
 
-<<<<<<< ours
   it("shows a neutral Held label when only held runs are queued, and Working once one runs", () => {
     const idleRuntime = { ...baseThread.runtime, status: "completed" as const, activeRunId: null };
     const held = { ...baseThread, runtime: idleRuntime, heldRunCount: 3 };
@@ -187,23 +180,6 @@ describe("resolveThreadStatusPill", () => {
       dotClass: "bg-warning",
     });
   });
-||||||| base
-  it("shows an active thread wait without a pulse and resumes Working when it ends", () => {
-    const blocked = { ...baseThread, blockedOnThreadWait: true };
-    expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");
-    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({
-      label: "Waiting",
-      pulse: false,
-    });
-
-    const resumed = { ...blocked, blockedOnThreadWait: false };
-    expect(resolveSidebarThreadStatus(resumed)).toBe("working");
-    expect(resolveThreadStatusPill({ thread: resumed })).toMatchObject({
-      label: "Working",
-      pulse: true,
-    });
-  });
-=======
   it.each([
     ["connecting", "connecting", "Connecting"],
     ["reconnecting", "reconnecting", "Reconnecting"],
@@ -221,52 +197,10 @@ describe("resolveThreadStatusPill", () => {
       expect(thread.runtime.status).toBe("running");
     },
   );
->>>>>>> theirs
 
   it("keeps cached requests and terminal outcomes when the connection is lost", () => {
     const thread = { ...baseThread, connectionPhase: "reconnecting" as const };
     expect(
-<<<<<<< ours
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          pendingBackgroundTasks: [
-            { taskId: "bg-1", description: "Watch build", kind: "monitor", awaited: true },
-          ],
-          runtime: {
-            ...baseThread.runtime,
-            status: "idle",
-            activeRunId: null,
-          },
-        },
-      }),
-    ).toMatchObject({
-      label: "Waiting",
-      colorClass: "text-info-foreground",
-      dotClass: "bg-info",
-      pulse: false,
-    });
-||||||| base
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          pendingBackgroundTasks: [
-            { taskId: "bg-1", description: "Watch build", kind: "monitor", awaited: true },
-          ],
-          runtime: {
-            ...baseThread.runtime,
-            status: "idle",
-            activeRunId: null,
-          },
-        },
-      }),
-    ).toMatchObject({
-      label: "Waiting",
-      colorClass: "text-sidebar-muted-foreground",
-      dotClass: "bg-sidebar-muted-foreground",
-      pulse: false,
-    });
-=======
       resolveThreadStatusPill({ thread: { ...thread, hasPendingApprovals: true } })?.label,
     ).toBe("Pending Approval");
     expect(
@@ -283,7 +217,6 @@ describe("resolveThreadStatusPill", () => {
         resolveThreadStatusPill({ thread: online }),
       );
     }
->>>>>>> theirs
   });
 
   it("shows plan ready when a settled plan turn has a proposed plan ready for follow-up", () => {
@@ -332,96 +265,6 @@ describe("resolveThreadStatusPill", () => {
   });
 
   it("shows failed, not completed, when the unseen run failed", () => {
-<<<<<<< ours
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          interactionMode: "default",
-          latestRun: { ...makeLatestRun(), status: "failed" },
-          lastVisitedAt: "2026-03-09T10:04:00.000Z",
-          runtime: {
-            ...baseThread.runtime,
-            status: "failed",
-            activeRunId: null,
-            lastError: "Provider turn failed.",
-          },
-        },
-      }),
-    ).toMatchObject({
-      label: "Failed",
-      colorClass: "text-error-foreground",
-      dotClass: "bg-error",
-      pulse: false,
-    });
-  });
-
-  it("shows failed, not plan ready, when a plan run proposed a plan and then failed", () => {
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          hasActionableProposedPlan: true,
-          latestRun: { ...makeLatestRun(), status: "failed" },
-          lastVisitedAt: "2026-03-09T10:04:00.000Z",
-          runtime: { ...baseThread.runtime, status: "failed", activeRunId: null },
-        },
-      }),
-    ).toMatchObject({ label: "Failed" });
-  });
-
-  it("drops the failed pill once the failure has been seen", () => {
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          interactionMode: "default",
-          latestRun: { ...makeLatestRun(), status: "failed" },
-          lastVisitedAt: "2026-03-09T10:06:00.000Z",
-          runtime: { ...baseThread.runtime, status: "failed", activeRunId: null },
-||||||| base
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          interactionMode: "default",
-          latestRun: { ...makeLatestRun(), status: "failed" },
-          lastVisitedAt: "2026-03-09T10:04:00.000Z",
-          runtime: {
-            ...baseThread.runtime,
-            status: "failed",
-            activeRunId: null,
-            lastError: "Provider turn failed.",
-          },
-        },
-      }),
-    ).toMatchObject({ label: "Failed", pulse: false });
-  });
-
-  it("shows failed, not plan ready, when a plan run proposed a plan and then failed", () => {
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          hasActionableProposedPlan: true,
-          latestRun: { ...makeLatestRun(), status: "failed" },
-          lastVisitedAt: "2026-03-09T10:04:00.000Z",
-          runtime: { ...baseThread.runtime, status: "failed", activeRunId: null },
-        },
-      }),
-    ).toMatchObject({ label: "Failed" });
-  });
-
-  it("drops the failed pill once the failure has been seen", () => {
-    expect(
-      resolveThreadStatusPill({
-        thread: {
-          ...baseThread,
-          interactionMode: "default",
-          latestRun: { ...makeLatestRun(), status: "failed" },
-          lastVisitedAt: "2026-03-09T10:06:00.000Z",
-          runtime: { ...baseThread.runtime, status: "failed", activeRunId: null },
-=======
     const failed = {
       ...baseThread,
       interactionMode: "default" as const,
@@ -447,7 +290,6 @@ describe("resolveThreadStatusPill", () => {
           description: "Watching pull request #7",
           kind: "monitor" as const,
           awaited: true as const,
->>>>>>> theirs
         },
       ],
     };
@@ -1022,7 +864,6 @@ describe("shouldCreateNewThreadInCurrentProject", () => {
     expect(shouldCreateNewThreadInCurrentProject(true, 2, 2)).toBe(true);
   });
 });
-<<<<<<< ours
 
 describe("wrapped-up sidebar threads", () => {
   it("labels a settled-looking thread Wrapped up only when nothing is needed or pending", () => {
@@ -1048,8 +889,6 @@ describe("wrapped-up sidebar threads", () => {
     expect(isSidebarThreadWrappedUp(makeThreadFixture(), "ready")).toBe(false);
   });
 });
-||||||| base
-=======
 
 describe("resolveScopedNewThreadProjectRef", () => {
   const local = { environmentId: "env-local", projectId: "api" };
@@ -1084,4 +923,3 @@ describe("resolveScopedNewThreadProjectRef", () => {
     ).toBe(remote);
   });
 });
->>>>>>> theirs

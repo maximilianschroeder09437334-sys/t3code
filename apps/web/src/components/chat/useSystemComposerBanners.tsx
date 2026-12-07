@@ -152,21 +152,13 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     handleDisconnectActiveEnvironment,
   );
   const autoBalanceUpdateBanner = useAutoBalanceUpdateBanner(autoUpdateEnvironments);
-<<<<<<< ours
   // The server's own update closes it, so losing it then is the restart the banner announces.
   // While disconnected it only exists in a closing phase, so then it is the restart notice.
   const safeUpdateBannerItem = useSafeUpdateBannerItem(serverConfig, !activeEnvironmentUnavailable);
   const safeUpdateBanner = safeUpdateRestartNoticeExpired ? null : safeUpdateBannerItem;
   const readyUpdateBanner = useReadyUpdateBannerItem(activeThreadEnvironmentId, serverConfig);
-  const versionMismatch = resolveServerConfigVersionMismatch(serverConfig);
-  const versionMismatchServerLabel =
-||||||| base
-  const versionMismatch = resolveServerConfigVersionMismatch(serverConfig);
-  const versionMismatchServerLabel =
-=======
   const versionMismatch = resolveServerConfigVersionMismatch(serverConfig, messages);
   const versionMismatchServerName =
->>>>>>> theirs
     hasMultipleRegisteredEnvironments && activeThreadEnvironmentId !== null
       ? (activeEnvironment?.label ?? serverConfig?.environment.label ?? activeThreadEnvironmentId)
       : null;

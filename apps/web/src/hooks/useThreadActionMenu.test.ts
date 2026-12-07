@@ -179,50 +179,10 @@ beforeEach(() => {
 });
 
 describe("thread menu permissions", () => {
-<<<<<<< ours
-  it.each([
-    "rename",
-    "regenerate-title",
-    "delete",
-    "pin",
-    "settle",
-    "archive",
-    "mute",
-    "unmute",
-  ] as const)("%s rechecks after the native menu closes", async (action) => {
+  it.each(["delete", "mute", "unmute"] as const)("%s rechecks after the native menu closes", async (action) => {
     state.granted.add("secondary");
     const choice = deferred<ThreadActionMenuId | null>();
     state.show.mockReturnValue(choice.promise);
-    createMenu().openMenu(position);
-    state.granted.delete("secondary");
-    choice.resolve(action);
-    await state.completed.promise;
-    expect(state.effects).toEqual([]);
-  });
-
-  it("offers find only to a header that can open it, without task permission", async () => {
-||||||| base
-  it.each(["rename", "regenerate-title", "delete", "pin", "settle", "archive"] as const)(
-    "%s rechecks after the native menu closes",
-    async (action) => {
-      state.granted.add("secondary");
-      const choice = deferred<ThreadActionMenuId | null>();
-      state.show.mockReturnValue(choice.promise);
-      createMenu().openMenu(position);
-      state.granted.delete("secondary");
-      choice.resolve(action);
-      await state.completed.promise;
-      expect(state.effects).toEqual([]);
-    },
-  );
-
-  it("offers find only to a header that can open it, without task permission", async () => {
-=======
-  it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
-    state.granted.add("secondary");
-    const choice = deferred<ThreadActionMenuId | null>();
-    state.show.mockReturnValue(choice.promise);
->>>>>>> theirs
     createMenu().openMenu(position);
     state.granted.delete("secondary");
     choice.resolve(action);

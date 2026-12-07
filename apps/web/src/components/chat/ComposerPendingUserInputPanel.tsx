@@ -156,7 +156,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       onToggleOption(questionId, optionValue);
       return;
     }
-<<<<<<< ours
     // Pressing the selected option again clears it; a cleared question has nothing to advance on.
     const isSelected =
       (optimisticSingleSelect?.questionId === questionId &&
@@ -172,19 +171,10 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       onToggleOption(questionId, optionValue);
       return;
     }
-||||||| base
-=======
     if (!onToggleOption(questionId, optionValue)) return;
->>>>>>> theirs
     setOptimisticSingleSelect({ questionId, optionValue });
-<<<<<<< ours
-    onToggleOption(questionId, optionValue);
     // With a note typed the user may still be editing it, so wait for Next.
     if (hasNote) return;
-||||||| base
-    onToggleOption(questionId, optionValue);
-=======
->>>>>>> theirs
     if (autoAdvanceTimerRef.current !== null) {
       window.clearTimeout(autoAdvanceTimerRef.current);
     }
@@ -265,25 +255,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         className="px-4 py-1.5"
       >
         <ComposerBanner.Content>
-<<<<<<< ours
-||||||| base
-          <span
-            className={cn("min-w-0 truncate text-muted-foreground", isCollapsed && "max-w-1/2")}
-            dir={textDirection(activeQuestion.header)}
-          >
-            {activeQuestion.header}
-          </span>
-=======
-          <span
-            className={cn(
-              "min-w-0 text-muted-foreground",
-              isCollapsed ? "max-w-1/2 truncate" : "wrap-anywhere",
-            )}
-            dir={textDirection(activeQuestion.header)}
-          >
-            {activeQuestion.header}
-          </span>
->>>>>>> theirs
           {isCollapsed ? (
             <>
               <span className="flex-none font-medium text-foreground">Survey waiting</span>
@@ -323,16 +294,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           {prompt.dismissible && !isCollapsed ? (
             <ComposerBanner.Dismiss
               render={<span role="button" tabIndex={0} />}
-<<<<<<< ours
               aria-label="Close survey without answering"
               title="Close survey without answering"
-||||||| base
-              aria-label="Dismiss question without answering"
-              title="Dismiss question without answering"
-=======
-              aria-label={gt`Dismiss question without answering`}
-              title={gt`Dismiss question without answering`}
->>>>>>> theirs
               disabled={isResponding}
               data-pending-user-input-dismiss
               onClick={(event) => {

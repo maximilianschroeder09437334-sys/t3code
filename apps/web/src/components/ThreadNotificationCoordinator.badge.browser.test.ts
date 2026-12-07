@@ -294,7 +294,6 @@ it.each(["hasPendingApprovals"] as const)(
   },
 );
 
-<<<<<<< ours
 it("presents Home Done notifications and sound as soon as the shell completes", async () => {
   await using app = setup();
   state.mode = "notifications-and-sound";
@@ -324,26 +323,7 @@ it.each([true, false])("sends Home Done alerts despite the legacy mute flag: %s"
   expect(TestNotification.sent.map((sent) => sent.title)).toEqual(["Test thread"]);
 });
 
-it.each([false, true])(
-||||||| base
-it("presents completion notifications and sound as soon as the shell completes", async () => {
-  await using app = setup();
-  state.mode = "notifications-and-sound";
-  app.start();
-  state.shells.set(
-    "one",
-    shell({
-      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
-    }),
-  );
-  expect(TestNotification.sent.map((sent) => sent.title)).toEqual(["Thread completed"]);
-  expect(state.sound).toHaveBeenCalledWith("completion", expect.any(Function));
-});
-
-it.each([false, true])(
-=======
 it.each([false])(
->>>>>>> theirs
   "presents one completion when a monitor ends with a final wake (disconnected: %s)",
   async (disconnect) => {
     await using app = setup();
@@ -456,45 +436,7 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
   },
 );
 
-<<<<<<< ours
-it.each([false, true])(
-  "does not replay a notified completion after reconnect (continued: %s)",
-  async (continued) => {
-    await using app = setup();
-    app.start();
-    const completed = shell({
-      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
-    });
-    state.shells.set("one", completed);
-    state.shells.set("one", { ...completed, status: "cached" });
-    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Test thread"]);
-    state.shells.set("one", continued ? shell() : completed);
-    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Test thread"]);
-  },
-);
-
-it("opening a thread or removing its environment closes only its in-app toasts, and disabling notifications closes the rest", async () => {
-||||||| base
-it.each([false, true])(
-  "does not replay a notified completion after reconnect (continued: %s)",
-  async (continued) => {
-    await using app = setup();
-    app.start();
-    const completed = shell({
-      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
-    });
-    state.shells.set("one", completed);
-    state.shells.set("one", { ...completed, status: "cached" });
-    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
-    state.shells.set("one", continued ? shell() : completed);
-    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
-  },
-);
-
-it("opening a thread or removing its environment closes only its in-app toasts, and disabling notifications closes the rest", async () => {
-=======
 it("closes a completion notification once the thread is read on another client", async () => {
->>>>>>> theirs
   await using app = setup();
   app.start();
   const completedAt = "2026-09-13T07:05:00.000Z";

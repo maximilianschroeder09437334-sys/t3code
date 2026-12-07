@@ -5,23 +5,13 @@ import type {
   SidebarProjectGroupMember,
   SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
-<<<<<<< ours
-import {
-  resolveSettingsScope,
-  singleScopedProject,
-  validateSettingsScopeSearch,
-} from "./settingsScope";
+import { resolveSettingsScope, singleScopedProject } from "./settingsScope";
 import {
   hookEnvironmentRepresentatives,
   hookProjectsForScope,
   hooksInScope,
   visibleHookProjects,
 } from "./hookProjects";
-||||||| base
-import { resolveSettingsScope, validateSettingsScopeSearch } from "./settingsScope";
-=======
-import { resolveSettingsScope } from "./settingsScope";
->>>>>>> theirs
 
 const laptopId = EnvironmentId.make("laptop");
 const serverId = EnvironmentId.make("server");
@@ -77,7 +67,6 @@ function group(
 
 const groups = [group("t3code", [first, second, third]), group("other", [other])];
 
-<<<<<<< ours
 describe("hook overview targets", () => {
   it("hides archived projects in the overview while retaining shared and explicitly selected hooks", () => {
     const archived = { ...group("other", [other]), archived: true };
@@ -152,35 +141,6 @@ describe("hook overview targets", () => {
   });
 });
 
-describe("settings scope search", () => {
-  it("retains an orphan checkout so it cannot turn into all environments", () => {
-    const search = validateSettingsScopeSearch({ checkout: first.physicalProjectKey });
-    expect(search).toEqual({ checkout: first.physicalProjectKey });
-    expect(resolveSettingsScope(search, groups, environments)).toMatchObject({
-      kind: "unavailable",
-      reason: "project-required",
-      members: [],
-      environmentIds: [],
-    });
-  });
-});
-
-||||||| base
-describe("settings scope search", () => {
-  it("retains an orphan checkout so it cannot turn into all environments", () => {
-    const search = validateSettingsScopeSearch({ checkout: first.physicalProjectKey });
-    expect(search).toEqual({ checkout: first.physicalProjectKey });
-    expect(resolveSettingsScope(search, groups, environments)).toMatchObject({
-      kind: "unavailable",
-      reason: "project-required",
-      members: [],
-      environmentIds: [],
-    });
-  });
-});
-
-=======
->>>>>>> theirs
 describe("settings scope resolution", () => {
   it("keeps all physical members in a project aggregate, including several on one environment", () => {
     expect(resolveSettingsScope({ project: "t3code" }, groups, environments)).toMatchObject({

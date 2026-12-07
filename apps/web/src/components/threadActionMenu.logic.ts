@@ -103,14 +103,10 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
-<<<<<<< ours
   /** Earlier threads of this thread's chain; the menu item only shows when there are some. */
   readonly predecessorCount?: number | undefined;
-||||||| base
-=======
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
->>>>>>> theirs
   readonly branch: string | null;
   readonly projectFilter: {
     readonly label: string;
@@ -263,8 +259,9 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-<<<<<<< ours
-    { id: "mark-unread", label: "Mark unread", icon: "mail-open" },
+    ...(state.hasCompletedRun && !state.isRunning
+      ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
+      : []),
     ...(state.supports.notificationControls
       ? [
           state.notificationsMuted !== false
@@ -272,13 +269,6 @@ export function buildThreadActionMenuItems(
             : { id: "mute" as const, label: "Mute thread", icon: "bell-off" },
         ]
       : []),
-||||||| base
-    { id: "mark-unread", label: "Mark unread", icon: "mail-open" },
-=======
-    ...(state.hasCompletedRun && !state.isRunning
-      ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
-      : []),
->>>>>>> theirs
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),

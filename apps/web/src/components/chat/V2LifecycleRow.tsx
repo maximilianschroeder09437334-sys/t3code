@@ -207,25 +207,6 @@ const STATUS_VISUALS: Record<
   OrchestrationV2TurnItem["status"],
   { dotClass: string; label: string | Msg }
 > = {
-<<<<<<< ours
-  pending: { dotClass: "bg-info", label: "Queued" },
-  running: { dotClass: "bg-info", label: "Running" },
-  waiting: { dotClass: "bg-info", label: "Waiting" },
-  idle: { dotClass: "bg-muted-foreground/50", label: "Idle · resumable" },
-  completed: { dotClass: "bg-success", label: "Completed" },
-  failed: { dotClass: "bg-error", label: "Failed" },
-  cancelled: { dotClass: "bg-muted-foreground/60", label: "Stopped" },
-  interrupted: { dotClass: "bg-muted-foreground/60", label: "Stopped" },
-||||||| base
-  pending: { dotClass: "bg-info", label: "Queued" },
-  running: { dotClass: "bg-info", label: "Running" },
-  waiting: { dotClass: "bg-info", label: "Waiting" },
-  idle: { dotClass: "bg-muted-foreground/50", label: "Idle · resumable" },
-  completed: { dotClass: "bg-success", label: "Completed" },
-  failed: { dotClass: "bg-destructive", label: "Failed" },
-  cancelled: { dotClass: "bg-muted-foreground/60", label: "Stopped" },
-  interrupted: { dotClass: "bg-muted-foreground/60", label: "Stopped" },
-=======
   pending: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Queued` },
   running: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Running` },
   waiting: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Waiting` },
@@ -234,7 +215,7 @@ const STATUS_VISUALS: Record<
     label: msg({ context: "subagent status" })`Idle · resumable`,
   },
   completed: { dotClass: "bg-success", label: msg({ context: "subagent status" })`Completed` },
-  failed: { dotClass: "bg-destructive", label: msg({ context: "subagent status" })`Failed` },
+  failed: { dotClass: "bg-error", label: msg({ context: "subagent status" })`Failed` },
   cancelled: {
     dotClass: "bg-muted-foreground/60",
     label: msg({ context: "subagent status" })`Stopped`,
@@ -243,7 +224,6 @@ const STATUS_VISUALS: Record<
     dotClass: "bg-muted-foreground/60",
     label: msg({ context: "subagent status" })`Stopped`,
   },
->>>>>>> theirs
 };
 
 function subagentStatusVisual(status: OrchestrationV2TurnItem["status"]) {

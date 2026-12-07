@@ -1,13 +1,5 @@
-<<<<<<< ours
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { type EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
-||||||| base
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
-=======
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
->>>>>>> theirs
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
@@ -88,43 +80,6 @@ describe("rightPanelStore", () => {
     ).toEqual(["device", "diff", pr.id]);
   });
 
-<<<<<<< ours
-  it("reopens the active tab first after a bulk close", () => {
-    const store = useRightPanelStore.getState();
-    store.open(refA, "files");
-    store.open(refA, "diff");
-    store.open(refA, "device");
-    store.activateSurface(refA, "diff");
-    store.closeAllSurfaces(refA);
-
-    expect(
-      useClosedViewStore
-        .getState()
-        .entries.map((entry) => entry.kind === "panel-tab" && entry.surface.id),
-    ).toEqual(["diff", "device", "files"]);
-  });
-
-  it("does not save an incidental Files replacement when opening an existing file", () => {
-    const store = useRightPanelStore.getState();
-    store.openFile(refA, "src/app.ts");
-    store.open(refA, "files");
-    store.openFile(refA, "src/app.ts");
-
-    expect(useClosedViewStore.getState().entries).toEqual([]);
-  });
-
-  it("ignores session tabs without browser snapshots and records the empty browser tab", () => {
-    const store = useRightPanelStore.getState();
-    store.openBrowser(refA, "tab-1");
-    store.closeSurface(refA, "browser:tab-1");
-    expect(useClosedViewStore.getState().entries).toEqual([]);
-    store.openBrowser(refA, null);
-    store.closeSurface(refA, "browser:new");
-    expect(useClosedViewStore.getState().entries).toMatchObject([
-      { kind: "panel-tab", surface: { id: "browser:new", resourceId: null } },
-    ]);
-  });
-
   it("persists only the active browser tab and closes it when the server list is empty", async () => {
     useRightPanelStore.getState().openBrowser(refA, "server-tab");
     const { storage, name } = useRightPanelStore.persist.getOptions();
@@ -151,125 +106,6 @@ describe("rightPanelStore", () => {
     ).toBe(false);
   });
 
-  it("keeps a dismissed device hidden after another file opens", () => {
-    const store = useRightPanelStore.getState();
-    const device = {
-      hostId: "nucbox",
-      deviceId: "emulator-5580",
-      name: "Pixel",
-      platform: "android",
-    } as const;
-    store.openFile(refA, "src/app.ts");
-    store.closeSurface(refA, "file:src/app.ts");
-    store.openDevice(refA, device);
-    store.closeSurface(refA, "device:nucbox:emulator-5580");
-
-    store.openFile(refA, "src/app.ts");
-    store.openDevice(refA, device, true);
-
-    expect(
-      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces,
-    ).toEqual([expect.objectContaining({ id: "file:src/app.ts" })]);
-  });
-
-  it("records only closed tabs when a panel is hidden or a terminal tab closes", () => {
-    const store = useRightPanelStore.getState();
-    store.open(refA, "diff");
-    store.openFile(refA, "src/app.ts");
-    store.closeSurface(refA, "file:src/app.ts");
-    store.close(refA);
-    expect(useClosedViewStore.getState().entries).toMatchObject([
-      { kind: "panel-tab", threadRef: refA, surface: { id: "file:src/app.ts" } },
-    ]);
-    store.toggleVisibility(refA);
-    store.toggle(refA, "diff");
-    store.openTerminal(refA, "term-1");
-    store.closeSurface(refA, "terminal:term-1");
-    expect(useClosedViewStore.getState().entries).toMatchObject([
-      { kind: "panel-tab", threadRef: refA, surface: { id: "file:src/app.ts" } },
-    ]);
-    expect(useClosedViewStore.getState().entries).toHaveLength(1);
-  });
-
-||||||| base
-  it("reopens the active tab first after a bulk close", () => {
-    const store = useRightPanelStore.getState();
-    store.open(refA, "files");
-    store.open(refA, "diff");
-    store.open(refA, "device");
-    store.activateSurface(refA, "diff");
-    store.closeAllSurfaces(refA);
-
-    expect(
-      useClosedViewStore
-        .getState()
-        .entries.map((entry) => entry.kind === "panel-tab" && entry.surface.id),
-    ).toEqual(["diff", "device", "files"]);
-  });
-
-  it("does not save an incidental Files replacement when opening an existing file", () => {
-    const store = useRightPanelStore.getState();
-    store.openFile(refA, "src/app.ts");
-    store.open(refA, "files");
-    store.openFile(refA, "src/app.ts");
-
-    expect(useClosedViewStore.getState().entries).toEqual([]);
-  });
-
-  it("ignores session tabs without browser snapshots and records the empty browser tab", () => {
-    const store = useRightPanelStore.getState();
-    store.openBrowser(refA, "tab-1");
-    store.closeSurface(refA, "browser:tab-1");
-    expect(useClosedViewStore.getState().entries).toEqual([]);
-    store.openBrowser(refA, null);
-    store.closeSurface(refA, "browser:new");
-    expect(useClosedViewStore.getState().entries).toMatchObject([
-      { kind: "panel-tab", surface: { id: "browser:new", resourceId: null } },
-    ]);
-  });
-
-  it("keeps a dismissed device hidden after another file opens", () => {
-    const store = useRightPanelStore.getState();
-    const device = {
-      hostId: "nucbox",
-      deviceId: "emulator-5580",
-      name: "Pixel",
-      platform: "android",
-    } as const;
-    store.openFile(refA, "src/app.ts");
-    store.closeSurface(refA, "file:src/app.ts");
-    store.openDevice(refA, device);
-    store.closeSurface(refA, "device:nucbox:emulator-5580");
-
-    store.openFile(refA, "src/app.ts");
-    store.openDevice(refA, device, true);
-
-    expect(
-      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces,
-    ).toEqual([expect.objectContaining({ id: "file:src/app.ts" })]);
-  });
-
-  it("records only closed tabs when a panel is hidden or a terminal tab closes", () => {
-    const store = useRightPanelStore.getState();
-    store.open(refA, "diff");
-    store.openFile(refA, "src/app.ts");
-    store.closeSurface(refA, "file:src/app.ts");
-    store.close(refA);
-    expect(useClosedViewStore.getState().entries).toMatchObject([
-      { kind: "panel-tab", threadRef: refA, surface: { id: "file:src/app.ts" } },
-    ]);
-    store.toggleVisibility(refA);
-    store.toggle(refA, "diff");
-    store.openTerminal(refA, "term-1");
-    store.closeSurface(refA, "terminal:term-1");
-    expect(useClosedViewStore.getState().entries).toMatchObject([
-      { kind: "panel-tab", threadRef: refA, surface: { id: "file:src/app.ts" } },
-    ]);
-    expect(useClosedViewStore.getState().entries).toHaveLength(1);
-  });
-
-=======
->>>>>>> theirs
   it("gives each host/device its own tab and preserves renamed tabs", () => {
     const store = useRightPanelStore.getState();
     const android = {
@@ -1040,7 +876,6 @@ describe("rightPanelStore", () => {
     expect(surfaceIds()).toEqual(["terminal:term-1", "diff", "browser:tab-a", "browser:tab-b"]);
     expect(store.getUserActionRevision(refA)).toBe(revision);
   });
-<<<<<<< ours
   it("gives a handoff successor copies of the predecessor's tabs, once, leaving the old thread alone", () => {
     const store = useRightPanelStore.getState();
     store.openFile(refA, "src/app.ts", 12);
@@ -1102,8 +937,6 @@ describe("rightPanelStore", () => {
       ),
     ).toEqual(["diff"]);
   });
-||||||| base
-=======
 
   it("promotes a moved preview file tab without altering unmoved previews", () => {
     const store = useRightPanelStore.getState();
@@ -1147,5 +980,4 @@ describe("rightPanelStore", () => {
       "file:src/next.ts",
     ]);
   });
->>>>>>> theirs
 });

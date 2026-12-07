@@ -4,15 +4,9 @@ import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
-<<<<<<< ours
-import { BackgroundThreadContext } from "./backgroundThread";
+import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import { ThreadNotesDialog } from "./ThreadNotesDialog";
 import { setOpenThreadNotes, useThreadNotesStore } from "./threadNotesStore";
-||||||| base
-import { BackgroundThreadContext } from "./backgroundThread";
-=======
-import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
->>>>>>> theirs
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -284,14 +278,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
-<<<<<<< ours
 import { safeUpdateBannerModel } from "@t3tools/client-runtime/state/safe-update";
 import { useServerConfigs } from "../../state/entities";
-||||||| base
-=======
 import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
->>>>>>> theirs
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { hasProviderSetup } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
@@ -302,14 +292,8 @@ import {
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
 import { usePendingUserInputDraft } from "./usePendingThreadRequests";
-<<<<<<< ours
 import { userInputDraftSync } from "../../state/userInputDraftSync";
-import type { PendingApproval, PendingUserInput, TimelineEntry } from "../../session-logic";
-||||||| base
-import type { PendingApproval, PendingUserInput, TimelineEntry } from "../../session-logic";
-=======
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
->>>>>>> theirs
 import {
   composerRunsDraftLocally,
   resolveComposerDispatchMode,
@@ -634,13 +618,9 @@ function createPromptCursorClamper() {
 }
 
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
-<<<<<<< ours
   const navigate = useNavigate();
-||||||| base
-=======
   const gt = useGT();
   const m = useMessages();
->>>>>>> theirs
   const {
     composerDraftTarget,
     environmentId,
@@ -1132,7 +1112,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Called before the derivation below: a hook between it and its uses stops React Compiler
   // from caching the mode options, and the footer then re-renders on every keystroke.
   const managedPolicy = useManagedPolicy(environmentId);
-<<<<<<< ours
   // While the update has T3 closed or restarting, typing is held: say what it waits for.
   const serverConfigs = useServerConfigs();
   const waitingForUpdate =
@@ -1140,15 +1119,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       serverConfigs.get(environmentId)?.safeUpdate,
       environmentUnavailable === null,
     )?.kind === "restarting";
-||||||| base
-=======
   const runtimeModeLimitsFor = runtimeModeLimitsTarget(
     environmentId,
     draftRuntimeModeLimitsInstance(selectedProviderEntry?.instanceId, multipleModelSelections),
     gitCwd,
   );
   const runtimeModeLimits = useProviderRuntimeModeLimits(runtimeModeLimitsFor);
->>>>>>> theirs
   const { modes: compatibleRuntimeModes, mode: compatibleRuntimeMode } =
     resolveCompatibleRuntimeMode(
       runtimeMode,
@@ -4529,47 +4505,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     : composerMenuEmptyState
                   : ""}
               </div>
-<<<<<<< ours
-              {composerSuggestionsVisible && (
-                <ComposerCommandMenuLayer anchor={composerMenuAnchor}>
-                  <ComposerCommandMenu
-                    listId={composerSuggestionListId}
-                    items={composerMenuItems}
-                    resolvedTheme={resolvedTheme}
-                    isLoading={isComposerMenuLoading}
-                    triggerKind={composerTriggerKind}
-                    emptyStateText={composerMenuEmptyState}
-                    activeItemId={activeComposerMenuItem?.id ?? null}
-                    onHighlightedItemChange={onComposerMenuItemHighlightedStable}
-                    onSelect={onSelectComposerItemStable}
-                  />
-                </ComposerCommandMenuLayer>
-              )}
-              {routeKind === "server" && activeThreadId !== null ? (
-                <ThreadNotesDialog
-                  environmentId={environmentId}
-                  threadId={activeThreadId}
-                  open={threadNotesOpen}
-                  onOpenChange={setThreadNotesOpen}
-                />
-              ) : null}
-||||||| base
-              {composerSuggestionsVisible && (
-                <ComposerCommandMenuLayer anchor={composerMenuAnchor}>
-                  <ComposerCommandMenu
-                    listId={composerSuggestionListId}
-                    items={composerMenuItems}
-                    resolvedTheme={resolvedTheme}
-                    isLoading={isComposerMenuLoading}
-                    triggerKind={composerTriggerKind}
-                    emptyStateText={composerMenuEmptyState}
-                    activeItemId={activeComposerMenuItem?.id ?? null}
-                    onHighlightedItemChange={onComposerMenuItemHighlightedStable}
-                    onSelect={onSelectComposerItemStable}
-                  />
-                </ComposerCommandMenuLayer>
-              )}
-=======
               <DeferredComposerCommandMenuLayer
                 open={composerSuggestionsVisible}
                 anchor={composerMenuAnchor}
@@ -4586,7 +4521,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   onSelect={onSelectComposerItemStable}
                 />
               </DeferredComposerCommandMenuLayer>
->>>>>>> theirs
+              {routeKind === "server" && activeThreadId !== null ? (
+                <ThreadNotesDialog
+                  environmentId={environmentId}
+                  threadId={activeThreadId}
+                  open={threadNotesOpen}
+                  onOpenChange={setThreadNotesOpen}
+                />
+              ) : null}
 
               {!isComposerCollapsedMobile &&
                 activeEditingQueuedAttachments !== null &&
@@ -4653,57 +4595,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onCitationDraftSave={saveCitationDraftToPromptStable}
                     onPaste={onComposerPasteStable}
                     placeholder={
-<<<<<<< ours
                       waitingForUpdate
                         ? "Waiting for T3 to come back..."
                         : isComposerApprovalState
                           ? activePendingApproval?.supportsFeedback
-                            ? "Send feedback to decline this request"
-                            : "Send a message to decline and redirect the agent"
+                            ? gt`Send feedback to decline this request`
+                            : gt`Send a message to decline and redirect the agent`
                           : activePendingProgress
                             ? isChoiceOnlyPendingQuestion
-                              ? "Choose an option above"
+                              ? gt`Choose an option above`
                               : activePendingProgress.activeQuestion?.options.length === 0
-                                ? "Type your answer"
-                                : "Type your own answer, or leave this blank to use the selected option"
+                                ? gt`Type your answer`
+                                : gt`Type your own answer, or leave this blank to use the selected option`
                             : projectSelectionRequired
-                              ? "Choose a project above to start a thread"
+                              ? gt`Choose a project above to start a thread`
                               : showProviderUnavailable
-                                ? "Enable a provider in Settings to send a message"
-                                : (offeredPromptSuggestion ?? DEFAULT_COMPOSER_PLACEHOLDER)
-||||||| base
-                      isComposerApprovalState
-                        ? activePendingApproval?.supportsFeedback
-                          ? "Send feedback to decline this request"
-                          : "Send a message to decline and redirect the agent"
-                        : activePendingProgress
-                          ? isChoiceOnlyPendingQuestion
-                            ? "Choose an option above"
-                            : activePendingProgress.activeQuestion?.options.length === 0
-                              ? "Type your answer"
-                              : "Type your own answer, or leave this blank to use the selected option"
-                          : projectSelectionRequired
-                            ? "Choose a project above to start a thread"
-                            : showProviderUnavailable
-                              ? "Enable a provider in Settings to send a message"
-                              : (offeredPromptSuggestion ?? DEFAULT_COMPOSER_PLACEHOLDER)
-=======
-                      isComposerApprovalState
-                        ? activePendingApproval?.supportsFeedback
-                          ? gt`Send feedback to decline this request`
-                          : gt`Send a message to decline and redirect the agent`
-                        : activePendingProgress
-                          ? isChoiceOnlyPendingQuestion
-                            ? gt`Choose an option above`
-                            : activePendingProgress.activeQuestion?.options.length === 0
-                              ? gt`Type your answer`
-                              : gt`Type your own answer, or leave this blank to use the selected option`
-                          : projectSelectionRequired
-                            ? gt`Choose a project above to start a thread`
-                            : showProviderUnavailable
-                              ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
->>>>>>> theirs
+                                ? gt`Enable a provider in Settings to send a message`
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (

@@ -1,11 +1,7 @@
-<<<<<<< ours
 import { canRespondToApproval } from "@t3tools/client-runtime/state/thread-requests";
-||||||| base
-=======
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
->>>>>>> theirs
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import {
   AuthOrchestrationOperateScope,
@@ -570,27 +566,16 @@ export function usePendingThreadRequests(input: {
     if (!activePendingUserInput) {
       return false;
     }
-<<<<<<< ours
     // A free note rides along with the selected options. Only a question with a suggested
     // answer keeps option and text exclusive: there the option replaces the typed text, which is
-    // the user's, so it goes back to the thread draft instead of vanishing.
+    // the user's, so it goes back to the thread draft instead of vanishing, with what was
+    // attached to it.
     const replacesTypedText =
       activePendingUserInput.questions.find((entry) => entry.id === questionId)?.initialAnswer !==
       undefined;
     const displacedAnswer = replacesTypedText
       ? readPendingUserInputDraft(draftScope).activePendingDraftAnswers[questionId]?.customAnswer
       : undefined;
-||||||| base
-    // The option replaces the custom answer. Anything typed there is the
-    // user's text, so it goes back to the thread draft instead of vanishing.
-    const displacedAnswer =
-      readPendingUserInputDraft(draftScope).activePendingDraftAnswers[questionId]?.customAnswer;
-=======
-    // The option replaces the custom answer. Anything typed there is the user's text, so it
-    // goes back to the thread draft instead of vanishing, with what was attached to it.
-    const displacedAnswer =
-      readPendingUserInputDraft(draftScope).activePendingDraftAnswers[questionId]?.customAnswer;
->>>>>>> theirs
     const currentPrompt =
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
     const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(currentPrompt, displacedAnswer);
@@ -605,7 +590,7 @@ export function usePendingThreadRequests(input: {
     // The answer can be attachments alone, so they leave the question with or without text.
     // Without room for them the option is not taken: they would be sent with it.
     const attachmentIds =
-      activeThreadId && questionTarget
+      replacesTypedText && activeThreadId && questionTarget
         ? setQuestionAttachmentsAside(questionTarget, composerDraftTarget, {
             environmentId,
             threadId: activeThreadId,
@@ -663,20 +648,12 @@ export function usePendingThreadRequests(input: {
         },
       };
     });
-<<<<<<< ours
     shareActivePendingAnswer(questionId, "option");
     if (replacesTypedText) {
       promptRef.current = "";
       composerRef.current?.resetCursorState({ cursor: 0 });
     }
-||||||| base
-    promptRef.current = "";
-    composerRef.current?.resetCursorState({ cursor: 0 });
-=======
-    promptRef.current = "";
-    composerRef.current?.resetCursorState({ cursor: 0 });
     return true;
->>>>>>> theirs
   };
   const onSelectActivePendingUserInputOptionStable = useStableCallback(
     onSelectActivePendingUserInputOption,

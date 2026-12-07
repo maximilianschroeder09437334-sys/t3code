@@ -279,12 +279,8 @@ type TabContextMenuAction =
   | "keep-open"
   | "rename"
   | "copy-path"
-<<<<<<< ours
   | "reset-page-state"
-||||||| base
-=======
   | "duplicate"
->>>>>>> theirs
   | "toggle-mute"
   | "close"
   | "close-selected"
@@ -1550,18 +1546,14 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           props.onCopyFilePath(surface.relativePath);
         }
         break;
-<<<<<<< ours
       case "reset-page-state": {
         const key = htmlPageStateKeyOfSurface(surface, props.environmentId, props.workspaceRoot);
         if (key !== null) resetHtmlPageState(key);
         break;
       }
-||||||| base
-=======
       case "duplicate":
         props.onDuplicateBrowser?.(surface);
         break;
->>>>>>> theirs
       case "toggle-mute": {
         const runtimeTabId =
           menuPreviewTabId && menuOverlay

@@ -362,22 +362,14 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       activeProviderThreadId: shell.activeProviderThreadId,
       lineage: shell.lineage,
       forkedFrom: null,
-<<<<<<< ours
       ...(thread.handoffTransfer === undefined ? {} : { handoffTransfer: thread.handoffTransfer }),
       ...(thread.handoffSourceThreadId === undefined
         ? {}
         : { handoffSourceThreadId: thread.handoffSourceThreadId }),
-      createdBy: "user",
-      creationSource: "web",
-||||||| base
-      createdBy: "user",
-      creationSource: "web",
-=======
       ...(shell.linkOrigin === undefined ? {} : { linkOrigin: shell.linkOrigin }),
       ...(shell.delegatedFrom === undefined ? {} : { delegatedFrom: shell.delegatedFrom }),
       createdBy: shell.createdBy,
       creationSource: shell.creationSource,
->>>>>>> theirs
       createdAt: AT,
       updatedAt: AT,
       archivedAt: null,
@@ -476,18 +468,6 @@ const handlers: Record<string, (input: never) => unknown> = {
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
     Effect.suspend(() => {
       dispatched.push(command);
-<<<<<<< ours
-      if (acceptCommands && !holdCommand(command))
-        return Effect.succeed({ sequence: sequence + 1 });
-      const reply = Deferred.makeUnsafe<
-        { sequence: number },
-        OrchestrationV2DispatchCommandError
-      >();
-||||||| base
-      if (acceptCommands && !holdCommand(command))
-        return Effect.succeed({ sequence: sequence + 1 });
-      const reply = Deferred.makeUnsafe<never, OrchestrationV2DispatchCommandError>();
-=======
       if (acceptCommands && !holdCommand(command)) {
         if (command.type !== "thread.fork" || !command.sideChat || shellSubscriber === null)
           return Effect.succeed({ sequence: sequence + 1 });
@@ -507,8 +487,10 @@ const handlers: Record<string, (input: never) => unknown> = {
           thread: shellOf(fork),
         }).pipe(Effect.as({ sequence }));
       }
-      const reply = Deferred.makeUnsafe<never, OrchestrationV2DispatchCommandError>();
->>>>>>> theirs
+      const reply = Deferred.makeUnsafe<
+        { sequence: number },
+        OrchestrationV2DispatchCommandError
+      >();
       pendingDispatches.push({ command, reply });
       return Deferred.await(reply);
     }),
@@ -712,7 +694,6 @@ export async function rejectPendingCommand(message: string): Promise<void> {
   );
 }
 
-<<<<<<< ours
 /** Answers the oldest held command successfully without inventing projection events. */
 export async function acceptPendingCommand(): Promise<void> {
   const pending = pendingDispatches.shift();
@@ -735,24 +716,6 @@ export async function answerAssetUrls(): Promise<void> {
   }
 }
 
-||||||| base
-export function hasPendingAssetUrl(): boolean {
-  return pendingAssetUrls.length > 0;
-}
-
-/** Answers every held asset URL request, as a server that still has the file. */
-export async function answerAssetUrls(): Promise<void> {
-  const replies = pendingAssetUrls;
-  pendingAssetUrls = [];
-  for (const reply of replies) {
-    await Effect.runPromise(
-      Deferred.succeed(reply, { relativeUrl: "/api/assets/fake", expiresAt: 4_102_444_800_000 }),
-    );
-  }
-}
-
-=======
->>>>>>> theirs
 /** Commands the app dispatched to the environment, oldest first. */
 export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;

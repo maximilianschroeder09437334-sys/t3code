@@ -4,30 +4,16 @@ import {
   moveThreadDetailsBlock,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
+  setThreadDetailsItem,
+  THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
 
-<<<<<<< ours
-const usage = THREAD_DETAILS_ITEMS.find((item) => item.id === "usage")!;
-const servers = THREAD_DETAILS_ITEMS.find((item) => item.id === "servers")!;
 const context = THREAD_DETAILS_ITEMS.find((item) => item.id === "context")!;
-
-||||||| base
-const usage = THREAD_DETAILS_ITEMS.find((item) => item.id === "usage")!;
-const servers = THREAD_DETAILS_ITEMS.find((item) => item.id === "servers")!;
-
-=======
->>>>>>> theirs
 describe("thread details items", () => {
   it.each([
-<<<<<<< ours
     // A device with no saved choices (a fresh iPad or browser) shows Context like desktop does.
     { legacy: false, items: {}, usage: false, context: true },
     { legacy: true, items: {}, usage: true, context: true },
-||||||| base
-    { legacy: false, items: {}, usage: false, context: false },
-    { legacy: true, items: {}, usage: true, context: true },
-=======
->>>>>>> theirs
     { legacy: true, items: { usage: false }, usage: false, context: true },
     { legacy: false, items: { usage: true, retired: false }, usage: true, context: true },
     { legacy: true, items: { context: false }, usage: true, context: false },
@@ -63,17 +49,6 @@ describe("thread details items", () => {
     ]);
   });
 
-<<<<<<< ours
-    const hidden = { threadDetailsItems: { servers: false }, threadDetailsUsageEnabled: false };
-    expect(setThreadDetailsItem(hidden, servers, true)).toEqual({});
-
-    const legacyOff = { threadDetailsItems: {}, threadDetailsUsageEnabled: false };
-    expect(setThreadDetailsItem(legacyOff, context, true)).toEqual({});
-    expect(setThreadDetailsItem(legacyOff, context, false)).toEqual({ context: false });
-||||||| base
-    const hidden = { threadDetailsItems: { servers: false }, threadDetailsUsageEnabled: false };
-    expect(setThreadDetailsItem(hidden, servers, true)).toEqual({});
-=======
   it("saves an order equal to the default as empty", () => {
     const order = resolveThreadDetailsOrder({ threadDetailsOrder: [] });
     const moved = moveThreadDetailsBlock(order, "usage", "environment");
@@ -89,6 +64,11 @@ describe("thread details items", () => {
       "openIn",
       "environment",
     ]);
->>>>>>> theirs
+  });
+
+  it("saves only the choices that differ from the default", () => {
+    const legacyOff = { threadDetailsItems: {}, threadDetailsUsageEnabled: false };
+    expect(setThreadDetailsItem(legacyOff, context, true)).toEqual({});
+    expect(setThreadDetailsItem(legacyOff, context, false)).toEqual({ context: false });
   });
 });

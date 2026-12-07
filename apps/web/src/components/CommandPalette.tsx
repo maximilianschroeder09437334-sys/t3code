@@ -91,12 +91,8 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
-<<<<<<< ours
 import { setOpenThreadNotes } from "./chat/threadNotesStore";
-||||||| base
-=======
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
->>>>>>> theirs
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {

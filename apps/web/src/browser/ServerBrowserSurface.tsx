@@ -505,7 +505,6 @@ export function ServerBrowserSurface(props: {
     if (!visible || accessDenied || hostSetup || !access || !cap || !canvas) return;
     let attemptHasFrame = false;
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-<<<<<<< ours
     const painter = createPreviewFramePainter(
       canvas,
       () => {
@@ -514,29 +513,15 @@ export function ServerBrowserSurface(props: {
         setFrameError(null);
         if (hasFrameRef.current) return;
         hasFrameRef.current = true;
+        syncNoFrameTimer(true);
+        setFramesStalled(false);
         firstFrame();
       },
       (error) => {
         if (!attemptHasFrame) setFrameError(error.message);
       },
     );
-||||||| base
-    const painter = createPreviewFramePainter(canvas, () => {
-      if (hasFrameRef.current) return;
-      hasFrameRef.current = true;
-      firstFrame();
-    });
-=======
-    const painter = createPreviewFramePainter(canvas, () => {
-      if (hasFrameRef.current) return;
-      hasFrameRef.current = true;
-      syncNoFrameTimer(true);
-      setFramesStalled(false);
-      firstFrame();
-    });
->>>>>>> theirs
     const client = createPreviewStreamClient(
-<<<<<<< ours
       {
         access,
         threadId,
@@ -545,19 +530,8 @@ export function ServerBrowserSurface(props: {
         maxHeight: cap.height,
         deviceScaleFactor: window.devicePixelRatio || 1,
         localDesktop: window.desktopBridge !== undefined,
-      },
-||||||| base
-      { access, threadId, tabId, maxWidth: cap.width, maxHeight: cap.height },
-=======
-      {
-        access,
-        threadId,
-        tabId,
-        maxWidth: cap.width,
-        maxHeight: cap.height,
         paused: getDocumentHidden(),
       },
->>>>>>> theirs
       {
         onFrame: (jpeg) => {
           unauthorizedRef.current = 0;
@@ -624,22 +598,14 @@ export function ServerBrowserSurface(props: {
           }
         },
         onConnectedChange: (connected) => {
-<<<<<<< ours
+          connectedRef.current = connected;
           if (connected) {
             if (followSize && sizeRef.current)
               clientRef.current?.send({ type: "resize", ...sizeRef.current });
-            return;
-          }
-||||||| base
-          if (connected) return;
-=======
-          connectedRef.current = connected;
-          if (connected) {
             syncNoFrameTimer(getDocumentHidden());
             return;
           }
           syncNoFrameTimer(true);
->>>>>>> theirs
           setFileChooser(null);
           controlRef.current = null;
           setControl(null);
@@ -664,14 +630,10 @@ export function ServerBrowserSurface(props: {
     clientRef.current = client;
     return () => {
       painter.stop();
-<<<<<<< ours
       setHasFrame(false);
       setFrameError(null);
-||||||| base
-=======
       connectedRef.current = false;
       syncNoFrameTimer(true);
->>>>>>> theirs
       if (refreshTimer !== null) clearTimeout(refreshTimer);
       client.stop();
       if (clientRef.current === client) clientRef.current = null;

@@ -15,19 +15,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-<<<<<<< ours
 import { useNavigate } from "@tanstack/react-router";
 import {
   NO_PREDECESSORS_LABEL,
   threadTitlePrimaryAction,
 } from "@t3tools/client-runtime/state/thread-predecessors";
-import { ChevronDownIcon, HomeIcon } from "lucide-react";
-||||||| base
-import { ChevronDownIcon } from "lucide-react";
-=======
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
->>>>>>> theirs
+import { ChevronDownIcon, HomeIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -40,22 +34,11 @@ import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
 import { MiddleTruncate } from "../ui/middle-truncate";
-<<<<<<< ours
 import { Popover, PopoverPopup } from "../ui/popover";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-||||||| base
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-=======
->>>>>>> theirs
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
-<<<<<<< ours
-import { useThreadPredecessors } from "../../state/entities";
-||||||| base
-=======
-import { useProjects } from "../../state/entities";
->>>>>>> theirs
+import { useProjects, useThreadPredecessors } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
@@ -73,12 +56,8 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
-<<<<<<< ours
 import { ThreadWaitingPill } from "../WaitingOnPopover";
-||||||| base
-=======
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
->>>>>>> theirs
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -119,12 +98,7 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenProjectSettings,
   onFindInThread,
 }: ChatHeaderProps) {
-<<<<<<< ours
   const navigate = useNavigate();
-  const activeProjectName = activeProject?.isScratch ? "No project" : activeProject?.title;
-||||||| base
-  const activeProjectName = activeProject?.isScratch ? "No project" : activeProject?.title;
-=======
   const gt = useGT();
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -133,7 +107,6 @@ export const ChatHeader = memo(function ChatHeader({
       ? gt`No project`
       : resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings)
     : undefined;
->>>>>>> theirs
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
@@ -254,7 +227,6 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const predecessors = useThreadPredecessors(isServerThread ? activeThreadRef : null);
   const [predecessorsOpenFor, setPredecessorsOpenFor] = useState<string | null>(null);
-  const titleButtonRef = useRef<HTMLButtonElement>(null);
   const activeThreadKey = `${activeThreadEnvironmentId}:${activeThreadId}`;
   // Tied to the thread it opened for, so it closes itself when the header moves to another thread.
   const predecessorsOpen = predecessors.length > 0 && predecessorsOpenFor === activeThreadKey;
@@ -299,33 +271,18 @@ export const ChatHeader = memo(function ChatHeader({
       const api = readLocalApi();
       if (!api) return;
       void api.contextMenu
-<<<<<<< ours
-        .show([{ id: "project-settings", label: "Project settings", icon: "settings" }], position)
-||||||| base
-        .show([{ id: "project-settings", label: "Project settings", icon: "settings" }], {
-          x: event.clientX,
-          y: event.clientY,
-        })
-=======
         .show(
           [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }],
-          { x: event.clientX, y: event.clientY },
+          position,
           contextMenuSourceOf(event),
         )
->>>>>>> theirs
         .then((action) => {
           if (action === "project-settings") onOpenProjectSettings?.();
         });
       return;
     }
-<<<<<<< ours
     setPredecessorsOpenFor(null);
-    openMenu(position);
-||||||| base
-    openMenu({ x: event.clientX, y: event.clientY });
-=======
-    openMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
->>>>>>> theirs
+    openMenu(position, contextMenuSourceOf(event));
   };
   const handleRenameKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -457,66 +414,21 @@ export const ChatHeader = memo(function ChatHeader({
               onKeyDown={handleRenameKeyDown}
             />
           ) : isServerThread ? (
-<<<<<<< ours
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    ref={titleButtonRef}
-                    type="button"
-                    aria-label={
-                      predecessors.length > 0
-                        ? `Earlier threads for ${activeThreadTitle}`
-                        : `Thread actions for ${activeThreadTitle}`
-                    }
-                    aria-haspopup={predecessors.length > 0 ? "dialog" : "menu"}
-                    aria-expanded={predecessors.length > 0 ? predecessorsOpen : undefined}
-                    onClick={handleTitleClick}
-                    onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
-                    className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  />
-                }
-              >
-                <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
-                  <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
-                </h2>
-                <ChevronDownIcon
-                  aria-hidden
-                  data-thread-title-chevron
-                  className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
-||||||| base
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={`Thread actions for ${activeThreadTitle}`}
-                    aria-haspopup="menu"
-                    onClick={openMenuFromTitle}
-                    onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
-                    className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  />
-                }
-              >
-                <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
-                  <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
-                </h2>
-                <ChevronDownIcon
-                  aria-hidden
-                  data-thread-title-chevron
-                  className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
-=======
             <SharedTooltipTrigger
               render={
                 <button
                   ref={titleButtonRef}
                   type="button"
-                  aria-label={gt`Thread actions for ${{ title: activeThreadTitle }}`}
-                  aria-haspopup="menu"
-                  onClick={openMenuFromTitle}
+                  aria-label={
+                    predecessors.length > 0
+                      ? `Earlier threads for ${activeThreadTitle}`
+                      : gt`Thread actions for ${{ title: activeThreadTitle }}`
+                  }
+                  aria-haspopup={predecessors.length > 0 ? "dialog" : "menu"}
+                  aria-expanded={predecessors.length > 0 ? predecessorsOpen : undefined}
+                  onClick={handleTitleClick}
                   onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
                   className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
->>>>>>> theirs
                 />
               }
               label={activeThreadTitle}

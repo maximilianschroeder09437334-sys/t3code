@@ -21,25 +21,16 @@ vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
 import { act, fakeTimers, render } from "../../../test/render";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
-<<<<<<< ours
 import { serializeEditorDoc } from "../../composer-rich-text-doc";
-||||||| base
-=======
 import { threadContextReference } from "../../lib/composerContextRecords";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
 import { questionAttachmentDraftId } from "../../questionAttachments";
->>>>>>> theirs
 import { makeThreadProjectionFixture } from "../../test-fixtures";
-<<<<<<< ours
 import { toastManager } from "../ui/toast";
 import {
   ComposerPromptEditorTiptap,
   type ComposerPromptEditorHandle,
 } from "../ComposerPromptEditorTiptap";
-||||||| base
-import { toastManager } from "../ui/toast";
-=======
->>>>>>> theirs
 import { usePendingThreadRequests, usePendingUserInputDraft } from "./usePendingThreadRequests";
 
 const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };

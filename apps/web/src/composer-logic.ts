@@ -26,16 +26,8 @@ import {
 } from "./keybindings";
 
 export type ComposerTriggerKind = "path" | "pull-request" | "slash-command" | "skill";
-<<<<<<< ours
 export type ComposerSlashCommand = "model" | "side" | "btw" | "clear" | "hooks" | "notes";
-export type ComposerSubmissionIntent = "foreground" | "background" | "alternate";
-||||||| base
-export type ComposerSlashCommand = "model" | "side" | "btw" | "clear";
-export type ComposerSubmissionIntent = "foreground" | "background" | "alternate";
-=======
-export type ComposerSlashCommand = "model" | "side" | "btw" | "clear";
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
->>>>>>> theirs
 
 export interface ComposerTrigger {
   kind: ComposerTriggerKind;

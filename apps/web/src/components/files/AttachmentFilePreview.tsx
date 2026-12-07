@@ -41,12 +41,8 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { toastManager } from "~/components/ui/toast";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useClientSettings } from "~/hooks/useSettings";
-<<<<<<< ours
 import { htmlPageStateKey } from "~/htmlPageStateStore";
-||||||| base
-=======
 import { useFileContextMenu } from "~/fileContextMenu";
->>>>>>> theirs
 import { cn } from "~/lib/utils";
 
 import type { AttachPreviewFile } from "../media/mediaContent";

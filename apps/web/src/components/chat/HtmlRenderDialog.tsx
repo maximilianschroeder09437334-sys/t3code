@@ -67,14 +67,8 @@ export function HtmlRenderDialog(props: {
                   src={props.src}
                   title={title}
                   threadRef={props.threadRef}
-<<<<<<< ours
                   stateKey={props.stateKey}
-                  className="block size-full"
-||||||| base
-                  className="block size-full"
-=======
                   className="block size-full outline-none"
->>>>>>> theirs
                   onContentHeight={setContentHeight}
                   onUnhandledEscape={props.onClose}
                 />

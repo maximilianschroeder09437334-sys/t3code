@@ -1,11 +1,7 @@
-<<<<<<< ours
 import * as DateTime from "effect/DateTime";
 import { shouldNotifyThread } from "@t3tools/shared/threadNotifications";
-||||||| base
-=======
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
->>>>>>> theirs
 import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
@@ -198,7 +194,6 @@ export function startThreadNotifications(
       return;
     const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
     const active = activeThread();
-<<<<<<< ours
     const fallbackTitle = reportNeedsYou
       ? thread.title
       : state.explicitPing
@@ -206,14 +201,14 @@ export function startThreadNotifications(
         : kind === "completion"
           ? thread.title
           : status === "approval"
-            ? "Approval needed"
+            ? m(msg("Approval needed"))
             : status === "limited"
-              ? "Usage limit reached"
+              ? m(msg("Usage limit reached"))
               : status === "failed"
-                ? "Thread failed"
+                ? m(msg("Thread failed"))
                 : status === "request"
-                  ? "Guest request"
-                  : "Input needed";
+                  ? m(msg("Guest request"))
+                  : m(msg("Input needed"));
     // Report asks open the thread directly; request cards open their Home row.
     const openTarget = () =>
       void (needsYou && !reportNeedsYou
@@ -234,38 +229,9 @@ export function startThreadNotifications(
       ? thread.title
       : status === "input"
         ? (pendingRequests?.userInputs[0]?.questions[0]?.question ?? fallbackTitle)
-||||||| base
-    const title =
-      kind === "completion"
-        ? "Thread completed"
-=======
-    const title =
-      kind === "completion"
-        ? m(msg("Thread completed"))
->>>>>>> theirs
         : status === "approval"
-<<<<<<< ours
           ? (pendingRequests?.approvals[0]?.detail ?? fallbackTitle)
           : fallbackTitle;
-||||||| base
-          ? "Approval needed"
-          : status === "limited"
-            ? "Usage limit reached"
-            : status === "failed"
-              ? "Thread failed"
-              : status === "request"
-                ? "Guest request"
-                : "Input needed";
-=======
-          ? m(msg("Approval needed"))
-          : status === "limited"
-            ? m(msg("Usage limit reached"))
-            : status === "failed"
-              ? m(msg("Thread failed"))
-              : status === "request"
-                ? m(msg("Guest request"))
-                : m(msg("Input needed"));
->>>>>>> theirs
     if (hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
@@ -326,7 +292,6 @@ export function startThreadNotifications(
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
       const notification = new Notification(title, {
-<<<<<<< ours
         body: reportNeedsYou
           ? (state.raw.homeAskText ?? "Needs you")
           : state.explicitPing
@@ -334,26 +299,12 @@ export function startThreadNotifications(
             : kind === "completion"
               ? `Done: ${state.raw.homeDoneText ?? "Task finished"}`
               : thread.title,
-        tag: threadNotificationTag(environmentId, thread.id),
-||||||| base
-        body: thread.title,
-        tag: threadNotificationTag(environmentId, thread.id),
-=======
-        body: thread.title,
         // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
         // trackNotification closes the thread's previous one instead.
         tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
->>>>>>> theirs
         silent: true,
         // Windows drops clicks after a toast moves into Notification Center.
-<<<<<<< ours
-        requireInteraction:
-          (kind === "completion" || needsYou) && isWindowsPlatform(navigator.platform),
-||||||| base
-        requireInteraction: kind === "completion" && isWindowsPlatform(navigator.platform),
-=======
-        requireInteraction: kind === "completion" && windows,
->>>>>>> theirs
+        requireInteraction: (kind === "completion" || needsYou) && windows,
       });
       trackNotification(environmentId, thread, notification);
       notification.addEventListener("click", () => {

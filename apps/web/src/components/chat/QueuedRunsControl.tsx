@@ -1,17 +1,13 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-<<<<<<< ours
 import { heldQueueLabel } from "@t3tools/client-runtime/state/models";
 import {
   safeUpdateClockLabel,
   safeUpdateHeldNote,
 } from "@t3tools/client-runtime/state/safe-update";
-||||||| base
-=======
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
->>>>>>> theirs
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   assistantCitationsToPlainText,
@@ -44,14 +40,9 @@ import {
   XIcon,
 } from "lucide-react";
 import * as DateTime from "effect/DateTime";
-<<<<<<< ours
 import { useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react";
-||||||| base
-=======
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
->>>>>>> theirs
 import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { useAssetUrls } from "../../assets/assetUrls";
@@ -391,14 +382,10 @@ export function QueuedRunsControl({
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
               >
-<<<<<<< ours
                 {/* A message held for the update sends by itself; "Send now" would only be refused. */}
-                {safeUpdateNote === null && canSendRun(item.freshContext) && !isEditing ? (
-||||||| base
-                {canSendRun(item.freshContext) && !isEditing ? (
-=======
-                {canSendRun(item.freshContext, item.stopBlocksPromotion) && !isEditing ? (
->>>>>>> theirs
+                {safeUpdateNote === null &&
+                canSendRun(item.freshContext, item.stopBlocksPromotion) &&
+                !isEditing ? (
                   <>
                     <SharedTooltipTrigger
                       render={<span className="flex shrink-0" />}

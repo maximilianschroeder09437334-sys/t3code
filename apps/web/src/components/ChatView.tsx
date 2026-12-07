@@ -1,11 +1,7 @@
-<<<<<<< ours
 import { ParkedHandoffRecovery } from "./chat/ParkedHandoffRecovery";
-||||||| base
-=======
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
->>>>>>> theirs
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -751,10 +747,6 @@ export default function ChatView(props: ChatViewProps) {
   const clientSettingsHydrated = useClientSettingsHydrated();
   const timestampFormat = settings.timestampFormat;
   const navigate = useNavigate();
-<<<<<<< ours
-  // Selects primitives: an object here is new on every router store update, which
-  // re-renders ChatView on unrelated navigation state changes.
-  const citationHref = useLocation({ select: (location) => location.href });
   // Only a thread route's `?item=` names a turn item; Home's names a Home row.
   const revealItemId =
     useSearch({
@@ -762,23 +754,6 @@ export default function ChatView(props: ChatViewProps) {
       shouldThrow: false,
       select: (search) => search.item ?? null,
     }) ?? null;
-  const citationKey = useLocation({
-    select: (location) => location.state.assistantCitationActivation ?? location.state.__TSR_key,
-  });
-  const citationLocation = { href: citationHref, key: citationKey };
-  const locationCitation = assistantCitationFromLocation(citationLocation.href);
-  const citationActivation = citationLocation.key ?? citationLocation.href;
-||||||| base
-  // Selects primitives: an object here is new on every router store update, which
-  // re-renders ChatView on unrelated navigation state changes.
-  const citationHref = useLocation({ select: (location) => location.href });
-  const citationKey = useLocation({
-    select: (location) => location.state.assistantCitationActivation ?? location.state.__TSR_key,
-  });
-  const citationLocation = { href: citationHref, key: citationKey };
-  const locationCitation = assistantCitationFromLocation(citationLocation.href);
-  const citationActivation = citationLocation.key ?? citationLocation.href;
-=======
   // Selects a quote link's location only: any other navigation would render the outgoing
   // thread once more before the route's params change.
   const citationHref = useLocation({ select: selectAssistantCitationHref });
@@ -786,7 +761,6 @@ export default function ChatView(props: ChatViewProps) {
   const locationCitation =
     citationHref === null ? null : assistantCitationFromLocation(citationHref);
   const citationActivation = citationKey ?? citationHref ?? "";
->>>>>>> theirs
   const citationRequest = (
     locationCitation &&
     locationCitation.environmentId === environmentId &&
@@ -4404,10 +4378,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onRemoveEditingQueuedAttachment={
                                   queuedRunEdit.removeEditingAttachment
                                 }
-<<<<<<< ours
                                 homeProjectControl={homeProjectControl}
-||||||| base
-=======
                                 onRestoreEditingQueuedAttachment={
                                   queuedRunEdit.restoreEditingAttachment
                                 }
@@ -4415,7 +4386,6 @@ export default function ChatView(props: ChatViewProps) {
                                   queuedRunEdit.canMoveEditToStash
                                 }
                                 onMoveEditingQueuedMessageToStash={queuedRunEdit.removeEditedRun}
->>>>>>> theirs
                               />
                             )}
                           </div>

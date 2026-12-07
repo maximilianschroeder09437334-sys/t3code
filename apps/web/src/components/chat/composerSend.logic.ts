@@ -1,13 +1,7 @@
-<<<<<<< ours
 import type { EnvironmentId, ScopedThreadRef, ThreadContextRecord } from "@t3tools/contracts";
-import type { ComposerSubmissionIntent } from "../../composer-logic";
-||||||| base
-import type { EnvironmentId, ThreadContextRecord } from "@t3tools/contracts";
-=======
-import type { EnvironmentId, ThreadContextRecord } from "@t3tools/contracts";
 import { msg } from "gt-react";
+import type { ComposerSubmissionIntent } from "../../composer-logic";
 import { m, type MessageResolver } from "../../i18n/messages";
->>>>>>> theirs
 import { collectInlineContextIds } from "../../lib/composerContextReferences";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
 

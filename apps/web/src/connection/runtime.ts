@@ -29,6 +29,7 @@ export const WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS = {
   usageLimitSources: true,
   hostPressure: true,
   usageLimitsCommand: true,
+  safeUpdate: true,
   providerCatalogsOnDemand: true,
   providerCatalogDigests: true,
   providerStatusDeltas: true,
@@ -55,19 +56,8 @@ type ConnectionLayerSource =
 const layerProvidedClientConnection = layerSnapshotLoader.pipe(
   Layer.provideMerge(
     Connection.layerWithOptions({
-<<<<<<< ours
-      environmentThemes: true,
-      usageLimitSources: true,
-      safeUpdate: true,
-      usageLimitsCommand: true,
-||||||| base
-      environmentThemes: true,
-      usageLimitSources: true,
-      usageLimitsCommand: true,
-=======
       ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
       pingInterval: "10 seconds",
->>>>>>> theirs
     }),
   ),
   Layer.provideMerge(

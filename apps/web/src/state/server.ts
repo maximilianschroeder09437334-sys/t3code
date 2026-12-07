@@ -35,19 +35,8 @@ import { reuseProvidersIgnoringCheckedAt } from "./serverProviders.logic";
 
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,
-<<<<<<< ours
-  environmentThemes: true,
-  usageLimitSources: true,
-  safeUpdate: true,
-  usageLimitsCommand: true,
-||||||| base
-  environmentThemes: true,
-  usageLimitSources: true,
-  usageLimitsCommand: true,
-=======
   ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
   omitRefreshedProviders: true,
->>>>>>> theirs
 });
 export const environmentUpdateStatesAtom = environmentAtomList(
   "web-environment-update-states",

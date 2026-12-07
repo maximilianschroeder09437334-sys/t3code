@@ -404,20 +404,10 @@ function SnoozePresetFields(props: {
         />
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-<<<<<<< ours
-          <span className="text-xs text-muted-foreground">at</span>
-          <TimeField
-||||||| base
-          <span className="text-xs text-muted-foreground">at</span>
-          <Input
-            nativeInput
-=======
           <span className="text-xs text-muted-foreground">
             {gt({ context: "before a time of day, as in: Monday at 09:00" })`at`}
           </span>
-          <Input
-            nativeInput
->>>>>>> theirs
+          <TimeField
             size="sm"
             className="w-32"
             aria-label={gt({ context: "time of day" })`Time`}

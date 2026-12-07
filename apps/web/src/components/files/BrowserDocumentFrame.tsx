@@ -169,14 +169,10 @@ export function BrowserDocumentFrame(props: {
   readonly documentKey?: string | undefined;
   /** Resource identity without its revision, so PDF reloads can retain the reading position. */
   readonly documentId?: string | undefined;
-<<<<<<< ours
   /** Where an HTML render's typed values and scroll are kept between visits. */
   readonly htmlStateKey?: string | undefined;
-||||||| base
-=======
   /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
   readonly pdfActions?: ReactNode;
->>>>>>> theirs
 }) {
   const key = props.documentKey ?? props.src;
   const stateReset = useHtmlPageStateReset(props.htmlStateKey);
@@ -200,55 +196,16 @@ export function BrowserDocumentFrame(props: {
       className="min-h-0 flex-1"
     />
   ) : (
-<<<<<<< ours
     <FileDocument
-      key={`${key}:${stateReset}`}
+      key={`${props.documentId ?? key}:${stateReset}`}
+      documentKey={key}
       src={props.src}
       title={props.title}
       stateKey={props.htmlStateKey}
     />
-||||||| base
-    <FileDocument key={key} src={props.src} title={props.title} />
-=======
-    <FileDocument
-      key={props.documentId ?? key}
-      documentKey={key}
-      src={props.src}
-      title={props.title}
-    />
->>>>>>> theirs
   );
 }
 
-<<<<<<< ours
-// URL renewals must not discard form input or scroll; a new key mounts a fresh document.
-function FileDocument(props: {
-  readonly src: string;
-  readonly title: string;
-  readonly stateKey?: string | undefined;
-}) {
-  const [src] = useState(props.src);
-  const frameRef = useRef<HTMLIFrameElement>(null);
-  // A second load means the page navigated or reloaded, and what it reports is no longer this file's.
-  const loads = useRef(0);
-  const { stateKey } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the sandboxed page's state reports on its window
-  useLayoutEffect(() => {
-    const frame = frameRef.current;
-    if (frame === null || stateKey === undefined) return;
-    const onMessage = (event: MessageEvent) => {
-      if (event.source !== frame.contentWindow || loads.current !== 1) return;
-      const pageState = readHtmlRenderPageState(event.data);
-      if (pageState !== undefined) writeHtmlPageState(stateKey, pageState);
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [stateKey]);
-||||||| base
-// URL renewals must not discard form input or scroll; a new key mounts a fresh document.
-function FileDocument(props: { readonly src: string; readonly title: string }) {
-  const [src] = useState(props.src);
-=======
 interface FileDocumentRevision {
   readonly key: string;
   readonly src: string;
@@ -275,6 +232,7 @@ function FileDocument(props: {
   readonly documentKey: string;
   readonly src: string;
   readonly title: string;
+  readonly stateKey?: string | undefined;
 }) {
   const [frames, setFrames] = useState<FileDocumentFrames>(() => ({
     shown: { key: props.documentKey, src: props.src },
@@ -293,13 +251,29 @@ function FileDocument(props: {
   // The page reports its scroll position (see FILE_PREVIEW_SCROLL_SCRIPT); the next revision
   // scrolls there before it is uncovered.
   const scroll = useRef<FilePreviewScroll | null>(null);
+  // A second load means the page navigated or reloaded, and what it reports is no longer this file's.
+  const loads = useRef(new WeakMap<HTMLIFrameElement, number>());
+  const { stateKey } = props;
   // Two frames let the browser paint the incoming page before it is uncovered.
   const reveal = (revision: FileDocumentRevision) =>
     requestAnimationFrame(() => requestAnimationFrame(() => setFrames(showRevision(revision))));
   const onFrameMessage = useEffectEvent((event: MessageEvent) => {
+    const shown = shownFrame.current;
+    const pageState = readHtmlRenderPageState(event.data);
+    if (pageState !== undefined) {
+      if (
+        stateKey !== undefined &&
+        shown !== null &&
+        event.source === shown.contentWindow &&
+        loads.current.get(shown) === 1
+      ) {
+        writeHtmlPageState(stateKey, pageState);
+      }
+      return;
+    }
     const position = readFilePreviewScroll(event.data);
     if (position !== undefined) {
-      if (event.source === shownFrame.current?.contentWindow) scroll.current = position;
+      if (event.source === shown?.contentWindow) scroll.current = position;
     } else if (
       next !== null &&
       event.source === nextFrame.current?.contentWindow &&
@@ -308,8 +282,8 @@ function FileDocument(props: {
       reveal(next);
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the frames' scroll reports
-  useEffect(() => {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the frames' scroll and page state reports
+  useLayoutEffect(() => {
     const onMessage = (event: MessageEvent) => onFrameMessage(event);
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -321,37 +295,7 @@ function FileDocument(props: {
     return () => clearTimeout(timer);
   }, [next]);
   // The shown frame stays last so it paints on top and is never moved, which would reload it.
->>>>>>> theirs
   return (
-<<<<<<< ours
-    <iframe
-      ref={frameRef}
-      src={src}
-      title={props.title}
-      onLoad={() => {
-        loads.current += 1;
-        const saved =
-          stateKey === undefined || loads.current !== 1 ? undefined : readHtmlPageState(stateKey);
-        if (saved !== undefined) {
-          frameRef.current?.contentWindow?.postMessage(
-            htmlRenderPageStateRestoreMessage(saved),
-            "*",
-          );
-        }
-      }}
-      className="min-h-0 flex-1 border-0"
-      style={{ backgroundColor: "Canvas" }}
-      sandbox="allow-scripts allow-forms allow-popups allow-downloads"
-    />
-||||||| base
-    <iframe
-      src={src}
-      title={props.title}
-      className="min-h-0 flex-1 border-0"
-      style={{ backgroundColor: "Canvas" }}
-      sandbox="allow-scripts allow-forms allow-popups allow-downloads"
-    />
-=======
     <div className="relative min-h-0 flex-1">
       {[next, frames.shown].map((revision) =>
         revision === null ? null : (
@@ -365,25 +309,29 @@ function FileDocument(props: {
             sandbox="allow-scripts allow-forms allow-popups allow-downloads"
             inert={revision === next}
             aria-hidden={revision === next ? true : undefined}
-            onLoad={
-              revision === next
-                ? (event) => {
-                    if (scroll.current === null) {
-                      reveal(revision);
-                      return;
-                    }
-                    event.currentTarget.contentWindow?.postMessage(
-                      filePreviewRestoreScrollMessage(scroll.current),
-                      "*",
-                    );
-                  }
-                : undefined
-            }
+            onLoad={(event) => {
+              const frame = event.currentTarget;
+              const count = (loads.current.get(frame) ?? 0) + 1;
+              loads.current.set(frame, count);
+              const saved =
+                stateKey === undefined || count !== 1 ? undefined : readHtmlPageState(stateKey);
+              if (saved !== undefined) {
+                frame.contentWindow?.postMessage(htmlRenderPageStateRestoreMessage(saved), "*");
+              }
+              if (revision !== next) return;
+              if (scroll.current === null) {
+                reveal(revision);
+                return;
+              }
+              frame.contentWindow?.postMessage(
+                filePreviewRestoreScrollMessage(scroll.current),
+                "*",
+              );
+            }}
           />
         ),
       )}
     </div>
->>>>>>> theirs
   );
 }
 
@@ -521,16 +469,11 @@ function HtmlRenderDocumentFrame(props: HtmlRenderDocumentProps) {
       props.onContentHeight?.(height);
       return;
     }
-<<<<<<< ours
     const pageState = readHtmlRenderPageState(event.data);
     if (pageState !== undefined) {
       if (props.stateKey !== undefined) writeHtmlPageState(props.stateKey, pageState);
       return;
     }
-    if (document.activeElement !== frame || navigator.userActivation?.isActive === false) return;
-||||||| base
-    if (document.activeElement !== frame || navigator.userActivation?.isActive === false) return;
-=======
     if (document.activeElement !== frame) return;
     const key = readHtmlRenderKeyDown(event.data);
     // Escape does not grant transient user activation.
@@ -539,7 +482,6 @@ function HtmlRenderDocumentFrame(props: HtmlRenderDocumentProps) {
       return;
     }
     if (navigator.userActivation?.isActive === false) return;
->>>>>>> theirs
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       open(linkRequest.url, linkRequest);
