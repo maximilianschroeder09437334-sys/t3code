@@ -2,6 +2,7 @@ import { useGT } from "gt-react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import type { ReactNode } from "react";
 import { Platform, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
@@ -16,6 +17,7 @@ export function WorkspaceEmptyDetail(props: {
   readonly onAddConnection?: () => void;
 }) {
   const gt = useGT();
+  const insets = useSafeAreaInsets();
   const pullRequests = props.tab === "pullRequests";
   const issues = props.tab === "issues";
   const settings = props.tab === "settings";
@@ -76,7 +78,16 @@ export function WorkspaceEmptyDetail(props: {
           </View>
         )}
       </View>
-      {props.onAddConnection ? null : props.composer}
+      {props.onAddConnection || !props.composer ? null : (
+        // The bar sits at the bottom of what holds it, so end that above the gesture bar.
+        <View
+          pointerEvents="box-none"
+          className="absolute inset-x-0 top-0"
+          style={{ bottom: insets.bottom }}
+        >
+          {props.composer}
+        </View>
+      )}
     </ScreenContent>
   );
 }
