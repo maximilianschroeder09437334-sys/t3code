@@ -1188,7 +1188,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onContextMenu(threadRef, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
   };
   const handlePointerDown = (event: ReactPointerEvent) => {
-    intentPrefetch.onPointerDown?.(event);
+    intentPrefetch.onPointerDown?.();
     openContextMenuOnTouchHold(event);
   };
   const handleKeyDown = (event: ReactKeyboardEvent) => {
