@@ -73,7 +73,6 @@ import type { SavedRemoteConnection } from "../../lib/connection";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { ThreadListV2PendingRow } from "../threads/thread-list-v2-items";
-import { setHomeComposerOpen } from "../threads/new-task-flow-state";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import {
   ThreadRowMetaLine,
@@ -214,6 +213,7 @@ export function HomeDashboardScreen(props: {
   readonly pinReorder: HomePinReorder;
   /** How far above the bottom the list must end to stay clear of the notice pill. */
   readonly noticeClearance?: number;
+  readonly onComposerHeightChange?: (height: number) => void;
   /** The Chats list's thread actions, offered on long press. */
   readonly threadActions: HomeThreadActions;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -336,12 +336,6 @@ export function HomeDashboardScreen(props: {
     props.onOpenThread,
     props.visible,
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the root new-task flow provider to serve the Home composer while Home is mounted
-  useLayoutEffect(() => {
-    setHomeComposerOpen(true);
-    return () => setHomeComposerOpen(false);
-  }, []);
-
   // A hidden Home gets no layout, so it never reports its rows as laid out.
   const hasRowsToLayOut =
     props.visible &&
@@ -675,7 +669,10 @@ export function HomeDashboardScreen(props: {
         surface={surfaceLayout.surface}
         projects={props.projects}
         onThreadStarted={props.onOpenStartedThread}
-        onHeightChange={setComposerHeight}
+        onHeightChange={(height) => {
+          setComposerHeight(height);
+          props.onComposerHeightChange?.(height);
+        }}
       />
     </View>
   );

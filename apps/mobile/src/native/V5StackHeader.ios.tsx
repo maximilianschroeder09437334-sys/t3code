@@ -155,8 +155,6 @@ export function V5StackHeader(props: {
   readonly canGoBack: boolean;
   /** Workspace split columns share the vertical bar with the workspace tab bar. */
   readonly column?: "primary" | "detail";
-  /** The workspace's compose action, shown as its own group in this column's bar. */
-  readonly onCompose?: () => void;
   /** UIKit morphs search items that share an identifier between bars as columns change. */
   readonly searchIdentifier?: string;
 }) {
@@ -216,17 +214,7 @@ export function V5StackHeader(props: {
         searchBarPlacement: true,
         ...(props.searchIdentifier ? { identifier: props.searchIdentifier } : {}),
       });
-      if (spacesSearch && mailSearch.onComposePress)
-        bottom.push({ type: "spacer", id: "after-search", sizing: "fixed", width: 8 });
     }
-    if (mailSearch.onComposePress)
-      bottom.push({
-        type: "item",
-        id: mailSearch.composeButtonId ?? "compose",
-        identifier: "workspace-trailing-action",
-        icon: { type: "sfSymbol", name: mailSearch.composeSystemImageName ?? "square.and.pencil" },
-        onPress: mailSearch.onComposePress,
-      });
   }
   // UIKit doesn't stack a column's toolbar against the workspace tab bar, which owns the
   // bottom of the vertical bar and draws over it. Those columns keep the group in their
@@ -243,18 +231,6 @@ export function V5StackHeader(props: {
       trailing.push({ type: "spacer", id: "toolbar-group", sizing: "fixed", width: 8 });
     trailing.push(...bottom);
     bottom.length = 0;
-  }
-  if (props.onCompose) {
-    const compose: HeaderItem = {
-      type: "item",
-      id: "workspace-compose",
-      title: gt`New task`,
-      icon: { type: "sfSymbol", name: "square.and.pencil" },
-      onPress: props.onCompose,
-    };
-    if (trailing.length)
-      trailing.push({ type: "spacer", id: "compose-group", sizing: "fixed", width: 8 });
-    trailing.push(compose);
   }
   // The vertical bar has no keyboard accessory row, so it carries its own dismiss. A regular-width
   // primary column draws a horizontal bar beside the detail column's vertical one. The first

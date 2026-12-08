@@ -68,6 +68,8 @@ iPad and iPhone users run the web app in Safari.
    iPadOS Safari". On Windows that WebKit reports `backdrop-filter` support but
    draws no blur, so text showing through glass surfaces is not a bug.
 
+Compare each screen against the previous live build and Maxi's decisions; any new or duplicate control (e.g. a New thread / compose button next to a composer, D186) is a FAIL, never PASS.
+
 ## Verify and retain
 
 Exercise the affected flow and capture the state that proves it works. Actually

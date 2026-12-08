@@ -1,4 +1,5 @@
 import { uuidv4 } from "../../lib/uuid";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { use } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
@@ -58,6 +59,7 @@ import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmpty
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
 import { useHomePinReorder } from "./home-pin-reorder";
+import { HomeComposer } from "./HomeComposer";
 import { HomeDashboardScreen } from "./HomeDashboardScreen";
 import { HomeChecklistSection } from "./HomeChecklistSection";
 import { deriveHomeEmptyState } from "./home-empty-state";
@@ -66,13 +68,14 @@ export function HomeRouteScreen() {
   const gt = useGT();
   const m = useMessages();
   const nativePrimaryColumn = use(NativePrimaryColumnContext);
-  const { layout, setPrimarySidebarSearchQuery, startNewTask } = useAdaptiveWorkspaceLayout();
+  const { layout, setPrimarySidebarSearchQuery } = useAdaptiveWorkspaceLayout();
   const { primarySidebarSearchQuery } = useWorkspacePaneState();
   const selectDetail = useSelectWorkspaceDetail();
   const projects = useProjects();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const environmentLabelsById = useSavedEnvironmentLabels();
   const [noticeClearance, setNoticeClearance] = useState(0);
+  const [composerHeight, setComposerHeight] = useState(0);
   const delegatedUnderParent = useDelegatedUnderParent();
   // Stop rebuilding the streaming thread list while Thread covers Home.
   const visible = useHomeRouteVisible();
@@ -288,12 +291,27 @@ export function HomeRouteScreen() {
     />
   );
 
+  const openStartedThread = (thread: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+  }) =>
+    selectThreadRoute({
+      environmentId: String(thread.environmentId),
+      threadId: String(thread.threadId),
+    });
+
   if (layout.usesSplitView && !nativePrimaryColumn) {
     return (
       <WorkspaceListEmptyDetail
         hasConnections={catalogState.hasConnections}
         onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-        onStartNewTask={startNewTask}
+        composer={
+          <HomeComposer
+            projects={projects}
+            onThreadStarted={openStartedThread}
+            onHeightChange={() => undefined}
+          />
+        }
       />
     );
   }
@@ -351,12 +369,8 @@ export function HomeRouteScreen() {
         }
         onOpenThread={handleSelectThread}
         onOpenThreadPullRequests={openThreadPullRequests}
-        onOpenStartedThread={(thread) =>
-          selectThreadRoute({
-            environmentId: String(thread.environmentId),
-            threadId: String(thread.threadId),
-          })
-        }
+        onOpenStartedThread={openStartedThread}
+        onComposerHeightChange={setComposerHeight}
         onSettleThread={settleThread}
         onSnoozeThread={snoozeThread}
         onMarkAsksRead={markAsksRead}
@@ -382,6 +396,7 @@ export function HomeRouteScreen() {
         visible={visible}
         onOpenThread={selectThreadRoute}
         onClearanceChange={setNoticeClearance}
+        composerHeight={composerHeight}
       />
     </>
   );

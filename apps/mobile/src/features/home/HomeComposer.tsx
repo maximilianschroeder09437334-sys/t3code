@@ -13,7 +13,7 @@ import {
 } from "@t3tools/contracts";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 import { AsyncResult } from "effect/reactivity";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dimensions, Platform, View, type ViewInstance } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
@@ -49,7 +49,11 @@ import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-
 import { ComposerPopoverHost } from "../threads/ComposerPopoverHost";
 import { draftThreadShell } from "../threads/draft-thread-shell";
 import { useNewTaskFlow } from "../threads/new-task-flow-provider";
-import { HOME_COMPOSER_FLOW_KEY, updateNewTaskFlowState } from "../threads/new-task-flow-state";
+import {
+  HOME_COMPOSER_FLOW_KEY,
+  setHomeComposerOpen,
+  updateNewTaskFlowState,
+} from "../threads/new-task-flow-state";
 import { ThreadComposer } from "../threads/ThreadComposer";
 import { HomeProjectPicker } from "./HomeProjectPicker";
 import { useGT } from "gt-react-native";
@@ -84,6 +88,11 @@ export function HomeComposer(props: {
   const editorRef = useRef<ComposerEditorHandle>(null);
   const popoverHeight = useSharedValue(0);
   const rootRef = useRef<ViewInstance>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the root new-task flow provider to serve this composer while it is mounted
+  useLayoutEffect(() => {
+    setHomeComposerOpen(true);
+    return () => setHomeComposerOpen(false);
+  }, []);
   // A send that finishes after the user left Home still clears its draft, but opens nothing.
   const mountedRef = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks whether the composer is still mounted for the async send's navigation

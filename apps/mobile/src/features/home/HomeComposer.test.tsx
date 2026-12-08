@@ -133,6 +133,7 @@ vi.mock("../threads/draft-thread-shell", () => ({ draftThreadShell: () => ({}) }
 vi.mock("../threads/new-task-flow-provider", () => ({ useNewTaskFlow: () => flow }));
 vi.mock("../threads/new-task-flow-state", () => ({
   HOME_COMPOSER_FLOW_KEY: "home",
+  setHomeComposerOpen: () => undefined,
   updateNewTaskFlowState: harness.updateFlow,
 }));
 vi.mock("../threads/ThreadComposer", () => ({

@@ -21,7 +21,7 @@ export const INACTIVE_FLOW_KEY = "inactive";
  */
 export const HOME_COMPOSER_FLOW_KEY = "home-composer";
 
-/** True while the phone Home dashboard, and so its composer, is on screen. */
+/** True while the Home composer is mounted. */
 export const homeComposerOpenAtom = Atom.make(false).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:home-composer-open"),

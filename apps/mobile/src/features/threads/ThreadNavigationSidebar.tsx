@@ -79,7 +79,6 @@ import {
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useThreadListActions } from "../home/useThreadListActions";
-import { useFabScroll } from "../home/FabScrollContext";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
 import { useThreadRowLayout } from "./thread-row-layout";
@@ -133,7 +132,6 @@ interface ThreadNavigationSidebarProps {
   readonly onOpenSettings: () => void;
   readonly onOpenEnvironmentSettings: () => void;
   readonly onNewThreadOnBranch: (thread: EnvironmentThreadShell) => void;
-  readonly onNewThreadInProject: (project: EnvironmentProject) => void;
   readonly onOpenPendingTask: (pendingTask: PendingNewTask) => void;
   readonly onSearchQueryChange: (query: string) => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
@@ -332,7 +330,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     scopeByKey: folderScopeByKey,
     preferredProjectKey: preferredFolderProjectKey,
     toggleShowAll: toggleProjectFolderShowAll,
-    resolveNewThreadProject,
   } = useThreadListProjectFolders({
     enabled: boringSidebarEnabled,
     projectScopes,
@@ -469,7 +466,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     }
   };
   // Destructure callback props; capturing all props would invalidate these row-closing handlers on unrelated changes.
-  const { onSelectThread, onOpenThreadPullRequests, onNewThreadInProject, searchQuery } = props;
+  const { onSelectThread, onOpenThreadPullRequests, searchQuery } = props;
   // Chain heads whose earlier threads are open; every chain starts collapsed.
   const [chainOpenKeys, setChainOpenKeys] = useState<ReadonlySet<string>>(new Set());
   const toggleChain = (thread: EnvironmentThreadShell) => {
@@ -504,9 +501,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const handleScrollBeginDrag = () => {
     openSwipeableRef.current?.close();
   };
-  const onFabScroll = useFabScroll();
   const { swipeEnabled, scrollGateHandlers } = useSwipeableScrollGate({
-    onScroll: onFabScroll,
     onScrollBeginDrag: handleScrollBeginDrag,
   });
   // Recycle equality needs project/search data for titles and favicons; keep reorder support and the minute clock on items to limit updates.
@@ -689,12 +684,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         return renderThreadListV2ProjectFolderRow({
           item,
           scopeByKey: folderScopeByKey,
-          resolveNewThreadProject: (scope) =>
-            resolveNewThreadProject(
-              scope,
-              (id) => rowPermissionsByEnvironmentId.get(id)?.canOperateThread ?? false,
-            ),
-          onNewThreadInProject,
           onToggle: toggleProjectFolder,
           onToggleShowAll: toggleProjectFolderShowAll,
           pane: "sidebar",

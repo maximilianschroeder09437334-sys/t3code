@@ -1,9 +1,10 @@
-import { T, useGT } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { Platform, Pressable, View } from "react-native";
+import type { ReactNode } from "react";
+import { Platform, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { NewThreadButton } from "../../components/NewThreadButton";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -11,10 +12,12 @@ import { workspaceUsesColumns, type WorkspaceTab } from "./workspace/workspace-t
 
 export function WorkspaceEmptyDetail(props: {
   readonly tab?: WorkspaceTab | "settings";
-  readonly onStartNewTask?: () => void;
+  /** The new-thread composer bar, drawn over the bottom of the pane. */
+  readonly composer?: ReactNode;
   readonly onAddConnection?: () => void;
 }) {
   const gt = useGT();
+  const insets = useSafeAreaInsets();
   const pullRequests = props.tab === "pullRequests";
   const issues = props.tab === "issues";
   const settings = props.tab === "settings";
@@ -70,28 +73,21 @@ export function WorkspaceEmptyDetail(props: {
                   ? gt`Choose a pull request from the sidebar to review it.`
                   : issues
                     ? gt`Choose an issue from the sidebar to read it.`
-                    : Platform.OS === "android"
-                      ? gt`Choose a thread from the sidebar or start a new thread.`
-                      : gt`Choose a thread from the sidebar or start a new task.`}
+                    : gt`Choose a thread from the sidebar.`}
             </Text>
-            {props.onStartNewTask && !pullRequests && !issues && !settings ? (
-              Platform.OS === "android" ? (
-                <NewThreadButton extended className="mt-2" onPress={props.onStartNewTask} />
-              ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  className="mt-2 flex-row items-center gap-2 rounded-full bg-primary px-5 py-3 active:opacity-70"
-                  onPress={props.onStartNewTask}
-                >
-                  <Text className="text-base font-t3-bold text-primary-foreground">
-                    <T>New thread</T>
-                  </Text>
-                </Pressable>
-              )
-            ) : null}
           </View>
         )}
       </View>
+      {props.onAddConnection || !props.composer ? null : (
+        // The bar sits at the bottom of what holds it, so end that above the gesture bar.
+        <View
+          pointerEvents="box-none"
+          className="absolute inset-x-0 top-0"
+          style={{ bottom: insets.bottom }}
+        >
+          {props.composer}
+        </View>
+      )}
     </ScreenContent>
   );
 }

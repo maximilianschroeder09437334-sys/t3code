@@ -3,13 +3,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, createElement, useContext, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
-import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab.android";
+import { FloatingTabsClearance } from "./FloatingTabsClearance.android";
 import { WorkspaceRootScreen } from "./WorkspaceRootScreen.android";
 import { WorkspaceTabsContext } from "./WorkspaceTabsContext";
 import {
   FLOATING_TABS,
   floatingTabsBarWidth,
-  floatingTabsComposePosition,
   floatingTabsMetrics,
 } from "./floating-workspace-tabs";
 import {
@@ -55,27 +54,10 @@ describe("workspace root navigation", () => {
 const mocks = vi.hoisted(() => ({
   split: false,
   floating: false,
-  keyboardShowing: false,
   state: undefined as WorkspaceTabsState | undefined,
   openWorkspaceTab: (_tab: string) => {},
   backListeners: new Set<() => boolean>(),
-  renderedViews: [] as Array<{
-    readonly className?: string;
-    readonly style: Record<string, unknown>;
-  }>,
-  renderedPressables: [] as Array<{
-    readonly accessibilityLabel?: string;
-    readonly style: Record<string, unknown>;
-  }>,
 }));
-
-function flattenStyle(style: unknown): Record<string, unknown> {
-  if (!style) return {};
-  if (Array.isArray(style)) {
-    return Object.assign({}, ...style.map((entry) => flattenStyle(entry)));
-  }
-  return typeof style === "object" ? { ...(style as Record<string, unknown>) } : {};
-}
 
 vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({
   useAndroidFloatingTabs: () => mocks.floating,
@@ -87,33 +69,6 @@ vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({
     },
   }),
 }));
-vi.mock("../../keyboard/useSoftKeyboardShowing", () => ({
-  useSoftKeyboardShowing: () => mocks.keyboardShowing,
-}));
-vi.mock("@expo/ui/jetpack-compose", () => {
-  const Slot = ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", null, children);
-  return {
-    Box: Slot,
-    ExtendedFloatingActionButton: Object.assign(Slot, { Icon: Slot, Text: Slot }),
-    Icon: () => null,
-    Text: Slot,
-  };
-});
-vi.mock("@expo/ui/jetpack-compose/modifiers", () => ({
-  defaultMinSize: () => null,
-  fillMaxWidth: () => null,
-  height: () => null,
-  onSizeChanged: () => null,
-  size: () => null,
-}));
-vi.mock("../../../components/ui/NativeThemeHost.android", () => ({
-  NativeThemeHost: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", null, children),
-}));
-vi.mock("../../../state/workspace", () => ({
-  useWorkspaceState: () => ({ state: { hasConnections: true } }),
-}));
 vi.mock("react-native", () => ({
   BackHandler: {
     addEventListener: (_event: string, listener: () => boolean) => {
@@ -123,30 +78,11 @@ vi.mock("react-native", () => ({
   },
   I18nManager: { isRTL: false },
   Keyboard: { dismiss: () => undefined },
-  Pressable: (props: {
-    readonly accessibilityLabel?: string;
-    readonly style?: unknown;
-    readonly children?: ReactNode;
-  }) => {
-    mocks.renderedPressables.push({
-      accessibilityLabel: props.accessibilityLabel,
-      style: flattenStyle(props.style),
-    });
-    return createElement("button", null, props.children);
-  },
+  Pressable: (props: { readonly children?: ReactNode }) =>
+    createElement("button", null, props.children),
   StyleSheet: { absoluteFill: {}, create: <T>(styles: T) => styles },
   useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
-  View: (props: {
-    readonly className?: string;
-    readonly style?: unknown;
-    readonly children?: ReactNode;
-  }) => {
-    mocks.renderedViews.push({
-      className: props.className,
-      style: flattenStyle(props.style),
-    });
-    return createElement("div", null, props.children);
-  },
+  View: (props: { readonly children?: ReactNode }) => createElement("div", null, props.children),
 }));
 vi.mock("react-native-safe-area-context", async () => {
   const { createContext, useContext } = await import("react");
@@ -159,7 +95,6 @@ vi.mock("react-native-safe-area-context", async () => {
 vi.mock("../AdaptiveWorkspaceLayout", () => ({
   useAdaptiveWorkspaceLayout: () => ({
     layout: { usesSplitView: mocks.split },
-    startNewTask: () => undefined,
   }),
 }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
@@ -197,7 +132,7 @@ vi.mock("../../../components/ui/ScreenContent", () => ({
   ScreenContent: ({ children }: { children: ReactNode }) => createElement("div", null, children),
 }));
 vi.mock("../../../components/ui/useAndroidControlSizing", () => ({
-  useAndroidControlSizing: () => ({ fabClearance: 64, iconSize: 24, scale: 1, fabSize: 56 }),
+  useAndroidControlSizing: () => ({ iconSize: 24, scale: 1, fabSize: 56 }),
 }));
 vi.mock("../../home/HomeRouteScreen", () => ({ HomeRouteScreen: () => null }));
 vi.mock("../../pull-requests/PullRequestFilterMenuContext", () => ({
@@ -221,12 +156,9 @@ vi.mock("../../../components/ui/WorkspaceAppBar.android", () => ({
 function setup(split: boolean, floating: boolean, state = selected("usage")) {
   mocks.split = split;
   mocks.floating = floating;
-  mocks.keyboardShowing = false;
   mocks.state = state;
   mocks.openWorkspaceTab = () => undefined;
   mocks.backListeners.clear();
-  mocks.renderedViews.length = 0;
-  mocks.renderedPressables.length = 0;
   const nodeRequire = NodeModule.createRequire(import.meta.url);
   const previousXmlExtension = nodeRequire.extensions[".xml"];
   nodeRequire.extensions[".xml"] = (module) => {
@@ -266,13 +198,11 @@ it("Back from the Pulls tab returns to Threads instead of leaving the app", asyn
   expect(opened).toEqual(["threads"]);
 });
 
-it("aligns split-view floating compose FAB with listPaneWidth and avoids doubling bottomClearance when nested disabled", async () => {
+it("reserves the floating tab bar once, even when nested layouts are disabled", async () => {
   using _actEnvironment = setup(true, true, selected("usage"));
 
   const paneWidth = 300;
-  const expectedBarWidth = floatingTabsBarWidth(paneWidth, 0);
-  const expectedMetrics = floatingTabsMetrics(4, 1, 56, expectedBarWidth);
-  const expectedPosition = floatingTabsComposePosition(24, expectedMetrics.height, paneWidth);
+  const metrics = floatingTabsMetrics(4, 1, 56, floatingTabsBarWidth(paneWidth, 0));
 
   let observedClearance: number | undefined;
   let observedBottomInset: number | undefined;
@@ -287,88 +217,18 @@ it("aligns split-view floating compose FAB with listPaneWidth and avoids doublin
   await act(async () =>
     root.render(
       createElement(
-        AndroidHomeFabLayout,
-        {
-          sidebar: true,
-          paneWidth,
-          reserveSafeAreaBottom: true,
-          onStartNewTask: () => undefined,
-        },
+        FloatingTabsClearance,
+        { paneWidth, reserveSafeAreaBottom: true },
         createElement(
-          AndroidHomeFabLayout,
-          {
-            disabled: true,
-            reserveSafeAreaBottom: true,
-            onStartNewTask: () => undefined,
-          },
+          FloatingTabsClearance,
+          { disabled: true, reserveSafeAreaBottom: true },
           createElement(Probe),
         ),
       ),
     ),
   );
 
-  const expectedClearance = 24 + FLOATING_TABS.bottom + FLOATING_TABS.edge + expectedMetrics.height;
-  const fabContainer = mocks.renderedViews.find((view) => view.className === "absolute");
-  expect(fabContainer?.style).toEqual({
-    ...expectedPosition,
-    left: 0,
-    width: paneWidth - FLOATING_TABS.edge,
-    bottom: 24 + FLOATING_TABS.bottom,
-    height: expectedMetrics.height,
-  });
-  expect(fabContainer?.style.right).toBeUndefined();
-  expect(mocks.renderedPressables).toContainEqual(
-    expect.objectContaining({
-      accessibilityLabel: "New thread",
-      style: expect.objectContaining({ right: 0, width: expectedMetrics.height }),
-    }),
-  );
-  // Narrow split panes still keep enough outer width for the unscaled 56dp native FAB.
-  expect(floatingTabsComposePosition(24, 48, 60)).toEqual({
-    left: 0,
-    width: 56,
-    bottom: 24 + FLOATING_TABS.bottom,
-  });
-  expect(observedClearance).toBe(expectedClearance);
-  expect(observedBottomInset).toBe(expectedClearance);
-});
-
-it("hides the Android compose FAB while the soft keyboard is visible without dropping bottom clearance", async () => {
-  using _actEnvironment = setup(true, true, selected("usage"));
-  mocks.keyboardShowing = true;
-
-  const paneWidth = 300;
-  const expectedBarWidth = floatingTabsBarWidth(paneWidth, 0);
-  const expectedMetrics = floatingTabsMetrics(4, 1, 56, expectedBarWidth);
-  const expectedClearance = 24 + FLOATING_TABS.bottom + FLOATING_TABS.edge + expectedMetrics.height;
-
-  let observedClearance: number | undefined;
-  let observedBottomInset: number | undefined;
-  function Probe() {
-    observedClearance = useContext(WorkspaceTabsContext)?.bottomClearance;
-    observedBottomInset = useContext(SafeAreaInsetsContext)?.bottom;
-    return null;
-  }
-
-  const root = createRoot(document.createElement("div"));
-  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
-  await act(async () =>
-    root.render(
-      createElement(
-        AndroidHomeFabLayout,
-        {
-          sidebar: true,
-          paneWidth,
-          reserveSafeAreaBottom: true,
-          onStartNewTask: () => undefined,
-        },
-        createElement(Probe),
-      ),
-    ),
-  );
-
-  expect(mocks.renderedViews.find((view) => view.className === "absolute")).toBeUndefined();
-  expect(mocks.renderedPressables).toHaveLength(0);
+  const expectedClearance = 24 + FLOATING_TABS.bottom + FLOATING_TABS.edge + metrics.height;
   expect(observedClearance).toBe(expectedClearance);
   expect(observedBottomInset).toBe(expectedClearance);
 });

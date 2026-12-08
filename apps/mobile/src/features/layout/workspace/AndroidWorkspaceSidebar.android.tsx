@@ -14,7 +14,6 @@ import { ListSearchToolbar } from "./ListSearchToolbar.android";
 import { IssuesScreen } from "../../issues/IssuesScreen";
 import { selectedIssueKey } from "../../issues/issueParams";
 import { selectedPullRequestKey } from "../../pull-requests/pullRequestSelection";
-import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useAndroidWorkspaceRoot } from "./AndroidWorkspaceTabsProvider";
 import {
@@ -23,6 +22,7 @@ import {
   useWorkspaceTabsSelector,
 } from "./WorkspaceTabsContext";
 import { WorkspaceTabPanes } from "./WorkspaceTabPanes";
+import { FloatingTabsClearance } from "./FloatingTabsClearance";
 import { WorkspaceThreadSidebar } from "./WorkspaceThreadSidebar";
 import { WorkspaceAppBarScope } from "../../../components/ui/WorkspaceAppBar.android";
 
@@ -34,7 +34,7 @@ export function AndroidWorkspaceSidebar() {
   const enabled = useEnabledNavigationTabs();
   const insets = useSafeAreaInsets();
   const { fabSize } = useAndroidControlSizing();
-  const { revealPrimarySidebar, startNewTask } = useAdaptiveWorkspaceLayout();
+  const { revealPrimarySidebar } = useAdaptiveWorkspaceLayout();
   const selectedPullRequest = useNavigationState(selectedPullRequestKey);
   const selectedIssue = useNavigationState(selectedIssueKey);
   // Settings and the one-page tabs cover the sidebar.
@@ -46,7 +46,7 @@ export function AndroidWorkspaceSidebar() {
   const context = { ...controls, bottomClearance };
   if (enabled.length === 0) return <WorkspaceNoTabs />;
   return (
-    <AndroidHomeFabLayout sidebar disabled={coveredByPage} onStartNewTask={startNewTask}>
+    <FloatingTabsClearance disabled={coveredByPage}>
       <WorkspaceAppBarScope>
         <WorkspaceTabPanes
           tabs={NAVIGATION_TAB_ORDER}
@@ -94,6 +94,6 @@ export function AndroidWorkspaceSidebar() {
           }
         />
       </WorkspaceAppBarScope>
-    </AndroidHomeFabLayout>
+    </FloatingTabsClearance>
   );
 }

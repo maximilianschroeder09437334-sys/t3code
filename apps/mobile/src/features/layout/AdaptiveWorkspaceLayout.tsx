@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { AndroidHomeFabLayout } from "../home/AndroidHomeFab";
+import { FloatingTabsClearance } from "./workspace/FloatingTabsClearance";
 import {
   WorkspaceColumnsRendererContext,
   WorkspacePresentationHostContext,
@@ -1071,7 +1071,6 @@ function AdaptiveWorkspaceLayoutContent(
             {floatingTabsEnabled && !workspacePage ? (
               <FloatingWorkspaceTabs
                 paneWidth={layout.listPaneWidth}
-                onNewThread={handleStartNewTask}
                 onSelect={revealPrimarySidebar}
               />
             ) : null}
@@ -1119,31 +1118,28 @@ function AdaptiveWorkspaceLayoutContent(
                     : safeAreaInsets
                 }
               >
-                <AndroidHomeFabLayout
+                <FloatingTabsClearance
                   disabled={!(compactAndroidSettings || (layout.usesSplitView && workspacePage))}
-                  sidebar={layout.usesSplitView}
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
                   reserveSafeAreaBottom={
                     compactAndroidSettings || (layout.usesSplitView && workspacePage)
                   }
-                  onStartNewTask={handleStartNewTask}
                 >
                   <View className="flex-1">
                     <PaneContext value="content">
                       <SettingsWorkspaceLayout>{children}</SettingsWorkspaceLayout>
                     </PaneContext>
                   </View>
-                </AndroidHomeFabLayout>
+                </FloatingTabsClearance>
               </SafeAreaInsetsContext>
               {floatingTabsEnabled &&
               (compactAndroidSettings || (layout.usesSplitView && workspacePage)) ? (
                 <FloatingWorkspaceTabs
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
                   fillWidth={compactAndroidSettings}
-                  onNewThread={handleStartNewTask}
                 />
               ) : compactAndroidSettings ? (
-                <AndroidWorkspaceNavigation onNewThread={handleStartNewTask} />
+                <AndroidWorkspaceNavigation />
               ) : null}
             </WorkspaceSettledContentWidthContext>
           </WorkspaceContentWidthContext>
@@ -1186,7 +1182,6 @@ function AdaptiveWorkspaceLayoutContent(
           ]}
         >
           <AndroidWorkspaceNavigation
-            onNewThread={handleStartNewTask}
             rail
             onSelect={revealPrimarySidebar}
             onOverlayChange={setRailOverlay}
