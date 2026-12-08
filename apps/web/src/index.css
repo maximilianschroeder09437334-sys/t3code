@@ -25,10 +25,6 @@
   position: static !important;
 }
 
-[data-chat-home-composer-only="true"] [data-home-composer-shell="true"]::before {
-  display: none;
-}
-
 [data-chat-home-composer-only="true"]
   *:not([data-home-composer-host="true"]):not([data-home-composer-host="true"] *):not(
     :has([data-home-composer-host="true"])

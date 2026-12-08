@@ -102,7 +102,10 @@ export function HomeHeaderBar(props: { readonly checklist: HomeChecklistProps })
             }
           >
             <ListChecksIcon className="size-3.5" aria-hidden="true" />
-            <T>Checklist</T>
+            {/* On a phone the word runs into the title; the icon and count stay. */}
+            <span className="max-sm:sr-only">
+              <T>Checklist</T>
+            </span>
             <span className="text-muted-foreground tabular-nums">{openCount}</span>
           </PopoverTrigger>
           <PopoverPopup align="end" padding="none" className="w-[min(30rem,calc(100vw-2rem))]">

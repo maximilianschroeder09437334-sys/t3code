@@ -15,6 +15,8 @@ import type {
 import type { ThreadGuestShare } from "@t3tools/contracts";
 
 const HOME_TEXT_LIMIT = 280;
+/** A markdown heading, or a line that is only bold text. */
+const HEADING_LINE = /^(?:#{1,6}\s|\*\*[^*]+\*\*:?$)/u;
 const HOME_PLAN_STEP_LIMIT = 12;
 const HOME_PLAN_STEP_TEXT_LIMIT = 80;
 // Home labels tokens in whole k; finer values would push a shell update on every token of drift.
@@ -84,14 +86,17 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
   }
   const reportAsk = report === null ? null : parseHomeActionableMaxiStep(report);
   const rawFirstStep = report === null ? null : firstHomeNextStepText(report);
+  const reportLines =
+    report
+      ?.split(/\r?\n/u)
+      .map((line) => line.trim())
+      .filter(Boolean) ?? [];
+  // A report's section title says nothing on a card; clients strip the other markdown.
   const doneText =
-    report === null
-      ? null
-      : (report
-          .split(/\r?\n/u)
-          .map((line) => line.trim())
-          .find(Boolean)
-          ?.slice(0, HOME_TEXT_LIMIT) ?? null);
+    (reportLines.find((line) => !HEADING_LINE.test(line)) ?? reportLines[0])?.slice(
+      0,
+      HOME_TEXT_LIMIT,
+    ) ?? null;
   const request = input.pendingRuntimeRequest;
   const askText =
     reportAsk ??

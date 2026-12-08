@@ -3,6 +3,7 @@ import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-ru
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { workflowOneLine } from "@t3tools/client-runtime/workflows";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
@@ -840,7 +841,7 @@ function HomeRowCard({
   const stepProgress = row.section === "running" ? homeStepProgress(thread) : null;
   const contextLabel = stepProgress === null ? null : homeContextLabel(thread);
   const summary =
-    (row.section === "done" ? thread.homeDoneText : null) ??
+    (row.section === "done" && thread.homeDoneText ? workflowOneLine(thread.homeDoneText) : null) ??
     thread.goal?.objective ??
     (row.section === "running" ? (thread.latestRun?.providerStartingLabel ?? null) : null);
   const chainToggle =

@@ -49,6 +49,8 @@ describe("deriveHomeShellFields homeAskKey", () => {
       input({ reportTexts: [report("review A")], reportRunId: "run-1" }),
     );
     expect(a.homeAskKey).toMatch(/^run-1:/u);
+    // The card line skips the report's section title.
+    expect(a.homeDoneText).toBe("- Done: x.");
     expect(
       deriveHomeShellFields(input({ reportTexts: [report("review A")], reportRunId: "run-1" }))
         .homeAskKey,

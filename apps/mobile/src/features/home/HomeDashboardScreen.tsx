@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useResolveClassNames } from "uniwind";
 import { countOpenChecklistItems } from "@t3tools/client-runtime/state/checklist-view";
+import { workflowOneLine } from "@t3tools/client-runtime/workflows";
 import {
   deriveHomeParkedThreads,
   homeChainEntryLabel,
@@ -1003,7 +1004,7 @@ function HomeDashboardRow(props: {
                 {(props.block === "finished" || props.block === "wrapped") &&
                 thread.homeDoneText ? (
                   <Text numberOfLines={3} className="text-xs text-foreground-muted">
-                    {thread.homeDoneText}
+                    {workflowOneLine(thread.homeDoneText)}
                   </Text>
                 ) : null}
                 {props.block === "progress" ? <HomeStepBar thread={thread} /> : null}
