@@ -52,6 +52,22 @@ class T3NativeControlsModule : Module() {
 
     AsyncFunction("consumeLaunchIntent", ::consumeLaunchIntent).runOnQueue(Queues.MAIN)
 
+    Events("onApkUpdateProgress")
+
+    AsyncFunction("downloadApkUpdate").Coroutine { url: String, targetUri: String ->
+      val context = appContext.reactContext ?: error("The app is not active.")
+      T3ApkDownload.download(context, url, File(URI(targetUri))) { bytesWritten, totalBytes ->
+        sendEvent(
+          "onApkUpdateProgress",
+          mapOf("bytesWritten" to bytesWritten.toDouble(), "totalBytes" to totalBytes.toDouble())
+        )
+      }
+    }
+
+    AsyncFunction("cancelApkUpdateDownload") {
+      appContext.reactContext?.let(T3ApkDownload::cancel)
+    }
+
     AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
 
     AsyncFunction("dpopKeyMatches") { privateKey: ByteArray, publicKey: ByteArray ->

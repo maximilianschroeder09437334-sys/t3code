@@ -7,15 +7,32 @@ import { APK_MIME_TYPE } from "./apkUpdate";
 const UPDATE_DIRECTORY = "t3-apk-update";
 const UPDATE_FILE = "t3-update.apk";
 
+interface NativeUpdateControls {
+  /** Runs in the system DownloadManager, so it keeps going while the app is in the background. */
+  downloadApkUpdate(url: string, targetUri: string): Promise<void>;
+  cancelApkUpdateDownload(): Promise<void>;
+  openFile(uri: string, mimeType: string): Promise<void>;
+  addListener(
+    event: "onApkUpdateProgress",
+    listener: (event: { readonly bytesWritten: number; readonly totalBytes: number }) => void,
+  ): { remove(): void };
+}
+
+async function nativeControls() {
+  const { requireNativeModule } = await import("expo");
+  return requireNativeModule<NativeUpdateControls>("T3NativeControls");
+}
+
 async function updateTarget() {
   const { Directory, File, Paths } = await import("expo-file-system");
   const directory = new Directory(Paths.cache, UPDATE_DIRECTORY);
   return { directory, file: new File(directory, UPDATE_FILE) };
 }
 
-/** Deletes an update file an earlier run left behind, such as after the installer was cancelled. */
+/** Deletes what an earlier run left behind, such as after the installer was cancelled. */
 export async function removeStaleApkUpdate() {
   try {
+    await (await nativeControls()).cancelApkUpdateDownload();
     const { directory } = await updateTarget();
     if (directory.exists) directory.delete();
   } catch (error) {
@@ -23,19 +40,23 @@ export async function removeStaleApkUpdate() {
   }
 }
 
-/** Streams the APK from `url` into the app cache, hashes it natively, and opens the installer. */
+/** Downloads the APK from `url` into the app cache, hashes it natively, and opens the installer. */
 export async function makeApkUpdateSteps(url: string): Promise<ApkUpdateSteps> {
-  const { File } = await import("expo-file-system");
-  const { requireNativeModule } = await import("expo");
+  const native = await nativeControls();
   const { directory, file } = await updateTarget();
   return {
     download: async (onProgress) => {
       directory.create({ idempotent: true, intermediates: true });
-      await File.downloadFileAsync(url, file, {
-        idempotent: true,
-        onProgress: ({ bytesWritten, totalBytes }) =>
-          onProgress(totalBytes > 0 ? Math.min(1, bytesWritten / totalBytes) : null),
-      });
+      const subscription = native.addListener("onApkUpdateProgress", (event) =>
+        onProgress(
+          event.totalBytes > 0 ? Math.min(1, event.bytesWritten / event.totalBytes) : null,
+        ),
+      );
+      try {
+        await native.downloadApkUpdate(url, file.uri);
+      } finally {
+        subscription.remove();
+      }
     },
     inspect: async () => ({ sizeBytes: file.size, sha256: await file.digest("SHA-256") }),
     whenForeground: () =>
@@ -47,10 +68,7 @@ export async function makeApkUpdateSteps(url: string): Promise<ApkUpdateSteps> {
           resolve();
         });
       }),
-    openInstaller: () =>
-      requireNativeModule<{ openFile(uri: string, mimeType: string): Promise<void> }>(
-        "T3NativeControls",
-      ).openFile(file.uri, APK_MIME_TYPE),
+    openInstaller: () => native.openFile(file.uri, APK_MIME_TYPE),
     remove: () => {
       try {
         if (directory.exists) directory.delete();
