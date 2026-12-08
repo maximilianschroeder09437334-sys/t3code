@@ -679,6 +679,17 @@ it.effect(
             desktopSession = context.sessions[0]!;
             const viewerSession = context.sessions.at(-1)!;
 
+            yield* viewer.input({ type: "takeControl" });
+            yield* viewer.input({ type: "resize", width: 390, height: 844 });
+            yield* viewer.input({ type: "releaseControl" });
+            // The desktop's box follows the phone's size, then goes back on release.
+            expect(desktopViewerSizes).toContain("390x844");
+            expect(desktopViewerSizes.at(-1)).toBeNull();
+            expect(desktopSession.send).toHaveBeenCalledWith(
+              "Emulation.clearDeviceMetricsOverride",
+            );
+            desktopSession.send.mockClear();
+            yield* viewer.input({ type: "takeControl" });
             yield* viewer.input({ type: "resize", width: 390, height: 844 });
 
             expect(viewerSession.send).toHaveBeenCalledWith(
@@ -687,7 +698,7 @@ it.effect(
                 width: 390,
                 height: 844,
                 mobile: true,
-                deviceScaleFactor: 2,
+                deviceScaleFactor: 0,
               }),
             );
             expect(viewerSession.send).toHaveBeenCalledWith("Emulation.setTouchEmulationEnabled", {

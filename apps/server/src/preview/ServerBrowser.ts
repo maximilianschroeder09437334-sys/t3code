@@ -545,7 +545,6 @@ interface ServerTab {
     readonly width: number;
     readonly height: number;
     readonly mobile: boolean;
-    readonly deviceScaleFactor: number;
   } | null;
   desktopViewportRead: Promise<ServerTab["desktopViewport"]>;
   /** A read queued behind `desktopViewportRead`, shared by every caller that waits for it. */
@@ -1210,9 +1209,24 @@ const make = Effect.gen(function* () {
       });
   };
 
+  // Emulation lays a desktop page out but leaves its surface, and so every frame, at the
+  // webview's own box. The desktop app resizes that box to the offered size.
+  const offerViewerSize = (
+    tab: ServerTab,
+    size: { readonly width: number; readonly height: number } | null,
+  ) => {
+    runFork(
+      desktopChannel.viewerSize(
+        { threadId: tab.threadId, tabId: tab.tabId },
+        size && { width: size.width, height: size.height },
+      ),
+    );
+  };
+
   const restoreDesktopViewport = async (tab: ServerTab, ownerId?: string) => {
     const override = tab.desktopViewportOverride;
     if (!override || (ownerId !== undefined && override.ownerId !== ownerId)) return;
+    offerViewerSize(tab, null);
     await tab.cdp.send("Emulation.clearDeviceMetricsOverride");
     await tab.cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     tab.desktopViewportOverride = null;
@@ -1227,19 +1241,21 @@ const make = Effect.gen(function* () {
     width: number,
     height: number,
   ) => {
+    // A fixed viewport setting sizes the desktop's box itself.
+    if (tab.setting._tag !== "fill") return;
     const current = tab.desktopViewportOverride;
     if (
       current?.ownerId === viewer.id &&
       current.width === width &&
       current.height === height &&
-      current.mobile === viewer.mobile &&
-      current.deviceScaleFactor === viewer.deviceScaleFactor
+      current.mobile === viewer.mobile
     )
       return;
     await session.send("Emulation.setDeviceMetricsOverride", {
       width,
       height,
-      deviceScaleFactor: viewer.deviceScaleFactor,
+      // 0 keeps the desktop's own scale; a higher one paints past the surface and crops the page.
+      deviceScaleFactor: 0,
       mobile: viewer.mobile,
       screenWidth: width,
       screenHeight: height,
@@ -1253,8 +1269,8 @@ const make = Effect.gen(function* () {
       width,
       height,
       mobile: viewer.mobile,
-      deviceScaleFactor: viewer.deviceScaleFactor,
     };
+    offerViewerSize(tab, { width, height });
     for (const attached of tab.viewers)
       attached.push({
         _tag: "viewport",
@@ -1284,18 +1300,6 @@ const make = Effect.gen(function* () {
     await broadcastViewport(tab);
   };
 
-  const offerViewerSize = (
-    tab: ServerTab,
-    size: { readonly width: number; readonly height: number } | null,
-  ) => {
-    runFork(
-      desktopChannel.viewerSize(
-        { threadId: tab.threadId, tabId: tab.tabId },
-        size && { width: size.width, height: size.height },
-      ),
-    );
-  };
-
   const applySetting = async (tab: ServerTab, setting: PreviewViewportSetting) => {
     tab.setting = setting;
 
@@ -1305,9 +1309,9 @@ const make = Effect.gen(function* () {
       .sort((left, right) => right.order - left.order)[0];
     if (tab.desktop) {
       tab.desktopSetting = setting;
-      // Remote viewers size a desktop tab through their own emulation override, handed back when
-      // they leave, so the desktop app keeps its own layout.
-      offerViewerSize(tab, null);
+      // A remote viewer's override lasts until it releases or leaves, or someone uses the desktop.
+      if (setting._tag !== "fill") await restoreDesktopViewport(tab);
+      offerViewerSize(tab, tab.desktopViewportOverride);
       return;
     }
     const size = fixedViewportSize(setting) ?? latest ?? UNATTACHED_FILL_VIEWPORT;
@@ -4152,8 +4156,11 @@ const make = Effect.gen(function* () {
               const releasing = tab.control.release(viewer.id, async () => {
                 await releaseViewerInput(viewer, session);
                 viewer.requestedSize = null;
-                // The released viewer's size no longer applies to a hidden desktop tab.
-                if (tab.desktop && !tab.closing) await applySetting(tab, tab.setting);
+                // The released viewer's size no longer applies to the desktop tab.
+                if (tab.desktop && !tab.closing) {
+                  await restoreDesktopViewport(tab, viewer.id);
+                  await applySetting(tab, tab.setting);
+                }
               });
               broadcastControl(tab);
               await releasing;

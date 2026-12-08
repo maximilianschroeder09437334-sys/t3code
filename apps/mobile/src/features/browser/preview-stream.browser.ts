@@ -248,7 +248,11 @@ export function start(configuration: PreviewStreamConfiguration) {
     const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
     const side = Math.max(next.width, next.height);
     const width = Math.round((interactive ? next.width : side) * ratio);
-    const height = Math.round((interactive ? next.height : side) * ratio);
+    // Raising the cap reconnects, which drops control. The app's bar collapsing on scroll grows
+    // this view, so cover the screen's height from the start.
+    const height = Math.round(
+      (interactive ? Math.max(next.height, window.screen.height) : side) * ratio,
+    );
     if (cap && cap.width >= width && cap.height >= height) return;
     cap = { width: Math.max(width, cap?.width ?? 0), height: Math.max(height, cap?.height ?? 0) };
     connect();

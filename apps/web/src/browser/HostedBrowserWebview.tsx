@@ -260,8 +260,9 @@ export function HostedBrowserWebview(props: {
   };
   const content = presentation.content;
   const windowSize = useViewportSize();
-  // A streamed viewer's size is a page size at zoom 1, as a server-rendered tab applies it.
-  const watchedSize = shown || viewport._tag !== "fill" ? null : viewerSize;
+  // A streamed viewer's size is a page size at zoom 1, as a server-rendered tab applies it. A
+  // shown guest takes it too: its page is emulated at that size until someone uses it here.
+  const watchedSize = viewport._tag !== "fill" ? null : viewerSize;
   const { width: hiddenWidth, height: hiddenHeight } = watchedSize
     ? {
         width: (watchedSize.width / zoomFactor) * layoutZoomFactor,
@@ -298,9 +299,15 @@ export function HostedBrowserWebview(props: {
       ? resolveFittedBrowserViewport(viewport, presentation.fittedSourceContent, layoutZoomFactor)
       : null;
   const layout =
-    fittedSourceViewport && lastRect
-      ? resolveBrowserViewportLayout(lastRect, fittedSourceViewport, layoutZoomFactor)
-      : viewportLayout;
+    watchedSize && active && lastRect
+      ? resolveBrowserViewportLayout(
+          lastRect,
+          { _tag: "freeform", ...watchedSize },
+          layoutZoomFactor / zoomFactor,
+        )
+      : fittedSourceViewport && lastRect
+        ? resolveBrowserViewportLayout(lastRect, fittedSourceViewport, layoutZoomFactor)
+        : viewportLayout;
 
   const syncContentPresentation = () => {
     const wrapper = wrapperRef.current;

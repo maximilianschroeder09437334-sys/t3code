@@ -891,7 +891,10 @@ export const make = Effect.gen(function* () {
 
   const humanInteraction = (source: Electron.WebContents) => {
     const tab = [...tabs.values()].find((candidate) => candidate.debuggee.webContents === source);
-    if (tab?.stopWaiting === null) emit({ type: "interacted", ...tab.key });
+    if (tab?.stopWaiting !== null) return;
+    // Electron reports relayed CDP mouse input here too; a viewer's own tap is not desktop use.
+    if (performance.now() - tab.agentInputAt <= AGENT_INPUT_WINDOW_MS) return;
+    emit({ type: "interacted", ...tab.key });
   };
 
   const setCaptureDrawn = (key: DesktopBrowserTabKey, drawn: boolean | undefined) => {
