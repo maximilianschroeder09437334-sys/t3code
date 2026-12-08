@@ -29,6 +29,8 @@ export interface VcsProcessInput {
   readonly operation: string;
   readonly command: string;
   readonly args: ReadonlyArray<string>;
+  /** See `ProcessRunInput.shellScript`. */
+  readonly shellScript?: string;
   readonly cwd: string;
   readonly spawnCwd?: string;
   readonly stdin?: string;
@@ -261,6 +263,7 @@ export const make = Effect.gen(function* () {
       .run({
         command: input.command,
         args: input.args,
+        ...(input.shellScript !== undefined ? { shellScript: input.shellScript } : {}),
         cwd: input.cwd,
         ...(input.spawnCwd !== undefined ? { spawnCwd: input.spawnCwd } : {}),
         ...(input.stdin !== undefined ? { stdin: input.stdin } : {}),

@@ -50,7 +50,7 @@ For custom workspace generation (e.g., per-thread build dirs or submodule setup)
 }
 ```
 
-`create` runs in the project folder (10-minute timeout, serialized per project) with these environment variables:
+`create` runs in the project folder (10-minute timeout, serialized per project) through `sh`, or `cmd.exe` on Windows (where variables are written `%T3_WORKTREE_PROJECT_PATH%`), with these environment variables:
 
 | Variable                   | Value                                         |
 | -------------------------- | --------------------------------------------- |
