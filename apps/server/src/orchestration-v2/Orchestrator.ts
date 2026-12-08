@@ -5459,7 +5459,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const blocker = blockingRequestExists
         ? "is waiting on an approval or question. Answer it before settling."
         : runningRunExists
-          ? "is still running. Stop it before settling."
+          ? projection.thread.supersededBy != null &&
+            projection.thread.pinnedAt == null &&
+            projection.thread.autoSettleDisabledAt == null
+            ? "is still running. It handed off to a successor, so T3 settles it by itself once it finishes."
+            : "is still running. Stop it before settling."
           : queuedMessageExists
             ? "has a queued message. Send it or remove it from the queue before settling."
             : awaitedSessionWorkExists
@@ -23004,6 +23008,16 @@ ${message.text}`,
         supersededSettleRecheck.add(threadId);
       return;
     }
+    // Not gated by `agentThreadAutoSettleMode`: a handoff always settles. Settling would unpin,
+    // though, and the user's per-thread auto-settle opt-out holds here too.
+    if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return;
+    // A predecessor whose successor is gone is the current owner again.
+    const successor = yield* projectionStore.getThread(thread.supersededBy.threadId);
+    if (
+      successor.supersededBy == null &&
+      (successor.archivedAt !== null || successor.deletedAt !== null)
+    )
+      return;
     yield* dispatchWithReceipt({
       type: "thread.settle",
       commandId: CommandId.make(
@@ -23099,6 +23113,17 @@ ${message.text}`,
       Stream.runForEach((stored) => startSupersededSettle(stored.event.threadId)),
       Effect.forkScoped,
     );
+  // Unpinning, or turning auto-settle back on, lifts the hold on a superseded thread.
+  yield* Stream.merge(
+    eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "thread.unpinned" }),
+    eventSink.stream({
+      afterSequence: terminalEventsAfterSequence,
+      eventType: "thread.auto-settle-set",
+    }),
+  ).pipe(
+    Stream.runForEach((stored) => startSupersededSettle(stored.event.threadId)),
+    Effect.forkScoped,
+  );
   // A held superseded thread's child or background work ended: check it again.
   yield* Stream.merge(
     eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "subagent.updated" }),
