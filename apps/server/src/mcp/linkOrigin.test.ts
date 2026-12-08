@@ -58,6 +58,12 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 // changes only that.
 
 const instanceId = ProviderInstanceId.make("codex");
+// Agent-created work needs an advertised model and an explicit effort.
+const modelSelection = {
+  instanceId,
+  model: "gpt-5",
+  options: [{ id: "reasoningEffort", value: "medium" }],
+};
 const projectId = ProjectId.make("project:link-origin");
 const adapter = {
   instanceId,
@@ -128,7 +134,23 @@ const layerTools = Layer.mergeAll(
   Layer.provide(layerLaunches),
   Layer.provide(NodeCrypto.layer),
   Layer.provide(
-    Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({
+      getProviders: Effect.succeed([
+        {
+          instanceId,
+          models: [
+            {
+              slug: modelSelection.model,
+              capabilities: {
+                optionDescriptors: [
+                  { id: "reasoningEffort", type: "select", options: [{ id: "medium" }] },
+                ],
+              },
+            },
+          ],
+        },
+      ] as never),
+    }),
   ),
   Layer.provide(
     Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
@@ -278,7 +300,7 @@ const launch = (
   call(scope, "t3_thread_launch", {
     projectId,
     title,
-    modelSelection: { instanceId, model: "gpt-5" },
+    modelSelection,
     ...extra,
   }).pipe(
     Effect.map((result) => {

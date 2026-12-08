@@ -33,6 +33,8 @@ import { McpSchema, McpServer } from "effect/ai";
 import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapterV2.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProviderTurnStart from "../orchestration-v2/ProviderTurnStartService.ts";
+import { outputInstructions } from "../orchestration-v2/runOutput.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -106,6 +108,52 @@ const delegatedTaskStatusTranscriptFile = new URL(
   import.meta.url,
 );
 
+const childNativeThreadId = "019f1000-0000-7000-8000-000000000003";
+// Any other queued send from an agent joins the running turn instead.
+const queuedOutputSchema = { type: "object" } as const;
+
+// The recording predates what a delegated child gets here: no Codex memories and
+// the explicit effort it was delegated with.
+function withDelegatedChildSettings<Entry extends object>(entry: Entry): Entry {
+  const { type, frame } = entry as {
+    readonly type?: string;
+    readonly frame?: {
+      readonly method?: string;
+      readonly params?: {
+        readonly threadId?: string;
+        readonly threadSource?: string;
+        readonly config?: object;
+        readonly input?: ReadonlyArray<{ readonly text: string }>;
+        readonly collaborationMode?: { readonly settings: object };
+      };
+    };
+  };
+  const params = frame?.params;
+  if (type !== "expect_outbound" || params === undefined) return entry;
+  if (params.threadSource === "subagent") {
+    const config = {
+      ...params.config,
+      "features.memories": false,
+      model_reasoning_effort: "medium",
+    };
+    return { ...entry, frame: { ...frame, params: { ...params, config } } };
+  }
+  if (frame?.method !== "turn/start" || params.threadId !== childNativeThreadId) return entry;
+  const collaborationMode = {
+    ...params.collaborationMode,
+    settings: { ...params.collaborationMode?.settings, reasoning_effort: "medium" },
+  };
+  const input = params.input?.map((part) =>
+    part.text.endsWith(queuedFollowupPrompt)
+      ? { ...part, text: `${part.text}\n\n${outputInstructions(queuedOutputSchema)}` }
+      : part,
+  );
+  return {
+    ...entry,
+    frame: { ...frame, params: { ...params, input, effort: "medium", collaborationMode } },
+  };
+}
+
 const readDelegatedTaskStatusTranscript = Effect.fn("readDelegatedTaskStatusTranscript")(
   function* (followupResult: string) {
     const fs = yield* FileSystem.FileSystem;
@@ -125,7 +173,9 @@ const readDelegatedTaskStatusTranscript = Effect.fn("readDelegatedTaskStatusTran
     // replaying the exit would kill the shared process and fail the parent run.
     return {
       ...transcript,
-      entries: transcript.entries.filter((entry) => entry.type !== "runtime_exit"),
+      entries: transcript.entries
+        .filter((entry) => entry.type !== "runtime_exit")
+        .map(withDelegatedChildSettings),
     };
   },
   Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -223,6 +273,20 @@ describe("orchestrator MCP toolkit", () => {
       const transcript = yield* CodexOrchestratorReplayHarness.decodeTranscript(
         materializeReplayTranscriptWorkspace(rawTranscript, cwd),
       );
+      // Agent-created child runs only start on an advertised model and effort.
+      const providerSnapshot = makeProviderSnapshot({
+        instanceId: codexInstanceId,
+        driver: ProviderDriverKind.make("codex"),
+        model: codexModel,
+        optionDescriptors: [
+          {
+            id: "reasoningEffort",
+            label: "Reasoning",
+            type: "select",
+            options: [{ id: "medium", label: "Medium" }],
+          },
+        ],
+      });
       const layerOrchestrator = ProviderReplayHarness.layerProviderReplay(
         {
           name: "delegated-task-status/codex",
@@ -231,6 +295,12 @@ describe("orchestrator MCP toolkit", () => {
           runtimePolicyOverride: { cwd },
         },
         CodexOrchestratorReplayHarness,
+      ).pipe(
+        Layer.provide(
+          Layer.succeed(ProviderTurnStart.ProviderTurnStartModels, {
+            getProviders: Effect.succeed([providerSnapshot]),
+          }),
+        ),
       );
       // SQL spans carry no bound parameters, so this records which thread each tool read.
       const threadRecordReads: Array<{
@@ -263,13 +333,7 @@ describe("orchestrator MCP toolkit", () => {
           ),
         ),
       );
-      const layerProviderRegistry = ProviderRegistryMock.layer([
-        makeProviderSnapshot({
-          instanceId: codexInstanceId,
-          driver: ProviderDriverKind.make("codex"),
-          model: codexModel,
-        }),
-      ]);
+      const layerProviderRegistry = ProviderRegistryMock.layer([providerSnapshot]);
       const layerTest = layerOrchestratorToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(layerOrchestration),
@@ -378,6 +442,7 @@ describe("orchestrator MCP toolkit", () => {
           target: {
             providerInstanceId: codexInstanceId,
             model: codexModel,
+            options: [{ id: "reasoningEffort", value: "medium" }],
           },
           mode: "async",
           clientRequestId: "delegate-codex-replay-1",
@@ -465,6 +530,7 @@ describe("orchestrator MCP toolkit", () => {
           threadId: localChild(delegated.childThreadId),
           message: queuedFollowupPrompt,
           mode: "queue",
+          outputSchema: queuedOutputSchema,
           clientRequestId: "delegated-child-replay-queued-1",
         });
         const queuedFollowup = yield* decodeThreadSendResult(
