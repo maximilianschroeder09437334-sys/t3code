@@ -105,7 +105,9 @@ server-only change), not the dev client; no Metro is needed.
    `node apps/server/src/bin.ts pair --base-dir <worktree>/.t3` and type
    `10.0.2.2:<server-port>` and the printed token into Settings, Environments,
    add. The app may already hold the user's live connection: leave it alone.
-3. Capture Home and its usage strip, Usage limits, a thread, and the browser
+3. Capture Home and its usage strip, Usage limits, a thread, the "Update
+   ready" and "Update available" banners in dark mode (every action must be
+   readable, not only Dismiss), and the browser
    panel: type into the streamed page, then "Release control" in the browser
    menu and "Take control".
 4. Remove only the connection you added, then `device_close` with
