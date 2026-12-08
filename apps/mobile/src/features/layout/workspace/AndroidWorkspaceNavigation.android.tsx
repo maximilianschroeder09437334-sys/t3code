@@ -19,7 +19,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
 import { useToolbarLayout } from "../../../components/ui/useToolbarLayout";
 import { rootNavigationRef } from "../../../lib/rootNavigation";
-import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { androidWorkspaceNavigationColors } from "./android-workspace-navigation-colors";
 import {
   androidWorkspaceTabNavigationState,
@@ -46,11 +45,9 @@ interface NativeNavigationProps extends ViewProps {
   readonly tabs: readonly string[];
   readonly tabTitles: Readonly<Record<string, string>>;
   readonly expandedTabTitles: Readonly<Record<string, string>>;
-  readonly newThreadTitle: string;
   readonly selectedTab: AndroidWorkspaceNavigationTab;
   readonly dark: boolean;
   readonly textScale: number;
-  readonly newEnabled: boolean;
   readonly safeAreaTop: number;
   readonly safeAreaBottom: number;
   readonly headerHeight: number;
@@ -58,12 +55,9 @@ interface NativeNavigationProps extends ViewProps {
   readonly selectedColor: number;
   readonly indicatorColor: number;
   readonly unselectedColor: number;
-  readonly actionColor: number;
-  readonly actionContentColor: number;
   readonly onTabSelected: (
     event: NativeSyntheticEvent<{ readonly tab: AndroidWorkspaceNavigationTab }>,
   ) => void;
-  readonly onNewThread: () => void;
   readonly onOverlayChange: (event: NativeSyntheticEvent<{ readonly overlay: boolean }>) => void;
 }
 
@@ -81,7 +75,6 @@ function nativeColor(value: string) {
 }
 
 export function AndroidWorkspaceNavigation(props: {
-  readonly onNewThread: () => void;
   readonly rail?: boolean;
   readonly floating?: boolean;
   readonly fillWidth?: boolean;
@@ -99,7 +92,6 @@ export function AndroidWorkspaceNavigation(props: {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const toolbar = useToolbarLayout();
-  const connectionState = useWorkspaceConnectionState();
   const keyboardVisible = useSoftKeyboardShowing();
   const { layout } = useAdaptiveWorkspaceLayout();
   const { themeAppearance, themeVariables: colors } = useAppearancePreferences();
@@ -140,11 +132,9 @@ export function AndroidWorkspaceNavigation(props: {
         tabs={tabs}
         tabTitles={Object.fromEntries(tabs.map((tab) => [tab, m(TAB_TITLES[tab])]))}
         expandedTabTitles={{ pullRequests: gt`Pull requests` }}
-        newThreadTitle={gt`New thread`}
         selectedTab={selectedTab}
         dark={themeAppearance === "dark"}
         textScale={scale}
-        newEnabled={connectionState.hasConnections}
         safeAreaTop={toolbar.paddingTop}
         safeAreaBottom={insets.bottom}
         headerHeight={toolbar.height}
@@ -152,8 +142,6 @@ export function AndroidWorkspaceNavigation(props: {
         selectedColor={nativeColor(selectedColor)}
         indicatorColor={nativeColor(indicatorColor)}
         unselectedColor={nativeColor(unselectedColor)}
-        actionColor={nativeColor(colors["--color-primary"])}
-        actionContentColor={nativeColor(colors["--color-primary-foreground"])}
         onTabSelected={(event) => {
           Keyboard.dismiss();
           const tab = event.nativeEvent.tab;
@@ -178,10 +166,6 @@ export function AndroidWorkspaceNavigation(props: {
           }
           props.onSelect?.();
         }}
-        onNewThread={() => {
-          Keyboard.dismiss();
-          props.onNewThread();
-        }}
         onOverlayChange={(event) => props.onOverlayChange?.(event.nativeEvent.overlay)}
         style={
           rail
@@ -200,7 +184,6 @@ export function AndroidWorkspaceNavigation(props: {
 
 export function FloatingWorkspaceTabs(props: {
   readonly fillWidth?: boolean;
-  readonly onNewThread: () => void;
   readonly paneWidth?: number;
   readonly onSelect?: () => void;
 }) {

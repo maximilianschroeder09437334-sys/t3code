@@ -75,9 +75,6 @@ class T3WorkspaceNavigationModule : Module() {
       Prop("expandedTabTitles") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
         view.expandedTabTitles = value
       }
-      Prop("newThreadTitle") { view: T3WorkspaceNavigationView, value: String ->
-        view.newThreadTitle = value
-      }
       Prop("selectedTab") { view: T3WorkspaceNavigationView, value: String ->
         view.selectedTab = value
       }
@@ -89,9 +86,6 @@ class T3WorkspaceNavigationModule : Module() {
       Prop("rail") { view: T3WorkspaceNavigationView, value: Boolean -> view.rail = value }
       Prop("dark") { view: T3WorkspaceNavigationView, value: Boolean -> view.dark = value }
       Prop("textScale") { view: T3WorkspaceNavigationView, value: Float -> view.textScale = value }
-      Prop("newEnabled") { view: T3WorkspaceNavigationView, value: Boolean ->
-        view.newEnabled = value
-      }
       Prop("safeAreaTop") { view: T3WorkspaceNavigationView, value: Float ->
         view.safeAreaTop = value
       }
@@ -113,13 +107,7 @@ class T3WorkspaceNavigationModule : Module() {
       Prop("unselectedColor") { view: T3WorkspaceNavigationView, value: Int ->
         view.unselectedColor = value
       }
-      Prop("actionColor") { view: T3WorkspaceNavigationView, value: Int ->
-        view.actionColor = value
-      }
-      Prop("actionContentColor") { view: T3WorkspaceNavigationView, value: Int ->
-        view.actionContentColor = value
-      }
-      Events("onTabSelected", "onNewThread", "onOverlayChange")
+      Events("onTabSelected", "onOverlayChange")
     }
   }
 }
@@ -133,18 +121,15 @@ class T3WorkspaceNavigationView(
   override val shouldUseAndroidLayout = true
 
   private val onTabSelected by EventDispatcher()
-  private val onNewThread by EventDispatcher()
   private val onOverlayChange by EventDispatcher()
   var tabs by mutableStateOf(listOf("threads", "pullRequests", "issues", "usage", "settings"))
   var tabTitles by mutableStateOf(emptyMap<String, String>())
   var expandedTabTitles by mutableStateOf(emptyMap<String, String>())
-  var newThreadTitle by mutableStateOf("New thread")
   var selectedTab by mutableStateOf("threads")
   var rail by mutableStateOf(false)
   var floating by mutableStateOf(false)
   var dark by mutableStateOf(false)
   var textScale by mutableStateOf(1f)
-  var newEnabled by mutableStateOf(false)
   var safeAreaTop by mutableStateOf(0f)
   var safeAreaBottom by mutableStateOf(0f)
   var headerHeight by mutableStateOf(56f)
@@ -152,8 +137,6 @@ class T3WorkspaceNavigationView(
   var selectedColor by mutableStateOf(0)
   var indicatorColor by mutableStateOf(0)
   var unselectedColor by mutableStateOf(0)
-  var actionColor by mutableStateOf(0)
-  var actionContentColor by mutableStateOf(0)
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     // Fabric measures the replacement bar before attaching it on a fold.
@@ -332,10 +315,6 @@ class T3WorkspaceNavigationView(
             )
           }
         }
-        newThreadButton(fraction) {
-          expanded = false
-          onNewThread(emptyMap<String, Any>())
-        }
         Spacer(Modifier.weight(1f))
         tabs.forEach { tab ->
           railItem(tab, fraction) {
@@ -344,40 +323,6 @@ class T3WorkspaceNavigationView(
           }
         }
         Spacer(Modifier.weight(1f))
-      }
-    }
-  }
-
-  /** The collapsed FAB widens with the rail and reveals its label as it goes. */
-  @Composable
-  private fun newThreadButton(fraction: Float, onClick: () -> Unit) {
-    Surface(
-      onClick = onClick,
-      enabled = newEnabled,
-      shape = MaterialTheme.shapes.large,
-      color = Color(actionColor),
-      contentColor = Color(actionContentColor),
-      shadowElevation = 3.dp,
-      modifier = Modifier
-        .padding(start = RAIL_INSET, top = 12.dp)
-        .height(FAB_SIZE)
-        .width(lerp(FAB_SIZE, EXPANDED_RAIL_WIDTH - RAIL_INSET * 2, fraction))
-        .alpha(if (newEnabled) 1f else DISABLED_ALPHA)
-        .semantics { contentDescription = newThreadTitle },
-    ) {
-      Row(
-        Modifier.padding(start = (FAB_SIZE - ICON_SIZE) / 2).clipToBounds(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Icon(painterResource(R.drawable.t3_new_thread), contentDescription = null)
-        Text(
-          newThreadTitle,
-          Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)).clearAndSetSemantics {},
-          style = MaterialTheme.typography.labelLarge,
-          fontSize = (14 * textScale).sp,
-          maxLines = 1,
-          softWrap = false,
-        )
       }
     }
   }

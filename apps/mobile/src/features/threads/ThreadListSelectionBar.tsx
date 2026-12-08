@@ -36,7 +36,6 @@ import {
   DEFAULT_THREAD_ROW_PERMISSIONS,
   type ThreadRowPermissions,
 } from "../../state/thread-row-permissions";
-import { useSuppressAndroidHomeFab } from "../home/FabScrollContext";
 import {
   useHardwareKeyboardCommand,
   type HardwareKeyboardCommand,
@@ -179,7 +178,6 @@ export function useThreadListSelection(input: {
     );
   });
 
-  useSuppressAndroidHomeFab(selectionMode);
   useHardwareBack(selectionMode && input.active && !deleting, () => {
     cancelSelection();
     return true;

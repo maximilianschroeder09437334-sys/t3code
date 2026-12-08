@@ -13,7 +13,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
-import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import type { ThreadInspectorMode } from "./thread-inspector-navigation";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
@@ -74,7 +73,6 @@ export function ThreadHeader(props: {
   const gt = useGT();
   const resolveMessage = useMessages();
   const goBack = useWorkspaceBackNavigation();
-  const { startNewTask } = useAdaptiveWorkspaceLayout();
   const openHome = useOpenHome();
   const insets = useSafeAreaInsets();
   const isAndroid = Platform.OS === "android";
@@ -648,7 +646,6 @@ export function ThreadHeader(props: {
         titleContent={titleContent}
         subtitle={props.subtitle}
         onBackToList={goBack}
-        onCompose={props.draft ? undefined : startNewTask}
         backInSplitView={
           props.onReturnToThread
             ? {

@@ -543,11 +543,9 @@ const ThreadListV2ProjectFolderHeader = memo(function ThreadListV2ProjectFolderH
   readonly disabled?: boolean;
   readonly pane?: "screen" | "sidebar";
   readonly onToggle: (folderKey: string) => void;
-  readonly targetProject?: EnvironmentProject | undefined;
-  readonly onNewThreadInProject?: ((project: EnvironmentProject) => void) | undefined;
 }) {
   const gt = useGT();
-  const { scope, targetProject, onNewThreadInProject } = props;
+  const { scope } = props;
   const project = scope.representative;
   const sidebarPane = props.pane === "sidebar";
   const mutedText = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
@@ -600,17 +598,6 @@ const ThreadListV2ProjectFolderHeader = memo(function ThreadListV2ProjectFolderH
           </Text>
         ) : null}
       </Pressable>
-      {targetProject && onNewThreadInProject ? (
-        <Pressable
-          accessibilityLabel={gt`New thread in ${{ project: scope.title }}`}
-          accessibilityRole="button"
-          className="h-10 w-8 items-center justify-center"
-          onPress={() => onNewThreadInProject(targetProject)}
-          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-        >
-          <SymbolView name="plus" size={14} tintColorClassName={mutedTint} type="monochrome" />
-        </Pressable>
-      ) : null}
       <Pressable
         accessibilityElementsHidden
         importantForAccessibility="no"
@@ -679,8 +666,6 @@ const ThreadListV2ProjectFolderMoreRow = memo(function ThreadListV2ProjectFolder
 export function renderThreadListV2ProjectFolderRow(input: {
   readonly item: ThreadListV2ProjectFolderListItem | ThreadListV2ProjectFolderMoreListItem;
   readonly scopeByKey: ReadonlyMap<string, HomeProjectScope>;
-  readonly resolveNewThreadProject: (scope: HomeProjectScope) => EnvironmentProject | undefined;
-  readonly onNewThreadInProject: (project: EnvironmentProject) => void;
   readonly onToggle: (folderKey: string) => void;
   readonly onToggleShowAll: (folderKey: string) => void;
   readonly pane: "screen" | "sidebar";
@@ -697,7 +682,6 @@ export function renderThreadListV2ProjectFolderRow(input: {
   }
   const scope = input.scopeByKey.get(input.item.folderKey);
   if (scope === undefined) return null;
-  const targetProject = input.resolveNewThreadProject(scope);
   return (
     <ThreadListV2ProjectFolderHeader
       scope={scope}
@@ -706,8 +690,6 @@ export function renderThreadListV2ProjectFolderRow(input: {
       dot={input.item.dot}
       disabled={input.item.disabled}
       onToggle={input.onToggle}
-      targetProject={targetProject}
-      onNewThreadInProject={input.onNewThreadInProject}
       pane={input.pane}
     />
   );

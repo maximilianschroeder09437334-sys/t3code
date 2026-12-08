@@ -1,5 +1,4 @@
 import { useGT, useMessages } from "gt-react-native";
-import { useActiveNewTask } from "../../../state/active-new-task";
 import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
@@ -11,8 +10,7 @@ import {
 } from "./navigation-tabs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
-import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
-import { useWorkspaceCompose } from "./useWorkspaceCompose";
+import { useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -60,41 +58,11 @@ export function WorkspaceTabToolbarButtons() {
   );
 }
 
-export function useSectionHeaderCompose() {
+export function WorkspaceSectionToolbar() {
   const sidebarTabs = useSidebarWorkspaceTabs();
-  const floatingTabs = useFloatingWorkspaceTabs();
-  const compose = useWorkspaceCompose();
-  const activeNewTask = useActiveNewTask();
-  return compose !== null && sidebarTabs !== "picker" && !floatingTabs && activeNewTask === null
-    ? compose
-    : null;
-}
-
-export function WorkspaceSectionToolbar({
-  showCompose = true,
-}: {
-  readonly showCompose?: boolean;
-}) {
-  const sidebarTabs = useSidebarWorkspaceTabs();
-  const compose = useSectionHeaderCompose();
-  return (
-    <>
-      {showCompose && compose !== null ? (
-        <Toolbar placement="right">
-          <Toolbar.Button
-            identifier="workspace-compose"
-            accessibilityLabel={compose.label}
-            icon="square.and.pencil"
-            onPress={compose.onPress}
-            separateBackground
-          />
-        </Toolbar>
-      ) : null}
-      {sidebarTabs === "toolbar" ? (
-        <Toolbar placement="bottom">
-          <WorkspaceTabToolbarButtons />
-        </Toolbar>
-      ) : null}
-    </>
-  );
+  return sidebarTabs === "toolbar" ? (
+    <Toolbar placement="bottom">
+      <WorkspaceTabToolbarButtons />
+    </Toolbar>
+  ) : null;
 }

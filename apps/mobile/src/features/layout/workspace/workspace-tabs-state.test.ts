@@ -3,13 +3,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, createElement, useContext, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
-import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab.android";
+import { FloatingTabsClearance } from "./FloatingTabsClearance.android";
 import { WorkspaceRootScreen } from "./WorkspaceRootScreen.android";
 import { WorkspaceTabsContext } from "./WorkspaceTabsContext";
 import {
   FLOATING_TABS,
   floatingTabsBarWidth,
-  floatingTabsComposePosition,
   floatingTabsMetrics,
 } from "./floating-workspace-tabs";
 import {
@@ -266,13 +265,11 @@ it("Back from the Pulls tab returns to Threads instead of leaving the app", asyn
   expect(opened).toEqual(["threads"]);
 });
 
-it("aligns split-view floating compose FAB with listPaneWidth and avoids doubling bottomClearance when nested disabled", async () => {
+it("reserves the floating tab bar once, even when nested layouts are disabled", async () => {
   using _actEnvironment = setup(true, true, selected("usage"));
 
   const paneWidth = 300;
-  const expectedBarWidth = floatingTabsBarWidth(paneWidth, 0);
-  const expectedMetrics = floatingTabsMetrics(4, 1, 56, expectedBarWidth);
-  const expectedPosition = floatingTabsComposePosition(24, expectedMetrics.height, paneWidth);
+  const metrics = floatingTabsMetrics(4, 1, 56, floatingTabsBarWidth(paneWidth, 0));
 
   let observedClearance: number | undefined;
   let observedBottomInset: number | undefined;
@@ -287,88 +284,18 @@ it("aligns split-view floating compose FAB with listPaneWidth and avoids doublin
   await act(async () =>
     root.render(
       createElement(
-        AndroidHomeFabLayout,
-        {
-          sidebar: true,
-          paneWidth,
-          reserveSafeAreaBottom: true,
-          onStartNewTask: () => undefined,
-        },
+        FloatingTabsClearance,
+        { paneWidth, reserveSafeAreaBottom: true },
         createElement(
-          AndroidHomeFabLayout,
-          {
-            disabled: true,
-            reserveSafeAreaBottom: true,
-            onStartNewTask: () => undefined,
-          },
+          FloatingTabsClearance,
+          { disabled: true, reserveSafeAreaBottom: true },
           createElement(Probe),
         ),
       ),
     ),
   );
 
-  const expectedClearance = 24 + FLOATING_TABS.bottom + FLOATING_TABS.edge + expectedMetrics.height;
-  const fabContainer = mocks.renderedViews.find((view) => view.className === "absolute");
-  expect(fabContainer?.style).toEqual({
-    ...expectedPosition,
-    left: 0,
-    width: paneWidth - FLOATING_TABS.edge,
-    bottom: 24 + FLOATING_TABS.bottom,
-    height: expectedMetrics.height,
-  });
-  expect(fabContainer?.style.right).toBeUndefined();
-  expect(mocks.renderedPressables).toContainEqual(
-    expect.objectContaining({
-      accessibilityLabel: "New thread",
-      style: expect.objectContaining({ right: 0, width: expectedMetrics.height }),
-    }),
-  );
-  // Narrow split panes still keep enough outer width for the unscaled 56dp native FAB.
-  expect(floatingTabsComposePosition(24, 48, 60)).toEqual({
-    left: 0,
-    width: 56,
-    bottom: 24 + FLOATING_TABS.bottom,
-  });
-  expect(observedClearance).toBe(expectedClearance);
-  expect(observedBottomInset).toBe(expectedClearance);
-});
-
-it("hides the Android compose FAB while the soft keyboard is visible without dropping bottom clearance", async () => {
-  using _actEnvironment = setup(true, true, selected("usage"));
-  mocks.keyboardShowing = true;
-
-  const paneWidth = 300;
-  const expectedBarWidth = floatingTabsBarWidth(paneWidth, 0);
-  const expectedMetrics = floatingTabsMetrics(4, 1, 56, expectedBarWidth);
-  const expectedClearance = 24 + FLOATING_TABS.bottom + FLOATING_TABS.edge + expectedMetrics.height;
-
-  let observedClearance: number | undefined;
-  let observedBottomInset: number | undefined;
-  function Probe() {
-    observedClearance = useContext(WorkspaceTabsContext)?.bottomClearance;
-    observedBottomInset = useContext(SafeAreaInsetsContext)?.bottom;
-    return null;
-  }
-
-  const root = createRoot(document.createElement("div"));
-  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
-  await act(async () =>
-    root.render(
-      createElement(
-        AndroidHomeFabLayout,
-        {
-          sidebar: true,
-          paneWidth,
-          reserveSafeAreaBottom: true,
-          onStartNewTask: () => undefined,
-        },
-        createElement(Probe),
-      ),
-    ),
-  );
-
-  expect(mocks.renderedViews.find((view) => view.className === "absolute")).toBeUndefined();
-  expect(mocks.renderedPressables).toHaveLength(0);
+  const expectedClearance = 24 + FLOATING_TABS.bottom + FLOATING_TABS.edge + metrics.height;
   expect(observedClearance).toBe(expectedClearance);
   expect(observedBottomInset).toBe(expectedClearance);
 });

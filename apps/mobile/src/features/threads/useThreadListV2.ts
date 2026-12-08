@@ -1,14 +1,10 @@
 import {
   buildBoringProjectFolderScopes,
-  resolveProjectFolderNewThreadProject,
   toProjectFolderGroups,
   type HomeProjectScope,
 } from "@t3tools/client-runtime/state/home-project-scopes";
 import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   resolveOlderSettledScopes,
   type ThreadListV2ProjectFolders,
@@ -503,10 +499,5 @@ export function useThreadListProjectFolders(input: {
       ? scopedProjectKey(preferredProjectRef.environmentId, preferredProjectRef.projectId)
       : null,
     toggleShowAll,
-    resolveNewThreadProject: (
-      scope: HomeProjectScope,
-      canOperate: (environmentId: EnvironmentId) => boolean,
-    ): EnvironmentProject | undefined =>
-      resolveProjectFolderNewThreadProject({ scope, preferredProjectRef, canOperate }),
   };
 }
