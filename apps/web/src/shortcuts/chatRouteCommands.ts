@@ -96,7 +96,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       handleNewThread,
     };
   };
-  // Grouped like the sidebar, so the shortcut and the New thread button agree.
+  // Grouped like the sidebar, so the shortcut counts the same projects it shows.
   const readProjectGroups = () =>
     buildSidebarProjectSnapshots({
       projects: readProjects(),
