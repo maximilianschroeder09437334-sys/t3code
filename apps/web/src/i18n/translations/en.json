@@ -420,6 +420,9 @@
   "ea21c65daf87e2cb": "Enter a name for this view.",
   "e904762129dd1de6": ["Use ", ["max"], " characters or fewer."],
   "171d2bd28d10fcc1": "A view with this name already exists.",
+  "23b9335e655cc1be": "Unarchive",
+  "c64623cdd78e80c4": "Archive (stops it)",
+  "3da73251e71a30f9": "Archive",
   "e72bf3694ce42fdd": "equals",
   "128f0ff976464016": "does not equal",
   "5b87f053a6eade85": "is one of",
@@ -3069,6 +3072,23 @@
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' exceeds the ", ["size"], " attachment limit."],
   "2682ac8c9cb59733": "Upload failed. Tap to retry.",
+  "22aa84ee294ce47b": "Untitled project",
+  "994985765c9d39a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chat"],
+        "other": [["count"], " chats"]
+      }
+    ]
+  ],
+  "42c5a8dc5a255fbf": "Untitled chat",
+  "20c45dd823ef97a4": ["Showing top ", ["shown"], " of ", ["total"], " chats by tokens."],
+  "e28620d739dabd57": "To do",
+  "8e87a705b94895b2": "Running",
+  "0a85b907cb9dc873": "Done",
+  "15a77cf7f2e0dd2b": "Dropped",
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
   "2cab5cc58b8bf952": "Device tool versions have not been checked.",
   "faf9a54c3da0cfa0": "Device hub",
@@ -3276,6 +3296,23 @@
       }
     ]
   ],
+  "1520a58d5bfa6d66": [["needs"], " need you"],
+  "5b5dad319eccb110": [["waiting"], " waiting"],
+  "7fc89bebd8408247": [["done"], " done"],
+  "9d2d002ad44d7a07": [["wrapped"], " wrapped up"],
+  "1f43815debf2f947": [["running"], " running"],
+  "2a4abdb87bab6fb2": [["title"], " · finishing"],
+  "392748e5448977a9": [["title"], " · settled by successor"],
+  "88cb06f3a469014e": "P1 · Asks you",
+  "186993d19ca05fb1": "questions and approvals",
+  "d442d651c925f9bf": "P2 · Blocked on your step",
+  "ad6f1bb1b331acd2": "the thread stopped until you do it",
+  "900bcb327a8c1247": "P3 · When you have time",
+  "69f6b1d115463a4b": "nothing waits on these",
+  "165a1c9ccc2ccb64": "failed",
+  "d54ffce850ba18fb": ["failed: ", ["error"]],
+  "f01b66211bbeb26b": "finished",
+  "06620430d521eda4": "checklist done",
   "12ebc88b678d7a97": "Issues cannot be browsed for this host yet.",
   "bee6095ec0820dd2": "Not connected. Add your personal API key to list its issues.",
   "6c9e9697e0097edd": "Not connected. Add your API token to list its issues.",
@@ -3455,7 +3492,6 @@
   "f5655e9e3559a718": "Working",
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",
-  "0a85b907cb9dc873": "Done",
   "7648cd8201317d85": "Failed",
   "cfc3f175863ddf0f": "Stopped",
   "914c456caa0095e0": ["Loading ", ["provider"], " plugins"],
@@ -3746,6 +3782,13 @@
   "a8c1a1e41c6653b5": "Usage database and Go key",
   "38d3b175ee996092": "Account usage from Cursor",
   "991b6ef93df44316": "Session history",
+  "9f0207a9a4379719": "this week",
+  "9b90ea28e643a33c": ["chain of ", ["threads"], " threads"],
+  "e85a1e835fbf0a56": "No weekly limit to measure against",
+  "2a6c91b20ba8fa6d": ["Used ", ["used"], " of weekly (estimate)"],
+  "67a91b78aa2d823e": ["Used ", ["used"], " of weekly"],
+  "af73671842fc8949": [["used"], " of ", ["limit"], " weekly (estimate)"],
+  "c0584acb69bf38dc": [["used"], " of ", ["limit"], " weekly"],
   "ffe2543835965fb9": ["Updating ", ["provider"], "…"],
   "5bf4e4a7d3901fc7": ["Updating ", ["count"], " providers…"],
   "c0c720add533e30c": "Updating…",
@@ -6156,6 +6199,13 @@
   "94097f426322e936": "Accept",
   "ac3fff08b014545c": "Take control to respond.",
   "be1da3273ffdb5bd": "Try again",
+  "0ccdb6809bfc4fdb": [
+    "Browser preview could not decode its first frame: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "4a29bb29589a92c0": "Browser connection was refused.",
   "0f8bee1d8602ddf7": "Reconnect",
   "1045cbe6ba1ca0f2": "Link opening is unavailable.",
@@ -6546,6 +6596,7 @@
   "9a9813c9ac981d18": "Triage an issue",
   "e11e974339bb75ad": "An agent investigates a T3 Code problem and helps file an issue",
   "f6386ab1adfc0f0a": "Find in current thread",
+  "3e01a52555a6507a": "Show thread notes",
   "0a11016604287688": "Find on page in browser",
   "1e4799a24780496c": "Copy prompt link",
   "e7c030ee935e6eff": "Copy prompt link with repo and model",
@@ -6562,12 +6613,14 @@
   "5e80a98bcdfca4b7": "Open WSL folder",
   "62b66356b58cb841": "Open pull requests",
   "6e63446be265174c": "Open issues",
+  "736a58cb2a0d76ed": "Go to Home",
   "c239ef746faef305": "Use T3 Code in another app (MCP)",
   "c4a57796810f295b": "Open workflows",
   "cb786d50180baabf": "Open usage",
   "43bf8f748f083289": "Focus Next Workspace Area",
   "b67bb846c01caafa": "Focus Previous Workspace Area",
   "534ca1f3a56c84db": "Open settings",
+  "848b422e818b9047": "Hooks and safeguards",
   "61baf378ec5ec79b": "Unpin project",
   "518bcedca1107e81": "Pin project",
   "48ac658eee08010e": "Project settings",
@@ -7735,6 +7788,7 @@
   "21eea487049664c8": "Open in main view",
   "5ecf4ad2b003c0c6": "Keep open",
   "c8f1a564df775b96": "Rename",
+  "03d43f075c9a3e48": "Reset page state",
   "59ae8adc37d6edc8": "Duplicate",
   "0d1065ad89bd06ba": "Close selected tabs",
   "7e29158b49610cfd": "Close others",
@@ -8007,6 +8061,7 @@
   "e33e526a47f7ef55": "Branch",
   "ab5f392a477e78d2": "Discard draft",
   "4764ea56fa675e1b": "Find in thread",
+  "1666d094a52eeefc": "Show predecessors",
   "b0ee53f27b5d15c8": ["New thread on ", ["branch"]],
   "b57c98da94af259e": "Unpin thread",
   "2d8ddf92810b7fc5": "Pin thread",
@@ -8018,6 +8073,8 @@
   "3c857a9759c68dc6": "Regenerating…",
   "a63790d180d14271": "Regenerate title",
   "9d28d58651b90271": "Mark unread",
+  "5faabdd0dcd8782e": "Unmute thread",
+  "2da38b7aafd7a9b9": "Mute thread",
   "37217296b2d03faf": "Move to project…",
   "73b1134b02efda15": "Continue on another machine…",
   "c3f232dde5df8094": "Show all projects",
@@ -8060,6 +8117,9 @@
   "c49b9856256d0529": "Thread failed",
   "3cfff9baf0809826": "Guest request",
   "fdfb7966ab932a7c": "Input needed",
+  "4b4347a583a51a97": "Needs you",
+  "e571000e8e7a443a": ["Done: ", ["text"]],
+  "16a1f53d1fcb55eb": "Task finished",
   "c14ef1651db95d7f": "Open thread",
   "f3de0e2fedbaace6": "Could not load this thread",
   "70bdebaa3d291d3b": "Thread unavailable",
@@ -8484,6 +8544,18 @@
   "88520f583bd9918c": "Hide details",
   "1cde92deb25bbf66": ["Update installed: ", ["version"]],
   "4f718b255365c3f1": "T3 is up to date.",
+  "dd229ea5a5a19c23": "Open PR",
+  "b348a393617fb057": "Open task",
+  "f1026d907399cab9": "Open subagent",
+  "551d551f907a2f52": "Open command",
+  "3f4a4e7e3c49c970": "Open monitor",
+  "eaaf0ac4ad3bbec5": ["Open ", ["waitTargetText"]],
+  "7b0aa21dde485b57": "Open",
+  "55738a58537a14d1": "Waiting on",
+  "69bfbec70cefa33c": "Show what this thread is waiting on",
+  "b323094a56a01151": "Its environment is not connected",
+  "ea46c3f62e23a07e": "Nothing left to wait on",
+  "ee2e4562ff3c6874": "Waiting",
   "f49a87f1d9610d58": "Runs when a worktree thread starts, and when its folder is restored",
   "98afc858aabb8604": "Runs when a thread's worktree is removed",
   "7e8476e7306acabe": "Let this project run its worktree commands?",
@@ -8718,6 +8790,13 @@
   "3dbc99316ad469fa": "The pull request is not available in this environment.",
   "57f3d7b112a367d4": "This environment does not support linking this pull request.",
   "9133f5853fb54758": "Link update interrupted.",
+  "4c98d00016de41b3": [
+    "Install ",
+    ["updateVersionLabel"],
+    "?\n\nT3 restarts once every thread has reached a save point. Running threads are asked how long they need, and new runs are held until the update is done."
+  ],
+  "a98dd2820514f1f8": "Update queued",
+  "191c3cd097dd57dd": "T3 restarts once threads reach a save point.",
   "ee5d3169444bf0f9": "Failed to remove project",
   "d485924edc843cf7": "Could not start without a project",
   "21db41cd2ce37666": "Model preferences not saved",
@@ -8772,6 +8851,8 @@
   "397b79de870fa784": "Pinned 1 thread",
   "f61766fb193b1c87": "Failed to undo unpin",
   "94a54b6af4ff09a7": "Failed to undo settle",
+  "58beeeacd7bd0e88": "Marked as read",
+  "4a7267eec4b8adbf": ["Marked ", ["doneCount"], " as read"],
   "d87195520fdeccd9": "Delete thread \"this thread\"?",
   "73ea724d46b688d0": "Sidebar shown",
   "1ed74c01ee24f8c4": "Sidebar hidden",
@@ -8892,6 +8973,7 @@
   "094eb44f1a7fd0a1": "Failed to copy pull request link to the clipboard.",
   "4bb536911ff6387f": "Clipboard API is unavailable while copying thread.",
   "c9a0425e19eb9812": "Failed to copy thread to the clipboard.",
+  "d908c8d53b131d2c": "+15 min",
   "7f7093c3dd4d29db": "This file changed since the diff was loaded. Refresh the diff to expand it.",
   "faeae1a4eb3f9ca2": "Unsupported diff format. Showing raw patch.",
   "75e52cedfdbdcedd": "Failed to parse patch. Showing raw patch.",
@@ -9523,6 +9605,9 @@
   "a8175464e9a87042": "More approval options",
   "6c11f1262e9345cf": "Show the question and its options",
   "8d81f55316b149aa": "Hide the question and its options",
+  "5e9d444d518a710a": "Close survey without answering",
+  "f07c5f7951cc6885": "Survey waiting",
+  "115c69de3202f664": "Open",
   "22fd06b218d9da8a": "Submitting...",
   "90fb00d7799dd2a1": "Submit",
   "41f80cd5e5ee9ff2": "Next",
@@ -10119,6 +10204,23 @@
   "c49793ad30124210": "Maximize panel",
   "624adfca6a962529": ["Restore panel size (", ["shortcut"], ")"],
   "045ede436cff0fe1": ["Maximize panel (", ["shortcut"], ")"],
+  "8c742e7970900aa0": "Could not return to the original thread",
+  "daeb172afe77ec1c": "Try again if Return is still available.",
+  "254eab4fec9e2b52": [
+    "Original: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b100d6efe5c792ba": [
+    "Replacement: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "76ef997786c19994": "Return to original thread",
   "6235ffd3f9e6e53e": "Clipboard API is unavailable while copying plan.",
   "b2087513c8c98673": "Failed to copy plan to the clipboard.",
   "4ec45d8f95fdcfe2": "Could not copy plan",
@@ -10662,7 +10764,6 @@
   "159ddd0d146a0f22": "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts. Click to stop.",
   "1cbc8b5db51b4c77": "Merge",
   "9f6da3c4955bdd3a": "Pending",
-  "8e87a705b94895b2": "Running",
   "923f23c203c37117": "Tasks",
   "4cfac1a091aae90a": "All done",
   "89ff0ce41685e2e8": ["Collapse tasks, ", ["done"], " of ", ["total"], " completed"],
@@ -10751,6 +10852,11 @@
   "70821a606b7a7b4f": "Stop entire workflow",
   "14172f88d51d8511": "Failed",
   "2a61b633ec5035a5": "No agents yet",
+  "65d781580f6032c6": "Thread note",
+  "96cb0b70ca8866c2": "Thread notes",
+  "d08c6f08c42c397d": "What agents saved on this thread.",
+  "6c95accffff3410b": "No notes saved on this thread yet.",
+  "b7300475f2c71e42": "Older notes are not shown.",
   "46a1f59b084a6fbe": "Starting",
   "9d5919ee08628e3e": "Running",
   "e5a415ec6e6134ad": "Queued",
@@ -10767,7 +10873,6 @@
   "0591b6893eeba4d0": "Unknown",
   "318dd11ac35246e4": "Open side chat",
   "0f8308bcf13f9677": "Open context transfer in this chat",
-  "f1026d907399cab9": "Open subagent",
   "6742274b2a6874d7": "Open parent agent in this chat",
   "2f99392641dd648d": "Open fork in this chat",
   "d953677bb0d9bf59": "Open parent thread in this chat",
@@ -11185,7 +11290,9 @@
   "da42facd035a4101": "Downloading it from the source failed.",
   "0eb20c05c6f7254f": "The attachment limit has been reached.",
   "ee0fa654072fd5eb": "The draft rejected this attachment (duplicate or attachment limit reached).",
+  "0e749193b7a9a2e8": "Open project hooks and safeguards",
   "9b9e4718603d7ee4": "Switch response model for this thread",
+  "1f77975cc5d4802a": "Show the notes agents saved on this thread",
   "7622fc5f36567f48": "Ask a side question in a new side chat",
   "fc03ea4f0b8998b7": "Same as /side",
   "cdba0f49a3696806": "Start a fresh session; earlier messages stay visible",
@@ -12578,6 +12685,114 @@
   "c82c2e3732669c2f": "Attached files can total up to 10 MB per message.",
   "b8fa79bd3694a4d5": "This file cannot be attached. Images must be PNG, JPEG, GIF, or WebP.",
   "4ac4425e9c5460e8": "Could not load this item.",
+  "8e800a9dfe7f9487": "Settle",
+  "623a6466694ec500": "Mark as read",
+  "787a617a873f9c88": "Mark unread",
+  "8e6d1ce8c44ca156": "Expand subtasks",
+  "6ee8ee81e7220de6": "Collapse subtasks",
+  "bb0466f9f0d75ee2": ["Unhide ", ["title"]],
+  "77286e4af874377e": ["Hide ", ["title"]],
+  "d33681e0a555dab1": "The checklist is turned off. Set its file in the server settings.",
+  "59cb2c033f02f7f8": "No checklist yet. Agents add items with the checklist tool.",
+  "4794d84ebc494e4d": "Nothing is running or waiting on you.",
+  "a70a7f0c11b49661": "Nothing to show here.",
+  "d5948a0f9f772a1b": " · Needs you",
+  "a831be5f6efeab8e": " · Running",
+  "4a394ea114573eef": [
+    "Show more (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "91e6f9f4975bde0c": "Checklist",
+  "404725a6ebfd796b": "Show finished",
+  "ad07137f311a51a3": ["Checklist, ", ["openCount"], " open"],
+  "1781b39c7792346a": "Nothing new.",
+  "3dd71a2334266131": ["Nothing new since ", ["seenLabel"], "."],
+  "c269e209043238c5": "Show more",
+  "54ea10ce3649f677": "Since you last checked",
+  "eb8b96c290f4c976": "Mark seen",
+  "9ca16428a975b783": "Mark seen empties this list. No thread is settled or moved.",
+  "39b4070d872d2028": "Snooze",
+  "c711da1472a18296": "Plan steps",
+  "c95b95c53f03c359": ["Step ", ["value"], ": ", ["text"]],
+  "89e97f6ce9412b22": "Other projects",
+  "2edaf7d9144bd038": "done since you looked",
+  "23990136fe840760": "Search Home",
+  "675ace56292fd9f2": "Filter by project",
+  "cc61c0e08d01bcfe": "All",
+  "8e91c2f67c10b0ff": "Nothing matches.",
+  "c1e8586a2cc93954": "Nothing on Home right now.",
+  "9f8fdeb58139055f": "Finished, not looked at",
+  "4b261a8abd2ea3c0": "Features in progress",
+  "583e5a7826328208": "Wrapped up",
+  "edb38fdc9f7c97fa": "Unsent draft",
+  "c09582b6c980f1d4": "thread waiting on this",
+  "c84a62dfdd6e19c6": "threads waiting on this",
+  "06af7c936f004879": ["Context ", ["homeContextTokens"], " tokens"],
+  "ae9e5bc012cf5d72": "Add project…",
+  "55c1f1fbda09abfe": ["Project: ", ["project"]],
+  "8ce58d1bd8ab72aa": "Rejection reason (optional)",
+  "6bfea8b06fd01a90": "Reason, optional. Sent to the thread as a message.",
+  "44241d2a96a0ef29": ["Other answer for ", ["question"]],
+  "2809aeaf6482b9b8": "Your answer",
+  "bd04d5c8f0addf99": "Waiting for your response",
+  "ff69810de5340bfb": "done",
+  "0b8ebb2d7116b139": "All clear",
+  "6cb70c3ee8083e04": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Home results"
+  ],
+  "1b7c524fccf06537": "Needs you",
+  "47d94b2f006ac82b": [
+    "oldest waiting ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1dfeb1a828e27ff4": "Mark all as read",
+  "b6c4ea3a1c6ba857": [
+    "Read (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "a94f4f487f873c7c": "Draft",
+  "342ad694a899722b": "Waiting on",
+  "0c9c6d88032d458f": " → needs you",
+  "4d86e7c4afec4d8e": [
+    "Waiting on subagent",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ca41343303b0c3e8": [
+    "Now: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "0c3847f5cc721ccc": "Sent to thread",
+  "f1e5c1be1ac92361": "Approve",
+  "67168f2420e26067": "Send rejection",
+  "25f457f910ba96b7": "Recommended",
+  "9c6425bfbbebf750": "Other…",
+  "5536b6ffc0e02e95": "Send answer",
+  "7db56c470b20c642": "Send answers",
+  "8d7ed8bcb29386ce": "Also running",
+  "d5ce44b239f9a821": ["Show all ", ["targetsCount"], " things this also runs"],
+  "8072d400905e55a4": ["Show all ", ["targetsCount"], " things this is waiting on"],
   "bbb158c9f8808458": "The comment could not be posted",
   "c0a2d58ea50122a3": "The tracker refused it.",
   "687d9e0b04e5d23e": "Add a comment",
@@ -15591,7 +15806,6 @@
   "6b2748dff14da0f2": "Provider instance added",
   "2d287723ff1c491a": [["provider"], " instance '", ["instanceId"], "' was added."],
   "df0b1926f0b24578": "Add provider",
-  "c269e209043238c5": "Show more",
   "f26ff5861e819ae9": "More providers",
   "b52d5696e3dd83ca": "Enter manually",
   "c3f9fa259cdecbbd": ["Run an installed ACP executable on ", ["environment"], "."],
@@ -15698,7 +15912,6 @@
   "505798f02721ab9f": "Keep branch and worktree controls below the composer after a thread starts.",
   "ce581268956c79c1": "Reset composer context to default",
   "b5b841f1f227da08": "Keep composer context visible in active threads",
-  "23b9335e655cc1be": "Unarchive",
   "da15b6249d6f5e8c": ["Unarchive ", ["title"]],
   "ac6cda4a07280973": "Failed to unarchive thread",
   "d63271c7d563fbea": "Delete",
@@ -17110,6 +17323,150 @@
   "6a328224de0502b9": "default",
   "3a6db4ed8fb7bb53": "Search fonts…",
   "ea08337bcadd35b4": "No fonts found.",
+  "0467f6f9369906b1": "Every matching event.",
+  "1526616aabc582c7": "No conditions yet.",
+  "fc7bcffc6d089177": "Payload field, e.g. branch",
+  "3bcdb4aa83c99ebf": "Value",
+  "ce4f7dbaf69495f2": ["Remove ", ["value"], " condition ", ["value2"]],
+  "ddeef0c04500cfb2": "When",
+  "901353009dc6d345": "Check",
+  "b06b276a16ba8361": "Saving draft…",
+  "9e3b1333a123609d": "Save inactive draft",
+  "111a44209dc6e701": "Remove",
+  "4bed602d0cb86837": "Add condition",
+  "9d904651633efd96": "Build a hook",
+  "bb215f970bf6e6e7": "Start with a template, edit its checks, and save a draft for review.",
+  "2f0aa8da483ba268": "Event",
+  "14cf4050f0792dd1": [
+    "Coverage: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ".",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "2ccadfecf61cd40f": "Provider bridge setup and limits",
+  "2ef0d7e87e29f5ea": "Codex must load and trust this exact bridge separately. Merge it with existing hooks; review it in Codex /hooks. Hosted tools and unavailable hook servers may bypass it. Timer expiry does not prove the native backend ended.",
+  "fafaa3ba240755c6": "Expert JavaScript",
+  "00af33a0a074afb5": "Script",
+  "0cec07430a396fe0": "What it does",
+  "1325fc5bb5a963bb": "If a check fails",
+  "f5c1433f4def609a": "Block this action",
+  "5a556cc24c5cf0de": "Warn and continue",
+  "ee6182eb74dd0cae": "Repair and verify within limits",
+  "333f0a6cc98f0d00": "Feedback to the agent",
+  "baa014633d26e54e": "Repair instruction",
+  "50887a962cd49f51": "Maximum attempts",
+  "2f9b29083c7f1972": "Time limit in seconds",
+  "600147a3d0f4077d": "Resume idle unfinished work",
+  "28c655e35feb4a9e": "Human Stop, questions, queues, permissions and usage limits always win.",
+  "2bfd3a28eac90ccc": "Review generated script",
+  "91adbbefab507eff": "reported acknowledged",
+  "011573550b76faf3": "not proven",
+  "cf36e40f6a97c1ba": "Timers and recovery incidents",
+  "0b2bd2d207318488": "Refresh status",
+  "d440ef01b224fff7": "Loading runtime state...",
+  "fd6a2c3a7de92d73": "No timers or incidents recorded for this project.",
+  "708bb01b53b8ebea": [
+    "Computer use: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "; reminder",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "6e8f6c694103d6d7": [
+    "Estimate ends ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Native release:",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "b3eacdb465159687": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " repair attempts; updated",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "e0649727388c37b4": [
+    "Checked ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "199a67ba84266571": "Hook setup started",
+  "96c4ffcdea132301": "The chat started but could not be opened. Find Create a hook in the sidebar.",
+  "f9a81358178a841a": "Could not start hook setup",
+  "2e72b46c9cc3a7e0": "Hook access denied",
+  "5b7b271f7f5a6da4": "This environment does not grant settings write access.",
+  "2b8099d95416d6f3": "Could not approve hook",
+  "cf7c8672be0af60f": "Could not update hook",
+  "e8cb3f248dac4f87": "Could not remove hook",
+  "d96e49295656044b": "Could not save hook draft",
+  "a4a255b16f6fa57b": "Selection unavailable",
+  "614cb7779d6932a5": "No projects available",
+  "009607b4b87d3ae9": "Add or reconnect a project to view its hooks.",
+  "04b4b0b24c928b5f": ["All projects · ", ["environment"]],
+  "60a26b51ad2a1dac": "Search hooks",
+  "c9a8001995dc8e0b": "Close builder",
+  "79f01eca344a5f01": "Build a hook",
+  "bb99437bb5035111": "Add new hook",
+  "0744d0b6893fc6d1": "Codex staged-write safeguard",
+  "751e47562f15aaf5": "T3 verifies staged changes against original file hashes. Only you can approve exact hook scripts; each event shows its coverage limits.",
+  "b7913f457662bc71": "Could not load hooks",
+  "efc1b321521c1883": "Loading hooks",
+  "ea6fc02a7edcc895": "Reading this project's hook registry.",
+  "c7ee02056666c911": "No matching hooks",
+  "ebae813951d54c8f": "No hooks yet",
+  "77ef319a0a489a1e": "Try another name, event, status, or script hash.",
+  "e85493d05b79d015": "No hooks for all projects in this environment yet.",
+  "cdc799d968f8777f": "No hooks specific to this project yet. All-project hooks appear above.",
+  "9df697d5f989cd8f": "This project",
+  "d6f79f38195c3115": "Needs review",
+  "0325345a208bc875": "Active",
+  "e42fd25c651cf773": "Disabled",
+  "62867a84901e9506": "No description provided. Review the script for its behavior.",
+  "35f7d95518151beb": "Review and approve",
+  "d5042c871aa6729a": "Enabled",
+  "cd67e5a8864abc63": "Save draft",
+  "3f2afa4f913ceaf3": ["Edit ", ["name"], " script"],
+  "37001fb6154b1057": [
+    "SHA-256 · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d0eebbd76086adbc": "Review the script and hash. Approval applies only to this exact version.",
+  "ea8400d2aabeb21b": "Edit draft",
+  "06bf80d3c568c159": "View script",
   "552e844450a93349": "Browser profile data is not available to clear.",
   "80015361e96c9fa9": "System",
   "a5e20701f9d2dcdd": "Light",
@@ -17600,7 +17957,6 @@
   "a09e9567c6f08d66": ["T3 Code doesn't keep these settings: ", ["settings"], "."],
   "be21b2f58d2e4c60": "Header name",
   "1894118c5ac15892": "Variable name",
-  "3bcdb4aa83c99ebf": "Value",
   "427ae6ae4b00ea39": ["Value of header ", ["name"]],
   "9d81377ebcc1ad8c": ["Value of ", ["name"]],
   "305dbd9eab931373": "Remove header",
@@ -17839,7 +18195,6 @@
   "ef0e6fc93fbefb08": ["Add ", ["name"], " to the project"],
   "6d08f0285e2bbf34": "Add folder",
   "b7820a37d8ff1918": "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.",
-  "111a44209dc6e701": "Remove",
   "daafb41c2b3c066f": "In workspace file",
   "2c5c798252f91fdc": "Add",
   "7e4d1ce9725c2327": "Track a repository or folder anywhere on this project's machine.",
@@ -17874,7 +18229,6 @@
   "93e0eb836924340b": "Choose a project icon file",
   "107ff5d9c23c6c12": "Pin",
   "d2c450be66287f70": "Pinned projects come first in project pickers.",
-  "3da73251e71a30f9": "Archive",
   "cae1a7e34f4bb4f7": "Hidden from project pickers. Threads and files are kept.",
   "ae211d5b43d0bd29": "Hides the project from project pickers. Threads and files are kept.",
   "40149cfc72f02040": "Failed to archive project",
@@ -17926,7 +18280,6 @@
   "8e73b883d41d4102": "Off",
   "f6a91589456cca50": "Approved",
   "c92657bb7f2293ff": "Needs approval",
-  "f1e5c1be1ac92361": "Approve",
   "fcb5f3c4d4753326": "This connection cannot approve commands. Use a client that can use the terminal.",
   "e134599f9e75ef5e": "Accent color hue",
   "340fc68974240080": "Custom hex accent color",
@@ -18001,7 +18354,6 @@
   "1dc7d71048455fa8": "Could not load the sign-in terminal. Cancel and retry sign-in.",
   "1ee0928d28ec4af2": "Provider sign-in terminal",
   "c47139011d99f0e2": "Updating",
-  "3cc17a9a8be985ae": ["Install ", ["version"]],
   "a4678daede86a9b0": "Reinstall",
   "ee5d9646d2423c1d": ["Update ", ["provider"], " CLI"],
   "e02e5f476042e71b": ["Clear ", ["field"]],
@@ -18560,8 +18912,6 @@
   "d2163c2201ff8bd5": "Battery",
   "422555fc3d8132fd": "External power",
   "964dfac8128e3c84": "Low power mode",
-  "d5042c871aa6729a": "Enabled",
-  "e42fd25c651cf773": "Disabled",
   "8d60a0a27c146cab": "Idle",
   "2cca418a60f63106": "Active",
   "e55b6868eba798d4": "Session",
@@ -18804,9 +19154,12 @@
   "5c31830a0107114a": ["Delete \"", ["title"], "\"?"],
   "916cac37cfe13e64": "This cannot be undone.",
   "b0526919863fa87e": "Could not update scheduled task",
+  "512c0fd8ae5f4b68": "Archived",
+  "153dca26049e2574": "Finished",
   "1c4e8f979f5fe1f0": "Listening",
   "9eef6c4b1c023fee": ["Enable ", ["title"]],
   "8e922e5211799412": ["Actions for ", ["title"]],
+  "3238b35bfb90805e": "Run again",
   "8b56e0605e19e3dc": "Scheduled run",
   "f0d49fad92e40d2e": "Prompt sent to the agent",
   "bb1b44f68d7576b1": "Run scheduled when the window closes; no run started yet.",
@@ -18914,6 +19267,8 @@
   "ce5c81a41b72193a": "New task",
   "58d9625d53534eab": "No environments available",
   "5a8eb023f363e0d8": "Connect an environment to manage scheduled tasks.",
+  "b421933225b89288": "Nothing is scheduled to run. Finished and archived tasks are in the Archive.",
+  "c6e1d4f94545dc5a": "Archive",
   "8273d53bd6a6f665": [
     "Next run ",
     {
@@ -19578,7 +19933,6 @@
   "6d094f19f872ffda": "Tools",
   "d539069ef50b4453": "Source control & issues",
   "643ce90b70e3e880": "Worktrees",
-  "848b422e818b9047": "Hooks and safeguards",
   "e3c934558953f8ae": "Sharing & access",
   "cb42df13dee0dc91": "Secrets",
   "bc8eac5a8919c85d": "Maintenance",
@@ -19726,6 +20080,7 @@
   "2446344cc0192553": "generated thread titles source control content default provider",
   "d503b7b5c884e329": "generated thread titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "about check for updates download install upgrade release",
+  "cb4abdce957e0eaa": "Upstream updates",
   "44d8a71d6a8af6ff": "release channel stable latest nightly prerelease",
   "57e546f4a6e5972e": "t3 command",
   "53950e7deed2d40e": "cli terminal shell path install command line",
@@ -20132,7 +20487,6 @@
   "278d44d3935722d1": ["Remove snooze option ", ["number"]],
   "2ac620aaa9462e5e": "Menus offer only Custom…",
   "ae45aa87831dc0de": ["Menu now: ", ["options"]],
-  "ddeef0c04500cfb2": "When",
   "826fef78c75deb51": "at",
   "f2fa64d0e10aef83": "Time",
   "1da5390b7fc0b145": "Decrease",
@@ -21125,13 +21479,94 @@
       "v": "v"
     }
   ],
+  "fb11e6fe66aa15ef": "No T3 source checkout found.",
+  "ad86686cd6c91f31": "The check failed.",
+  "e239825ce6d8f779": ["Up to date with upstream, ", ["ahead"], " ours ahead."],
+  "e6e47d23a5dde9f1": [
+    [
+      "behind",
+      "plural",
+      {
+        "one": [["behind"], " upstream commit"],
+        "other": [["behind"], " upstream commits"]
+      }
+    ]
+  ],
+  "96a7188c0e2fdea7": [
+    [
+      "featureCount",
+      "plural",
+      {
+        "one": [["featureCount"], " feature"],
+        "other": [["featureCount"], " features"]
+      }
+    ]
+  ],
+  "fdb3b13bd006b445": [["commits"], " / ", ["features"], " behind, ", ["ahead"], " ours ahead."],
+  "bf5ec2be2f3c9597": [
+    [
+      "behind",
+      "plural",
+      {
+        "one": ["Merge ", ["behind"], " commit"],
+        "other": ["Merge ", ["behind"], " commits"]
+      }
+    ]
+  ],
+  "b0c22cc44e970874": [["behind"], " behind"],
+  "5233c5b6510bbb52": [
+    [
+      "commitCount",
+      "plural",
+      {
+        "one": [["commitCount"], " commit"],
+        "other": [["commitCount"], " commits"]
+      }
+    ]
+  ],
+  "872aa42a2a87c442": [
+    [
+      "filesChanged",
+      "plural",
+      {
+        "one": [["filesChanged"], " file"],
+        "other": [["filesChanged"], " files"]
+      }
+    ]
+  ],
+  "56a6e2c07fe5cf9d": "Same as the current checkout, nothing to lose.",
+  "04018d383ea812d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Going back loses ", ["count"], " commit."],
+        "other": ["Going back loses ", ["count"], " commits."]
+      }
+    ]
+  ],
+  "1c764bc161c01fad": "Could not list rollback points.",
+  "e67495b60351e04e": [
+    "No rollback points yet. The update thread makes one (",
+    ["tagPattern"],
+    ") before it merges."
+  ],
+  "b53f0c2943fe5b9e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " rollback point (", ["tagPattern"], ")."],
+        "other": [["count"], " rollback points (", ["tagPattern"], ")."]
+      }
+    ]
+  ],
   "2c6e26d2061b1768": "Could not check upstream",
   "96ae6672e460e753": "No model available",
   "f4a7b5365b28fff4": "Set up a provider and model, then try again.",
   "d451a75efcece92c": "Could not start the update thread",
   "637beebcb5623df9": "Could not list rollback points",
   "0cc9623cd249e04c": "Could not start the go-back thread",
-  "cb4abdce957e0eaa": "Upstream updates",
   "860513f083a5a732": "Compares your T3 Code source checkout with upstream. The server checks on its own; nothing is merged until you start the update thread.",
   "0c2929c8027270be": "Check now",
   "557302853a6fc25b": ["Show all ", ["count"]],
@@ -21305,6 +21740,23 @@
   "1119a2b45988a069": "On this Mac",
   "625f25278bc683ba": "Chosen environment (unavailable)",
   "e69e34d4f44d4136": "Built-in",
+  "64b278063189a9cf": "Connected. Alerts open this app. Send a test to check delivery on this device.",
+  "647382a1f2c9d1f7": "Notifications could not be enabled.",
+  "cfad308810f80566": "Test queued. Confirm the notification appears on this device.",
+  "33082fd1c643543a": "Companion notifications disabled for this environment.",
+  "8e4fdcc5590d7aff": "Background notifications",
+  "64bc0afbdbcb6638": "Receive direct replies, input requests and important agent pings. Routine agent updates stay muted.",
+  "3df0b29e0cfed1a8": "Working...",
+  "15ff0d1058eb7786": "Enable in a browser",
+  "ec49bf930c89b7a5": "Refresh notifications",
+  "d663e865ade5461c": "Enable notifications",
+  "a3cbbad8f47818fe": "Set up the companion on your iPad or phone in a browser using this server's HTTPS address. The desktop app uses Thread notifications above.",
+  "9f7e49d2d7bd0c8f": "Use an updated T3 server, a supported browser and a valid HTTPS connection.",
+  "f88d7e6966a84608": "Send test",
+  "fecb1e8cff3b4301": "Install T3 Code Maxi from this server's HTTPS address using Add to Home Screen, then enable notifications from that app. Alerts open the matching chat here without switching apps.",
+  "193f3e45472fdda8": "Open the T3 Code Maxi Home Screen icon to enable iPad notifications.",
+  "6033f89fa33ef268": "The push service accepted the last notification. Confirm it appeared on this device.",
+  "2d72fcd2c1bb3ec5": "This device registration expired. Enable it again to reconnect.",
   "cddc988a3dec56bf": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
   "16c4d5f3c37666d0": "Reset new worktrees start from remote to default",
   "d013fecdabd3c75f": "Start new worktrees from remote by default",
@@ -21322,7 +21774,6 @@
       }
     ]
   ],
-  "edb38fdc9f7c97fa": "Unsent draft",
   "90a349d827d1dcf5": "Discard draft",
   "849be05c37ee95a4": "Dropping folders needs the desktop app",
   "02851d34961b46f1": "Browsers do not share folder paths. Use Add project to choose a folder.",
@@ -21400,7 +21851,6 @@
   ],
   "5b43574dce682f85": "Error occurred",
   "f923e3ed6cf7fd31": "Snooze thread",
-  "69bfbec70cefa33c": "Show what this thread is waiting on",
   "9440a93941cd8f94": "Setting up",
   "9d97a7f9e1151ede": "Goal",
   "a64bf8a49e0b84ca": "Working",
@@ -21414,7 +21864,6 @@
   "e2a0cb6ac7489835": "Wrapped up",
   "3289313a9cc92802": "Done",
   "915c92ecde05b381": "Pending",
-  "4b4347a583a51a97": "Needs you",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -21452,7 +21901,6 @@
   "4b53176b7af3d87a": "Snooze thread",
   "9f20632581a1de90": "Pin",
   "fcd14f3717170dae": "Unpin",
-  "8e800a9dfe7f9487": "Settle",
   "dd46b84dfd8849bd": "Un-settle",
   "5c3e33c17a1c7cf2": "Wake",
   "f8fec76a8dea38d4": "Unsent draft",
@@ -21618,8 +22066,6 @@
   "ad034b5017a756fd": [["machine"], " failed"],
   "dc8379827614781d": "updating providers",
   "702991d004304b1c": "waiting",
-  "ff69810de5340bfb": "done",
-  "165a1c9ccc2ccb64": "failed",
   "34a97cfcb55a8a1b": ["This app: ", ["failure"]],
   "ade9e9a774a9731d": [
     [
@@ -21914,6 +22360,11 @@
   "5e7d5c2a89f66d14": "Drag to resize sidebar",
   "0cf0be5f9640aeb9": "Displays the mobile sidebar.",
   "c0e287e4508ed785": "Toggle Sidebar",
+  "867635f7b1a0258b": "Hour",
+  "a8a31561d15077a0": "Minute",
+  "dce44aec1cd0bc97": "AM or PM",
+  "9af30506fb3e6f7c": "Time",
+  "2828a9eb023d965e": "Choose time",
   "f1e337dc6545b197": "Clipboard API is unavailable while copying error-message.",
   "5405ebf5286bcdb1": "Failed to copy error-message to the clipboard.",
   "413f7381578f8980": "Copied error",
@@ -21923,6 +22374,42 @@
   "4e3651869ea68676": "Setup progress",
   "e7bc1ae8c3cc7ad1": [["step"], ", step ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", step ", ["number"]],
+  "2064b2fc45d83dd8": "Usage by chat or project",
+  "091582d7b74d9daa": "Chat usage could not be read.",
+  "650516ef09530d3a": "Reading chat usage…",
+  "c2a48fa4d4a22db4": "No chat activity in this window.",
+  "01799ee73b75a3f7": ["Show more (", ["value"], ")"],
+  "f301f028fa2d88ef": "Usage by",
+  "c45458479459e3f9": "Chat",
+  "74dadde9f8390c68": "Turns",
+  "b4ae29a86f8a6ade": "Tokens",
+  "a1494ad19401431f": ["Reset scheduled for ", ["resetStamp"], "."],
+  "43c071e1594bcadd": "A note goes to the agents' board.",
+  "1c6c56b875f84a6d": "Plan reset",
+  "f3ea2db4fdd8726b": [" · ", ["pacePerHour"], " to the reset"],
+  "66a5fd65ea36ee5f": " (the credit expires then)",
+  "0760770535828ae4": "Planned reset date",
+  "5cf799b92815d1aa": "Planned reset time",
+  "f73a207c56ee7d70": "Plan reset",
+  "ef9a23a40ffd2b4b": [
+    "Reset planned ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4f113bb0bc732b3d": "Clear",
+  "8e531990b619daf6": [
+    "Suggested: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", midway through the period"
+  ],
+  "c058d58b64c5d669": "Use suggestion",
+  "0d340f61b065197a": "Could not save the plan.",
+  "26f64c21f8e8774b": "Only moves the planned reset marker; nothing is redeemed until you use a credit.",
   "5012753505e77a68": "Input",
   "28b61d66af6934a2": "Cache read",
   "8a51da6d48b38844": "Cache write",
@@ -21930,6 +22417,34 @@
   "d1d1a52cef61e4ec": "Standard",
   "713e62905a105d79": "Fast",
   "b451c62a2d45932a": "Ultrafast",
+  "8bcd6eb1ecff2056": ["Set ", ["noun"]],
+  "d253b9898166cedc": "Change",
+  "bd5324bc98d86ec6": "Budget",
+  "5e1594588ae9ee87": " · over",
+  "d4454aa8eb00e095": " · near",
+  "3144f193d08b2182": "Budget as a percent of the weekly limit, such as 5%",
+  "8a4fb5545942685a": "Could not save the budget.",
+  "8f7f377ba22025ae": "Window kind",
+  "a5cade133c53c28b": "Cycles could not be read.",
+  "b7f36e40082f9efd": "Reading cycles…",
+  "b9632a3369156a17": "No cycles recorded for this window kind.",
+  "1f3ea655e7dca97b": "plan changed",
+  "349321ae38273584": ["plan changed from ", ["previousPlan"]],
+  "0a510177c1afaab9": "Cycles",
+  "c899fab13c9c9c42": "reset used",
+  "a7ac9090ce223017": [
+    "Tokens and API-equivalent cost count whole days, each for the cycle holding its midday, over the last ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " days."
+  ],
+  "779c6b4b1f5fe7e8": "Limit history could not be read.",
+  "ccba6c5e5e137036": "Reading limit history…",
+  "45cf91ce369e840f": "No limit changes recorded in this window.",
+  "2231b82b2ff9fd3d": "Limit history",
+  "734d95cafaf8fa86": "early reset",
   "7c9ec5cf59c9dbda": "Ahead of pace: spending faster than the window elapses",
   "5c8b7faca2aff2b3": "On pace with the window",
   "3ea87db0d6b77043": "Under pace: headroom left for the rest of the window",
@@ -21972,6 +22487,8 @@
   "d842db45f35ec58e": "Resets",
   "e686e0ac1986b577": "Even pace",
   "9915572f1f5d2fac": [["timeLeft"], "% left by now"],
+  "a9aa3cec035efa0b": "Planned",
+  "4addaa5803a38cc3": "Pace",
   "1c882890d60a10ff": "Restores",
   "978ddc74c8ebe025": ["+", ["percent"], "% of pool"],
   "1d276746d73a51bd": "Using reset credit…",
@@ -21979,6 +22496,13 @@
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "$0 cap",
   "809a44f7d19a7a67": "Manage usage",
+  "6a0e84547c134a18": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to the reset"
+  ],
   "a00e74aaa421c524": "left",
   "79dc57b3b1a40f91": [
     {
@@ -22007,9 +22531,13 @@
   "d57eef71f53204b9": "Cost",
   "794c799ae95f95cd": "Unpriced",
   "ccc3d1ee721610e0": "Per 1M tokens",
+  "b3f11f03195b5d6b": "Weekly",
+  "1a83621f958e4d2f": [" · ", ["limitShare"], " of the ", ["value"], " limit · estimate"],
   "b8edb943bfbbf168": [["share"], " of cost"],
+  "a8329fced97b4854": "Usage by type",
   "3a736de489f995bd": "Cost by type",
   "9be2f7b6831b596e": "Tokens by type",
+  "0216942f72a480f0": "Usage by speed",
   "c29302a15d3678f6": "Cost by speed",
   "aba7794d3615402e": [
     [
@@ -22035,7 +22563,6 @@
     }
   ],
   "8257030da7a4ad4e": "Model",
-  "b4ae29a86f8a6ade": "Tokens",
   "49c4cd88ca4d260a": "No activity in this window.",
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
   "8b0f4fd2fc72dc41": [["start"], " to ", ["end"]],
@@ -22121,10 +22648,7 @@
   "75c9bfc379dc7215": "Uncached input",
   "4d2f2a8680252882": "Output",
   "3871b65032981a52": "Cache savings",
-  "a8329fced97b4854": "Usage by type",
-  "0216942f72a480f0": "Usage by speed",
   "d31a081b889a9bd7": "Usage breakdown",
-  "867635f7b1a0258b": "Hour",
   "1a0bf0162853daed": "Day",
   "25bd58de0aa833fb": "Share",
   "0aa37dcd9bafb7d8": "Usage breakdown by time",
@@ -22252,6 +22776,8 @@
   "ffcc98184d347eb2": ["Model mappings cannot form a cycle on ", ["target"], "."],
   "bb73dd0d9c91a45a": "Update server to map models",
   "00933e00ea3ba26b": "Could not save. Try again.",
+  "e38c393e465869cb": ["Hourly estimated share of ", ["shareLabel"], " by provider"],
+  "851e5333a30d0965": ["Daily estimated share of ", ["shareLabel"], " by provider"],
   "5ea59c69eab27009": "Hourly processed tokens by provider",
   "c11edf3b18611877": "Hourly cost by provider",
   "b29c533ced7a7884": "Daily processed tokens by provider",
@@ -22488,7 +23014,6 @@
   "e5f0a740f34abf81": "open run",
   "b64bad46b0393fcc": "read the run",
   "8779da9f65deb1b4": "filter",
-  "115c69de3202f664": "Open",
   "a7cada74ffde72c4": [
     [
       "count",
