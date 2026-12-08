@@ -12,6 +12,7 @@ export interface ThreadRelationshipNode {
   readonly threadId: ThreadId;
   readonly thread: OrchestrationV2ThreadShell | null;
   readonly missing: boolean;
+  readonly pendingSubagents?: number;
 }
 
 export interface ThreadRelationshipEdge {
@@ -19,6 +20,7 @@ export interface ThreadRelationshipEdge {
   readonly targetThreadId: ThreadId;
   readonly kind: ThreadRelationshipKind;
   readonly status: string | null;
+  readonly completionPending?: boolean;
 }
 
 export interface ThreadRelationshipGraph {
@@ -108,6 +110,9 @@ export function deriveThreadRelationshipGraph(input: {
         sourceThreadId: ownerThreadId,
         targetThreadId: subagent.childThreadId,
         kind: "subagent",
+        completionPending:
+          subagent.completionDelivery?.state === "pending" ||
+          subagent.completionDelivery?.state === "claimed",
         status:
           child?.activityRunStatus ??
           (child?.latestRunId != null && !isOrchestrationV2WorkActive(subagent.status)
@@ -126,6 +131,16 @@ export function deriveThreadRelationshipGraph(input: {
     }
   }
 
+  if (input.projection !== null) {
+    const owner = nodes.get(input.projection.thread.id);
+    if (owner)
+      nodes.set(owner.threadId, {
+        ...owner,
+        pendingSubagents: input.projection.subagents.filter(
+          (task) => task.childThreadId === null && isOrchestrationV2WorkActive(task.status),
+        ).length,
+      });
+  }
   return { nodes, edges: [...edgesByKey.values()] };
 }
 
@@ -204,4 +219,162 @@ export function orderWebThreadLineageRows(input: {
     }
     return left.threadId < right.threadId ? -1 : left.threadId > right.threadId ? 1 : 0;
   });
+}
+
+export interface ThreadLineageWork {
+  readonly running: boolean;
+  readonly waiting: boolean;
+  readonly descendantCount: number;
+  readonly completionPending: boolean;
+  readonly unknown: boolean;
+  readonly active: boolean;
+  readonly label: string | null;
+}
+
+// Shell lineage has one owner per thread; ignore duplicate edges and break malformed cycles.
+export function deriveThreadLineageWork(
+  graph: ThreadRelationshipGraph,
+): ReadonlyMap<ThreadId, ThreadLineageWork> {
+  const children = new Map<ThreadId, ThreadId[]>();
+  const incoming = new Map<ThreadId, ThreadRelationshipEdge>();
+  for (const edge of graph.edges) {
+    if (edge.kind !== "subagent" || incoming.has(edge.targetThreadId)) continue;
+    incoming.set(edge.targetThreadId, edge);
+    const list = children.get(edge.sourceThreadId) ?? [];
+    list.push(edge.targetThreadId);
+    children.set(edge.sourceThreadId, list);
+  }
+  const result = new Map<ThreadId, ThreadLineageWork>();
+  const visiting = new Set<ThreadId>();
+  for (const id of graph.nodes.keys()) {
+    const stack: Array<{ id: ThreadId; exit: boolean }> = [{ id, exit: false }];
+    while (stack.length) {
+      const frame = stack.pop()!;
+      if (result.has(frame.id)) continue;
+      if (!frame.exit) {
+        if (visiting.has(frame.id)) continue;
+        visiting.add(frame.id);
+        stack.push({ id: frame.id, exit: true });
+        for (const child of children.get(frame.id) ?? []) {
+          if (!visiting.has(child)) stack.push({ id: child, exit: false });
+        }
+        continue;
+      }
+      const node = graph.nodes.get(frame.id);
+      const thread = node?.thread;
+      const status = thread?.activityRunStatus ?? thread?.status ?? incoming.get(frame.id)?.status;
+      const stopped = thread?.latestRunStopRequested === true;
+      const request = thread?.pendingRuntimeRequest;
+      const blocked =
+        request != null &&
+        request.blocking !== false &&
+        ["running", "starting", "preparing", "waiting"].includes(status ?? "");
+      const running =
+        !stopped && !blocked && ["running", "starting", "preparing"].includes(status ?? "");
+      const waiting =
+        !stopped && (blocked || ["waiting", "pending", "queued"].includes(status ?? ""));
+      let descendantCount = node?.pendingSubagents ?? 0;
+      let unknown = node?.missing === true || status == null;
+      let completionPending = incoming.get(frame.id)?.completionPending === true;
+      for (const child of children.get(frame.id) ?? []) {
+        const work = result.get(child);
+        if (!work) {
+          unknown = true;
+          continue;
+        }
+        descendantCount += work.descendantCount + (work.running || work.waiting ? 1 : 0);
+        completionPending ||= work.completionPending;
+        unknown ||= work.unknown;
+      }
+      const active = running || waiting || descendantCount > 0 || completionPending;
+      const blockingLabel =
+        waiting && blocked
+          ? request?.kind === "permission"
+            ? "Awaiting approval"
+            : request?.kind === "user_input"
+              ? "Awaiting input"
+              : "Waiting"
+          : null;
+      const label =
+        blockingLabel ??
+        (running
+          ? descendantCount > 0
+            ? `Running · ${descendantCount} subagents`
+            : "Running"
+          : descendantCount > 0
+            ? "Waiting on subagents"
+            : completionPending
+              ? "Awaiting result delivery"
+              : waiting
+                ? request?.kind === "permission"
+                  ? "Awaiting approval"
+                  : request?.kind === "user_input"
+                    ? "Awaiting input"
+                    : "Waiting"
+                : unknown
+                  ? "Status unavailable"
+                  : null);
+      result.set(frame.id, {
+        running,
+        waiting,
+        descendantCount,
+        completionPending,
+        unknown,
+        active,
+        label,
+      });
+      visiting.delete(frame.id);
+    }
+  }
+  return result;
+}
+
+export function activeThreadLineageRows(
+  graph: ThreadRelationshipGraph,
+  threadId: ThreadId,
+  work: ReadonlyMap<ThreadId, ThreadLineageWork>,
+): ReadonlyArray<ThreadRelationshipWalkRow> {
+  const children = new Map<ThreadId, ThreadRelationshipEdge[]>();
+  const incoming = new Map<ThreadId, ThreadRelationshipEdge>();
+  for (const edge of graph.edges) {
+    if (edge.kind !== "subagent") continue;
+    if (!incoming.has(edge.targetThreadId)) incoming.set(edge.targetThreadId, edge);
+    const list = children.get(edge.sourceThreadId) ?? [];
+    list.push(edge);
+    children.set(edge.sourceThreadId, list);
+  }
+  const rows: ThreadRelationshipWalkRow[] = [];
+  const visited = new Set<ThreadId>([threadId]);
+  let ancestor = threadId;
+  let depth = 0;
+  while (incoming.has(ancestor)) {
+    const edge = incoming.get(ancestor)!;
+    if (visited.has(edge.sourceThreadId)) break;
+    visited.add(edge.sourceThreadId);
+    if (work.get(edge.sourceThreadId)?.active)
+      rows.push({
+        threadId: edge.sourceThreadId,
+        fromThreadId: ancestor,
+        depth: ++depth,
+        edge,
+      });
+    ancestor = edge.sourceThreadId;
+  }
+  const stack = [{ id: threadId, depth: 0 }];
+  while (stack.length) {
+    const parent = stack.pop()!;
+    for (const edge of children.get(parent.id) ?? []) {
+      if (visited.has(edge.targetThreadId)) continue;
+      visited.add(edge.targetThreadId);
+      if (!work.get(edge.targetThreadId)?.active) continue;
+      rows.push({
+        threadId: edge.targetThreadId,
+        fromThreadId: parent.id,
+        depth: parent.depth + 1,
+        edge,
+      });
+      stack.push({ id: edge.targetThreadId, depth: parent.depth + 1 });
+    }
+  }
+  return rows;
 }

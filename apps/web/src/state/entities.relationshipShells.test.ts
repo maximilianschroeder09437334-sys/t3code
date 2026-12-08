@@ -1,3 +1,8 @@
+import {
+  deriveThreadRelationshipGraph,
+  deriveThreadLineageWork,
+  activeThreadLineageRows,
+} from "@t3tools/client-runtime/state/thread-relationships";
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
@@ -53,6 +58,7 @@ describe("selectThreadRelationshipShells", () => {
       "subagent-child",
       "workflow-member",
       "transfer-source",
+      "grandchild",
     ]);
   });
 
@@ -64,4 +70,40 @@ describe("selectThreadRelationshipShells", () => {
       ),
     ).toEqual(["current", "parent"]);
   });
+  it.each(["C", "D"])(
+    "retains the loaded ancestor chain from %s without cycles or duplicates",
+    (selected) => {
+      const threads = [
+        shell("A"),
+        shell("B", "A"),
+        shell("C", "B"),
+        shell("D", "C"),
+        shell("unrelated"),
+      ].map((thread) => ({
+        ...thread,
+        status: thread.id === "D" ? ("running" as const) : ("completed" as const),
+        lineage: { ...thread.lineage, relationshipToParent: "subagent" as const },
+      }));
+      expect(
+        selectThreadRelationshipShells(selected as typeof threadId, null, [
+          ...threads,
+          threads[0]!,
+        ]).map((thread) => thread.id),
+      ).toEqual(["A", "B", "C", "D"]);
+      const retained = selectThreadRelationshipShells(selected as typeof threadId, null, threads);
+      const graph = deriveThreadRelationshipGraph({ threads: retained, projection: null });
+      expect(
+        activeThreadLineageRows(graph, selected as typeof threadId, deriveThreadLineageWork(graph))
+          .map((row) => row.threadId)
+          .sort(),
+      ).toEqual(["A", "B", "C", "D"].filter((id) => id !== selected));
+      const partial = deriveThreadRelationshipGraph({
+        threads: retained.filter((thread) => thread.id !== "A"),
+        projection: null,
+      });
+      expect(deriveThreadLineageWork(partial).get("A" as typeof threadId)?.unknown).toBe(true);
+      const cycle = [shell("A", "C"), shell("B", "A"), shell("C", "B")];
+      expect(selectThreadRelationshipShells("C" as typeof threadId, null, cycle)).toHaveLength(3);
+    },
+  );
 });

@@ -109,11 +109,7 @@ describe("projectedSubagentsToRuntime workflow expansion", () => {
       expect(groups[0]?.workflow.status).toBe(status);
       const members = groups[0]?.phases.flatMap((phase) => phase.members);
       expect(members?.map((agent) => agent.status)).toEqual([status, status, "completed"]);
-      expect(members?.map((agent) => agent.completedAt)).toEqual([
-        "2026-08-01T10:00:09.000Z",
-        "2026-08-01T10:00:09.000Z",
-        "2026-08-01T10:00:01.500Z",
-      ]);
+      expect(members?.map((agent) => agent.completedAt)).toEqual([null, null, null]);
       expect(members?.[0]?.model).toBeNull();
       expect(members?.[0]?.effort).toBeNull();
       expect(members?.[0]?.speed).toBeUndefined();

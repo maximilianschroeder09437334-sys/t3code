@@ -1,3 +1,5 @@
+import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import type { RuntimeSubagent } from "@t3tools/client-runtime/state/subagentRuntime";
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
@@ -46,5 +48,20 @@ export function AgentElapsed({
       }, live)}
       className="tabular-nums"
     />
+  );
+}
+
+export function AgentFinished({ completedAt }: { completedAt: string | null }) {
+  const relative = useRelativeTimeState(completedAt);
+  if (relative.status !== "relative" || completedAt === null)
+    return <span>Finish time unavailable</span>;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<time dateTime={completedAt} />}>
+        Finished {relative.value}
+        {relative.suffix ? ` ${relative.suffix}` : ""}
+      </TooltipTrigger>
+      <TooltipPopup>{new Date(completedAt).toLocaleString()}</TooltipPopup>
+    </Tooltip>
   );
 }

@@ -5,6 +5,7 @@ import { assert, it, vi } from "@effect/vitest";
 import {
   CheckpointId,
   CommandId,
+  ContextTransferId,
   EventId,
   MessageId,
   type ModelSelection,
@@ -40,6 +41,8 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EventSink from "./EventSink.ts";
+import * as EventStore from "./EventStore.ts";
+import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
@@ -111,6 +114,7 @@ const layerTestProviderInstanceRegistry = Layer.succeed(
 const layerTest = Layer.mergeAll(
   RuntimeLayer.layer,
   RuntimeLayer.layerEventSink,
+  EventStore.layerFromOrchestrationEventStore.pipe(Layer.provide(OrchestrationEventStore.layer)),
   ThreadCommandExecutor.layer,
 ).pipe(
   Layer.provideMerge(RuntimeLayer.layerProjectService),
@@ -156,13 +160,14 @@ const seedParentWithTerminalTask = (input: {
   readonly runId: RunId;
   readonly rootNodeId: NodeId;
   readonly taskId: NodeId;
-  readonly deliveryState: "delivered" | "claimed" | "acknowledged" | "disposed";
+  readonly deliveryState: "pending" | "delivered" | "claimed" | "acknowledged" | "disposed";
   readonly completionWake?: "always" | "settled_only";
   readonly deliveryTaskIds?: ReadonlyArray<NodeId>;
   readonly parentRunStatus?: "running" | "completed";
+  readonly omitCompletionCohort?: boolean;
   readonly siblingTasks?: ReadonlyArray<{
     readonly id: NodeId;
-    readonly deliveryState: "delivered" | "claimed";
+    readonly deliveryState: "delivered" | "claimed" | "acknowledged" | "disposed";
   }>;
   readonly now: DateTime.Utc;
 }) =>
@@ -252,18 +257,24 @@ const seedParentWithTerminalTask = (input: {
             completedAt: input.parentRunStatus === "completed" ? input.now : null,
             checkpointId: null,
             contextHandoffId: null,
-            delegatedCompletion: {
-              disposition: "open",
-              nextGeneration: 2,
-              delivery:
-                input.deliveryTaskIds === undefined
-                  ? null
-                  : {
-                      generation: 1,
-                      messageId: MessageId.make(`message:delegated-delivery:${input.threadId}`),
-                      taskIds: input.deliveryTaskIds,
-                    },
-            },
+            ...(input.omitCompletionCohort
+              ? {}
+              : {
+                  delegatedCompletion: {
+                    disposition: "open",
+                    nextGeneration: 2,
+                    delivery:
+                      input.deliveryTaskIds === undefined
+                        ? null
+                        : {
+                            generation: 1,
+                            messageId: MessageId.make(
+                              `message:delegated-delivery:${input.threadId}`,
+                            ),
+                            taskIds: input.deliveryTaskIds,
+                          },
+                  },
+                }),
           },
         },
         ...[
@@ -310,6 +321,470 @@ const seedParentWithTerminalTask = (input: {
   });
 
 it.layer(layerTest)("delegated completion delivery repairs", (it) => {
+  it.effect.each(["parent-finish", "recovery", "child-before", "child-after"] as const)(
+    "reconciles a completed but unoffered child at %s without duplicate wakes",
+    (trigger) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make(`unoffered:${trigger}`);
+        const runId = RunId.make(`unoffered:${trigger}`);
+        let taskId = NodeId.make(`unoffered:${trigger}`);
+        yield* seedParentWithTerminalTask({
+          threadId,
+          projectId: ProjectId.make(`unoffered:${trigger}`),
+          runId,
+          rootNodeId: NodeId.make(`unoffered-root:${trigger}`),
+          taskId,
+          deliveryState: trigger.startsWith("child-") ? "acknowledged" : "pending",
+          completionWake: "settled_only",
+          parentRunStatus:
+            trigger === "recovery" || trigger === "child-after" ? "completed" : "running",
+          now,
+        });
+        if (trigger.startsWith("child-")) {
+          const child = yield* seedRestartCancelledChild({
+            parentThreadId: threadId,
+            projectId: ProjectId.make(`unoffered:${trigger}`),
+            parentRunId: runId,
+            rootNodeId: NodeId.make(`unoffered-root:${trigger}`),
+            name: `unoffered-${trigger}`,
+            completionWake: "settled_only",
+            continuationPending: false,
+            runStatus: "completed",
+            now,
+          });
+          taskId = child.taskId;
+          yield* orchestrator.recoverDelegatedTasks;
+          if (trigger === "child-before") {
+            assert.equal(
+              (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+                (task) => task.id === taskId,
+              )?.completionDelivery?.state,
+              "pending",
+            );
+          }
+        }
+        if (trigger === "parent-finish" || trigger === "child-before") {
+          const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+          const afterSequence = yield* sink.latestSequence();
+          yield* sink.write({
+            events: [
+              {
+                ...runEvent({ threadId, runId, ordinal: 1, status: "completed", now }),
+                payload: { ...run, status: "completed", completedAt: now },
+              },
+            ],
+          });
+          yield* sink.stream({ afterSequence, eventType: "subagent.updated" }).pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.type === "subagent.updated" &&
+                stored.event.payload.id === taskId &&
+                stored.event.payload.completionDelivery?.state === "claimed",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+          );
+        } else {
+          yield* orchestrator.recoverDelegatedTasks;
+        }
+        const first = yield* orchestrator.getThreadProjection(threadId);
+        const delivery = first.runs.find((run) => run.id === runId)!.delegatedCompletion!.delivery;
+        assert.isNotNull(delivery);
+        assert.deepEqual(delivery!.taskIds, [taskId]);
+        assert.equal(
+          first.subagents.find((task) => task.id === taskId)!.completionDelivery?.state,
+          "claimed",
+        );
+        yield* orchestrator.recoverDelegatedTasks;
+        const recovered = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          recovered.runs.find((run) => run.id === runId)!.delegatedCompletion,
+          first.runs.find((run) => run.id === runId)!.delegatedCompletion,
+        );
+      }),
+  );
+
+  it.effect.each([
+    "parent-finish",
+    "restart",
+    "multiple",
+    "acknowledged",
+    "delivered",
+    "disposed",
+    "stopped",
+    "stop-signal",
+    "held",
+    "held-child",
+    "settled",
+    "history",
+    "delivery-message",
+    "new-owner",
+    "missing-run",
+    "ack-history",
+    "delivered-history",
+    "disposed-history",
+    "history-limit",
+  ] as const)("recovers only unoffered legacy transferred results: %s", (mode) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`legacy-${mode}`);
+      const runId = RunId.make(`legacy-${mode}`);
+      const projectId = ProjectId.make(`legacy-${mode}`);
+      const rootNodeId = NodeId.make(`legacy-root-${mode}`);
+      yield* seedParentWithTerminalTask({
+        threadId,
+        projectId,
+        runId,
+        rootNodeId,
+        now,
+        omitCompletionCohort: true,
+        parentRunStatus: mode === "parent-finish" ? "running" : "completed",
+        taskId: NodeId.make(`legacy-ack-${mode}`),
+        deliveryState: "acknowledged",
+        siblingTasks: [
+          { id: NodeId.make(`legacy-delivered-${mode}`), deliveryState: "delivered" },
+          { id: NodeId.make(`legacy-disposed-${mode}`), deliveryState: "disposed" },
+        ],
+      });
+      const child = yield* seedRestartCancelledChild({
+        parentThreadId: threadId,
+        projectId,
+        parentRunId: runId,
+        rootNodeId,
+        name: `legacy-${mode}-child`,
+        completionWake: "settled_only",
+        continuationPending: false,
+        runStatus: "completed",
+        now,
+      });
+      const legacyTaskIds = [child.taskId];
+      const before = yield* orchestrator.getThreadProjection(threadId);
+      const task = before.subagents.find((task) => task.id === child.taskId)!;
+      const parent = before.runs.find((run) => run.id === runId)!;
+      const state =
+        mode === "acknowledged" || mode === "delivered" || mode === "disposed" ? mode : undefined;
+      yield* sink.write({
+        commandId: reconcileCommandId(`legacy-state-${mode}`),
+        events: [
+          {
+            id: EventId.make(`legacy-task-result-${mode}`),
+            type: "subagent.updated",
+            threadId,
+            runId,
+            nodeId: task.id,
+            occurredAt: now,
+            payload: {
+              ...task,
+              status: "completed",
+              result: "original legacy result",
+              completedAt: now,
+              ...(state === undefined
+                ? {}
+                : { completionDelivery: { state, observedByRunId: null } }),
+            },
+          },
+          {
+            id: EventId.make(`legacy-transfer-event-${mode}`),
+            type: "context-transfer.created",
+            threadId,
+            runId,
+            occurredAt: now,
+            payload: {
+              id: ContextTransferId.make(`legacy-transfer-${mode}`),
+              type: "subagent_result",
+              sourceThreadId: child.childThreadId,
+              targetThreadId: threadId,
+              sourcePoint: {
+                threadId: child.childThreadId,
+                ...(mode === "missing-run" ? {} : { runId: child.childRunId }),
+              },
+              basePoint: null,
+              sourceProviderInstanceId: modelSelection.instanceId,
+              targetProviderInstanceId: modelSelection.instanceId,
+              targetRunId: runId,
+              status: "consumed",
+              resolution: null,
+              createdBy: "system",
+              error: null,
+              createdAt: now,
+              updatedAt: now,
+              consumedAt: now,
+            },
+          },
+          ...(mode === "stopped" || mode === "history"
+            ? [
+                {
+                  ...runEvent({ threadId, runId, ordinal: 1, status: "completed", now }),
+                  payload: {
+                    ...parent,
+                    delegatedCompletion: {
+                      disposition: mode === "stopped" ? ("stopped" as const) : ("open" as const),
+                      nextGeneration: mode === "history" ? 2 : 1,
+                      delivery: null,
+                    },
+                  },
+                },
+              ]
+            : []),
+          ...(mode === "held" || mode === "new-owner"
+            ? [
+                {
+                  ...runEvent({
+                    threadId,
+                    runId: RunId.make(`legacy-later-${mode}`),
+                    ordinal: 2,
+                    status: "completed",
+                    now,
+                  }),
+                  payload: {
+                    ...parent,
+                    id: RunId.make(`legacy-later-${mode}`),
+                    ordinal: 2,
+                    ...(mode === "held" ? { status: "queued" as const, queueHeld: true } : {}),
+                  },
+                },
+              ]
+            : []),
+          ...(mode === "held-child"
+            ? [
+                {
+                  ...runEvent({
+                    threadId: child.childThreadId,
+                    runId: RunId.make(`legacy-child-held-${mode}`),
+                    ordinal: 2,
+                    status: "completed",
+                    now,
+                  }),
+                  payload: {
+                    ...parent,
+                    id: RunId.make(`legacy-child-held-${mode}`),
+                    threadId: child.childThreadId,
+                    ordinal: 2,
+                    status: "queued" as const,
+                    queueHeld: true,
+                  },
+                },
+              ]
+            : []),
+          ...(mode === "stop-signal"
+            ? [
+                {
+                  id: EventId.make(`legacy-stop-signal-${mode}`),
+                  type: "turn-item.updated" as const,
+                  threadId,
+                  runId,
+                  occurredAt: now,
+                  payload: {
+                    id: TurnItemId.make(`legacy-stop-item-${mode}`),
+                    threadId,
+                    runId,
+                    nodeId: rootNodeId,
+                    providerThreadId: parent.providerThreadId,
+                    providerTurnId: null,
+                    nativeItemRef: null,
+                    parentItemId: null,
+                    ordinal: 1,
+                    type: "run_interrupt_request" as const,
+                    status: "completed" as const,
+                    title: "Interrupt requested",
+                    message: "Stopped by user",
+                    startedAt: now,
+                    completedAt: now,
+                    updatedAt: now,
+                  },
+                },
+              ]
+            : []),
+          ...(mode === "delivery-message"
+            ? [
+                {
+                  id: EventId.make(`legacy-message-event-${mode}`),
+                  type: "message.updated" as const,
+                  threadId,
+                  runId,
+                  occurredAt: now,
+                  payload: {
+                    id: MessageId.make(`legacy-message-${mode}`),
+                    threadId,
+                    runId,
+                    nodeId: rootNodeId,
+                    role: "user" as const,
+                    text: "Previously delivered",
+                    attachments: [],
+                    streaming: false,
+                    createdBy: "agent" as const,
+                    creationSource: "server" as const,
+                    createdAt: now,
+                    updatedAt: now,
+                    delegatedCompletion: {
+                      parentRunId: runId,
+                      generation: 1,
+                      taskIds: legacyTaskIds,
+                    },
+                  },
+                },
+              ]
+            : []),
+          ...(mode === "settled"
+            ? [
+                {
+                  id: EventId.make(`legacy-settle-${mode}`),
+                  type: "thread.metadata-updated" as const,
+                  threadId,
+                  occurredAt: now,
+                  payload: {
+                    ...before.thread,
+                    settledOverride: "settled" as const,
+                    settledAt: now,
+                  },
+                },
+              ]
+            : []),
+        ],
+      });
+      if (
+        ["ack-history", "delivered-history", "disposed-history", "history-limit"].includes(mode)
+      ) {
+        const store = yield* EventStore.EventStoreV2;
+        const terminalTask = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+          (task) => task.id === child.taskId,
+        )!;
+        const historicalState =
+          mode === "ack-history"
+            ? ("acknowledged" as const)
+            : mode === "delivered-history"
+              ? ("delivered" as const)
+              : ("disposed" as const);
+        // Model an old projection overwrite while retaining the original persisted delivery evidence.
+        yield* store.append({
+          events: Array.from({ length: mode === "history-limit" ? 257 : 1 }, (_, index) => ({
+            id: EventId.make(`legacy-history-${mode}-${index}`),
+            type: "subagent.updated" as const,
+            threadId,
+            runId,
+            nodeId: child.taskId,
+            occurredAt: now,
+            payload: {
+              ...terminalTask,
+              ...(mode === "history-limit"
+                ? {}
+                : { completionDelivery: { state: historicalState, observedByRunId: runId } }),
+            },
+          })),
+        });
+      }
+      if (mode === "multiple") {
+        const sibling = yield* seedRestartCancelledChild({
+          parentThreadId: threadId,
+          projectId,
+          parentRunId: runId,
+          rootNodeId,
+          name: `legacy-${mode}-sibling`,
+          completionWake: "settled_only",
+          continuationPending: false,
+          runStatus: "completed",
+          now,
+        });
+        const snapshot = yield* orchestrator.getThreadProjection(threadId);
+        const siblingTask = snapshot.subagents.find((task) => task.id === sibling.taskId)!;
+        const transfer = snapshot.contextTransfers[0]!;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("legacy-multiple-task"),
+              type: "subagent.updated",
+              threadId,
+              runId,
+              nodeId: sibling.taskId,
+              occurredAt: now,
+              payload: {
+                ...siblingTask,
+                status: "completed",
+                result: "second legacy result",
+                completedAt: now,
+              },
+            },
+            {
+              id: EventId.make("legacy-multiple-transfer-event"),
+              type: "context-transfer.created",
+              threadId,
+              runId,
+              occurredAt: now,
+              payload: {
+                ...transfer,
+                id: ContextTransferId.make("legacy-multiple-transfer"),
+                sourceThreadId: sibling.childThreadId,
+                sourcePoint: { threadId: sibling.childThreadId, runId: sibling.childRunId },
+              },
+            },
+          ],
+        });
+        legacyTaskIds.push(sibling.taskId);
+      }
+      const seeded = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        seeded.subagents.find((task) => task.id === child.taskId)?.completionDelivery?.state,
+        state,
+      );
+      assert.equal(
+        seeded.contextTransfers[0]?.sourcePoint.runId,
+        mode === "missing-run" ? undefined : child.childRunId,
+      );
+      if (mode === "parent-finish") {
+        const afterSequence = yield* sink.latestSequence();
+        yield* sink.write({
+          events: [
+            {
+              ...runEvent({ threadId, runId, ordinal: 1, status: "completed", now }),
+              payload: { ...parent, status: "completed", completedAt: now },
+            },
+          ],
+        });
+        yield* sink.stream({ afterSequence, eventType: "subagent.updated" }).pipe(
+          Stream.filter(
+            (stored) =>
+              stored.event.type === "subagent.updated" &&
+              stored.event.payload.id === child.taskId &&
+              stored.event.payload.completionDelivery?.state === "claimed",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+      } else yield* orchestrator.recoverDelegatedTasks;
+      const recovered = yield* orchestrator.getThreadProjection(threadId);
+      const positive = mode === "restart" || mode === "parent-finish" || mode === "multiple";
+      assert.equal(
+        recovered.subagents.find((task) => task.id === child.taskId)?.completionDelivery?.state,
+        positive ? "claimed" : state,
+      );
+      for (const sibling of seeded.subagents.filter((task) => !legacyTaskIds.includes(task.id))) {
+        assert.deepEqual(
+          recovered.subagents.find((task) => task.id === sibling.id),
+          sibling,
+        );
+      }
+      assert.deepEqual(recovered.contextTransfers, seeded.contextTransfers);
+      if (!positive) {
+        assert.deepEqual(recovered.runs, seeded.runs);
+        return;
+      }
+      assert.deepEqual(
+        recovered.runs.find((run) => run.id === runId)?.delegatedCompletion?.delivery?.taskIds,
+        legacyTaskIds,
+      );
+      yield* orchestrator.recoverDelegatedTasks;
+      const repeated = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(repeated.runs, recovered.runs);
+      assert.deepEqual(repeated.subagents, recovered.subagents);
+      assert.deepEqual(repeated.contextTransfers, recovered.contextTransfers);
+    }),
+  );
+
   it.effect(
     "interrupting a completion wake disposes both cohorts without reviving them on late results",
     () =>
@@ -3027,14 +3502,24 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     }),
   );
 
-  it.effect.each(["a background command", "a nested subagent"] as const)(
+  const childSettlementBlockers = [
+    "a background command",
+    "a nested subagent",
+    "a follow-up nested subagent",
+  ] as const;
+  it.effect.each(childSettlementBlockers)(
     "finalizes a child whose run ended before %s settled",
     (blocker) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
-        const key = blocker === "a background command" ? "command" : "nested";
+        const key =
+          blocker === "a background command"
+            ? "command"
+            : blocker === "a follow-up nested subagent"
+              ? "followup"
+              : "nested";
         const threadId = ThreadId.make(`late-settle-parent-${key}`);
         const runId = RunId.make(`late-settle-parent-run-${key}`);
         const rootNodeId = NodeId.make(`late-settle-parent-root-${key}`);
@@ -3084,7 +3569,13 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
                       relationshipToParent: "subagent",
                       rootThreadId: threadId,
                     },
-                    forkedFrom: { type: "node", nodeId: taskId },
+                    forkedFrom: {
+                      type: "node",
+                      nodeId:
+                        blocker === "a follow-up nested subagent" && name === "blocked"
+                          ? NodeId.make("original-task")
+                          : taskId,
+                    },
                     createdAt: now,
                     updatedAt: now,
                     archivedAt: null,
@@ -3126,7 +3617,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
                     updatedAt: now,
                   },
                 },
-                run,
+                { ...run, payload: { ...run.payload, delegatedTaskId: taskId } },
               ],
             });
             return { task: { id: taskId }, childThreadId, run: run.payload };
@@ -3219,7 +3710,13 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
             status: "completed",
             now,
           }),
-          payload: { ...child.run, status: "completed" as const, startedAt: now, completedAt: now },
+          payload: {
+            ...child.run,
+            delegatedTaskId: child.task.id,
+            status: "completed" as const,
+            startedAt: now,
+            completedAt: now,
+          },
         });
 
         const beforeEnd = yield* sink.latestSequence();

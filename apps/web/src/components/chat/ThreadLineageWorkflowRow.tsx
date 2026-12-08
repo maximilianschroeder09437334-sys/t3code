@@ -6,7 +6,7 @@ import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@t3
 import { ChevronDownIcon, SquareIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { AgentElapsed } from "./AgentElapsed";
+import { AgentElapsed, AgentFinished } from "./AgentElapsed";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadRelationshipIcon } from "./ThreadRelationshipIcon";
@@ -83,7 +83,11 @@ function WorkflowMemberRow({
           <span className="sr-only">{member.status}</span>
           {member.startedAt ? (
             <span className="shrink-0 text-2xs font-normal tabular-nums text-muted-foreground">
-              <AgentElapsed agent={member} />
+              {["completed", "failed", "cancelled", "interrupted"].includes(member.status) ? (
+                <AgentFinished completedAt={member.completedAt} />
+              ) : (
+                <AgentElapsed agent={member} />
+              )}
             </span>
           ) : null}
         </TooltipTrigger>
@@ -96,7 +100,13 @@ function WorkflowMemberRow({
             provider={provider}
             providers={providers}
             driver={driver}
-            elapsed={<AgentElapsed agent={member} />}
+            elapsed={
+              ["completed", "failed", "cancelled", "interrupted"].includes(member.status) ? (
+                <AgentFinished completedAt={member.completedAt} />
+              ) : (
+                <AgentElapsed agent={member} />
+              )
+            }
             status={member.status}
             result={member.result ?? member.error}
             progress={member.progress}
@@ -130,7 +140,13 @@ export function ThreadLineageWorkflowRow({
   readonly stopping: boolean;
   readonly stopDisabled: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [manuallyExpanded, setExpanded] = useState(false);
+  const expanded =
+    manuallyExpanded ||
+    group.phases.some((phase) => phase.state === "running") ||
+    group.unphasedMembers.some((member) =>
+      ["pending", "running", "waiting"].includes(member.status),
+    );
   const [phaseOpen, setPhaseOpen] = useState<ReadonlyMap<number, boolean>>(() => new Map());
   const label = group.workflow.workflowName ?? group.workflow.title;
   const phases = group.phases.filter((phase) => phase.members.length > 0);
@@ -185,7 +201,7 @@ export function ThreadLineageWorkflowRow({
       {expanded ? (
         <ul className="m-0 list-none p-0 ps-6.5">
           {phases.map((phase) => {
-            const open = phaseOpen.get(phase.index) ?? phase.state === "running";
+            const open = phase.state === "running" || (phaseOpen.get(phase.index) ?? false);
             const status = phaseStatusLabel(phase);
             return (
               <li key={phase.index}>

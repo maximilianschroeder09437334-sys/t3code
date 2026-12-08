@@ -392,9 +392,33 @@ export function selectThreadRelationshipShells(
   const current = threads.find((thread) => thread.id === threadId);
   const currentParentId = current === undefined ? null : shellParentThreadId(current);
   if (currentParentId !== null) named.add(currentParentId);
-  return threads.filter(
-    (thread) => named.has(thread.id) || shellParentThreadId(thread) === threadId,
-  );
+  const children = new Map<string, OrchestrationV2ThreadShell[]>();
+  for (const thread of threads) {
+    const parent = shellParentThreadId(thread);
+    if (parent === null) continue;
+    const list = children.get(parent) ?? [];
+    list.push(thread);
+    children.set(parent, list);
+  }
+  const byId = new Map<string, OrchestrationV2ThreadShell>();
+  for (const thread of threads) {
+    if (!byId.has(thread.id)) byId.set(thread.id, thread);
+  }
+  const queue = [...named];
+  for (let index = 0; index < queue.length; index++) {
+    const shell = byId.get(queue[index]!);
+    const parent = shell === undefined ? null : shellParentThreadId(shell);
+    if (parent !== null && !named.has(parent)) {
+      named.add(parent);
+      queue.push(parent);
+    }
+    for (const child of children.get(queue[index]!) ?? []) {
+      if (named.has(child.id)) continue;
+      named.add(child.id);
+      queue.push(child.id);
+    }
+  }
+  return [...byId.values()].filter((thread) => named.has(thread.id));
 }
 
 const relationshipShellsAtomFamily = Atom.family((key: string) => {

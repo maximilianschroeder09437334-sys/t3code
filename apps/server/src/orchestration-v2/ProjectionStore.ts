@@ -3966,6 +3966,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 WHERE CASE WHEN json_valid(payload_json)
                   THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'
                   ELSE 0 END
+                UNION
+                SELECT task.thread_id FROM orchestration_v2_projection_subagents AS task
+                WHERE (completion_delivery_state = 'pending' OR (
+                  completion_delivery_state IS NULL
+                  AND json_extract(task.payload_json, '$.result') IS NOT NULL
+                  AND EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_context_transfers AS transfer
+                    WHERE transfer.target_thread_id = task.thread_id
+                      AND transfer.source_thread_id = task.child_thread_id
+                      AND transfer.target_run_id = task.run_id
+                      AND transfer.type = 'subagent_result'
+                  )
+                ))
+                  AND status IN ('completed', 'failed', 'cancelled', 'interrupted')
+                  AND CASE WHEN json_valid(payload_json)
+                    THEN json_extract(payload_json, '$.origin') = 'app_owned'
+                    ELSE 0 END
               `;
             case "subagent-results":
               return sql`

@@ -140,10 +140,7 @@ function workflowMembersToRuntime(
     const failed = status === "failed";
     const startedAt = isoFromEpochMillis(agent.startedAt);
     const completedAt = isTerminalSubagentStatus(status)
-      ? (isoFromEpochMillis(agent.completedAt) ??
-        (agent.startedAt !== undefined && agent.durationMs !== undefined
-          ? isoFromEpochMillis(agent.startedAt + agent.durationMs)
-          : coordinator.completedAt))
+      ? isoFromEpochMillis(agent.completedAt)
       : null;
     return {
       ...coordinator,
