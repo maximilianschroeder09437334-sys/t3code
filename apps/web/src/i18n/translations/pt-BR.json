@@ -9587,13 +9587,6 @@
   "e250dd3ecc9f364a": ["Abrir a thread principal: ", ["title"]],
   "8db02b98d4297404": ["Ações da thread ", ["title"]],
   "3a36fe383011f9c0": "Conversas anteriores",
-  "6776c8c65bce6d94": [
-    "Nova thread em ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "618698958b0620de": [
     "Iniciada por um agente em ",
     {
@@ -22104,12 +22097,9 @@
   "ed6d7d499e49f776": ", trabalhando",
   "e2d530b6975f1016": "Dispensar aviso de atualização do provedor",
   "3cef7762c22f5fb1": "Dispensar até o status do provedor mudar",
-  "689aaab6a2ebc383": ["Nova thread (", ["shortcut"], ")"],
   "ec7b0cdfbad3781b": "Pesquisas recentes",
   "864ca44018ff0359": "Limpar histórico de pesquisa",
   "fb3e47fd490abb12": "Limpar pesquisa de threads",
-  "dc86c8aff6df73a3": ["Nova thread no projeto atual: Shift+clique (", ["shortcut"], ")"],
-  "632c589328065f7f": "Nova thread no projeto atual: Shift+clique",
   "0470729a34dd357e": [
     "Usando ",
     ["usage"],

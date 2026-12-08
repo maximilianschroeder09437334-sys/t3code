@@ -25,14 +25,7 @@ export function installSidebarTree(root: HTMLElement) {
   const visibleRows = () =>
     Array.from(root.querySelectorAll<HTMLElement>(ROW)).filter(isVisibleRow);
 
-  const ownerRow = (element: HTMLElement) => {
-    const row = element.closest<HTMLElement>(ROW);
-    if (row) return row;
-    const linked = element.dataset.sidebarActionFor;
-    return linked
-      ? root.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(linked)}"]`)
-      : null;
-  };
+  const ownerRow = (element: HTMLElement) => element.closest<HTMLElement>(ROW);
 
   const focusRow = (row: HTMLElement) => {
     // Revealing before focusing also materializes content-visibility:auto descendants.
