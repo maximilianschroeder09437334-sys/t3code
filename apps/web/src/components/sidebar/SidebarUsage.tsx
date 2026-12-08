@@ -64,14 +64,15 @@ function UsageRow({
     ? resetMarkerFor(single.window, plan, single.account.limits.resetCredits, now)
     : null;
   const driverName = driver === "codex" ? "Codex" : driver === "claudeAgent" ? "Claude" : driver;
-  // "Weekly · Fable" reads "Fable Weekly" so a truncated narrow sidebar still tells the rows apart.
+  // "Weekly · Fable" reads "Fable Weekly".
   const [base, scope] = window.label.split(" · ", 2);
   const label = `${driverName} ${scope ? `${scope} ${base}` : window.label}`;
   return (
     <div className={cn("flex min-w-0 flex-col gap-1", marker && "pb-5")}>
-      <div className="flex justify-between gap-2 text-xs">
+      {/* A label too long to share the line keeps its full text; the reset and percent drop below. */}
+      <div className="flex flex-wrap justify-between gap-x-2 text-xs">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={`truncate ${classes.label}`}>{label}</span>
+          <span className={classes.label}>{label}</span>
           {credits > 0 ? (
             <span
               role="img"
@@ -89,7 +90,7 @@ function UsageRow({
             </span>
           ) : null}
         </span>
-        <span className="shrink-0 tabular-nums">
+        <span className="ml-auto shrink-0 tabular-nums">
           {reset === undefined ? "" : `${formatDuration(reset - now)} / `}
           {Math.round(window.remainingPercent)}%{stale ? " stale" : ""}
         </span>
