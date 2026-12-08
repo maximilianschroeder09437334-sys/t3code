@@ -255,7 +255,7 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
   });
 
   /** Wake connections on network path changes; online/offline misses Wi-Fi-to-cellular moves. */
-  const networkPathChanges: Stream.Stream<"network-changed"> = Stream.callback((queue) =>
+  const networkPathChanges: Stream.Stream<"network-path-changed"> = Stream.callback((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         let active = true;
@@ -263,7 +263,7 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
         const record = (state: Network.NetworkState) => {
           const type = state.isConnected === true ? state.type : undefined;
           if (previous !== undefined && type !== undefined && type !== previous) {
-            Queue.offerUnsafe(queue, "network-changed");
+            Queue.offerUnsafe(queue, "network-path-changed");
           }
           previous = type ?? previous;
         };
