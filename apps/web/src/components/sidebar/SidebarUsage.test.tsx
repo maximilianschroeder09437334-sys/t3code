@@ -136,7 +136,7 @@ describe("offline sidebar usage fixture", () => {
     state.settings = { usageResetPlans: {} };
     expect(html.match(/data-testid="reset-marker"/g)).toHaveLength(1);
     expect(html.indexOf("Codex Weekly<")).toBeLessThan(html.indexOf("reset-marker"));
-    expect(html.indexOf("reset-marker")).toBeLessThan(html.indexOf("Codex Weekly · Fable"));
+    expect(html.indexOf("reset-marker")).toBeLessThan(html.indexOf("Codex Fable Weekly<"));
     expect(html.match(/1 reset credit banked/g)).toHaveLength(2);
   });
   it("shows no floating surface when no usage windows are reported", () => {

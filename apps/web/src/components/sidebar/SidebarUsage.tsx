@@ -63,13 +63,15 @@ function UsageRow({
   const marker = single
     ? resetMarkerFor(single.window, plan, single.account.limits.resetCredits, now)
     : null;
+  const driverName = driver === "codex" ? "Codex" : driver === "claudeAgent" ? "Claude" : driver;
+  // "Weekly · Fable" reads "Fable Weekly" so a truncated narrow sidebar still tells the rows apart.
+  const [base, scope] = window.label.split(" · ", 2);
+  const label = `${driverName} ${scope ? `${scope} ${base}` : window.label}`;
   return (
     <div className={cn("flex min-w-0 flex-col gap-1", marker && "pb-5")}>
       <div className="flex justify-between gap-2 text-xs">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={`truncate ${classes.label}`}>
-            {`${driver === "codex" ? "Codex" : driver === "claudeAgent" ? "Claude" : driver} ${window.label}`}
-          </span>
+          <span className={`truncate ${classes.label}`}>{label}</span>
           {credits > 0 ? (
             <span
               role="img"
