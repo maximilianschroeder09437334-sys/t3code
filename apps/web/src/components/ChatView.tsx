@@ -4181,7 +4181,8 @@ export default function ChatView(props: ChatViewProps) {
                       data-home-composer-shell-wrapper={homeComposerOnly ? "true" : undefined}
                     >
                       <ComposerSurface.Shell
-                        contextRow={showComposerContextStrip}
+                        // Home's shell is static, so the card paints the glass itself.
+                        contextRow={showComposerContextStrip || homeComposerOnly}
                         data-home-composer-shell={homeComposerOnly ? "true" : undefined}
                         className={homeComposerOnly ? "max-w-3xl" : undefined}
                       >
