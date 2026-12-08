@@ -42,7 +42,7 @@ export function ReadyApkBanner(props: { readonly environmentId: EnvironmentId })
         onPress={update}
         hitSlop={8}
       >
-        <Text className="font-t3-medium text-sm text-info-foreground">
+        <Text className="font-t3-medium text-sm text-primary-text">
           {progress === null ? gt`Update` : gt`Updating…`}
         </Text>
       </Pressable>

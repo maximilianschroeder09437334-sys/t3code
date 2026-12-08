@@ -45,7 +45,7 @@ export function ReadyUpdateBanner(props: {
         onPress={install}
         hitSlop={8}
       >
-        <Text className="font-t3-medium text-sm text-info-foreground">
+        <Text className="font-t3-medium text-sm text-primary-text">
           {installing ? gt`Installing…` : gt`Install`}
         </Text>
       </Pressable>
