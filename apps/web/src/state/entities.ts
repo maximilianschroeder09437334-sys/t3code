@@ -2,6 +2,7 @@ import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
 import { useAtomValue } from "@effect/atom-react";
+import { useEffect } from "react";
 import type {
   EnvironmentProject,
   EnvironmentThread,
@@ -48,7 +49,7 @@ import {
   allEnvironmentProjectSnapshotsReadyAtom,
   allEnvironmentShellsBootstrappedAtom,
 } from "./shell";
-import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
 import { m } from "../i18n/messages";
 
@@ -176,6 +177,13 @@ const EMPTY_PREDECESSORS_ATOM = Atom.make<ReadonlyArray<ThreadPredecessorEntry>>
 export function useThreadPredecessors(
   ref: ScopedThreadRef | null,
 ): ReadonlyArray<ThreadPredecessorEntry> {
+  const environmentId = ref?.environmentId ?? null;
+  const threadId = ref?.threadId ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the open thread's older predecessors, which the shell leaves out, in the thread family registry
+  useEffect(() => {
+    if (environmentId === null || threadId === null) return;
+    return threadFamilies.mountPredecessors(appAtomRegistry, environmentId, threadId);
+  }, [environmentId, threadId]);
   return useAtomValue(ref === null ? EMPTY_PREDECESSORS_ATOM : threadPredecessorsAtom(ref));
 }
 

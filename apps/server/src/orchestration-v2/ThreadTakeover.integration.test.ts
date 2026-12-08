@@ -2521,6 +2521,16 @@ it.layer(layerTest)("thread takeover display (WP4)", (it) => {
       }
       assert.sameMembers(yield* familyIds(s.predecessor), [s.predecessor], "familyOf P");
       assert.sameMembers(yield* familyIds(s.successor), [s.successor], "familyOf S");
+      // The header's predecessors read: the whole chain before T, even rows a shell trims.
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const predecessors = yield* store.getShellSnapshot({
+        location: "active",
+        predecessorsOf: t,
+      });
+      assert.sameMembers(
+        predecessors.threads.map((shell) => shell.id),
+        [s.predecessor, s.successor],
+      );
     }),
   );
 

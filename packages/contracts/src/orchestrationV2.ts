@@ -5132,6 +5132,11 @@ export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2Subscribe
 
 export const OrchestrationV2GetThreadFamilyInput = Schema.Struct({
   threadId: ThreadId,
+  /**
+   * Instead of the family, read the earlier threads of this thread's successor chain, which a
+   * snapshot without older settled threads leaves out. Older servers answer with the family.
+   */
+  predecessorsOnly: Schema.optionalKey(Schema.Boolean),
   compactShell: Schema.optionalKey(Schema.Boolean),
   compactIds: Schema.optionalKey(Schema.Boolean),
 });

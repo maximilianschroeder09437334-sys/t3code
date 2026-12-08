@@ -641,6 +641,11 @@ export interface ShellSnapshotOptions {
    * deleted: forks keep a deleted source's root.
    */
   readonly familyOf?: ThreadId;
+  /**
+   * Only the earlier threads of this thread's successor chain: those whose `supersededBy` walk
+   * reaches it. Archived and deleted threads end a branch, as in the clients' walk.
+   */
+  readonly predecessorsOf?: ThreadId;
   readonly worktreePath?: string;
   readonly threadIds?: ReadonlyArray<ThreadId>;
 }
@@ -11019,6 +11024,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         AND ${displayFamilyKey(sql.literal("member.thread_id"))} = (SELECT key FROM family)
     )`;
 
+    // Materialized, so the walk scans the thread table once however long the chain is.
+    const inPredecessorChain = (headId: ThreadId) => sql`t.thread_id IN (
+      WITH RECURSIVE superseded(thread_id, successor_id) AS MATERIALIZED (
+        SELECT thread_id, json_extract(payload_json, '$.supersededBy.threadId')
+        FROM orchestration_v2_projection_threads
+        WHERE archived_at IS NULL AND deleted_at IS NULL
+          AND CASE WHEN json_valid(payload_json)
+            THEN json_extract(payload_json, '$.supersededBy.threadId') END IS NOT NULL
+      ),
+      chain(thread_id) AS (
+        SELECT ${headId}
+        UNION
+        SELECT superseded.thread_id
+        FROM chain JOIN superseded ON superseded.successor_id = chain.thread_id
+      )
+      SELECT thread_id FROM chain WHERE thread_id <> ${headId}
+    )`;
+
     /**
      * The in-memory sender walk from the run whose payload is `run`: hook and usage-limit
      * continuations back to the run a message started, then that message's sender, one
@@ -11105,6 +11128,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         projectId,
         unsettledOnly = false,
         familyOf,
+        predecessorsOf,
         worktreePath,
         threadIds,
         listedOnly = false,
@@ -11360,6 +11384,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ? sql` AND json_extract(t.payload_json, '$.settledAt') IS NULL AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'`
                 : sql``
             }${familyOf === undefined ? sql`` : sql` AND ${inDisplayFamily(familyOf)}`}${
+              predecessorsOf === undefined ? sql`` : sql` AND ${inPredecessorChain(predecessorsOf)}`
+            }${
               worktreePath === undefined
                 ? sql``
                 : // Matches orchestration_v2_projection_threads_worktree_path_key_idx, so this never
