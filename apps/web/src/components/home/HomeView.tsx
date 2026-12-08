@@ -1102,7 +1102,9 @@ function HomeProjectPicker({
         className="max-w-48 min-w-0"
       >
         <ProjectFavicon project={selected} className="size-4 shrink-0" />
-        <span className="truncate">{selectedIsScratch ? gt`No project` : selected.title}</span>
+        <span className="truncate @max-[480px]/composer-surface:hidden">
+          {selectedIsScratch ? gt`No project` : selected.title}
+        </span>
       </ComboboxTrigger>
       <ComboboxPopup side="top" align="start" className="w-72 overflow-hidden">
         <ComboboxSearchInput
