@@ -832,7 +832,7 @@ const finishRun = Effect.fn("cli.thread.finishRun")(function* (
 
 const titleGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-export const titleFromMessage = (message: string) => {
+const titleFromMessage = (message: string) => {
   const firstLine =
     message
       .trim()

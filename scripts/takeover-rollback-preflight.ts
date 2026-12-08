@@ -1,3 +1,4 @@
+// @effect-diagnostics globalConsole:off globalDate:off - Plain Node script, no Effect runtime.
 // Takeover rollback preflight: `node scripts/takeover-rollback-preflight.ts <state.sqlite>`.
 // Run it on a copy of the state database (with its -wal file) before rolling desktop .24 back to
 // .23. Opens the file read-only, prints every blocker as JSON, and exits 0 when rollback is

@@ -1,3 +1,4 @@
+// @effect-diagnostics globalConsole:off nodeBuiltinImport:off - Plain Node script, no Effect runtime.
 // Waiting display compat gate: `node scripts/waiting-display-compat-gate.ts [baselineRef]`. Runs the
 // new/old client and server fixture checks against a temporary detached baseline worktree in the
 // OS temp dir; the worktree and fixtures are removed afterwards. Every child process is hidden.

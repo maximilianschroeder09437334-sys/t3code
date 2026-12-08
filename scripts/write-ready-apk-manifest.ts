@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off
 // Marks a built Android APK as the one the phone app offers as "Update available".
 // It copies the APK into the folder named by T3CODE_SAFE_UPDATE_READY_APK_DIR (or --dir), which
 // the server only offers APKs from, and writes `ready-apk.json` beside it.

@@ -1,3 +1,4 @@
+// @effect-diagnostics globalConsole:off nodeBuiltinImport:off - Plain Node script, no Effect runtime.
 // `node scripts/takeover-compat-gate-23.ts [baselineRef]`: takeover vs desktop .23 (cc15112571) on
 // fixtures only (never the live database), in a temporary baseline worktree removed afterwards:
 // wire decode both ways, then .23 state on .24, the rollback preflight, and .24 state on .23.

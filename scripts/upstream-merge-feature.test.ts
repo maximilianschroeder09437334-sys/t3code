@@ -304,7 +304,7 @@ describe("applyFeature", () => {
     const repo = makeRepo();
     try {
       withBase(repo, { "a.txt": "one\n" });
-      const [x, y, z] = onUp(repo, () => {
+      const [x = "", y = "", z = ""] = onUp(repo, () => {
         repo.write("x.txt", "x\n");
         const first = repo.commit("feat: x (#30)");
         repo.write("y.txt", "y\n");

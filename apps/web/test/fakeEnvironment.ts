@@ -19,7 +19,6 @@ import {
   WS_METHODS,
   WsRpcGroup,
   type VcsStatusStreamEvent,
-  type AssetCreateUrlResult,
   type ModelSelection,
   type OrchestrationProjectShell,
   type OrchestrationV2Command,
@@ -415,7 +414,6 @@ let pendingDispatches: Array<{
   readonly command: OrchestrationV2Command;
   readonly reply: Deferred.Deferred<{ sequence: number }, OrchestrationV2DispatchCommandError>;
 }> = [];
-let pendingAssetUrls: Array<Deferred.Deferred<AssetCreateUrlResult>> = [];
 let sequence = 1;
 const configSnapshot = () => ({
   version: 1 as const,
@@ -494,13 +492,6 @@ const handlers: Record<string, (input: never) => unknown> = {
         OrchestrationV2DispatchCommandError
       >();
       pendingDispatches.push({ command, reply });
-      return Deferred.await(reply);
-    }),
-  // Held like any other unanswered call, until `answerAssetUrls`.
-  [WS_METHODS.assetsCreateUrl]: () =>
-    Effect.suspend(() => {
-      const reply = Deferred.makeUnsafe<AssetCreateUrlResult>();
-      pendingAssetUrls.push(reply);
       return Deferred.await(reply);
     }),
   [WS_METHODS.subscribeTerminalMetadata]: () =>
@@ -682,7 +673,6 @@ export function installFakeEnvironment(
       projects = [project];
       holdCommand = () => false;
       pendingDispatches = [];
-      pendingAssetUrls = [];
       publishSnapshots();
     },
   };
@@ -709,21 +699,6 @@ export async function acceptPendingCommand(): Promise<void> {
   const pending = pendingDispatches.shift();
   if (!pending) throw new Error("No pending command");
   await Effect.runPromise(Deferred.succeed(pending.reply, { sequence: sequence + 1 }));
-}
-
-export function hasPendingAssetUrl(): boolean {
-  return pendingAssetUrls.length > 0;
-}
-
-/** Answers every held asset URL request, as a server that still has the file. */
-export async function answerAssetUrls(): Promise<void> {
-  const replies = pendingAssetUrls;
-  pendingAssetUrls = [];
-  for (const reply of replies) {
-    await Effect.runPromise(
-      Deferred.succeed(reply, { relativeUrl: "/api/assets/fake", expiresAt: 4_102_444_800_000 }),
-    );
-  }
 }
 
 /** Commands the app dispatched to the environment, oldest first. */

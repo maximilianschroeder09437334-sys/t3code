@@ -1,3 +1,4 @@
+// @effect-diagnostics globalConsole:off globalDate:off globalTimers:off - Plain Node script, no Effect runtime.
 // Prunes a LIVE statev2.sqlite while T3 runs: short batched transactions, no VACUUM, no file swaps. Re-runnable.
 // node scripts/prune-statev2-online.ts <statev2.sqlite> [--dry-run] [--events] (tuning flags: see parseArgs)
 // Freed pages are reused, so the file stops growing; shrinking it stays offline (cleanup-statev2-db.ts).
