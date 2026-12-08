@@ -1,3 +1,4 @@
+import { comparisonCostChart } from "@t3tools/shared/usageComparison";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import type { UsageProviderKind } from "@t3tools/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -555,6 +556,62 @@ export function UsageProviderChart({
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+export function UsageComparisonCostChart({
+  days,
+}: {
+  readonly days: import("@t3tools/contracts").UsageComparison["days"];
+}) {
+  const { groups, max, daysPerGroup } = comparisonCostChart(days);
+  return (
+    <div
+      className="grid gap-2 border-t pt-3 text-xs text-muted-foreground"
+      role="group"
+      aria-label="API-equivalent cost comparison"
+    >
+      <p>
+        {daysPerGroup === 1
+          ? "Daily costs"
+          : `Costs summed in groups of up to ${daysPerGroup} days; unknown days make the group unavailable.`}
+      </p>
+      {groups.map((group) => (
+        <div
+          key={group.periodBStart}
+          className="grid grid-cols-[minmax(9rem,auto)_minmax(0,1fr)] gap-2"
+        >
+          <span className="self-center tabular-nums">
+            A {group.periodAStart}–{group.periodAEnd}
+            <br />B {group.periodBStart}–{group.periodBEnd}
+          </span>
+          <div className="grid gap-1">
+            {(["A", "B"] as const).map((period) => {
+              const cost = period === "A" ? group.periodA : group.periodB;
+              return (
+                <div key={period} className="flex items-center gap-2">
+                  <span className="w-3">{period}</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded bg-muted">
+                    {cost === null ? null : (
+                      <div
+                        className={cn(
+                          "h-full rounded",
+                          period === "A" ? "bg-muted-foreground/50" : "bg-primary",
+                        )}
+                        style={{ width: `${max === 0 ? 0 : (cost / max) * 100}%` }}
+                      />
+                    )}
+                  </div>
+                  <span className="w-20 text-right tabular-nums">
+                    {cost === null ? "Not available" : formatUsd(cost)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

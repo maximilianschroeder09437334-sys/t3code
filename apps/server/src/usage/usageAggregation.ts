@@ -13,7 +13,7 @@ import { EMPTY_TOTALS, type UsageRecord } from "@t3tools/provider-core/server/us
 import { cacheSavingsUsd, lookupRate, priceUsage, type RateTable } from "./usagePricing.ts";
 
 // en-CA gives ISO-ordered parts in the requested zone; Date getters are host-local.
-function makeDayFormatter(timeZone: string): (timestampMs: number) => string {
+export function makeDayFormatter(timeZone: string): (timestampMs: number) => string {
   let format: Intl.DateTimeFormat;
   try {
     format = new Intl.DateTimeFormat("en-CA", {
@@ -72,6 +72,7 @@ export interface AggregateOptions {
   readonly modelAliases?: ReadonlyMap<string, string>;
   readonly rateModel?: (provider: UsageRecord["provider"], model: string) => string | undefined;
   readonly modelFilter?: UsageModelFilter;
+  readonly providerFilter?: ReadonlySet<UsageRecord["provider"]>;
   readonly resolution?: UsageResolution;
   readonly sinceTimeMs?: number;
   readonly untilTimeMs?: number;
@@ -105,7 +106,12 @@ export function resolveModelAliases(
 }
 
 /** Matches original IDs, so an alias cannot pull excluded usage into a kept model. */
-function keepsUsageRecord(filter: UsageModelFilter | undefined, record: UsageRecord): boolean {
+function keepsUsageRecord(
+  filter: UsageModelFilter | undefined,
+  providerFilter: ReadonlySet<UsageRecord["provider"]> | undefined,
+  record: UsageRecord,
+): boolean {
+  if (providerFilter !== undefined && !providerFilter.has(record.provider)) return false;
   if (filter === undefined) return true;
   const model = record.model.trim();
   const matches = (selector: UsageModelSelector) =>
@@ -208,6 +214,8 @@ function smallestGrokCopy(held: UsageRecord, copy: UsageRecord): UsageRecord {
 
 interface Contribution {
   record: UsageRecord;
+  readonly contextPath: string;
+  predecessor: Contribution | null;
   /** Null when the first copy fell outside the window. */
   readonly bucket: MutableBucket | null;
 }
@@ -216,6 +224,10 @@ interface Contribution {
 export class UsageAggregator {
   readonly #buckets = new Map<string, MutableBucket>();
   readonly #seen = new Map<string, Contribution>();
+  readonly #orderedContributions: Contribution[] = [];
+  // A copied request still advances its own file's history even when its totals are deduplicated.
+  // File + provider + session keeps forks, sidechains and interleaved sessions separate.
+  readonly #previousByHistory = new Map<string, Contribution>();
   readonly #toDay: (timestampMs: number) => string;
   readonly #hourlyWindow: { readonly sinceTimeMs: number; readonly untilTimeMs: number } | null;
   readonly #options: AggregateOptions;
@@ -246,14 +258,31 @@ export class UsageAggregator {
     }
   }
 
-  add(input: UsageRecord, sourcePath?: string): boolean {
-    if (!keepsUsageRecord(this.#options.modelFilter, input)) return false;
+  add(input: UsageRecord, sourcePath?: string, contextPath = sourcePath ?? ""): boolean {
+    if (!keepsUsageRecord(this.#options.modelFilter, this.#options.providerFilter, input))
+      return false;
     const record = this.#mapModel(input);
+    const historyKey = JSON.stringify([contextPath, record.provider, record.sessionId]);
+    const predecessor = this.#previousByHistory.get(historyKey) ?? null;
     if (record.dedupeKey !== null) {
       const held = this.#seen.get(record.dedupeKey);
       if (held !== undefined) {
         this.#duplicatesDropped += 1;
-        if (held.bucket !== null) {
+        // Repeated content blocks of the same request must never become their own predecessor.
+        if (
+          predecessor !== null &&
+          predecessor !== held &&
+          record.provider === held.record.provider &&
+          record.sessionId === held.record.sessionId &&
+          /[\\/]subagents[\\/]/.test(contextPath) ===
+            /[\\/]subagents[\\/]/.test(held.contextPath) &&
+          (held.predecessor === null ||
+            predecessor.record.timestampMs > held.predecessor.record.timestampMs)
+        ) {
+          held.predecessor = predecessor;
+        }
+        this.#previousByHistory.set(historyKey, held);
+        {
           held.record =
             record.provider === "grok"
               ? smallestGrokCopy(held.record, record)
@@ -264,11 +293,16 @@ export class UsageAggregator {
     }
 
     const bucket = this.#placeInWindow(record, sourcePath ?? "");
-    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket });
+    const contribution: Contribution = { record, bucket, contextPath, predecessor };
+    this.#previousByHistory.set(historyKey, contribution);
+    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, contribution);
     if (bucket === null) {
       this.#outOfWindow += 1;
+      if (this.#toDay(record.timestampMs) < this.#options.sinceDay)
+        this.#orderedContributions.push(contribution);
       return false;
     }
+    this.#orderedContributions.push(contribution);
     // Keyed usage is counted in finish(), once all its copies are merged.
     if (record.dedupeKey === null) this.#accumulate(bucket, record);
     if (record.sessionId.length > 0) bucket.sessions.add(record.sessionId);
@@ -454,6 +488,19 @@ export class UsageAggregator {
       duplicatesDropped: this.#duplicatesDropped,
       outOfWindow: this.#outOfWindow,
     };
+  }
+
+  /** Final merged counted records for server-only derived metrics; never include in RPC responses. */
+  countedRecords(): readonly {
+    readonly record: UsageRecord;
+    readonly contextPath: string;
+    readonly previousRecord: UsageRecord | null;
+  }[] {
+    return this.#orderedContributions.map(({ record, contextPath, predecessor }) => ({
+      record,
+      contextPath,
+      previousRecord: predecessor?.record ?? null,
+    }));
   }
 }
 

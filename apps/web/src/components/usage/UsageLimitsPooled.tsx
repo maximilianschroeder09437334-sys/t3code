@@ -629,6 +629,7 @@ export function UsageLimitsPooled({
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const accounts = collectLimitAccounts(presentations);
   const notices = collectLimitNotices(presentations);
   const externalLinks = collectExternalUsageLinks(presentations);
   return (
@@ -645,6 +646,66 @@ export function UsageLimitsPooled({
           </Fragment>
         ))}
       </SegmentPopoverContext>
+      <section className="flex flex-col gap-3 rounded-xl border p-4">
+        <h2 className="text-sm font-medium">Available resets</h2>
+        {accounts.map((account) => {
+          const credits = account.limits.resetCredits;
+          const rows = credits?.options?.length
+            ? credits.options.map((option) => ({
+                key: option.creditId,
+                count: option.availableCount,
+                scope: option.description || option.label || "Not reported",
+                expiry: option.expiresAt
+                  ? new Date(option.expiresAt).toLocaleString(undefined, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })
+                  : "Not reported",
+              }))
+            : [
+                {
+                  key: account.key,
+                  count: credits?.availableCount,
+                  scope: "Not reported",
+                  expiry: credits?.nextExpiresAt
+                    ? `Next: ${new Date(credits.nextExpiresAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}; other dates not reported`
+                    : "Not reported",
+                },
+              ];
+          return (
+            <div
+              key={account.key}
+              className="grid min-w-0 gap-1 border-t border-border/60 pt-3 text-xs sm:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]"
+            >
+              <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 font-medium">
+                {providerClients.get(account.driver)?.label ?? account.driver}
+                {account.displayName ? (
+                  <span className="text-muted-foreground">· {account.displayName}</span>
+                ) : null}
+                {account.email ? (
+                  <RedactedSensitiveText
+                    value={account.email}
+                    ariaLabel="Toggle account email visibility"
+                    revealTooltip="Click to reveal email"
+                    hideTooltip="Click to hide email"
+                    className="text-muted-foreground"
+                  />
+                ) : null}
+              </span>
+              <div className="grid gap-1 text-muted-foreground">
+                {rows.map((row) => (
+                  <p key={row.key} className="break-words tabular-nums">
+                    {row.count === undefined
+                      ? "Not reported"
+                      : `${row.count} ${row.count === 1 ? "reset" : "resets"}`}{" "}
+                    · {row.scope} · Expires: {row.expiry}
+                  </p>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </section>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
         {({ payload }) =>
           payload ? (

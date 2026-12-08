@@ -14,6 +14,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { mergeUsage } from "@t3tools/shared/usageMerge";
+import { buildUsageComparison } from "./usageCompare.ts";
 import {
   EnvironmentId,
   ProviderDriverKind,
@@ -1416,6 +1417,7 @@ describe("UsageService", () => {
           const unknown = buckets.find((b) => b.model === "muse-unknown");
           assert.strictEqual(unknown?.costSource, "unpriced");
           assert.strictEqual(unknown?.unpricedRecords, 2);
+          assert.isNull(first.contextDays?.find((day) => day.day === "2026-08-01")?.costUsd);
           assert.deepStrictEqual(unknown?.totals, {
             uncachedInputTokens: 60,
             cachedInputTokens: 120,
@@ -1579,6 +1581,191 @@ describe("UsageService", () => {
     }),
   );
 
+  it.effect("preserves unknown daily costs for either service bucket order", () =>
+    Effect.gen(function* () {
+      const { home, settings, transcript } = yield* setup;
+      const line = (id: number, day: string, model: string) =>
+        JSON.stringify({
+          type: "assistant",
+          timestamp: `${day}T10:00:00Z`,
+          requestId: `price-${id}`,
+          sessionId: "prices",
+          message: { id: `message-${id}`, model, usage: { input_tokens: 100, output_tokens: 10 } },
+        });
+      yield* Effect.promise(async () => {
+        await NodeFSP.writeFile(
+          transcript,
+          [
+            line(1, "2026-08-01", "a-unknown"),
+            line(2, "2026-08-02", "a-unknown"),
+            line(3, "2026-08-02", "z-priced"),
+            line(4, "2026-08-03", "a-priced"),
+            line(5, "2026-08-03", "z-unknown"),
+            line(6, "2026-08-04", "a-priced"),
+          ].join("\n") + "\n",
+        );
+        await NodeFSP.mkdir(NodePath.join(home, ".claude", "projects"), { recursive: true });
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* UsageService.make;
+        const result = yield* service.readSummary({
+          timeZone: "UTC",
+          sinceDay: UsageDay.make("2026-08-01"),
+          untilDay: UsageDay.make("2026-08-05"),
+          providerFilter: ["claude"],
+          awaitRefresh: true,
+        });
+        assert.deepStrictEqual(
+          result.buckets.filter((b) => b.day === "2026-08-02").map((b) => b.costSource),
+          ["unpriced", "modelPriced"],
+        );
+        assert.deepStrictEqual(
+          result.buckets.filter((b) => b.day === "2026-08-03").map((b) => b.costSource),
+          ["modelPriced", "unpriced"],
+        );
+        const costs = new Map(result.contextDays?.map((d) => [d.day, d.costUsd]));
+        for (const day of ["2026-08-01", "2026-08-02", "2026-08-03"])
+          assert.isNull(costs.get(day as UsageDay));
+        assert.isAbove(costs.get(UsageDay.make("2026-08-04")) ?? 0, 0);
+        const comparison = buildUsageComparison(result, result, [], []);
+        for (const day of comparison.days.slice(0, 3)) assert.isNull(day.periodA?.costUsd);
+        assert.isAbove(comparison.days[3]?.periodA?.costUsd ?? 0, 0);
+        assert.strictEqual(comparison.days[4]?.periodA?.costUsd, 0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerService({
+            prefix: "daily-price-orders",
+            home,
+            settings,
+            ratesDocument: {
+              "a-priced": { input_cost_per_token: 0.000001, output_cost_per_token: 0.00001 },
+              "z-priced": { input_cost_per_token: 0.000001, output_cost_per_token: 0.00001 },
+            },
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect.each(
+    (["prefix-first", "continued-first"] as const).flatMap((order) =>
+      (
+        [
+          "prefix",
+          "full-copy",
+          "interleaved-session",
+          "disconnected",
+          "sidechain",
+          "sidechain-copy",
+          "merged-predecessor",
+        ] as const
+      ).map((history) => ({ order, history })),
+    ),
+  )("counts midnight context for $history history in $order order", ({ order, history }) =>
+    Effect.gen(function* () {
+      const { home, settings, transcript } = yield* setup;
+      const line = (id: number, timestamp: string, input: number, sessionId = "boundary") =>
+        JSON.stringify({
+          type: "assistant",
+          timestamp,
+          requestId: `boundary-${id}`,
+          sessionId,
+          message: {
+            id: `boundary-message-${id}`,
+            model: "claude-fable-5",
+            usage: { input_tokens: input, output_tokens: 1 },
+          },
+        });
+      const p = line(1, "2026-08-01T23:59:00Z", 120_000);
+      const q = line(2, "2026-08-02T00:01:00Z", 50_000);
+      const alien = line(3, "2026-08-01T23:59:30Z", 10_000, "unrelated-session");
+      const continued =
+        [
+          ...(history === "disconnected" ? [] : [p]),
+          ...(history === "interleaved-session" ? [alien] : []),
+          q,
+        ].join("\n") + "\n";
+      const dir =
+        history === "sidechain"
+          ? NodePath.join(NodePath.dirname(transcript), "boundary", "subagents")
+          : NodePath.dirname(transcript);
+      const paths = yield* Effect.promise(async () => {
+        await NodeFSP.mkdir(dir, { recursive: true });
+        if (history === "sidechain-copy") {
+          await NodeFSP.mkdir(NodePath.join(dir, "first"));
+          await NodeFSP.mkdir(NodePath.join(dir, "second"));
+        } else {
+          await NodeFSP.writeFile(NodePath.join(dir, "first.jsonl"), "");
+          await NodeFSP.writeFile(NodePath.join(dir, "second.jsonl"), "");
+        }
+        // Use the actual filesystem encounter order, as the transcript scanner does.
+        return (await NodeFSP.readdir(dir)).map((name) => NodePath.join(dir, name));
+      });
+      assert.strictEqual(paths.length, 2);
+      const [firstPath, secondPath] = paths as [string, string];
+      const copyPath = (path: string, isContinued: boolean) =>
+        history === "sidechain-copy"
+          ? NodePath.join(path, ...(isContinued ? ["subagents", "copy.jsonl"] : ["main.jsonl"]))
+          : path;
+      const first = copyPath(firstPath, order === "continued-first");
+      const second = copyPath(secondPath, order === "prefix-first");
+      const prefix =
+        history === "full-copy"
+          ? continued
+          : history === "sidechain-copy"
+            ? q + "\n"
+            : history === "merged-predecessor"
+              ? line(1, "2026-08-01T23:59:00Z", 60_000) + "\n"
+              : p + "\n";
+      yield* Effect.promise(async () => {
+        await NodeFSP.mkdir(NodePath.dirname(first), { recursive: true });
+        await NodeFSP.mkdir(NodePath.dirname(second), { recursive: true });
+        await NodeFSP.writeFile(first, order === "prefix-first" ? prefix : continued);
+        await NodeFSP.writeFile(second, order === "prefix-first" ? continued : prefix);
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* UsageService.make;
+        const result = yield* service.readSummary({
+          timeZone: "UTC",
+          sinceDay: UsageDay.make("2026-08-02"),
+          untilDay: UsageDay.make("2026-08-02"),
+          providerFilter: ["claude"],
+          awaitRefresh: true,
+        });
+        assert.strictEqual(result.contextStats?.requests, 1);
+        assert.strictEqual(
+          result.contextStats?.compactionDrops,
+          history === "disconnected" || history === "sidechain" || history === "sidechain-copy"
+            ? 0
+            : 1,
+        );
+        assert.strictEqual(result.contextStats?.contextTokens, 50_000);
+        assert.strictEqual(
+          result.buckets.reduce((sum, bucket) => sum + bucket.records, 0),
+          1,
+        );
+        assert.strictEqual(
+          result.buckets.reduce((sum, bucket) => sum + bucket.totals.uncachedInputTokens, 0),
+          50_000,
+        );
+        assert.strictEqual(
+          result.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0),
+          0.50005,
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerService({
+            prefix: `context-midnight-${order}-${history}`,
+            home,
+            settings,
+            ratesDocument: COPY_RATES,
+          }),
+        ),
+      );
+    }),
+  );
   it.effect("identifies a transcript directory created after the server first read usage", () =>
     Effect.gen(function* () {
       const { home, settings } = yield* setup;
@@ -1616,10 +1803,36 @@ describe("UsageService", () => {
     "reports missing Pi history and skips malformed records without losing valid usage",
     () =>
       Effect.gen(function* () {
-        const { home, settings } = yield* setup;
+        const { home, settings, transcript } = yield* setup;
+        yield* Effect.promise(async () => {
+          await NodeFSP.writeFile(transcript, claudeLine(1, 5));
+          await NodeFSP.mkdir(NodePath.join(home, ".claude", "projects"), { recursive: true });
+        });
         yield* Effect.gen(function* () {
           const service = yield* UsageService.make;
           const missing = yield* service.readSummary(WINDOW);
+          const selected = yield* service.readSummary({
+            ...WINDOW,
+            providerFilter: ["claude"],
+            awaitRefresh: true,
+          });
+          assert.isTrue(
+            selected.sources.every((source) => source.fingerprint.provider === "claude"),
+          );
+          assert.isNotNull(buildUsageComparison(selected, selected, [], []).periodA.stats);
+          const included = yield* service.readSummary({
+            ...WINDOW,
+            providerFilter: ["claude", "pi"],
+            awaitRefresh: true,
+          });
+          assert.isNull(buildUsageComparison(included, included, [], []).periodA.stats);
+          const empty = yield* service.readSummary({
+            ...WINDOW,
+            providerFilter: [],
+            awaitRefresh: true,
+          });
+          assert.deepStrictEqual(empty.sources, []);
+          assert.isNull(buildUsageComparison(empty, empty, [], []).periodA.stats);
           assert.strictEqual(
             missing.sources.find((source) => source.fingerprint.provider === "pi")?.status,
             "missing",
@@ -2537,6 +2750,10 @@ describe("UsageService", () => {
       );
       const summary = yield* service.readSummary(WINDOW);
       assert.strictEqual(totalOutputTokens(summary), 59);
+      assert.strictEqual(
+        summary.contextStats?.requests,
+        summary.buckets.reduce((total, bucket) => total + bucket.records, 0),
+      );
       yield* Effect.promise(() =>
         NodeFSP.rename(
           NodePath.join(codexHome, "sessions", "rollout.jsonl"),

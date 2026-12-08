@@ -38,6 +38,30 @@ function accountName(account: LimitAccount) {
   return emailInitials(account.email) || "Account";
 }
 
+function ResetAccountIdentity({ account }: { readonly account: LimitAccount }) {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <View>
+      <Text className="text-sm font-t3-medium text-foreground">
+        {providerClients.get(account.driver)?.label ?? account.driver}
+        {account.displayName ? ` ? ${account.displayName}` : ""}
+      </Text>
+      {account.email ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={revealed ? "Hide account email" : "Reveal account email"}
+          onPress={() => setRevealed((value) => !value)}
+          className="min-h-[44px] justify-center"
+        >
+          <Text className="text-sm text-foreground-muted">
+            {revealed ? account.email : "??????@?????? ? Reveal account email"}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 function emailInitials(email: string) {
   const [local = "", domain = ""] = email.split("@");
   return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase();
@@ -418,6 +442,7 @@ export function UsageLimitsSection({
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
+  const accounts = collectLimitAccounts(selected);
   const notices = collectLimitNotices(selected);
   const externalLinks = collectExternalUsageLinks(selected);
   const colors = useProviderColors();
@@ -466,6 +491,51 @@ export function UsageLimitsSection({
           </Fragment>
         );
       })}
+      <View className="gap-3 rounded-xl border border-border-subtle p-4">
+        <Text className="text-base font-t3-medium text-foreground">Available resets</Text>
+        {accounts.map((account) => {
+          const credits = account.limits.resetCredits;
+          const rows = credits?.options?.length
+            ? credits.options.map((option) => ({
+                key: option.creditId,
+                count: option.availableCount,
+                scope: option.description || option.label || "Not reported",
+                expiry: option.expiresAt
+                  ? new Date(option.expiresAt).toLocaleString(undefined, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })
+                  : "Not reported",
+              }))
+            : [
+                {
+                  key: account.key,
+                  count: credits?.availableCount,
+                  scope: "Not reported",
+                  expiry: credits?.nextExpiresAt
+                    ? `Next: ${new Date(credits.nextExpiresAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}; other dates not reported`
+                    : "Not reported",
+                },
+              ];
+          return (
+            <View key={account.key} className="gap-1 border-t border-border-subtle pt-3">
+              <ResetAccountIdentity account={account} />
+              {rows.map((row) => (
+                <Text
+                  key={row.key}
+                  selectable
+                  className="text-sm tabular-nums text-foreground-muted"
+                >
+                  {row.count === undefined
+                    ? "Not reported"
+                    : `${row.count} ${row.count === 1 ? "reset" : "resets"}`}{" "}
+                  · {row.scope} · Expires: {row.expiry}
+                </Text>
+              ))}
+            </View>
+          );
+        })}
+      </View>
       {externalLinks.map((link) => (
         <View key={link.url} className="gap-3 rounded-xl border border-border-subtle p-4">
           <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import { UsageContextCollector } from "./usageContextStats.ts";
 import { resolveModelAliases, UsageAggregator } from "./usageAggregation.ts";
 import type { RateTable } from "./usagePricing.ts";
 import type { UsageRecord } from "@t3tools/provider-core/server/usage";
@@ -71,6 +72,44 @@ function aggregate(
 }
 
 describe("UsageAggregator", () => {
+  it("deduplicates a boundary predecessor without adding its tokens to the period", () => {
+    const aggregator = new UsageAggregator({
+      timeZone: "UTC",
+      sinceDay: "2026-08-08",
+      untilDay: "2026-08-08",
+      rates,
+    });
+    const prior = record({
+      timestampMs: Date.parse("2026-08-07T23:59:00Z"),
+      dedupeKey: "prior",
+      totals: {
+        ...record().totals,
+        uncachedInputTokens: 120_000,
+        cachedInputTokens: 0,
+        cacheCreationTokens: 0,
+      },
+    });
+    const current = record({
+      timestampMs: Date.parse("2026-08-08T00:01:00Z"),
+      dedupeKey: "current",
+      totals: {
+        ...record().totals,
+        uncachedInputTokens: 50_000,
+        cachedInputTokens: 0,
+        cacheCreationTokens: 0,
+      },
+    });
+    for (const item of [prior, current, prior, current])
+      aggregator.add(item, "dir", "session.jsonl");
+    const result = aggregator.finish();
+    const collector = new UsageContextCollector("UTC", [
+      { sinceDay: "2026-08-08", untilDay: "2026-08-08" },
+    ]);
+    for (const item of aggregator.countedRecords()) collector.add(item.record, item.contextPath);
+    expect(result.buckets[0]?.totals.uncachedInputTokens).toBe(50_000);
+    expect(collector.finish()[0]?.stats).toMatchObject({ requests: 1, compactionDrops: 1 });
+  });
+
   it("splits a bucket's cost by category and speed", () => {
     const [bucket] = aggregate([record(), record({ speed: "fast" })]).buckets;
 
@@ -138,6 +177,12 @@ describe("UsageAggregator", () => {
 
       expect(result.duplicatesDropped).toBe(3);
       expect(result.buckets).toEqual([{ ...expected, sourcePath: "0.jsonl" }]);
+      expect(aggregator.countedRecords()).toEqual([
+        expect.objectContaining({
+          contextPath: "0.jsonl",
+          record: expect.objectContaining({ totals: merged.totals }),
+        }),
+      ]);
     }
   });
 

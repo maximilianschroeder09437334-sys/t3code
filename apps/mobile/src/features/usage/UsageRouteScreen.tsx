@@ -28,7 +28,7 @@ import {
   usageSourceMessages,
 } from "@t3tools/shared/usageFormat";
 import { use, useRef, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,9 +40,19 @@ import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-wid
 import { cn } from "../../lib/cn";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
-import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import {
+  useUsage,
+  useUsageComparison,
+  type EnvironmentUsageStatus,
+  type EnvironmentUsageComparisonStatus,
+} from "../../state/usage";
+import {
+  formatUsageComparisonMetric,
+  selectUsageComparisonMetrics,
+} from "@t3tools/shared/usageComparison";
 import { SettingsSection } from "../settings/components/SettingsSection";
-import { UsageDailyChart } from "./UsageDailyChart";
+import { UsageComparisonCostChart, UsageDailyChart } from "./UsageDailyChart";
+import { mobileComparisonInput } from "./mobileComparisonInput";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitsPooled";
@@ -102,9 +112,20 @@ function UsageScreen(props: {
     window: makeWindow(30),
   }));
   const { days: windowDays, window } = windowSelection;
-  const isPast24Hours = windowDays === 1;
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
+  const [compareEnabled, setCompareEnabled] = useState(false);
+  const [rolloutDate, setRolloutDate] = useState("");
+  const { validRolloutDate, input: comparisonInput } = mobileComparisonInput(
+    compareEnabled,
+    rolloutDate,
+    window,
+  );
+  const comparisonStatuses = useUsageComparison(
+    comparisonInput,
+    selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds],
+  );
+  const isPast24Hours = windowDays === 1;
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
@@ -357,6 +378,14 @@ function UsageScreen(props: {
                         />
                         <CostSection merged={merged} wide={wide} />
                         <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
+                        <UsageComparisonSection
+                          enabled={compareEnabled}
+                          onToggle={() => setCompareEnabled((value) => !value)}
+                          statuses={comparisonStatuses}
+                          rolloutDate={rolloutDate}
+                          onRolloutDateChange={setRolloutDate}
+                          validRolloutDate={validRolloutDate}
+                        />
                       </UsageUpdating>
                     </>
                   )}
@@ -367,6 +396,201 @@ function UsageScreen(props: {
         </ScrollView>
       )}
     </SettingsScreen>
+  );
+}
+
+function UsageComparisonSection({
+  enabled,
+  onToggle,
+  statuses,
+  rolloutDate,
+  onRolloutDateChange,
+  validRolloutDate,
+}: {
+  readonly rolloutDate: string;
+  readonly onRolloutDateChange: (value: string) => void;
+  readonly validRolloutDate: boolean;
+  readonly enabled: boolean;
+  readonly onToggle: () => void;
+  readonly statuses: readonly EnvironmentUsageComparisonStatus[];
+}) {
+  const pair = (a: number | null | undefined, b: number | null | undefined) => {
+    const value = (item: number | null | undefined) =>
+      item === null || item === undefined ? "Not available" : formatCount(item);
+    const change =
+      a === null || a === undefined || b === null || b === undefined
+        ? "Change unavailable"
+        : `Change ${b - a > 0 ? "+" : ""}${formatCount(b - a)}`;
+    return `A ${value(a)}; B ${value(b)}; ${change}`;
+  };
+  return (
+    <View className="gap-3 border-t border-border-subtle pt-4">
+      <View className="flex-row items-center justify-between gap-3">
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text className="text-base font-t3-medium text-foreground">Compare usage</Text>
+          <Text className="text-xs text-foreground-muted">
+            Calendar-day comparison. Feature and thread counts cover the whole environment; costs
+            follow usage filters. API-equivalent costs are estimates.
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onToggle}
+          className="min-h-11 justify-center px-2"
+        >
+          <Text className="text-sm font-t3-medium text-primary">
+            {enabled ? "Hide" : "Compare"}
+          </Text>
+        </Pressable>
+      </View>
+      {enabled ? (
+        <View className="gap-2">
+          <Text className="text-xs text-foreground-muted">Compare from (YYYY-MM-DD)</Text>
+          <View className="flex-row items-center gap-2">
+            <TextInput
+              accessibilityLabel="Compare from date"
+              value={rolloutDate}
+              onChangeText={onRolloutDateChange}
+              placeholder="YYYY-MM-DD"
+              className="min-h-11 flex-1 rounded border border-border-subtle px-2 text-foreground"
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear compare from date"
+              onPress={() => onRolloutDateChange("")}
+            >
+              <Text className="text-primary">Clear</Text>
+            </Pressable>
+          </View>
+          {rolloutDate && !validRolloutDate ? (
+            <Text className="text-xs text-foreground-muted">
+              Enter a valid date no later than the period end.
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      {enabled
+        ? statuses.map((status) => (
+            <View
+              key={status.environmentId}
+              className="gap-3 rounded-[20px] border-continuous bg-grouped-card p-4"
+            >
+              <Text className="text-sm font-t3-medium text-foreground">{status.label}</Text>
+              {status.isPending ? (
+                <Text className="text-sm text-foreground-muted">Loading comparison…</Text>
+              ) : null}
+              {!status.isPending && !status.comparison ? (
+                <Text className="text-sm text-foreground-muted">
+                  Comparison data is unavailable.
+                </Text>
+              ) : null}
+              {status.comparison ? (
+                <>
+                  <Text className="text-xs text-foreground-muted">
+                    {status.comparison.periodA.sinceDay}–{status.comparison.periodA.untilDay} vs{" "}
+                    {status.comparison.periodB.sinceDay}–{status.comparison.periodB.untilDay}
+                  </Text>
+                  <View className="flex-row flex-wrap gap-x-5 gap-y-3">
+                    {selectUsageComparisonMetrics(status.comparison).map((metric) => (
+                      <View key={metric.id} className="min-w-[42%] flex-1 gap-1">
+                        <Text className="text-xs text-foreground-muted">
+                          {metric.id === "apiEquivalentCostUsd"
+                            ? "API-equivalent cost"
+                            : metric.id === "costPerFeatureUsd"
+                              ? "Cost per feature"
+                              : metric.id === "averageContextTokens"
+                                ? "Average context"
+                                : "Completed features"}
+                        </Text>
+                        <Text className="text-sm font-t3-medium tabular-nums text-foreground">
+                          {formatUsageComparisonMetric(metric.id, metric.periodA)} →{" "}
+                          {formatUsageComparisonMetric(metric.id, metric.periodB)}
+                        </Text>
+                        <Text className="text-xs text-foreground-muted">
+                          {metric.change === null
+                            ? "Change unavailable"
+                            : `${metric.change > 0 ? "+" : ""}${formatUsageComparisonMetric(metric.id, metric.change)}${metric.percentChange === null ? "" : ` (${metric.percentChange.toFixed(1)}%)`}`}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                  <View className="gap-2 border-t border-border-subtle pt-3">
+                    <ComparisonDetail label="Cache read tokens">
+                      {pair(
+                        status.comparison.periodA.stats?.cacheReadTokens,
+                        status.comparison.periodB.stats?.cacheReadTokens,
+                      )}
+                    </ComparisonDetail>
+                    <ComparisonDetail label="Peak context">
+                      {pair(
+                        status.comparison.periodA.stats?.peakContextTokens.max,
+                        status.comparison.periodB.stats?.peakContextTokens.max,
+                      )}
+                    </ComparisonDetail>
+                    <ComparisonDetail label="Context drops over 50%">
+                      {pair(
+                        status.comparison.periodA.stats?.compactionDrops,
+                        status.comparison.periodB.stats?.compactionDrops,
+                      )}
+                    </ComparisonDetail>
+                    <ComparisonDetail label="Cold cache misses over 60k">
+                      {pair(
+                        status.comparison.periodA.stats?.coldCacheMisses,
+                        status.comparison.periodB.stats?.coldCacheMisses,
+                      )}
+                    </ComparisonDetail>
+                    <ComparisonDetail label="Cold miss uncached input tokens">
+                      {pair(
+                        status.comparison.periodA.stats?.coldCacheMissTokens,
+                        status.comparison.periodB.stats?.coldCacheMissTokens,
+                      )}
+                    </ComparisonDetail>
+                    <ComparisonDetail label="Handoffs">
+                      {pair(
+                        status.comparison.periodA.handedOffThreads,
+                        status.comparison.periodB.handedOffThreads,
+                      )}
+                    </ComparisonDetail>
+                    <ComparisonDetail label="Settled threads">
+                      {pair(
+                        status.comparison.periodA.settledThreads,
+                        status.comparison.periodB.settledThreads,
+                      )}
+                    </ComparisonDetail>
+                    <ComparisonDetail label="100% rate-limit encounters">
+                      {pair(
+                        status.comparison.periodA.rateLimitEncounters,
+                        status.comparison.periodB.rateLimitEncounters,
+                      )}
+                    </ComparisonDetail>
+                  </View>
+                  <UsageComparisonCostChart days={status.comparison.days} />
+                  <Text className="text-xs text-foreground-muted">
+                    Handoffs {status.comparison.periodB.handedOffThreads ?? "Not available"} ·
+                    Settled {status.comparison.periodB.settledThreads ?? "Not available"} · 100%
+                    rate limits {status.comparison.periodB.rateLimitEncounters ?? "Not available"}
+                  </Text>
+                </>
+              ) : null}
+            </View>
+          ))
+        : null}
+    </View>
+  );
+}
+
+function ComparisonDetail({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: string;
+}) {
+  return (
+    <View className="gap-0.5">
+      <Text className="text-xs text-foreground-muted">{label}</Text>
+      <Text className="text-xs tabular-nums text-foreground">{children}</Text>
+    </View>
   );
 }
 

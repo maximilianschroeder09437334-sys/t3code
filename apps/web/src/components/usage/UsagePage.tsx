@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
   type UsageProviderKind,
   type UsageSummaryInput,
+  type UsageComparisonInput,
 } from "@t3tools/contracts";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -38,7 +39,16 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/ser
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import {
+  useUsage,
+  useUsageComparison,
+  type EnvironmentUsageStatus,
+  type EnvironmentUsageComparisonStatus,
+} from "../../state/usage";
+import {
+  formatUsageComparisonMetric,
+  selectUsageComparisonMetrics,
+} from "@t3tools/shared/usageComparison";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   enumerateDays,
@@ -79,7 +89,7 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
-import { UsageProviderChart } from "./UsageProviderChart";
+import { UsageComparisonCostChart, UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageShareBar } from "./UsageShareBar";
 import {
@@ -216,6 +226,23 @@ export function UsagePage() {
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
+  const comparisonInput: UsageComparisonInput | null = preferences.compareEnabled
+    ? {
+        periodB: {
+          sinceDay: preferences.rolloutSinceDay ?? shownWindow.sinceDay,
+          untilDay: shownWindow.untilDay,
+          timeZone: shownWindow.timeZone,
+          resolution: "day",
+          providerFilter: PROVIDER_ORDER.filter((provider) => !hiddenProviders.has(provider)),
+          ...(shownWindow.modelFilter ? { modelFilter: shownWindow.modelFilter } : {}),
+        },
+        ...(preferences.rolloutSinceDay ? { rolloutSinceDay: preferences.rolloutSinceDay } : {}),
+      }
+    : null;
+  const comparisonStatuses = useUsageComparison(
+    comparisonInput,
+    selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds],
+  );
   const refreshingUsage = isRefreshing && !showingLimits;
   const showingKept = shown !== null && shown.window !== window;
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
@@ -534,20 +561,29 @@ export function UsagePage() {
                 ))}
               </div>
             ) : (
-              <UsageOverview
-                merged={merged}
-                shownWindow={shownWindow}
-                hour12={hour12}
-                days={days}
-                hours={hours}
-                showingKept={showingKept}
-                metric={metric === "tokens" ? "tokens" : "cost"}
-                selectedEnvironments={selectedEnvironments}
-                hiddenProviders={hiddenProviders}
-                refreshingUsage={refreshingUsage}
-                showChatGptSharing={showChatGptSharing}
-                onSelectModel={selectUsageModel}
-              />
+              <div className="flex flex-col gap-8">
+                <UsageOverview
+                  merged={merged}
+                  shownWindow={shownWindow}
+                  hour12={hour12}
+                  days={days}
+                  hours={hours}
+                  showingKept={showingKept}
+                  metric={metric === "tokens" ? "tokens" : "cost"}
+                  selectedEnvironments={selectedEnvironments}
+                  hiddenProviders={hiddenProviders}
+                  refreshingUsage={refreshingUsage}
+                  showChatGptSharing={showChatGptSharing}
+                  onSelectModel={selectUsageModel}
+                />
+                <UsageComparisonSection
+                  enabled={preferences.compareEnabled === true}
+                  rolloutSinceDay={preferences.rolloutSinceDay}
+                  currentWindow={shownWindow}
+                  statuses={comparisonStatuses}
+                  onChange={(patch) => updatePreferences(patch)}
+                />
+              </div>
             )}
           </WorkspacePageContainer>
         </ScrollArea>
@@ -579,6 +615,203 @@ export function UsagePage() {
         />
       ) : null}
     </AppRouteModal>
+  );
+}
+
+function UsageComparisonSection({
+  enabled,
+  rolloutSinceDay,
+  currentWindow,
+  statuses,
+  onChange,
+}: {
+  readonly enabled: boolean;
+  readonly rolloutSinceDay: UsagePagePreferences["rolloutSinceDay"];
+  readonly currentWindow: UsageSummaryInput;
+  readonly statuses: readonly EnvironmentUsageComparisonStatus[];
+  readonly onChange: (patch: Partial<UsagePagePreferences>) => void;
+}) {
+  const pair = (a: number | null | undefined, b: number | null | undefined) => {
+    const value = (item: number | null | undefined) =>
+      item === null || item === undefined ? "Not available" : formatCount(item);
+    const change =
+      a === null || a === undefined || b === null || b === undefined
+        ? "Change unavailable"
+        : `Change ${b - a > 0 ? "+" : ""}${formatCount(b - a)}`;
+    return `A ${value(a)}; B ${value(b)}; ${change}`;
+  };
+  return (
+    <section className="flex min-w-0 flex-col gap-3 border-t pt-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-medium">Compare usage</h2>
+          <p className="text-xs text-muted-foreground">
+            Calendar-day comparison. Feature and thread counts cover the whole environment; costs
+            follow usage filters. Costs are API-equivalent estimates.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            Compare from
+            <input
+              type="date"
+              value={rolloutSinceDay ?? ""}
+              max={currentWindow.untilDay}
+              onChange={(event) =>
+                onChange({
+                  rolloutSinceDay:
+                    event.currentTarget.value === ""
+                      ? undefined
+                      : (event.currentTarget.value as UsagePagePreferences["rolloutSinceDay"]),
+                })
+              }
+              className="h-8 rounded-md border bg-background px-2 text-foreground"
+            />
+          </label>
+          <Button
+            size="xs"
+            variant={enabled ? "outline" : "default"}
+            onClick={() => onChange({ compareEnabled: !enabled })}
+          >
+            {enabled ? "Hide comparison" : "Compare"}
+          </Button>
+        </div>
+      </div>
+      {enabled
+        ? statuses.map((status) => {
+            const comparison = status.comparison;
+            return (
+              <div
+                key={status.environmentId}
+                className="flex min-w-0 flex-col gap-3 rounded-xl border p-4"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-sm font-medium">{status.label}</h3>
+                  {comparison ? (
+                    <span className="text-xs text-muted-foreground">
+                      {comparison.periodA.sinceDay}–{comparison.periodA.untilDay} vs{" "}
+                      {comparison.periodB.sinceDay}–{comparison.periodB.untilDay}
+                    </span>
+                  ) : null}
+                </div>
+                {status.isPending ? (
+                  <p className="text-sm text-muted-foreground">Loading comparison…</p>
+                ) : null}
+                {!status.isPending && !comparison ? (
+                  <p className="text-sm text-muted-foreground">Comparison data is unavailable.</p>
+                ) : null}
+                {comparison ? (
+                  <>
+                    <dl className="grid grid-cols-2 gap-x-5 gap-y-3 lg:grid-cols-4">
+                      {selectUsageComparisonMetrics(comparison).map((item) => (
+                        <div key={item.id} className="min-w-0">
+                          <dt className="text-xs text-muted-foreground">
+                            {item.id === "apiEquivalentCostUsd"
+                              ? "API-equivalent cost"
+                              : item.id === "costPerFeatureUsd"
+                                ? "Cost per completed feature"
+                                : item.id === "averageContextTokens"
+                                  ? "Average context"
+                                  : "Completed features"}
+                          </dt>
+                          <dd className="mt-1 text-sm font-medium tabular-nums">
+                            {formatUsageComparisonMetric(item.id, item.periodA)}{" "}
+                            <span className="text-muted-foreground">→</span>{" "}
+                            {formatUsageComparisonMetric(item.id, item.periodB)}
+                          </dd>
+                          <dd className="text-xs text-muted-foreground tabular-nums">
+                            {item.change === null
+                              ? "Change unavailable"
+                              : `${item.change > 0 ? "+" : ""}${formatUsageComparisonMetric(item.id, item.change)}${item.percentChange === null ? "" : ` (${item.percentChange > 0 ? "+" : ""}${item.percentChange.toFixed(1)}%)`}`}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <dl className="grid grid-cols-1 gap-x-5 gap-y-2 border-t pt-3 text-xs sm:grid-cols-2">
+                      <div>
+                        <dt className="text-muted-foreground">Cache read tokens</dt>
+                        <dd className="tabular-nums">
+                          {pair(
+                            comparison.periodA.stats?.cacheReadTokens,
+                            comparison.periodB.stats?.cacheReadTokens,
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Peak context</dt>
+                        <dd className="tabular-nums">
+                          {pair(
+                            comparison.periodA.stats?.peakContextTokens.max,
+                            comparison.periodB.stats?.peakContextTokens.max,
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Context drops over 50%</dt>
+                        <dd className="tabular-nums">
+                          {pair(
+                            comparison.periodA.stats?.compactionDrops,
+                            comparison.periodB.stats?.compactionDrops,
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Cold cache misses over 60k</dt>
+                        <dd className="tabular-nums">
+                          {pair(
+                            comparison.periodA.stats?.coldCacheMisses,
+                            comparison.periodB.stats?.coldCacheMisses,
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Cold miss uncached input tokens</dt>
+                        <dd className="tabular-nums">
+                          {pair(
+                            comparison.periodA.stats?.coldCacheMissTokens,
+                            comparison.periodB.stats?.coldCacheMissTokens,
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Handoffs / settled threads</dt>
+                        <dd className="tabular-nums">
+                          Handoffs:{" "}
+                          {pair(
+                            comparison.periodA.handedOffThreads,
+                            comparison.periodB.handedOffThreads,
+                          )}
+                          ; settled:{" "}
+                          {pair(
+                            comparison.periodA.settledThreads,
+                            comparison.periodB.settledThreads,
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">100% rate-limit encounters</dt>
+                        <dd className="tabular-nums">
+                          {pair(
+                            comparison.periodA.rateLimitEncounters,
+                            comparison.periodB.rateLimitEncounters,
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                    <UsageComparisonCostChart days={comparison.days} />
+                    <p className="text-xs text-muted-foreground">
+                      Handoffs: {comparison.periodB.handedOffThreads ?? "Not available"} · Settled
+                      threads: {comparison.periodB.settledThreads ?? "Not available"} · 100%
+                      rate-limit encounters:{" "}
+                      {comparison.periodB.rateLimitEncounters ?? "Not available"}
+                    </p>
+                  </>
+                ) : null}
+              </div>
+            );
+          })
+        : null}
+    </section>
   );
 }
 

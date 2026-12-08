@@ -5,6 +5,8 @@ import {
   type EnvironmentId,
   type UsageSummary,
   type UsageSummaryInput,
+  type UsageComparisonInput,
+  type UsageComparison,
 } from "@t3tools/contracts";
 import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
 import { resolveUsageAccess } from "@t3tools/client-runtime/state/usage-access";
@@ -73,6 +75,62 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
     return statuses;
   }).pipe(Atom.withLabel(`mobile-usage:window:${windowKey}`)),
 );
+
+export interface EnvironmentUsageComparisonStatus {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly comparison: UsageComparison | null;
+  readonly isPending: boolean;
+}
+
+const usageComparisonAtom = Atom.family((key: string) =>
+  Atom.make((get): readonly EnvironmentUsageComparisonStatus[] => {
+    const { input, environmentIds } = JSON.parse(key) as {
+      readonly input: UsageComparisonInput | null;
+      readonly environmentIds: readonly EnvironmentId[] | null;
+    };
+    if (input === null) return [];
+    const selected = environmentIds === null ? null : new Set(environmentIds);
+    const presentations = get(environmentPresentations.presentationsAtom);
+    const statuses: EnvironmentUsageComparisonStatus[] = [];
+    for (const [environmentId, presentation] of presentations) {
+      if (selected !== null && !selected.has(environmentId)) continue;
+      const sessionResult = get(environmentSession.sessionStateAtom(environmentId));
+      const access = resolveUsageAccess({
+        connectionPhase: presentation.connection.phase,
+        session: AsyncResult.getOrElse(sessionResult, () => null),
+        hasSessionError: sessionResult._tag === "Failure",
+      });
+      if (!access.canReadDiagnostics) continue;
+      const result = get(
+        serverEnvironment.usageComparison({
+          environmentId,
+          input: {
+            ...input,
+            periodB: {
+              ...input.periodB,
+              modelFilter: get(serverEnvironment.usageModelFilterAtom(environmentId)),
+            },
+          },
+        }),
+      );
+      statuses.push({
+        environmentId,
+        label: presentation.entry.target.label,
+        comparison: AsyncResult.getOrElse(result, () => null),
+        isPending: result.waiting,
+      });
+    }
+    return statuses;
+  }).pipe(Atom.withLabel(`mobile-usage:comparison:${key}`)),
+);
+
+export function useUsageComparison(
+  input: UsageComparisonInput | null,
+  environmentIds: readonly EnvironmentId[] | null,
+): readonly EnvironmentUsageComparisonStatus[] {
+  return useAtomValue(usageComparisonAtom(JSON.stringify({ input, environmentIds })));
+}
 
 /** Every environment usage can come from, without asking any of them for usage. */
 const usageEnvironmentsAtom = Atom.make((get): readonly EnvironmentUsageStatus[] =>

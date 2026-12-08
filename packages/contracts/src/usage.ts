@@ -145,8 +145,75 @@ export const UsageSummaryInput = Schema.Struct({
   /** Accept an immediate answer from the last scan; its sources are marked refreshing. */
   provisional: Schema.optional(Schema.Boolean),
   modelFilter: Schema.optional(UsageModelFilter),
+  providerFilter: Schema.optional(Schema.Array(UsageProviderKind)),
 });
 export type UsageSummaryInput = typeof UsageSummaryInput.Type;
+
+export const UsageComparisonInput = Schema.Struct({
+  periodB: UsageSummaryInput,
+  /** An explicitly chosen rollout/start day; when omitted B matches the current Usage window. */
+  rolloutSinceDay: Schema.optional(UsageDay),
+});
+export type UsageComparisonInput = typeof UsageComparisonInput.Type;
+
+/** Context/cache aggregates for a single usage period; request records never cross the RPC. */
+export const UsageContextStats = Schema.Struct({
+  requests: NonNegativeInt,
+  sessions: NonNegativeInt,
+  contextTokens: NonNegativeInt,
+  cacheReadTokens: NonNegativeInt,
+  averageContextTokens: NonNegativeInt,
+  peakContextTokens: Schema.Struct({
+    p50: NonNegativeInt,
+    p90: NonNegativeInt,
+    max: NonNegativeInt,
+  }),
+  compactionDrops: NonNegativeInt,
+  coldCacheMisses: NonNegativeInt,
+  coldCacheMissTokens: NonNegativeInt,
+  contextBuckets: Schema.Array(
+    Schema.Struct({ lowerBound: NonNegativeInt, requests: NonNegativeInt }),
+  ),
+});
+export type UsageContextStats = typeof UsageContextStats.Type;
+
+export const UsageContextDay = Schema.Struct({
+  day: UsageDay,
+  requests: NonNegativeInt,
+  averageContextTokens: NonNegativeInt,
+  cacheReadTokens: NonNegativeInt,
+  /** Model-priced equivalent, not subscription usage or billing. */
+  costUsd: Schema.NullOr(Schema.Number),
+});
+export type UsageContextDay = typeof UsageContextDay.Type;
+
+export const UsageCompareDay = Schema.Struct({
+  periodADay: UsageDay,
+  periodBDay: UsageDay,
+  periodA: Schema.NullOr(UsageContextDay),
+  periodB: Schema.NullOr(UsageContextDay),
+});
+export type UsageCompareDay = typeof UsageCompareDay.Type;
+
+export const UsageComparisonPeriod = Schema.Struct({
+  sinceDay: UsageDay,
+  untilDay: UsageDay,
+  stats: Schema.NullOr(UsageContextStats),
+  apiEquivalentCostUsd: Schema.NullOr(Schema.Number),
+  completedFeatures: Schema.NullOr(NonNegativeInt),
+  costPerFeatureUsd: Schema.NullOr(Schema.Number),
+  handedOffThreads: Schema.NullOr(NonNegativeInt),
+  settledThreads: Schema.NullOr(NonNegativeInt),
+  rateLimitEncounters: Schema.NullOr(NonNegativeInt),
+});
+export type UsageComparisonPeriod = typeof UsageComparisonPeriod.Type;
+
+export const UsageComparison = Schema.Struct({
+  periodA: UsageComparisonPeriod,
+  periodB: UsageComparisonPeriod,
+  days: Schema.Array(UsageCompareDay),
+});
+export type UsageComparison = typeof UsageComparison.Type;
 
 export const UsageSummary = Schema.Struct({
   contractVersion: Schema.Number,
@@ -160,6 +227,8 @@ export const UsageSummary = Schema.Struct({
   scanDurationMs: NonNegativeInt,
   /** The filter the server applied; absent means unfiltered, including servers that predate filters. */
   modelFilter: Schema.optional(UsageModelFilter),
+  contextStats: Schema.optional(UsageContextStats),
+  contextDays: Schema.optional(Schema.Array(UsageContextDay)),
 });
 export type UsageSummary = typeof UsageSummary.Type;
 

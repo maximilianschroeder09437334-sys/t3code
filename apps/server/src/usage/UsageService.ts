@@ -40,6 +40,7 @@ import type {
   UsageRecord,
 } from "@t3tools/provider-core/server/usage";
 import { canonicalModelFilter, resolveModelAliases, UsageAggregator } from "./usageAggregation.ts";
+import { UsageContextCollector } from "./usageContextStats.ts";
 import {
   createOverrideRateTable,
   isUnlistedModel,
@@ -982,6 +983,7 @@ export const make = Effect.gen(function* () {
     for (const files of filesByDir) {
       for (const file of files) {
         for (const record of file.records) {
+          if (input.providerFilter && !input.providerFilter.includes(record.provider)) continue;
           const alias = modelAliases.get(record.model);
           const model = alias ?? record.model;
           if (priceOverrides.has(model.trim())) continue;
@@ -1005,7 +1007,11 @@ export const make = Effect.gen(function* () {
       modelAliases,
       rateModel: (provider, model) => providerRateModels.get(provider)?.(model),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+      ...(input.providerFilter === undefined
+        ? {}
+        : { providerFilter: new Set(input.providerFilter) }),
     });
+    const contextCollector = new UsageContextCollector(input.timeZone, [input]);
 
     const windowEndMs =
       hourlyWindow?.untilTimeMs ??
@@ -1101,7 +1107,7 @@ export const make = Effect.gen(function* () {
             eventOccurrences.set(key, occurrence);
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
-          if (aggregator.add(usageRecord, dir)) {
+          if (aggregator.add(usageRecord, dir, file.path)) {
             counted = true;
             if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
           }
@@ -1154,6 +1160,23 @@ export const make = Effect.gen(function* () {
     }
 
     const aggregated = aggregator.finish();
+    for (const { record, contextPath, previousRecord } of aggregator.countedRecords()) {
+      contextCollector.add(record, contextPath, previousRecord);
+    }
+    const [context] = contextCollector.finish();
+    const dayCosts = new Map<string, number | null>();
+    for (const bucket of aggregated.buckets) {
+      const previous = dayCosts.has(bucket.day) ? dayCosts.get(bucket.day)! : 0;
+      dayCosts.set(
+        bucket.day,
+        previous === null || bucket.unpricedRecords > 0 ? null : previous + bucket.costUsd,
+      );
+    }
+    const contextDays = [...(context?.days ?? [])].map(([day, stats]) => ({
+      day: day as UsageSummary["sinceDay"],
+      ...stats,
+      costUsd: dayCosts.has(day) ? dayCosts.get(day)! : 0,
+    }));
     const readAt = yield* DateTime.now;
     const finishedAtMs = yield* Clock.currentTimeMillis;
 
@@ -1164,9 +1187,13 @@ export const make = Effect.gen(function* () {
       sinceDay: input.sinceDay,
       untilDay: input.untilDay,
       buckets: aggregated.buckets,
-      sources,
+      sources:
+        input.providerFilter === undefined
+          ? sources
+          : sources.filter((source) => input.providerFilter!.includes(source.fingerprint.provider)),
       pricing: summaryPricing,
       scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
+      ...(context === undefined ? {} : { contextStats: context.stats, contextDays }),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
     } satisfies UsageSummary;
     return { summary, fromMemory };
@@ -1202,6 +1229,7 @@ export const make = Effect.gen(function* () {
       input.awaitRefresh === true,
       provisional,
       input.modelFilter ?? null,
+      input.providerFilter?.toSorted() ?? null,
     ]);
 
   const readSummary = Effect.fn("UsageService.readSummary")(function* (

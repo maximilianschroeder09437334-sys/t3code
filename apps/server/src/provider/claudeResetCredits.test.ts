@@ -45,7 +45,7 @@ describe("claudeResetCreditsToContract", () => {
           eligible: true,
           next_grant_id: "grant_a",
           grants: [
-            grant({ resets_left: 2, ends_at: "2026-10-01T00:00:00Z" }),
+            grant({ type: "full", resets_left: 2, ends_at: "2026-10-01T00:00:00Z" }),
             grant({ id: "paused", paused: true }),
             grant({ id: "expired", ends_at: "2026-09-01T00:00:00Z" }),
             grant({ id: "garbled", ends_at: "not a date" }),
@@ -88,6 +88,9 @@ describe("claudeResetCreditsToContract", () => {
           }),
           grant({ id: "fable_b", gives_back_weekly: true, type: "weekly" }),
           grant({ id: "session_a", type: "session" }),
+          grant({ id: "missing_scope" }),
+          grant({ id: "empty_scope", clears: [] }),
+          grant({ id: "future_scope", clears: ["future_model"] }),
           grant({ id: "spent", clears: ["seven_day"], resets_left: 0 }),
         ],
       },
@@ -102,9 +105,53 @@ describe("claudeResetCreditsToContract", () => {
     ).toEqual([
       ["session_a", "5-hour reset", 1],
       ["weekly_a", "Weekly reset", 1],
-      ["fable_a", "Fable reset", 2],
+      ["fable_a", "Fable reset", 1],
+      ["fable_b", "Fable reset", 1],
+      ["missing_scope", "Reset", 1],
+      ["empty_scope", "Reset", 1],
+      ["future_scope", "Reset", 1],
     ]);
-    expect(credits).toMatchObject({ availableCount: 4, nextCreditId: "weekly_a" });
+    expect(
+      credits?.options
+        ?.filter((option) => option.label === "Reset")
+        .map((option) => option.description),
+    ).toEqual(["Not reported", "Not reported", "Not reported"]);
+    expect(credits).toMatchObject({ availableCount: 7, nextCreditId: "weekly_a" });
+  });
+
+  it("keeps expiry batches separate even when grants have the same scope", () => {
+    const credits = ClaudeResetCredits.claudeResetCreditsToContract(
+      {
+        eligible: true,
+        next_grant_id: "weekly_a",
+        grants: [
+          grant({
+            id: "weekly_a",
+            type: "weekly",
+            resets_left: 2,
+            ends_at: "2026-10-01T00:00:00Z",
+          }),
+          grant({
+            id: "weekly_b",
+            type: "weekly",
+            resets_left: 3,
+            ends_at: "2026-11-01T00:00:00Z",
+          }),
+        ],
+      },
+      NOW,
+    );
+    expect(
+      credits?.options?.map(({ creditId, availableCount, expiresAt }) => [
+        creditId,
+        availableCount,
+        expiresAt,
+      ]),
+    ).toEqual([
+      ["weekly_a", 2, "2026-10-01T00:00:00.000Z"],
+      ["weekly_b", 3, "2026-11-01T00:00:00.000Z"],
+    ]);
+    expect(credits?.availableCount).toBe(5);
   });
 
   it("offers nothing to redeem without a usable next grant or an eligible account", () => {
@@ -125,6 +172,21 @@ describe("claudeResetCreditsToContract", () => {
         NOW,
       ),
     ).toBeUndefined();
+    for (const block of [
+      { eligible: true },
+      { eligible: true, next_grant_id: "grant_a", grants: [grant({ resets_left: undefined })] },
+      { eligible: true, next_grant_id: "grant_a", grants: [grant({ resets_left: "bad" })] },
+      {
+        eligible: true,
+        next_grant_id: "grant_a",
+        grants: [grant({}), grant({ id: "grant_b", resets_left: undefined })],
+      },
+    ]) {
+      expect(ClaudeResetCredits.claudeResetCreditsToContract(block, NOW)).toBeUndefined();
+    }
+    expect(
+      ClaudeResetCredits.claudeResetCreditsToContract({ eligible: true, grants: [] }, NOW),
+    ).toEqual({ availableCount: 0 });
     expect(ClaudeResetCredits.claudeResetCreditsToContract(undefined, NOW)).toBeUndefined();
   });
 });

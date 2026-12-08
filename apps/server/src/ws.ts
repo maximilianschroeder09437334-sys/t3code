@@ -1,5 +1,11 @@
 import * as WebPushNotifications from "./notifications/WebPushNotifications.ts";
 import * as ActivityLedger from "./activity/ActivityLedger.ts";
+import {
+  activityQueryStart,
+  buildUsageComparison,
+  comparisonWindows,
+  eventsInPeriod,
+} from "./usage/usageCompare.ts";
 import { HookRegistryError } from "@t3tools/contracts";
 import * as HookAutomation from "./hooks/HookAutomation.ts";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
@@ -77,6 +83,7 @@ import {
   type ProjectFileFailure,
   type ProjectFileOperation,
   type ProjectMutation,
+  type UsageComparisonInput,
   ProjectListEntriesError,
   ProjectReadFileError,
   ProjectSearchContentsError,
@@ -1975,6 +1982,31 @@ export const layerWsRpc = (
         return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
       });
 
+      const readUsageComparison = Effect.fn("ws.usageComparison.read")(function* (
+        input: UsageComparisonInput,
+      ) {
+        const windows = comparisonWindows(input);
+        const [periodA, periodB] = yield* Effect.all([
+          usage.readSummary(windows.periodA),
+          usage.readSummary(windows.periodB),
+        ]);
+        const eventsFor = (period: typeof windows.periodA) =>
+          activityLedger
+            .list({ since: activityQueryStart(period.sinceDay), limit: 500 })
+            .pipe(
+              Effect.map((events) =>
+                events.length >= 500
+                  ? null
+                  : eventsInPeriod(events, period.timeZone, period.sinceDay, period.untilDay),
+              ),
+            );
+        const [eventsA, eventsB] = yield* Effect.all([
+          eventsFor(windows.periodA),
+          eventsFor(windows.periodB),
+        ]);
+        return buildUsageComparison(periodA, periodB, eventsA, eventsB);
+      });
+
       const handlers = ServerWsRpcGroup.of({
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
           Effect.annotateCurrentSpan({
@@ -2743,6 +2775,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
           resourceTelemetry.readHistory(input),
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+        [WS_METHODS.serverGetUsageComparison]: readUsageComparison,
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),

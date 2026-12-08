@@ -112,6 +112,7 @@ const RESET_KINDS = {
     description:
       "Refills your Fable allowance and gives back what Fable used on your weekly limit. It doesn't reset your whole week.",
   },
+  unknown: { label: "Reset", description: "Not reported" },
   full: { label: "Full reset", description: "Refills your 5-hour and weekly limits." },
 } as const;
 type ResetKind = keyof typeof RESET_KINDS;
@@ -123,8 +124,10 @@ const grantKind = (grant: typeof Grant.Type): ResetKind => {
   }
   const clears = grant.clears ?? [];
   const session = clears.includes("five_hour");
-  const other = clears.some((limit) => limit !== "five_hour");
-  return session && !other ? "session" : other && !session ? "weekly" : "full";
+  if (clears.length === 0 || clears.some((limit) => limit !== "five_hour" && limit !== "seven_day"))
+    return "unknown";
+  const weekly = clears.includes("seven_day");
+  return session && weekly ? "full" : session ? "session" : "weekly";
 };
 
 export function claudeResetCreditsToContract(
@@ -133,7 +136,12 @@ export function claudeResetCreditsToContract(
 ): ServerProviderResetCredits | undefined {
   const parsed = decodeCedarEmber(block);
   if (Option.isNone(parsed) || !parsed.value.eligible) return undefined;
-  const live = (parsed.value.grants ?? [])
+  if (!parsed.value.grants) return undefined;
+  const decodeBalance = Schema.decodeUnknownOption(
+    Schema.Struct({ resets_left: Grant.fields.resets_left }),
+  );
+  if (parsed.value.grants.some((raw) => Option.isNone(decodeBalance(raw)))) return undefined;
+  const live = parsed.value.grants
     .flatMap((raw) => Option.toArray(decodeGrant(raw)))
     .filter(
       (grant) =>
@@ -146,27 +154,19 @@ export function claudeResetCreditsToContract(
     const at = grant?.ends_at ? DateTime.make(grant.ends_at) : Option.none();
     return Option.isSome(at) ? DateTime.formatIso(at.value) : undefined;
   };
-  const byKind = new Map<ResetKind, Array<typeof Grant.Type>>();
-  for (const grant of live) {
-    if (grant.resets_left === 0) continue;
-    const kind = grantKind(grant);
-    byKind.set(kind, [...(byKind.get(kind) ?? []), grant]);
-  }
-  const options = (Object.keys(RESET_KINDS) as Array<ResetKind>).flatMap(
-    (kind): Array<ServerProviderResetCreditOption> => {
-      const grants = byKind.get(kind);
-      const target = grants?.[0];
-      if (!grants || !target) return [];
-      const optionExpiresAt = expiresAt(target);
+  const options = (Object.keys(RESET_KINDS) as Array<ResetKind>).flatMap((kind) =>
+    live.flatMap((grant): Array<ServerProviderResetCreditOption> => {
+      if (grant.resets_left === 0 || grantKind(grant) !== kind) return [];
+      const expiry = expiresAt(grant);
       return [
         {
-          creditId: target.id,
+          creditId: grant.id,
           ...RESET_KINDS[kind],
-          availableCount: grants.reduce((sum, grant) => sum + grant.resets_left, 0),
-          ...(optionExpiresAt ? { expiresAt: optionExpiresAt } : {}),
+          availableCount: grant.resets_left,
+          ...(expiry ? { expiresAt: expiry } : {}),
         },
       ];
-    },
+    }),
   );
   const nextExpiresAt = expiresAt(next);
   return {
