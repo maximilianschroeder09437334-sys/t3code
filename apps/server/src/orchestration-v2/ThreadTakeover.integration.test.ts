@@ -4619,6 +4619,42 @@ it.layer(layerAutoTest)("a superseded predecessor keeps what it must", (it) => {
     }),
   );
 
+  it.effect("a pinned predecessor stays pinned and settles only once unpinned", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("sup12-p");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* setupAuto("sup12", { child: false, successorOf: true });
+      // Pinned before the handoff: written directly, since the pin command would unfold it.
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("sup12-pinned"),
+            type: "thread.metadata-updated",
+            threadId: predecessor,
+            occurredAt: now,
+            payload: { ...(yield* thread(predecessor)), pinnedAt: now },
+          },
+        ],
+      });
+      const checked = yield* supersededChecked(predecessor);
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* checked);
+      assert.isNull((yield* thread(predecessor)).settledAt, "pinned, so it stays");
+      assert.isNotNull((yield* thread(predecessor)).pinnedAt);
+      const settled = yield* awaitStoredEvent(
+        (event) => event.type === "thread.settled" && event.threadId === predecessor,
+      );
+      yield* orchestrator.dispatch({
+        type: "thread.unpin",
+        commandId: CommandId.make("sup12-unpin"),
+        threadId: predecessor,
+      });
+      assert.isTrue(Option.isSome(yield* settled), "settled once unpinned");
+    }),
+  );
+
   it.effect("the user's message brings it back for good; an agent's does not", () =>
     Effect.gen(function* () {
       const predecessor = ThreadId.make("sup9-p");
