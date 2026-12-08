@@ -49,6 +49,7 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as RpcSession from "./session.ts";
+import { MOBILE_HEARTBEAT } from "./protocol.ts";
 import { makeEnvironmentServerConfigState } from "../state/server.ts";
 import { applyServerConfigProjection } from "../state/serverConfigProjection.ts";
 
@@ -476,7 +477,7 @@ describe("RpcSessionFactory", () => {
     }),
   );
 
-  it.effect("keeps the mobile heartbeat healthy while a responsive host sends frames", () =>
+  it.effect("keeps a short heartbeat healthy while a responsive host sends frames", () =>
     Effect.gen(function* () {
       const { factory, sockets } = yield* makeFactory({
         pingInterval: "1 second",
@@ -500,7 +501,29 @@ describe("RpcSessionFactory", () => {
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
-  it.effect("drops a mobile socket after its short heartbeat timeout", () =>
+  it.effect("keeps a mobile socket while a busy host answers its ping seconds late", () =>
+    Effect.gen(function* () {
+      const { factory, sockets } = yield* makeFactory(MOBILE_HEARTBEAT);
+      const session = yield* factory.connect(PREPARED);
+      const readyFiber = yield* Effect.forkChild(session.ready);
+      const socket = yield* awaitSocket(sockets);
+      socket.open();
+      yield* completeInitialConfig(socket);
+      yield* Fiber.join(readyFiber);
+      const closedFiber = yield* Effect.forkChild(Effect.exit(session.closed));
+
+      yield* TestClock.adjust(MOBILE_HEARTBEAT.pingInterval);
+      expect(socket.sent.filter((frame) => frame === '{"_tag":"Ping"}')).toHaveLength(1);
+      // A tailnet over DERP, or a host busy with agent work, answers this late on a live socket.
+      yield* TestClock.adjust("3 seconds");
+      socket.serverMessage(encodeJson({ _tag: "Pong" }));
+      yield* Effect.yieldNow;
+
+      expect(closedFiber.pollUnsafe()).toBeUndefined();
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("drops a socket after its short heartbeat timeout", () =>
     Effect.gen(function* () {
       const { factory, sockets } = yield* makeFactory({
         pingInterval: "1 second",
