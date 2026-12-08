@@ -16,10 +16,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  NO_PREDECESSORS_LABEL,
-  threadTitlePrimaryAction,
-} from "@t3tools/client-runtime/state/thread-predecessors";
+import { NO_PREDECESSORS_LABEL } from "@t3tools/client-runtime/state/thread-predecessors";
 import { homeChainEntryText } from "@t3tools/client-runtime/state/homeDashboard";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, HomeIcon } from "lucide-react";
@@ -241,13 +238,10 @@ export const ChatHeader = memo(function ChatHeader({
     predecessorCount: predecessors.length,
     onShowPredecessors: () => setPredecessorsOpenFor(activeThreadKey),
   });
-  // Click or Enter/Space lists the earlier threads; with none it opens the options, so it is never dead.
+  // Click, tap or Enter/Space opens the options; earlier threads are listed from "Show predecessors".
   const handleTitleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
     if (isTrailingDoubleClick(event.detail)) return;
-    if (threadTitlePrimaryAction(predecessors.length) === "predecessors") {
-      setPredecessorsOpenFor((current) => (current === activeThreadKey ? null : activeThreadKey));
-      return;
-    }
+    setPredecessorsOpenFor(null);
     const rect = event.currentTarget.getBoundingClientRect();
     openMenu({ x: rect.left, y: rect.bottom + 4 }, contextMenuSourceOf(event));
   };
@@ -420,13 +414,8 @@ export const ChatHeader = memo(function ChatHeader({
                 <button
                   ref={titleButtonRef}
                   type="button"
-                  aria-label={
-                    predecessors.length > 0
-                      ? gt`Earlier threads for ${{ title: activeThreadTitle }}`
-                      : gt`Thread actions for ${{ title: activeThreadTitle }}`
-                  }
-                  aria-haspopup={predecessors.length > 0 ? "dialog" : "menu"}
-                  aria-expanded={predecessors.length > 0 ? predecessorsOpen : undefined}
+                  aria-label={gt`Thread actions for ${{ title: activeThreadTitle }}`}
+                  aria-haspopup="menu"
                   onClick={handleTitleClick}
                   onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
                   className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -460,14 +449,7 @@ export const ChatHeader = memo(function ChatHeader({
           {renamingTitle === null && isServerThread ? (
             <Popover
               open={predecessorsOpen}
-              onOpenChange={(open, details) => {
-                // A press on the title is its own toggle; closing here too would reopen it on click.
-                const target = details.event.target;
-                if (!open && target instanceof Node && titleButtonRef.current?.contains(target)) {
-                  return;
-                }
-                setPredecessorsOpenFor(open ? activeThreadKey : null);
-              }}
+              onOpenChange={(open) => setPredecessorsOpenFor(open ? activeThreadKey : null)}
             >
               <PopoverPopup
                 anchor={titleButtonRef}

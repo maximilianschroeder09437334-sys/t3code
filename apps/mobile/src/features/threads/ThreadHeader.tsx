@@ -30,11 +30,11 @@ import {
 } from "./threadHeader.logic";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { homeChainEntryText } from "@t3tools/client-runtime/state/homeDashboard";
-import {
-  NO_PREDECESSORS_LABEL,
-  threadTitlePrimaryAction,
-} from "@t3tools/client-runtime/state/thread-predecessors";
-import { useSideChats, useThreadPredecessors } from "../../state/entities";
+import { NO_PREDECESSORS_LABEL } from "@t3tools/client-runtime/state/thread-predecessors";
+import { useSideChats, useThreadPredecessors, useThreadShell } from "../../state/entities";
+import { Menu } from "../../components/ui/Menu";
+import { appBarMenuItemsFromActions } from "../../components/ui/menuActionItems";
+import { ThreadHeaderOptions, type ThreadHeaderOptionsMenu } from "./ThreadHeaderOptions";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import {
@@ -93,6 +93,7 @@ export function ThreadHeader(props: {
   };
   const sideChats = useSideChats(threadRef);
   const predecessors = useThreadPredecessors(threadRef);
+  const thread = useThreadShell(threadRef);
   const surfaceKey = `${String(threadRef.environmentId)}:${String(threadRef.threadId)}`;
   const surfaceTabs = useMobileSidePanelTabs(surfaceKey);
   const openLinkedThread = useOpenLinkedThread();
@@ -213,22 +214,8 @@ export function ThreadHeader(props: {
     dismiss();
     props.onOpenGitInspector();
   };
-  // Android's title is the only one that takes touches: tap lists earlier threads, long-press opens
-  // the options sheet. iOS has a native title, so both live in the Thread details sheet there.
-  const titleContent = isAndroid ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${props.title}. ${predecessors.length > 0 ? "Show earlier threads" : "Thread details"}`}
-      onPress={() =>
-        setSheet(
-          threadTitlePrimaryAction(predecessors.length) === "predecessors"
-            ? "predecessors"
-            : "details",
-        )
-      }
-      onLongPress={() => setSheet("details")}
-      className="active:opacity-70"
-    >
+  const titleText = (
+    <>
       <AppText textRole="title" numberOfLines={1} className="text-header-foreground">
         {props.title}
       </AppText>
@@ -237,8 +224,8 @@ export function ThreadHeader(props: {
           {props.subtitle}
         </AppText>
       ) : null}
-    </Pressable>
-  ) : undefined;
+    </>
+  );
   const surfaceRow = (label: string, icon: string, onPress?: () => void, reason?: string) => (
     <Pressable
       key={label}
@@ -617,8 +604,45 @@ export function ThreadHeader(props: {
     </View>
   );
 
-  return (
-    <>
+  // The header's way to the thread's options: Android's title opens them, iOS has a native title
+  // and gets a header menu instead.
+  const renderHeader = (options: ThreadHeaderOptionsMenu | null) => {
+    const optionActions = options
+      ? [
+          ...(isAndroid
+            ? [{ id: "thread-details", title: gt`Thread details`, image: "list.number" }]
+            : []),
+          ...(predecessors.length > 0
+            ? [{ id: "show-predecessors", title: gt`Show predecessors`, image: "bubble.left" }]
+            : []),
+          ...options.menuActions,
+        ]
+      : [];
+    const onOption = (id: string) => {
+      if (id === "thread-details") setSheet("details");
+      else if (id === "show-predecessors") setSheet("predecessors");
+      else options?.handleMenuAction({ nativeEvent: { event: id } });
+    };
+    const titleContent = !isAndroid ? undefined : options ? (
+      <Menu
+        accessibilityLabel={`${props.title}. ${gt`Thread options`}`}
+        actions={optionActions}
+        onPressAction={({ nativeEvent }) => onOption(nativeEvent.event)}
+        className="active:opacity-70"
+      >
+        <View>{titleText}</View>
+      </Menu>
+    ) : (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${props.title}. ${gt`Thread details`}`}
+        onPress={() => setSheet("details")}
+        className="active:opacity-70"
+      >
+        {titleText}
+      </Pressable>
+    );
+    return (
       <AppBar
         title={props.title}
         titleContent={titleContent}
@@ -635,9 +659,30 @@ export function ThreadHeader(props: {
             : undefined
         }
         actions={actions}
-        menus={menus}
+        menus={
+          options && !isAndroid
+            ? [
+                ...menus,
+                {
+                  title: gt`Thread options`,
+                  icon: "ellipsis",
+                  items: appBarMenuItemsFromActions(optionActions, onOption),
+                },
+              ]
+            : menus
+        }
         hideBottomBorder
       />
+    );
+  };
+
+  return (
+    <>
+      {thread && !props.draft ? (
+        <ThreadHeaderOptions thread={thread}>{renderHeader}</ThreadHeaderOptions>
+      ) : (
+        renderHeader(null)
+      )}
       {isAndroid ? (
         <ThreadScreenOverlay>{sheet === null ? null : panelContent}</ThreadScreenOverlay>
       ) : (

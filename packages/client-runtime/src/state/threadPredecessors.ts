@@ -71,12 +71,3 @@ export function makeThreadPredecessorsAtom(
     readonly threadId: ThreadId;
   }): Atom.Atom<ReadonlyArray<ThreadPredecessorEntry>> => family(threadKey(ref));
 }
-
-/**
- * What a plain click or tap on the thread title does. A thread with earlier threads lists them; one
- * without opens the options so the click is never dead. Right-click and long-press always open the
- * options.
- */
-export function threadTitlePrimaryAction(predecessorCount: number): "predecessors" | "options" {
-  return predecessorCount > 0 ? "predecessors" : "options";
-}

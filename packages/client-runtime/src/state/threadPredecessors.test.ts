@@ -7,7 +7,6 @@ import {
   makeThreadPredecessorsAtom,
   NO_PREDECESSORS_LABEL,
   threadPredecessorEntries,
-  threadTitlePrimaryAction,
 } from "./threadPredecessors.ts";
 
 const environmentId = EnvironmentId.make("predecessors-test");
@@ -46,14 +45,6 @@ describe("threadPredecessorEntries", () => {
   it("is empty for a thread with no earlier threads", () => {
     expect(threadPredecessorEntries([thread("alone")], active("alone"))).toEqual([]);
     expect(NO_PREDECESSORS_LABEL).toBe("No earlier threads");
-  });
-});
-
-describe("threadTitlePrimaryAction", () => {
-  it("lists predecessors when there are some and otherwise opens the options", () => {
-    expect(threadTitlePrimaryAction(2)).toBe("predecessors");
-    expect(threadTitlePrimaryAction(1)).toBe("predecessors");
-    expect(threadTitlePrimaryAction(0)).toBe("options");
   });
 });
 

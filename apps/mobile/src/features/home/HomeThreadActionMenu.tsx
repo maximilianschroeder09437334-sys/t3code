@@ -32,8 +32,7 @@ export interface HomeThreadActions {
 
 export type HomeThreadReorder = Pick<HomePinReorder, "availability" | "supportedEnvironmentIds">;
 
-/** Long-press action menu for a Home row; the child is the pressable row. */
-export function HomeThreadActionMenu(props: {
+interface HomeThreadActionMenuInput {
   readonly thread: EnvironmentThreadShell;
   /** "slim" rows are settled threads (Un-settle); "card" rows are everything else. */
   readonly variant: "card" | "slim";
@@ -45,8 +44,10 @@ export function HomeThreadActionMenu(props: {
    * status and recency, so only the pin order is the user's to arrange.
    */
   readonly reorder?: HomeThreadReorder;
-  readonly children: ReactNode;
-}) {
+}
+
+/** One thread's row actions outside the Chats list. Render `customSnoozeSheet` beside the menu. */
+export function useHomeThreadActionMenu(props: HomeThreadActionMenuInput) {
   const { thread, actions } = props;
   const environments = useAtomValue(threadListEnvironmentsAtom);
   const environmentId = thread.environmentId;
@@ -74,17 +75,26 @@ export function HomeThreadActionMenu(props: {
     ...actions,
     openCustomSnooze: () => setCustomSnoozeOpen(true),
   });
+  const customSnoozeSheet = customSnoozeOpen ? (
+    <CustomSnoozeSheet
+      onClose={() => setCustomSnoozeOpen(false)}
+      onSnooze={(until) => {
+        setCustomSnoozeOpen(false);
+        handleSnooze(until);
+      }}
+    />
+  ) : null;
+  return { menuActions, handleMenuAction, customSnoozeSheet };
+}
+
+/** Long-press action menu for a Home row; the child is the pressable row. */
+export function HomeThreadActionMenu(
+  props: HomeThreadActionMenuInput & { readonly children: ReactNode },
+) {
+  const { menuActions, handleMenuAction, customSnoozeSheet } = useHomeThreadActionMenu(props);
   return (
     <>
-      {customSnoozeOpen ? (
-        <CustomSnoozeSheet
-          onClose={() => setCustomSnoozeOpen(false)}
-          onSnooze={(until) => {
-            setCustomSnoozeOpen(false);
-            handleSnooze(until);
-          }}
-        />
-      ) : null}
+      {customSnoozeSheet}
       <Menu actions={menuActions} onPressAction={handleMenuAction} shouldOpenOnLongPress>
         {props.children}
       </Menu>

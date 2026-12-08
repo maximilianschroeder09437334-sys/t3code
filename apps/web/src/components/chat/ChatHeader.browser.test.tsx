@@ -98,25 +98,20 @@ it("leads the breadcrumb with a Home button that opens Home", async () => {
   await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/"));
 });
 
-it("lists earlier threads from the title and opens the one clicked", async () => {
-  const environmentId = EnvironmentId.make("environment");
+it("opens the options from a handed-off thread's title, not the earlier threads", async () => {
   predecessorsState.entries = [
-    { environmentId, threadId: ThreadId.make("p1"), finishing: false, title: "Newest earlier" },
-    { environmentId, threadId: ThreadId.make("p0"), finishing: false, title: "Oldest earlier" },
+    {
+      environmentId: EnvironmentId.make("environment"),
+      threadId: ThreadId.make("p0"),
+      finishing: false,
+      title: "Earlier",
+    },
   ];
   using _reset = { [Symbol.dispose]: () => void (predecessorsState.entries = []) };
-  const onOpenThread = vi.fn();
-  await using screen = await render(header("Chain head", onOpenThread));
-  const title = screen.getByRole("button", { name: "Earlier threads for Chain head" });
-  await title.click();
+  openMenu.mockClear();
+  await using screen = await render(header("Chain head"));
+  await screen.getByRole("button", { name: "Thread actions for Chain head" }).click();
 
-  const list = page.getByRole("list", { name: "Earlier threads" });
-  const items = list.getByRole("button");
-  await expect.element(items.nth(0)).toHaveTextContent("Newest earlier · settled by successor");
-  await expect.element(items.nth(1)).toHaveTextContent("Oldest earlier · settled by successor");
-
-  await items.nth(1).click();
-  expect(onOpenThread).toHaveBeenCalledExactlyOnceWith("p0");
-  await expect.element(list).not.toBeInTheDocument();
-  expect(openMenu).not.toHaveBeenCalled();
+  expect(openMenu).toHaveBeenCalledOnce();
+  await expect.element(page.getByRole("list", { name: "Earlier threads" })).not.toBeInTheDocument();
 });
