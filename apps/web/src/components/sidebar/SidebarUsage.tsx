@@ -68,7 +68,7 @@ function UsageRow({
       <div className="flex justify-between gap-2 text-xs">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className={`truncate ${classes.label}`}>
-            {`${driver === "codex" ? "Codex" : driver} ${window.label}`}
+            {`${driver === "codex" ? "Codex" : driver === "claudeAgent" ? "Claude" : driver} ${window.label}`}
           </span>
           {credits > 0 ? (
             <span
