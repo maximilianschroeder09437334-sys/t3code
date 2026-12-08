@@ -172,7 +172,10 @@ import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
+import { makeTestRoot } from "./testkit/testRoot.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+
+const testRoot = makeTestRoot("runtime-layer");
 
 const decodeHandoffFixtureProvider = Schema.decodeEffect(OrchestrationV2ProviderThread);
 
@@ -334,7 +337,7 @@ const watchedPullRequestDetail = (input: {
   },
   projectId: input.projectId,
   projectTitle: "Watch wake",
-  workspaceRoot: "/workspace/watch",
+  workspaceRoot: `${testRoot}/watch`,
   repository: "pingdotgg/t3code",
   number: input.number,
   title: "Watched pull request",
@@ -4032,7 +4035,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const project = {
         projectId,
         title: "Lifecycle project",
-        workspaceRoot: "/workspace/project",
+        workspaceRoot: `${testRoot}/project`,
         defaultModelSelection: null,
         createdAt: "2026-09-07T00:00:00.000Z",
       } as const;
@@ -4086,7 +4089,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         number: 24,
         url: "https://github.com/owner/repository/pull/24",
       };
-      yield* moveProject(projectId, "/workspace/moved", "2026-09-07T00:01:00.000Z");
+      yield* moveProject(projectId, `${testRoot}/moved`, "2026-09-07T00:01:00.000Z");
       const staleProjectWorkspace = yield* orchestrator
         .dispatch({
           type: "thread.pull-request.sync",
@@ -4095,7 +4098,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           projectId,
           snapshotSequence: pullRequestSnapshot.snapshotSequence,
           expected: {
-            workspaceRoot: "/workspace/project",
+            workspaceRoot: `${testRoot}/project`,
             branch: "feature/v2",
             worktreePath: "/tmp/t3-v2-worktree",
             linkedPullRequest: null,
@@ -4120,7 +4123,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         projectId,
         snapshotSequence: pullRequestSnapshot.snapshotSequence,
         expected: {
-          workspaceRoot: "/workspace/project",
+          workspaceRoot: `${testRoot}/project`,
           branch: "feature/v2",
           worktreePath: "/tmp/t3-v2-worktree",
           linkedPullRequest: null,
@@ -4140,7 +4143,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           projectId,
           snapshotSequence: pullRequestSnapshot.snapshotSequence,
           expected: {
-            workspaceRoot: "/workspace/project",
+            workspaceRoot: `${testRoot}/project`,
             branch: "feature/v2",
             worktreePath: "/tmp/t3-v2-worktree",
             linkedPullRequest: null,
@@ -4158,7 +4161,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           projectId,
           snapshotSequence: pullRequestSnapshot.snapshotSequence,
           expected: {
-            workspaceRoot: "/workspace/project",
+            workspaceRoot: `${testRoot}/project`,
             branch: "feature/v2",
             worktreePath: "/tmp/t3-v2-worktree",
             linkedPullRequest: null,
@@ -4390,7 +4393,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "PR links",
-        workspaceRoot: "/workspace/pr-links",
+        workspaceRoot: `${testRoot}/pr-links`,
         defaultModelSelection: null,
         createdAt: "2026-09-17T00:00:00.000Z",
       });
@@ -4416,7 +4419,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         projectId,
         snapshotSequence: snapshot.snapshotSequence,
         expected: {
-          workspaceRoot: "/workspace/pr-links",
+          workspaceRoot: `${testRoot}/pr-links`,
           branch: "feature/pr-links",
           worktreePath: null,
           linkedPullRequest: null,
@@ -5064,7 +5067,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* seedProject({
           projectId,
           title: "Watch unreadable",
-          workspaceRoot: "/workspace/watch-unreadable",
+          workspaceRoot: `${testRoot}/watch-unreadable`,
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
@@ -5227,7 +5230,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Watch merged",
-        workspaceRoot: "/workspace/watch-merged",
+        workspaceRoot: `${testRoot}/watch-merged`,
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
@@ -5320,7 +5323,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* seedProject({
           projectId,
           title: "Watch own merge",
-          workspaceRoot: `/workspace/watch-own-merge-${key}`,
+          workspaceRoot: `${testRoot}/watch-own-merge-${key}`,
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
@@ -5475,7 +5478,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Watch reopened",
-        workspaceRoot: "/workspace/watch-reopened",
+        workspaceRoot: `${testRoot}/watch-reopened`,
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
@@ -5611,7 +5614,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* seedProject({
           projectId,
           title: "Watch start",
-          workspaceRoot: "/workspace/watch-start",
+          workspaceRoot: `${testRoot}/watch-start`,
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
@@ -5729,7 +5732,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Watch told",
-        workspaceRoot: "/workspace/watch-told",
+        workspaceRoot: `${testRoot}/watch-told`,
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
@@ -5845,7 +5848,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* seedProject({
           projectId,
           title: "Watch pass",
-          workspaceRoot: "/workspace/watch-pass",
+          workspaceRoot: `${testRoot}/watch-pass`,
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
@@ -5971,7 +5974,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Watch owed",
-        workspaceRoot: "/workspace/watch-owed",
+        workspaceRoot: `${testRoot}/watch-owed`,
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
@@ -6104,7 +6107,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Watch no checks",
-        workspaceRoot: "/workspace/watch-no-checks",
+        workspaceRoot: `${testRoot}/watch-no-checks`,
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
@@ -6211,7 +6214,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* seedProject({
           projectId,
           title: "Watch host events",
-          workspaceRoot: "/workspace/watch-host-event",
+          workspaceRoot: `${testRoot}/watch-host-event`,
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
@@ -6331,7 +6334,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* seedProject({
           projectId,
           title: "Watch start read",
-          workspaceRoot: "/workspace/watch-start-read",
+          workspaceRoot: `${testRoot}/watch-start-read`,
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
@@ -6460,7 +6463,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* seedProject({
           projectId,
           title: "Watch no-checks deadline",
-          workspaceRoot: "/workspace/watch-due",
+          workspaceRoot: `${testRoot}/watch-due`,
           defaultModelSelection: null,
           createdAt: "2026-10-01T00:00:00.000Z",
         });
@@ -6567,7 +6570,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Queue removal",
-        workspaceRoot: "/workspace/watch",
+        workspaceRoot: `${testRoot}/watch`,
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
@@ -6664,7 +6667,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Watch wake",
-        workspaceRoot: "/workspace/watch",
+        workspaceRoot: `${testRoot}/watch`,
         defaultModelSelection: null,
         createdAt: "2026-10-01T00:00:00.000Z",
       });
@@ -7704,7 +7707,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
-          worktreePath: "/tmp/runtime-layer-restart",
+          worktreePath: `${testRoot}/runtime-layer-restart`,
         });
         yield* orchestrator.dispatch({
           type: "message.dispatch",
@@ -7822,7 +7825,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
-          worktreePath: "/tmp/runtime-layer-restart-failed",
+          worktreePath: `${testRoot}/runtime-layer-restart-failed`,
         });
         yield* orchestrator.dispatch({
           type: "message.dispatch",
@@ -7913,7 +7916,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         runtimeMode: "full-access",
         interactionMode: "default",
         branch: null,
-        worktreePath: "/tmp/runtime-layer-active-settle",
+        worktreePath: `${testRoot}/runtime-layer-active-settle`,
       });
       yield* orchestrator.dispatch({
         type: "thread.settle",
@@ -8498,7 +8501,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* seedProject({
         projectId,
         title: "Delegated archive",
-        workspaceRoot: "/workspace/archive-delegated",
+        workspaceRoot: `${testRoot}/archive-delegated`,
         defaultModelSelection: null,
         createdAt: "2026-09-07T00:00:00.000Z",
       });

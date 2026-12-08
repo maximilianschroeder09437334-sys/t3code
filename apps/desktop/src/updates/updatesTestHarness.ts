@@ -188,29 +188,30 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         : [stubBackendInstance]),
   );
 
-  const layerEnvironment = DesktopEnvironment.layer({
-    dirname: "/repo/apps/desktop/src",
-    homeDirectory: `/tmp/t3-desktop-updates-home-${process.pid}`,
-    platform: options.platform ?? "darwin",
-    processArch: "x64",
-    appVersion: options.appVersion ?? "1.2.3",
-    appPath: "/repo",
-    isPackaged: true,
-    resourcesPath: "/missing/resources",
-    runningUnderArm64Translation: false,
-  }).pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        NodeServices.layer,
-        DesktopConfig.layerTest({
-          T3CODE_HOME: `/tmp/t3-desktop-updates-test-${process.pid}`,
-          T3CODE_DESKTOP_MOCK_UPDATES: "true",
-          T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
-          ...options.env,
-        }),
+  const layerEnvironment = (home: string) =>
+    DesktopEnvironment.layer({
+      dirname: "/repo/apps/desktop/src",
+      homeDirectory: `${home}/home`,
+      platform: options.platform ?? "darwin",
+      processArch: "x64",
+      appVersion: options.appVersion ?? "1.2.3",
+      appPath: "/repo",
+      isPackaged: true,
+      resourcesPath: "/missing/resources",
+      runningUnderArm64Translation: false,
+    }).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          DesktopConfig.layerTest({
+            T3CODE_HOME: `${home}/t3`,
+            T3CODE_DESKTOP_MOCK_UPDATES: "true",
+            T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
+            ...options.env,
+          }),
+        ),
       ),
-    ),
-  );
+    );
 
   let testSettings: DesktopAppSettings.DesktopSettings = {
     ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
@@ -301,27 +302,37 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       }),
   });
 
-  const layer = DesktopUpdates.layer.pipe(
-    Layer.provide(layerFileSystem),
-    Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
-    Layer.provideMerge(layerUpdater),
-    Layer.provideMerge(layerPowerMonitor),
-    Layer.provideMerge(layerWindow),
-    Layer.provideMerge(layerBackend),
-    Layer.provideMerge(layerSshEnvironment),
-    Layer.provideMerge(DesktopState.layer),
-    Layer.provideMerge(layerSettings),
-    Layer.provideMerge(
-      DesktopConfig.layerTest({
-        T3CODE_HOME: `/tmp/t3-desktop-updates-test-${process.pid}`,
-        T3CODE_DESKTOP_MOCK_UPDATES: "true",
-        T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
-        ...options.env,
-      }),
+  const layerAt = (home: string) =>
+    DesktopUpdates.layer.pipe(
+      Layer.provide(layerFileSystem),
+      Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
+      Layer.provideMerge(layerUpdater),
+      Layer.provideMerge(layerPowerMonitor),
+      Layer.provideMerge(layerWindow),
+      Layer.provideMerge(layerBackend),
+      Layer.provideMerge(layerSshEnvironment),
+      Layer.provideMerge(DesktopState.layer),
+      Layer.provideMerge(layerSettings),
+      Layer.provideMerge(
+        DesktopConfig.layerTest({
+          T3CODE_HOME: `${home}/t3`,
+          T3CODE_DESKTOP_MOCK_UPDATES: "true",
+          T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
+          ...options.env,
+        }),
+      ),
+      Layer.provideMerge(layerEnvironment(home)),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+  // Saved settings are written for real, so each use gets its own home, removed with the layer.
+  const layer = Layer.unwrap(
+    FileSystem.FileSystem.pipe(
+      Effect.flatMap((fileSystem) =>
+        fileSystem.makeTempDirectoryScoped({ prefix: "t3-desktop-updates-" }),
+      ),
+      Effect.map(layerAt),
     ),
-    Layer.provideMerge(layerEnvironment),
-    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  );
+  ).pipe(Layer.provide(NodeServices.layer));
 
   return {
     layer,
