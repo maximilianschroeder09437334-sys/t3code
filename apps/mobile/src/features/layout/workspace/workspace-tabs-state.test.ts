@@ -54,27 +54,10 @@ describe("workspace root navigation", () => {
 const mocks = vi.hoisted(() => ({
   split: false,
   floating: false,
-  keyboardShowing: false,
   state: undefined as WorkspaceTabsState | undefined,
   openWorkspaceTab: (_tab: string) => {},
   backListeners: new Set<() => boolean>(),
-  renderedViews: [] as Array<{
-    readonly className?: string;
-    readonly style: Record<string, unknown>;
-  }>,
-  renderedPressables: [] as Array<{
-    readonly accessibilityLabel?: string;
-    readonly style: Record<string, unknown>;
-  }>,
 }));
-
-function flattenStyle(style: unknown): Record<string, unknown> {
-  if (!style) return {};
-  if (Array.isArray(style)) {
-    return Object.assign({}, ...style.map((entry) => flattenStyle(entry)));
-  }
-  return typeof style === "object" ? { ...(style as Record<string, unknown>) } : {};
-}
 
 vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({
   useAndroidFloatingTabs: () => mocks.floating,
@@ -86,33 +69,6 @@ vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({
     },
   }),
 }));
-vi.mock("../../keyboard/useSoftKeyboardShowing", () => ({
-  useSoftKeyboardShowing: () => mocks.keyboardShowing,
-}));
-vi.mock("@expo/ui/jetpack-compose", () => {
-  const Slot = ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", null, children);
-  return {
-    Box: Slot,
-    ExtendedFloatingActionButton: Object.assign(Slot, { Icon: Slot, Text: Slot }),
-    Icon: () => null,
-    Text: Slot,
-  };
-});
-vi.mock("@expo/ui/jetpack-compose/modifiers", () => ({
-  defaultMinSize: () => null,
-  fillMaxWidth: () => null,
-  height: () => null,
-  onSizeChanged: () => null,
-  size: () => null,
-}));
-vi.mock("../../../components/ui/NativeThemeHost.android", () => ({
-  NativeThemeHost: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", null, children),
-}));
-vi.mock("../../../state/workspace", () => ({
-  useWorkspaceState: () => ({ state: { hasConnections: true } }),
-}));
 vi.mock("react-native", () => ({
   BackHandler: {
     addEventListener: (_event: string, listener: () => boolean) => {
@@ -122,30 +78,11 @@ vi.mock("react-native", () => ({
   },
   I18nManager: { isRTL: false },
   Keyboard: { dismiss: () => undefined },
-  Pressable: (props: {
-    readonly accessibilityLabel?: string;
-    readonly style?: unknown;
-    readonly children?: ReactNode;
-  }) => {
-    mocks.renderedPressables.push({
-      accessibilityLabel: props.accessibilityLabel,
-      style: flattenStyle(props.style),
-    });
-    return createElement("button", null, props.children);
-  },
+  Pressable: (props: { readonly children?: ReactNode }) =>
+    createElement("button", null, props.children),
   StyleSheet: { absoluteFill: {}, create: <T>(styles: T) => styles },
   useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
-  View: (props: {
-    readonly className?: string;
-    readonly style?: unknown;
-    readonly children?: ReactNode;
-  }) => {
-    mocks.renderedViews.push({
-      className: props.className,
-      style: flattenStyle(props.style),
-    });
-    return createElement("div", null, props.children);
-  },
+  View: (props: { readonly children?: ReactNode }) => createElement("div", null, props.children),
 }));
 vi.mock("react-native-safe-area-context", async () => {
   const { createContext, useContext } = await import("react");
@@ -158,7 +95,6 @@ vi.mock("react-native-safe-area-context", async () => {
 vi.mock("../AdaptiveWorkspaceLayout", () => ({
   useAdaptiveWorkspaceLayout: () => ({
     layout: { usesSplitView: mocks.split },
-    startNewTask: () => undefined,
   }),
 }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
@@ -196,7 +132,7 @@ vi.mock("../../../components/ui/ScreenContent", () => ({
   ScreenContent: ({ children }: { children: ReactNode }) => createElement("div", null, children),
 }));
 vi.mock("../../../components/ui/useAndroidControlSizing", () => ({
-  useAndroidControlSizing: () => ({ fabClearance: 64, iconSize: 24, scale: 1, fabSize: 56 }),
+  useAndroidControlSizing: () => ({ iconSize: 24, scale: 1, fabSize: 56 }),
 }));
 vi.mock("../../home/HomeRouteScreen", () => ({ HomeRouteScreen: () => null }));
 vi.mock("../../pull-requests/PullRequestFilterMenuContext", () => ({
@@ -220,12 +156,9 @@ vi.mock("../../../components/ui/WorkspaceAppBar.android", () => ({
 function setup(split: boolean, floating: boolean, state = selected("usage")) {
   mocks.split = split;
   mocks.floating = floating;
-  mocks.keyboardShowing = false;
   mocks.state = state;
   mocks.openWorkspaceTab = () => undefined;
   mocks.backListeners.clear();
-  mocks.renderedViews.length = 0;
-  mocks.renderedPressables.length = 0;
   const nodeRequire = NodeModule.createRequire(import.meta.url);
   const previousXmlExtension = nodeRequire.extensions[".xml"];
   nodeRequire.extensions[".xml"] = (module) => {

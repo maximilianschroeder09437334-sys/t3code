@@ -114,6 +114,8 @@ server-only change), not the dev client; no Metro is needed.
    `shutdown: true` and confirm the emulator process is gone; `adb emu kill` if
    the close was a no-op.
 
+Compare each screen against the previous live build and Maxi's decisions; any new or duplicate control (e.g. a New thread / compose button next to a composer, D186) is a FAIL, never PASS.
+
 ## Accessibility audit
 
 For mobile UI changes, run the local `mobile:audit` CLI on the touched screens

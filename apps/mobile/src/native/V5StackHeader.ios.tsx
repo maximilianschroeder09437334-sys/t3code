@@ -214,17 +214,7 @@ export function V5StackHeader(props: {
         searchBarPlacement: true,
         ...(props.searchIdentifier ? { identifier: props.searchIdentifier } : {}),
       });
-      if (spacesSearch && mailSearch.onComposePress)
-        bottom.push({ type: "spacer", id: "after-search", sizing: "fixed", width: 8 });
     }
-    if (mailSearch.onComposePress)
-      bottom.push({
-        type: "item",
-        id: mailSearch.composeButtonId ?? "compose",
-        identifier: "workspace-trailing-action",
-        icon: { type: "sfSymbol", name: mailSearch.composeSystemImageName ?? "square.and.pencil" },
-        onPress: mailSearch.onComposePress,
-      });
   }
   // UIKit doesn't stack a column's toolbar against the workspace tab bar, which owns the
   // bottom of the vertical bar and draws over it. Those columns keep the group in their
