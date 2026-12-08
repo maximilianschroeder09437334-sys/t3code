@@ -47,6 +47,27 @@ Navigate to the complete startup pairing URL once with
 If the token was consumed or expired, run `node apps/server/src/bin.ts pair`
 for a fresh one. Keep using the same tab.
 
+## Pre-ship: WebKit iPad stand-in
+
+Run this for every build before it ships, with the Android pass in
+[test-t3-mobile](../test-t3-mobile/SKILL.md#pre-ship-android-emulator). It is
+the one exception to the Browser-panel-only rule: iOS Simulators need macOS, and
+iPad and iPhone users run the web app in Safari.
+
+1. Check out the candidate commit in its own worktree and install it.
+2. `vp run migrate-dev-db --base-dir <worktree>/.t3`, then
+   `node .agents/skills/test-t3-app/scripts/preship-settings.mjs`. The live
+   database is read only; the copy cannot spend model usage or post reset plans.
+3. `vp run dev --home-dir <worktree>/.t3`.
+4. `node .agents/skills/test-t3-app/scripts/preship-capture.mjs --out <dir>`
+   captures Home, both usage strips, Usage limits, a thread and the server
+   browser take-control cycle on PC Chromium, iPad portrait and landscape, and
+   iPhone. First use on a machine: `node node_modules/playwright/cli.js install webkit`
+   from `apps/web`.
+5. Open every picture. Label iPad and iPhone results "WebKit stand-in, not real
+   iPadOS Safari". On Windows that WebKit reports `backdrop-filter` support but
+   draws no blur, so text showing through glass surfaces is not a bug.
+
 ## Verify and retain
 
 Exercise the affected flow and capture the state that proves it works. Actually
