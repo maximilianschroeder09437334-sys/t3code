@@ -5,9 +5,10 @@ import { useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
+import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 
 export function HomeSnoozeMenu(props: { threadRef: ScopedThreadRef }) {
   const { threadRef } = props;
@@ -42,6 +43,15 @@ export function HomeSnoozeMenu(props: { threadRef: ScopedThreadRef }) {
             <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
           </MenuItem>
         ))}
+        {presets.length > 0 ? <MenuSeparator /> : null}
+        <MenuItem
+          onClick={async () => {
+            const choice = await requestCustomSnooze();
+            if (choice) void snoozeThread(threadRef, choice.snoozedUntil);
+          }}
+        >
+          <T>Custom…</T>
+        </MenuItem>
       </MenuPopup>
     </Menu>
   );
