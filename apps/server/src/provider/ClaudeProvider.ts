@@ -479,7 +479,7 @@ class ClaudeCapabilitiesProbeSdkError extends Schema.TaggedError<ClaudeCapabilit
 }
 
 /** A never-yielding prompt allows local initialization IPC without sending an Anthropic request. */
-const probeClaudeCapabilities = (
+const probeClaudeOnce = (
   claudeSettings: ClaudeSettings,
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
@@ -609,6 +609,30 @@ const probeClaudeCapabilities = (
     Effect.tapError((error) =>
       Effect.logWarning("Claude capability probe failed.", { errorTag: error._tag }),
     ),
+  );
+};
+
+/**
+ * A `claude setup-token` token runs models but cannot read plan limits, so those are asked for
+ * again with the stored sign-in. Only the limits come from that second answer.
+ */
+const probeClaudeCapabilities = (...args: Parameters<typeof probeClaudeOnce>) => {
+  const [claudeSettings, environment = process.env, cwd] = args;
+  return probeClaudeOnce(...args).pipe(
+    Effect.flatMap((capabilities) => {
+      const { CLAUDE_CODE_OAUTH_TOKEN: token, ...signInEnvironment } = environment;
+      if (!token?.trim() || capabilities.usage?.rate_limits_available !== false) {
+        return Effect.succeed(capabilities);
+      }
+      return probeClaudeOnce(claudeSettings, signInEnvironment, cwd, "usageOnly").pipe(
+        Effect.map(({ usage }) =>
+          usage?.rate_limits_available && usage.rate_limits
+            ? { ...capabilities, usage }
+            : capabilities,
+        ),
+        Effect.orElseSucceed(() => capabilities),
+      );
+    }),
   );
 };
 

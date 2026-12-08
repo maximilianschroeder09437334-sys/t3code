@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 
 import {
   buildClaudeCapabilitiesProbeQueryOptions,
+  probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
 } from "./ClaudeProvider.ts";
 
@@ -33,6 +34,49 @@ it("drops strict MCP mode, and only that, next to an administrator's managed-mcp
   assert.deepEqual(options.mcpServers, {});
   assert.equal(options.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
 });
+
+it.effect("reads plan limits from the stored sign-in when a long-lived token cannot", () =>
+  Effect.gen(function* () {
+    let signedIn = true;
+    const query = vi.spyOn(ClaudeSdk, "query").mockImplementation((input) => {
+      const hasToken = input.options?.env?.CLAUDE_CODE_OAUTH_TOKEN !== undefined;
+      return {
+        initializationResult: () =>
+          hasToken || signedIn
+            ? Promise.resolve({
+                commands: [],
+                account: { tokenSource: hasToken ? "token" : "login" },
+              })
+            : Promise.reject(new Error("not signed in")),
+        usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () =>
+          Promise.resolve(
+            hasToken
+              ? { rate_limits_available: false, rate_limits: null }
+              : { rate_limits_available: true, rate_limits: { seven_day: { utilization: 97 } } },
+          ),
+      } as unknown as ReturnType<typeof ClaudeSdk.query>;
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(() => query.mockRestore()));
+    const fileSystem = yield* FileSystem.FileSystem;
+    const home = yield* fileSystem.makeTempDirectoryScoped();
+    const probe = probeClaudeCapabilities(
+      yield* decodeClaudeSettings({ binaryPath: "claude" }),
+      { PATH: hostPath, HOME: home, CLAUDE_CODE_OAUTH_TOKEN: "token" },
+      home,
+      "usageOnly",
+    );
+
+    const withSignIn = yield* probe;
+    assert.strictEqual(withSignIn.usage?.rate_limits_available, true);
+    assert.strictEqual(withSignIn.tokenSource, "token");
+
+    // Without a stored sign-in the second read fails, and the first answer stands.
+    signedIn = false;
+    const withoutSignIn = yield* probe;
+    assert.strictEqual(withoutSignIn.usage?.rate_limits_available, false);
+    assert.strictEqual(withoutSignIn.tokenSource, "token");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.effect("keeps the machine's slash commands while a workspace probe fails", () =>
   Effect.gen(function* () {
