@@ -74,7 +74,7 @@ released to the watchdog by then), `_GO_TIMEOUT_MINUTES` (10, margin on top of t
 `_CLOSE_STALL_MINUTES` (5: a released watchdog that has not closed T3 or
 reported progress by then is called off through `close.claim`; held runs resume
 and you are told),
-`_VERDICT_WAIT_MINUTES` (4), `_ACK_TIMEOUT_SECONDS` (180), `_POLL_SECONDS` (5).
+`_VERDICT_WAIT_MINUTES` (4), `_ACK_TIMEOUT_SECONDS` (480), `_POLL_SECONDS` (5).
 
 ## Install update button
 

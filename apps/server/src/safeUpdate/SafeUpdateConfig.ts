@@ -71,7 +71,7 @@ export const defaults: SafeUpdateLimits = {
   goTimeoutMinutes: 10,
   closeStallMinutes: 5,
   verdictWaitMinutes: 4,
-  ackTimeoutSeconds: 180,
+  ackTimeoutSeconds: 480,
   pollSeconds: 5,
   installEstimateMinutes: 2,
   restartEstimateSeconds: 60,
