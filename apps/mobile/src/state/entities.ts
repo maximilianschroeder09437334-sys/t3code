@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useEffect } from "react";
 import { deriveReportedModelSelection } from "@t3tools/client-runtime/state/thread-execution";
 
 import { appAtomRegistry } from "./atom-registry";
@@ -41,7 +42,7 @@ import { projectFaviconUrlAtom } from "./assets";
 import { orchestrationEnvironment } from "./orchestration";
 import { environmentProjects } from "./projects";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
-import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "./threads";
 
 const EMPTY_PROJECT_ATOM = Atom.make<EnvironmentProject | null>(null).pipe(
   Atom.withLabel("mobile-project:empty"),
@@ -244,6 +245,12 @@ const threadPredecessorsAtom = makeThreadPredecessorsAtom(environmentThreadShell
 
 /** Earlier threads of a thread's successor chain; re-renders only when that chain changes. */
 export function useThreadPredecessors(ref: ScopedThreadRef): ReadonlyArray<ThreadPredecessorEntry> {
+  const { environmentId, threadId } = ref;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the open thread's older predecessors, which the shell leaves out, in the thread family registry
+  useEffect(
+    () => threadFamilies.mountPredecessors(appAtomRegistry, environmentId, threadId),
+    [environmentId, threadId],
+  );
   return useAtomValue(threadPredecessorsAtom(ref));
 }
 

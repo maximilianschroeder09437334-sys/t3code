@@ -2622,6 +2622,7 @@ export const layerWsRpc = (
         function* (
           options:
             | { readonly location: "active"; readonly familyOf: ThreadId }
+            | { readonly location: "active"; readonly predecessorsOf: ThreadId }
             | { readonly worktreePath: string },
           message: string,
         ) {
@@ -2824,7 +2825,9 @@ export const layerWsRpc = (
           getOrchestrationV2ArchivedShellSnapshot(input),
         [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input) =>
           readOmittableShellRows(
-            { location: "active", familyOf: input.threadId },
+            input.predecessorsOnly === true
+              ? { location: "active", predecessorsOf: input.threadId }
+              : { location: "active", familyOf: input.threadId },
             "Failed to load the thread family",
           ).pipe(
             Effect.map((family) => ({

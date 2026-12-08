@@ -96,6 +96,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
     execute: Effect.fn("ThreadFamilies.read")(function* (input: {
       readonly threadId: ThreadId;
       readonly generation: number;
+      readonly predecessorsOnly?: boolean;
     }) {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const session = yield* SubscriptionRef.get(supervisor.session);
@@ -109,36 +110,54 @@ export function createThreadFamilyAtoms<R, ER, E>(
       const config = yield* session.value.initialConfig;
       // Servers without families send every child in the shell, so absent means gone.
       if (config.shellThreadFamilies !== true) return EMPTY_FAMILY;
+      // Only a shell without older settled threads can be missing predecessors.
+      if (input.predecessorsOnly === true && config.shellOlderSettled !== true) return EMPTY_FAMILY;
       return yield* request(ORCHESTRATION_V2_WS_METHODS.getThreadFamily, {
         threadId: input.threadId,
+        ...(input.predecessorsOnly === true ? { predecessorsOnly: true } : {}),
         compactShell: true,
         compactIds: true,
       });
     }),
   });
-  const queryFor = (environmentId: EnvironmentId, threadId: ThreadId, generation: number) =>
-    familyQueryAtom({ environmentId, input: { threadId, generation } });
+  const queryFor = (
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    generation: number,
+    predecessorsOnly: boolean,
+  ) =>
+    familyQueryAtom({
+      environmentId,
+      input: { threadId, generation, ...(predecessorsOnly ? { predecessorsOnly } : {}) },
+    });
 
   const familyAtom = Atom.family((key: string) => {
-    const [environmentId, threadId] = JSON.parse(key) as [EnvironmentId, ThreadId];
+    const [environmentId, threadId, predecessorsOnly] = JSON.parse(key) as [
+      EnvironmentId,
+      ThreadId,
+      boolean,
+    ];
     return Atom.make((get) => {
       const generation = get(generationAtom(environmentId));
       return generation === 0
         ? AWAITING_AUTHORITATIVE_SHELL
-        : get(queryFor(environmentId, threadId, generation));
+        : get(queryFor(environmentId, threadId, generation, predecessorsOnly));
     }).pipe(Atom.withLabel(`environment-thread-family:${key}`));
   });
-  const familyKey = (environmentId: EnvironmentId, threadId: ThreadId) =>
-    JSON.stringify([environmentId, threadId]);
+  const familyKey = (environmentId: EnvironmentId, threadId: ThreadId, predecessorsOnly = false) =>
+    JSON.stringify([environmentId, threadId, predecessorsOnly]);
 
   /** Reads the current generation's family again, so a failed read does not last the session. */
   const refresh = (
     registry: AtomRegistry.AtomRegistry,
     environmentId: EnvironmentId,
     threadId: ThreadId,
+    predecessorsOnly = false,
   ) => {
     const generation = registry.get(generationAtom(environmentId));
-    if (generation !== 0) registry.refresh(queryFor(environmentId, threadId, generation));
+    if (generation !== 0) {
+      registry.refresh(queryFor(environmentId, threadId, generation, predecessorsOnly));
+    }
   };
 
   const mountsAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -185,20 +204,34 @@ export function createThreadFamilyAtoms<R, ER, E>(
     };
   };
 
+  const mountRead = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    predecessorsOnly: boolean,
+  ): (() => void) => {
+    const key = familyKey(environmentId, threadId, predecessorsOnly);
+    const release = mountRows(registry, environmentId, `family:${key}`, familyRowsAtom(key));
+    // Mounting again after a failure retries instead of keeping the failure until reconnect.
+    if (threadFamilyRead(registry.get(familyAtom(key))) === "failed") {
+      refresh(registry, environmentId, threadId, predecessorsOnly);
+    }
+    return release;
+  };
+
   /** Keeps a thread's family in the merged rows until the returned release runs. */
   const mount = (
     registry: AtomRegistry.AtomRegistry,
     environmentId: EnvironmentId,
     threadId: ThreadId,
-  ): (() => void) => {
-    const key = familyKey(environmentId, threadId);
-    const release = mountRows(registry, environmentId, `family:${key}`, familyRowsAtom(key));
-    // Mounting again after a failure retries instead of keeping the failure until reconnect.
-    if (threadFamilyRead(registry.get(familyAtom(key))) === "failed") {
-      refresh(registry, environmentId, threadId);
-    }
-    return release;
-  };
+  ) => mountRead(registry, environmentId, threadId, false);
+
+  /** Keeps the earlier threads of a thread's successor chain in the merged rows. */
+  const mountPredecessors = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  ) => mountRead(registry, environmentId, threadId, true);
 
   const snapshotAtom = Atom.family((environmentId: EnvironmentId) => {
     let previous: {
@@ -255,6 +288,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
     familyAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
       familyAtom(familyKey(environmentId, threadId)),
     mount,
+    mountPredecessors,
     mountRows,
     refresh,
   };
