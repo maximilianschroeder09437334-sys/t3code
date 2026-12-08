@@ -28,7 +28,7 @@ import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { HomeThreadActionMenu, type HomeThreadActions } from "./HomeThreadActionMenu";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 
 type ParkedKind = "snoozed" | "settled";
 
@@ -94,6 +94,7 @@ function ParkedGroup(props: {
   readonly onOpenPullRequests: (thread: EnvironmentThreadShell, pr: ThreadPrPresentation) => void;
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const { open, paging } = props;
   const [chainOpenKeys, setChainOpenKeys] = useState<ReadonlySet<string>>(new Set());
   const visible = props.kind === "settled" ? props.threads.slice(0, props.shown) : props.threads;
@@ -209,7 +210,7 @@ function ParkedGroup(props: {
                         className="ml-6 px-3 py-1.5 active:opacity-70"
                       >
                         <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                          {homeChainEntryLabel(previous).text}
+                          {homeChainEntryLabel(previous, resolveMessage).text}
                         </Text>
                       </Pressable>
                     ))

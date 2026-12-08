@@ -15,7 +15,7 @@ import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { UsageBudget } from "./UsageBudget";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 const chatUsageAtom = createChatUsageAtom(serverEnvironment);
 
@@ -27,13 +27,14 @@ export function ChatUsageSection({
   readonly environments: readonly ChatUsageEnvironment[];
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const [by, setBy] = useState<"chat" | "project">("chat");
   const [expanded, setExpanded] = useState(false);
   const { parts, waiting, failed } = useAtomValue(
     chatUsageAtom(chatUsageKey(environments, window)),
   );
-  const rows = chatUsageRows(parts, by);
-  const hint = chatUsageHint(parts);
+  const rows = chatUsageRows(parts, by, resolveMessage);
+  const hint = chatUsageHint(parts, resolveMessage);
   const shown = expanded ? rows : rows.slice(0, CHAT_USAGE_PREVIEW_ROWS);
 
   return (

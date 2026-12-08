@@ -28,7 +28,7 @@ import { Button } from "../../components/ui/Button";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 
 /** The server keeps budgets for every device; they only warn and never block a turn. */
 function useUsageBudget(environmentId: EnvironmentId, scope: UsageBudgetScope, id: string) {
@@ -187,10 +187,11 @@ function BudgetMeter(props: {
   readonly limit: number | null;
 }) {
   const gt = useGT();
-  const summary = usageBudgetSummary(props.scope, props.status, props.limit);
+  const resolveMessage = useMessages();
+  const summary = usageBudgetSummary(props.scope, props.status, props.limit, resolveMessage);
   const fill = summary.ratio === null ? 0 : Math.min(100, Math.round(summary.ratio * 100));
   const label =
-    props.limit === null ? "Usage" : props.scope === "thread" ? "Budget" : "Weekly budget";
+    props.limit === null ? gt`Usage` : props.scope === "thread" ? gt`Budget` : gt`Weekly budget`;
   const text = [summary.text, summary.detail].filter(Boolean).join(" · ");
   return (
     <View className="gap-1">

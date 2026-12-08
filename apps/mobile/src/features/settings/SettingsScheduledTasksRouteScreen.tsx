@@ -1639,7 +1639,7 @@ function EnvironmentTasks({
   };
 
   const renderTask = (task: ScheduledTask, index: number) => {
-    const archiveAction = scheduledTaskArchiveAction(task);
+    const archiveAction = scheduledTaskArchiveAction(task, m);
     const finished = isFinishedOnceTask(task);
     const archivedByHand = isManuallyArchivedTask(task);
     return (

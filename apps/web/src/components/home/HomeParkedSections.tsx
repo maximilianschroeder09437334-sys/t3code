@@ -9,7 +9,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
-import { T, Var } from "gt-react";
+import { T, Var, useMessages } from "gt-react";
 
 type ParkedKind = "snoozed" | "settled";
 
@@ -31,6 +31,7 @@ function ParkedRow({
   projectNames: ReadonlyMap<string, string>;
   onOpen: (thread: EnvironmentThreadShell) => void;
 }) {
+  const resolveMessage = useMessages();
   const [chainOpen, setChainOpen] = useState(false);
   return (
     <li>
@@ -72,7 +73,7 @@ function ParkedRow({
                 className="py-0.5 text-left hover:text-foreground"
                 onClick={() => onOpen(previous)}
               >
-                {homeChainEntryLabel(previous).text}
+                {homeChainEntryLabel(previous, resolveMessage).text}
               </button>
             </li>
           ))}

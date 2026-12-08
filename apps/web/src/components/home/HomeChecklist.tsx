@@ -34,7 +34,7 @@ import { useState } from "react";
 import { cn } from "../../lib/utils";
 import { setChecklistItemHidden, useChecklistSnapshots } from "../../state/checklist";
 import { Button } from "../ui/button";
-import { T, Var, useGT } from "gt-react";
+import { T, Var, useGT, useMessages } from "gt-react";
 
 const STATUS_ICON: Record<ChecklistStatus, { icon: typeof CircleIcon; className: string }> = {
   todo: { icon: CircleDashedIcon, className: "text-muted-foreground" },
@@ -56,6 +56,7 @@ function ChecklistRowView(props: {
   readonly onOpenOwner: () => void;
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const { item } = props.row;
   const { icon: StatusIcon, className: statusClass } = STATUS_ICON[item.status];
   const finished = isFinishedChecklistItem(item);
@@ -84,7 +85,7 @@ function ChecklistRowView(props: {
         <span className="size-4 shrink-0" aria-hidden="true" />
       )}
       <StatusIcon
-        aria-label={checklistStatusLabel(item.status)}
+        aria-label={checklistStatusLabel(item.status, resolveMessage)}
         className={cn("mt-0.5 size-4 shrink-0", statusClass)}
       />
       <div className="min-w-0 flex-1">

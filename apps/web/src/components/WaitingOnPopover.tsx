@@ -144,13 +144,14 @@ export function WaitingOnPopover(props: {
   anchor?: ComponentProps<typeof PopoverPopup>["anchor"];
   onOpenChange?: (open: boolean) => void;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const onOpenChange = (next: boolean) => {
     setOpen(next);
     props.onOpenChange?.(next);
   };
   const targets = props.targets ?? openWaitTargets(props.wait);
-  const label = props.label ?? "Waiting on";
+  const label = props.label ?? gt`Waiting on`;
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger render={props.trigger}>{props.children}</PopoverTrigger>

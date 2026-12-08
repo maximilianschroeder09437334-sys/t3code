@@ -147,6 +147,7 @@ function shouldOpenFromRowClick(row: HTMLElement, target: EventTarget): boolean 
 }
 
 export function HomeView() {
+  const resolveMessage = useMessages();
   const gt = useGT();
   const projects = useProjects();
   const threads = useVisibleThreadShells();
@@ -354,7 +355,7 @@ export function HomeView() {
   const { unread: unreadNeedsRows, read: readNeedsRows } = partitionHomeNeedsRead(
     onePageRows("needs"),
   );
-  const needsGroups = groupHomeNeedsByPriority(unreadNeedsRows);
+  const needsGroups = groupHomeNeedsByPriority(unreadNeedsRows, resolveMessage);
   const markAsksRead = (targets: ReadonlyArray<HomeRow>) =>
     void markThreadAsksRead(
       targets.flatMap((row) =>
@@ -376,6 +377,7 @@ export function HomeView() {
     seenAt: feedSeenAt,
     now,
     delegatedUnderParent,
+    resolve: resolveMessage,
   }).filter((entry) => {
     if (entry.thread === null) return true;
     const key = scopedProjectKey(
@@ -799,6 +801,7 @@ function HomeRowCard({
   onExpandedChange: (open: boolean) => void;
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const [chainOpen, setChainOpen] = useState(false);
   const { thread } = row;
   const hasUnsentDraft = useThreadHasUnsentDraft(homeThreadRef(thread));
@@ -933,7 +936,7 @@ function HomeRowCard({
             ) : row.section === "running" &&
               row.wait !== undefined &&
               liveWaitTargets(row.wait).length > 0 ? (
-              <HomeWaitingOnLine thread={thread} wait={row.wait} label={gt`Also running`} />
+              <HomeWaitingOnLine thread={thread} wait={row.wait} alsoRunning />
             ) : row.wait === undefined && row.section === "waiting" && row.waitingOn ? (
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                 <T>Waiting on</T>{" "}
@@ -1004,7 +1007,7 @@ function HomeRowCard({
       {chainOpen ? (
         <ul className="mt-2 space-y-0.5 border-t border-border/70 pt-2 text-xs text-muted-foreground">
           {row.predecessors.map((previous) => {
-            const entry = homeChainEntryLabel(previous);
+            const entry = homeChainEntryLabel(previous, resolveMessage);
             return (
               <li key={previous.id}>
                 <button

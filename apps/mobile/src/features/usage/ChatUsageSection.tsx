@@ -39,8 +39,8 @@ export function ChatUsageSection(props: {
   const { parts, waiting, failed } = useAtomValue(
     chatUsageAtom(chatUsageKey(props.environments, props.window)),
   );
-  const rows = chatUsageRows(parts, by);
-  const hint = chatUsageHint(parts);
+  const rows = chatUsageRows(parts, by, resolveMessage);
+  const hint = chatUsageHint(parts, resolveMessage);
   const shown = expanded ? rows : rows.slice(0, CHAT_USAGE_PREVIEW_ROWS);
 
   return (

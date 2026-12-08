@@ -26,7 +26,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChecklistItemHidden, useChecklistSnapshots } from "../../state/checklist";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 
 const MAX_LIST_HEIGHT = 280;
 const INDENT = 16;
@@ -49,6 +49,7 @@ function ChecklistRowView(props: {
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const { item } = props.row;
   const symbol = STATUS_SYMBOL[item.status];
   const finished = isFinishedChecklistItem(item);
@@ -61,7 +62,7 @@ function ChecklistRowView(props: {
       shouldOpenOnLongPress
     >
       <View
-        accessibilityLabel={`${checklistStatusLabel(item.status)}: ${item.title}`}
+        accessibilityLabel={`${checklistStatusLabel(item.status, resolveMessage)}: ${item.title}`}
         className={cn("flex-row items-start gap-2 py-1.5", item.hidden && "opacity-50")}
         style={{ paddingLeft: props.row.depth * INDENT }}
       >

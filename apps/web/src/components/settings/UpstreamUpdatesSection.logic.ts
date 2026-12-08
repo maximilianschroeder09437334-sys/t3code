@@ -68,8 +68,13 @@ export function isUpstreamStatusFresh(status: UpstreamUpdateStatus, nowMs: numbe
 }
 
 /** Short "N behind" mark for the section row, only while the checkout lags upstream. */
-export function behindBadge(status: UpstreamUpdateStatus | null): string | undefined {
-  return status?.state === "ok" && status.behind > 0 ? `${status.behind} behind` : undefined;
+export function behindBadge(
+  status: UpstreamUpdateStatus | null,
+  resolve: MessageResolver = m,
+): string | undefined {
+  if (status?.state !== "ok" || status.behind <= 0) return undefined;
+  const { behind } = status;
+  return resolve(msg`${{ behind }} behind`);
 }
 
 export function canStartUpdateThread(status: UpstreamUpdateStatus | null): boolean {
@@ -83,8 +88,21 @@ export function visibleFeatures(
   return expanded ? features : features.slice(0, COLLAPSED_FEATURE_COUNT);
 }
 
-export function featureDetail(feature: UpstreamFeature): string {
-  return `${plural(feature.commitCount, "commit")}, ${plural(feature.filesChanged, "file")}, +${feature.insertions}/-${feature.deletions}`;
+export function featureDetail(feature: UpstreamFeature, resolve: MessageResolver = m): string {
+  const { commitCount, filesChanged, insertions, deletions } = feature;
+  const commits = resolve(
+    msg`${plural(
+      { commitCount },
+      { one: part`${{ commitCount }} commit`, other: part`${{ commitCount }} commits` },
+    )}`,
+  );
+  const files = resolve(
+    msg`${plural(
+      { filesChanged },
+      { one: part`${{ filesChanged }} file`, other: part`${{ filesChanged }} files` },
+    )}`,
+  );
+  return `${commits}, ${files}, +${insertions}/-${deletions}`;
 }
 
 export interface UpstreamProviderRow {

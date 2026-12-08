@@ -26,7 +26,7 @@ import {
 } from "./threadListV2";
 import type { ThreadMoveDestination } from "./threadOrder";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
-import { msg, useGT } from "gt-react-native";
+import { msg, useGT, type Msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 
 /** A menu action as a table holds it: its `title` is a `msg()` message until the menu opens. */

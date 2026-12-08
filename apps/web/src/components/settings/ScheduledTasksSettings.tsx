@@ -893,7 +893,7 @@ function ScheduledTaskRow({
   const setArchived = useAtomCommand(serverEnvironment.setScheduledTaskArchived, {
     label: "scheduled task archive",
   });
-  const archiveAction = scheduledTaskArchiveAction(task);
+  const archiveAction = scheduledTaskArchiveAction(task, messages);
   const finished = isFinishedOnceTask(task);
   const archivedByHand = isManuallyArchivedTask(task);
   const act = async (action: "toggle" | "run" | "delete" | "archive") => {

@@ -28,7 +28,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 /** The server keeps budgets for every device; they only warn and never block a turn. */
 function useUsageBudget(environmentId: EnvironmentId, scope: UsageBudgetScope, id: string) {
@@ -191,9 +191,10 @@ function BudgetMeter({
   readonly limit: number | null;
 }) {
   const gt = useGT();
-  const summary = usageBudgetSummary(scope, status, limit);
+  const resolveMessage = useMessages();
+  const summary = usageBudgetSummary(scope, status, limit, resolveMessage);
   const tone = summary.level === "over" ? "error" : summary.level === "near" ? "warning" : null;
-  const label = scope === "thread" ? "Budget" : "Weekly budget";
+  const label = scope === "thread" ? gt`Budget` : gt`Weekly budget`;
   const text = [summary.text, summary.detail].filter(Boolean).join(" · ");
   return (
     <div className="flex min-w-0 flex-col gap-1 text-xs" aria-label={`${label}: ${text}`}>

@@ -12,13 +12,13 @@ import { useGT, useMessages } from "gt-react";
 export function HomeWaitingOnLine(props: {
   thread: EnvironmentThreadShell;
   wait: ResolvedThreadWait;
-  label?: "Waiting on" | "Also running";
+  alsoRunning?: boolean;
 }) {
   const gt = useGT();
   const resolveMessage = useMessages();
-  const label = props.label ?? "Waiting on";
-  const targets =
-    label === "Also running" ? liveWaitTargets(props.wait) : openWaitTargets(props.wait);
+  const alsoRunning = props.alsoRunning === true;
+  const label = alsoRunning ? gt`Also running` : gt`Waiting on`;
+  const targets = alsoRunning ? liveWaitTargets(props.wait) : openWaitTargets(props.wait);
   const first = targets[0];
   if (first === undefined) return null;
   const waiter = { environmentId: props.thread.environmentId, threadId: props.thread.id };
@@ -51,7 +51,7 @@ export function HomeWaitingOnLine(props: {
             <button
               type="button"
               aria-label={
-                label === "Also running"
+                alsoRunning
                   ? gt`Show all ${{ targetsCount: targets.length }} things this also runs`
                   : gt`Show all ${{ targetsCount: targets.length }} things this is waiting on`
               }

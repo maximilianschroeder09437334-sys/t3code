@@ -20,7 +20,8 @@ import {
   NO_PREDECESSORS_LABEL,
   threadTitlePrimaryAction,
 } from "@t3tools/client-runtime/state/thread-predecessors";
-import { T, useGT, Var } from "gt-react";
+import { homeChainEntryText } from "@t3tools/client-runtime/state/homeDashboard";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, HomeIcon } from "lucide-react";
 import {
   memo,
@@ -226,6 +227,7 @@ export const ChatHeader = memo(function ChatHeader({
     });
   };
   const predecessors = useThreadPredecessors(isServerThread ? activeThreadRef : null);
+  const resolveMessage = useMessages();
   const [predecessorsOpenFor, setPredecessorsOpenFor] = useState<string | null>(null);
   const activeThreadKey = `${activeThreadEnvironmentId}:${activeThreadId}`;
   // Tied to the thread it opened for, so it closes itself when the header moves to another thread.
@@ -489,7 +491,7 @@ export const ChatHeader = memo(function ChatHeader({
                             onOpenThread(entry.threadId);
                           }}
                         >
-                          {entry.text}
+                          {homeChainEntryText(entry.title, entry.finishing, resolveMessage)}
                         </button>
                       </li>
                     ))

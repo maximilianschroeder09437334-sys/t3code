@@ -284,7 +284,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
     <SettingsSection id="upstream-updates" title={gt`Upstream updates`}>
       <SettingsRow
         {...setting("upstream-updates")}
-        status={behindBadge(status)}
+        status={behindBadge(status, resolveMessage)}
         description={
           status === null ? (
             gt`Compares your T3 Code source checkout with upstream. The server checks on its own; nothing is merged until you start the update thread.`
@@ -326,7 +326,9 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
                   {feature.title}
                   {feature.prNumber === null ? "" : ` (#${feature.prNumber})`}
                 </span>
-                <span className="shrink-0 text-muted-foreground">{featureDetail(feature)}</span>
+                <span className="shrink-0 text-muted-foreground">
+                  {featureDetail(feature, resolveMessage)}
+                </span>
               </div>
             ))}
             {hiddenCount > 0 || expanded ? (
