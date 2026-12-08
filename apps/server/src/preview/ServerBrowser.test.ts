@@ -678,12 +678,16 @@ it.effect(
             const { viewer, context } = yield* desktopViewer(true);
             desktopSession = context.sessions[0]!;
             const viewerSession = context.sessions.at(-1)!;
+            desktopSizeAnswer = async () => ({
+              result: { value: { width: 1920, height: 1080, scale: 1.25 } },
+            });
 
             yield* viewer.input({ type: "takeControl" });
             yield* viewer.input({ type: "resize", width: 390, height: 844 });
             yield* viewer.input({ type: "releaseControl" });
-            // The desktop's box follows the phone's size, then goes back on release.
-            expect(desktopViewerSizes).toContain("390x844");
+            // The desktop's box holds the phone's page at the phone's scale (2 on a 1.25 desktop),
+            // then goes back on release.
+            expect(desktopViewerSizes).toContain("624x1350");
             expect(desktopViewerSizes.at(-1)).toBeNull();
             expect(desktopSession.send).toHaveBeenCalledWith(
               "Emulation.clearDeviceMetricsOverride",
@@ -697,8 +701,8 @@ it.effect(
               expect.objectContaining({
                 width: 390,
                 height: 844,
-                mobile: true,
-                deviceScaleFactor: 0,
+                mobile: false,
+                deviceScaleFactor: 2,
               }),
             );
             expect(viewerSession.send).toHaveBeenCalledWith("Emulation.setTouchEmulationEnabled", {

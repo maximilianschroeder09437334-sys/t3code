@@ -545,10 +545,16 @@ interface ServerTab {
     readonly width: number;
     readonly height: number;
     readonly mobile: boolean;
+    /** The desktop's own scale, read before the override replaced it. */
+    readonly pixelRatio: number;
+    /** The webview box that holds the page at the viewer's scale. */
+    readonly surface: { readonly width: number; readonly height: number };
   } | null;
   desktopViewportRead: Promise<ServerTab["desktopViewport"]>;
   /** A read queued behind `desktopViewportRead`, shared by every caller that waits for it. */
   desktopViewportNext: Promise<ServerTab["desktopViewport"]> | null;
+  /** Device pixels per CSS pixel on the desktop, last read without an override. */
+  desktopPixelRatio: number;
   /** A page resize or load since the last read started; status measures again. */
   desktopViewportStale: boolean;
   /** Counts page resizes, loads and dialog closes, so a caller can tell one landed during a read. */
@@ -1110,7 +1116,7 @@ const make = Effect.gen(function* () {
         worldName: "t3-preview-viewport",
       });
       const { result } = await tab.cdp.send("Runtime.evaluate", {
-        expression: "({ width: innerWidth, height: innerHeight })",
+        expression: "({ width: innerWidth, height: innerHeight, scale: devicePixelRatio })",
         contextId: executionContextId,
         returnByValue: true,
       });
@@ -1125,6 +1131,9 @@ const make = Effect.gen(function* () {
     );
     const width = size?.width;
     const height = size?.height;
+    // An override emulates its own scale; only the desktop's own one sizes its box.
+    if (typeof size?.scale === "number" && size.scale > 0 && !tab.desktopViewportOverride)
+      tab.desktopPixelRatio = size.scale;
     if (typeof width === "number" && width > 0 && typeof height === "number" && height > 0)
       return (tab.desktopViewport = { width, height });
     tab.desktopViewportStale = true;
@@ -1251,12 +1260,21 @@ const make = Effect.gen(function* () {
       current.mobile === viewer.mobile
     )
       return;
+    if (!current && !tab.dialog) await measureDesktopViewport(tab);
+    // Emulation paints into the webview's own surface, so the box grows until that surface holds
+    // the page at the viewer's scale; the viewer then gets sharp frames that fill it.
+    const boxScale = viewer.deviceScaleFactor / (current?.pixelRatio ?? tab.desktopPixelRatio);
+    const surface = {
+      width: Math.round(width * boxScale),
+      height: Math.round(height * boxScale),
+    };
     await session.send("Emulation.setDeviceMetricsOverride", {
       width,
       height,
-      // 0 keeps the desktop's own scale; a higher one paints past the surface and crops the page.
-      deviceScaleFactor: 0,
-      mobile: viewer.mobile,
+      deviceScaleFactor: viewer.deviceScaleFactor,
+      // A mobile override lays the page out at its own meta viewport width (a desktop site's
+      // 980-1120 px), shrunk to fit; the viewer's width keeps text readable.
+      mobile: false,
       screenWidth: width,
       screenHeight: height,
     });
@@ -1269,8 +1287,10 @@ const make = Effect.gen(function* () {
       width,
       height,
       mobile: viewer.mobile,
+      pixelRatio: current?.pixelRatio ?? tab.desktopPixelRatio,
+      surface,
     };
-    offerViewerSize(tab, { width, height });
+    offerViewerSize(tab, surface);
     for (const attached of tab.viewers)
       attached.push({
         _tag: "viewport",
@@ -1311,7 +1331,7 @@ const make = Effect.gen(function* () {
       tab.desktopSetting = setting;
       // A remote viewer's override lasts until it releases or leaves, or someone uses the desktop.
       if (setting._tag !== "fill") await restoreDesktopViewport(tab);
-      offerViewerSize(tab, tab.desktopViewportOverride);
+      offerViewerSize(tab, tab.desktopViewportOverride?.surface ?? null);
       return;
     }
     const size = fixedViewportSize(setting) ?? latest ?? UNATTACHED_FILL_VIEWPORT;
@@ -1563,6 +1583,7 @@ const make = Effect.gen(function* () {
       zoomFactor: 1,
       desktopViewport: null,
       desktopViewportOverride: null,
+      desktopPixelRatio: 1,
       desktopViewportRead: Promise.resolve(null),
       desktopViewportNext: null,
       desktopViewportStale: true,
