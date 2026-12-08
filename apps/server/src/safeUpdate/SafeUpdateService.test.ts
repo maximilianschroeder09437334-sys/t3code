@@ -842,6 +842,37 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
+    it.effect("does not wait for a wake after a thread's ETA turn unless the user wrote", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { service } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        yield* service.step;
+        yield* service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
+        yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+        yield* service.step;
+        yield* TestClock.adjust(Duration.minutes(1));
+        // Both ended the turn that answered; a child result or an update notice woke them.
+        const wake = {
+          activeRunId: RunId.make("run-wake"),
+          activityRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+        };
+        h.shells.set(A, shell(A, wake));
+        h.shells.set(
+          ISSUER,
+          shell(ISSUER, { ...wake, latestUserAuthoredMessageAt: wake.activityRunStartedAt }),
+        );
+        yield* TestClock.adjust(Duration.minutes(5));
+        yield* h.writeStatus(intentId, {});
+        expect(yield* service.step).toEqual(Option.some("postponed"));
+        expect((yield* h.pending).waiting?.map((t) => [t.title, t.reason])).toEqual([
+          [`Title ${ISSUER}`, "running"],
+        ]);
+        h.shells.set(ISSUER, shell(ISSUER, wake));
+        expect(yield* service.step).toEqual(Option.some("handed_to_watchdog"));
+      }),
+    );
+
     it.effect("cancels without ever holding when the watchdog does not arm in time", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER)]);
@@ -1205,6 +1236,29 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         const final = yield* h.archived(intentId);
         expect(final.pickup?.pickedUp).toEqual([ISSUER, A]);
         expect(final.pickup?.missing).toEqual([]);
+      }),
+    );
+
+    it.effect("continues no thread that was stopped or settled before the restart", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A), running(B)]);
+        const first = yield* h.boot(FROM);
+        const intentId = yield* handOver(h, first);
+        // A delegate its owner cancelled with task_cancel, and a thread settled meanwhile.
+        h.shells.set(A, shell(A, { status: "interrupted", latestRunStopRequested: true }));
+        h.shells.set(B, shell(B, { settledOverride: "settled" }));
+        yield* h.writeStatus(intentId, {});
+        expect(yield* first.service.step).toEqual(Option.some("handed_to_watchdog"));
+        const second = yield* h.boot(TARGET);
+        yield* h.writeStatus(intentId, {
+          phase: "done",
+          outcome: "installed",
+          message: "Installed.",
+        });
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        const continuations = h.sent.filter((m) => kindOf(m) === "continue");
+        expect(continuations.map((m) => m.threadId)).toEqual([ISSUER]);
+        expect(continuations[0]!.text).toContain("No other threads were paused.");
       }),
     );
 

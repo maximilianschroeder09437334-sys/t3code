@@ -247,22 +247,45 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       complete: index.every((entry) => shells.has(entry.id)),
     } satisfies Observation;
   });
-  const busy = (shell: Shell) =>
+  /**
+   * A run that started after the thread answered the ETA means it ended that turn at its save
+   * point; unless a person wrote to it since, that run is a wake (a child result, an update
+   * notice) and is cut by the restart rather than waited for.
+   */
+  const wokenAtSavePoint = (intent: Intent.SafeUpdateIntent, shell: Shell) => {
+    const reportedAt = toMillis(
+      intent.threads.find((thread) => thread.threadId === shell.id)?.eta?.reportedAt,
+    );
+    const startedAt = toMillis(shell.activityRunStartedAt);
+    const userWroteAt = toMillis(shell.latestUserAuthoredMessageAt);
+    return (
+      reportedAt !== undefined &&
+      startedAt !== undefined &&
+      startedAt >= reportedAt &&
+      (userWroteAt === undefined || userWroteAt < reportedAt)
+    );
+  };
+  const busy = (intent: Intent.SafeUpdateIntent, shell: Shell) =>
     Intent.busyReason({
       ...shell,
+      activeRunId: wokenAtSavePoint(intent, shell) ? null : shell.activeRunId,
       pendingBackgroundTasks: shell.pendingBackgroundTasks ?? [],
     });
-  const quiescent = (observation: Observation) =>
+  const quiescent = (intent: Intent.SafeUpdateIntent, observation: Observation) =>
     observation.complete &&
-    Array.from(observation.shells.values()).every((shell) => busy(shell) === undefined);
-  const busyThreads = (observation: Observation): ReadonlyArray<Intent.WaitingThread> =>
+    Array.from(observation.shells.values()).every((shell) => busy(intent, shell) === undefined);
+  const busyThreads = (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+  ): ReadonlyArray<Intent.WaitingThread> =>
     Array.from(observation.shells.values()).flatMap((shell) => {
-      const reason = busy(shell);
+      const reason = busy(intent, shell);
       return reason === undefined ? [] : [{ threadId: shell.id, title: shell.title, reason }];
     });
   const listOf = (waiting: ReadonlyArray<Intent.WaitingThread>) =>
     waiting.map((thread) => `${thread.title} (${thread.reason})`).join(", ");
-  const busyList = (observation: Observation) => listOf(busyThreads(observation));
+  const busyList = (intent: Intent.SafeUpdateIntent, observation: Observation) =>
+    listOf(busyThreads(intent, observation));
 
   /**
    * A thread the update can reach: one mid-turn, or one whose only activity is live subagents or
@@ -446,7 +469,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         ...rest,
         phase: "postponed",
         postponedUntil: intent.postponedUntil ?? iso(now + limits.postponeWindowMinutes * MINUTE),
-        waiting: busyThreads(observation),
+        waiting: busyThreads(intent, observation),
       },
       now,
     );
@@ -457,15 +480,18 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     observation: Observation,
     now: number,
   ) {
-    if (quiescent(observation)) return yield* enterQuiescingWhenArmed(intent, observation, now);
+    if (quiescent(intent, observation))
+      return yield* enterQuiescingWhenArmed(intent, observation, now);
     if (now >= (toMillis(intent.postponedUntil) ?? now))
       return yield* cancel(
         intent,
-        `threads were still not at a safe point ${limits.postponeWindowMinutes} min after the save point: ${busyList(observation) || "thread state unreadable"}. Nothing was installed.`,
+        `threads were still not at a safe point ${limits.postponeWindowMinutes} min after the save point: ${busyList(intent, observation) || "thread state unreadable"}. Nothing was installed.`,
         now,
       );
     const blocking = new Set((intent.waiting ?? []).map((thread) => thread.threadId));
-    const waiting = busyThreads(observation).filter((thread) => blocking.has(thread.threadId));
+    const waiting = busyThreads(intent, observation).filter((thread) =>
+      blocking.has(thread.threadId),
+    );
     if (observation.complete && waiting.length === 0) {
       // The threads the update waited for are ready; the rest started working again meanwhile.
       // Ask them for a fresh ETA round before the next save point.
@@ -674,7 +700,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       "eta_request",
       Intent.etaRequestText(intent),
     );
-    if (quiescent(observation)) return yield* enterQuiescingWhenArmed(next, observation, now);
+    if (quiescent(next, observation)) return yield* enterQuiescingWhenArmed(next, observation, now);
     const waitingOn = next.threads.filter((thread) => {
       const shell = observation.shells.get(thread.threadId);
       return thread.eta === undefined && shell !== undefined && reachable(shell);
@@ -712,7 +738,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       "save_point",
       Intent.savePointText(intent, targetAt, now),
     );
-    if (quiescent(observation)) return yield* enterQuiescingWhenArmed(next, observation, now);
+    if (quiescent(next, observation)) return yield* enterQuiescingWhenArmed(next, observation, now);
     if (now < targetAt) return yield* persist(next, now);
     const reminded: Array<Intent.InvolvedThread> = [];
     for (const thread of next.threads) {
@@ -748,7 +774,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       Intent.savePointText(intent, targetAt, now),
     );
     // A run started between the idle read and the hold: release at once instead of holding people out.
-    if (!quiescent(observation)) return yield* postpone(next, observation, now);
+    if (!quiescent(next, observation)) return yield* postpone(next, observation, now);
     // The watchdog was launched at queue time; it is released once it reports a verified rollback.
     return yield* persist(
       {
@@ -844,7 +870,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         },
         now,
       );
-    if (Intent.rollbackProven(intent, status) && quiescent(observation)) {
+    if (Intent.rollbackProven(intent, status) && quiescent(intent, observation)) {
       const released = yield* provide(Intent.requireRollbackSafety(intent)).pipe(
         Effect.andThen(
           provide(
@@ -881,7 +907,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
               : ""
           }${
             Intent.rollbackProven(intent, status)
-              ? `Threads did not stay at a safe point: ${busyList(observation) || "thread state unreadable"}.`
+              ? `Threads did not stay at a safe point: ${busyList(intent, observation) || "thread state unreadable"}.`
               : `The watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min.`
           }`,
         },
@@ -891,11 +917,33 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     return intent;
   });
 
+  /** Stopped (a task_cancel'ed delegate too), settled or archived before the restart. */
+  const endedBeforeRestart = (observation: Observation, threadId: ThreadId) => {
+    const shell = observation.shells.get(threadId);
+    if (shell === undefined) return observation.complete;
+    return (
+      shell.latestRunStopRequested === true ||
+      shell.status === "cancelled" ||
+      shell.settledOverride === "settled" ||
+      shell.archivedAt !== null
+    );
+  };
+
   const resume = Effect.fn("SafeUpdateService.resume")(function* (
-    intent: Intent.SafeUpdateIntent,
+    paused: Intent.SafeUpdateIntent,
     observation: Observation,
     now: number,
   ) {
+    // Only threads that were working get a continuation; the issuer always hears the outcome.
+    const intent: Intent.SafeUpdateIntent = {
+      ...paused,
+      threads: paused.threads.filter(
+        (thread) =>
+          thread.phase !== "paused" ||
+          thread.threadId === paused.issuingThreadId ||
+          !endedBeforeRestart(observation, thread.threadId),
+      ),
+    };
     const outcome = intent.outcome?.result ?? "unknown";
     const continueThread = (thread: Intent.InvolvedThread, kind: string) =>
       send(
