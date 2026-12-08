@@ -1,14 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { t3HookDraft } from "./definitions.ts";
 
 type Decision = { readonly decision: "allow" | "block"; readonly message?: string };
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 // Exactly what the T3 hook runner executes.
-const hook = new AsyncFunction("input", t3HookDraft.script) as (input: unknown) => Promise<Decision>;
+const hook = new AsyncFunction("input", t3HookDraft.script) as (
+  input: unknown,
+) => Promise<Decision>;
 
 const codex = (command: string, toolName = "shell") =>
-  hook({ event: "before_tool", payload: { event: "before_tool", toolName, toolInput: JSON.stringify({ command: ["powershell", "-Command", command] }) } });
+  hook({
+    event: "before_tool",
+    payload: {
+      event: "before_tool",
+      toolName,
+      toolInput: JSON.stringify({ command: ["powershell", "-Command", command] }),
+    },
+  });
 const claude = (command: string, tool_name = "Bash") =>
   hook({ event: "before_tool", payload: { tool_name, tool_input: { command } } });
 
@@ -16,7 +25,7 @@ const blocked = [
   'taskkill /F /IM "T3 Code (Nightly).exe"',
   'Stop-Process -Name "T3 Code (Nightly)" -Force',
   'Get-Process "T3 Code*" | Stop-Process -Force',
-  "& \"$env:TEMP\\T3-Code-0.1.9-nightly.20261117.1-x64.exe\" /S",
+  '& "$env:TEMP\\T3-Code-0.1.9-nightly.20261117.1-x64.exe" /S',
   'Start-Process "C:\\dl\\T3-Code-0.1.9-x64.exe" -ArgumentList "/S"',
   '& "$env:LOCALAPPDATA\\Programs\\t3code\\Uninstall T3 Code (Nightly).exe" /S',
   "t3 service restart",
@@ -31,7 +40,7 @@ const allowed = [
   "taskkill /PID 4242 /F",
   "Stop-Process -Id 4242",
   "rg t3code apps/server",
-  'winget upgrade --id Git.Git',
+  "winget upgrade --id Git.Git",
   "t3 pair",
 ];
 
@@ -48,12 +57,18 @@ describe("t3 update guard", () => {
 
   it("always allows t3_safe_update and non-command tools", async () => {
     expect(
-      (await hook({ payload: { toolName: "mcp__t3-code__t3_safe_update", toolInput: { targetVersion: "T3 Code" } } }))
-        .decision,
+      (
+        await hook({
+          payload: {
+            toolName: "mcp__t3-code__t3_safe_update",
+            toolInput: { targetVersion: "T3 Code" },
+          },
+        })
+      ).decision,
     ).toBe("allow");
-    expect((await hook({ payload: { tool_name: "Read", tool_input: { file_path: "a.ts" } } })).decision).toBe(
-      "allow",
-    );
+    expect(
+      (await hook({ payload: { tool_name: "Read", tool_input: { file_path: "a.ts" } } })).decision,
+    ).toBe("allow");
   });
 
   it("tells the agent the sanctioned path", async () => {

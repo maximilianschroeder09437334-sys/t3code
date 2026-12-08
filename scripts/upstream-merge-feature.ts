@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off extendsNativeError:off globalDate:off
 /**
  * Ours-wins merge helper: cherry-picks one approved upstream feature onto the checked-out branch,
  * our side winning conflicts, and lists each dropped upstream file in a change list. Never pushes

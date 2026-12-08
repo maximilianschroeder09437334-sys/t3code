@@ -1,3 +1,4 @@
+// @effect-diagnostics globalConsole:off globalDate:off nodeBuiltinImport:off - Plain Node script, no Effect runtime.
 // Shrinks a stopped statev2.sqlite into a new file; the input is opened read-only and never written.
 // It refuses to run while another process (T3) still has the input open.
 // node scripts/cleanup-statev2-db.ts <in> <out> [--keep-days 7] [--max-kb 8] [--head-kb 3] [--tail-kb 1]

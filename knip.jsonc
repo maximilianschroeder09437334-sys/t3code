@@ -35,6 +35,9 @@
         "fixtures/*/*.js",
         "knip-schemas.ts",
         "linux-after-pack.ts",
+        // The weekly upstream catch-up runs these by path or by hand.
+        "fork-upstream/verify-artifact.cjs",
+        "merge-translations.ts",
         // Run by hand against a statev2.sqlite.
         "prune-statev2-online.ts",
         "mobile-behavior/fake-fx.ts",
@@ -42,6 +45,8 @@
         "mobile-native-client.ts",
         // Claude Code runs this PreToolUse hook by path from settings.json.
         "safe-update/hooks/claude-pre-tool-use.mjs",
+        // Types for the hook's .mjs, found by file name.
+        "safe-update/hooks/t3-update-guard.d.mts",
         // e2e loads its config and the scenarios by path, and starts the app script.
         "e2e.config.ts",
         "prove-scenario.ts",

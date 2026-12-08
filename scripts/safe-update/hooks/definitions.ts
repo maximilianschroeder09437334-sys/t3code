@@ -1,3 +1,4 @@
+// @effect-diagnostics globalConsole:off nodeBuiltinImport:off - Plain Node script, no Effect runtime.
 // Rollout definitions for the T3 update guard. Print them with:
 //   node scripts/safe-update/hooks/definitions.ts
 import * as NodePath from "node:path";
@@ -28,7 +29,10 @@ export function claudeSettingsHook(repoRoot: string) {
 }
 
 if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
-  const repoRoot = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../../..");
+  const repoRoot = NodePath.resolve(
+    NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
+    "../../..",
+  );
   console.log(
     JSON.stringify({ t3HookDraft, claudePreToolUse: claudeSettingsHook(repoRoot) }, null, 2),
   );
