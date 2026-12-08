@@ -82,10 +82,12 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { makeTestRoot } from "./testkit/testRoot.ts";
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
-const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
+const testRoot = makeTestRoot("turn-start");
+const managedWorktreesDir = `${testRoot}/provider-turn-start-worktrees`;
 // fs.realpath applies `..` and `.` before following symlinks.
 const normalize = (target: string) => {
   const parts: Array<string> = [];
@@ -1232,7 +1234,7 @@ function makeLocalCommandHarness(input: {
         kind: "root_run",
         ordinalWithinParent: 0,
         advancesAppRunCount: true,
-        cwd: "/tmp/native-account-command",
+        cwd: `${testRoot}/native-account-command`,
         createdAt: now,
       },
     ],
@@ -1683,7 +1685,7 @@ function makeLocalCommandHarness(input: {
     driver: providerThread.driver,
     providerInstanceId: newInstanceId,
     status: "ready",
-    cwd: "/tmp/native-account-command",
+    cwd: `${testRoot}/native-account-command`,
     model: null,
     capabilities: {
       ...CodexProviderCapabilitiesV2,
@@ -1846,7 +1848,7 @@ function makeLocalCommandHarness(input: {
   const resolveRuntimePolicy = vi.fn(
     ({ thread }: Parameters<RuntimePolicy.RuntimePolicyV2Shape["resolve"]>[0]) =>
       Effect.succeed({
-        cwd: thread.worktreePath ?? input.workspaceRoot ?? "/tmp/native-account-command",
+        cwd: thread.worktreePath ?? input.workspaceRoot ?? `${testRoot}/native-account-command`,
         runtimeMode: thread.runtimeMode,
         interactionMode: thread.interactionMode,
       } as never),
@@ -2137,7 +2139,7 @@ effectIt.effect("blocks a provider turn when an active start hook denies it", ()
       expect.objectContaining({
         projectId: expect.any(String),
         event: "before_provider_turn_start",
-        payload: expect.objectContaining({ cwd: "/tmp/native-account-command" }),
+        payload: expect.objectContaining({ cwd: `${testRoot}/native-account-command` }),
       }),
     );
     expect(harness.open).not.toHaveBeenCalled();
@@ -3228,8 +3230,8 @@ effectIt.effect.each([
   },
   {
     overlap: "a directory inside the restoring checkout",
-    restorePath: "/tmp/restore-overlap/checkout",
-    worktreePath: "/tmp/restore-overlap/checkout/packages/app",
+    restorePath: `${testRoot}/restore-overlap/checkout`,
+    worktreePath: `${testRoot}/restore-overlap/checkout/packages/app`,
     realPaths: {},
     missing: [],
   },
@@ -3343,7 +3345,7 @@ effectIt.effect.each([
     );
     if (boundary === "policy resolution") {
       harness.resolveRuntimePolicy.mockReturnValue(
-        gate.pipe(Effect.as({ cwd: "/tmp/native-account-command" } as never)),
+        gate.pipe(Effect.as({ cwd: `${testRoot}/native-account-command` } as never)),
       );
     }
 
@@ -3380,7 +3382,7 @@ effectIt.effect.each([
 
 effectIt.effect("starts another provider in the same checkout while a turn is pending", () =>
   Effect.gen(function* () {
-    const worktreePath = "/tmp/provider-start-shared-checkout";
+    const worktreePath = `${testRoot}/provider-start-shared-checkout`;
     const turnEntered = yield* Deferred.make<void>();
     const releaseTurn = yield* Deferred.make<void>();
     const first = makeLocalCommandHarness({

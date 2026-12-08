@@ -86,6 +86,9 @@ import * as ModelManifest from "../provider/ModelManifest.ts";
 import { omitIdleSubagentShells } from "./ShellStream.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { makeTestRoot } from "./testkit/testRoot.ts";
+
+const testRoot = makeTestRoot("takeover");
 
 const layerPlatformTest = Layer.merge(
   Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
@@ -260,7 +263,7 @@ const seedThread = (input: {
         commandId: CommandId.make(`seed-project:${input.projectId}`),
         projectId: input.projectId,
         title: "Takeover",
-        workspaceRoot: `/workspace/${input.projectId}`,
+        workspaceRoot: `${testRoot}/${input.projectId}`,
       });
     }
     yield* orchestrator.dispatch({
