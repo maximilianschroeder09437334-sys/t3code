@@ -1,8 +1,15 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { HOME_FEED_COLLAPSED_COUNT } from "@t3tools/client-runtime/state/homeOnePage";
 import { HomeSinceFeed } from "./HomeSinceFeed";
+
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const english = (strings: TemplateStringsArray, ...values: ReadonlyArray<never>) =>
+    gt.mFallback(gt.msg(strings, ...values));
+  return { ...gt, useGT: () => english, T: (props: { children: unknown }) => props.children };
+});
 
 const entries = (count: number) =>
   Array.from({ length: count }, (_, index) => ({

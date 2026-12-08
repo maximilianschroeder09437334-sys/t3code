@@ -35,6 +35,12 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const english = (strings: TemplateStringsArray, ...values: ReadonlyArray<never>) =>
+    gt.mFallback(gt.msg(strings, ...values));
+  return { ...gt, useGT: () => english };
+});
 vi.mock("../components/customSnoozeDialogStore", () => ({ requestCustomSnooze: vi.fn() }));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,

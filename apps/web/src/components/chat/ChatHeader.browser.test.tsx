@@ -101,8 +101,8 @@ it("leads the breadcrumb with a Home button that opens Home", async () => {
 it("lists earlier threads from the title and opens the one clicked", async () => {
   const environmentId = EnvironmentId.make("environment");
   predecessorsState.entries = [
-    { environmentId, threadId: ThreadId.make("p1"), finishing: false, text: "Newest earlier" },
-    { environmentId, threadId: ThreadId.make("p0"), finishing: false, text: "Oldest earlier" },
+    { environmentId, threadId: ThreadId.make("p1"), finishing: false, title: "Newest earlier" },
+    { environmentId, threadId: ThreadId.make("p0"), finishing: false, title: "Oldest earlier" },
   ];
   using _reset = { [Symbol.dispose]: () => void (predecessorsState.entries = []) };
   const onOpenThread = vi.fn();
@@ -112,8 +112,8 @@ it("lists earlier threads from the title and opens the one clicked", async () =>
 
   const list = page.getByRole("list", { name: "Earlier threads" });
   const items = list.getByRole("button");
-  await expect.element(items.nth(0)).toHaveTextContent("Newest earlier");
-  await expect.element(items.nth(1)).toHaveTextContent("Oldest earlier");
+  await expect.element(items.nth(0)).toHaveTextContent("Newest earlier · settled by successor");
+  await expect.element(items.nth(1)).toHaveTextContent("Oldest earlier · settled by successor");
 
   await items.nth(1).click();
   expect(onOpenThread).toHaveBeenCalledExactlyOnceWith("p0");

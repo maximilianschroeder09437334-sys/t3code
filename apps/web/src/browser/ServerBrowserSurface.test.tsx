@@ -90,6 +90,13 @@ function elements(node: unknown): ReactElement<Record<string, unknown>>[] {
   return [element, ...elements(element.props.children)];
 }
 
+function textOf(node: unknown): string {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (!node || typeof node !== "object" || !("props" in node)) return "";
+  return textOf((node as ReactElement<Record<string, unknown>>).props.children);
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -136,7 +143,7 @@ describe("ServerBrowserSurface stream attempt diagnostics", () => {
     const alerts = () =>
       elements(render())
         .filter((element) => element.props.role === "alert")
-        .flatMap((element) => element.props.children)
+        .map(textOf)
         .join("");
     restart();
     await vi.runAllTimersAsync();
