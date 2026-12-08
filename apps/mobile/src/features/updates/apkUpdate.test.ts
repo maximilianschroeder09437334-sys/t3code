@@ -15,6 +15,9 @@ function steps(overrides: Partial<ApkUpdateSteps> = {}) {
       calls.push("inspect");
       return { sizeBytes: 100, sha256: "ab".repeat(32) };
     }),
+    whenForeground: vi.fn(async () => {
+      calls.push("foreground");
+    }),
     openInstaller: vi.fn(async () => {
       calls.push("install");
     }),
@@ -34,7 +37,7 @@ describe("runApkUpdate", () => {
       seen.push(`${status}:${progress}`),
     );
     expect(outcome).toEqual({ ok: true });
-    expect(calls).toEqual(["download", "inspect", "install", "remove"]);
+    expect(calls).toEqual(["download", "inspect", "foreground", "install", "remove"]);
     expect(seen).toEqual([
       "downloading:null",
       "downloading:0.5",

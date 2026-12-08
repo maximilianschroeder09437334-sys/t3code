@@ -29,6 +29,8 @@ export interface ApkUpdateSteps {
   readonly download: (onProgress: (fraction: number | null) => void) => Promise<void>;
   /** The downloaded file's size in bytes and lowercase SHA-256 hex. */
   readonly inspect: () => Promise<{ readonly sizeBytes: number; readonly sha256: string }>;
+  /** Settles once the app is in the foreground; Android blocks the installer from the background. */
+  readonly whenForeground: () => Promise<void>;
   /** Opens the system package installer; settles when the installer is closed. */
   readonly openInstaller: () => Promise<void>;
   /** Deletes the downloaded file; must not throw when it is already gone. */
@@ -63,6 +65,7 @@ export async function runApkUpdate(
       };
     }
     onStatus("installing", null);
+    await steps.whenForeground();
     await steps.openInstaller();
     return { ok: true };
   } catch (cause) {

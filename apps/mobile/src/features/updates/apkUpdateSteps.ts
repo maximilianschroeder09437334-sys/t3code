@@ -1,6 +1,9 @@
+import { AppState } from "react-native";
+
 import type { ApkUpdateSteps } from "./apkUpdate";
 import { APK_MIME_TYPE } from "./apkUpdate";
 
+// T3PackageReplacedReceiver.kt reopens the app only when this folder survived the install.
 const UPDATE_DIRECTORY = "t3-apk-update";
 const UPDATE_FILE = "t3-update.apk";
 
@@ -35,6 +38,15 @@ export async function makeApkUpdateSteps(url: string): Promise<ApkUpdateSteps> {
       });
     },
     inspect: async () => ({ sizeBytes: file.size, sha256: await file.digest("SHA-256") }),
+    whenForeground: () =>
+      new Promise<void>((resolve) => {
+        if (AppState.currentState === "active") return resolve();
+        const subscription = AppState.addEventListener("change", (state) => {
+          if (state !== "active") return;
+          subscription.remove();
+          resolve();
+        });
+      }),
     openInstaller: () =>
       requireNativeModule<{ openFile(uri: string, mimeType: string): Promise<void> }>(
         "T3NativeControls",
