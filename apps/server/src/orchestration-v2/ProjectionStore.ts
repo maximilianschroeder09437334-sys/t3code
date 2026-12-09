@@ -12902,8 +12902,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             -- waitPhase "waiting" or "needs" from the shell's own report: its latest run
             -- completed with a WAIT line, or (unsettled) with a Maxi step other than "nothing
             -- needed". LIKE is case-insensitive like the parsers; the payload holds
-            -- the text.
-            OR EXISTS (
+            -- the text. Settling ends the wait (waitEndedByClosure), so settled threads skip
+            -- their report payloads, most of this read's IO on a large database.
+            OR CASE WHEN ${indexedField("$.settledOverride")} IS 'settled' THEN 0 ELSE EXISTS (
               SELECT 1 FROM orchestration_v2_projection_turn_items report
               WHERE report.run_id = (
                   SELECT latest.run_id FROM orchestration_v2_projection_runs latest
@@ -12915,16 +12916,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 AND report.type = 'assistant_message'
                 AND (
                   report.payload_json LIKE '%WAIT on%'
-                  OR (
-                    json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
-                    AND ${actionableMaxiPayload("report.payload_json")} LIKE '%maxi:%'
-                  )
+                  OR ${actionableMaxiPayload("report.payload_json")} LIKE '%maxi:%'
                 )
                 AND EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_runs completed
                   WHERE completed.run_id = report.run_id AND completed.status = 'completed'
                 )
-            )
+            ) END
             -- waitPhase "waiting" from a handoff successor.
             OR json_extract(t.payload_json, '$.handoffTransfer.state') IN ('released', 'started')
             -- waitPhase "needs" from a pending guest message on an unsettled thread.
