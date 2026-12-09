@@ -1,5 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
+import { compactThreadList, compactThreadRead } from "../../compactThreadOutput.ts";
 import * as Effect from "effect/Effect";
 import { runHookedHandoff } from "../../../hooks/HookHandoffGateway.ts";
 import { followUpOwnerRun } from "../../../orchestration-v2/CommandPolicy.ts";
@@ -196,14 +197,16 @@ const handlers = {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.listThreads(scope, input);
+      const result = yield* service.listThreads(scope, input);
+      return input.full ? result : compactThreadList(result);
     }),
   ),
   t3_thread_read: McpToolAccess.readsHistory((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.readThread(scope, input);
+      const result = yield* service.readThread(scope, input);
+      return input.full ? result : compactThreadRead(result, input);
     }),
   ),
   t3_thread_update: McpToolAccess.writesThreads(

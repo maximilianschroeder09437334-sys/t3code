@@ -1120,6 +1120,9 @@ const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<OrchestratorMcpThreadListItem["st
   "waiting",
 ]);
 
+export const threadIsLive = (shell: OrchestrationV2ThreadShell) =>
+  LIVE_LISTED_THREAD_STATUSES.has(threadStatus(shell));
+
 function listItemFromShell(
   scope: McpInvocationScope,
   shell: OrchestrationV2ThreadShell,

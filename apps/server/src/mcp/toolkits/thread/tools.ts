@@ -14,7 +14,7 @@ import {
   ProviderUserInputAnswers,
   IsoDateTime,
   OrchestratorMcpFailure,
-  OrchestratorMcpThreadTakeoverResult,
+  OrchestratorMcpThreadTakeoverOutput,
   OrchestrationV2DispatchCommandResult,
   ThreadId,
   RunId,
@@ -203,8 +203,13 @@ const ThreadTakeoverTool = Tool.make("t3_thread_takeover", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     predecessorThreadId: ThreadId,
+    full: Schema.optional(
+      Schema.Boolean.annotate({
+        description: "List every moved child. Default: only those still working, plus a count.",
+      }),
+    ),
   }),
-  success: OrchestratorMcpThreadTakeoverResult,
+  success: OrchestratorMcpThreadTakeoverOutput,
 }).annotate(Tool.Destructive, true);
 
 const ThreadNotesTool = Tool.make("t3_thread_notes", {

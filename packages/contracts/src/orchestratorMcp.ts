@@ -386,6 +386,9 @@ export const OrchestratorMcpThreadListInput = Schema.Struct({
   includeSubagents: Schema.optional(Schema.Boolean),
   cursor: Schema.optional(NonNegativeInt),
   limit: Schema.optional(clampedPositiveInt(100)),
+  full: Schema.optional(
+    Schema.Boolean.annotate({ description: "Every field per thread. Default: a short summary." }),
+  ),
 });
 export type OrchestratorMcpThreadListInput = typeof OrchestratorMcpThreadListInput.Type;
 
@@ -462,6 +465,30 @@ export const OrchestratorMcpThreadListResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadListResult = typeof OrchestratorMcpThreadListResult.Type;
 
+const listItemFields = OrchestratorMcpThreadListItem.fields;
+export const OrchestratorMcpThreadListCompactItem = Schema.Struct({
+  threadId: listItemFields.threadId,
+  title: listItemFields.title,
+  link: listItemFields.link,
+  status: listItemFields.status,
+  settled: listItemFields.settled,
+  providerInstanceId: listItemFields.providerInstanceId,
+  model: listItemFields.model,
+  parentThreadId: listItemFields.parentThreadId,
+  updatedAt: listItemFields.updatedAt,
+});
+export type OrchestratorMcpThreadListCompactItem = typeof OrchestratorMcpThreadListCompactItem.Type;
+
+/** Full result with `full: true`, else compact items. Peers that predate `full` always answer in full. */
+export const OrchestratorMcpThreadListOutput = Schema.Union([
+  OrchestratorMcpThreadListResult,
+  Schema.Struct({
+    ...OrchestratorMcpThreadListResult.fields,
+    threads: Schema.Array(OrchestratorMcpThreadListCompactItem),
+  }),
+]);
+export type OrchestratorMcpThreadListOutput = typeof OrchestratorMcpThreadListOutput.Type;
+
 export const OrchestratorMcpThreadReadInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId,
@@ -479,6 +506,12 @@ export const OrchestratorMcpThreadReadInput = Schema.Struct({
   maxCharsPerItem: Schema.optional(clampedPositiveInt(20_000)).annotate({
     description: "Max 20000.",
   }),
+  full: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Every thread field and recentRuns. Default: a short header; runs only with runLimit.",
+    }),
+  ),
 });
 export type OrchestratorMcpThreadReadInput = typeof OrchestratorMcpThreadReadInput.Type;
 
@@ -577,6 +610,33 @@ export const OrchestratorMcpThreadReadResult = Schema.Struct({
   note: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadReadResult = typeof OrchestratorMcpThreadReadResult.Type;
+
+const detailFields = OrchestratorMcpThreadDetail.fields;
+export const OrchestratorMcpThreadCompactDetail = Schema.Struct({
+  threadId: detailFields.threadId,
+  title: detailFields.title,
+  link: detailFields.link,
+  status: detailFields.status,
+  activeRunId: detailFields.activeRunId,
+  providerInstanceId: detailFields.providerInstanceId,
+  model: detailFields.model,
+  settled: detailFields.settled,
+  parentThreadId: detailFields.parentThreadId,
+  pendingRequestCount: detailFields.pendingRequestCount,
+  updatedAt: detailFields.updatedAt,
+});
+export type OrchestratorMcpThreadCompactDetail = typeof OrchestratorMcpThreadCompactDetail.Type;
+
+/** Full result with `full: true`, else a compact header. Peers that predate `full` always answer in full. */
+export const OrchestratorMcpThreadReadOutput = Schema.Union([
+  OrchestratorMcpThreadReadResult,
+  Schema.Struct({
+    ...OrchestratorMcpThreadReadResult.fields,
+    thread: OrchestratorMcpThreadCompactDetail,
+    recentRuns: Schema.optional(OrchestratorMcpThreadReadResult.fields.recentRuns),
+  }),
+]);
+export type OrchestratorMcpThreadReadOutput = typeof OrchestratorMcpThreadReadOutput.Type;
 
 export const OrchestratorMcpThreadSendInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
@@ -921,6 +981,21 @@ export const OrchestratorMcpThreadTakeoverResult = Schema.Struct({
   ),
 });
 export type OrchestratorMcpThreadTakeoverResult = typeof OrchestratorMcpThreadTakeoverResult.Type;
+
+const takeoverFields = OrchestratorMcpThreadTakeoverResult.fields;
+/** `full: true` returns every moved child; the default lists only those still working. */
+export const OrchestratorMcpThreadTakeoverOutput = Schema.Union([
+  OrchestratorMcpThreadTakeoverResult,
+  Schema.Struct({
+    transferId: takeoverFields.transferId,
+    state: takeoverFields.state,
+    migratedCount: NonNegativeInt,
+    running: takeoverFields.migrated,
+    alreadyDeliveredToPredecessor: takeoverFields.alreadyDeliveredToPredecessor,
+    notMigrated: takeoverFields.notMigrated,
+  }),
+]);
+export type OrchestratorMcpThreadTakeoverOutput = typeof OrchestratorMcpThreadTakeoverOutput.Type;
 
 export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,

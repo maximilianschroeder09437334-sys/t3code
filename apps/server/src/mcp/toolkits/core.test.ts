@@ -16,7 +16,7 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
-  OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadReadOutput,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
@@ -84,7 +84,7 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
-const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
+const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadOutput);
 
 const decodeThreadSearchResult = Schema.decodeUnknownEffect(
   ThreadToolkit.tools.t3_thread_search.successSchema,
@@ -133,8 +133,13 @@ it.effect("only a thread its predecessor launched can take that predecessor over
   const launcher: Record<string, ThreadId> = {
     [threadId]: predecessorId,
     "thread:q-launched": ThreadId.make("thread:q"),
+    "thread:r-launched": ThreadId.make("thread:r"),
   };
   const takeovers: Array<{ predecessorThreadId: ThreadId; successorThreadId: ThreadId }> = [];
+  const moved = [
+    { childThreadId: ThreadId.make("thread:live-child"), taskId: NodeId.make("task:live") },
+    { childThreadId: ThreadId.make("thread:done-child"), taskId: NodeId.make("task:done") },
+  ];
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const call = (
@@ -168,6 +173,23 @@ it.effect("only a thread its predecessor launched can take that predecessor over
 
     const missing = yield* call({ predecessorThreadId: "thread:missing" }, scope);
     expect(declaredFailure(missing)).toMatchObject({ code: "thread_not_found" });
+
+    // Agents re-read results every turn: by default only children still working are listed.
+    const rScope = {
+      ...scope,
+      thread: { ...scope.thread!, threadId: ThreadId.make("thread:r-launched") },
+    };
+    const compact = yield* call({ predecessorThreadId: "thread:r" }, rScope);
+    expect(compact.structuredContent).toEqual({
+      transferId: "transfer:r",
+      state: "effective",
+      migratedCount: 2,
+      running: [moved[0]],
+      alreadyDeliveredToPredecessor: 1,
+      notMigrated: [],
+    });
+    const full = yield* call({ predecessorThreadId: "thread:r", full: true }, rScope);
+    expect(full.structuredContent).toMatchObject({ migrated: moved });
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
@@ -178,11 +200,29 @@ it.effect("only a thread its predecessor launched can take that predecessor over
             takeoverThread: (input) =>
               Effect.sync(() => {
                 takeovers.push({ ...input });
-                return { ok: false as const, code: "takeover_timeout" as const, message: "busy" };
+                return input.predecessorThreadId === "thread:r"
+                  ? {
+                      ok: true as const,
+                      result: {
+                        transferId: "transfer:r",
+                        state: "effective" as const,
+                        migrated: moved,
+                        alreadyDeliveredToPredecessor: 1,
+                        notMigrated: [],
+                      },
+                    }
+                  : { ok: false as const, code: "takeover_timeout" as const, message: "busy" };
               }),
             getThreadShell: (id) =>
               Effect.succeed(
-                id === "thread:missing" ? null : McpToolAccessTestkit.liveThreadShell(id),
+                id === "thread:missing"
+                  ? null
+                  : id === "thread:done-child"
+                    ? {
+                        ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
+                        status: "idle" as const,
+                      }
+                    : McpToolAccessTestkit.liveThreadShell(id),
               ),
             getThreadRecords: (id) => {
               const { thread } = McpToolAccessTestkit.idleThreadProjection(

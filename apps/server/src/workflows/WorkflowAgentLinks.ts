@@ -145,6 +145,7 @@ export const make = Effect.gen(function* () {
     let cursor: { beforePosition?: number; afterPosition?: number } = {};
     while (true) {
       const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
+        full: true,
         threadId: turn.threadId,
         view: "messages",
         limit: 100,
@@ -175,6 +176,7 @@ export const make = Effect.gen(function* () {
     let textOffset = last.textTruncated ? (last.nextTextOffset ?? null) : null;
     while (textOffset !== null) {
       const rest = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
+        full: true,
         threadId: turn.threadId,
         itemId: last.itemId,
         textOffset,
@@ -285,6 +287,7 @@ export const make = Effect.gen(function* () {
         left -= piece;
         if (left > 0) continue;
         const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
+          full: true,
           threadId: turn.threadId,
           limit: 1,
           runLimit: 1,
@@ -306,6 +309,7 @@ export const make = Effect.gen(function* () {
       // The wait follows restart continuations, so the run it names may be a later one.
       const turnId = waited.runId ?? turn.turnId;
       const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
+        full: true,
         threadId: turn.threadId,
         limit: 1,
         runLimit: 50,

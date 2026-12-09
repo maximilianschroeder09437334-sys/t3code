@@ -14,6 +14,8 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { compactThreadTakeover } from "../../compactThreadOutput.ts";
+import { threadIsLive } from "../../OrchestratorMcpService.ts";
 import {
   dispatchFailure,
   newCommandId,
@@ -484,7 +486,15 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             code: outcome.code,
             message: outcome.message,
           });
-        return outcome.result;
+        if (input.full) return outcome.result;
+        const live = new Set<string>();
+        for (const { childThreadId } of outcome.result.migrated) {
+          const shell = yield* threads
+            .getThreadShell(childThreadId)
+            .pipe(Effect.mapError(unavailable));
+          if (shell !== null && threadIsLive(shell)) live.add(childThreadId);
+        }
+        return compactThreadTakeover(outcome.result, live);
       }),
   ),
   t3_thread_organize: writesThread((input) =>

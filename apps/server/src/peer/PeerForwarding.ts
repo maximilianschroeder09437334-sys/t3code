@@ -256,7 +256,7 @@ const make = Effect.gen(function* () {
       OrchestratorMcpThreadReadInput,
       OrchestratorMcpThreadReadResult,
       environmentId,
-      input,
+      { ...input, full: true },
     );
 
   const interruptThread: PeerForwarding["Service"]["interruptThread"] = (

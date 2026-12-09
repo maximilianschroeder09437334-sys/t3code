@@ -502,6 +502,7 @@ const readTimeline = Effect.fn("cli.thread.readTimeline")(function* (
     page = yield* tools.call(
       "t3_thread_read",
       {
+        full: true,
         threadId,
         view,
         limit: READ_PAGE_LIMIT,
@@ -529,7 +530,7 @@ export const readLatestMessages = Effect.fn("cli.thread.readLatestMessages")(fun
 ) {
   let { thread } = yield* tools.call(
     "t3_thread_read",
-    { threadId, limit: 1, runLimit: 1 },
+    { full: true, threadId, limit: 1, runLimit: 1 },
     OrchestratorMcpThreadReadResult,
   );
   let messages: Array<OrchestratorMcpThreadTimelineItem> = [];
@@ -548,6 +549,7 @@ export const readLatestMessages = Effect.fn("cli.thread.readLatestMessages")(fun
       page = yield* tools.call(
         "t3_thread_read",
         {
+          full: true,
           threadId,
           view: "messages",
           limit: READ_PAGE_LIMIT,
@@ -588,6 +590,7 @@ const readFullText = Effect.fn("cli.thread.readFullText")(function* (
     const page = yield* tools.call(
       "t3_thread_read",
       {
+        full: true,
         threadId,
         itemId: item.itemId,
         textOffset: nextTextOffset,
@@ -669,7 +672,7 @@ const runsAfter = Effect.fn("cli.thread.runsAfter")(function* (
 ) {
   const { recentRuns } = yield* tools.call(
     "t3_thread_read",
-    { threadId, limit: 1, runLimit: 50 },
+    { full: true, threadId, limit: 1, runLimit: 50 },
     OrchestratorMcpThreadReadResult,
   );
   const own = recentRuns.find((run) => run.runId === runId);
@@ -721,7 +724,7 @@ export const waitForRun = Effect.fn("cli.thread.waitForRun")(function* (
       // behind, blocks it until someone answers.
       const { thread } = yield* tools.call(
         "t3_thread_read",
-        { threadId, limit: 1, runLimit: 1 },
+        { full: true, threadId, limit: 1, runLimit: 1 },
         OrchestratorMcpThreadReadResult,
       );
       if (thread.pendingRequestCount > 0) {
@@ -773,7 +776,7 @@ export const waitForRun = Effect.fn("cli.thread.waitForRun")(function* (
     workOutlivedRun = true;
     const { thread } = yield* tools.call(
       "t3_thread_read",
-      { threadId, limit: 1, runLimit: 1 },
+      { full: true, threadId, limit: 1, runLimit: 1 },
       OrchestratorMcpThreadReadResult,
     );
     // Earlier runs have ended, so the request is on a run this one's work woke.
@@ -983,7 +986,7 @@ const threadListCommand = Command.make("list", {
         while (cursor !== null) {
           const page: OrchestratorMcpThreadListResult = yield* tools.call(
             "t3_thread_list",
-            { projectId: project.id, includeSubagents: true, limit: 100, cursor },
+            { full: true, projectId: project.id, includeSubagents: true, limit: 100, cursor },
             OrchestratorMcpThreadListResult,
           );
           threads.push(
