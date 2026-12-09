@@ -372,7 +372,7 @@ describe("createMobileNetworkState", () => {
 
       expect(
         yield* Effect.forEach(subscribers, (subscriber) => Queue.take(subscriber.queue)),
-      ).toEqual(Array.from({ length: 13 }, () => "network-changed" as const));
+      ).toEqual(Array.from({ length: 13 }, () => "network-path-changed" as const));
 
       yield* Effect.forEach(subscribers, (subscriber) => subscriber.close, { discard: true });
       expect(fake.activeNetworkListeners).toBe(0);
@@ -418,7 +418,7 @@ describe("createMobileNetworkState", () => {
         expect(yield* Queue.size(pathSub.queue)).toBe(0);
 
         fake.emitNetworkState({ isConnected: true, type: WIFI });
-        expect(yield* Queue.take(pathSub.queue)).toBe("network-changed");
+        expect(yield* Queue.take(pathSub.queue)).toBe("network-path-changed");
 
         yield* pathSub.close;
         expect(fake.activeNetworkListeners).toBe(0);
@@ -472,7 +472,7 @@ describe("createMobileNetworkState", () => {
 
       // Next real move CELLULAR -> WIFI emits once.
       fake.emitNetworkState({ isConnected: true, type: WIFI });
-      expect(yield* Queue.take(subscriber.queue)).toBe("network-changed");
+      expect(yield* Queue.take(subscriber.queue)).toBe("network-path-changed");
 
       yield* subscriber.close;
     }),
@@ -536,7 +536,7 @@ describe("createMobileNetworkState", () => {
 
       fake.emitNetworkState({ isConnected: true, type: CELLULAR });
       expect(yield* Queue.take(finalStatus.queue)).toBe("online");
-      expect(yield* Queue.take(pathSub.queue)).toBe("network-changed");
+      expect(yield* Queue.take(pathSub.queue)).toBe("network-path-changed");
 
       yield* finalStatus.close;
       yield* pathSub.close;
