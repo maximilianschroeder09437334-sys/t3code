@@ -66,6 +66,7 @@ import { recordServerClock } from "../clock.ts";
 const SOCKET_OPEN_TIMEOUT = "15 seconds";
 const DEFAULT_PING_INTERVAL = Duration.seconds(5);
 const CLIENT_PING_FRAME = '{"_tag":"Ping"}';
+const SERVER_PONG_FRAME = '{"_tag":"Pong"}';
 
 const minBigInt = (a: bigint, b: bigint) => (a < b ? a : b);
 const maxBigInt = (a: bigint, b: bigint) => (a > b ? a : b);
@@ -132,7 +133,7 @@ function withIdleOnlyClientPings(
             continue;
           }
 
-          const nextPingAt = lastInboundNanos + intervalNanos;
+          const nextPingAt = maxBigInt(lastInboundNanos, lastPingSentNanos ?? 0n) + intervalNanos;
           if (now < nextPingAt) {
             yield* Effect.sleep(Duration.nanos(nextPingAt - now));
             continue;
@@ -148,11 +149,19 @@ function withIdleOnlyClientPings(
       return {
         upgrade: reader.upgrade,
         pull: Effect.raceFirst(
-          Effect.tap(reader.pull, () =>
+          Effect.tap(reader.pull, (frames) =>
             Effect.sync(() => {
-              lastInboundNanos = clock.monotonicTimeNanosUnsafe();
+              // The server also writes this Pong on its own after 20 s without writes. If a Pong
+              // answering our ping restarted the idle wait, on a path that drops only our frames
+              // that heartbeat would land at every ping's deadline and keep the socket forever.
+              const answersPing =
+                firstPingSentNanos !== undefined &&
+                frames.every((frame) => frame === SERVER_PONG_FRAME);
               firstPingSentNanos = undefined;
-              lastPingSentNanos = undefined;
+              if (!answersPing) {
+                lastInboundNanos = clock.monotonicTimeNanosUnsafe();
+                lastPingSentNanos = undefined;
+              }
             }),
           ),
           Deferred.await(timedOut).pipe(Effect.tapError(() => Effect.sync(options.onPingTimeout))),
@@ -439,14 +448,16 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       Socket.Socket,
       Effect.gen(function* () {
         const clock = yield* Clock.Clock;
-        const socket = joinSocketFrameParts(yield* Effect.service(Socket.Socket));
-        return withIdleOnlyClientPings(socket, clock, {
-          pingInterval,
-          pingTimeout,
-          onPingTimeout: () => {
-            pingTimedOut = true;
-          },
-        });
+        // Pings see raw frames: joining turns each received part into a Pong.
+        return joinSocketFrameParts(
+          withIdleOnlyClientPings(yield* Effect.service(Socket.Socket), clock, {
+            pingInterval,
+            pingTimeout,
+            onPingTimeout: () => {
+              pingTimedOut = true;
+            },
+          }),
+        );
       }),
     ).pipe(
       Layer.provide(

@@ -523,6 +523,29 @@ describe("RpcSessionFactory", () => {
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
+  it.effect("drops a mobile socket whose pings only meet the host's idle heartbeat", () =>
+    Effect.gen(function* () {
+      const { factory, sockets } = yield* makeFactory(MOBILE_HEARTBEAT);
+      const session = yield* factory.connect(PREPARED);
+      const readyFiber = yield* Effect.forkChild(session.ready);
+      const socket = yield* awaitSocket(sockets);
+      socket.open();
+      yield* completeInitialConfig(socket);
+      yield* Fiber.join(readyFiber);
+      const closedFiber = yield* Effect.forkChild(Effect.exit(session.closed));
+
+      // Our pings never reach the host. Its own Pong after 20 s without writes lands just before
+      // each ping's deadline, as it does on a phone whose timers run a little late.
+      for (let index = 0; index < 3; index++) {
+        yield* TestClock.adjust("19900 millis");
+        socket.serverMessage(encodeJson({ _tag: "Pong" }));
+        yield* Effect.yieldNow;
+      }
+
+      expect(closedFiber.pollUnsafe()).toBeDefined();
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  );
+
   it.effect("drops a socket after its short heartbeat timeout", () =>
     Effect.gen(function* () {
       const { factory, sockets } = yield* makeFactory({
