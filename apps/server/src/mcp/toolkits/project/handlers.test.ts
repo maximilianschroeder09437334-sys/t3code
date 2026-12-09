@@ -228,15 +228,24 @@ const clientLaunchHarness = (input: {
                   id: launch.threadId,
                   projectId: launch.projectId,
                   modelSelection: launch.modelSelection,
+                  archivedAt: null,
                   deletedAt: null,
                 } as unknown as OrchestrationV2ThreadShell),
           );
         }),
+      // A launch that succeeds a thread folds it, as the orchestrator's thread.create does.
       getThreadRecords: (threadId) =>
-        Effect.succeed({
-          thread: input.existingThreads?.find((thread) => thread.id === threadId),
-          subagents: input.tasks ?? [],
-        } as never),
+        Effect.sync(() => {
+          const existing = input.existingThreads?.find((thread) => thread.id === threadId);
+          const successor = input.launched.find((launch) => launch.succeeds?.threadId === threadId);
+          return {
+            thread:
+              existing === undefined || successor?.threadId === undefined
+                ? existing
+                : { ...existing, supersededBy: { threadId: successor.threadId } },
+            subagents: input.tasks ?? [],
+          } as never;
+        }),
       // The orchestrator's handoff, reduced: an open task bound to the caller moves to the successor.
       dispatch: (command) => {
         input.dispatched?.push(command);
@@ -562,6 +571,59 @@ it.effect("successorOf admits the caller's own threads only and records the link
       undefined,
     ]);
     expect(launched[0]?.succeeds?.commandId).toBe(launched[0]?.commandId);
+  }),
+);
+
+it.effect("a successorOf launch retried with the same clientRequestId replays the first one", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const callerThreadId = ThreadId.make("thread:owner");
+    const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched,
+      callerThreadId,
+      existingThreads: [
+        {
+          id: callerThreadId,
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: callerThreadId,
+          },
+          archivedAt: null,
+          deletedAt: null,
+        },
+      ],
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const handoff = (clientRequestId: string) =>
+      toolkit
+        .handle("t3_thread_launch", {
+          projectId,
+          title: "Successor",
+          modelSelection,
+          successorOf: callerThreadId,
+          clientRequestId,
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    yield* handoff("handoff-1");
+    // The reply was lost; the documented recovery retries with the same key.
+    const retry = yield* handoff("handoff-1");
+    expect(retry.at(-1)?.result).not.toMatchObject({ code: "invalid_request" });
+    expect(launched).toHaveLength(2);
+    expect([launched[1]?.commandId, launched[1]?.threadId]).toEqual([
+      launched[0]?.commandId,
+      launched[0]?.threadId,
+    ]);
+    // A different launch still finds the successor already in place.
+    const second = yield* handoff("handoff-2");
+    expect(second.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+    expect(launched).toHaveLength(2);
   }),
 );
 

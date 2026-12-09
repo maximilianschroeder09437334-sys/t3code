@@ -188,7 +188,11 @@ export const successorOfRejection = (input: {
   if (predecessor.id === input.successorThreadId) return "A thread cannot be its own successor.";
   if (predecessor.archivedAt !== null || predecessor.deletedAt !== null)
     return `Thread ${predecessor.id} is archived or deleted; it needs no successor.`;
-  if (input.liveSuccessorThreadId !== undefined)
+  // A retried launch finds its own first attempt as the successor; it replays.
+  if (
+    input.liveSuccessorThreadId !== undefined &&
+    input.liveSuccessorThreadId !== input.successorThreadId
+  )
     return `Thread ${predecessor.id} already has the successor ${input.liveSuccessorThreadId}; no thread was created.`;
   const related =
     predecessor.id === callerThreadId ||
