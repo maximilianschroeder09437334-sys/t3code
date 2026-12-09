@@ -5,6 +5,7 @@ import {
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
   type OrchestrationV2PlanArtifact,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
@@ -22,6 +23,7 @@ import {
   ThreadContextRecord,
   isDelegatedAppThread,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -402,11 +404,11 @@ export const layer: Layer.Layer<
         ProviderAdapter.ProviderAdapterV2Event,
         { type: "provider_turn.updated" }
       >["providerTurn"],
+      usedTokens: number,
     ) {
       const usage = turn.tokenUsage;
       if (
-        usage === undefined ||
-        usage.usedTokens < CONTEXT_HANDOFF_NUDGE ||
+        usedTokens < CONTEXT_HANDOFF_NUDGE ||
         input.runId === undefined ||
         turn.runAttemptId === null ||
         turn.nodeId === null
@@ -433,7 +435,7 @@ export const layer: Layer.Layer<
       )
         return [];
       const prior = records.providerTurns.find((candidate) => candidate.id === turn.id);
-      if (prior?.tokenUsage && usage.updatedAt < prior.tokenUsage.updatedAt) return [];
+      if (usage && prior?.tokenUsage && usage.updatedAt < prior.tokenUsage.updatedAt) return [];
       const notices: Array<OrchestrationV2DomainEvent> = [];
       const now = yield* DateTime.now;
       // Delegated and subagent threads finish their task instead of handing off at the
@@ -442,7 +444,7 @@ export const layer: Layer.Layer<
         ? ([CONTEXT_ROLLOVER_LIMIT] as const)
         : ([CONTEXT_HANDOFF_NUDGE, CONTEXT_ROLLOVER_LIMIT] as const);
       for (const threshold of thresholds) {
-        if (usage.usedTokens < threshold) continue;
+        if (usedTokens < threshold) continue;
         const id = contextRolloverNoticeId(provider, threshold);
         if (
           id === undefined ||
@@ -486,6 +488,43 @@ export const layer: Layer.Layer<
       }
       return notices;
     });
+
+    // ACP agents such as Antigravity report context size only on the provider thread, never on
+    // the turn, so the turn path above never measures them. Their notices come from the thread's
+    // usage, recorded against the running root turn on that provider thread.
+    const contextRolloverNoticesFromThreadUsage = (
+      input: ProviderEventIngestInput,
+      threadId: ThreadId,
+      providerThread: OrchestrationV2ProviderThread,
+    ) =>
+      Effect.gen(function* () {
+        const usedTokens = providerThread.contextUsage?.usedTokens;
+        if (usedTokens === undefined || usedTokens < CONTEXT_HANDOFF_NUDGE) return [];
+        const { run, providerTurn } = yield* projections.getRunningTurnContext(threadId);
+        if (
+          run === undefined ||
+          providerTurn === undefined ||
+          providerTurn.providerThreadId !== providerThread.id ||
+          // A provider that reports usage per turn is measured on its turns.
+          providerTurn.tokenUsage !== undefined
+        )
+          return [];
+        return yield* contextRolloverNotices(
+          { ...input, threadId, runId: run.id },
+          providerTurn,
+          usedTokens,
+        );
+      }).pipe(
+        // A notice is advice: a failed read never blocks the provider thread update.
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("context notice from provider thread usage failed", {
+                threadId,
+                cause,
+              }).pipe(Effect.as([] as Array<OrchestrationV2DomainEvent>)),
+        ),
+      );
 
     const dismissNativeUserInputs = Effect.fn("ProviderEventIngestor.dismissNativeUserInputs")(
       function* (
@@ -735,8 +774,13 @@ export const layer: Layer.Layer<
                 threadId,
                 payload: input.event.providerThread,
               });
+              const notices = yield* contextRolloverNoticesFromThreadUsage(
+                input,
+                threadId,
+                input.event.providerThread,
+              );
               return input.event.retainedNativeTurnIds === undefined
-                ? [updated]
+                ? [updated, ...notices]
                 : [
                     updated,
                     ...(yield* rollBackRewoundRuns(input, {
@@ -744,6 +788,7 @@ export const layer: Layer.Layer<
                       providerThreadId: input.event.providerThread.id,
                       retainedNativeTurnIds: new Set(input.event.retainedNativeTurnIds),
                     })),
+                    ...notices,
                   ];
             }
             case "provider_turn.updated":
@@ -764,7 +809,13 @@ export const layer: Layer.Layer<
                   payload: input.event.providerTurn,
                   nodeId: input.event.providerTurn.nodeId,
                 }),
-                ...(yield* contextRolloverNotices(input, input.event.providerTurn)),
+                ...(input.event.providerTurn.tokenUsage === undefined
+                  ? []
+                  : yield* contextRolloverNotices(
+                      input,
+                      input.event.providerTurn,
+                      input.event.providerTurn.tokenUsage.usedTokens,
+                    )),
               ];
             case "node.updated":
               // Adapters send an unchanged node again with each text delta. Compare with the

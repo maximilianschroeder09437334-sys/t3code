@@ -2929,6 +2929,17 @@ export const layer: Layer.Layer<
         const steeredBefore = Effect.fnUntraced(function* (
           notice: { readonly id: TurnItemId; readonly runId: RunId | null } | null,
         ) {
+          // A provider that cannot steer had its turn restarted with the notice as the prompt
+          // (this turn, or an earlier one of the notice's run); that already delivered it.
+          if (
+            notice !== null &&
+            projection.runs.some(
+              (candidate) =>
+                candidate.id === notice.runId &&
+                candidate.userMessageId === contextNoticeSteerMessageId(notice.id),
+            )
+          )
+            return true;
           if (
             notice === null ||
             notice.runId === null ||

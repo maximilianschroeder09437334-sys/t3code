@@ -277,6 +277,7 @@ import {
   hasVoluntaryHandoffNudge,
   contextRolloverFollowupId,
   contextRolloverNoticeId,
+  contextNoticeCanReachRunningTurn,
   contextNoticeSteerCommandId,
   contextNoticeOfSteerMessage,
   contextNoticeSteerMessageId,
@@ -7596,7 +7597,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         };
         // A context notice steer stays pending until the provider takes it (see
         // ProviderTurnControlService); a crash before that leaves it for the next-run inline.
-        const unaccepted = contextNoticeOfSteerMessage(input.messageId) !== undefined;
+        // A restart makes the notice the new turn's prompt, so it is taken at once.
+        const unaccepted =
+          contextNoticeOfSteerMessage(input.messageId) !== undefined &&
+          steeringPolicy === "active_steering";
         const turnItem: OrchestrationV2TurnItem = {
           createdBy: input.createdBy,
           creationSource: input.creationSource,
@@ -7675,10 +7679,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         forceRestart: input.forceRestart || selectionMustApplyNow || attachmentsNeedRestart,
       }),
     );
-    // An automatic context notice never restarts the turn; the next run start inlines it instead.
+    // An automatic context notice restarts the turn only on a provider that cannot steer at all;
+    // where steering exists but this dispatch would force a restart, the next run start inlines it.
     if (
       steeringPolicy !== "active_steering" &&
-      contextNoticeOfSteerMessage(input.messageId) !== undefined
+      contextNoticeOfSteerMessage(input.messageId) !== undefined &&
+      session.providerSession.capabilities.turns.supportsActiveSteering
     ) {
       return yield* new OrchestratorDispatchError({
         commandId: input.command.commandId,
@@ -21752,10 +21758,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             const session = yield* providerSessions
               .get(providerThread.providerSessionId)
               .pipe(Effect.orElseSucceed(() => Option.none()));
-            // Without steering the next run start inlines the notice instead.
+            // A provider that can neither steer nor restart its turn gets the notice inlined at
+            // the next run start instead. One that can only restart (ACP agents such as
+            // Antigravity) has it restarted in: such an agent often works in one long turn, so the
+            // next run start may never come.
             if (
               Option.isNone(session) ||
-              !session.value.providerSession.capabilities.turns.supportsActiveSteering ||
+              !contextNoticeCanReachRunningTurn(session.value.providerSession.capabilities.turns) ||
               (yield* projectionStore.hasRunInterruptRequest(threadId, run.id))
             )
               return;

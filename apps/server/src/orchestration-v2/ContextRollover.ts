@@ -49,6 +49,22 @@ export function contextNoticeSteerCommandId(noticeId: TurnItemId) {
   return CommandId.make(`command:context-steer:${noticeId}`);
 }
 
+/**
+ * Whether a context notice can join a running turn: by steering it in, or, on a provider that
+ * cannot steer (ACP agents such as Antigravity), by interrupting the turn and restarting it with
+ * the notice as its prompt. Otherwise only the next run start can carry it.
+ */
+export function contextNoticeCanReachRunningTurn(turns: {
+  readonly supportsActiveSteering: boolean;
+  readonly supportsInterrupt: boolean;
+  readonly supportsSteeringByInterruptRestart: boolean;
+}) {
+  return (
+    turns.supportsActiveSteering ||
+    (turns.supportsInterrupt && turns.supportsSteeringByInterruptRestart)
+  );
+}
+
 export function isContextRolloverLimitNotice(itemId: TurnItemId) {
   return itemId.startsWith(`${noticePrefix}${CONTEXT_ROLLOVER_LIMIT}:`);
 }
