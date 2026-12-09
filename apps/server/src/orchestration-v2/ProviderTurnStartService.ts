@@ -2945,8 +2945,11 @@ export const layer: Layer.Layer<
           const effects = yield* effectOutbox.value
             .listByCommandId(contextNoticeSteerCommandId(notice.id))
             .pipe(Effect.orElseSucceed(() => []));
-          // The restart succeeds only once its turn started with the notice.
+          // A restart also succeeds when its turn failed to start, so a failed run keeps the
+          // inline; a run that failed after reading the notice reads it twice, not never.
           if (
+            projection.runs.find((candidate) => candidate.id === notice.runId)?.status !==
+              "failed" &&
             effects.some(
               (effect) =>
                 effect.request.type === "provider-turn.restart" && effect.status === "succeeded",

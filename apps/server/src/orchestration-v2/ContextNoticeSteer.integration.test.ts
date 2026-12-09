@@ -54,11 +54,12 @@ import {
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 // ok: taken in (Claude: pending, then read). unsupported: no steer or restart. restart: ACP-style
-// interrupt and restart. declined/failed: the steer call fails. cancelled: Claude drops it unread.
+// interrupt and restart (restartFails: the restarted turn fails to start). declined/failed: the steer call fails. cancelled: Claude drops it unread.
 // unacked: Claude's read is lost. stale: it arrives after the next run started. stop: Stop won.
 type SteerMode =
   | "ok"
   | "restart"
+  | "restartFails"
   | "unacked"
   | "unsupported"
   | "declined"
@@ -93,7 +94,7 @@ const fakeProvider = (input: ScenarioInput) =>
               supportsSteeringByInterruptRestart: false,
             },
           }
-        : input.steer === "restart"
+        : input.steer === "restart" || input.steer === "restartFails"
           ? { ...base, turns: { ...base.turns, supportsActiveSteering: false } }
           : base;
     const cwd = yield* checkpointWorkspace(`context-notice-steer-${input.driverName}`);
@@ -140,7 +141,7 @@ const fakeProvider = (input: ScenarioInput) =>
             ...(input.driverName === "claudeAgent"
               ? { steerAcknowledgedByEvent: true as const }
               : {}),
-            ensureThread: ({ threadId }) =>
+            ensureThread: ({ threadId, forceNewNativeThread }) =>
               Effect.succeed({
                 id: ProviderThreadId.make(`provider-thread:${input.driverName}:${threadId}`),
                 driver,
@@ -148,7 +149,11 @@ const fakeProvider = (input: ScenarioInput) =>
                 providerSessionId: open.providerSessionId,
                 appThreadId: threadId,
                 ownerNodeId: null,
-                nativeThreadRef: { driver, nativeId: "native-thread", strength: "strong" },
+                nativeThreadRef: {
+                  driver,
+                  nativeId: forceNewNativeThread === true ? "native-thread-fresh" : "native-thread",
+                  strength: "strong",
+                },
                 nativeConversationHeadRef: null,
                 status: "idle",
                 firstRunOrdinal: null,
@@ -162,6 +167,15 @@ const fakeProvider = (input: ScenarioInput) =>
             startTurn: (turn) =>
               Effect.gen(function* () {
                 started.push(turn);
+                if (
+                  input.steer === "restartFails" &&
+                  started.filter((previous) => previous.runId === turn.runId).length > 1
+                )
+                  return yield* new ProviderAdapterSteerRunError({
+                    driver,
+                    providerThreadId: turn.providerThread.id,
+                    providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                  });
                 const providerTurn: OrchestrationV2ProviderTurn = {
                   id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
                   providerThreadId: turn.providerThread.id,
@@ -208,7 +222,7 @@ const fakeProvider = (input: ScenarioInput) =>
             interruptTurn: ({ providerTurnId }) =>
               Effect.gen(function* () {
                 const index = turns.findIndex((turn) => turn.id === providerTurnId);
-                if (input.steer !== "restart" || index === -1) return;
+                if (!input.steer.startsWith("restart") || index === -1) return;
                 const turn = turns[index]!;
                 const now = yield* DateTime.now;
                 yield* Queue.offer(events, {
@@ -697,6 +711,44 @@ it.effect.each([
         ),
       );
     }),
+);
+
+it.effect("inlines the notice at the next run when its restarted turn failed to start", () =>
+  Effect.gen(function* () {
+    const input: ScenarioInput = { driverName: "codex", steer: "restartFails" };
+    const fake = yield* fakeProvider(input);
+    const { started, adapter } = fake;
+    yield* Effect.gen(function* () {
+      const t = yield* threadDriver(fake, input);
+      yield* t.create;
+      yield* t.send("Build it");
+      const firstRunId = started[0]!.runId;
+      yield* t.threadUsage(100_000, false);
+      const failed = yield* t.watch(
+        (event) => event.type === "run.updated" && event.payload.status === "failed",
+      );
+      yield* t.threadUsage(160_000, false);
+      yield* t.drain.pipe(
+        Effect.andThen(Effect.yieldNow),
+        Effect.repeat({ until: () => failed.pollUnsafe() !== undefined }),
+      );
+      yield* Fiber.join(failed);
+      assert.lengthOf(started, 2);
+      assert.include(started[1]!.message.text, contextHandoffNudgeMessage);
+      yield* t.send("Next step");
+      const next = started.at(-1)!;
+      assert.notEqual(next.runId, firstRunId);
+      assert.equal(occurrences(next.message.text, contextHandoffNudgeMessage), 1);
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "context-notice-restart-fails" },
+          ProviderAdapterRegistry.layerSingle(adapter),
+          { runEffectWorker: false },
+        ),
+      ),
+    );
+  }),
 );
 
 /** A temporary database file, removed with the test's scope. */
