@@ -492,12 +492,14 @@ export const layer: Layer.Layer<
     // ACP agents such as Antigravity report context size only on the provider thread, never on
     // the turn, so the turn path above never measures them. Their notices come from the thread's
     // usage, recorded against the running root turn on that provider thread.
-    const contextRolloverNoticesFromThreadUsage = (
-      input: ProviderEventIngestInput,
-      threadId: ThreadId,
-      providerThread: OrchestrationV2ProviderThread,
-    ) =>
-      Effect.gen(function* () {
+    const contextRolloverNoticesFromThreadUsage = Effect.fn(
+      "ProviderEventIngestor.contextRolloverNoticesFromThreadUsage",
+    )(
+      function* (
+        input: ProviderEventIngestInput,
+        threadId: ThreadId,
+        providerThread: OrchestrationV2ProviderThread,
+      ) {
         const usedTokens = providerThread.contextUsage?.usedTokens;
         if (usedTokens === undefined || usedTokens < CONTEXT_HANDOFF_NUDGE) return [];
         const { run, providerTurn } = yield* projections.getRunningTurnContext(threadId);
@@ -514,17 +516,20 @@ export const layer: Layer.Layer<
           providerTurn,
           usedTokens,
         );
-      }).pipe(
-        // A notice is advice: a failed read never blocks the provider thread update.
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : Effect.logWarning("context notice from provider thread usage failed", {
-                threadId,
-                cause,
-              }).pipe(Effect.as([] as Array<OrchestrationV2DomainEvent>)),
+      },
+      // A notice is advice: a failed read never blocks the provider thread update.
+      (effect, _input, threadId) =>
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("context notice from provider thread usage failed", {
+                  threadId,
+                  cause,
+                }).pipe(Effect.as([] as Array<OrchestrationV2DomainEvent>)),
+          ),
         ),
-      );
+    );
 
     const dismissNativeUserInputs = Effect.fn("ProviderEventIngestor.dismissNativeUserInputs")(
       function* (

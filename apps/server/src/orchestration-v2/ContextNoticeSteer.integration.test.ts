@@ -53,12 +53,12 @@ import {
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
-// ok: the provider takes it in (fake Claude reports it pending, then read). unsupported: no steering.
-// declined/failed: the steer call fails. cancelled: Claude drops it unread at turn end. unacked:
-// Claude's read never reaches the database. stale: the steer arrives after the next run started.
-// stop: Stop reached the run first.
+// ok: taken in (Claude: pending, then read). unsupported: no steer or restart. restart: ACP-style
+// interrupt and restart. declined/failed: the steer call fails. cancelled: Claude drops it unread.
+// unacked: Claude's read is lost. stale: it arrives after the next run started. stop: Stop won.
 type SteerMode =
   | "ok"
+  | "restart"
   | "unacked"
   | "unsupported"
   | "declined"
@@ -85,8 +85,17 @@ const fakeProvider = (input: ScenarioInput) =>
       input.driverName === "codex" ? CodexProviderCapabilitiesV2 : ClaudeProviderCapabilitiesV2;
     const capabilities =
       input.steer === "unsupported" || input.steer === "stale"
-        ? { ...base, turns: { ...base.turns, supportsActiveSteering: false } }
-        : base;
+        ? {
+            ...base,
+            turns: {
+              ...base.turns,
+              supportsActiveSteering: false,
+              supportsSteeringByInterruptRestart: false,
+            },
+          }
+        : input.steer === "restart"
+          ? { ...base, turns: { ...base.turns, supportsActiveSteering: false } }
+          : base;
     const cwd = yield* checkpointWorkspace(`context-notice-steer-${input.driverName}`);
     const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
     const started: ProviderAdapterV2TurnInput[] = [];
@@ -195,7 +204,29 @@ const fakeProvider = (input: ScenarioInput) =>
                       if (input.steer === "ok")
                         yield* Queue.offer(events, steerStatus(steer, "completed"));
                     }),
-            interruptTurn: () => Effect.void,
+            // Only the restart mode ends its turn on interrupt; Stop's interrupt is left queued.
+            interruptTurn: ({ providerTurnId }) =>
+              Effect.gen(function* () {
+                const index = turns.findIndex((turn) => turn.id === providerTurnId);
+                if (input.steer !== "restart" || index === -1) return;
+                const turn = turns[index]!;
+                const now = yield* DateTime.now;
+                yield* Queue.offer(events, {
+                  type: "provider_turn.updated",
+                  driver,
+                  providerTurn: { ...turn, status: "interrupted", completedAt: now },
+                });
+                yield* Queue.offer(events, {
+                  type: "turn.terminal",
+                  driver,
+                  providerThreadId: turn.providerThreadId,
+                  providerTurnId,
+                  runOrdinal: started[index]!.runOrdinal,
+                  status: "interrupted",
+                  failure: null,
+                  threadDisposition: "reusable",
+                });
+              }),
             respondToRuntimeRequest: () => Effect.die("unused"),
             readThreadSnapshot: () => Effect.die("unused"),
             rollbackThread: () => Effect.die("unused"),
@@ -291,6 +322,39 @@ const threadDriver = (fake: FakeProvider, input: ScenarioInput) =>
           if (steered !== undefined) yield* Fiber.join(steered);
           yield* drain;
         });
+      // ACP agents such as Antigravity report context size on the provider thread only. A new
+      // notice is awaited through the turn it restarts.
+      const threadUsage = (usedTokens: number, restarts: boolean) =>
+        Effect.gen(function* () {
+          const providerThread = (yield* orchestrator.getThreadProjection(threadId))
+            .providerThreads[0]!;
+          const known = new Set(turns.map((turn) => turn.id));
+          const seen = yield* watch(
+            (event) =>
+              event.type === "provider-thread.updated" &&
+              event.payload.contextUsage?.usedTokens === usedTokens,
+          );
+          const restarted = yield* watch(
+            (event) =>
+              event.type === "provider-turn.updated" &&
+              event.payload.status === "running" &&
+              !known.has(event.payload.id),
+          );
+          yield* Queue.offer(events, {
+            type: "provider_thread.updated",
+            driver,
+            providerThread: { ...providerThread, contextUsage: { usedTokens } },
+          });
+          yield* Fiber.join(seen);
+          if (!restarts) return yield* drain;
+          yield* worker
+            .drain()
+            .pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.repeat({ until: () => restarted.pollUnsafe() !== undefined }),
+            );
+          yield* Fiber.join(restarted);
+        });
       const complete = Effect.gen(function* () {
         const turn = turns.at(-1)!;
         const now = yield* DateTime.now;
@@ -373,6 +437,7 @@ const threadDriver = (fake: FakeProvider, input: ScenarioInput) =>
         drain,
         send,
         usage,
+        threadUsage,
         complete,
         create,
         lateSteer,
@@ -539,6 +604,53 @@ it.effect("never steers a notice into a goal command run", () =>
 
 it.effect("never steers a notice into a run that Stop reached", () =>
   contextNoticeScenario({ driverName: "codex", steer: "stop" }),
+);
+
+// An ACP agent such as Antigravity often works in one long turn, so the next run may never come.
+it.effect.each([{ cap: false }, { cap: true }])(
+  "restarts a non-steering agent's turn once per notice from provider thread usage (cap: $cap)",
+  ({ cap }) =>
+    Effect.gen(function* () {
+      const input: ScenarioInput = { driverName: "codex", steer: "restart" };
+      const fake = yield* fakeProvider(input);
+      const { started, steers, adapter } = fake;
+      yield* Effect.gen(function* () {
+        const t = yield* threadDriver(fake, input);
+        yield* t.create;
+        yield* t.send("Build it");
+        const firstRunId = started[0]!.runId;
+        yield* t.threadUsage(100_000, false);
+        yield* t.threadUsage(160_000, true);
+        yield* t.threadUsage(170_000, false);
+        if (cap) {
+          yield* t.threadUsage(260_000, true);
+          yield* t.threadUsage(270_000, false);
+        }
+        assert.lengthOf(steers, 0);
+        assert.deepEqual(
+          started.map((turn) => turn.runId),
+          Array.from({ length: cap ? 3 : 2 }, () => firstRunId),
+        );
+        assert.equal(occurrences(started[1]!.message.text, contextHandoffNudgeMessage), 1);
+        if (cap) assert.include(started[2]!.message.text, contextRolloverLimitMessage);
+        yield* t.complete;
+        yield* t.send("Next step");
+        const next = started.at(-1)!;
+        assert.notEqual(next.runId, firstRunId);
+        assert.lengthOf(started, cap ? 4 : 3);
+        // The restart already delivered each notice, so the next run inlines neither.
+        assert.isFalse(next.message.text.includes(contextHandoffNudgeMessage));
+        assert.isFalse(next.message.text.includes(contextRolloverLimitMessage));
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "context-notice-restart" },
+            ProviderAdapterRegistry.layerSingle(adapter),
+            { runEffectWorker: false },
+          ),
+        ),
+      );
+    }),
 );
 
 /** A temporary database file, removed with the test's scope. */
