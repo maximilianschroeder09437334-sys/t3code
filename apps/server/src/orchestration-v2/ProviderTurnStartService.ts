@@ -2929,24 +2929,30 @@ export const layer: Layer.Layer<
         const steeredBefore = Effect.fnUntraced(function* (
           notice: { readonly id: TurnItemId; readonly runId: RunId | null } | null,
         ) {
-          // A provider that cannot steer had its turn restarted with the notice as the prompt
-          // (this turn, or an earlier one of the notice's run); that already delivered it.
+          if (notice === null || notice.runId === null) return false;
+          // A provider that cannot steer restarts its turn with the notice as the prompt, and
+          // this may be that restarted turn's start.
           if (
-            notice !== null &&
-            projection.runs.some(
-              (candidate) =>
-                candidate.id === notice.runId &&
-                candidate.userMessageId === contextNoticeSteerMessageId(notice.id),
-            )
+            notice.runId === run.id &&
+            run.userMessageId === contextNoticeSteerMessageId(notice.id)
           )
             return true;
           if (
-            notice === null ||
-            notice.runId === null ||
-            notice.runId !== previousRun?.id ||
+            (notice.runId !== run.id && notice.runId !== previousRun?.id) ||
             Option.isNone(effectOutbox)
           )
             return false;
+          const effects = yield* effectOutbox.value
+            .listByCommandId(contextNoticeSteerCommandId(notice.id))
+            .pipe(Effect.orElseSucceed(() => []));
+          // The restart succeeds only once its turn started with the notice.
+          if (
+            effects.some(
+              (effect) =>
+                effect.request.type === "provider-turn.restart" && effect.status === "succeeded",
+            )
+          )
+            return true;
           const item = yield* projectionStore.getTurnItem({
             threadId: input.threadId,
             itemId: idAllocator.derive.userTurnItem({
@@ -2961,9 +2967,6 @@ export const layer: Layer.Layer<
             item.status !== "completed"
           )
             return false;
-          const effects = yield* effectOutbox.value
-            .listByCommandId(contextNoticeSteerCommandId(notice.id))
-            .pipe(Effect.orElseSucceed(() => []));
           return effects.some(
             (effect) =>
               effect.request.type === "provider-turn.steer" && effect.status === "succeeded",

@@ -355,6 +355,35 @@ const threadDriver = (fake: FakeProvider, input: ScenarioInput) =>
             );
           yield* Fiber.join(restarted);
         });
+      // On a provider that cannot steer, a user steer restarts the running turn too.
+      const userSteer = (targetRunId: RunId, id: string) =>
+        Effect.gen(function* () {
+          const known = new Set(turns.map((turn) => turn.id));
+          const restarted = yield* watch(
+            (event) =>
+              event.type === "provider-turn.updated" &&
+              event.payload.status === "running" &&
+              !known.has(event.payload.id),
+          );
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(id),
+            threadId,
+            messageId: MessageId.make(`message:${id}`),
+            text: id,
+            attachments: [],
+            dispatchMode: { type: "steer_active", targetRunId },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* worker
+            .drain()
+            .pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.repeat({ until: () => restarted.pollUnsafe() !== undefined }),
+            );
+          yield* Fiber.join(restarted);
+        });
       const complete = Effect.gen(function* () {
         const turn = turns.at(-1)!;
         const now = yield* DateTime.now;
@@ -438,6 +467,7 @@ const threadDriver = (fake: FakeProvider, input: ScenarioInput) =>
         send,
         usage,
         threadUsage,
+        userSteer,
         complete,
         create,
         lateSteer,
@@ -607,9 +637,15 @@ it.effect("never steers a notice into a run that Stop reached", () =>
 );
 
 // An ACP agent such as Antigravity often works in one long turn, so the next run may never come.
-it.effect.each([{ cap: false }, { cap: true }])(
-  "restarts a non-steering agent's turn once per notice from provider thread usage (cap: $cap)",
-  ({ cap }) =>
+// jump: the first usage is past both thresholds. userSteer: the user steers after the notice.
+it.effect.each([
+  { cap: false, jump: false, userSteer: false },
+  { cap: true, jump: false, userSteer: false },
+  { cap: true, jump: true, userSteer: false },
+  { cap: false, jump: false, userSteer: true },
+])(
+  "restarts a non-steering agent's turn once per notice from provider thread usage (cap: $cap, jump: $jump, userSteer: $userSteer)",
+  ({ cap, jump, userSteer }) =>
     Effect.gen(function* () {
       const input: ScenarioInput = { driverName: "codex", steer: "restart" };
       const fake = yield* fakeProvider(input);
@@ -620,24 +656,34 @@ it.effect.each([{ cap: false }, { cap: true }])(
         yield* t.send("Build it");
         const firstRunId = started[0]!.runId;
         yield* t.threadUsage(100_000, false);
-        yield* t.threadUsage(160_000, true);
-        yield* t.threadUsage(170_000, false);
+        if (!jump) {
+          yield* t.threadUsage(160_000, true);
+          yield* t.threadUsage(170_000, false);
+        }
         if (cap) {
           yield* t.threadUsage(260_000, true);
           yield* t.threadUsage(270_000, false);
         }
+        if (userSteer) yield* t.userSteer(firstRunId, "Also do this");
+        const restarts = (jump ? 1 : cap ? 2 : 1) + (userSteer ? 1 : 0);
         assert.lengthOf(steers, 0);
         assert.deepEqual(
           started.map((turn) => turn.runId),
-          Array.from({ length: cap ? 3 : 2 }, () => firstRunId),
+          Array.from({ length: 1 + restarts }, () => firstRunId),
         );
-        assert.equal(occurrences(started[1]!.message.text, contextHandoffNudgeMessage), 1);
-        if (cap) assert.include(started[2]!.message.text, contextRolloverLimitMessage);
+        // The cap supersedes a nudge recorded with it, so a jump restarts once, with the cap.
+        assert.equal(
+          occurrences(started[1]!.message.text, contextHandoffNudgeMessage),
+          jump ? 0 : 1,
+        );
+        if (cap) assert.include(started[jump ? 1 : 2]!.message.text, contextRolloverLimitMessage);
+        if (userSteer)
+          assert.isFalse(started.at(-1)!.message.text.includes(contextHandoffNudgeMessage));
         yield* t.complete;
         yield* t.send("Next step");
         const next = started.at(-1)!;
         assert.notEqual(next.runId, firstRunId);
-        assert.lengthOf(started, cap ? 4 : 3);
+        assert.lengthOf(started, 2 + restarts);
         // The restart already delivered each notice, so the next run inlines neither.
         assert.isFalse(next.message.text.includes(contextHandoffNudgeMessage));
         assert.isFalse(next.message.text.includes(contextRolloverLimitMessage));

@@ -281,6 +281,7 @@ import {
   contextNoticeSteerCommandId,
   contextNoticeOfSteerMessage,
   contextNoticeSteerMessageId,
+  isContextRolloverLimitNotice,
   isContextRolloverNotice,
 } from "./ContextRollover.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -21743,6 +21744,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               providerThread?.providerSessionId == null
             )
               return;
+            // A jump past both thresholds records both notices at once. The cap supersedes the
+            // nudge, and a restart for the nudge would leave the cap no running turn to reach.
+            if (!isContextRolloverLimitNotice(notice.id)) {
+              const capId = contextRolloverNoticeId(providerThread, CONTEXT_ROLLOVER_LIMIT);
+              const cap =
+                capId === undefined
+                  ? null
+                  : yield* projectionStore.getTurnItem({ threadId, itemId: capId });
+              if (cap?.runId === run.id) return;
+            }
             const messageId = contextNoticeSteerMessageId(notice.id);
             const records = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
               messageIds: [messageId, run.userMessageId],
