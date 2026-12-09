@@ -55,6 +55,7 @@ import {
   updateNewTaskFlowState,
 } from "../threads/new-task-flow-state";
 import { ThreadComposer } from "../threads/ThreadComposer";
+import { ReadyApkBanner } from "../updates/ReadyApkBanner";
 import { HomeProjectPicker } from "./HomeProjectPicker";
 import { useGT } from "gt-react-native";
 
@@ -311,6 +312,7 @@ export function HomeComposer(props: {
               style={{ top: -HOME_BOTTOM_FADE_HEIGHT, height: HOME_BOTTOM_FADE_HEIGHT }}
             />
             {props.topAccessory}
+            <ReadyApkBanner environmentId={environmentId} />
             {/* Home shows only the project picker; the new-task flow picks the checkout and branch. */}
             <View className="flex-row items-center gap-1 px-3 pt-1">{projectPicker}</View>
             {thread && selectedProject && flow.draftKey ? (

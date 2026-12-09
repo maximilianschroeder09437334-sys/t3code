@@ -14,7 +14,7 @@ const dismissedReadyApkAtom = Atom.make<string | null>(null).pipe(
 );
 
 /** The compact, dismissible notice that the PC has a newer Android build of this app. */
-export function ReadyApkBanner(props: { readonly environmentId: EnvironmentId }) {
+export function ReadyApkBanner(props: { readonly environmentId: EnvironmentId | null }) {
   const gt = useGT();
   const resolveMessage = useMessages();
   const { model, progress, update } = useReadyApk(props.environmentId);

@@ -85,6 +85,7 @@ vi.mock("../../components/ComposerToolbar", () => ({
   ),
 }));
 vi.mock("./HomeProjectPicker", () => ({ HomeProjectPicker: () => null }));
+vi.mock("../updates/ReadyApkBanner", () => ({ ReadyApkBanner: () => null }));
 vi.mock("../../lib/commandMetadata", () => ({
   makeTurnCommandMetadata: () => ({
     commandId: "command-1",
