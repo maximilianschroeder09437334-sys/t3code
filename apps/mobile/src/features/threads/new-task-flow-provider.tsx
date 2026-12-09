@@ -252,6 +252,8 @@ export function NewTaskFlowProvider(
     routeDraftId?: string;
     /** False for a flow that is not a new-task screen (the Home composer), so no list row reads as open. */
     publishesActiveTask?: boolean;
+    /** Starts a draft for the shown project once its environment connects (the Home composer has no picker step). */
+    createsDraft?: boolean;
   }>,
 ) {
   const projects = useProjects();
@@ -347,12 +349,22 @@ export function NewTaskFlowProvider(
             project.environmentId === draftStamp.environmentId &&
             project.id === draftStamp.projectId,
         );
+  const { connectedEnvironments } = useRemoteConnectionStatus();
+  const isEnvironmentConnected = (environmentId: EnvironmentId) =>
+    connectedEnvironments.some(
+      (environment) =>
+        environment.environmentId === environmentId && environment.connectionState === "connected",
+    );
+  // Cached projects of an offline environment come first in the list, so the
+  // fallback prefers one that can start a thread now.
+  const fallbackProject =
+    projects.find((project) => isEnvironmentConnected(project.environmentId)) ?? projects[0];
   const selectedEnvironmentId =
     stampedProject?.environmentId ??
     (selectedEnvironmentIdOverride !== null &&
     projects.some((project) => project.environmentId === selectedEnvironmentIdOverride)
       ? selectedEnvironmentIdOverride
-      : (projects[0]?.environmentId ?? null));
+      : (fallbackProject?.environmentId ?? null));
   const projectsForEnvironment = pipe(
     projects,
     Arr.filter((project) => project.environmentId === selectedEnvironmentId),
@@ -377,7 +389,6 @@ export function NewTaskFlowProvider(
   const projectDefaults = useNewTaskProjectDefaults(selectedProject);
   const isScratchDraft = projectDefaults.isScratch;
   const serverConfigs = useServerConfigs();
-  const { connectedEnvironments } = useRemoteConnectionStatus();
   // A bound draft keeps its content while it waits for its project to be picked again.
   const selectedProjectDraftKey =
     selectedProject || routeDraftAwaitsProject ? activeDraftKey : null;
@@ -625,6 +636,20 @@ export function NewTaskFlowProvider(
       projectKey: scopedProjectKey(project.environmentId, project.id),
     });
   };
+  // Waits for the connection so a cached project's stamp never outlives the projects loading.
+  const draftlessConnectedProject =
+    props.createsDraft === true &&
+    props.active !== false &&
+    activeDraftKey === null &&
+    selectedProject !== null &&
+    isEnvironmentConnected(selectedProject.environmentId)
+      ? selectedProject
+      : null;
+  const startDraft = useEffectEvent(setProject);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the new draft to the flow store, which the composer needs before it can mount
+  useEffect(() => {
+    if (draftlessConnectedProject !== null) startDraft(draftlessConnectedProject);
+  }, [draftlessConnectedProject]);
 
   const selectEnvironment = (environmentId: EnvironmentId) => {
     const match = resolveEnvironmentProjectMatch(

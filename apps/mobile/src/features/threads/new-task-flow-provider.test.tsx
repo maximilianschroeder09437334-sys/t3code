@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   repositoryChoices: vi.fn(),
   refreshRepositoryChoices: vi.fn(),
   appActive: new Set<() => void>(),
+  connected: vi.fn(),
 }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
@@ -79,7 +80,7 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => mocks.ope
 vi.mock("../triage/usePrepareTriage", () => ({ usePrepareTriage: () => mocks.prepareTriage }));
 vi.mock("../../state/use-remote-environment-registry", () => ({
   useSavedRemoteConnections: () => ({ savedConnectionsById: {} }),
-  useRemoteConnectionStatus: () => ({ connectedEnvironments: [] }),
+  useRemoteConnectionStatus: () => ({ connectedEnvironments: mocks.connected() }),
   setPendingConnectionError: vi.fn(),
 }));
 vi.mock("../../state/use-model-option-memory", () => ({
@@ -147,6 +148,7 @@ function setup() {
   vi.useFakeTimers();
   vi.clearAllMocks();
   mocks.appActive.clear();
+  mocks.connected.mockReturnValue([]);
   mocks.repositoryChoices.mockReturnValue({
     choices: [],
     tracksGitRepositories: false,
@@ -269,18 +271,28 @@ function setup() {
     get current() {
       return current;
     },
-    async render(active: boolean, pickOnMount?: EnvironmentProject, routeDraftId?: string) {
+    async render(
+      active: boolean,
+      pickOnMount?: EnvironmentProject,
+      routeDraftId?: string,
+      createsDraft = false,
+    ) {
       await act(async () =>
         root.render(
           <RegistryContext.Provider value={registry}>
-            <NewTaskFlowProvider active={active} flowKey="test-flow" routeDraftId={routeDraftId}>
+            <NewTaskFlowProvider
+              active={active}
+              flowKey="test-flow"
+              routeDraftId={routeDraftId}
+              createsDraft={createsDraft}
+            >
               <Probe pickOnMount={pickOnMount} />
             </NewTaskFlowProvider>
           </RegistryContext.Provider>,
         ),
       );
       // The draft screen applies a project whenever it shows without a draft.
-      if (active && current.draftKey === null) {
+      if (active && !createsDraft && current.draftKey === null) {
         await act(async () => current.setProject(projects[0]!));
       }
     },
@@ -301,6 +313,23 @@ function setup() {
 it("keeps the draft on a project the screen picks as it mounts", async () => {
   using screen = setup();
   await screen.render(true, screen.projects[2]);
+  expect(screen.current.selectedProject).toEqual(screen.projects[2]);
+  expect(screen.snapshot(screen.current.draftKey).project).toEqual({
+    environmentId: "two",
+    projectId: "b",
+  });
+});
+
+it("starts the Home draft once a project's environment connects, preferring a connected one", async () => {
+  using screen = setup();
+  await screen.render(true, undefined, undefined, true);
+  expect(screen.current.selectedProject).toEqual(screen.projects[0]);
+  expect(screen.current.draftKey).toBeNull();
+
+  mocks.connected.mockReturnValue([
+    { environmentId: EnvironmentId.make("two"), connectionState: "connected" },
+  ]);
+  await screen.render(true, undefined, undefined, true);
   expect(screen.current.selectedProject).toEqual(screen.projects[2]);
   expect(screen.snapshot(screen.current.draftKey).project).toEqual({
     environmentId: "two",

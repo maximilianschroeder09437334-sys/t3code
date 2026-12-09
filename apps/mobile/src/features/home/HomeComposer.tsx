@@ -358,9 +358,11 @@ export function HomeComposer(props: {
               />
             ) : (
               <Text className="px-4 pb-3 pt-1 text-xs text-foreground-muted">
-                {selectedProject
-                  ? gt`Connect to ${{ environmentLabel }} to start a thread.`
-                  : gt`Add a project to start a thread.`}
+                {!selectedProject
+                  ? gt`Add a project to start a thread.`
+                  : environmentConnected
+                    ? gt`Loading…`
+                    : gt`Connect to ${{ environmentLabel }} to start a thread.`}
               </Text>
             )}
           </View>

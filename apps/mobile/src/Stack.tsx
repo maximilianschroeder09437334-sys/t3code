@@ -536,6 +536,7 @@ function RootStackLayout(props: {
       }
       routeDraftId={servesHomeComposer ? undefined : routeDraftId}
       publishesActiveTask={!servesHomeComposer}
+      createsDraft={servesHomeComposer}
     >
       <HardwareKeyboardCommandProvider pathname={pathname}>
         <ShowcaseReadyMarker />
