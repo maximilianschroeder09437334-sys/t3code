@@ -264,6 +264,17 @@ const make = Effect.gen(function* () {
     if (shell.homeDashboardSection === "done" && shell.activityRunStatus == null) return "done";
     return null;
   };
+  const autoWaitTargetStateAt = (shell: OrchestrationV2ThreadShell, state: string) => {
+    const at =
+      state === "archived"
+        ? shell.archivedAt
+        : state === "deleted"
+          ? shell.deletedAt
+          : state === "settled"
+            ? shell.settledAt
+            : shell.latestRunCompletedAt;
+    return at == null ? null : DateTime.toEpochMillis(at);
+  };
   const fireAutoWait = Effect.fn("WebPushNotifications.fireAutoWait")(function* (
     row: {
       readonly waiting_thread_id: string;
@@ -271,6 +282,7 @@ const make = Effect.gen(function* () {
       readonly report_run_id: string;
       readonly target_thread_id: string;
       readonly target_title: string;
+      readonly created_at: number;
     },
     targetShell: OrchestrationV2ThreadShell | null,
   ) {
@@ -300,6 +312,10 @@ const make = Effect.gen(function* () {
     }
     const status = targetShell === null ? "deleted" : autoWaitTargetState(targetShell);
     if (status === null) return;
+    // A wait on a target already in this state waits for its next run. Firing on the old state
+    // loops: each notice starts a waiter run whose report registers the same wait again.
+    const stateAt = targetShell === null ? null : autoWaitTargetStateAt(targetShell, status);
+    if (stateAt !== null && stateAt < row.created_at) return;
     const projection =
       targetShell === null ? null : yield* threads.getThreadProjection(targetShell.id);
     const targetRunId = targetShell?.latestRunId;
@@ -369,7 +385,8 @@ const make = Effect.gen(function* () {
       readonly report_run_id: string;
       readonly target_thread_id: string;
       readonly target_title: string;
-    }>`SELECT waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_title FROM home_auto_waits WHERE target_thread_id = ${threadId} AND target_environment_id = ${environmentId} AND status = 'active'`;
+      readonly created_at: number;
+    }>`SELECT waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_title, created_at FROM home_auto_waits WHERE target_thread_id = ${threadId} AND target_environment_id = ${environmentId} AND status = 'active'`;
     for (const waiter of targetWaiters) yield* fireAutoWait(waiter, shell);
     if (
       shell === null ||
@@ -404,7 +421,8 @@ const make = Effect.gen(function* () {
       readonly report_run_id: string;
       readonly target_thread_id: string;
       readonly target_title: string;
-    }>`SELECT waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_title FROM home_auto_waits WHERE waiting_thread_id = ${threadId} AND report_run_id = ${reportRunId} AND status = 'active'`;
+      readonly created_at: number;
+    }>`SELECT waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_title, created_at FROM home_auto_waits WHERE waiting_thread_id = ${threadId} AND report_run_id = ${reportRunId} AND status = 'active'`;
     const row = inserted[0];
     if (row && (targetShell === null || autoWaitTargetState(targetShell) !== null))
       yield* fireAutoWait(row, targetShell);

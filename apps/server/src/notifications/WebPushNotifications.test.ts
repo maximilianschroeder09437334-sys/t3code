@@ -448,18 +448,75 @@ it.effect("persists one wait for a report and fires once when its target is done
     yield* Effect.gen(function* () {
       const service = yield* Notifications.WebPushNotifications;
       const sql = yield* SqlClient.SqlClient;
+      yield* TestClock.adjust("1 second");
       yield* service.publishThread(threadId);
       expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "active" }]);
+      yield* TestClock.adjust("1 second");
       test.shells.set(targetThreadId, {
         ...target,
         status: "completed",
         homeDashboardSection: "done",
         activityRunStatus: null,
+        latestRunCompletedAt: DateTime.makeUnsafe(2_000),
       });
       yield* service.publishThread(targetThreadId);
       yield* service.publishThread(targetThreadId);
       expect(test.autoWaitMessages).toHaveLength(1);
       expect(test.autoWaitMessages[0]?.text).toContain("[Auto-wait] Build thread finished (done)");
+      expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "fired" }]);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("waits for a newer run when the target already finished at registration", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    const target = {
+      ...test.thread,
+      id: targetThreadId,
+      title: "Finished target",
+      status: "completed",
+      latestRunId: RunId.make("target-run"),
+      latestRunCompletedAt: DateTime.makeUnsafe(1_000),
+      homeDashboardSection: "done",
+      activityRunStatus: null,
+    };
+    test.shells.set(targetThreadId, target);
+    test.thread.status = "completed";
+    test.thread.activityRunStatus = null;
+    test.thread.homeDashboardSection = "waiting";
+    test.thread.homeFirstNextStep =
+      "T3: WAIT on [Finished target](https://app.t3.codes/threads/push-environment/push-target)";
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      const sql = yield* SqlClient.SqlClient;
+      yield* TestClock.adjust("2 seconds");
+      yield* service.publishThread(threadId);
+      yield* service.publishThread(targetThreadId);
+      expect(test.autoWaitMessages).toHaveLength(0);
+      expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "active" }]);
+
+      yield* TestClock.adjust("1 second");
+      test.shells.set(targetThreadId, {
+        ...target,
+        status: "running",
+        latestRunId: RunId.make("target-run-2"),
+        latestRunCompletedAt: null,
+        homeDashboardSection: "running",
+        activityRunStatus: "running",
+      });
+      yield* service.publishThread(targetThreadId);
+      test.shells.set(targetThreadId, {
+        ...target,
+        latestRunId: RunId.make("target-run-2"),
+        latestRunCompletedAt: DateTime.makeUnsafe(3_000),
+      });
+      yield* service.publishThread(targetThreadId);
+      yield* service.publishThread(targetThreadId);
+      expect(test.autoWaitMessages).toHaveLength(1);
+      expect(test.autoWaitMessages[0]?.text).toContain("[Auto-wait] Finished target finished");
       expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "fired" }]);
     }).pipe(Effect.provide(test.layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
