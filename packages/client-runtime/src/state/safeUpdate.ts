@@ -277,7 +277,8 @@ export type ReadyApkModel =
   | {
       readonly state: "ready";
       readonly buildId: string;
-      readonly versionName: string;
+      /** What the update is called: the build label, else the version name. */
+      readonly label: string;
       readonly sizeBytes: number;
       readonly builtAt: string;
       /** Names this build for a dismissal, so a newer build shows again. */
@@ -301,7 +302,7 @@ export function readyApkModel(input: {
   return {
     state: "ready",
     buildId: offer.buildId,
-    versionName: offer.versionName,
+    label: offer.buildLabel ?? offer.versionName,
     sizeBytes: offer.sizeBytes,
     builtAt: offer.builtAt,
     key: offer.buildId,

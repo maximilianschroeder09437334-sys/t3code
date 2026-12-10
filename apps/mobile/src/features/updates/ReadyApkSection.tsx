@@ -20,7 +20,7 @@ export function ReadyApkSection(props: { readonly environmentId: EnvironmentId }
       <View className="gap-1 p-4">
         <Text className="text-base text-foreground">
           <T>
-            Update available: <Var>{model.versionName}</Var>
+            Update available: <Var>{model.label}</Var>
           </T>
         </Text>
         <Text className="text-sm text-foreground-muted">

@@ -26,7 +26,7 @@ export function ReadyApkBanner(props: { readonly environmentId: EnvironmentId | 
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm" numberOfLines={1}>
           <T>
-            Update available: <Var>{model.versionName}</Var>
+            Update available: <Var>{model.label}</Var>
           </T>
         </Text>
         <Text className="text-xs text-foreground-muted" numberOfLines={2}>

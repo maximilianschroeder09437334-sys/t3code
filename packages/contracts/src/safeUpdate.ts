@@ -34,6 +34,8 @@ export const SafeUpdateReadyApk = Schema.Struct({
   /** The git commit the APK was built from; the running app embeds its own to compare. */
   buildId: TrimmedNonEmptyString,
   versionName: TrimmedNonEmptyString,
+  /** The build's own name, such as "i51"; every build shares one version name. */
+  buildLabel: Schema.optional(TrimmedNonEmptyString),
   versionCode: Schema.Int,
   sha256: Sha256Hex,
   sizeBytes: Schema.Int,

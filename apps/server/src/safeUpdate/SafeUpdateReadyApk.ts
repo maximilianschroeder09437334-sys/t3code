@@ -13,6 +13,9 @@ const Manifest = Schema.Struct({
   sha256: Schema.String.check(Schema.isPattern(/^[0-9a-fA-F]{64}$/)),
   buildId: Schema.NonEmptyString.check(Schema.isPattern(/^[0-9A-Za-z][0-9A-Za-z._+-]*$/)),
   versionName: Schema.NonEmptyString.check(Schema.isPattern(/^[0-9A-Za-z][0-9A-Za-z._+-]*$/)),
+  buildLabel: Schema.optional(
+    Schema.NonEmptyString.check(Schema.isPattern(/^[0-9A-Za-z][0-9A-Za-z._+-]*$/)),
+  ),
   versionCode: Schema.Int.check(Schema.isGreaterThan(0)),
   builtAt: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}T/)),
 });
@@ -30,6 +33,7 @@ export interface ReadyApk {
   readonly sha256: string;
   readonly buildId: string;
   readonly versionName: string;
+  readonly buildLabel?: string | undefined;
   readonly versionCode: number;
   readonly sizeBytes: number;
   readonly builtAt: string;

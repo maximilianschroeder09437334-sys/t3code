@@ -55,6 +55,10 @@ describe("SafeUpdateReadyApk", () => {
             sizeBytes: 9,
             builtAt: "2026-12-05T10:00:00.000Z",
           });
+          const labelled = yield* setup({ buildLabel: "i51" });
+          expect(Option.getOrThrow(yield* ReadyApk.readReadyApk(labelled.dir))).toMatchObject({
+            buildLabel: "i51",
+          });
         }),
     );
 

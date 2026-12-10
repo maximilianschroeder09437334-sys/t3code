@@ -55,6 +55,8 @@ export function writeReadyApkManifest(input: {
   readonly dir: string;
   /** The id the APK embedded at build time; HEAD may have moved since, so there is no default. */
   readonly buildId: string;
+  /** What the phone calls the update, such as "i51"; without it the phone shows the version name. */
+  readonly buildLabel?: string;
   readonly versionName?: string;
   readonly versionCode?: number;
   readonly now?: Date;
@@ -75,6 +77,9 @@ export function writeReadyApkManifest(input: {
   const buildId = input.buildId.trim();
   if (buildId === "")
     throw new Error("No build id: pass --build-id <the commit the APK was built from>.");
+  const buildLabel = input.buildLabel?.trim() || undefined;
+  if (buildLabel !== undefined && !/^[0-9A-Za-z][0-9A-Za-z._+-]*$/.test(buildLabel))
+    throw new Error(`Invalid build label: ${buildLabel}`);
   const dir = NodePath.resolve(input.dir);
   NodeFS.mkdirSync(dir, { recursive: true });
   const target = NodePath.join(dir, READY_APK_MANIFEST);
@@ -90,6 +95,7 @@ export function writeReadyApkManifest(input: {
     sha256: sha256OfFile(placed),
     buildId,
     versionName,
+    ...(buildLabel === undefined ? {} : { buildLabel }),
     versionCode,
     // The commit time keeps an older build from showing as an update to a newer one.
     builtAt: (commitTime(buildId) ?? input.now ?? new Date()).toISOString(),
@@ -124,6 +130,7 @@ if (import.meta.main) {
       apk: { type: "string" },
       dir: { type: "string" },
       "build-id": { type: "string" },
+      "build-label": { type: "string" },
       "version-name": { type: "string" },
       "version-code": { type: "string" },
     },
@@ -132,13 +139,14 @@ if (import.meta.main) {
   const buildId = values["build-id"];
   if (!values.apk || !dir || !buildId)
     throw new Error(
-      "Usage: write-ready-apk-manifest.ts --apk <app-release.apk> --build-id <git sha> [--dir <ready folder>] [--version-name <x.y.z>] [--version-code <n>]\n" +
+      "Usage: write-ready-apk-manifest.ts --apk <app-release.apk> --build-id <git sha> [--build-label <i51>] [--dir <ready folder>] [--version-name <x.y.z>] [--version-code <n>]\n" +
         "--build-id is the commit the APK was built from (T3CODE_APK_BUILD_ID, else HEAD at build time); --dir defaults to T3CODE_SAFE_UPDATE_READY_APK_DIR, the version to app.config.ts.",
     );
   const { target, manifest } = writeReadyApkManifest({
     apk: values.apk,
     dir,
     buildId,
+    ...(values["build-label"] === undefined ? {} : { buildLabel: values["build-label"] }),
     ...(values["version-name"] === undefined ? {} : { versionName: values["version-name"] }),
     ...(values["version-code"] === undefined
       ? {}

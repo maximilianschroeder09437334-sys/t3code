@@ -282,7 +282,11 @@ describe("readyApkModel", () => {
     expect(readyApkModel({ offer, installed })).toMatchObject({
       state: "ready",
       buildId: "bbb222",
+      label: "2.2.9",
       key: "bbb222",
+    });
+    expect(readyApkModel({ offer: { ...offer, buildLabel: "i51" }, installed })).toMatchObject({
+      label: "i51",
     });
     expect(readyApkModel({ offer, installed: { ...installed, builtAt: null } }).state).toBe(
       "ready",

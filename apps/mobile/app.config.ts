@@ -21,7 +21,7 @@ const isMaxiBuild = isIosPersonalTeamBuild || isMaxiAndroidBuild;
 const MAXI_IOS_MARKETING_VERSION = "2.2.7";
 const MAXI_ANDROID_MARKETING_VERSION = "2.2.9";
 const MAXI_IOS_BUILD_NUMBER = "11";
-const MAXI_ANDROID_VERSION_CODE = 27;
+const MAXI_ANDROID_VERSION_CODE = 28;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");

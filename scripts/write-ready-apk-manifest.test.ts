@@ -18,6 +18,7 @@ describe("writeReadyApkManifest", () => {
       apk,
       dir,
       buildId: "abc123",
+      buildLabel: "i51",
       versionName: "2.2.9",
       versionCode: 17,
       now: new Date("2026-12-05T10:00:00.000Z"),
@@ -27,6 +28,7 @@ describe("writeReadyApkManifest", () => {
       sha256: NodeCrypto.createHash("sha256").update("apk-bytes").digest("hex"),
       buildId: "abc123",
       versionName: "2.2.9",
+      buildLabel: "i51",
       versionCode: 17,
       builtAt: "2026-12-05T10:00:00.000Z",
     });
