@@ -39,6 +39,10 @@ describe("missing limit states", () => {
     expect(shareRowDetail({ ...verified.value, measure: "weekly" }, "codex", 70)).toBe(
       "no 5-hour limit · $70.00 API",
     );
+    // Without a running 5-hour limit the row names no 5-hour share at all.
+    expect(shareRowDetail({ ...verified.value, measure: "weekly" }, "codex", 70, false)).toBe(
+      "$70.00 API",
+    );
   });
 
   it("says unknown when no figure exists, without claiming there is no limit", () => {

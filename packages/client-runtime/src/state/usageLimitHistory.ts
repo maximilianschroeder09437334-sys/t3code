@@ -40,11 +40,14 @@ function usageLimitHistoryInput(window: UsageSummaryInput): UsageLimitHistoryInp
 /** One group per account window, the most recently changed first; names the environment only when several report. */
 export function usageLimitHistoryGroups(
   parts: readonly EnvironmentUsageLimitHistory[],
+  /** False leaves out 5-hour windows while no 5-hour limit is running. */
+  showFiveHour = true,
 ): readonly UsageLimitHistoryGroup[] {
   const multiple = parts.length > 1;
   const groups = new Map<string, { title: string; entries: UsageLimitHistoryEntry[] }>();
   for (const { environmentId, label, history } of parts) {
     for (const entry of history.entries) {
+      if (entry.windowKind === "session" && !showFiveHour) continue;
       const key = `${environmentId}:${entry.provider}:${entry.accountId}:${entry.windowId}`;
       const group = groups.get(key) ?? {
         title: [

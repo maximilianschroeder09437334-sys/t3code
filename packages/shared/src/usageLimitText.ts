@@ -34,8 +34,11 @@ export function shareRowDetail(
   estimates: LimitEstimateView,
   provider: UsageProviderKind,
   costUsd: number,
+  /** False leaves out the 5-hour share while no 5-hour limit is running. */
+  showFiveHour = true,
 ): string {
   const other: LimitMeasure = estimates.measure === "weekly" ? "session" : "weekly";
+  if (other === "session" && !showFiveHour) return `${formatUsd(costUsd)} API`;
   const otherRate = estimates.byProvider.get(provider as EstimateProvider)?.rates[other];
   const otherShare = limitShare(costUsd, otherRate);
   const otherText =

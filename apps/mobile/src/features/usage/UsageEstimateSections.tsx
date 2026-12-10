@@ -82,6 +82,7 @@ export function EstimateSummary(props: {
 export function EstimateProviderSection(props: {
   readonly merged: MergedUsage;
   readonly estimates: LimitEstimates;
+  readonly showFiveHour: boolean;
 }) {
   const gt = useGT();
   const { estimates } = props;
@@ -123,7 +124,7 @@ export function EstimateProviderSection(props: {
             <View style={{ flex: 1 - Math.min(share ?? 0, 1) }} />
           </View>
           <Text className="text-sm text-foreground-muted">
-            {shareRowDetail(estimates, entry.provider, entry.costUsd)}
+            {shareRowDetail(estimates, entry.provider, entry.costUsd, props.showFiveHour)}
           </Text>
         </View>
       ))}
@@ -135,6 +136,7 @@ export function EstimateModelsSection(props: {
   readonly merged: MergedUsage;
   readonly estimates: LimitEstimates;
   readonly columns: 1 | 2;
+  readonly showFiveHour: boolean;
 }) {
   const gt = useGT();
   const { estimates } = props;
@@ -167,7 +169,7 @@ export function EstimateModelsSection(props: {
                 {model.model}
               </Text>
               <Text className="text-sm text-foreground-muted">
-                {shareRowDetail(estimates, model.provider, model.costUsd)}
+                {shareRowDetail(estimates, model.provider, model.costUsd, props.showFiveHour)}
               </Text>
             </View>
             <Text className="text-base tabular-nums text-foreground">
@@ -311,7 +313,10 @@ function EstimateShareBar(props: {
 }
 
 /** The plan per provider and how each window's figure was arrived at. */
-export function EstimateDetailsSection(props: { readonly estimates: LimitEstimates }) {
+export function EstimateDetailsSection(props: {
+  readonly estimates: LimitEstimates;
+  readonly showFiveHour: boolean;
+}) {
   const gt = useGT();
   const { estimates } = props;
   return (
@@ -368,9 +373,11 @@ export function EstimateDetailsSection(props: { readonly estimates: LimitEstimat
                 Weekly: <Var>{rateBasisText(estimate.rates.weekly, "weekly", estimate)}</Var>
               </T>
             </Text>
-            <Text className="text-sm text-foreground-muted">
-              5-hour: {rateBasisText(estimate.rates.session, "session", estimate)}
-            </Text>
+            {props.showFiveHour ? (
+              <Text className="text-sm text-foreground-muted">
+                5-hour: {rateBasisText(estimate.rates.session, "session", estimate)}
+              </Text>
+            ) : null}
           </View>
         );
       })}

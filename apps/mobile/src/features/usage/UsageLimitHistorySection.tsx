@@ -20,12 +20,13 @@ const usageLimitHistoryAtom = createUsageLimitHistoryAtom(serverEnvironment);
 export function UsageLimitHistorySection(props: {
   readonly window: UsageSummaryInput;
   readonly environments: readonly UsageLimitHistoryEnvironment[];
+  readonly showFiveHour: boolean;
 }) {
   const gt = useGT();
   const { parts, waiting, failed } = useAtomValue(
     usageLimitHistoryAtom(usageLimitHistoryKey(props.environments, props.window)),
   );
-  const groups = usageLimitHistoryGroups(parts);
+  const groups = usageLimitHistoryGroups(parts, props.showFiveHour);
 
   return (
     <SettingsSection title={gt`Limit history`}>

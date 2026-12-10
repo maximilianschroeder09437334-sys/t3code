@@ -260,7 +260,11 @@ function UsageScreen(props: {
     estimates === null ? (
       <ProviderSection merged={merged} metric={metric} compact={wide} />
     ) : (
-      <EstimateProviderSection merged={merged} estimates={estimates} />
+      <EstimateProviderSection
+        merged={merged}
+        estimates={estimates}
+        showFiveHour={fiveHourActive}
+      />
     );
   const summary =
     estimates === null ? (
@@ -464,8 +468,12 @@ function UsageScreen(props: {
                               merged={merged}
                               estimates={estimates}
                               columns={wide ? 2 : 1}
+                              showFiveHour={fiveHourActive}
                             />
-                            <EstimateDetailsSection estimates={estimates} />
+                            <EstimateDetailsSection
+                              estimates={estimates}
+                              showFiveHour={fiveHourActive}
+                            />
                           </>
                         )}
                         <ChatUsageSection
@@ -484,6 +492,7 @@ function UsageScreen(props: {
                         />
                         <UsageLimitHistorySection
                           window={window}
+                          showFiveHour={fiveHourActive}
                           environments={selectedEnvironments.filter(
                             (environment) =>
                               environment.isConnected && environment.canReadDiagnostics,

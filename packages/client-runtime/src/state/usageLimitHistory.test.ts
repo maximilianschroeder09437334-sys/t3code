@@ -33,15 +33,21 @@ const part = (id: string, label: string, entries: UsageLimitHistoryEntry[]) => (
 
 describe("usageLimitHistoryGroups", () => {
   it("groups by account window, newest first, and orders groups by their latest change", () => {
-    const groups = usageLimitHistoryGroups([
+    const parts = [
       part("env-a", "This PC", [
         entry("2026-12-04T10:00:00.000Z", "weekly", 30),
         entry("2026-12-03T10:00:00.000Z", "weekly", 5, { earlyReset: true }),
         entry("2026-12-04T12:00:00.000Z", "session", 10),
       ]),
-    ]);
-    expect(groups.map((group) => [group.title, group.entries.map((e) => e.usedPercent)])).toEqual([
+    ];
+    const titles = (groups: ReturnType<typeof usageLimitHistoryGroups>) =>
+      groups.map((group) => [group.title, group.entries.map((e) => e.usedPercent)]);
+    expect(titles(usageLimitHistoryGroups(parts))).toEqual([
       ["me@example.com · 5h", [10]],
+      ["me@example.com · Weekly", [30, 5]],
+    ]);
+    // Without a running 5-hour limit the 5-hour window is left out.
+    expect(titles(usageLimitHistoryGroups(parts, false))).toEqual([
       ["me@example.com · Weekly", [30, 5]],
     ]);
   });
