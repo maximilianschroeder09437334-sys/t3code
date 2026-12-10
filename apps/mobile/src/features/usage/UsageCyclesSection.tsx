@@ -43,10 +43,13 @@ function period(cycle: UsageCycle) {
 
 export function UsageCyclesSection(props: {
   readonly environments: readonly UsageLimitHistoryEnvironment[];
+  /** The 5-hour tab shows only while a 5-hour limit is running. */
+  readonly showFiveHour: boolean;
 }) {
   const gt = useGT();
   const resolveMessage = useMessages();
-  const [kind, setKind] = useState<UsageCycleKind>("weekly");
+  const [pickedKind, setKind] = useState<UsageCycleKind>("weekly");
+  const kind = pickedKind === "session" && !props.showFiveHour ? "weekly" : pickedKind;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   // Fixed, so the window keeps one cache key; cycles older than the usage window show no totals.
   const [window] = useState(() => makeWindow(USAGE_DAYS));
@@ -67,7 +70,9 @@ export function UsageCyclesSection(props: {
     <SettingsSection title={gt`Cycles`}>
       <View className="p-4">
         <SegmentedControl
-          options={KIND_OPTIONS.map((option) => ({
+          options={KIND_OPTIONS.filter(
+            (option) => props.showFiveHour || option.value !== "session",
+          ).map((option) => ({
             ...option,
             label: resolveMessage(option.label),
           }))}

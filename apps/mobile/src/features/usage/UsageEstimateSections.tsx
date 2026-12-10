@@ -44,6 +44,7 @@ function estimatedProviders(merged: MergedUsage, estimates: LimitEstimates) {
 export function EstimateSummary(props: {
   readonly merged: MergedUsage;
   readonly estimates: LimitEstimates;
+  readonly showFiveHour: boolean;
 }) {
   const gt = useGT();
   const { merged, estimates } = props;
@@ -57,9 +58,6 @@ export function EstimateSummary(props: {
   return (
     <View className="gap-3">
       <View className="gap-0.5">
-        <Text className="text-sm text-foreground-muted">
-          <T>Estimated limit usage</T>
-        </Text>
         <Text className="text-4xl font-t3-bold tabular-nums text-foreground">
           {formatLimitShare(top?.share ?? null)}
         </Text>
@@ -69,12 +67,14 @@ export function EstimateSummary(props: {
             : gt`of the ${{ value: PROVIDER_LABEL[top.provider] }} ${{ value2: LIMIT_MEASURE_LABEL[estimates.measure] }} limit · estimate`}
         </Text>
       </View>
-      <SegmentedControl
-        options={MEASURE_OPTIONS}
-        selected={estimates.measure}
-        onSelect={estimates.onMeasureChange}
-        size="compact"
-      />
+      {props.showFiveHour ? (
+        <SegmentedControl
+          options={MEASURE_OPTIONS}
+          selected={estimates.measure}
+          onSelect={estimates.onMeasureChange}
+          size="compact"
+        />
+      ) : null}
     </View>
   );
 }

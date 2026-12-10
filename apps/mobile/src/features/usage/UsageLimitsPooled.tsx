@@ -507,6 +507,15 @@ function PoolWindowCard({
   );
 }
 
+/** Whether any connected account has a 5-hour limit running; Usage shows 5-hour views only then. */
+export function useFiveHourLimitActive(now: number): boolean {
+  const presentations = useAtomValueWhileVisible(
+    environmentPresentations.presentationsWithProvidersAtom,
+    use(NativeWorkspaceTabActivityContext)?.active ?? true,
+  );
+  return hasActiveSessionLimit(collectLimitAccounts(presentations), now);
+}
+
 export function UsageLimitsSection({
   now,
   failedLabels,

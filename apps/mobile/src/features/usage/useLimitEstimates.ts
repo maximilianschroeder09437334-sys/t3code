@@ -55,6 +55,8 @@ export function useLimitEstimates(input: {
   /** A refresh is in flight, so readings and costs may be from different moments. */
   readonly refreshing: boolean;
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
+  /** Without a running 5-hour limit the view measures the weekly one, like web. */
+  readonly fiveHourActive: boolean;
 }): {
   readonly estimates: LimitEstimates | null;
   readonly refresh: () => Promise<void>;
@@ -187,7 +189,7 @@ export function useLimitEstimates(input: {
   if (remembered === null || accounts === null) return { estimates: null, refresh };
   return {
     estimates: {
-      measure: stored?.limitMeasure ?? "weekly",
+      measure: input.fiveHourActive ? (stored?.limitMeasure ?? "weekly") : "weekly",
       byProvider: new Map(estimates.map((estimate) => [estimate.provider, estimate])),
       onMeasureChange: (limitMeasure) =>
         void savePreferences({

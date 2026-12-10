@@ -68,7 +68,7 @@ import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
 import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
-import { UsageLimitsSection } from "./UsageLimitsPooled";
+import { UsageLimitsSection, useFiveHourLimitActive } from "./UsageLimitsPooled";
 import { buildChartDays, type UsageChartMetric } from "./usageChartData";
 import { useLimitEstimates } from "./useLimitEstimates";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
@@ -172,11 +172,13 @@ function UsageScreen(props: {
     selectedEnvironmentIds,
     isFocused && (view === "limits" || showingShare) && !headerOnly,
   );
+  const fiveHourActive = useFiveHourLimitActive(limits.now);
   const { estimates, refresh: refreshEstimates } = useLimitEstimates({
     enabled: showingShare && !headerOnly,
     nowMs: limitsNow,
     refreshing: refreshingUsage,
     selectedEnvironmentIds,
+    fiveHourActive,
   });
   const sourceMessages = usageSourceMessages(
     selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
@@ -264,7 +266,7 @@ function UsageScreen(props: {
     estimates === null ? (
       <UsageSummary merged={merged} metric={metric} />
     ) : (
-      <EstimateSummary merged={merged} estimates={estimates} />
+      <EstimateSummary merged={merged} estimates={estimates} showFiveHour={fiveHourActive} />
     );
 
   const showEnvironmentFilter = environments.length > 0 || selectedEnvironmentIds !== null;
@@ -474,6 +476,7 @@ function UsageScreen(props: {
                           )}
                         />
                         <UsageCyclesSection
+                          showFiveHour={fiveHourActive}
                           environments={selectedEnvironments.filter(
                             (environment) =>
                               environment.isConnected && environment.canReadDiagnostics,
