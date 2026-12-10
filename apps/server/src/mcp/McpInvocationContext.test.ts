@@ -95,3 +95,28 @@ it("acts at an administrator's ceiling for a client approved above it", () => {
   expect(modes(scope("auto-accept-edits"), "auto").runtimeMode).toBe("auto-accept-edits");
   expect(modes(scope("full-access")).runtimeMode).toBe("full-access");
 });
+
+it("returns the exact copyable hosted Markdown format to native agents", () => {
+  const scope = {
+    environmentId: EnvironmentId.make("fe3cfa8a-114c-4860-85d7-7f3a64ee0e06"),
+    client: undefined,
+  };
+  expect(
+    McpInvocationContext.threadLinkFor(
+      scope,
+      ThreadId.make("5fbce739-274c-4ebb-8b57-5afe44226d13"),
+      "Find and Simplify AGENTS Report Format",
+    ),
+  ).toBe(
+    "[Find and Simplify AGENTS Report Format](https://app.t3.codes/threads/fe3cfa8a-114c-4860-85d7-7f3a64ee0e06/5fbce739-274c-4ebb-8b57-5afe44226d13)",
+  );
+  expect(
+    McpInvocationContext.threadLinkFor(
+      scope,
+      ThreadId.make("mcp:launch:fixture"),
+      "Fixture [draft]",
+    ),
+  ).toBe(
+    "[Fixture draft](https://app.t3.codes/threads/fe3cfa8a-114c-4860-85d7-7f3a64ee0e06/mcp%3Alaunch%3Afixture)",
+  );
+});
