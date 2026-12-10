@@ -1275,6 +1275,18 @@ export const layer = Layer.effect(
                       },
                       createdBy: active.createdBy,
                       creationSource: active.creationSource,
+                      // An agent's thread must carry the selection its agent picked, or every
+                      // turn start fails the agent model rule's provenance check.
+                      ...(active.createdBy === "agent"
+                        ? {
+                            agentExecutionIntent: {
+                              modelSelection: active.modelSelection,
+                              ...(active.interactionMode === "plan"
+                                ? { interactionMode: "plan" as const }
+                                : {}),
+                            },
+                          }
+                        : {}),
                     }),
                   ),
                   Effect.map((launched) => launched.threadId),

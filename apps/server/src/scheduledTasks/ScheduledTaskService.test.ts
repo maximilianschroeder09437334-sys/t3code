@@ -811,6 +811,65 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("an agent's unbound task launches each run with its agent's model selection", () =>
+  Effect.gen(function* () {
+    const launches = yield* Ref.make<Array<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            launch: (input) =>
+              Ref.update(launches, (all) => [...all, input]).pipe(
+                Effect.as({ threadId: ThreadId.make("thread:launched"), resumed: false } as never),
+              ),
+          }),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+      };
+      const input = {
+        title: "Night sweep",
+        prompt: "Sweep",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId: ProjectId.make("project:test"),
+        workspaceStrategy: { type: "root" },
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "plan",
+        threadMode: "new_thread",
+      } as const;
+      yield* service.upsert({
+        ...input,
+        id: ScheduledTaskId.make("task:agent"),
+        createdBy: "agent",
+      });
+      yield* service.upsert({ ...input, id: ScheduledTaskId.make("task:user") });
+      yield* service.runNow({ id: ScheduledTaskId.make("task:agent") });
+      yield* service.runNow({ id: ScheduledTaskId.make("task:user") });
+
+      const [agent, user] = yield* Ref.get(launches);
+      assert.equal(agent?.createdBy, "agent");
+      assert.deepEqual(agent?.agentExecutionIntent, { modelSelection, interactionMode: "plan" });
+      assert.equal(user?.agentExecutionIntent, undefined);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("a launch that fails because the project is gone records that reason", () =>
   Effect.gen(function* () {
     const layer = ScheduledTaskService.layer.pipe(
