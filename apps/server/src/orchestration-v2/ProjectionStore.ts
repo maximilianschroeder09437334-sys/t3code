@@ -6673,7 +6673,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ELSE 0 END
               `;
             case "subagent-results":
-            case "owned-subagent-results":
+            case "owned-subagent-results": {
+              // A migrated child reports to its current owner.
+              const owner = sql`COALESCE(
+                json_extract(child.payload_json, '$.ownership.ownerThreadId'),
+                json_extract(child.payload_json, '$.lineage.parentThreadId')
+              )`;
               return sql`
                 SELECT child.thread_id FROM orchestration_v2_projection_threads AS child
                 WHERE CASE WHEN json_valid(child.payload_json) THEN
@@ -6682,6 +6687,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND json_extract(child.payload_json, '$.forkedFrom.type') = 'node'
                   ${kind === "owned-subagent-results" ? sql`AND json_extract(child.payload_json, '$.ownership.ownerThreadId') IS NOT NULL` : sql``}
                   ELSE 0 END
+                  ${
+                    kind === "owned-subagent-results"
+                      ? sql`
+                  -- Finalize settles only the owner's tasks naming this child: a handed-off
+                  -- anchor names the successor, and a moved task forwards through its obligation.
+                  AND EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_subagents AS task
+                    WHERE task.child_thread_id = child.thread_id
+                      AND task.thread_id = ${owner}
+                      AND json_extract(task.payload_json, '$.origin') = 'app_owned'
+                  )`
+                      : sql``
+                  }
                   AND (EXISTS (
                     SELECT 1 FROM orchestration_v2_projection_runs AS requested
                     JOIN orchestration_v2_projection_subagents AS task
@@ -6689,14 +6707,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     WHERE requested.thread_id = child.thread_id
                       AND requested.status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
                       AND task.child_thread_id = child.thread_id
+                      AND task.thread_id = ${owner}
                       AND json_extract(task.payload_json, '$.origin') = 'app_owned'
                       AND (json_extract(task.payload_json, '$.result') IS NULL
-                        -- A task naming an older attempt still owes a later run bound to it.
-                        OR requested.ordinal > (
+                        -- A task naming an older attempt still owes a later run bound to it,
+                        -- unless that run was cancelled before it started and has no result.
+                        OR (NOT (requested.status = 'cancelled'
+                          AND json_extract(requested.payload_json, '$.startedAt') IS NULL
+                          AND json_extract(requested.payload_json, '$.restartContinuationOfRunId') IS NULL)
+                        AND requested.ordinal > (
                           SELECT named.ordinal FROM orchestration_v2_projection_runs AS named
                           WHERE named.thread_id = child.thread_id
                             AND named.run_id = json_extract(task.payload_json, '$.resultRunId')
-                        ))
+                        )))
                   ) OR (
                     -- The original task still waits for the latest unheld work.
                     (SELECT status FROM orchestration_v2_projection_runs
@@ -6707,14 +6730,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     AND NOT EXISTS (
                     SELECT 1 FROM orchestration_v2_projection_context_transfers
                     WHERE source_thread_id = child.thread_id
-                      -- A migrated child reports to its current owner.
-                      AND target_thread_id = COALESCE(
-                        json_extract(child.payload_json, '$.ownership.ownerThreadId'),
-                        json_extract(child.payload_json, '$.lineage.parentThreadId')
-                      )
+                      AND target_thread_id = ${owner}
                       AND type = 'subagent_result'
                   )))
               `;
+            }
             case "superseded-unsettled":
               return sql`
                 SELECT thread_id FROM orchestration_v2_projection_threads

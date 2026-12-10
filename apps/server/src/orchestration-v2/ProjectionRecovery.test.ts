@@ -7,6 +7,7 @@ import {
   NodeId,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -577,6 +578,154 @@ it.effect("recovers only recorded follow-up results with SQLite projections", ()
       payload: { ...task, status: "completed", result: "Follow-up result.", completedAt: now },
     });
     assert.deepEqual(yield* projections.getRecoveryThreadIds("subagent-results"), []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("reconciles only migrated children whose owner still awaits their result", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const predecessor = yield* createThread("owned-predecessor");
+    const owner = yield* createThread("owned-owner");
+    const writeTask = (
+      name: string,
+      threadId: ThreadId,
+      childThreadId: ThreadId,
+      fields: Partial<OrchestrationV2Subagent> = {},
+    ) =>
+      projections.apply({
+        id: EventId.make(`event:owned-task:${name}:${fields.status ?? "running"}`),
+        type: "subagent.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: NodeId.make(`node:owned:${name}`),
+          threadId,
+          runId: null,
+          parentNodeId: NodeId.make("node:owned-root"),
+          origin: "app_owned",
+          createdBy: "agent",
+          driver,
+          providerInstanceId,
+          providerThreadId: null,
+          childThreadId,
+          nativeTaskRef: null,
+          prompt: name,
+          title: null,
+          model: null,
+          status: "running",
+          result: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          ...fields,
+        },
+      });
+    const writeResultTransfer = (child: ThreadId, runId: RunId) =>
+      projections.apply({
+        id: EventId.make(`event:owned-result:${child}`),
+        type: "context-transfer.created",
+        threadId: owner,
+        occurredAt: now,
+        payload: {
+          id: ContextTransferId.make(`transfer:owned-result:${child}`),
+          type: "subagent_result",
+          sourceThreadId: child,
+          targetThreadId: owner,
+          sourcePoint: { threadId: child, runId },
+          basePoint: null,
+          sourceProviderInstanceId: providerInstanceId,
+          targetProviderInstanceId: providerInstanceId,
+          targetRunId: null,
+          status: "consumed",
+          resolution: null,
+          createdBy: "system",
+          error: null,
+          createdAt: now,
+          updatedAt: now,
+          consumedAt: now,
+        },
+      });
+    const createOwnedChild = (name: string) =>
+      createThread(`owned-${name}`, {
+        lineage: {
+          parentThreadId: predecessor,
+          relationshipToParent: "subagent",
+          rootThreadId: predecessor,
+        },
+        forkedFrom: { type: "node", nodeId: NodeId.make(`node:owned-original:${name}`) },
+        ownership: {
+          ownerThreadId: owner,
+          transferId: "transfer:owned",
+          anchorTaskId: NodeId.make(`node:owned:${name}`),
+          at: now,
+        },
+      });
+
+    // Finished after the takeover: its result is owed to the owner once.
+    const owed = yield* createOwnedChild("owed");
+    yield* writeTask("owed", owner, owed);
+    const owedRun = yield* createRun(owed, "completed", {
+      delegatedTaskId: NodeId.make("node:owned:owed"),
+    });
+    // Handed its task to a successor, which now reports instead.
+    const handedOff = yield* createOwnedChild("handed-off");
+    const successor = yield* createThread("owned-successor");
+    yield* writeTask("handed-off", owner, successor, { handedOffFrom: [handedOff] });
+    yield* createRun(handedOff, "completed");
+    // Delivered; a later queued wake was cancelled before it started.
+    const unstarted = yield* createOwnedChild("unstarted");
+    const unstartedResultRun = yield* createRun(unstarted, "completed", {
+      delegatedTaskId: NodeId.make("node:owned:unstarted"),
+    });
+    yield* writeTask("unstarted", owner, unstarted, {
+      status: "completed",
+      result: "Done.",
+      resultRunId: unstartedResultRun,
+      completedAt: now,
+    });
+    yield* createRun(unstarted, "cancelled", {
+      ordinal: 2,
+      startedAt: null,
+      delegatedTaskId: NodeId.make("node:owned:unstarted"),
+    });
+    yield* writeResultTransfer(unstarted, unstartedResultRun);
+    // Delivered to the owner; the predecessor's moved task still names an older attempt.
+    const moved = yield* createOwnedChild("moved");
+    const movedFirstRun = yield* createRun(moved, "completed", {
+      delegatedTaskId: NodeId.make("node:owned:moved-source"),
+    });
+    const movedLatestRun = yield* createRun(moved, "completed", {
+      ordinal: 2,
+      delegatedTaskId: NodeId.make("node:owned:moved-source"),
+    });
+    yield* writeTask("moved-source", predecessor, moved, {
+      status: "completed",
+      result: "Moved.",
+      resultRunId: movedFirstRun,
+      transferredTo: {
+        threadId: owner,
+        taskId: NodeId.make("node:owned:moved"),
+        transferId: "transfer:owned",
+      },
+    });
+    yield* writeTask("moved", owner, moved, {
+      status: "completed",
+      result: "Done.",
+      resultRunId: movedLatestRun,
+      completedAt: now,
+    });
+    yield* writeResultTransfer(moved, movedLatestRun);
+
+    assert.deepEqual(yield* projections.getRecoveryThreadIds("owned-subagent-results"), [owed]);
+    yield* writeResultTransfer(owed, owedRun);
+    yield* writeTask("owed", owner, owed, {
+      status: "completed",
+      result: "Done.",
+      resultRunId: owedRun,
+      completedAt: now,
+    });
+    assert.deepEqual(yield* projections.getRecoveryThreadIds("owned-subagent-results"), []);
   }).pipe(Effect.provide(layerTest)),
 );
 
