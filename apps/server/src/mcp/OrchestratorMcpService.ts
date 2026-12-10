@@ -284,6 +284,7 @@ export class OrchestratorMcpService extends Context.Service<
 >()("t3/mcp/OrchestratorMcpService") {}
 
 export const isThreadManagementError = Schema.is(ThreadManagementService.ThreadManagementError);
+const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 
 /** Sends to a moved child's owner; each try after the first follows a takeover that moved it. */
 const SEND_REDIRECT_TRIES = 8;
@@ -4355,7 +4356,7 @@ const make = Effect.gen(function* () {
             sendResolved(scope, { ...rawInput, threadId: successor }, resolved, rawInput.threadId),
           ).pipe(
             Effect.mapError((error) =>
-              error instanceof OrchestratorMcpFailure
+              isOrchestratorMcpFailure(error)
                 ? failure(
                     error.code,
                     `Thread ${rawInput.threadId} handed its task to ${successor}, and the message could not reach it: ${error.message}`,
