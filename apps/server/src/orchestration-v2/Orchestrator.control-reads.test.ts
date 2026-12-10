@@ -1522,3 +1522,147 @@ it.effect("dispatch records the command outcome and its duration", () =>
     assert.strictEqual((yield* durations).count - durationsBefore, 1);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("rejects a hook override choice that was not offered", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const threadId = ThreadId.make("thread:hook-override-choice");
+    const requestId = RuntimeRequestId.make("request:hook-override-choice");
+    const nodeId = NodeId.make("node:hook-override-choice");
+    const sessionId = ProviderSessionId.make("session:hook-override-choice");
+    const now = yield* DateTime.now;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create:hook-override-choice"),
+      threadId,
+      projectId: ProjectId.make("project:hook-override-choice"),
+      title: "Hook choice",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* projections.apply({
+      id: EventId.make("session:hook-override-choice"),
+      type: "provider-session.attached",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: sessionId,
+        driver: adapter.driver,
+        providerInstanceId: instanceId,
+        status: "ready",
+        cwd: "/repo",
+        model: modelSelection.model,
+        capabilities: CodexProviderCapabilitiesV2,
+        createdAt: now,
+        updatedAt: now,
+        lastError: null,
+      },
+    });
+    yield* projections.apply({
+      id: EventId.make("node:hook-override-choice"),
+      type: "node.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: nodeId,
+        threadId,
+        runId: null,
+        parentNodeId: null,
+        rootNodeId: nodeId,
+        kind: "approval_request",
+        status: "waiting",
+        countsForRun: false,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        runtimeRequestId: requestId,
+        checkpointScopeId: null,
+        startedAt: now,
+        completedAt: null,
+      },
+    });
+    yield* projections.apply({
+      id: EventId.make("item:hook-override-choice"),
+      type: "turn-item.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: TurnItemId.make("item:hook-override-choice"),
+        threadId,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "waiting",
+        title: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+        type: "approval_request",
+        requestId,
+        requestKind: "permission",
+        appName: "Hook exception",
+        prompt: "Blocked",
+        options: [
+          { decision: "accept", label: "Allow once" },
+          { decision: "decline", label: "Decline" },
+        ],
+      },
+    });
+    yield* projections.apply({
+      id: EventId.make("request:hook-override-choice"),
+      type: "runtime-request.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        hookOverride: true,
+        kind: "permission",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: sessionId },
+        createdAt: now,
+        resolvedAt: null,
+      },
+    });
+    const before = yield* projections.getRuntimeResponseContext(threadId, requestId);
+    const commandId = CommandId.make("forged:hook-override-choice");
+    const result = yield* orchestrator
+      .dispatch({
+        type: "runtime-request.respond",
+        commandId,
+        threadId,
+        requestId,
+        decision: "acceptAlways",
+      })
+      .pipe(Effect.result);
+    assert.isTrue(Result.isFailure(result));
+    assert.deepEqual(yield* projections.getRuntimeResponseContext(threadId, requestId), before);
+    assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
+    const staleCommandId = CommandId.make("stale:hook-override-choice");
+    const stale = yield* orchestrator
+      .dispatch({
+        type: "runtime-request.respond",
+        commandId: staleCommandId,
+        threadId,
+        requestId,
+        decision: "accept",
+      })
+      .pipe(Effect.result);
+    assert.isTrue(Result.isFailure(stale));
+    assert.deepEqual(yield* projections.getRuntimeResponseContext(threadId, requestId), before);
+    assert.deepEqual(yield* outbox.listByCommandId(staleCommandId), []);
+  }).pipe(Effect.provide(layerTest)),
+);

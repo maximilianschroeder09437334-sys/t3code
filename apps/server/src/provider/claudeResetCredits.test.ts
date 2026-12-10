@@ -46,6 +46,8 @@ describe("claudeResetCreditsToContract", () => {
           next_grant_id: "grant_a",
           grants: [
             grant({ resets_left: 2, ends_at: "2026-10-01T00:00:00Z" }),
+            grant({ id: "later", resets_left: 3, ends_at: "2026-11-01T00:00:00Z" }),
+            grant({ id: "undated", resets_left: 1 }),
             grant({ id: "paused", paused: true }),
             grant({ id: "expired", ends_at: "2026-09-01T00:00:00Z" }),
             grant({ id: "garbled", ends_at: "not a date" }),
@@ -59,7 +61,11 @@ describe("claudeResetCreditsToContract", () => {
         NOW,
       ),
     ).toEqual({
-      availableCount: 2,
+      availableCount: 6,
+      expirations: [
+        { expiresAt: "2026-10-01T00:00:00.000Z", count: 2 },
+        { expiresAt: "2026-11-01T00:00:00.000Z", count: 3 },
+      ],
       nextCreditId: "grant_a",
       nextExpiresAt: "2026-10-01T00:00:00.000Z",
     });

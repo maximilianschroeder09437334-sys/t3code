@@ -23,6 +23,14 @@ export type ServerProviderUsageWindow = typeof ServerProviderUsageWindow.Type;
 export const ServerProviderResetCredits = Schema.Struct({
   availableCount: NonNegativeInt,
   nextExpiresAt: Schema.optional(IsoDateTime),
+  expirations: Schema.optional(
+    ForwardCompatibleArray(
+      Schema.Struct({
+        expiresAt: IsoDateTime,
+        count: NonNegativeInt,
+      }),
+    ),
+  ),
   /** Pins hub redemption to the displayed credit, including retries from another client. */
   nextCreditId: Schema.optional(TrimmedNonEmptyString),
 });

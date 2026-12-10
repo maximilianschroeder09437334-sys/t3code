@@ -341,6 +341,10 @@ export const makeCliproxyApi = Effect.gen(function* () {
             ? {
                 resetCredits: {
                   availableCount: available.length,
+                  expirations: available.map((credit) => ({
+                    expiresAt: DateTime.formatIso(DateTime.makeUnsafe(credit.expires_at)),
+                    count: 1,
+                  })),
                   ...(next
                     ? {
                         nextCreditId: next.id,

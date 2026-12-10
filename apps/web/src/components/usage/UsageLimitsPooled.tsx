@@ -45,6 +45,7 @@ import {
   barColor,
   usePaceMark,
   resetCreditsSummary,
+  resetCreditsExpirations,
   useResetCredit,
 } from "./UsageLimits";
 
@@ -210,6 +211,9 @@ function SegmentPopover({
               {redeem.busy ? "Using…" : "Use reset"}
             </Button>
           </span>
+          {resetCreditsExpirations(credits) ? (
+            <p className="mt-1 tabular-nums">{resetCreditsExpirations(credits)}</p>
+          ) : null}
         </div>
       ) : null}
     </div>

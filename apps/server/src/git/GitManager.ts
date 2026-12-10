@@ -78,9 +78,15 @@ import {
 } from "../textGeneration/TextGenerationPresets.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as HookRegistry from "../hooks/HookRegistry.ts";
+import * as GitPushHook from "./GitPushHook.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { extractBranchNameFromRemoteRef } from "./remoteRefs.ts";
+import {
+  extractBranchNameFromRemoteRef,
+  parseRemoteNamesInGitOrder,
+  parseRemoteRefWithRemoteNames,
+} from "./remoteRefs.ts";
 import { detachStackFrame } from "./detachStackFrame.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { GitManagerServiceError } from "@t3tools/contracts";
@@ -669,6 +675,7 @@ export const make = Effect.gen(function* () {
   const serverSettingsService = yield* ServerSettings.ServerSettingsService;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
+  const hookRegistry = yield* Effect.serviceOption(HookRegistry.HookRegistry);
   const projectSettingsFor = Effect.fnUntraced(function* (input: {
     readonly cwd: string;
     readonly threadId?: ThreadId | undefined;
@@ -737,7 +744,100 @@ export const make = Effect.gen(function* () {
     cwd: string,
     branch: string | null,
   ) {
-    const result = yield* gitCore.pushCurrentBranch(cwd, branch);
+    let authorizePush:
+      | NonNullable<
+          NonNullable<
+            Parameters<GitVcsDriver.GitVcsDriver["Service"]["pushCurrentBranch"]>[2]
+          >["authorizePush"]
+        >
+      | undefined;
+    if (Option.isSome(hookRegistry)) {
+      const project = yield* projects.findActiveForHookWorkspace(cwd).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitManagerError({
+              operation: "before-github-push",
+              cwd,
+              detail: "Could not resolve the project hook scope before pushing.",
+              cause,
+            }),
+        ),
+      );
+      if (Option.isNone(project)) {
+        return yield* new GitManagerError({
+          operation: "before-github-push",
+          cwd,
+          detail:
+            "No registered project matches this workspace; the push was blocked. Use the registered workspace path or register this project.",
+        });
+      }
+      if (Option.isSome(project)) {
+        const branches = [branch];
+        if (branch?.includes("/")) {
+          const remotes = yield* gitCore
+            .execute({
+              operation: "GitManager.beforeGithubPush.remotes",
+              cwd,
+              args: ["remote"],
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new GitManagerError({
+                    operation: "before-github-push",
+                    cwd,
+                    detail: "Could not resolve the push destination; the push was blocked.",
+                    cause,
+                  }),
+              ),
+            );
+          const destination = parseRemoteRefWithRemoteNames(
+            branch,
+            parseRemoteNamesInGitOrder(remotes.stdout),
+          )?.branchName;
+          if (destination && destination !== branch) branches.push(destination);
+        }
+        authorizePush = GitPushHook.authorizeResolvedPush({
+          registry: hookRegistry.value,
+          projectId: project.value.projectId,
+          cwd,
+        });
+        for (const checkedBranch of branches) {
+          const decision = yield* hookRegistry.value
+            .runEvent({
+              projectId: project.value.projectId,
+              event: "before_github_push",
+              payload: { cwd, branch: checkedBranch },
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new GitManagerError({
+                    operation: "before-github-push",
+                    cwd,
+                    detail: "An active pre-push hook could not run; the push was blocked.",
+                    cause,
+                  }),
+              ),
+            );
+          if (!decision.allowed) {
+            return yield* new GitManagerError({
+              operation: "before-github-push",
+              cwd,
+              detail: HookRegistry.hookDenialInstruction(
+                decision.messages,
+                "Blocked by an active pre-push hook.",
+              ),
+            });
+          }
+        }
+      }
+    }
+    const result = yield* gitCore.pushCurrentBranch(
+      cwd,
+      branch,
+      authorizePush ? { authorizePush } : undefined,
+    );
     if (result.status === "pushed" && result.branch) {
       yield* shareBranchBase(cwd, result.branch);
     }

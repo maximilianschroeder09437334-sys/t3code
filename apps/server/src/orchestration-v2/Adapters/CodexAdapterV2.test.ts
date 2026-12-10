@@ -222,6 +222,63 @@ describe("CodexAdapterV2 runtime policy", () => {
     }),
   );
 
+  it.effect("preserves explicitly resolved Codex workspace-write settings", () =>
+    Effect.gen(function* () {
+      const stagePath = "/projects/demo/backups/T3 Code/staging/T3Hooks/run/new";
+      const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
+        nativeThreadId: "native-managed-worktree",
+        codexInput: [{ type: "text", text: "test" }],
+        runtimePolicy: {
+          runtimeMode: "auto-accept-edits",
+          interactionMode: "default",
+          cwd: stagePath,
+          approvalPolicy: "on-request",
+          sandboxPolicy: {
+            type: "workspaceWrite",
+            excludeSlashTmp: true,
+            excludeTmpdirEnvVar: true,
+            networkAccess: false,
+          },
+        },
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-5.4",
+        },
+      });
+
+      assert.equal(params.cwd, stagePath);
+      assert.equal(params.approvalPolicy, "on-request");
+      assert.deepEqual(params.sandboxPolicy, {
+        type: "workspaceWrite",
+        excludeSlashTmp: true,
+        excludeTmpdirEnvVar: true,
+        networkAccess: false,
+      });
+    }),
+  );
+
+  it.effect("preserves the Approval Required policy", () =>
+    Effect.gen(function* () {
+      const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
+        nativeThreadId: "native-read-only-staging",
+        codexInput: [{ type: "text", text: "test" }],
+        runtimePolicy: {
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: "/projects/demo",
+          approvalPolicy: "untrusted",
+          sandboxPolicy: { type: "readOnly" },
+        },
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-5.4",
+        },
+      });
+      assert.equal(params.approvalPolicy, "untrusted");
+      assert.deepEqual(params.sandboxPolicy, { type: "readOnly" });
+    }),
+  );
+
   it.effect("sends MCP app model context as untrusted Codex context", () =>
     Effect.gen(function* () {
       const policy = { runtimeMode: "full-access", interactionMode: "default", cwd: null } as const;
@@ -644,7 +701,7 @@ function codexReplayPreamble(input: {
             name: null,
             turns: [],
           },
-          model: "gpt-5.4",
+          model: "gpt-6-luna",
           modelProvider: "openai",
           serviceTier: null,
           cwd: "/workspace",
@@ -1516,6 +1573,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "mcp_servers.t3-code": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
+              ...CodexAdapterV2.codexT3McpToolOverrides(CODEX_TEST_RUNTIME_POLICY),
               http_headers: { Authorization: "Bearer secret-codex-token" },
             },
           },
@@ -1527,6 +1585,118 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
       ),
     ),
+  );
+
+  it.effect("defers T3's tool schemas only for its supported search model", () =>
+    Effect.sync(() => {
+      assert.deepEqual(CodexAdapterV2.codexT3McpExposureForModel("gpt-6-luna"), {
+        omit_tools_from: ["direct"],
+      });
+      assert.deepEqual(CodexAdapterV2.codexT3McpExposureForModel("gpt-5.4"), {});
+      assert.deepEqual(CodexAdapterV2.codexT3McpExposureForModel(undefined), {});
+    }),
+  );
+
+  it.effect(
+    "approves scoped controls for Full Access and guarded hook tools for read-only turns",
+    () =>
+      Effect.sync(() => {
+        const fullAccess = CodexAdapterV2.codexT3McpToolOverrides({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: "/workspace",
+        });
+        assert.equal(fullAccess.tools?.t3_thread_read?.approval_mode, "approve");
+        assert.equal(fullAccess.tools?.t3_thread_send?.approval_mode, "approve");
+        assert.equal(fullAccess.tools?.delegate_task?.approval_mode, "approve");
+        assert.equal(fullAccess.tools?.preview_act?.approval_mode, "approve");
+        assert.equal(fullAccess.tools?.t3_hook_stage_file?.approval_mode, "approve");
+        for (const toolName of [
+          "create_threads",
+          "t3_thread_launch",
+          "t3_project_list",
+          "t3_project_read",
+          "t3_thread_list",
+          "t3_thread_search",
+          "t3_thread_read",
+          "t3_thread_send",
+          "t3_thread_wait",
+          "t3_thread_interrupt",
+          "task_cancel",
+          "t3_preview_list",
+          "t3_preview_close",
+          "preview_open",
+          "preview_navigate",
+          "preview_snapshot",
+          "preview_act",
+          "preview_evaluate",
+        ])
+          assert.isTrue(Object.hasOwn(fullAccess.tools ?? {}, toolName), toolName);
+        for (const toolName of [
+          "t3_project_delete",
+          "t3_environment_unlink",
+          "t3_environment_preferences_update",
+          "request_secret",
+        ])
+          assert.isFalse(Object.hasOwn(fullAccess.tools ?? {}, toolName), toolName);
+        for (const runtimeMode of ["approval-required", "auto-accept-edits", "auto"] as const) {
+          const guarded = CodexAdapterV2.codexT3McpToolOverrides({
+            runtimeMode,
+            interactionMode: "default",
+            cwd: "/workspace",
+            approvalPolicy: "never",
+            sandboxPolicy: { type: "readOnly" },
+          });
+          assert.deepEqual(Object.keys(guarded.tools).sort(), [
+            "t3_hook_request_override",
+            "t3_hook_stage_file",
+            "t3_hook_write_staged_file",
+          ]);
+          assert.isTrue(
+            Object.values(guarded.tools).every((entry) => entry.approval_mode === "approve"),
+          );
+        }
+        assert.deepEqual(
+          CodexAdapterV2.codexT3McpToolOverrides({
+            runtimeMode: "auto",
+            interactionMode: "default",
+            cwd: "/workspace",
+            approvalPolicy: "never",
+            sandboxPolicy: { type: "workspaceWrite" },
+          }),
+          { tools: {} },
+        );
+        assert.deepEqual(
+          CodexAdapterV2.codexT3McpToolOverrides({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: "/workspace",
+            approvalPolicy: "untrusted",
+            sandboxPolicy: { type: "readOnly" },
+          }),
+          { tools: {} },
+        );
+        assert.deepEqual(
+          CodexAdapterV2.codexT3McpToolOverrides({
+            runtimeMode: "auto-accept-edits",
+            interactionMode: "default",
+            cwd: "/workspace",
+            approvalPolicy: "on-request",
+            sandboxPolicy: { type: "workspaceWrite" },
+          }),
+          { tools: {} },
+        );
+        assert.deepEqual(
+          CodexAdapterV2.codexT3McpToolOverrides({
+            runtimeMode: "auto",
+            interactionMode: "default",
+            cwd: "/workspace",
+            approvalPolicy: "on-request",
+            sandboxPolicy: { type: "workspaceWrite" },
+          }),
+          { tools: {} },
+        );
+      }),
   );
 
   // regression: #15839 launch-arg MCP servers survive the thread's t3-code server
@@ -2885,11 +3055,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         if (outcome === "recover") {
           const fs = yield* FileSystem.FileSystem;
           const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-capacity-retry-" });
-          const localTranscript = yield* decodeReplayTranscriptJson(
+          const localizedTranscript = yield* decodeReplayTranscriptJson(
             (yield* encodeReplayTranscriptJson(
               makeCodexReplayTranscript({ scenario, entries }),
             )).replaceAll(yield* encodeStringJson("/workspace"), yield* encodeStringJson(cwd)),
           );
+          const localTranscript = localizedTranscript;
           const driver = yield* CodexReplay.makeReplayDriver(localTranscript);
           yield* Effect.gen(function* () {
             const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -2932,6 +3103,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               dispatchMode: { type: "start_immediately" },
             });
             yield* worker.drain();
+            assert.isNull((yield* Ref.get(driver.state)).failure);
             yield* Fiber.join(retrying);
             assert.equal(
               (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
@@ -2945,6 +3117,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               Effect.forkChild({ startImmediately: true }),
             );
             yield* TestClock.adjust("2 seconds");
+            assert.isNull((yield* Ref.get(driver.state)).failure);
             yield* Fiber.join(completed);
             yield* worker.drain();
             const projection = yield* orchestrator.getThreadProjection(threadId);
@@ -3120,6 +3293,25 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.isAtLeast(recoveredIndex, 0);
         assert.isAbove(resumedCommandIndex, recoveredIndex);
         assert.isAbove(terminalIndex, resumedCommandIndex);
+        const resumedCommand = harness.events[resumedCommandIndex];
+        assert.equal(
+          resumedCommand?.type === "turn_item.updated" &&
+            resumedCommand.turnItem.type === "command_execution"
+            ? resumedCommand.turnItem.reportedCwd
+            : undefined,
+          "/workspace",
+        );
+        const completedCommand = harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "command_execution" &&
+          event.turnItem.input === "pwd" &&
+          event.turnItem.status === "completed"
+            ? [event.turnItem]
+            : [],
+        );
+        assert.lengthOf(completedCommand, 1);
+        assert.equal(completedCommand[0]?.reportedCwd, "/workspace");
+        assert.equal(completedCommand[0]?.exitCode, 0);
       }).pipe(
         Effect.provide(
           Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
@@ -4046,12 +4238,13 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bg-stop-workspace-" });
-        const localTranscript = yield* decodeReplayTranscriptJson(
+        const localizedTranscript = yield* decodeReplayTranscriptJson(
           (yield* encodeReplayTranscriptJson(transcript)).replaceAll(
             yield* encodeStringJson("/workspace"),
             yield* encodeStringJson(cwd),
           ),
         );
+        const localTranscript = localizedTranscript;
         const replayDriver = yield* CodexReplay.makeReplayDriver(localTranscript);
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         assert.equal(
@@ -4180,12 +4373,14 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             { type: "runtime_exit", status: "success" },
           ],
         });
-        const localTranscript = yield* decodeReplayTranscriptJson(
+        const localizedTranscript = yield* decodeReplayTranscriptJson(
           (yield* encodeReplayTranscriptJson(staleTranscript)).replaceAll(
             yield* encodeStringJson("/workspace"),
             yield* encodeStringJson(cwd),
           ),
         );
+        const localTranscript = localizedTranscript;
+        const replayDriver = yield* CodexReplay.makeReplayDriver(localTranscript);
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         for (const args of [
           ["init", "--quiet"],
@@ -4242,6 +4437,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             dispatchMode: { type: "start_immediately" },
           });
           yield* worker.drain();
+          assert.isNull((yield* Ref.get(replayDriver.state)).failure);
           yield* Fiber.join(settled);
           yield* worker.drain();
           const before = yield* orchestrator.getThreadShell(threadId);
@@ -4275,7 +4471,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           Effect.provide(
             ProviderReplayHarness.layerWithRegistry(
               { name: "codex-background-stop-untracked", runtimePolicyOverride: { cwd } },
-              CodexAdapterV2Testkit.layer({ transcript: localTranscript }),
+              CodexAdapterV2Testkit.layer({ transcript: localTranscript, driver: replayDriver }),
               { runEffectWorker: false },
             ),
           ),
@@ -5625,6 +5821,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.lengthOf(completedRows, 1);
 
         assert.equal(item.type, "dynamic_tool");
+        assert.equal(
+          item.type === "dynamic_tool" ? item.providerSessionId : undefined,
+          harness.providerThread.providerSessionId,
+        );
         const output = item.type === "dynamic_tool" ? (item.output as Record<string, unknown>) : {};
         const reference = readMcpAppReference(output[MCP_APP_OUTPUT_KEY]);
         assert.deepEqual(
@@ -8463,4 +8663,96 @@ describe("codexDynamicToolOutput", () => {
       { type: "inputAudio", audioUrl: "data:audio/wav;base64,AAAA" },
     ]);
   });
+});
+
+it("recognizes only T3 file-hook denials for automatic steering", () => {
+  const id = "7003873a-aff1-45c1-89f4-0b786fdea273";
+  const content = JSON.stringify({
+    _tag: "OrchestratorMcpFailure",
+    code: "invalid_request",
+    message: `A hook blocked this action before it ran. Hook reason:\nBlocked.\nIf an exception is genuinely necessary, request human approval with t3_hook_request_override using denialId ${id}.`,
+  });
+  const item = {
+    type: "mcpToolCall",
+    server: "t3-code",
+    tool: "t3_hook_stage_file",
+    result: { content: [{ type: "text", text: content }], structuredContent: null },
+    error: null,
+  } as never;
+  assert.equal(CodexAdapterV2.codexHookDenialId(item), id);
+  assert.isUndefined(
+    CodexAdapterV2.codexHookDenialId({ ...(item as object), server: "other" } as never),
+  );
+  assert.isUndefined(
+    CodexAdapterV2.codexHookDenialId({ ...(item as object), tool: "t3_project_read" } as never),
+  );
+  assert.isUndefined(
+    CodexAdapterV2.codexHookDenialId({
+      ...(item as object),
+      result: { content: [{ type: "text", text: "untrusted" }] },
+    } as never),
+  );
+});
+
+it("recognizes T3 browser-hook correction references for steering", () => {
+  const id = "7003873a-aff1-45c1-89f4-0b786fdea273";
+  const content = JSON.stringify({
+    _tag: "OrchestratorMcpFailure",
+    code: "invalid_request",
+    message: `A hook blocked this action before it ran. Hook reason:\nUse app.notion.com.\nT3 hook correction reference: ${id}.`,
+  });
+  for (const tool of ["preview_open", "preview_navigate", "preview_act"]) {
+    const item = {
+      type: "mcpToolCall",
+      server: "t3-code",
+      tool,
+      result: { content: [{ type: "text", text: content }], structuredContent: null },
+      error: null,
+    } as never;
+    assert.equal(CodexAdapterV2.codexHookDenialId(item), id);
+    const plain = `A hook blocked this action before it ran. Hook reason:\nUse app.notion.com.\nT3 hook correction reference: ${id}.`;
+    assert.equal(
+      CodexAdapterV2.codexHookDenialId({
+        ...(item as object),
+        result: { content: [{ type: "text", text: plain }], structuredContent: null },
+      } as never),
+      id,
+    );
+    assert.isUndefined(
+      CodexAdapterV2.codexHookDenialId({
+        ...(item as object),
+        result: {
+          content: [{ type: "text", text: `Other error. T3 hook correction reference: ${id}.` }],
+        },
+      } as never),
+    );
+  }
+});
+
+it("routes a native child's hook correction to its verified parent", () => {
+  const root = {
+    nativeTurnId: "parent-turn",
+    providerThread: { nativeThreadRef: { nativeId: "parent-thread" } },
+    subagent: null,
+  };
+  const child = {
+    nativeTurnId: "child-turn",
+    providerThread: { nativeThreadRef: { nativeId: "child-thread" } },
+    subagent: { task: { title: "/root/check" }, parentContext: root },
+  };
+  assert.deepEqual(CodexAdapterV2.codexHookSteerTarget(root as never), {
+    threadId: "parent-thread",
+    turnId: "parent-turn",
+  });
+  assert.deepEqual(CodexAdapterV2.codexHookSteerTarget(child as never), {
+    threadId: "parent-thread",
+    turnId: "parent-turn",
+    childPath: "/root/check",
+  });
+  assert.isUndefined(
+    CodexAdapterV2.codexHookSteerTarget({
+      ...child,
+      subagent: { ...child.subagent, task: { title: "unknown" } },
+    } as never),
+  );
 });

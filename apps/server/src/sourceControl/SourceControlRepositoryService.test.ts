@@ -1,8 +1,9 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { HookRegistryError, SourceControlProviderKind } from "@t3tools/contracts";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
@@ -16,6 +17,8 @@ import {
 } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
+import * as HookRegistry from "../hooks/HookRegistry.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
@@ -60,11 +63,21 @@ function processOutput(): GitVcsDriver.ExecuteGitResult {
 }
 
 function layer(input: {
+  readonly hookRegistry?: HookRegistry.HookRegistry["Service"];
+  readonly projects?: ProjectStore.ProjectStoreV2["Service"];
   readonly provider?: SourceControlProvider.SourceControlProvider["Service"];
   readonly git?: Partial<GitVcsDriver.GitVcsDriver["Service"]>;
   readonly fileSystem?: FileSystem.FileSystem;
 }) {
   const layerService = SourceControlRepositoryService.layer.pipe(
+    Layer.provide(
+      input.hookRegistry
+        ? Layer.succeed(HookRegistry.HookRegistry, input.hookRegistry)
+        : Layer.empty,
+    ),
+    Layer.provide(
+      input.projects ? Layer.succeed(ProjectStore.ProjectStoreV2, input.projects) : Layer.empty,
+    ),
     Layer.provide(
       Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
         resolveLink: () => undefined,
@@ -554,6 +567,187 @@ it.effect("preserves destination probe failures instead of treating them as miss
   );
 });
 
+it.effect.each([
+  { branch: "main", mode: "deny", expected: "Hook blocked this push" },
+  { branch: "origin/main", mode: "deny", expected: "Hook blocked this push" },
+  { branch: "origin-1/main", mode: "deny", expected: "Hook blocked this push" },
+  { branch: "main", mode: "error", expected: "pre-push hook could not run" },
+  { branch: "main", mode: "unregistered", expected: "No registered project matches" },
+  { branch: "main", mode: "head-error", expected: "Could not determine the repository HEAD" },
+  { branch: "main", mode: "damaged-head", expected: "Could not verify an empty repository" },
+  {
+    branch: "main",
+    mode: "missing-projects",
+    expected: "Could not resolve the project hook scope",
+  },
+] as const)(
+  "blocks publication before creating a repository: $mode on $branch",
+  ({ branch, mode, expected }) => {
+    let repositoryCreates = 0;
+    let pushes = 0;
+    return Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const error = yield* service
+        .publishRepository({
+          cwd: "/workspace",
+          provider: SourceControlProviderKind.make("github"),
+          repository: "octocat/t3code",
+          visibility: "private",
+        })
+        .pipe(Effect.flip);
+      assert.include(error.detail, expected);
+      assert.equal(repositoryCreates, 0);
+      assert.equal(pushes, 0);
+    }).pipe(
+      Effect.provide(
+        layer({
+          hookRegistry: {
+            runEvent: (input: Parameters<HookRegistry.HookRegistry["Service"]["runEvent"]>[0]) =>
+              mode === "error"
+                ? Effect.fail(new HookRegistryError({ reason: "storage" }))
+                : Effect.succeed(
+                    (input.payload as { branch?: string }).branch === "main"
+                      ? { allowed: false, messages: ["Hook blocked this push"] }
+                      : { allowed: true, messages: [] },
+                  ),
+          } as unknown as HookRegistry.HookRegistry["Service"],
+          ...(mode === "missing-projects"
+            ? {}
+            : {
+                projects: {
+                  findActiveForHookWorkspace: () =>
+                    mode === "unregistered"
+                      ? Effect.sync(() => Option.none())
+                      : Effect.succeedSome({ projectId: "project:test" }),
+                } as unknown as ProjectStore.ProjectStoreV2["Service"],
+              }),
+          provider: makeProvider({
+            createRepository: () =>
+              Effect.sync(() => {
+                repositoryCreates += 1;
+                return CLONE_URLS;
+              }),
+          }),
+          git: {
+            execute: (input) =>
+              mode === "head-error" && input.args[0] === "rev-parse"
+                ? Effect.fail(
+                    new GitCommandError({
+                      operation: input.operation,
+                      command: "git",
+                      cwd: input.cwd,
+                      detail: "I/O failure",
+                    }),
+                  )
+                : Effect.succeed(
+                    mode === "damaged-head" && input.args[0] === "rev-parse"
+                      ? { ...processOutput(), exitCode: ChildProcessSpawner.ExitCode(1) }
+                      : mode === "damaged-head" && input.args[0] === "symbolic-ref"
+                        ? { ...processOutput(), exitCode: ChildProcessSpawner.ExitCode(128) }
+                        : processOutput(),
+                  ),
+            statusDetails: () =>
+              Effect.succeed({
+                isRepo: true,
+                hasOriginRemote: false,
+                isDefaultBranch: true,
+                branch,
+                upstreamRef: null,
+                hasWorkingTreeChanges: false,
+                workingTree: { files: [], insertions: 0, deletions: 0 },
+                hasUpstream: false,
+                aheadCount: 0,
+                behindCount: 0,
+                aheadOfDefaultCount: 0,
+              }),
+            pushCurrentBranch: () =>
+              Effect.sync(() => {
+                pushes += 1;
+                return {
+                  status: "pushed" as const,
+                  branch: "main",
+                  upstreamBranch: "origin/main",
+                  setUpstream: true,
+                };
+              }),
+          },
+        }),
+      ),
+    );
+  },
+);
+
+it.effect("blocks the actual publication destination before the driver pushes", () => {
+  let pushCalls = 0;
+  return Effect.gen(function* () {
+    const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+    const error = yield* service
+      .publishRepository({
+        cwd: "/workspace",
+        provider: SourceControlProviderKind.make("github"),
+        repository: "octocat/t3code",
+        visibility: "private",
+      })
+      .pipe(Effect.flip);
+    assert.include(error.detail, "Protected destination");
+    assert.equal(pushCalls, 0);
+  }).pipe(
+    Effect.provide(
+      layer({
+        hookRegistry: {
+          runEvent: (input: Parameters<HookRegistry.HookRegistry["Service"]["runEvent"]>[0]) =>
+            Effect.succeed(
+              (input.payload as { branch?: string }).branch === "main"
+                ? { allowed: false, messages: ["Protected destination"] }
+                : { allowed: true, messages: [] },
+            ),
+        } as unknown as HookRegistry.HookRegistry["Service"],
+        projects: {
+          findActiveForHookWorkspace: () => Effect.succeedSome({ projectId: "project:test" }),
+        } as unknown as ProjectStore.ProjectStoreV2["Service"],
+        git: {
+          statusDetails: () =>
+            Effect.succeed({
+              isRepo: true,
+              hasOriginRemote: false,
+              isDefaultBranch: false,
+              branch: "feature/x",
+              upstreamRef: null,
+              hasWorkingTreeChanges: false,
+              workingTree: { files: [], insertions: 0, deletions: 0 },
+              hasUpstream: false,
+              aheadCount: 0,
+              behindCount: 0,
+              aheadOfDefaultCount: 0,
+            }),
+          pushCurrentBranch: (cwd, _branch, options) =>
+            (
+              options?.authorizePush?.({
+                cwd,
+                branch: "feature/x",
+                remoteName: "origin",
+                targetBranch: "main",
+                commitSha: "a".repeat(40),
+              }) ?? Effect.void
+            ).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  pushCalls += 1;
+                  return {
+                    status: "pushed" as const,
+                    branch: "feature/x",
+                    upstreamBranch: "origin/main",
+                    setUpstream: true,
+                  };
+                }),
+              ),
+            ),
+        },
+      }),
+    ),
+  );
+});
+
 it.effect("publishes to the remote name returned by ensureRemote", () => {
   const pushCalls: Array<{ cwd: string; remoteName: string | null | undefined }> = [];
 
@@ -605,6 +799,23 @@ function failingPush(reason?: GitCommandError["reason"]) {
       ),
   } satisfies Partial<GitVcsDriver.GitVcsDriver["Service"]>;
 }
+
+it.effect("explains an unpublished submodule after creating the repository", () =>
+  Effect.gen(function* () {
+    const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+    const error = yield* service
+      .publishRepository({
+        cwd: "/workspace",
+        provider: SourceControlProviderKind.make("github"),
+        repository: "octocat/t3code",
+        visibility: "private",
+        protocol: "ssh",
+      })
+      .pipe(Effect.flip);
+    assert.include(error.detail, "submodule");
+    assert.include(error.detail, "retry");
+  }).pipe(Effect.provide(layer({ git: failingPush("submodule_unpublished") }))),
+);
 
 it.effect("explains a rejected SSH push after creating the repository", () =>
   Effect.gen(function* () {
@@ -675,16 +886,15 @@ it.effect("publish succeeds with status remote_added when the local repo has no 
       layer({
         git: {
           execute: (input) =>
-            input.args[0] === "rev-parse"
-              ? Effect.fail(
-                  new GitCommandError({
-                    operation: input.operation,
-                    command: "git rev-parse --verify HEAD",
-                    cwd: input.cwd,
-                    detail: "fatal: Needed a single revision",
-                  }),
-                )
-              : Effect.succeed(processOutput()),
+            Effect.succeed(
+              input.args[0] === "rev-parse" || input.args[0] === "show-ref"
+                ? { ...processOutput(), exitCode: ChildProcessSpawner.ExitCode(1) }
+                : input.args[0] === "symbolic-ref"
+                  ? { ...processOutput(), stdout: "refs/heads/main\n" }
+                  : input.args[0] === "status"
+                    ? { ...processOutput(), stdout: "# branch.oid (initial)\n# branch.head main\n" }
+                    : processOutput(),
+            ),
           statusDetails: () =>
             Effect.succeed({
               isRepo: true,

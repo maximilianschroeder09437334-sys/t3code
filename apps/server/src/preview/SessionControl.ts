@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- Browser ownership uses cancellable timers outside Effect callbacks.
 import type { PreviewAutomationControlReason } from "@t3tools/contracts";
 
 export class BrowserControlInterrupted extends Error {
@@ -31,6 +32,39 @@ export class SessionControl {
   private owner: string | null = null;
   private epoch = 0;
   private closed = false;
+  private idleLease: {
+    viewerId: string;
+    idleMs: number;
+    afterDrain: (() => Promise<void>) | undefined;
+    timer: ReturnType<typeof setTimeout> | null;
+    held: boolean;
+    running: number;
+  } | null = null;
+
+  private clearIdleLease() {
+    if (this.idleLease?.timer != null) clearTimeout(this.idleLease.timer);
+    this.idleLease = null;
+  }
+
+  private refreshIdleLease() {
+    const lease = this.idleLease;
+    if (!lease) return;
+    if (lease.timer !== null) clearTimeout(lease.timer);
+    lease.timer = null;
+    if (lease.held || lease.running > 0) return;
+    lease.timer = setTimeout(() => {
+      lease.timer = null;
+      if (this.idleLease !== lease || this.owner !== lease.viewerId) return;
+      void this.release(lease.viewerId, lease.afterDrain).catch(() => {});
+    }, lease.idleMs);
+  }
+
+  setHumanHeld(viewerId: string, held: boolean) {
+    const lease = this.idleLease;
+    if (!lease || lease.viewerId !== viewerId || this.owner !== viewerId) return;
+    lease.held = held;
+    this.refreshIdleLease();
+  }
 
   constructor(agentId: string | null, onGenerationChange: () => void = () => {}) {
     this.agentId = agentId;
@@ -74,6 +108,7 @@ export class SessionControl {
 
   private changeOwner(owner: string | null) {
     this.latestHuman = null;
+    this.clearIdleLease();
     this.owner = owner;
     this.epoch++;
     this.onGenerationChange();
@@ -131,7 +166,17 @@ export class SessionControl {
   }
 
   human<A>(viewerId: string, run: () => Promise<A>) {
-    return this.action(() => this.owner === viewerId, run);
+    const lease = this.idleLease?.viewerId === viewerId ? this.idleLease : null;
+    if (lease) {
+      lease.running++;
+      this.refreshIdleLease();
+    }
+    return this.action(() => this.owner === viewerId, run).finally(() => {
+      if (lease && this.idleLease === lease) {
+        lease.running--;
+        this.refreshIdleLease();
+      }
+    });
   }
 
   /** Replace only adjacent waiting work; the running action and intervening actions keep their order. */
@@ -151,12 +196,25 @@ export class SessionControl {
     return result;
   }
 
-  async take(viewerId: string) {
+  async take(
+    viewerId: string,
+    idle?: { readonly idleMs: number; readonly afterDrain?: () => Promise<void> },
+  ) {
     this.assertOpen();
     if (this.owner !== null && this.owner !== viewerId) {
       throw new BrowserControlInterrupted("Another viewer controls this browser tab.");
     }
     if (this.owner !== viewerId) this.changeOwner(viewerId);
+    if (idle && this.idleLease === null) {
+      this.idleLease = {
+        viewerId,
+        idleMs: idle.idleMs,
+        afterDrain: idle.afterDrain,
+        timer: null,
+        held: false,
+        running: 0,
+      };
+    }
     return this.human(viewerId, async () => {});
   }
 

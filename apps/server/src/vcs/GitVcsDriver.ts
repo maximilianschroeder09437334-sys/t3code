@@ -324,7 +324,16 @@ export class GitVcsDriver extends Context.Service<
     readonly pushCurrentBranch: (
       cwd: string,
       fallbackBranch: string | null,
-      options?: { readonly remoteName?: string | null },
+      options?: {
+        readonly remoteName?: string | null;
+        readonly authorizePush?: (input: {
+          readonly cwd: string;
+          readonly branch: string;
+          readonly remoteName: string;
+          readonly targetBranch: string;
+          readonly commitSha: string;
+        }) => Effect.Effect<void, GitCommandError>;
+      },
     ) => Effect.Effect<GitPushResult, GitCommandError>;
     readonly readRangeContext: (
       cwd: string,

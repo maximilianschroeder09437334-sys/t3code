@@ -111,12 +111,20 @@ export function claudeResetCreditsToContract(
     );
   const next = live.find((grant) => grant.id === parsed.value.next_grant_id);
   const nextExpiresAt = next?.ends_at ? DateTime.make(next.ends_at) : Option.none();
+  const expirations = live
+    .filter((grant) => grant.ends_at && grant.resets_left > 0)
+    .map((grant) => ({
+      expiresAt: DateTime.formatIso(DateTime.makeUnsafe(grant.ends_at!)),
+      count: grant.resets_left,
+    }))
+    .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
   return {
     availableCount: next ? live.reduce((sum, grant) => sum + grant.resets_left, 0) : 0,
     ...(Option.isSome(nextExpiresAt)
       ? { nextExpiresAt: DateTime.formatIso(nextExpiresAt.value) }
       : {}),
     ...(next ? { nextCreditId: next.id } : {}),
+    ...(next && expirations.length ? { expirations } : {}),
   };
 }
 

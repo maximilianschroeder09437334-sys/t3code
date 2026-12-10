@@ -362,6 +362,7 @@ export const GitCommandFailureReason = Schema.Literals([
   "push_rejected_non_fast_forward",
   "ref_not_found",
   "remote_unreachable",
+  "submodule_unpublished",
   "tag_would_be_clobbered",
 ]);
 export type GitCommandFailureReason = typeof GitCommandFailureReason.Type;

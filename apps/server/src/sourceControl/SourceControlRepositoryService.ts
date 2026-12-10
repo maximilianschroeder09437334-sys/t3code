@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -23,6 +24,9 @@ import {
 } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
+import * as HookRegistry from "../hooks/HookRegistry.ts";
+import * as GitPushHook from "../git/GitPushHook.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
@@ -30,6 +34,7 @@ import {
   type GitCloneProgressLine,
 } from "../project/gitCloneProgress.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { parseRemoteNamesInGitOrder, parseRemoteRefWithRemoteNames } from "../git/remoteRefs.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -156,6 +161,8 @@ function publishPushFailureDetail(input: {
       return usesSsh
         ? `${created} because SSH authentication was rejected. Add an SSH key to your account, or switch the remote to HTTPS with "${switchToHttps}", then push again.`
         : `${created} because Git could not authenticate. Check your Git credentials, then push again.`;
+    case "submodule_unpublished":
+      return `${created} because a submodule commit is not available on any remote. Publish the submodule commit to an authorized remote, then retry.`;
     case "host_key_unverified":
       return `${created} because the host's SSH key is not trusted yet. Verify it by connecting once with ssh, or switch the remote to HTTPS with "${switchToHttps}", then push again.`;
     default:
@@ -200,6 +207,8 @@ export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const path = yield* Path.Path;
   const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  const hookRegistry = yield* Effect.serviceOption(HookRegistry.HookRegistry);
+  const projects = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
 
   const ensureConcreteProvider = (input: {
     readonly operation: string;
@@ -466,6 +475,205 @@ export const make = Effect.gen(function* () {
         operation: "publishRepository",
         provider: input.provider,
       });
+      const head = yield* git
+        .execute({
+          operation: "SourceControlRepositoryService.publishRepository.headCheck",
+          cwd: input.cwd,
+          args: ["rev-parse", "--verify", "--quiet", "HEAD"],
+          allowNonZeroExit: true,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SourceControlRepositoryError({
+                operation: "publishRepository",
+                provider: providerKind,
+                detail:
+                  "Could not determine the repository HEAD; repository publication was blocked.",
+                cause,
+              }),
+          ),
+        );
+      if (head.exitCode !== 0 && head.exitCode !== 1) {
+        return yield* new SourceControlRepositoryError({
+          operation: "publishRepository",
+          provider: providerKind,
+          detail: "Could not determine the repository HEAD; repository publication was blocked.",
+        });
+      }
+      const hasCommits = head.exitCode === 0;
+      if (!hasCommits) {
+        const verifyEmpty = Effect.fn("SourceControlRepositoryService.verifyEmptyRepository")(
+          function* (args: string[]) {
+            return yield* git
+              .execute({
+                operation: "SourceControlRepositoryService.publishRepository.verifyEmpty",
+                cwd: input.cwd,
+                args,
+                allowNonZeroExit: true,
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SourceControlRepositoryError({
+                      operation: "publishRepository",
+                      provider: providerKind,
+                      detail:
+                        "Could not verify an empty repository; repository publication was blocked.",
+                      cause,
+                    }),
+                ),
+              );
+          },
+        );
+        const symbolic = yield* verifyEmpty(["symbolic-ref", "--quiet", "HEAD"]);
+        const ref = symbolic.stdout.trim();
+        if (symbolic.exitCode !== 0 || !ref.startsWith("refs/heads/") || ref === "refs/heads/") {
+          return yield* new SourceControlRepositoryError({
+            operation: "publishRepository",
+            provider: providerKind,
+            detail: "Could not verify an empty repository; repository publication was blocked.",
+          });
+        }
+        const branchRef = yield* verifyEmpty(["show-ref", "--verify", "--quiet", ref]);
+        const status = yield* verifyEmpty([
+          "status",
+          "--porcelain=v2",
+          "--branch",
+          "--untracked-files=no",
+        ]);
+        const lines = new Set(status.stdout.split(/\r?\n/));
+        if (
+          branchRef.exitCode !== 1 ||
+          status.exitCode !== 0 ||
+          !lines.has("# branch.oid (initial)") ||
+          !lines.has(`# branch.head ${ref.slice("refs/heads/".length)}`)
+        ) {
+          return yield* new SourceControlRepositoryError({
+            operation: "publishRepository",
+            provider: providerKind,
+            detail: "Could not verify an empty repository; repository publication was blocked.",
+          });
+        }
+      }
+      let authorizePush:
+        | NonNullable<
+            NonNullable<
+              Parameters<GitVcsDriver.GitVcsDriver["Service"]["pushCurrentBranch"]>[2]
+            >["authorizePush"]
+          >
+        | undefined;
+      if (hasCommits && Option.isSome(hookRegistry)) {
+        if (Option.isNone(projects)) {
+          return yield* new SourceControlRepositoryError({
+            operation: "publishRepository",
+            provider: providerKind,
+            detail: "Could not resolve the project hook scope; repository publication was blocked.",
+          });
+        }
+        const project = yield* projects.value.findActiveForHookWorkspace(input.cwd).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SourceControlRepositoryError({
+                operation: "publishRepository",
+                provider: providerKind,
+                detail:
+                  "Could not resolve the project hook scope; repository publication was blocked.",
+                cause,
+              }),
+          ),
+        );
+        if (Option.isNone(project)) {
+          return yield* new SourceControlRepositoryError({
+            operation: "publishRepository",
+            provider: providerKind,
+            detail:
+              "No registered project matches this workspace; repository publication was blocked. Use the registered workspace path or register this project.",
+          });
+        }
+        if (Option.isSome(project)) {
+          authorizePush = GitPushHook.authorizeResolvedPush({
+            registry: hookRegistry.value,
+            projectId: project.value.projectId,
+            cwd: input.cwd,
+          });
+          const details = yield* git.statusDetails(input.cwd).pipe(
+            Effect.mapError(
+              (cause) =>
+                new SourceControlRepositoryError({
+                  operation: "publishRepository",
+                  provider: providerKind,
+                  detail: "Could not determine the branch; repository publication was blocked.",
+                  cause,
+                }),
+            ),
+          );
+          const branches = [details.branch];
+          if (details.branch?.includes("/")) {
+            const remotes = yield* git
+              .execute({
+                operation: "SourceControlRepositoryService.publishRepository.remotes",
+                cwd: input.cwd,
+                args: ["remote"],
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SourceControlRepositoryError({
+                      operation: "publishRepository",
+                      provider: providerKind,
+                      detail:
+                        "Could not resolve the push destination; repository publication was blocked.",
+                      cause,
+                    }),
+                ),
+              );
+            const requestedName = input.remoteName?.trim() || "origin";
+            const preferredName =
+              requestedName.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "fork";
+            const prefix = details.branch.slice(0, details.branch.indexOf("/"));
+            const possibleSuffix = prefix.slice(preferredName.length + 1);
+            const mayBeNewRemote =
+              prefix === preferredName ||
+              (prefix.startsWith(`${preferredName}-`) && /^[1-9]\d*$/.test(possibleSuffix));
+            const remoteNames = [
+              ...parseRemoteNamesInGitOrder(remotes.stdout),
+              ...(mayBeNewRemote ? [prefix] : []),
+            ];
+            const target = parseRemoteRefWithRemoteNames(details.branch, remoteNames)?.branchName;
+            if (target && target !== details.branch) branches.push(target);
+          }
+          for (const branch of branches) {
+            const decision = yield* hookRegistry.value
+              .runEvent({
+                projectId: project.value.projectId,
+                event: "before_github_push",
+                payload: { cwd: input.cwd, branch },
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SourceControlRepositoryError({
+                      operation: "publishRepository",
+                      provider: providerKind,
+                      detail:
+                        "The pre-push hook could not run; repository publication was blocked.",
+                      cause,
+                    }),
+                ),
+              );
+            if (!decision.allowed)
+              return yield* new SourceControlRepositoryError({
+                operation: "publishRepository",
+                provider: providerKind,
+                detail: HookRegistry.hookDenialInstruction(
+                  decision.messages,
+                  "Blocked by an active pre-push hook.",
+                ),
+              });
+          }
+        }
+      }
       const provider = yield* providers.get(providerKind);
       const urls = yield* provider.createRepository({
         cwd: input.cwd,
@@ -480,16 +688,6 @@ export const make = Effect.gen(function* () {
       });
 
       // Empty repos cannot push HEAD; report partial success because the remote already exists.
-      const hasCommits = yield* git
-        .execute({
-          operation: "SourceControlRepositoryService.publishRepository.headCheck",
-          cwd: input.cwd,
-          args: ["rev-parse", "--verify", "HEAD"],
-        })
-        .pipe(
-          Effect.map(() => true),
-          Effect.orElseSucceed(() => false),
-        );
       if (!hasCommits) {
         const details = yield* git.statusDetails(input.cwd).pipe(Effect.orElseSucceed(() => null));
         return {
@@ -501,22 +699,30 @@ export const make = Effect.gen(function* () {
         };
       }
 
-      const pushResult = yield* git.pushCurrentBranch(input.cwd, null, { remoteName }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SourceControlRepositoryError({
-              operation: "publishRepository",
-              provider: providerKind,
-              detail: publishPushFailureDetail({
-                urls,
-                remoteName,
-                remoteUrl,
-                reason: cause.reason,
+      const pushResult = yield* git
+        .pushCurrentBranch(input.cwd, null, {
+          remoteName,
+          ...(authorizePush ? { authorizePush } : {}),
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SourceControlRepositoryError({
+                operation: "publishRepository",
+                provider: providerKind,
+                detail:
+                  cause.operation === "before-github-push"
+                    ? `Created ${urls.nameWithOwner} and added remote "${remoteName}", but the push was blocked. ${cause.detail}`
+                    : publishPushFailureDetail({
+                        urls,
+                        remoteName,
+                        remoteUrl,
+                        reason: cause.reason,
+                      }),
+                cause,
               }),
-              cause,
-            }),
-        ),
-      );
+          ),
+        );
 
       return {
         repository: toRepositoryInfo(providerKind, urls),

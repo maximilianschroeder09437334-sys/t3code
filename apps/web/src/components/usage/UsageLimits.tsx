@@ -318,6 +318,19 @@ export function resetCreditsSummary(
   }`;
 }
 
+export function resetCreditsExpirations(credits: ServerProviderResetCredits): string | null {
+  if (credits.availableCount <= 1 || !credits.expirations?.length) return null;
+  const known = credits.expirations.reduce((sum, item) => sum + item.count, 0);
+  const dates = credits.expirations
+    .map(({ expiresAt, count }) => `${count} on ${new Date(expiresAt).toLocaleString()}`)
+    .join("; ");
+  return `Expirations: ${dates}${
+    credits.availableCount > known
+      ? `; ${credits.availableCount - known} with no expiry date reported`
+      : ""
+  }`;
+}
+
 export function ResetCredits({
   environmentId,
   input,
@@ -337,6 +350,9 @@ export function ResetCredits({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span className="tabular-nums">{resetCreditsSummary(credits, now)}</span>
+      {resetCreditsExpirations(credits) ? (
+        <span className="basis-full tabular-nums">{resetCreditsExpirations(credits)}</span>
+      ) : null}
       {credits.availableCount > 0 ? (
         <Button
           size="xs"

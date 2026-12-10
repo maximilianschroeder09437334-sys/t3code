@@ -184,6 +184,7 @@ import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ServerSettings from "./serverSettings.ts";
+import * as HookRegistry from "./hooks/HookRegistry.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
@@ -1379,6 +1380,7 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const hookRegistry = yield* HookRegistry.HookRegistry;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -2556,6 +2558,17 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
+        [WS_METHODS.hooksList]: (input) =>
+          hookRegistry
+            .list(input.projectId)
+            .pipe(
+              Effect.map((hooks) =>
+                HookRegistry.hooksVisibleToClient(hooks, input.supportedEvents),
+              ),
+            ),
+        [WS_METHODS.hooksUpdateDraft]: (input) => hookRegistry.updateDraft(input),
+        [WS_METHODS.hooksApprove]: (input) => hookRegistry.approve(input),
+        [WS_METHODS.hooksSetEnabled]: (input) => hookRegistry.setEnabled(input),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* ({ patch, providerInstanceMutation }) {
@@ -2854,18 +2867,65 @@ export const layerWsRpc = (
                 }),
             ),
           ),
-        [WS_METHODS.projectsWriteFile]: (input) =>
-          workspaceFileSystem.writeFile(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectWriteFileError({
-                  cwd: input.cwd,
-                  relativePath: input.relativePath,
-                  ...projectFileFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
+        [WS_METHODS.projectsWriteFile]: (input) => {
+          const writeFile = () =>
+            workspaceFileSystem.writeFile(input).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProjectWriteFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    ...projectFileFailureContext(cause),
+                    cause,
+                  }),
+              ),
+            );
+          const hookFailure = (cause: unknown) =>
+            new ProjectWriteFileError({
+              cwd: input.cwd,
+              relativePath: input.relativePath,
+              failure: "operation_failed",
+              cause,
+            });
+          return projectStore.findActiveForHookWorkspace(input.cwd).pipe(
+            Effect.mapError(hookFailure),
+            Effect.flatMap((projectOption) => {
+              if (Option.isNone(projectOption)) {
+                return Effect.fail(
+                  hookFailure(new Error("The write target is not an active registered project.")),
+                );
+              }
+              return hookRegistry
+                .runEvent({
+                  projectId: projectOption.value.projectId,
+                  event: "before_file_write",
+                  payload: {
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    path: input.relativePath,
+                    byteLength: Buffer.byteLength(input.contents, "utf8"),
+                  },
+                })
+                .pipe(
+                  Effect.mapError(hookFailure),
+                  Effect.flatMap((decision) =>
+                    decision.allowed
+                      ? writeFile()
+                      : Effect.fail(
+                          new ProjectWriteFileError({
+                            cwd: input.cwd,
+                            relativePath: input.relativePath,
+                            failure: "operation_failed",
+                            cause: new Error(
+                              decision.messages.join("\n") || "Blocked by an active hook.",
+                            ),
+                          }),
+                        ),
+                  ),
+                );
+            }),
+          );
+        },
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(

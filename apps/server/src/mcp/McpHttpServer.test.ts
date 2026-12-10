@@ -72,7 +72,15 @@ const client = McpSchema.McpServerClient.of({
 });
 const layerTest = McpHttpServer.layerPreviewToolkit.pipe(
   Layer.provideMerge(McpServer.McpServer.layer),
-  Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
+  Layer.provideMerge(
+    Layer.mock(ThreadManagementService.ThreadManagementService)({
+      getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+      getThreadRecords: (id) =>
+        Effect.succeed(
+          McpToolAccessTestkit.idleThreadProjection(McpToolAccessTestkit.liveThreadShell(id)),
+        ),
+    }),
+  ),
   Layer.provideMerge(PreviewAutomationBroker.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-http-server-test-" })),
   Layer.provideMerge(NodeServices.layer),
@@ -1303,4 +1311,24 @@ it.effect(
         expect(yield* start("root/default")).toBe(400);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("returns text snapshots without a screenshot and requires requested images", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { screenshot: _screenshot, ...textSnapshot } = snapshotResult;
+      const inputs = yield* serveSnapshots("mcp-text-snapshot-fixture", textSnapshot);
+      const text = yield* callSnapshot({});
+      expect(text.isError).toBe(false);
+      expect(text.structuredContent).toMatchObject({
+        url: snapshotResult.url,
+        visibleText: snapshotResult.visibleText,
+      });
+      expect(text.structuredContent).not.toHaveProperty("screenshot");
+      expect(inputs[0]).toMatchObject({ captureImage: false });
+      const image = yield* callSnapshot({ includeImage: true });
+      expect(image.isError).toBe(true);
+      expect(inputs[1]).toMatchObject({ captureImage: true });
+    }).pipe(Effect.provide(layerTest)),
+  ),
 );

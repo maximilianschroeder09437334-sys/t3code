@@ -10,6 +10,7 @@ import {
   ProviderInstanceId,
   WS_METHODS,
   WsServerRefreshProvidersRpc,
+  WsRpcGroup,
   WsSubscribeServerConfigRpc,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadShell,
@@ -102,6 +103,7 @@ import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
+import * as HookRegistry from "./hooks/HookRegistry.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
@@ -601,6 +603,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
 );
 
 const layerConfigSources = Layer.mergeAll(
+  Layer.mock(HookRegistry.HookRegistry)({}),
   Keybindings.layer,
   ServerSettings.layer.pipe(Layer.provide(ServerSecretStore.layer)),
 ).pipe(
@@ -1048,5 +1051,89 @@ it.effect("thread resume across compacted history keeps message order and final 
         Layer.provideMerge(ReplayTestLayer),
       ),
     ),
+  ),
+);
+
+it.effect("direct project writes give hooks the same path field as staged writes", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:write-hook-test");
+    const seen: Array<unknown> = [];
+    const written: Array<string> = [];
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ProjectStore.ProjectStoreV2)({
+        findActiveForHookWorkspace: () => Effect.succeedSome({ projectId } as never),
+      }),
+      Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({
+        writeFile: (input) =>
+          Effect.sync(() => {
+            written.push(input.relativePath);
+            return { relativePath: input.relativePath };
+          }),
+      }),
+      Layer.mock(HookRegistry.HookRegistry)({
+        runEvent: (input) =>
+          Effect.sync(() => {
+            seen.push(input);
+            const payload = input.payload as { path?: string };
+            return payload.path === "protected.ts"
+              ? { allowed: false, messages: ["Protected"] }
+              : { allowed: true, messages: [] };
+          }),
+      }),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: process.cwd() }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    );
+    const handler = yield* WsRpcGroup.accessHandler(WS_METHODS.projectsWriteFile).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("write-hook-test"),
+            subject: "test",
+            method: "browser-session-cookie",
+            scopes: [],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+        ).pipe(Layer.provide(services)),
+      ),
+    );
+    const call = (relativePath: string) =>
+      handler(
+        { cwd: "C:/fixture", relativePath, contents: "example" },
+        {
+          client: { id: 0 } as never,
+          requestId: RpcMessage.RequestId("write"),
+          headers: Headers.empty,
+        },
+      );
+    yield* call("protected.ts").pipe(Effect.flip);
+    assert.deepEqual(written, []);
+    yield* call("allowed.ts");
+    assert.deepEqual(written, ["allowed.ts"]);
+    assert.deepEqual(
+      seen.map((entry) => (entry as { payload: unknown }).payload),
+      [
+        { cwd: "C:/fixture", relativePath: "protected.ts", path: "protected.ts", byteLength: 7 },
+        { cwd: "C:/fixture", relativePath: "allowed.ts", path: "allowed.ts", byteLength: 7 },
+      ],
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
+    Effect.scoped,
   ),
 );

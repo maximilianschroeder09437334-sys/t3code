@@ -4136,6 +4136,86 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
+  it.effect("admits a hook continuation once and rejects stale replay after newer work", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("runtime-layer-hook-continuation");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("hook-create"),
+        threadId,
+        projectId: ProjectId.make("hook-project"),
+        title: "Hook",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: "/tmp/hook-workspace",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("hook-user"),
+        threadId,
+        messageId: MessageId.make("hook-user"),
+        text: "Build it",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const original = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      const now = yield* DateTime.now;
+      yield* eventSink.commitCommand({
+        commandId: CommandId.make("hook-complete"),
+        threadId,
+        commandType: "provider-runtime.reconcile",
+        acceptedAt: now,
+        events: [
+          {
+            id: EventId.make("hook-complete-event"),
+            type: "run.updated",
+            threadId,
+            runId: original.id,
+            occurredAt: now,
+            payload: { ...original, status: "completed", completedAt: now },
+          },
+        ],
+        effects: [],
+      });
+      const command = {
+        type: "message.dispatch" as const,
+        createdBy: "agent" as const,
+        creationSource: "server" as const,
+        commandId: CommandId.make("hook-auto"),
+        threadId,
+        messageId: MessageId.make("hook-auto"),
+        text: "Continue",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" as const },
+        hookContinuationOfRunId: original.id,
+        hookStageWorkspaceRoot: "/tmp/hook-workspace",
+      };
+      yield* orchestrator.dispatch(command);
+      yield* orchestrator.dispatch(command);
+      const admitted = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(admitted.runs, 2);
+      assert.equal(admitted.runs[1]?.hookContinuationOfRunId, original.id);
+      assert.equal(admitted.runs[1]?.hookStageOriginRunId, original.id);
+      assert.equal(admitted.runs[1]?.hookStageWorkspaceRoot, "/tmp/hook-workspace");
+      yield* orchestrator.dispatch({
+        ...command,
+        commandId: CommandId.make("hook-stale"),
+        messageId: MessageId.make("hook-stale"),
+      });
+      assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 2);
+    }),
+  );
+
   it.effect(
     "admits restart continuations once and rejects a stale continuation behind newer work",
     () =>
