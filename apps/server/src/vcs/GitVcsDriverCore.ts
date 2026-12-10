@@ -479,6 +479,8 @@ const GIT_FAILURE_REASON_DETAILS: Partial<Record<GitCommandFailureReason, string
     "The remote has commits this branch doesn't have. Pull or rebase, then push again.",
   config_locked:
     "Another Git process kept the repository's config locked. Wait for it to finish, then retry.",
+  submodule_unpublished:
+    "Publish the missing submodule commits to their authorized remotes, then retry the push.",
 };
 
 function gitFailureDetail(reason: GitCommandFailureReason | null): string {
@@ -500,6 +502,14 @@ const SSH_TRANSPORT_REFUSAL_PATTERN =
   /Permission denied \((?:publickey|password|keyboard-interactive)|Permission denied, please try again|Host key verification failed/i;
 
 function classifyGitFailure(stderr: string): GitCommandFailureReason | null {
+  if (
+    /^The following submodule paths contain changes that can\r?\nnot be found on any remote:/m.test(
+      stderr,
+    ) &&
+    /^fatal: Aborting\.\r?$/m.test(stderr)
+  ) {
+    return "submodule_unpublished";
+  }
   const diagnostics = stderr
     .split(/\r?\n/)
     .filter(
@@ -2628,14 +2638,93 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       });
     }
 
+    const sourceRef = options?.authorizePush
+      ? (yield* runGitStdout("GitVcsDriver.pushCurrentBranch.resolveAuthorizedHead", cwd, [
+          "rev-parse",
+          "--verify",
+          "HEAD^{commit}",
+        ])).trim()
+      : "HEAD";
+    if (options?.authorizePush && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sourceRef)) {
+      return yield* new GitCommandError({
+        ...gitCommandContext({ operation: "before-github-push", cwd, args: ["push"] }),
+        detail: "Could not bind the push to a specific commit; the push was blocked.",
+      });
+    }
+    const guardedFlags = options?.authorizePush
+      ? ["--no-follow-tags", "--recurse-submodules=check"]
+      : [];
+    const pushOptions = options?.authorizePush
+      ? { timeoutMs: null, env: { LC_ALL: "C" } }
+      : { timeoutMs: null };
+    const requireSinglePushDestination = Effect.fn(
+      "GitVcsDriver.pushCurrentBranch.requireSingleDestination",
+    )(function* (remoteName: string) {
+      if (!options?.authorizePush) return null;
+      const result = yield* executeGit(
+        "GitVcsDriver.pushCurrentBranch.resolveDestination",
+        cwd,
+        ["remote", "get-url", "--push", "--all", "--", remoteName],
+        { allowNonZeroExit: true },
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              operation: "before-github-push",
+              command: "git push",
+              cwd,
+              detail: "Could not verify a single push destination; the push was blocked.",
+              cause,
+            }),
+        ),
+      );
+      const destinations = result.stdout.split(/\r?\n/).filter((line) => line.trim().length > 0);
+      if (result.exitCode !== 0 || destinations.length !== 1)
+        return yield* new GitCommandError({
+          operation: "before-github-push",
+          command: "git push",
+          cwd,
+          detail: "Could not verify a single push destination; the push was blocked.",
+        });
+      return destinations[0]!;
+    });
+    const confirmPushDestination = Effect.fn("GitVcsDriver.pushCurrentBranch.confirmDestination")(
+      function* (remoteName: string, expected: string | null) {
+        if (expected === null) return;
+        if ((yield* requireSinglePushDestination(remoteName)) !== expected)
+          return yield* new GitCommandError({
+            operation: "before-github-push",
+            command: "git push",
+            cwd,
+            detail: "The push destination changed during authorization; the push was blocked.",
+          });
+      },
+    );
     const requestedRemoteName = options?.remoteName?.trim() || null;
     if (requestedRemoteName) {
       const publishBranch = yield* resolvePublishBranchName(cwd, branch);
+      const expectedDestination = yield* requireSinglePushDestination(requestedRemoteName);
+      yield* (
+        options?.authorizePush?.({
+          cwd,
+          branch,
+          remoteName: requestedRemoteName,
+          targetBranch: publishBranch,
+          commitSha: sourceRef,
+        }) ?? Effect.void
+      );
+      yield* confirmPushDestination(requestedRemoteName, expectedDestination);
       yield* runGit(
         "GitVcsDriver.pushCurrentBranch.pushWithRequestedRemote",
         cwd,
-        ["push", "--", requestedRemoteName, `HEAD:refs/heads/${publishBranch}`],
-        { timeoutMs: null },
+        [
+          "push",
+          ...guardedFlags,
+          "--",
+          requestedRemoteName,
+          `${sourceRef}:refs/heads/${publishBranch}`,
+        ],
+        pushOptions,
       );
       return {
         status: "pushed" as const,
@@ -2707,11 +2796,28 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         });
       }
       const publishBranch = yield* resolvePublishBranchName(cwd, branch);
+      const expectedDestination = yield* requireSinglePushDestination(publishRemoteName);
+      yield* (
+        options?.authorizePush?.({
+          cwd,
+          branch,
+          remoteName: publishRemoteName,
+          targetBranch: publishBranch,
+          commitSha: sourceRef,
+        }) ?? Effect.void
+      );
+      yield* confirmPushDestination(publishRemoteName, expectedDestination);
       yield* runGit(
         "GitVcsDriver.pushCurrentBranch.pushWithUpstream",
         cwd,
-        ["push", "--", publishRemoteName, `HEAD:refs/heads/${publishBranch}`],
-        { timeoutMs: null },
+        [
+          "push",
+          ...guardedFlags,
+          "--",
+          publishRemoteName,
+          `${sourceRef}:refs/heads/${publishBranch}`,
+        ],
+        pushOptions,
       );
       return {
         status: "pushed" as const,
@@ -2736,6 +2842,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         );
         const remoteName = publishRemoteName ?? currentUpstream.remoteName;
         const publishBranch = yield* resolvePublishBranchName(cwd, branch);
+        const expectedDestination = yield* requireSinglePushDestination(remoteName);
+        yield* (
+          options?.authorizePush?.({
+            cwd,
+            branch,
+            remoteName,
+            targetBranch: publishBranch,
+            commitSha: sourceRef,
+          }) ?? Effect.void
+        );
+        yield* confirmPushDestination(remoteName, expectedDestination);
         // Publishing retargets the upstream, so preserve its comparison base first.
         if ((yield* readBranchBase(cwd, branch)) === null) {
           yield* writeConfigValue({
@@ -2751,11 +2868,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             });
           }
         }
+        yield* confirmPushDestination(remoteName, expectedDestination);
         yield* runGit(
           "GitVcsDriver.pushCurrentBranch.pushOwnBranch",
           cwd,
-          ["push", "--", remoteName, `HEAD:refs/heads/${publishBranch}`],
-          { timeoutMs: null },
+          ["push", ...guardedFlags, "--", remoteName, `${sourceRef}:refs/heads/${publishBranch}`],
+          pushOptions,
         );
         return {
           status: "pushed" as const,
@@ -2765,11 +2883,28 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         };
       }
 
+      const expectedDestination = yield* requireSinglePushDestination(currentUpstream.remoteName);
+      yield* (
+        options?.authorizePush?.({
+          cwd,
+          branch,
+          remoteName: currentUpstream.remoteName,
+          targetBranch: currentUpstream.branchName,
+          commitSha: sourceRef,
+        }) ?? Effect.void
+      );
+      yield* confirmPushDestination(currentUpstream.remoteName, expectedDestination);
       yield* runGit(
         "GitVcsDriver.pushCurrentBranch.pushUpstream",
         cwd,
-        ["push", "--", currentUpstream.remoteName, `HEAD:refs/heads/${currentUpstream.branchName}`],
-        { timeoutMs: null },
+        [
+          "push",
+          ...guardedFlags,
+          "--",
+          currentUpstream.remoteName,
+          `${sourceRef}:refs/heads/${currentUpstream.branchName}`,
+        ],
+        pushOptions,
       );
       return {
         status: "pushed" as const,
@@ -2779,6 +2914,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       };
     }
 
+    if (options?.authorizePush) {
+      return yield* new GitCommandError({
+        ...gitCommandContext({ operation: "before-github-push", cwd, args: ["push"] }),
+        detail: "Could not determine the exact push destination; the push was blocked.",
+      });
+    }
     yield* runGit("GitVcsDriver.pushCurrentBranch.push", cwd, ["push"], { timeoutMs: null });
     return {
       status: "pushed" as const,

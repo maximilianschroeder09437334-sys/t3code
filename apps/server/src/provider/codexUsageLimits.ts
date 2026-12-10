@@ -101,15 +101,18 @@ function codexResetCreditsToContract(
   summary: CodexResetCreditsSummary | null | undefined,
 ): ServerProviderResetCredits | undefined {
   if (!summary) return undefined;
-  const expiries = (summary.credits ?? [])
+  const expirations = (summary.credits ?? [])
     .filter((credit) => credit.status === "available")
-    .map((credit) => credit.expiresAt)
-    .filter((value): value is number => typeof value === "number");
-  const nextExpiresAt =
-    expiries.length > 0 ? isoFromEpochSeconds(Math.min(...expiries)) : undefined;
+    .flatMap((credit) => {
+      const expiresAt = isoFromEpochSeconds(credit.expiresAt);
+      return expiresAt ? [{ expiresAt, count: 1 }] : [];
+    })
+    .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+  const nextExpiresAt = expirations[0]?.expiresAt;
   return {
     availableCount: Math.max(0, summary.availableCount),
     ...(nextExpiresAt ? { nextExpiresAt } : {}),
+    ...(expirations.length ? { expirations } : {}),
   };
 }
 

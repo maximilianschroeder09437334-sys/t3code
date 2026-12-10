@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as HookOverrideService from "../hooks/HookOverrideService.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 
@@ -73,6 +74,7 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+    const hookOverrides = yield* Effect.serviceOption(HookOverrideService.HookOverrideService);
 
     return RuntimeRequestServiceV2.of({
       respond: Effect.fn("RuntimeRequestService.respond")(
@@ -105,6 +107,82 @@ export const layer: Layer.Layer<
               providerSessionId: input.providerSessionId,
               requestId: input.requestId,
             });
+          }
+          if (request.hookOverride === true) {
+            const decision = request.decision;
+            if (
+              Option.isNone(hookOverrides) ||
+              decision === undefined ||
+              decision !== input.decision
+            ) {
+              return yield* new RuntimeRequestResponseExecutionError({
+                reason: "request-not-resumable",
+                threadId: input.threadId,
+                providerSessionId: input.providerSessionId,
+                requestId: input.requestId,
+              });
+            }
+            if (decision !== "decline" && decision !== "cancel") {
+              const context = yield* projections.getRuntimeResponseContext(
+                input.threadId,
+                input.requestId,
+              );
+              const runId = context.node?.runId;
+              if (
+                runId === null ||
+                runId === undefined ||
+                request.hookOverrideAttemptId === undefined
+              ) {
+                return yield* new RuntimeRequestResponseExecutionError({
+                  reason: "request-not-resumable",
+                  threadId: input.threadId,
+                  providerSessionId: input.providerSessionId,
+                  requestId: input.requestId,
+                });
+              }
+              const records = yield* projections.getThreadRecords(
+                input.threadId,
+                ["runs", "turnItems"],
+                {
+                  turnItemTypes: ["run_interrupt_request"],
+                  turnItemRunIds: [runId],
+                },
+              );
+              const run = records.runs.find((candidate) => candidate.id === runId);
+              if (
+                run?.status !== "running" ||
+                run.activeAttemptId !== request.hookOverrideAttemptId ||
+                records.turnItems.length > 0
+              ) {
+                return yield* new RuntimeRequestResponseExecutionError({
+                  reason: "request-not-resumable",
+                  threadId: input.threadId,
+                  providerSessionId: input.providerSessionId,
+                  requestId: input.requestId,
+                });
+              }
+            }
+            const choice =
+              decision === "accept"
+                ? "once"
+                : decision === "acceptForSession"
+                  ? "chat"
+                  : decision === "acceptAlways"
+                    ? "chat_and_subagents"
+                    : "decline";
+            yield* hookOverrides.value.resolve(input.requestId, choice).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new RuntimeRequestResponseExecutionError({
+                    reason: "request-not-resumable",
+                    threadId: input.threadId,
+                    providerSessionId: input.providerSessionId,
+                    requestId: input.requestId,
+                    cause,
+                  }),
+              ),
+            );
+            return;
           }
           const session = yield* sessions.get(input.providerSessionId);
           if (Option.isNone(session)) {

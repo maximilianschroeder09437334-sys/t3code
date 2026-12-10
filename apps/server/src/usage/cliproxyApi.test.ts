@@ -203,8 +203,24 @@ describe("CLIProxyAPI built-in management API", () => {
         const api = yield* test.api;
         const result = yield* api.readAccounts(config);
         expect(result.map((account) => account.usageLimits.resetCredits)).toEqual([
-          { availableCount: 2, nextCreditId: "first", nextExpiresAt: "2099-01-01T00:00:00.000Z" },
-          { availableCount: 2, nextCreditId: "first", nextExpiresAt: "2099-01-01T00:00:00.000Z" },
+          {
+            availableCount: 2,
+            nextCreditId: "first",
+            nextExpiresAt: "2099-01-01T00:00:00.000Z",
+            expirations: [
+              { expiresAt: "2099-01-01T00:00:00.000Z", count: 1 },
+              { expiresAt: "2099-02-01T00:00:00.000Z", count: 1 },
+            ],
+          },
+          {
+            availableCount: 2,
+            nextCreditId: "first",
+            nextExpiresAt: "2099-01-01T00:00:00.000Z",
+            expirations: [
+              { expiresAt: "2099-01-01T00:00:00.000Z", count: 1 },
+              { expiresAt: "2099-02-01T00:00:00.000Z", count: 1 },
+            ],
+          },
         ]);
         expect(result[0]?.usageLimits.windows).toMatchObject([
           { id: "secondary", usedPercent: 78, kind: "weekly" },

@@ -1,8 +1,96 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 
 describe("SessionControl", () => {
+  it("releases an idle human lease after fifteen seconds, resetting for activity", async () => {
+    vi.useFakeTimers();
+    try {
+      const drained = vi.fn(async () => {});
+      const control = new SessionControl("agent");
+      await control.take("viewer", { idleMs: 15_000, afterDrain: drained });
+      await vi.advanceTimersByTimeAsync(14_000);
+      await control.human("viewer", async () => {});
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(control.controller).toBe("viewer");
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(control.controller).toBeNull();
+      expect(drained).toHaveBeenCalledOnce();
+      await expect(control.agent("agent", async () => "resumed")).resolves.toBe("resumed");
+      await control.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps held or running human work until it ends, independently per tab", async () => {
+    vi.useFakeTimers();
+    try {
+      const first = new SessionControl("agent");
+      const second = new SessionControl("agent");
+      await first.take("viewer", { idleMs: 15_000 });
+      await second.take("viewer", { idleMs: 15_000 });
+      first.setHumanHeld("viewer", true);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(first.controller).toBe("viewer");
+      expect(second.controller).toBeNull();
+      first.setHumanHeld("viewer", false);
+      const pending = Promise.withResolvers<void>();
+      const work = first.human("viewer", () => pending.promise);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(first.controller).toBe("viewer");
+      pending.resolve();
+      await work;
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(first.controller).toBeNull();
+      await Promise.all([first.close(), second.close()]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not dispatch agent input before the idle handoff drains human input", async () => {
+    vi.useFakeTimers();
+    try {
+      const drain = Promise.withResolvers<void>();
+      const control = new SessionControl("agent");
+      await control.take("viewer", { idleMs: 15_000, afterDrain: () => drain.promise });
+      await vi.advanceTimersByTimeAsync(15_000);
+      const dispatch = vi.fn(async () => "done");
+      const result = control.agent("agent", dispatch);
+      expect(dispatch).not.toHaveBeenCalled();
+      drain.resolve();
+      await expect(result).resolves.toBe("done");
+      expect(dispatch).toHaveBeenCalledOnce();
+      await control.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not let a stale timer or another viewer release a retaken tab", async () => {
+    vi.useFakeTimers();
+    try {
+      const firstDrain = vi.fn(async () => {});
+      const secondDrain = vi.fn(async () => {});
+      const control = new SessionControl("agent");
+      await control.take("first", { idleMs: 15_000, afterDrain: firstDrain });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await control.release("first", firstDrain);
+      await control.take("second", { idleMs: 15_000, afterDrain: secondDrain });
+      control.setHumanHeld("first", true);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(control.controller).toBe("second");
+      expect(firstDrain).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(control.controller).toBeNull();
+      expect(secondDrain).toHaveBeenCalledOnce();
+      await control.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("replaces waiting hover work without changing the running action or delaying the following click", async () => {
     const control = new SessionControl("agent");
     await control.take("viewer");

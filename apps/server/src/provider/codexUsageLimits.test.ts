@@ -11,6 +11,31 @@ import {
 const checkedAt = "2026-07-18T10:00:00.000Z";
 
 describe("codexRateLimitsToLimits", () => {
+  it("preserves all available reset expiry dates and ignores undated and used credits", () => {
+    expect(
+      codexRateLimitsToLimits({
+        checkedAt,
+        snapshot: {},
+        resetCredits: {
+          availableCount: 3,
+          credits: [
+            { status: "available", expiresAt: 1_784_500_000 },
+            { status: "available", expiresAt: 1_784_000_000 },
+            { status: "available", expiresAt: null },
+            { status: "redeemed", expiresAt: 1_783_000_000 },
+          ],
+        },
+      }).resetCredits,
+    ).toEqual({
+      availableCount: 3,
+      nextExpiresAt: "2026-07-14T03:33:20.000Z",
+      expirations: [
+        { expiresAt: "2026-07-14T03:33:20.000Z", count: 1 },
+        { expiresAt: "2026-07-19T22:26:40.000Z", count: 1 },
+      ],
+    });
+  });
+
   it("shows an Enterprise monthly credit allowance in reads and notifications without a duration", () => {
     const snapshot = {
       limitId: "codex",

@@ -54,6 +54,27 @@ describe("server browser element refs", () => {
     expect(locator).toBeDefined();
     return locator!;
   };
+  it("returns a redacted text-only snapshot with usable refs", async () => {
+    await page.setContent(
+      '<button>continue</button><input type="password" value="fixture-secret"><p>fixture-secret</p>',
+    );
+    const result = await ServerBrowserPage.snapshot({
+      page,
+      cdp,
+      renderScale: 1,
+      captureImage: false,
+      consoleEntries: [],
+      networkEntries: [],
+      actionTimeline: [],
+    });
+    expect(result.screenshot).toBeUndefined();
+    expect(result.visibleText).not.toContain("fixture-secret");
+    expect(String(result.accessibilityTree)).not.toContain("fixture-secret");
+    await ServerBrowserPage.click(page, {
+      locator: buttonLocator(result.accessibilityTree, "continue"),
+    });
+  });
+
   const repeatedRows = `<ul>${Array.from({ length: 5 }, (_, i) => `<li>row ${i + 1}<button data-testid="delete-row" onclick="this.parentElement.remove()">delete</button></li>`).join("")}</ul>`;
 
   it("clicks the fifth repeated delete control without touching row one", async () => {
@@ -288,7 +309,7 @@ describe("server browser snapshot screenshot", () => {
   const screenshotOf = async (html: string) => {
     const page = await context.newPage();
     await page.setContent(html);
-    const { screenshot } = await ServerBrowserPage.snapshot({
+    const { screenshot: maybeScreenshot } = await ServerBrowserPage.snapshot({
       page,
       cdp: await context.newCDPSession(page),
       renderScale: 2,
@@ -296,6 +317,7 @@ describe("server browser snapshot screenshot", () => {
       networkEntries: [],
       actionTimeline: [],
     });
+    const screenshot = maybeScreenshot!;
     // The server has no DOM types, so the decoder runs as page source.
     const points = [
       [0.15, 0.75],
@@ -349,7 +371,7 @@ describe("server browser snapshot screenshot", () => {
       actionTimeline: [],
     });
 
-    expect([screenshot.width, screenshot.height]).toEqual([1280, 800]);
+    expect([screenshot!.width, screenshot!.height]).toEqual([1280, 800]);
   });
 });
 

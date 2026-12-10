@@ -58,6 +58,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as HookRegistry from "../hooks/HookRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -591,6 +592,7 @@ function preparePullRequestThread(
 }
 
 function makeManager(input?: {
+  hookRegistry?: HookRegistry.HookRegistry["Service"];
   providerScenario?: FakeProviderScenario;
   sourceControlProvider?: SourceControlProvider["Service"];
   textGeneration?: Partial<FakeGitTextGeneration>;
@@ -724,10 +726,10 @@ function makeManager(input?: {
     if (input?.seed !== undefined) {
       yield* input.seed.pipe(Effect.provideContext(stores), Effect.orDie);
     }
-    const manager = yield* GitManager.make.pipe(
-      Effect.provide(layerManager),
-      Effect.provideContext(stores),
-    );
+    const make = input?.hookRegistry
+      ? GitManager.make.pipe(Effect.provideService(HookRegistry.HookRegistry, input.hookRegistry))
+      : GitManager.make;
+    const manager = yield* make.pipe(Effect.provide(layerManager), Effect.provideContext(stores));
     return { manager, providerCalls };
   });
 }
@@ -2642,6 +2644,400 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  it.effect("runs the parent project push hook for a recorded worktree", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-hook-worktree-push-");
+      yield* initRepo(repoDir);
+      const projectId = ProjectId.make("project:worktree-push-hook");
+      const threadId = ThreadId.make("thread:worktree-push-hook");
+      const providerInstanceId = ProviderInstanceId.make("codex");
+      const at = DateTime.makeUnsafe("2026-09-27T00:00:00.000Z");
+      const called: Array<{ projectId: ProjectId; event: string }> = [];
+      const { manager } = yield* makeManager({
+        hookRegistry: {
+          runEvent: (input: Parameters<HookRegistry.HookRegistry["Service"]["runEvent"]>[0]) =>
+            Effect.sync(() => {
+              called.push(input);
+              return { allowed: false, messages: ["Hook blocked this push"] };
+            }),
+        } as unknown as HookRegistry.HookRegistry["Service"],
+        seed: Effect.gen(function* () {
+          yield* (yield* ProjectStore.ProjectStoreV2).apply({
+            sequence: 1,
+            eventId: EventId.make("event:worktree-hook-project"),
+            aggregateKind: "project",
+            aggregateId: projectId,
+            occurredAt: DateTime.formatIso(at),
+            commandId: null,
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+            type: "project.created",
+            payload: {
+              projectId,
+              title: "Parent",
+              workspaceRoot: "/different-project-root",
+              defaultModelSelection: null,
+              scripts: [],
+              createdAt: DateTime.formatIso(at),
+              updatedAt: DateTime.formatIso(at),
+            },
+          });
+          yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
+            id: EventId.make("event:worktree-hook-thread"),
+            type: "thread.created",
+            threadId,
+            providerInstanceId,
+            occurredAt: at,
+            payload: {
+              createdBy: "user",
+              creationSource: "web",
+              id: threadId,
+              projectId,
+              title: "Worktree",
+              providerInstanceId,
+              modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: repoDir,
+              activeProviderThreadId: null,
+              lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+              forkedFrom: null,
+              createdAt: at,
+              updatedAt: at,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+              deletedAt: null,
+            },
+          });
+        }),
+      });
+      yield* runStackedAction(manager, { cwd: repoDir, action: "push" }).pipe(Effect.flip);
+      expect(called).toEqual([
+        {
+          projectId,
+          event: "before_github_push",
+          payload: expect.objectContaining({ cwd: repoDir }),
+        },
+      ]);
+    }),
+  );
+  it.effect("blocks a remote-qualified local branch that publishes to a protected branch", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-hook-worktree-push-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      yield* runGit(repoDir, ["checkout", "-b", "origin/main"]);
+      const projectId = ProjectId.make("project:worktree-push-hook");
+      const threadId = ThreadId.make("thread:worktree-push-hook");
+      const providerInstanceId = ProviderInstanceId.make("codex");
+      const at = DateTime.makeUnsafe("2026-09-27T00:00:00.000Z");
+      const called: Array<{ projectId: ProjectId; event: string }> = [];
+      const { manager } = yield* makeManager({
+        hookRegistry: {
+          runEvent: (input: Parameters<HookRegistry.HookRegistry["Service"]["runEvent"]>[0]) =>
+            Effect.sync(() => {
+              called.push(input);
+              return input.payload && (input.payload as { branch?: string }).branch === "main"
+                ? { allowed: false, messages: ["Hook blocked this push"] }
+                : { allowed: true, messages: [] };
+            }),
+        } as unknown as HookRegistry.HookRegistry["Service"],
+        seed: Effect.gen(function* () {
+          yield* (yield* ProjectStore.ProjectStoreV2).apply({
+            sequence: 1,
+            eventId: EventId.make("event:worktree-hook-project"),
+            aggregateKind: "project",
+            aggregateId: projectId,
+            occurredAt: DateTime.formatIso(at),
+            commandId: null,
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+            type: "project.created",
+            payload: {
+              projectId,
+              title: "Parent",
+              workspaceRoot: "/different-project-root",
+              defaultModelSelection: null,
+              scripts: [],
+              createdAt: DateTime.formatIso(at),
+              updatedAt: DateTime.formatIso(at),
+            },
+          });
+          yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
+            id: EventId.make("event:worktree-hook-thread"),
+            type: "thread.created",
+            threadId,
+            providerInstanceId,
+            occurredAt: at,
+            payload: {
+              createdBy: "user",
+              creationSource: "web",
+              id: threadId,
+              projectId,
+              title: "Worktree",
+              providerInstanceId,
+              modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: repoDir,
+              activeProviderThreadId: null,
+              lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+              forkedFrom: null,
+              createdAt: at,
+              updatedAt: at,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+              deletedAt: null,
+            },
+          });
+        }),
+      });
+      yield* runStackedAction(manager, { cwd: repoDir, action: "push" }).pipe(Effect.flip);
+      expect(called).toEqual([
+        {
+          projectId,
+          event: "before_github_push",
+          payload: expect.objectContaining({ cwd: repoDir, branch: "origin/main" }),
+        },
+        {
+          projectId,
+          event: "before_github_push",
+          payload: expect.objectContaining({ cwd: repoDir, branch: "main" }),
+        },
+      ]);
+      const remoteMain = yield* runGit(repoDir, [
+        "ls-remote",
+        "--heads",
+        "origin",
+        "refs/heads/main",
+      ]);
+      expect(remoteMain.stdout.trim()).toBe("");
+      yield* runGit(repoDir, ["checkout", "-b", "feature/safe"]);
+      const allowed = yield* runStackedAction(manager, { cwd: repoDir, action: "push" });
+      expect(allowed.push.status).toBe("pushed");
+      const remoteFeature = yield* runGit(repoDir, [
+        "ls-remote",
+        "--heads",
+        "origin",
+        "refs/heads/feature/safe",
+      ]);
+      expect(remoteFeature.stdout).toContain("refs/heads/feature/safe");
+    }),
+  );
+  it.effect("blocks a mangled tracking alias targeting a protected upstream branch", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-hook-worktree-push-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "my-org/upstream", remoteDir]);
+      yield* runGit(repoDir, ["push", "my-org/upstream", "main:main"]);
+      yield* runGit(repoDir, ["fetch", "my-org/upstream"]);
+      yield* runGit(repoDir, ["checkout", "--track", "my-org/upstream/main"]);
+      const localBranch = yield* runGit(repoDir, ["rev-parse", "--abbrev-ref", "HEAD"]);
+      expect(localBranch.stdout.trim()).toBe("upstream/main");
+      const before = yield* runGit(repoDir, [
+        "ls-remote",
+        "--heads",
+        "my-org/upstream",
+        "refs/heads/main",
+      ]);
+      yield* runGit(repoDir, ["commit", "--allow-empty", "-m", "Advance feature"]);
+      const projectId = ProjectId.make("project:worktree-push-hook");
+      const threadId = ThreadId.make("thread:worktree-push-hook");
+      const providerInstanceId = ProviderInstanceId.make("codex");
+      const at = DateTime.makeUnsafe("2026-09-27T00:00:00.000Z");
+      const called: Array<{ projectId: ProjectId; event: string }> = [];
+      const { manager } = yield* makeManager({
+        hookRegistry: {
+          runEvent: (input: Parameters<HookRegistry.HookRegistry["Service"]["runEvent"]>[0]) =>
+            Effect.sync(() => {
+              called.push(input);
+              return input.payload && (input.payload as { branch?: string }).branch === "main"
+                ? { allowed: false, messages: ["Hook blocked this push"] }
+                : { allowed: true, messages: [] };
+            }),
+        } as unknown as HookRegistry.HookRegistry["Service"],
+        seed: Effect.gen(function* () {
+          yield* (yield* ProjectStore.ProjectStoreV2).apply({
+            sequence: 1,
+            eventId: EventId.make("event:worktree-hook-project"),
+            aggregateKind: "project",
+            aggregateId: projectId,
+            occurredAt: DateTime.formatIso(at),
+            commandId: null,
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+            type: "project.created",
+            payload: {
+              projectId,
+              title: "Parent",
+              workspaceRoot: "/different-project-root",
+              defaultModelSelection: null,
+              scripts: [],
+              createdAt: DateTime.formatIso(at),
+              updatedAt: DateTime.formatIso(at),
+            },
+          });
+          yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
+            id: EventId.make("event:worktree-hook-thread"),
+            type: "thread.created",
+            threadId,
+            providerInstanceId,
+            occurredAt: at,
+            payload: {
+              createdBy: "user",
+              creationSource: "web",
+              id: threadId,
+              projectId,
+              title: "Worktree",
+              providerInstanceId,
+              modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: repoDir,
+              activeProviderThreadId: null,
+              lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+              forkedFrom: null,
+              createdAt: at,
+              updatedAt: at,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+              deletedAt: null,
+            },
+          });
+        }),
+      });
+      const denial = yield* runStackedAction(manager, { cwd: repoDir, action: "push" }).pipe(
+        Effect.flip,
+      );
+      expect(denial.message).toContain("Hook blocked this push");
+      expect(denial.message).toContain("Correct your approach");
+      expect(called).toEqual([
+        {
+          projectId,
+          event: "before_github_push",
+          payload: expect.objectContaining({ cwd: repoDir, branch: "upstream/main" }),
+        },
+        {
+          projectId,
+          event: "before_github_push",
+          payload: expect.objectContaining({ cwd: repoDir, branch: "upstream/main" }),
+        },
+        {
+          projectId,
+          event: "before_github_push",
+          payload: expect.objectContaining({ cwd: repoDir, branch: "main" }),
+        },
+      ]);
+      const after = yield* runGit(repoDir, [
+        "ls-remote",
+        "--heads",
+        "my-org/upstream",
+        "refs/heads/main",
+      ]);
+      expect(after.stdout).toBe(before.stdout);
+    }),
+  );
+  it.effect("blocks an unmatched workspace before pushing to a protected branch", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-hook-worktree-push-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      yield* runGit(repoDir, ["checkout", "-b", "origin/main"]);
+      const projectId = ProjectId.make("project:worktree-push-hook");
+      const threadId = ThreadId.make("thread:worktree-push-hook");
+      const providerInstanceId = ProviderInstanceId.make("codex");
+      const at = DateTime.makeUnsafe("2026-09-27T00:00:00.000Z");
+      const called: Array<{ projectId: ProjectId; event: string }> = [];
+      const { manager } = yield* makeManager({
+        hookRegistry: {
+          runEvent: (input: Parameters<HookRegistry.HookRegistry["Service"]["runEvent"]>[0]) =>
+            Effect.sync(() => {
+              called.push(input);
+              return input.payload && (input.payload as { branch?: string }).branch === "main"
+                ? { allowed: false, messages: ["Hook blocked this push"] }
+                : { allowed: true, messages: [] };
+            }),
+        } as unknown as HookRegistry.HookRegistry["Service"],
+        seed: Effect.gen(function* () {
+          yield* (yield* ProjectStore.ProjectStoreV2).apply({
+            sequence: 1,
+            eventId: EventId.make("event:worktree-hook-project"),
+            aggregateKind: "project",
+            aggregateId: projectId,
+            occurredAt: DateTime.formatIso(at),
+            commandId: null,
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+            type: "project.created",
+            payload: {
+              projectId,
+              title: "Parent",
+              workspaceRoot: "/different-project-root",
+              defaultModelSelection: null,
+              scripts: [],
+              createdAt: DateTime.formatIso(at),
+              updatedAt: DateTime.formatIso(at),
+            },
+          });
+          yield* (yield* ProjectionStore.ProjectionStoreV2).apply({
+            id: EventId.make("event:worktree-hook-thread"),
+            type: "thread.created",
+            threadId,
+            providerInstanceId,
+            occurredAt: at,
+            payload: {
+              createdBy: "user",
+              creationSource: "web",
+              id: threadId,
+              projectId,
+              title: "Worktree",
+              providerInstanceId,
+              modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: "/unmatched-worktree",
+              activeProviderThreadId: null,
+              lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+              forkedFrom: null,
+              createdAt: at,
+              updatedAt: at,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+              deletedAt: null,
+            },
+          });
+        }),
+      });
+      yield* runStackedAction(manager, { cwd: repoDir, action: "push" }).pipe(Effect.flip);
+      expect(called).toEqual([]);
+      const remoteMain = yield* runGit(repoDir, [
+        "ls-remote",
+        "--heads",
+        "origin",
+        "refs/heads/main",
+      ]);
+      expect(remoteMain.stdout.trim()).toBe("");
+    }),
+  );
   it.effect("prefers a V2-native thread's project settings over an explicit project", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");

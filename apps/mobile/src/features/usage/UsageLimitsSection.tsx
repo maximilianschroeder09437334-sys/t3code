@@ -285,6 +285,20 @@ export function ResetCredits(props: {
   return (
     <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
       <Text className="text-xs tabular-nums text-foreground-tertiary">{summary}</Text>
+      {!dense &&
+      credits.availableCount > 1 &&
+      credits.expirations &&
+      credits.expirations.length > 0 ? (
+        <Text className="text-xs tabular-nums text-foreground-tertiary">
+          {`Expirations: ${credits.expirations
+            .map(({ expiresAt, count }) => `${count} on ${new Date(expiresAt).toLocaleString()}`)
+            .join("; ")}${
+            credits.availableCount > credits.expirations.reduce((sum, item) => sum + item.count, 0)
+              ? `; ${credits.availableCount - credits.expirations.reduce((sum, item) => sum + item.count, 0)} with no expiry date reported`
+              : ""
+          }`}
+        </Text>
+      ) : null}
       {credits.availableCount > 0 ? (
         <Pressable
           accessibilityRole="button"

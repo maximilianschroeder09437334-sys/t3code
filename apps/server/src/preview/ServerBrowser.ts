@@ -2161,12 +2161,14 @@ const make = Effect.gen(function* () {
         return { tabId: tab.tabId, colorScheme };
       }
       case "snapshot": {
-        return withScreencastsPaused(tab, () =>
+        const captureImage = (input as { captureImage?: boolean }).captureImage !== false;
+        const capture = () =>
           ServerBrowserPage.snapshot({
             ...tab,
             renderScale: tab.desktop ? "display" : RENDER_SCALE,
-          }),
-        );
+            captureImage,
+          });
+        return captureImage ? withScreencastsPaused(tab, capture) : capture();
       }
       case "click": {
         const clickInput = input as PreviewAutomationClickInput;

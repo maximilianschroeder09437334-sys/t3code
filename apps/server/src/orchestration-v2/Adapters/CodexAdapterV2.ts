@@ -81,6 +81,7 @@ import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
 import * as Cause from "effect/Cause";
+import * as HookOverrideService from "../../hooks/HookOverrideService.ts";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -480,6 +481,48 @@ function codexMcpToolOutput(
   return resultOutput === undefined
     ? { error: item.error.message }
     : { error: item.error.message, result: resultOutput };
+}
+
+const HookDenialPayload = Schema.TaggedStruct("OrchestratorMcpFailure", {
+  code: Schema.Literal("invalid_request"),
+  message: Schema.String,
+});
+const decodeHookDenial = Schema.decodeUnknownOption(HookDenialPayload);
+const decodeHookDenialJson = Schema.decodeUnknownOption(Schema.fromJsonString(HookDenialPayload));
+const decodeTextContent = Schema.decodeUnknownOption(
+  Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+);
+
+export function codexHookDenialId(
+  item: Extract<CodexDynamicToolItem, { readonly type: "mcpToolCall" }>,
+): string | undefined {
+  if (
+    item.server !== "t3-code" ||
+    ![
+      "t3_hook_stage_file",
+      "t3_hook_write_staged_file",
+      "preview_act",
+      "preview_open",
+      "preview_navigate",
+    ].includes(item.tool)
+  )
+    return;
+  const structured = decodeHookDenial(item.result?.structuredContent);
+  const messages = Option.isSome(structured) ? [structured.value.message] : [];
+  for (const block of item.result?.content ?? []) {
+    const text = decodeTextContent(block);
+    if (Option.isNone(text)) continue;
+    const parsed = decodeHookDenialJson(text.value.text);
+    messages.push(Option.isSome(parsed) ? parsed.value.message : text.value.text);
+  }
+  for (const message of messages) {
+    if (!message.startsWith("A hook blocked this action before it ran.")) continue;
+    const id =
+      /(?:using denialId |hook correction reference: )([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\./.exec(
+        message,
+      )?.[1];
+    if (id !== undefined) return id;
+  }
 }
 
 // A hung MCP resource read must not hold run ingestion open.
@@ -1189,6 +1232,7 @@ function codexRetryTurnItem(
 interface TrackedRunningCommandItem {
   readonly id: string;
   readonly command: string;
+  readonly reportedCwd: string;
   readonly aggregatedOutput?: string;
   readonly processId?: string;
 }
@@ -1230,6 +1274,19 @@ interface CodexSubagentThreadContext {
   readonly turnItemId: OrchestrationV2TurnItem["id"];
   readonly turnItemOrdinal: number;
   task: OrchestrationV2Subagent;
+}
+
+export function codexHookSteerTarget(
+  context: ActiveCodexTurnContext,
+): { readonly threadId: string; readonly turnId: string; readonly childPath?: string } | undefined {
+  const child = context.subagent;
+  const target = child?.parentContext ?? context;
+  const threadId = target.providerThread.nativeThreadRef?.nativeId;
+  if (threadId == null) return;
+  if (child == null) return { threadId, turnId: target.nativeTurnId };
+  const childPath = child.task.title;
+  if (childPath == null || !/^\/root(?:\/[A-Za-z0-9_-]+)+$/.test(childPath)) return;
+  return { threadId, turnId: target.nativeTurnId, childPath };
 }
 
 const approvalOwnerCodexTurn = (
@@ -1332,6 +1389,70 @@ export const CODEX_THREAD_CONFIG = {
 
 // T3 waits can block for an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
+const CODEX_T3_GUARDED_HOOK_TOOLS = {
+  t3_hook_request_override: { approval_mode: "approve" },
+  t3_hook_stage_file: { approval_mode: "approve" },
+  t3_hook_write_staged_file: { approval_mode: "approve" },
+} as const;
+const CODEX_T3_FULL_ACCESS_TOOLS = {
+  delegate_task: { approval_mode: "approve" },
+  task_status: { approval_mode: "approve" },
+  task_cancel: { approval_mode: "approve" },
+  create_threads: { approval_mode: "approve" },
+  t3_thread_launch: { approval_mode: "approve" },
+  t3_project_list: { approval_mode: "approve" },
+  t3_project_read: { approval_mode: "approve" },
+  t3_thread_list: { approval_mode: "approve" },
+  t3_thread_read: { approval_mode: "approve" },
+  t3_thread_search: { approval_mode: "approve" },
+  t3_thread_send: { approval_mode: "approve" },
+  t3_thread_wait: { approval_mode: "approve" },
+  t3_thread_interrupt: { approval_mode: "approve" },
+  t3_background_wait: { approval_mode: "approve" },
+  t3_preview_list: { approval_mode: "approve" },
+  t3_preview_close: { approval_mode: "approve" },
+  preview_status: { approval_mode: "approve" },
+  preview_open: { approval_mode: "approve" },
+  preview_dialog: { approval_mode: "approve" },
+  preview_navigate: { approval_mode: "approve" },
+  preview_resize: { approval_mode: "approve" },
+  preview_set_appearance: { approval_mode: "approve" },
+  preview_snapshot: { approval_mode: "approve" },
+  preview_act: { approval_mode: "approve" },
+  preview_evaluate: { approval_mode: "approve" },
+  preview_wait_for: { approval_mode: "approve" },
+  preview_recording_start: { approval_mode: "approve" },
+  preview_recording_stop: { approval_mode: "approve" },
+  html_preview: { approval_mode: "approve" },
+  html_render: { approval_mode: "approve" },
+  t3_hook_draft: { approval_mode: "approve" },
+  ...CODEX_T3_GUARDED_HOOK_TOOLS,
+} as const;
+
+export function codexT3McpToolOverrides(
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy | undefined,
+): {
+  readonly tools: Readonly<Record<string, Readonly<{ readonly approval_mode: "approve" }>>>;
+} {
+  if (runtimePolicy?.runtimeMode === "full-access") return { tools: CODEX_T3_FULL_ACCESS_TOOLS };
+  const sandbox = runtimePolicy?.sandboxPolicy;
+  if (
+    runtimePolicy?.approvalPolicy === "never" &&
+    typeof sandbox === "object" &&
+    sandbox !== null &&
+    "type" in sandbox &&
+    sandbox.type === "readOnly"
+  )
+    return { tools: CODEX_T3_GUARDED_HOOK_TOOLS };
+  return { tools: {} };
+}
+const CODEX_MODELS_WITH_T3_DEFERRED_TOOL_SEARCH = new Set(["gpt-6-luna"]);
+
+export function codexT3McpExposureForModel(model: string | undefined) {
+  return model !== undefined && CODEX_MODELS_WITH_T3_DEFERRED_TOOL_SEARCH.has(model)
+    ? { omit_tools_from: ["direct"] as const }
+    : {};
+}
 
 function codexThreadRuntimeParams(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
@@ -1355,6 +1476,10 @@ function codexThreadRuntimeParams(input: {
             "mcp_servers.t3-code": {
               url: mcpSession.endpoint,
               tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+              ...codexT3McpToolOverrides(input.runtimePolicy),
+              // Codex hides deferred-only MCP tools when the model cannot search. Keep
+              // direct exposure for every unrecognized model to preserve tool access.
+              ...codexT3McpExposureForModel(input.modelSelection?.model),
               http_headers: {
                 Authorization: mcpSession.authorizationHeader,
               },
@@ -1567,6 +1692,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
 ) {
   const clientFactory = yield* CodexAppServerClientFactory;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+  const hookOverrides = yield* Effect.serviceOption(HookOverrideService.HookOverrideService);
   const crypto = yield* Crypto.Crypto;
   const fileSystem = yield* FileSystem.FileSystem;
   const hostEnvironment = yield* HostProcess.Environment;
@@ -1603,6 +1729,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
     idAllocator,
     serverConfig,
     continuationRequests,
+    ...(Option.isSome(hookOverrides) ? { claimHookSteer: hookOverrides.value.claimSteer } : {}),
     ...hooks,
   });
 });
@@ -1622,6 +1749,11 @@ export interface CodexAdapterV2Options {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly serverConfig: ServerConfig["Service"];
   /** Omitting this leaves late completions projection-only. */
+  readonly claimHookSteer?: (
+    denialId: string,
+    threadId: string,
+    runId: string,
+  ) => Effect.Effect<string | undefined>;
   readonly continuationRequests?: {
     readonly offer: (
       request: ProviderContinuationRequests.ProviderContinuationRequest,
@@ -2328,6 +2460,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               updatedAt: completedAt,
               type: "command_execution",
               input: tracked.command,
+              reportedCwd: tracked.reportedCwd,
               ...(tracked.aggregatedOutput === undefined
                 ? {}
                 : { output: tracked.aggregatedOutput }),
@@ -3594,6 +3727,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             updatedAt,
             type: "command_execution",
             input: item.command,
+            reportedCwd: item.cwd,
             ...(item.aggregatedOutput === null || item.aggregatedOutput === undefined
               ? {}
               : { output: item.aggregatedOutput }),
@@ -3782,6 +3916,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               completedAt,
               updatedAt,
               type: "dynamic_tool",
+              ...(context.input.providerThread.providerSessionId === null
+                ? {}
+                : { providerSessionId: context.input.providerThread.providerSessionId }),
               ...projection,
             };
             return { node, turnItem };
@@ -4809,6 +4946,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 yield* trackRunningCommandItem(payload.turnId, {
                   id: payload.item.id,
                   command: payload.item.command,
+                  reportedCwd: payload.item.cwd,
                   ...(payload.item.aggregatedOutput === null ||
                   payload.item.aggregatedOutput === undefined
                     ? {}
@@ -4991,6 +5129,47 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
 
             if (payload.item.type === "mcpToolCall" || payload.item.type === "dynamicToolCall") {
+              if (
+                payload.item.type === "mcpToolCall" &&
+                adapterOptions.claimHookSteer !== undefined
+              ) {
+                const denialId = codexHookDenialId(payload.item);
+                const target = codexHookSteerTarget(context);
+                const stoppedTurns = yield* Ref.get(terminalizedNonCompletedNativeTurns);
+                if (
+                  denialId !== undefined &&
+                  target !== undefined &&
+                  !stoppedTurns.has(payload.turnId) &&
+                  !stoppedTurns.has(target.turnId)
+                ) {
+                  const reason = yield* adapterOptions.claimHookSteer(
+                    denialId,
+                    context.input.threadId,
+                    context.input.runId,
+                  );
+                  if (reason !== undefined) {
+                    const text =
+                      target.childPath === undefined
+                        ? `A T3 hook blocked your last action. Correct your approach to follow the rule below and continue the user's task if permitted. Do not repeat or bypass the blocked action. Respect explicit pauses and pending approvals.\n\nHook reason:\n${reason}`
+                        : `A T3 hook blocked an action by your native subagent ${target.childPath}. Relay the hook reason below to that subagent through your collaboration tools, and ask it to correct its approach and continue only if permitted. If it has already complied, do not repeat the work. Do not repeat or bypass the blocked action. Respect explicit pauses and pending approvals.\n\nHook reason:\n${reason}`;
+                    yield* client
+                      .request("turn/steer", {
+                        threadId: target.threadId,
+                        expectedTurnId: target.turnId,
+                        input: [{ type: "text", text }],
+                      })
+                      .pipe(
+                        Effect.catch((cause) =>
+                          Effect.logWarning(
+                            "Could not deliver hook correction to the provider turn",
+                            { cause },
+                          ),
+                        ),
+                        Effect.forkIn(scope),
+                      );
+                  }
+                }
+              }
               yield* clearRunningDynamicTool(payload.turnId, payload.item.id);
               const appResourceUri = codexMcpAppResourceUri(payload.item);
               if (appResourceUri !== undefined && payload.item.type === "mcpToolCall") {

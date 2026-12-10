@@ -1437,6 +1437,17 @@ describe("rejected git refs", () => {
       reason: "push_rejected_non_fast_forward" as const,
       detail: "Pull or rebase",
     },
+    {
+      label: "an unpublished submodule",
+      stderr: [
+        "The following submodule paths contain changes that can\r",
+        "not be found on any remote:\r",
+        "  private-branch\r",
+        "fatal: Aborting.\r",
+      ],
+      reason: "submodule_unpublished" as const,
+      detail: "Publish the missing submodule commits",
+    },
   ])("names $label without quoting stderr", ({ stderr, reason, detail }) =>
     Effect.gen(function* () {
       const error = yield* failWith(stderr.join("\n"));
@@ -5730,6 +5741,152 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("blocks a guarded push when submodule commits are unpublished", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const subSource = yield* makeTmpDir("git-sub-source-");
+        const subRemote = yield* makeTmpDir("git-sub-remote-");
+        const parentRemote = yield* makeTmpDir("git-parent-remote-");
+        const path = yield* Path.Path;
+        yield* initRepoWithCommit(cwd);
+        yield* initRepoWithCommit(subSource);
+        yield* git(cwd, ["branch", "-M", "main"]);
+        yield* git(subSource, ["branch", "-M", "main"]);
+        yield* git(subRemote, ["init", "--bare"]);
+        yield* git(parentRemote, ["init", "--bare"]);
+        yield* git(subRemote, ["--git-dir=.", "symbolic-ref", "HEAD", "refs/heads/main"]);
+        yield* git(subSource, ["remote", "add", "origin", subRemote]);
+        yield* git(subSource, ["push", "-u", "origin", "main"]);
+        const before = yield* git(subRemote, ["--git-dir=.", "rev-parse", "refs/heads/main"]);
+        yield* git(cwd, [
+          "-c",
+          "protocol.file.allow=always",
+          "submodule",
+          "add",
+          subRemote,
+          "vendor",
+        ]);
+        const sub = path.join(cwd, "vendor");
+        yield* git(sub, ["config", "user.name", "Test User"]);
+        yield* git(sub, ["config", "user.email", "test@example.com"]);
+        yield* git(sub, ["config", "protocol.file.allow", "always"]);
+        yield* git(sub, ["commit", "--quiet", "--allow-empty", "-m", "new submodule commit"]);
+        yield* git(cwd, ["add", ".gitmodules", "vendor"]);
+        yield* git(cwd, ["commit", "--quiet", "-m", "update submodule"]);
+        yield* git(cwd, ["remote", "add", "origin", parentRemote]);
+        yield* git(cwd, ["config", "push.recurseSubmodules", "on-demand"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const blocked = yield* driver
+          .pushCurrentBranch(cwd, null, {
+            remoteName: "origin",
+            authorizePush: () => Effect.void,
+          })
+          .pipe(Effect.flip);
+        assert.include(blocked.message, "submodule");
+        const after = yield* git(subRemote, ["--git-dir=.", "rev-parse", "refs/heads/main"]);
+        assert.equal(after, before);
+        assert.equal(
+          (yield* git(cwd, ["ls-remote", "--heads", "origin", "refs/heads/main"])).trim(),
+          "",
+        );
+        yield* git(sub, ["push", "origin", "main"]);
+        const pushed = yield* driver.pushCurrentBranch(cwd, null, {
+          remoteName: "origin",
+          authorizePush: () => Effect.void,
+        });
+        assert.equal(pushed.status, "pushed");
+        assert.equal(
+          yield* git(parentRemote, ["--git-dir=.", "rev-parse", "refs/heads/main"]),
+          yield* git(cwd, ["rev-parse", "HEAD"]),
+        );
+      }),
+    );
+
+    it.effect("blocks guarded pushes to a remote with multiple push URLs", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const first = yield* makeTmpDir("git-push-first-");
+        const second = yield* makeTmpDir("git-push-second-");
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["branch", "-M", "main"]);
+        yield* git(first, ["init", "--bare"]);
+        yield* git(second, ["init", "--bare"]);
+        yield* git(cwd, ["remote", "add", "origin", first]);
+        yield* git(cwd, ["remote", "set-url", "--add", "--push", "origin", first]);
+        yield* git(cwd, ["remote", "set-url", "--add", "--push", "origin", second]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const blocked = yield* driver
+          .pushCurrentBranch(cwd, null, {
+            remoteName: "origin",
+            authorizePush: () => Effect.void,
+          })
+          .pipe(Effect.flip);
+        assert.include(blocked.message, "single push destination");
+        assert.equal(
+          (yield* git(cwd, ["ls-remote", "--heads", first, "refs/heads/main"])).trim(),
+          "",
+        );
+        assert.equal(
+          (yield* git(cwd, ["ls-remote", "--heads", second, "refs/heads/main"])).trim(),
+          "",
+        );
+      }),
+    );
+
+    it.effect.each(["requested", "new", "upstream", "own-branch"] as const)(
+      "does not push to a changed remote after authorization: %s",
+      (mode) =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const approved = yield* makeTmpDir("git-push-approved-");
+          const changed = yield* makeTmpDir("git-push-changed-");
+          yield* initRepoWithCommit(cwd);
+          yield* git(cwd, ["branch", "-M", "main"]);
+          yield* git(approved, ["init", "--bare"]);
+          yield* git(changed, ["init", "--bare"]);
+          yield* git(cwd, ["remote", "add", "origin", approved]);
+          if (mode === "upstream" || mode === "own-branch") {
+            yield* git(cwd, ["push", "-u", "origin", "main"]);
+            if (mode === "own-branch") {
+              yield* git(cwd, ["checkout", "-b", "feature/example"]);
+              yield* git(cwd, ["branch", "--set-upstream-to=origin/main"]);
+            }
+            yield* git(cwd, ["commit", "--quiet", "--allow-empty", "-m", "new change"]);
+          }
+          const expectedOriginal =
+            mode === "upstream" || mode === "own-branch"
+              ? yield* git(approved, ["--git-dir=.", "rev-parse", "refs/heads/main"])
+              : "";
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          const blocked = yield* driver
+            .pushCurrentBranch(cwd, null, {
+              ...(mode === "requested" ? { remoteName: "origin" } : {}),
+              authorizePush: () =>
+                git(cwd, ["remote", "set-url", "origin", changed]).pipe(
+                  Effect.provideService(GitVcsDriver.GitVcsDriver, driver),
+                  Effect.asVoid,
+                ),
+            })
+            .pipe(Effect.flip);
+          assert.include(blocked.message, "destination changed during authorization");
+          if (mode === "own-branch") {
+            const base = yield* driver.execute({
+              operation: "GitVcsDriver.test.branchBase",
+              cwd,
+              args: ["config", "--get", "branch.feature/example.t3-merge-base"],
+              allowNonZeroExit: true,
+            });
+            assert.notEqual(base.exitCode, 0);
+          }
+          const approvedRefs = yield* git(cwd, ["ls-remote", "--heads", approved]);
+          assert.equal(
+            approvedRefs.trim(),
+            expectedOriginal ? `${expectedOriginal}\trefs/heads/main` : "",
+          );
+          assert.equal((yield* git(cwd, ["ls-remote", "--heads", changed])).trim(), "");
+        }),
+    );
+
     it.effect("pushes to the requested remote instead of the primary remote", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
@@ -5743,7 +5900,39 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* git(cwd, ["remote", "add", "origin", originRemote]);
         yield* git(cwd, ["remote", "add", "origin-1", publishRemote]);
 
-        const pushed = yield* driver.pushCurrentBranch(cwd, null, { remoteName: "origin-1" });
+        yield* git(cwd, ["tag", "-a", "fixture-tag", "-m", "fixture"]);
+        yield* git(cwd, ["config", "push.followTags", "true"]);
+        const approvedSha = yield* git(cwd, ["rev-parse", "HEAD"]);
+        const checked: Array<{
+          cwd: string;
+          branch: string;
+          remoteName: string;
+          targetBranch: string;
+          commitSha: string;
+        }> = [];
+        const pushed = yield* driver.pushCurrentBranch(cwd, null, {
+          remoteName: "origin-1",
+          authorizePush: (target) =>
+            Effect.sync(() => {
+              checked.push(target);
+            }).pipe(
+              Effect.andThen(
+                git(cwd, ["commit", "--quiet", "--allow-empty", "-m", "after authorization"]).pipe(
+                  Effect.provideService(GitVcsDriver.GitVcsDriver, driver),
+                ),
+              ),
+              Effect.asVoid,
+            ),
+        });
+        assert.deepStrictEqual(checked, [
+          {
+            cwd,
+            branch: "main",
+            remoteName: "origin-1",
+            targetBranch: "main",
+            commitSha: approvedSha,
+          },
+        ]);
 
         assert.deepInclude(pushed, {
           status: "pushed",
@@ -5755,6 +5944,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* git(publishRemote, ["--git-dir=.", "log", "-1", "--pretty=%s", "main"]),
           "initial commit",
         );
+        assert.equal((yield* git(cwd, ["ls-remote", "--tags", "origin-1"])).trim(), "");
         const originMain = yield* driver.execute({
           operation: "GitVcsDriver.test.originMainMissing",
           cwd: originRemote,

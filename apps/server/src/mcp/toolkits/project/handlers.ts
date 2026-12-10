@@ -4,13 +4,21 @@ import {
   ThreadId,
   OrchestratorMcpFailure,
   ProjectId,
+  type OrchestrationV2Run,
+  type OrchestrationV2AppThread,
 } from "@t3tools/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as HookRegistry from "../../../hooks/HookRegistry.ts";
+import * as HookOverrideService from "../../../hooks/HookOverrideService.ts";
+import * as HookOverridePrompt from "../../../hooks/HookOverridePrompt.ts";
+import * as HookStagingManager from "../../../hooks/HookStagingManager.ts";
+import { makeIsManagedWorktreePath } from "../../../worktreesDirectory.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -71,6 +79,104 @@ const launchCommandId = Effect.fn("mcp.launchCommandId")(function* (
   const bytes = new TextEncoder().encode(JSON.stringify([namespace, key]));
   const digest = yield* crypto.digest("SHA-256", bytes).pipe(Effect.mapError(unavailable));
   return CommandId.make(`mcp:launch:${Hex.encode(digest)}`);
+});
+
+const hookActor = (caller: McpInvocationContext.McpThreadCaller, run: OrchestrationV2Run) => ({
+  threadId: caller.threadId,
+  runId: run.id,
+  attemptId: run.activeAttemptId ?? undefined,
+  providerSessionId: caller.providerSessionId,
+  caller: caller.subagent === true ? ("subagent" as const) : ("root_or_native_subagent" as const),
+});
+
+const verifiedHookAncestors = Effect.fn("mcp.verifiedHookAncestors")(function* (
+  thread: OrchestrationV2AppThread,
+) {
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const ancestors: string[] = [];
+  const seen = new Set<string>([thread.id]);
+  let current = thread;
+  while (
+    current.lineage?.relationshipToParent === "subagent" &&
+    current.lineage.parentThreadId !== null
+  ) {
+    const parent = current.lineage.parentThreadId;
+    if (seen.has(parent) || ancestors.length >= 32) return [];
+    seen.add(parent);
+    ancestors.push(parent);
+    const record = yield* threads
+      .getThreadRecords(parent, [])
+      .pipe(Effect.orElseSucceed(() => null));
+    if (record === null) return [];
+    current = record.thread;
+  }
+  return ancestors;
+});
+
+const checkStagedFileHook = Effect.fn("mcp.checkStagedFileHook")(function* (input: {
+  readonly caller: McpInvocationContext.McpThreadCaller;
+  readonly run: OrchestrationV2Run;
+  readonly thread: OrchestrationV2AppThread;
+  readonly path: string;
+  readonly create: boolean;
+  readonly operation: "stage" | "write";
+  readonly contents?: string;
+}) {
+  const hooks = yield* HookRegistry.HookRegistry;
+  const overrides = yield* Effect.serviceOption(HookOverrideService.HookOverrideService);
+  const actor = hookActor(input.caller, input.run);
+  const crypto = yield* Crypto.Crypto;
+  const actionParts = [
+    input.operation,
+    input.path,
+    input.create ? "1" : "0",
+    input.contents === undefined ? "0" : "1",
+    input.contents ?? "",
+  ];
+  const encodedAction = actionParts.map((part) => `${part.length}:${part}`).join("");
+  const actionId = yield* crypto
+    .digest("SHA-256", new TextEncoder().encode(encodedAction))
+    .pipe(Effect.map(Hex.encode), Effect.mapError(unavailable));
+  const verifiedSubagentAncestors =
+    input.caller.subagent === true ? yield* verifiedHookAncestors(input.thread) : [];
+  const action = { ...actor, actionId, verifiedSubagentAncestors };
+  const decision = yield* hooks
+    .runEvent({
+      projectId: input.thread.projectId,
+      event: "before_file_write",
+      payload: {
+        threadId: input.caller.threadId,
+        runId: input.run.id,
+        path: input.path,
+        create: input.create,
+      },
+      includeBlocker: true,
+      ...(Option.isNone(overrides)
+        ? {}
+        : { authorizeApprovedOverride: (hook) => overrides.value.authorize({ ...action, hook }) }),
+    })
+    .pipe(
+      Effect.mapError(
+        (error) =>
+          new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+      ),
+    );
+  if (decision.allowed) return;
+  let message = HookRegistry.hookDenialInstruction(
+    decision.messages,
+    "An active hook blocked this staged file.",
+  );
+  if (Option.isSome(overrides) && decision.blocker) {
+    const denial = yield* overrides.value.recordDenial({
+      ...action,
+      hook: decision.blocker,
+      hookName: decision.blocker.name,
+      reason: decision.messages.join("\n") || "Blocked by an active hook.",
+      actionDescription: `${input.operation === "stage" ? "Stage" : "Write staged"} ${input.path}`,
+    });
+    message += `\nIf an exception is genuinely necessary, request human approval with t3_hook_request_override using denialId ${denial.id}.`;
+  }
+  return yield* new OrchestratorMcpFailure({ code: "invalid_request", message });
 });
 
 const access = Effect.gen(function* () {
@@ -293,6 +399,242 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           message: "The project was not found.",
         });
       return result.value;
+    }),
+  ),
+  t3_hook_draft: McpToolAccess.writesHookDraft(
+    (input) => input.projectId,
+    (input) =>
+      Effect.gen(function* () {
+        const context = yield* readCaller();
+        const projectId = yield* resolveProjectId(context, input.projectId);
+        const registry = yield* HookRegistry.HookRegistry;
+        return yield* registry
+          .createDraft({ ...input, projectId, scope: input.scope ?? "all-projects" })
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+            ),
+          );
+      }),
+  ),
+  t3_hook_request_override: McpToolAccess.writesThreadScoped((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const caller = scope.thread;
+      if (caller === undefined)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "A running provider thread is required.",
+        });
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const projection = yield* threads
+        .getThreadRecords(caller.threadId, ["runs", "providerThreads", "providerTurns"])
+        .pipe(Effect.mapError(unavailable));
+      const run = projection.runs.at(-1);
+      if (
+        !run ||
+        run.status !== "running" ||
+        !run.rootNodeId ||
+        !run.activeAttemptId ||
+        !run.providerThreadId ||
+        run.providerInstanceId !== caller.providerInstanceId
+      )
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The requesting run is no longer active.",
+        });
+      const providerThread = projection.providerThreads.find(
+        (item) => item.id === run.providerThreadId,
+      );
+      if (
+        !providerThread ||
+        !providerThread.providerSessionId ||
+        providerThread.providerInstanceId !== caller.providerInstanceId
+      )
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The provider session is no longer active.",
+        });
+      const turn = projection.providerTurns
+        .filter((item) => item.runAttemptId === run.activeAttemptId)
+        .sort((a, b) => b.ordinal - a.ordinal)[0];
+      const prompt = yield* HookOverridePrompt.HookOverridePrompt;
+      const decision = yield* prompt
+        .request({
+          denialId: input.denialId,
+          actor: hookActor(caller, run),
+          threadId: caller.threadId,
+          runId: run.id,
+          attemptId: run.activeAttemptId,
+          rootNodeId: run.rootNodeId,
+          providerThreadId: run.providerThreadId,
+          providerTurnId: turn?.id ?? null,
+          providerSessionId: providerThread.providerSessionId,
+          providerInstanceId: caller.providerInstanceId,
+          driver: providerThread.driver,
+          runOrdinal: run.ordinal,
+        })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+          ),
+        );
+      return { decision };
+    }),
+  ),
+  t3_hook_stage_file: McpToolAccess.writesThreadScoped((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const caller = scope.thread;
+      if (caller === undefined)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Staged files can only be prepared by an active provider thread.",
+        });
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const { projection } = yield* threads
+        .getThreadSnapshotWindow(caller.threadId, { rowLimit: 1 })
+        .pipe(Effect.mapError(unavailable));
+      const run = projection.runs.at(-1);
+      if (run === undefined || run.status !== "running")
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "A running thread is required for staged editing.",
+        });
+      let workspaceRoot = projection.thread.worktreePath;
+      if (workspaceRoot === null) {
+        const projects = yield* Project.ProjectService;
+        const project = yield* projects
+          .getById(projection.thread.projectId)
+          .pipe(Effect.mapError(unavailable));
+        if (Option.isNone(project))
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "The active thread's project workspace could not be resolved.",
+          });
+        workspaceRoot = project.value.workspaceRoot;
+      } else {
+        const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
+        if (!(yield* isManagedWorktreePath(workspaceRoot)))
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "The active thread is not bound to a verified T3-managed worktree.",
+          });
+      }
+      yield* checkStagedFileHook({
+        caller,
+        run,
+        thread: projection.thread,
+        path: input.path,
+        create: input.create,
+        operation: "stage",
+      });
+      if (
+        run.hookStageWorkspaceRoot !== undefined &&
+        !HookStagingManager.sameHookWorkspace(workspaceRoot, run.hookStageWorkspaceRoot)
+      )
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The workspace changed; staged files were retained in the original workspace.",
+        });
+      const session = HookStagingManager.makeHookStageSession({
+        workspaceRoot,
+        threadId: caller.threadId,
+        runId: run.id,
+        ...(run.hookStageOriginRunId === undefined
+          ? {}
+          : { stageOriginRunId: run.hookStageOriginRunId }),
+      });
+      return yield* Effect.tryPromise({
+        try: () => HookStagingManager.stageHookFile(session, input),
+        catch: (cause) =>
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              cause instanceof HookStagingManager.HookStagingError
+                ? cause.message
+                : "The staged file could not be prepared.",
+          }),
+      });
+    }),
+  ),
+  t3_hook_write_staged_file: McpToolAccess.writesThreadScoped((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const caller = scope.thread;
+      if (caller === undefined)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Staged files can only be written by an active provider thread.",
+        });
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const { projection } = yield* threads
+        .getThreadSnapshotWindow(caller.threadId, { rowLimit: 1 })
+        .pipe(Effect.mapError(unavailable));
+      const run = projection.runs.at(-1);
+      if (run === undefined || run.status !== "running")
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "A running thread is required for staged editing.",
+        });
+      let workspaceRoot = projection.thread.worktreePath;
+      if (workspaceRoot === null) {
+        const projects = yield* Project.ProjectService;
+        const project = yield* projects
+          .getById(projection.thread.projectId)
+          .pipe(Effect.mapError(unavailable));
+        if (Option.isNone(project))
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "The active thread's project workspace could not be resolved.",
+          });
+        workspaceRoot = project.value.workspaceRoot;
+      } else {
+        const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
+        if (!(yield* isManagedWorktreePath(workspaceRoot)))
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "The active thread is not bound to a verified T3-managed worktree.",
+          });
+      }
+      yield* checkStagedFileHook({
+        caller,
+        run,
+        thread: projection.thread,
+        path: input.path,
+        create: false,
+        operation: "write",
+        contents: input.contents,
+      });
+      if (
+        run.hookStageWorkspaceRoot !== undefined &&
+        !HookStagingManager.sameHookWorkspace(workspaceRoot, run.hookStageWorkspaceRoot)
+      )
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The workspace changed; staged files were retained in the original workspace.",
+        });
+      const session = HookStagingManager.makeHookStageSession({
+        workspaceRoot,
+        threadId: caller.threadId,
+        runId: run.id,
+        ...(run.hookStageOriginRunId === undefined
+          ? {}
+          : { stageOriginRunId: run.hookStageOriginRunId }),
+      });
+      return yield* Effect.tryPromise({
+        try: () => HookStagingManager.writeHookStagedFile(session, input),
+        catch: (cause) =>
+          new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              cause instanceof HookStagingManager.HookStagingError
+                ? cause.message
+                : "The staged file could not be written.",
+          }),
+      });
     }),
   ),
   t3_project_create: McpToolAccess.writesEnvironment(

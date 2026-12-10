@@ -2181,3 +2181,75 @@ it.live("failed session and browser launches release capacity, as does closing a
     }),
   ).pipe(Effect.provide(layer)),
 );
+
+it.live("text snapshots do not capture a screenshot", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const result = yield* broker.invoke<PreviewAutomationSnapshot>({
+        scope,
+        tabId,
+        operation: "snapshot",
+        input: { captureImage: false },
+      });
+      expect(result.accessibilityTree).toContain("delete");
+      expect(
+        contexts[0]!.sessions
+          .flatMap((session) => session.send.mock.calls)
+          .filter(([method]) => method === "Page.captureScreenshot"),
+      ).toHaveLength(0);
+      expect(result.screenshot).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+it.live("image snapshots still capture a screenshot", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const result = yield* broker.invoke<PreviewAutomationSnapshot>({
+        scope,
+        tabId,
+        operation: "snapshot",
+        input: { captureImage: true },
+      });
+      expect(result.screenshot?.data).toBeTruthy();
+      expect(
+        contexts[0]!.sessions
+          .flatMap((session) => session.send.mock.calls)
+          .filter(([method]) => method === "Page.captureScreenshot"),
+      ).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("text-only snapshots still redact protected values", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const context = contexts[0]!;
+      const cdp = context.sessions[0]!;
+      const previous = cdp.send.getMockImplementation()!;
+      cdp.send.mockImplementation((method, input) =>
+        method === "Runtime.evaluate" && (input as { contextId?: number }).contextId === 1
+          ? Promise.resolve({ result: { value: ["fixture-secret"] } })
+          : previous(method, input),
+      );
+      context.page.evaluate.mockResolvedValue({
+        url: "https://example.test",
+        title: "test",
+        loading: false,
+        visibleText: "fixture-secret",
+        interactiveElements: [],
+      });
+      context.page.ariaSnapshot.mockResolvedValue('- textbox "password" [ref=e1]: fixture-secret');
+      const result = yield* broker.invoke<PreviewAutomationSnapshot>({
+        scope,
+        tabId,
+        operation: "snapshot",
+        input: { captureImage: false },
+      });
+      expect(result.visibleText).not.toContain("fixture-secret");
+      expect(result.accessibilityTree).not.toContain("fixture-secret");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
