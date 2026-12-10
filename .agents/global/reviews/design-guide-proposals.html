@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design guide: what to adopt (7 Dec 2026)</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --series-1: #257de0;
+  --grid: #e7e7e7;
+  --border: rgba(11, 11, 11, 0.10);
+  --wash: rgba(11, 11, 11, 0.05);
+  --good: #0aac23;
+  --warning: #fbb315;
+  --neutral: #8a8a8a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --series-1: #338ced;
+    --grid: #303030;
+    --border: rgba(255, 255, 255, 0.10);
+    --wash: rgba(255, 255, 255, 0.06);
+    --neutral: #7a7a7a;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface-1: #191919;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --series-1: #338ced;
+  --grid: #303030;
+  --border: rgba(255, 255, 255, 0.10);
+  --wash: rgba(255, 255, 255, 0.06);
+  --neutral: #7a7a7a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body.viz-root {
+  background: var(--page);
+  color: var(--text-primary);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 56px; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0 0 4px; }
+h2 { font-size: 18px; margin: 0 0 4px; }
+h3 { font-size: 16px; margin: 0; }
+p { margin: 0 0 10px; }
+.sub, .note { color: var(--text-secondary); }
+.note { font-size: 13px; margin: 0 0 12px; }
+code { font: 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
+section { margin-top: 30px; }
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+}
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 18px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.tile .v { display: block; font-size: 26px; font-weight: 650; line-height: 1.2; }
+.tile .l { display: block; color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
+
+/* bar charts: one series, value labelled at the bar end */
+.bars { margin: 6px 0 4px; }
+.bar-row { display: block; padding: 5px 6px; margin: 0 -6px; border-radius: 6px; outline: none; }
+.bar-row:hover, .bar-row:focus-visible { background: var(--wash); }
+.bar-row:focus-visible { box-shadow: 0 0 0 2px var(--series-1); }
+.bar-label { display: block; font-size: 14px; }
+.bar-line { display: flex; align-items: center; gap: 8px; margin-top: 3px; }
+.bar {
+  display: block; height: 12px; min-width: 2px; flex: 0 0 auto;
+  background: var(--series-1);
+  border-radius: 0 4px 4px 0;
+}
+.bar-val { font-size: 13px; color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+details { margin-top: 6px; }
+summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid var(--grid); }
+th { color: var(--text-secondary); font-weight: 600; font-size: 13px; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* findings */
+.f-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; }
+.facts { display: grid; grid-template-columns: 62px 1fr; gap: 4px 10px; margin: 0; }
+.facts dt { color: var(--text-secondary); font-size: 13px; padding-top: 1px; }
+.facts dd { margin: 0; }
+
+/* status: icon + label, colour never alone */
+.st { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.st::before {
+  content: ""; display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 50%;
+  font-size: 12px; font-weight: 700; line-height: 1; color: #ffffff; background: var(--neutral);
+}
+.st-fixed::before { content: "\2713"; background: var(--good); }
+.st-you::before { content: "!"; background: var(--warning); color: #0b0b0b; }
+.st-part::before { content: "\2192"; }
+.st-prop::before { content: "\2026"; }
+
+.ledger td:first-child { font-weight: 600; white-space: nowrap; }
+@media (max-width: 640px) {
+  .ledger thead { display: none; }
+  .ledger, .ledger tbody, .ledger tr, .ledger td { display: block; width: 100%; }
+  .ledger tr { border-bottom: 1px solid var(--grid); padding: 8px 0; }
+  .ledger td { border: 0; padding: 2px 0; }
+  .ledger td[data-label]::before { content: attr(data-label) ": "; color: var(--text-secondary); font-size: 13px; }
+}
+
+#tip {
+  position: fixed; z-index: 10; pointer-events: none; max-width: 280px;
+  background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  padding: 6px 10px; font-size: 13px;
+}
+#tip[hidden] { display: none; }
+footer { margin-top: 30px; color: var(--text-secondary); font-size: 13px; }
+</style>
+</head>
+<body class="viz-root">
+<div class="wrap">
+
+<header>
+  <h1>Design guide: what to adopt</h1>
+  <p class="sub">Your request of Mon 7 Dec 2026, 13:11 Berlin (D56). Mockup cases from 16 Nov to 6 Dec analysed, proposals by Fable on xhigh.</p>
+  <p>You asked for a guide so that the first mockup needs no style fix, agents change only what the feature needs and keep the rest, and "put X here too" uses the real X instead of a rebuild. Below: Fable's recommended set, what we found, then one card per proposal. Nothing is applied yet. The survey in the thread asks which ones to apply.</p>
+  <div class="tiles">
+    <div class="tile"><span class="v">4</span><span class="l">mockup cases where you had to ask for style fixes</span></div>
+    <div class="tile"><span class="v">2</span><span class="l">cases approved with no style fix, both built from a named reference</span></div>
+    <div class="tile"><span class="v">3,948 lines</span><span class="l">the T3 chat bar file, used in one place only, so agents drew a new one</span></div>
+    <div class="tile"><span class="v">0</span><span class="l">new lines in the always-loaded rules; the guide loads only for design work</span></div>
+  </div>
+</header>
+
+<section>
+  <h2>Fable's recommendation</h2>
+  <p class="note">Ranked by effect per cost. G1 and G2 belong together (the method and where it lives), so the survey asks for them as one pick.</p>
+  <article class="card">
+    <dl class="facts">
+      <dt>Pick</dt><dd>G1 + G2 + G3 + G4 + G6, plus G5 only for big mockups and before UI merges.</dd>
+      <dt>Cheapest</dt><dd>G1 + G2 + G3.</dd>
+      <dt>Optional</dt><dd>G8 (parts map per app), G7a (code check tool).</dd>
+      <dt>Not now</dt><dd>G7b (one more hook check; you said "We have too many hooks").</dd>
+      <dt>Proof</dt><dd>Not proven yet: nothing here has been tried on a live mockup. A fair first test is one real "put X here too" task.</dd>
+    </dl>
+  </article>
+</section>
+
+<section>
+  <h2>What we found</h2>
+  <p class="note">Since 6 Dec (D7) mockups are made in the real app, so the screenshots are honest now. The style problems that are left come from how agents design: they redraw parts instead of reusing them, pick their own colours and shapes, and nobody checks part by part.</p>
+
+  <article class="card">
+    <div class="f-head"><h3>1. T3 home page mockup (6 Dec)</h3><span class="st">Style fixes needed</span></div>
+    <dl class="facts">
+      <dt>You</dt><dd>"Look at the way it is right now and then fucking rework from there ... You just fucking freehand that shit or what? ... it needs to match the fucking UI design"</dd>
+      <dt>What</dt><dd>Header buttons drawn with dashed outlines and "new" tags, a made-up chat bar, wrong Running and Approve colours, card actions scattered, a Checklist button that looked like an emoji.</dd>
+      <dt>Cause</dt><dd>Nothing makes the agent list which real parts it reuses before it draws. Change markers were drawn inside the app frame.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>2. Start-thread box, T3 update (21 Nov)</h3><span class="st">Style fixes needed</span></div>
+    <dl class="facts">
+      <dt>You</dt><dd>"It should be the same UI as fucking in the normal thread ... we had a ref that looked better than that"</dd>
+      <dt>What</dt><dd>A plain text box and an old-style dropdown were built instead of the real chat bar. Pasting did not work.</dd>
+      <dt>Cause</dt><dd>The real chat bar (<code>ChatComposer.tsx</code>, 3,948 lines) is used in one place only, so putting it on another page takes work. The agent drew a lookalike and no rule stopped it.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>3. PC Monitor build (20 Nov)</h3><span class="st">Style fixes needed</span></div>
+    <dl class="facts">
+      <dt>You</dt><dd>"the exact approved mockups. No changes. Zero ... none of these squared bullshit"</dd>
+      <dt>What</dt><dd>The built app drifted from the mockup you approved. The close button was a square default instead of a rounded X.</dd>
+      <dt>Cause</dt><dd>No rule says the approved mockup is the build. New controls did not copy the shape of the controls next to them.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>4. Survey card on Android (6 Dec)</h3><span class="st">Style fixes needed</span></div>
+    <dl class="facts">
+      <dt>You</dt><dd>"didnt i say the survey should look identical to ios on android tf?"</dd>
+      <dt>What</dt><dd>Android kept the old card. The agent linked it again as matching without opening it.</dd>
+      <dt>Cause</dt><dd>The brief turned your decision into "the web card". The Android-only copy of the file (T3 mobile has 61 of them) was never changed. Nobody checked part by part.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>5. What worked (20 and 23 Nov)</h3><span class="st st-fixed">Approved first time</span></div>
+    <dl class="facts">
+      <dt>You</dt><dd>"the last new mockup is perfect, we don't need any more mockups, lets build it"</dd>
+      <dt>What</dt><dd>Full-file editing in the Pipeline app and the timeline zoom control. Later rounds were only about function.</dd>
+      <dt>Why</dt><dd>A reference you named was matched, the agent read the existing control first, and only the changed strip was shown, before and after.</dd>
+    </dl>
+  </article>
+  <p class="note">Also: the impeccable design skill was loaded in 17 sessions on 1-3 Dec, right before the 6 Dec complaints. It tells agents to "Dream big and bold" and calls same-size cards "lazy" (T3 Home uses them). A contributor, not the only cause: cases 2 and 3 happened before.</p>
+</section>
+
+<section>
+  <h2>Proposals</h2>
+  <p class="note">In Fable's order. Each one loads only during design work; none adds a line to the always-loaded rules.</p>
+
+  <article class="card">
+    <div class="f-head"><h3>G1. Parts list and reuse first</h3><span class="st st-fixed">Recommended</span></div>
+    <dl class="facts">
+      <dt>What</dt><dd>Before drawing, the agent lists every part it touches and which existing part of the app it comes from, then mounts the real thing instead of redrawing it.</dd>
+      <dt>Rules</dt><dd>One new file of 11 short rules: what may change and what must stay; a parts list per mockup (each part unchanged, reused, changed or new, with its source file); "put X here too" mounts the real X or says honestly what reuse costs, never a lookalike; colours, sizes and shapes only from the app's own kit; new buttons go into an existing row; no markers inside the app frame, before and after crops plus at most 4 notes; once you approve, the mockup is the build; a new product needs a reference you name.</dd>
+      <dt>Fixes</dt><dd>Cases 1 to 4: the lookalike chat bar, made-up buttons and colours, markers in the frame, drift after approval, the forgotten Android copy.</dd>
+      <dt>Cost</dt><dd>3 to 8 searches or file reads per mockup, most of them already required.</dd>
+      <dt>Fable</dt><dd>Rank 1, recommended.</dd>
+    </dl>
+    <details>
+      <summary>Example: the 6 Dec home mockup as a parts list</summary>
+      <table>
+        <thead><tr><th>Part</th><th>Status</th><th>Comes from</th></tr></thead>
+        <tbody>
+          <tr><td>Header icon buttons</td><td>unchanged</td><td>the app's button, round icon size</td></tr>
+          <tr><td>Checklist button</td><td>reused</td><td>the existing round Checklist button, in the header row</td></tr>
+          <tr><td>Chat bar</td><td>reused</td><td>the real chat bar from the thread page</td></tr>
+          <tr><td>Running / Approve labels</td><td>reused</td><td>the app's existing blue and yellow status badges</td></tr>
+          <tr><td>Open / Settle / Snooze</td><td>changed</td><td>existing card buttons, moved into one group on the right</td></tr>
+          <tr><td>P1-P3 label</td><td>new</td><td>built from the outline badge; no priority label exists yet</td></tr>
+        </tbody>
+      </table>
+      <p class="note">All five style complaints from that round map to a row here or to the placement and marker rules.</p>
+    </details>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>G2. Where the guide lives</h3><span class="st st-fixed">Recommended</span></div>
+    <dl class="facts">
+      <dt>What</dt><dd>The method sits in one file under the existing rework-real-ui skill, which agents already have to load for any mockup. Its steps 1, 3 and 5 point to the file. AGENTS.md stays as it is.</dd>
+      <dt>Fixes</dt><dd>That skill is mostly about screenshots; "change only what the feature needs" is two lines with no method behind them.</dd>
+      <dt>Cost</dt><dd>About 3 more lines in the skill. Optional: 9 more words in its one-line description so it also triggers for a new page or element in an existing app.</dd>
+      <dt>Fable</dt><dd>Rank 2, recommended; goes with G1.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>G3. impeccable only checks on your apps</h3><span class="st st-fixed">Recommended</span></div>
+    <dl class="facts">
+      <dt>What</dt><dd>On your existing apps and sites the impeccable design skill may only report defects (contrast, overflow, missing states, emoji icons) and never restyle. Its "new look" commands run only when you ask for a new look or a new product.</dd>
+      <dt>Fixes</dt><dd>Its own taste ("Dream big and bold", rounder cards, themed scrollbars) being applied to apps that should keep their look.</dd>
+      <dt>Cost</dt><dd>3 override lines in impeccable's files, plus a weekly check that an impeccable update has not wiped them.</dd>
+      <dt>Fable</dt><dd>Rank 3, recommended.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>G4. Fill-in brief for design helpers</h3><span class="st st-fixed">Recommended</span></div>
+    <dl class="facts">
+      <dt>What</dt><dd>A short template every design helper gets: your words with the date, your decisions pasted word for word, the reference you named, what may change, what must stay, and what to hand back.</dd>
+      <dt>Fixes</dt><dd>Case 4: "Android = iOS" became "the web card" in a brief.</dd>
+      <dt>Cost</dt><dd>About 2 minutes of parent work per brief.</dd>
+      <dt>Fable</dt><dd>Rank 4, recommended.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>G6. Score: first mockup with no style fix</h3><span class="st st-fixed">Recommended</span></div>
+    <dl class="facts">
+      <dt>What</dt><dd>Each round of your mockup feedback is tagged style, placement, function, content or approved. The Monday review then shows "N mockups, K needed no style fix on the first try".</dd>
+      <dt>Fixes</dt><dd>Today nobody can tell whether mockups get better. This is the number your request is about.</dd>
+      <dt>Cost</dt><dd>One tag on a command that already runs; about 20 lines in the weekly review script.</dd>
+      <dt>Fable</dt><dd>Rank 5, recommended.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>G5. Second-agent check for big mockups</h3><span class="st st-fixed">Recommended</span></div>
+    <dl class="facts">
+      <dt>What</dt><dd>A fresh Fable helper that did not build the mockup checks it part by part against the parts list and your decisions before you see it. It starts no app and no emulator.</dd>
+      <dt>When</dt><dd>Only for new pages or screens, "put X here too", mockups with more than 3 changed parts, and before every UI merge.</dd>
+      <dt>Fixes</dt><dd>Case 4: the builder called its own work matching without opening it.</dd>
+      <dt>Cost</dt><dd>About 30-50k tokens, roughly 1-3 USD per check (estimate, not measured). Nothing for small one-strip changes.</dd>
+      <dt>Fable</dt><dd>Rank 6, recommended with this trigger only.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>G8. Parts map per app</h3><span class="st st-prop">Optional</span></div>
+    <dl class="facts">
+      <dt>What</dt><dd>A short list per app (T3, Pipeline) of where its buttons, badges, colours and chat bar live, so agents stop searching for them every time and all use the same ones.</dd>
+      <dt>Cost</dt><dd>Small. It can go stale, so agents check each entry before using it.</dd>
+      <dt>Fable</dt><dd>Rank 7, optional.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>G7a. Code check tool</h3><span class="st st-prop">Optional</span></div>
+    <dl class="facts">
+      <dt>What</dt><dd>A small tool that reads the code change and flags made-up colours and sizes, changed files missing from the parts list, and Android copies left untouched. It only warns and blocks nothing.</dd>
+      <dt>Cost</dt><dd>About an hour of agent work to build, seconds per mockup. May raise false alarms.</dd>
+      <dt>Fable</dt><dd>Rank 8, optional.</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="f-head"><h3>G7b. Hook also asks for the parts list</h3><span class="st">Not now</span></div>
+    <dl class="facts">
+      <dt>What</dt><dd>The picture-check hook you switched on (D3) would also refuse a mockup link until its parts list exists. This is a hook change, so it needs your explicit OK (D31).</dd>
+      <dt>Cost</dt><dd>More blocked sends, on top of last week's 205 hook blocks.</dd>
+      <dt>Fable</dt><dd>Rank 9, not now. Propose it again only if the score (G6) shows 2 or more mockups sent without a parts list.</dd>
+    </dl>
+  </article>
+</section>
+
+<footer>Full wording of every proposal: <code>C:/Users/maximilian/.codex/guidance/global/reviews/design-guide-proposals.md</code>. Workstream Design guide, checklist item #206.</footer>
+</div>
+</body>
+</html>

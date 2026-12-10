@@ -1,0 +1,452 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "R1",
+      "opened": "2026-12-07",
+      "title": "Time rule prescribed `TZ=Europe/Berlin date`, which prints GMT on this PC",
+      "category": "rule wrong (untested command)",
+      "evidence": "7 Dec 08:42 Berlin: Git Bash `TZ=Europe/Berlin date` printed `Mon Dec 7 07:42:01 GMT 2026`; Python zoneinfo has no tzdata (ZoneInfoNotFoundError). Every agent that followed the 6 Dec time rule got a time 1 h off in winter, 2 h in summer.",
+      "cause": "The rule written after the 'you still have Sunday' mistake (6 Dec) prescribed a command nobody ran and checked on this machine.",
+      "fix": "tools/berlin_time.py (EU DST rule, no tz database); global AGENTS.md 'Time and dates' now names it and warns that TZ=Europe/Berlin prints GMT. Lesson in weekly-thread-review skill: a rule that prescribes a command shows that command's real output in the commit.",
+      "fix_commit": "69eca67",
+      "fixed_at": "2026-12-07T08:00:00Z",
+      "status": "fixed",
+      "checks": [
+        "tz-berlin-broken"
+      ]
+    },
+    {
+      "id": "R2",
+      "opened": "2026-12-07",
+      "title": "Scanner rule checks counted false hits (background waits, lease pushes, FlowLite paths)",
+      "category": "tool bug (check precision)",
+      "evidence": "09:20 scan: sleep-poll 336 (165 background until-loops = approved waits), destructive-git 10 (8 --force-with-lease pushes, verified fast-forward), flowlite-kill 9 (FlowLite folder paths). 09:33 rescan after fix: sleep-poll 140, destructive-git 2, flowlite-kill 5.",
+      "cause": "First check patterns were not sampled before counting.",
+      "fix": "thread_review.py: check field background:false (foreground sleeps only); destructive-git skips --force-with-lease; flowlite-kill requires no longer match folder paths, since = rule commit 9402402. Skill: read 5 samples before trusting a count.",
+      "fix_commit": "d5c416b",
+      "fixed_at": "2026-12-07T08:32:02Z",
+      "status": "fixed",
+      "checks": [
+        "sleep-poll",
+        "destructive-git",
+        "flowlite-kill"
+      ]
+    },
+    {
+      "id": "R3",
+      "opened": "2026-12-07",
+      "title": "usage.py hammered the usage endpoint (HTTP 429) and crashed with a traceback",
+      "category": "tool bug",
+      "evidence": "7 Dec 08:54-09:35: every usage.py call got HTTP 429; with no cache it raised a Python traceback, so threads had no headroom number.",
+      "cause": "Each thread fetched live on every call; no shared cache, no pause after 429, no second source.",
+      "fix": "usage.py: shared 180 s cache (~/.codex/state/usage-cache.json), after a 429 all callers skip the live request for Retry-After (min 60 s, default 300 s), stale cache up to 30 min, else T3's own usage log (statev2.sqlite usage_limit_history, read-only); one-line error instead of a traceback. Live+cache path not proven yet (endpoint still 429 at 09:35).",
+      "fix_commit": "d5c416b a75b959",
+      "fixed_at": "2026-12-07T08:42:10Z",
+      "status": "fixed (live path proven Mon 7 Dec 09:55 Berlin: first call source live, second source cache 0 s old)",
+      "checks": []
+    },
+    {
+      "id": "R4",
+      "opened": "2026-12-07",
+      "title": "Report hook blocked delegated children whose reply goes to a parent agent",
+      "category": "rule unclear or contradictory",
+      "evidence": "7 days to 7 Dec: 205 turn-end blocks = 56 top-level + 149 delegated children (failed T3 runs); 112 of 149 child briefs ask for short output AND 99 ask for evidence (file:line, findings). Blocked replies median 354 words. Rewrite turns cost $11/week ($8.48 children). T3 .39 turn_end payload has no isHookContinuation field, so v11's warn-on-rewrite branch never runs (3 rewrites still over 300, all 1 Dec 18:50). 8 'An active hook failed' blocks (1, 5, 6 Dec): cause not proven, server logs rotated.",
+      "cause": "Hook v11 (0faaf343) checks every root turn, including delegated children (thread:delegated-task:/thread:subagent: ids) whose reader is the parent agent.",
+      "fix": "Draft hook v12 95a64c25-6f3a-4e24-a9e4-982e30e46354 (inactive, sha256 ae23c6b28744f14c0a70ca4d089676bfb9a20d741648f459c5c2b2f61b547477): v11 plus children exempt. Tests: child 365 words allow, top-level 365 words block, child null text allow. Needs Maxi: enable v12 and disable v11 in Settings > Hooks.",
+      "fix_commit": "t3 hook 95a64c25 enabled",
+      "fixed_at": "2026-12-07T09:16:04Z",
+      "status": "fixed (Maxi switched v12 on and v11 off in T3 Settings 7 Dec ~10:12 Berlin, D29/D32; verified read-only: v12 active, enabled, sha256 ae23c6b2, event turn_end, scope all-projects; v11 gone)",
+      "checks": []
+    },
+    {
+      "id": "R5",
+      "opened": "2026-12-07",
+      "category": "tool bug / rule contradiction",
+      "title": "T3 app issues behind wasted runs: held queue, skip-hooks pressure, background Agent contradiction, missing isHookContinuation",
+      "evidence": "Held queue: Spare usage watchdog f7fada70 queued Wed 2 Dec 17:01-Sun 6 Dec 15:24 and ONE watchdog ae00ebec Fri 4 Dec 00:08-Sun 6 Dec ~15:10 with no active run (both blind 2.7-4 days, then ~50 stale checks); no case since (4 later waits >30 min all queued behind a running turn). Skip-hooks: 4 'git commit --no-verify' 4-5 Dec (last 5 Dec 16:14 UTC) because VITE+ pre-commit failed on knip unused exports in packages/shared/src/upstreamUpdatePrompt.ts:32-36. Background Agent: 24 of 63 Agent calls this week ran in the background (16 explicit, 8 omitted; 16 web-fetch) although T3 guidance says run_in_background:false. T3 .39 turn_end payload has no isHookContinuation.",
+      "cause": "tool bug (held queue, fixed in T3 ~6 Dec 15:25); environment (lint error outside the change pushed agents to skip hooks); rule contradiction (T3 guidance vs Claude Agent tool default); missing payload field",
+      "fix": "Board #816 to T3 next features with evidence and fix ideas (coalesce stale scheduled messages; keep pre-commit green; default run_in_background=false or exempt web-fetch; add isHookContinuation). Skip-hooks cause already fixed by T3 commit f850d249af (5 Dec 17:39 Berlin).",
+      "fix_commit": "t3:f850d249af (skip-hooks cause)",
+      "fixed_at": "2026-12-05T16:39:42Z",
+      "status": "handed to T3 next features (board #816); skip-hooks cause fixed",
+      "checks": [
+        "skip-hooks",
+        "background-agent"
+      ]
+    },
+    {
+      "id": "R6",
+      "opened": "2026-12-07",
+      "category": "waste (usage)",
+      "title": "Always-loaded guidance re-read on every request",
+      "evidence": "47,950 requests/week = $24.57/week per 1k always-loaded tokens (cache read, API prices). Global AGENTS.md 27,039 chars ~6.8k tok = ~$166/week; this project's MEMORY.md 10,872 chars ~2.7k tok in 65% of requests = ~$48/week; 28 skill descriptions ~1.5k tok = ~$36/week. Total ~$255/week (8% of $3,313). MEMORY.md repeats ~11 AGENTS.md rules and keeps 3 closed/suspended entries.",
+      "cause": "rule bloat: duplicate rules in memory and rules, overlapping 'when you need Maxi' rules",
+      "fix": "Trim proposal with numbers on the board to Agent rules fix (#817): MEMORY.md dedupe (~3.5k chars), merge overlapping AGENTS.md rules (-25%), shorten 2 long skill descriptions; ~$60/week.",
+      "fix_commit": "",
+      "fixed_at": "",
+      "status": "proposed (Agent rules fix, board #817)",
+      "checks": []
+    },
+    {
+      "id": "R7",
+      "opened": "2026-12-07",
+      "category": "waste (time) / blocked updates",
+      "title": "Open surveys keep turns running for hours and hold T3 safe updates",
+      "evidence": "179 surveys this week; 17 open >30 min (26.6 h), 3 started at night (7.7 h). All 3 runs >3 h were open surveys: 6.2 h '.39 safe update queued' thread 7 Dec 02:02-08:11 Berlin (held the .39 update it had queued), 3.7 h S5 phone survey 5 Dec 08:16, 3.3 h Creator upload stream 6 Dec 08:01.",
+      "cause": "environment: AskUserQuestion blocks the turn and T3 safe update waits for running turns",
+      "fix": "Scanner check long-survey-wait (thread_review.py, threshold survey_wait_minutes=30) so the weekly scan tracks it; board #818 to T3 next features: safe update treats a survey-only thread as at a save point and re-delivers the answer after restart. D16/D18 already free resources before a survey.",
+      "fix_commit": "f5ec0d9",
+      "fixed_at": "2026-12-07T08:53:23Z",
+      "status": "check added; T3 fix handed over (board #818 to T3 next features)",
+      "checks": [
+        "long-survey-wait"
+      ],
+      "note_2026_12_09": "Came back as R14 (2 surveys held ~7 h overnight, 9 Dec)."
+    },
+    {
+      "id": "R8",
+      "opened": "2026-12-07",
+      "category": "missing enforcement",
+      "title": "Board notes to an owner stuck on a survey or idle reach nobody in time",
+      "evidence": "6/7 Dec board warnings #778/#781/#789 went to an owner that waited on Maxi's survey all night (D16).",
+      "cause": "board.py posted silently; the poster could not see that the owner would not read it",
+      "fix": "board.py post prints a note when the target has no owner, its owner waits on Maxi's survey (pending user_input runtime request) or is idle, pointing to the holder rule or t3_thread_send. Tested on a scratch board: idle, survey (live T3 next features owner), no owner, --to all, fake survey DB, missing DB.",
+      "fix_commit": "f5ec0d9",
+      "fixed_at": "2026-12-07T08:53:23Z",
+      "status": "fixed",
+      "checks": []
+    },
+    {
+      "id": "R9",
+      "opened": "2026-12-07",
+      "category": "waste (usage)",
+      "title": "Idle threads woken after cache expiry re-read their whole context",
+      "evidence": "417 mid-session context rewrites >=40k in 7 days to 7 Dec = $312/week (scan metric cold_rewakes).",
+      "cause": "T3 resumes a woken thread with its full old context even when a short primer would do",
+      "fix": "Maxi D37/D38: T3 next features asked (board #830) to start such threads fresh from STATE plus a brief, capped look at the thread. Scanner metric cold_rewakes/cold_rewake_usd + digest section added so each weekly scan measures it.",
+      "fix_commit": "4bd37c0",
+      "fixed_at": null,
+      "status": "handed over",
+      "checks": []
+    },
+    {
+      "id": "R10",
+      "opened": "2026-12-07",
+      "category": "waste (usage)",
+      "title": "Fable reviews re-read whole review files in multi-thread chains",
+      "evidence": "Fable $515/week; Creator upload reviews ran as 3-thread chains at 230-300k context, re-reading 33-56k-char review files 13-44 times.",
+      "cause": "review packets handed over whole files; no rule on packet size or when Fable is worth it",
+      "fix": "Maxi D40: development.md 'Premium only where it pays': Opus xhigh/max plans, Fable xhigh/max reviews and adds (free to explore); review packets under ~100k (diff, checks, decisions, file:line digest); cheap work never on Fable; a review needing a successor is split by area.",
+      "fix_commit": "4bd37c0",
+      "fixed_at": "2026-12-07T09:49:19Z",
+      "status": "fixed",
+      "checks": []
+    },
+    {
+      "id": "R11",
+      "opened": "2026-12-07",
+      "category": "missing enforcement",
+      "title": "Sleep-poll loops, task_status polls, screenshot loops and self-settles despite rules",
+      "evidence": "Scan 7 Dec: sleep-poll 141, task-status-poll 18, 21-screenshot loop in one thread; replay of the draft guard over 1,254 transcripts: 332 long foreground waits/poll loops and 46 self-settles would have been stopped.",
+      "cause": "rule text only; nothing checks at the moment the call happens",
+      "fix": "Waste guard installed 7 Dec 2026 after Maxi approved the exact files (D47): waste-guard.cjs dispatched from the D18 survey hook script via a second PreToolUse entry; 23/23 tests in place; hashes match the approved ones.",
+      "fix_commit": null,
+      "fixed_at": "2026-12-07",
+      "status": "fixed",
+      "checks": [
+        "sleep-poll",
+        "task-status-poll",
+        "self-organize"
+      ],
+      "note_2026_12_09": "HELD (mid-week rescan 07:28 Berlin, R15 scanner): sleep-poll:blocked 8, self-organize:blocked 1, task-status-poll 0 -> hits_since_fix 0. All attempts were refused by the harness/waste guard."
+    },
+    {
+      "id": "R12",
+      "opened": "2026-12-07",
+      "category": "waste (context)",
+      "title": "T3 tools return huge outputs; fired one-off scheduled tasks pile up",
+      "evidence": "t3_thread_takeover ~49k chars (re-read 44-64 times); list_scheduled_tasks 86k chars for 44 tasks, 11 of them fired+succeeded one-offs.",
+      "cause": "tools return full records instead of summaries; one-off tasks never delete themselves",
+      "fix": "Maxi D39: deleted the 11 fired+succeeded one-off tasks (receipt reviews/2026-12-07-deleted-oneoff-tasks.json; 1 failed kept). T3 next features asked (board #830) for self-deleting one-offs and compact takeover/list results.",
+      "fix_commit": "4bd37c0",
+      "fixed_at": null,
+      "status": "partly fixed",
+      "checks": []
+    },
+    {
+      "id": "R13",
+      "opened": "2026-12-09",
+      "title": "usage.py headroom ignored the early reset and overstated room 2.4x",
+      "category": "tool bug",
+      "evidence": "Wed 9 Dec 07:00: 49% used, usage.py headroom 1.56; real pace from the Tue 15:03 Berlin early reset to Fri 13:59 = 0.66; burn 23:05-07:04 4.9%/h vs 1.41%/h even pace",
+      "cause": "headroom() divided by a full 7 days; an early reset restarts at 0% but keeps the window end",
+      "fix": "window_minutes() starts the window at the latest early_reset row in T3 usage_limit_history; prints %/h even pace and %/h left",
+      "fix_commit": "a100569",
+      "fixed_at": "2026-12-09T06:06:00Z",
+      "status": "fixed",
+      "checks": []
+    },
+    {
+      "id": "R14",
+      "opened": "2026-12-09",
+      "title": "Owners held surveys open overnight ~7 h; their scheduled checks and plan work stalled",
+      "category": "missing enforcement",
+      "evidence": "Spare usage 22d6a702 survey 00:06-07:03 (pace check 03:06 never ran); Creator upload stream 66939145 survey 00:11-07:02 (plan watchdog STALL 243 min); Maxi asleep from 00:15 (D200)",
+      "cause": "D18 survey hook checks only held resources, not night or the thread's own duties; AskUserQuestion blocks the whole turn so 'Never stall' cannot hold",
+      "fix": "night guard wired 9 Dec 08:16 (D223/D220): refuses night surveys while Maxi is inactive, agent decides-tests-tells-later; night sweep (D224) scheduled tasks 51d5805d (01:00), 8645a111 (03:00), 2c08d022 (05:00) run night_sweep.py and close surveys open >= 30 min",
+      "fix_commit": "864fdb5",
+      "fixed_at": "2026-12-09T07:16:00Z",
+      "status": "fixed",
+      "checks": [
+        "long-survey-wait"
+      ],
+      "note_2026_12_09": "Night guard module drafted INACTIVE (~/.claude/hooks/survey-resource-check/night-guard.cjs + test); wiring + night sweep go to Maxi in the mid-week survey (D31). T3 native quiet-hours timeout asked on the board."
+    },
+    {
+      "id": "R15",
+      "opened": "2026-12-09",
+      "title": "Scanner counted refused attempts and single task checks as rule breaks",
+      "category": "tool bug",
+      "evidence": "mid-week scan 07:11: sleep-poll 7, self-organize 1, task-status-poll 9 - all 7 sleep-polls and the self-settle were refused, task_status hits were single checks of different tasks",
+      "cause": "thread_review.py checked the tool call, not its result; no repeat key; delegated children measured at the owner 150k limit",
+      "fix": "refused hits count as <id>:blocked (off recurrence); check field repeat_key (task-status-poll = same taskId again); delegated children measured at 250k",
+      "fix_commit": "2380cf6",
+      "fixed_at": "2026-12-09T06:20:00Z",
+      "status": "fixed",
+      "checks": [],
+      "proof": "rescan 07:28 Berlin: sleep-poll:blocked 8, self-organize:blocked 1, task-status-poll 0; R11 hits_since_fix 8 -> 0"
+    },
+    {
+      "id": "R16",
+      "opened": "2026-12-09",
+      "title": "FlowLite stuck recording overnight held 4 GiB VRAM; Pipeline GPU queue paused ~5.5 h (D210)",
+      "category": "tool bug + rule wrong (night)",
+      "evidence": "FlowLite log: 00:22 control load (after Maxi slept 00:15, D200); 9 unload requests 01:03-04:36 with maxi_away=True never logged an unload; board #1032 01:56 + #1054 04:44 (Pipeline rebuild): status recording=true busy=true queued=106 from at least 02:06; #1053 04:05 q16 hour-prof exit1 x5 VramBudgetError (short 1.3 GiB, FlowLite holds 4.1); q16 paused ~02:00 -> resumed 07:26 after the 07:24 kill",
+      "cause": "(1) FlowLite bug: _lease_unload() returns silently while rec.active, and a recording never ended (Bug hunt #1014 found \"Ctrl+Win+<key> starts an endless toggle recording\", fix branch fix/bughunt-9dec-hotkeys 998e4a7 not merged); (2) rule: VRAM rule forbade killing FlowLite at any time and the holder rule excluded FlowLite, so Pipeline only posted to the board; (3) the FlowLite owner thread was idle, board posts reach it only when it runs; (4) something loaded the model at 00:22 while Maxi slept",
+      "fix": "rule fixed: AGENTS b0884c2 (D210) - at night any thread kills stuck/loaded FlowLite and posts it; tool fix owned by FlowLite owner mcp:c70326ed (no self-load, night guard, D190 weight reuse, merge bug-hunt hotkey fix, log why an unload is skipped)",
+      "fix_commit": "b0884c2 (rule); FlowLite fix pending (owner c70326ed)",
+      "fixed_at": "2026-12-09T06:24:00Z",
+      "status": "partly fixed",
+      "checks": [],
+      "check_note": "not visible in tool-call inputs (the stall is FlowLite state, not an agent call); next review greps FlowLite history/flowlite.log for unload requests with maxi_away=True and no \"vram: unloading\" line, and the board for NOGO/VRAM pauses at night"
+    },
+    {
+      "id": "R17",
+      "opened": "2026-12-09",
+      "title": "T3 builds took the PC from queued Pipeline legs 3 times overnight (00:35, 02:15, 03:52-04:32)",
+      "category": "tool gap + rule wrong",
+      "evidence": "board #1007 00:38 (fix249 claimed twice while Neon timing legs queued; fix186web 23:38), #1034 02:33 (q16 hour-prof refused by fix249 claim 02:16-02:56), #1050 04:10 (build .46+i43 exclusive heavy claim 03:52-04:32 while w5a-hour-2 waited)",
+      "cause": "compute_claim.py `claim` took the machine unconditionally (only printed a NOTE about skipped Pipeline waiters), and global AGENTS.md told every thread to use `claim` when a run starts",
+      "fix": "claim by a non-Pipeline owner now goes through the try gate (exit 2 = wait, queued); AGENTS.md compute line says try; 3 new tests (12/12)",
+      "fix_commit": "9f2955b",
+      "fixed_at": "2026-12-09T07:50:00Z",
+      "status": "fixed",
+      "checks": [
+        "compute_claim test_side_lane_claim_waits_behind_queued_pipeline_leg",
+        "board: no side-lane block of a Pipeline leg"
+      ],
+      "note_2026_12_09": ""
+    },
+    {
+      "id": "R18",
+      "opened": "2026-12-09",
+      "title": "Plan v2 watchdog saw FlowLite stuck at night and only noted it for the morning",
+      "category": "rule wrong (stale prompt)",
+      "evidence": "board #1032-#1054 02:00-04:44 FlowLite recording=true while watchdog runs noted it; watch-prompt.md line 16 \"FlowLite: never kill it, only flowlite_ctl.py unload\"",
+      "cause": "watchdog prompt (watch-prompt.md) kept the pre-D210 FlowLite line; b0884c2 fixed only AGENTS.md",
+      "fix": "watch-prompt.md line 16: D210 night kill (quit, then taskkill) + board post; never only note it",
+      "fix_commit": "n/a (scratch prompt, not in git)",
+      "fixed_at": "2026-12-09T07:50:00Z",
+      "status": "fixed",
+      "checks": [
+        "watch-prompt.md contains D210"
+      ],
+      "note_2026_12_09": ""
+    },
+    {
+      "id": "R19",
+      "opened": "2026-12-09",
+      "title": "A Neon unit test pushed PC commit to ~98 GB at 04:00, starving other runs",
+      "category": "missing enforcement",
+      "evidence": "board #1052 04:04 (806 MB free RAM 03:59-04:00), #1072 07:05 (p8bs crash = host commit limit; chain_q commit gate added)",
+      "cause": "nothing caps one run's memory machine-wide; Neon's chain_q gate protects only Neon's own chain",
+      "fix": "fast.py puts every command it starts into a Windows job capped at commit limit minus FAST_MEM_RESERVE_GB (16); runaway gets MemoryError; test_fast.py 4/4",
+      "fix_commit": "9f2955b",
+      "fixed_at": "2026-12-09T07:50:00Z",
+      "status": "fixed",
+      "checks": [
+        "test_fast.py test_runaway_allocation_fails_inside_cap"
+      ],
+      "note_2026_12_09": ""
+    },
+    {
+      "id": "R20",
+      "opened": "2026-12-09",
+      "title": "Survey link hook refused surveys naming a file with spaces even after it was linked",
+      "category": "hook bug",
+      "evidence": "'PC at night.md' read as 'night.md' (Spare usage relay, 9 Dec morning)",
+      "cause": "bare-name pattern in check-survey-links.cjs takes only the last word of an unquoted name with spaces",
+      "fix": "live 9 Dec 08:27 after Maxi D225 (\"Switch it on\"): missingRefs counts a ref as linked when a linked basename ends with \" \" + ref; tests 18/18; sha256 d733f869b82c4b04; rollback *.before-r20",
+      "fix_commit": "n/a (hooks folder not in git)",
+      "fixed_at": "2026-12-09T07:27:00Z",
+      "status": "fixed",
+      "checks": [
+        "draft-r20 R20 tests"
+      ],
+      "note_2026_12_09": ""
+    },
+    {
+      "id": "R21",
+      "opened": "2026-12-09T23:02:12Z",
+      "title": "Weekly review skill told owners to write an HTML report page for Maxi",
+      "category": "bad instruction",
+      "evidence": "D256 (9 Dec): 140-line report nobody reads",
+      "cause": "rule wrong: skill Deliver step prescribed a report page",
+      "fix": "skill: chat summary only, details in STATE/ledger (D255/D256)",
+      "fix_commit": "",
+      "fixed_at": "2026-12-09T23:02:12Z",
+      "status": "fixed",
+      "checks": [
+        "weekly-review owners link no .html report (mockup-linked check, ws Weekly review)"
+      ]
+    },
+    {
+      "id": "R22",
+      "opened": "2026-12-09T23:02:12Z",
+      "title": "Scanner 'queued' mixed real queueing with messages stuck in idle threads",
+      "category": "tool bug",
+      "evidence": "workflow/weekly-review/2026-12-10/deep/{b,c}.md F2/F4: 3,126 of 3,199 queued h = 2 stalled watchdogs; Legal tax drafts D215 waited 11.8 h",
+      "cause": "thread_review.py counted every requested->started gap as queue wait",
+      "fix": "thread_review.py: idle_stalls list + metric (no own run overlapping); T3 delivery cause handed to T3 next features",
+      "fix_commit": "",
+      "fixed_at": "2026-12-09T23:02:12Z",
+      "status": "fixed (metric); T3 cause handed over",
+      "checks": [
+        "metrics.idle_stall_h per day (baseline: 3,126 h in 3 weeks, 11.8 h on 9 Dec)"
+      ]
+    },
+    {
+      "id": "R23",
+      "opened": "2026-12-09T23:02:12Z",
+      "title": "Compute queue waits could not be measured (no history)",
+      "category": "missing data",
+      "evidence": "workflow/weekly-review/2026-12-10/deep/{b,c}.md F5",
+      "cause": "compute_claim.py kept only current state",
+      "fix": "compute_claim.py appends claim (wait_s) / release (held_s) lines to state/compute-history.jsonl",
+      "fix_commit": "",
+      "fixed_at": "2026-12-09T23:02:12Z",
+      "status": "fixed",
+      "checks": [
+        "test_compute_claim.py test_history_logs_queue_wait_and_hold_time",
+        "compute-history.jsonl has lines"
+      ]
+    },
+    {
+      "id": "R24",
+      "opened": "2026-12-09T23:02:12Z",
+      "title": "Watchdog alert_thread ids go stale at handoff (alerts to a settled thread ~8 h)",
+      "category": "tool design",
+      "evidence": "board #1162 (9 Dec 13:10), workflow/weekly-review/2026-12-10/deep/{b,c}.md c#3",
+      "cause": "configs hold a thread id; successors don't rewrite files",
+      "fix": "plan_watchdog.py resolve_alert(): board owner of alert_ws first, alert_thread fallback",
+      "fix_commit": "",
+      "fixed_at": "2026-12-09T23:02:12Z",
+      "status": "fixed in tool; configs need alert_ws (board to Spare usage watchdog)",
+      "checks": [
+        "test_plan_watchdog.py test_alert_goes_to_board_owner_of_alert_ws_not_stale_thread",
+        "every *.watchdog.json with alert_thread also has alert_ws"
+      ]
+    },
+    {
+      "id": "R25",
+      "opened": "2026-12-09T23:10:26Z",
+      "title": "Watchdogs run on Opus/Fable although Maxi ordered Sonnet successors",
+      "category": "wrong model or effort",
+      "evidence": "21-day scan 2026-12-10: watchdog threads on Opus/Fable 90 threads $324 (Plan v2 watchdog Opus high 77 thr $220); ONE watchdog c1e52acc on opus-5-5 high while its task title/prompt says Sonnet; deep/d.md #3",
+      "cause": "rule ignored: successor launched on Opus despite watch-prompt 'successors are claude-sonnet-5-5 (not opus)' (D262); nothing checks the bound thread's model",
+      "fix": "c1e52acc set to sonnet-5-5 medium via t3_thread_configure; ONE watchdog task prompt step 0 self-checks and resets its model each run; scanner role_check watchdog-on-premium",
+      "fix_commit": "b555374",
+      "fixed_at": "2026-12-09T23:10:26Z",
+      "status": "fixed (tool+task); verify 16 Dec",
+      "checks": [
+        "thread_review.json role_checks watchdog-on-premium (baseline 21 d: 90 threads $324; target ~0 new after 10 Dec)"
+      ]
+    },
+    {
+      "id": "R26",
+      "opened": "2026-12-09T23:10:26Z",
+      "title": "Big reviews split into rerun/successor/part-N sessions that re-read everything",
+      "category": "bad brief",
+      "evidence": "deep/d.md #1 (4 Dec Creator review 14 sessions $95); 21-day scan role check review-split-chain 47 delegated threads $230",
+      "cause": "D40 rule says split before start, but briefs had no findings-as-you-go file, so a cut-off review restarted from scratch",
+      "fix": "development.md Premium section: ~1 dir or 1,500 changed lines per reviewer; findings appended to file as it goes; resume only unchecked areas; scanner role_check review-split-chain",
+      "fix_commit": "b555374",
+      "fixed_at": "2026-12-09T23:10:26Z",
+      "status": "fixed (rule+check); verify 16 Dec",
+      "checks": [
+        "thread_review.json role_checks review-split-chain (baseline 21 d: 47 threads $230)"
+      ]
+    },
+    {
+      "id": "R27",
+      "opened": "2026-12-09T23:13:57Z",
+      "title": "plan-watchdog RED woke owners that were waiting on Maxi or an open survey",
+      "category": "missing enforcement",
+      "evidence": "deep/d.md #4: 222 RED alerts 23 Nov-9 Dec (148 owner_thread idle), >=28 owner replies call it a false alarm (e.g. 12-08 21:42 upstream-merge-v2 waiting on Maxi's install); est. $170-400 cold re-wakes",
+      "cause": "check_owner exempted only a running worker turn; no exemption for an open runtime request or a 'waiting on Maxi' title",
+      "fix": "plan_watchdog.check_owner: open runtime request (survey/approval) = ok; title 'waiting on maxi' = ok by day, red at night 23-08 Berlin (D220); 4 tests. Scanner user_text_checks watchdog-red-alert counts the wake-ups",
+      "fix_commit": "dfcd286",
+      "fixed_at": "2026-12-09T23:13:57Z",
+      "status": "fixed (tool+check); verify 16 Dec",
+      "checks": [
+        "thread_review.json thresholds.user_text_checks watchdog-red-alert (baseline 222 in 17 d, 13 on 9 Dec)"
+      ]
+    },
+    {
+      "id": "R28",
+      "opened": "2026-12-09T23:15:42Z",
+      "title": "Surveys asked Maxi what decisions/board already answered",
+      "category": "missing enforcement",
+      "evidence": "deep/c.md #2: D209, D215, D216 on 9 Dec (+D53, D75, D189 earlier); R20 same approval asked twice by two threads (#1125)",
+      "cause": "rule text only ('never ask what is already recorded'); no one-command way to search all workstreams' decisions and the board",
+      "fix": "tools/ask_precheck.py (regex search over active decisions of every ws, board 7 d, checklist; exit 1 = hits); maxi-readable-handoff 'Asking Maxi' step 1 runs it; scanner check survey-without-precheck (recent_markers). Hook enforcement = Maxi survey (D31), not done",
+      "fix_commit": "5e3e46a",
+      "fixed_at": "2026-12-09T23:15:42Z",
+      "status": "fixed (tool+check); hook part open; verify 16 Dec",
+      "checks": [
+        "thread_review.json checks survey-without-precheck (no baseline; since 10 Dec 00:20)"
+      ]
+    },
+    {
+      "id": "R29",
+      "opened": "2026-12-09T23:19:12Z",
+      "title": "T3 wait/list polling loops (~$360 in 21 d)",
+      "category": "tool bug",
+      "evidence": "deep/a.md #3: t3_thread_list 3,009 calls, t3_background_wait 2,009, t3_thread_read 1,248, t3_thread_wait 426; thread_wait on one task 42x (session 0737d68f), thread_list same filter 128x",
+      "cause": "t3_thread_wait returns after <=45 s and its description says 'without next, call again'; R11 covered sleep/task_status/screenshot loops only",
+      "fix": "T3 app fix handed to T3 next features (board): wait blocks until state change or ~30 min, identical thread_list within 60 s returns 'unchanged'. Scanner check thread-wait-repeat (repeat_key threadId)",
+      "fix_commit": "66b048d",
+      "fixed_at": "2026-12-09T23:19:12Z",
+      "status": "check added; app fix open (T3 next features)",
+      "checks": [
+        "thread_review.json checks thread-wait-repeat (baseline 220 repeats in 21 d); tools t3_thread_list per day (baseline 143)"
+      ]
+    },
+    {
+      "id": "R30",
+      "opened": "2026-12-10T08:30:00Z",
+      "title": "Serial read-only Bash calls, one request each (~$150-230 per 3 weeks)",
+      "category": "usage burn",
+      "evidence": "deep/a.md #1: 11,836 of 134,041 requests (8.8%) are a read-only Bash call straight after another, <20 s apart, <150 thinking tokens; upper bound $465/21 d",
+      "cause": "rule ignored (global AGENTS.md 'Batch'); missing enforcement. T3 hook events have no per-tool-call event, so only a Claude Code hook can nudge (Codex not covered)",
+      "fix": "Claude Code PostToolUse hook (matcher Bash) hooks/batch-nudge/batch-nudge.cjs: adds additionalContext when this and the previous call are single read-only Bash calls (exactly one tool_result between, <=30 s, <=600 chars thinking/text); never blocks, errors exit 0, ~0 ms over node start. Maxi approved in survey D264 ('Turn it on'); registered in ~/.claude/settings.json 10 Dec, fired live in the owner session. Scanner: serial_readonly -> check serial-readonly-bash (same classifier, parity test tools/test_readonly_shell.py)",
+      "fix_commit": "48abe17",
+      "fixed_at": "2026-12-10T09:15:00Z",
+      "status": "fixed (hook live); not proven yet: effect shows in the 16 Dec scan",
+      "checks": [
+        "thread_review.json thresholds.serial_readonly -> metrics.checks serial-readonly-bash (baseline: a.md 11,836 in 21 d by its own method; 1-day scan baseline per STATE)"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+[
+ {
+  "id": "scheduled-task:02a3ca04-8251-434b-ad4f-91e937dd1cf1",
+  "title": "Creator upload stream: #111 08:00 sign-in mail check",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-12-06T07:00:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": true,
+  "prompt": "#111 at 08:00 CET: send ONE sign-in code to maximilian.schroeder09437334@gmail.com (Maxi's own test address) through the live Clutch Cuts site, then report the mail_watch outcome + digest (counts only). No other test mails, never forge a client sign-in, no client emails/names printed. See docs/handoff-132.md and STATE in checkout W.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-12-06T07:00:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:46ba03df-dafa-4672-a682-f99eaa0284a2",
+  "title": "Disk cleanup: ask Maxi about old backups, archives, packages",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-12-04T13:30:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": true,
+  "prompt": "Reminder Maxi asked for. Rename this thread \"Disk cleanup: NEEDS YOU: old backups, archives, packages?\". Check with t3_thread_list whether the paused thread (probably Pipeline rebuild, final review 4 Dec 13:05 UTC) is finished; don't message it. Then ask Maxi in plain words: may old project backups (82 GB), archived projects (32 GB) and old packages (44 GB) be deleted now? Say what each is and what would be lost (STATE.md in workflow/disk-cleanup). Delete nothing until Maxi confirms that the paused thread is finished and says yes per group.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-12-04T13:30:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:fb6d4774-0eb0-4e87-8e42-c6d60be8e7b2",
+  "title": "App: v0.2.34 rebuild + proof results (2)",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-12-02T05:30:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": true,
+  "prompt": "App owner wake-up (scheduled 2 Dec 05:30 CET). Same task as the 05:30 wake-up: check staging/App-v0234-20261201/logs/rebuild-proof.log, `compute_claim.py status`, `board.py read --ws App`. If done: read evidence/package.json (new EXE SHA, self-check) and evidence/start-real-mp4-r2/receipt.json (state, error, wall, scan seconds -> min/h for the 40 s clip), update INSTALL.md + REPORT.md (new SHA, built from 95822533, proof result), delete dist-ab4b4094, wt (git worktree remove) and real-run inputs/outputs except receipts, update STATE, post board to Spare usage, title NEEDS YOU: GO for v0.2.34 install if proof is good. If still queued/running: board note + one more check after the expected clear time (runner gives up at ~07:38). Report in the global format.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-12-02T05:30:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:6ee776c9-138d-4e00-94c9-329ab7d7884b",
+  "title": "App: v0.2.34 rebuild + proof results",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-12-02T04:30:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": true,
+  "prompt": "App owner wake-up (scheduled 2 Dec 02:40 CET). Read workflow/pipeline/app/STATE.md last bullet of section \"Owner 2 Dec ~00:57 CET\" and `board.py read --ws App`. Check staging/App-v0234-20261201/logs/rebuild-proof.log (runner tools/rebuild_proof.sh) and `compute_claim.py status`. If done: read evidence/package.json (new EXE SHA, self-check) and evidence/start-real-mp4-r2/receipt.json (state, error, wall, scan seconds -> min/h for the 40 s clip), update INSTALL.md + REPORT.md (new SHA, built from 95822533, proof result), delete dist-ab4b4094, wt (git worktree remove) and real-run inputs/outputs except receipts, post board to Spare usage, title NEEDS YOU: GO for v0.2.34 install if proof is good. If still queued/running: one short board note and schedule one more check after the queue's expected clear time. Report in the global format.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-12-02T04:30:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:2660fc66-2d2e-49da-b46f-529375593fb5",
+  "title": "App: v0.2.34 rebuild + proof check",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-12-02T01:35:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": true,
+  "prompt": "App owner wake-up (scheduled 2 Dec ~01:05 CET). Read workflow/pipeline/app/STATE.md section \"Owner 2 Dec ~00:57 CET\" and `board.py read --ws App`. Check `df -h /c` and `compute_claim.py status`. If C: free >= ~125 GB (rebuild needs a full worktree + ~4 GB refs + 2.8 GB dist, keep > 110 GB and do not starve Pipeline 4K legs, which go first) and compute is CLEAR: claim compute, recreate a worktree at feat/app-v0.2.34 95822533, rebuild the v0.2.34 EXE (hidden, no windows, muted), self-check, then run the real MP4 proof (tools/proof_r2.sh pattern, --tag=-r2), release the claim, update INSTALL.md SHA, push, delete run outputs. Otherwise post a short board note and stay parked (no further wake-ups unless something changed). Report in the global format.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-12-02T01:35:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:28b53623-6764-4d83-9e12-f663ea680ad4",
+  "title": "Plan v2 watchdog: 07:00 morning brief",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-11-27T06:00:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": true,
+  "prompt": "MORNING BRIEF 1 of 2 (07:00 CET), ordered by Maxi on 26 Nov ~23:10 CET. You are the Plan v2 watchdog, so follow your brief's rules (read-only, no audio, no windows). Load maxi-readable-handoff first. Steps: 1) read plan-v2.watchdog-status.json; 2) find the current owner (t3_thread_list titleContains \"Pipeline rebuild\" settled false, top-level, newest) and set owner_thread in plan-v2.watchdog.json; 3) STATE.md: wc -l + tail -n 12 | cut -c1-700; decisions D97 and later in step27/P0c/owner-decision.md; 4) usage.py; 5) refresh the progress page (python -I progress_refresh.py, last log line ok). Then report to Maxi in plain English, at most 300 words: speed numbers (min/h with startup), which wave 2 items merged overnight (with their numbers), L1 status (accuracy, zero false numbers), decisions made overnight, any parked plan or permission items he must decide, and the schedule against the Fri 14:00 / 19:00 CET deadlines. Link [pipeline-progress.html](<C:/Users/maximilian/Desktop/EDITING/highlight editing pipeline app/git/workflow/pipeline/watchdog/pipeline-progress.html>). If there is something for him to decide, retitle this thread \"Plan v2 watchdog: NEEDS YOU: <what>\", send him the explanation with send_to_user and then ask with AskUserQuestion.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-11-27T06:00:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:b8924551-845e-411c-8103-e0850591a2e4",
+  "title": "Morning brief 08:00 CET (Plan v2 watchdog)",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-11-26T07:00:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": true,
+  "prompt": "MORNING BRIEF 08:00 CET for Maxi (second of two visual briefs he ordered for 26 Nov). You are the Plan v2 watchdog; read-only on Pipeline code. Do the full PERIODIC CHECK first (status file, owner via t3_thread_list titleContains \"Pipeline rebuild\" settled false, STATE.md tail, usage.py incl. the Fable scoped limit via --json). Update pipeline-progress.html DATA block. Then write C:/Users/maximilian/Desktop/EDITING/highlight editing pipeline app/git/workflow/pipeline/watchdog/morning-brief-20261126-0800.html, same layout as morning-brief-20261126-0700.html in that folder (progress / current architecture / timings vs goal 5 min/h, measured vs estimate clearly marked, usage vs even pace), highlighting what changed since the 07:00 brief. Verify with html_preview (900 light, 390 dark). Reply in this thread with the maxi-readable-handoff format (load that skill first), linking the page; list any decision waiting on Maxi with your recommendation.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-11-26T07:00:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:48e5189d-b4ba-49c6-80ea-a24656ae49b7",
+  "title": "Morning brief 07:00 CET (Plan v2 watchdog)",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-11-26T06:00:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": true,
+  "prompt": "MORNING BRIEF 07:00 CET for Maxi (he ordered visual briefs at 07:00 and 08:00 CET on 26 Nov). You are the Plan v2 watchdog; read-only on Pipeline code. Do the full PERIODIC CHECK first (status file, owner via t3_thread_list titleContains \"Pipeline rebuild\" settled false, STATE.md tail, usage.py incl. the Fable scoped limit via --json). Rebuild pipeline-progress.html DATA block. Then write ONE self-contained visual page C:/Users/maximilian/Desktop/EDITING/highlight editing pipeline app/git/workflow/pipeline/watchdog/morning-brief-20261126-0700.html (light/dark, short, visual, like update-since-upgrade-20261125.html in the same folder) with three parts: (1) PROGRESS overnight: 8-step speed plan status, what was built/merged/gated (41/42 + exact text + no event lost), problems; (2) CURRENT ARCHITECTURE: the frame flow (decode once -> VRAM refs + frame ring -> scheduler -> detectors -> results -> proof), what changed tonight (VRAM layout V0, OCR pool L2, ring L5, container vote L4 etc.), VRAM budget (refs+models first, crop slab, 1 GB gap, ring gets rest, never spill to RAM); (3) TIMINGS: min/h bars vs goal 5 (baseline 25.74 with startup / 23.48 without on the whole farm file, any new measured numbers, clearly marked measured vs estimate), plus Claude usage vs even pace. Verify with html_preview (900 light, 390 dark). Reply in this thread with the maxi-readable-handoff format (load that skill first), linking the page; list any decision waiting on Maxi with your recommendation.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-11-26T06:00:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:fb7d89a2-e656-445a-94a7-8f68c3765c69",
+  "title": "Verify T3 .13 install",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-11-21T16:36:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": true,
+  "prompt": "Post-restart check for the T3 .13 install that this thread launched (Maxi OK relayed by Pipeline rebuild, 21 Nov). Use subagents for multi-command work. Read-only on ~/.t3/userdata (sqlite mode=ro via python -I).\nSteps:\n1. Read the newest install-nightly13-*.log in C:/Users/maximilian/Desktop/EDITING/highlight editing pipeline app/git/backups/T3 Code/staging/hang-fix-home-20261121/. Did it succeed or fall back to .11?\n2. Check ~/.t3/userdata/server-runtime.json: serverVersion should be 0.1.9-nightly.20261118.13 with a fresh startedAt.\n3. Run the same live check as before on turns completed since the restart: final message to completed should be about 1 s or less, and agent sends should be steered or started.\n4. Check that threads paused before the restart (Pipeline rebuild owner/cleanup) are intact. Do not resume their work, only tell their owner T3 is back: send one short \"T3 .13 is live, you can resume\" message to the Pipeline rebuild owner thread (title starts \"Pipeline rebuild\").\n5. Rename this thread to \"T3 update: .13 live\" (or \"...: install failed, rolled back\").\n6. Report to Maxi in his format. Include: reopen the iPad Home Screen app (https://maxispc.tail0a278d.ts.net) to get Home, and on the phone accept the Taildrop APK v10 and install it. Update the memory note project-nightly11-instant-turn-steer.md.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-11-21T16:36:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:ad6ff16c-b3ee-4389-9fbe-adec6f4efe96",
+  "title": "Remind Maxi 09:10: Notion Timer buttons",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-11-16T08:10:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": false,
+  "prompt": "Reminder run, no other work. Call t3_user_ping (key \"timer-buttons-0910\", title \"Set up Notion Timer buttons\"). In the message: set up the two Timer buttons in Freelance HQ > Projects. \"Start\" sets Timer started = Now. \"Stop\" sets Logged (min) = prop(\"Logged (min)\") + dateBetween(now(), prop(\"Timer started\"), \"minutes\"), then clears Timer started. It may work from the iPad Notion app; otherwise do it at home. Then reply with the same reminder in the AGENTS.md report format.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-11-16T08:10:00.000Z"
+  }
+ },
+ {
+  "id": "scheduled-task:command:mcp:5473ec07-25b1-4e1c-94ee-688f0d6a2038:schedule-task:nightly-routing-verify-5fbce739-20261105",
+  "title": "One-run sidebar and hosted handoff repair verification",
+  "projectId": "f3cb4050-0ce8-4be8-9b32-1e74e05159c1",
+  "runAt": "2026-11-05T21:18:00.000Z",
+  "lastRunStatus": "succeeded",
+  "enabled": false,
+  "prompt": "This is the one-run continuation of Maxi's already-authorized sidebar usage/hosted-handoff repair. FIRST disable this exact task with schedule_task({scheduledTaskId:\"scheduled-task:command:mcp:5473ec07-25b1-4e1c-94ee-688f0d6a2038:schedule-task:nightly-routing-verify-5fbce739-20261105\",enabled:false}) and verify nextRunAt null. Do not create another schedule.\nReload own notes C:/Users/maximilian/Documents/Codex/Agent Notes/threads/5fbce739-274c-4ebb-8b57-5afe44226d13/notes.md and stage backups/T3 Code/staging/nightly-routing-20261105-5fbce739/hosted-thread-links/REPORT.md.\nFIRST inspect hosted-thread-links/delivery-receipt.json, delivery.log and delivery-helper-process.json. Never launch another updater or assume success. Pending helper waits run8terminal/allquiescent; stops changed process identity/new work/reopen/gracefulquit/hash/backup errors. Check captured helper PID if pending and wait boundedly, no duplicate.\nPipeline HOLD persists: no pausedworker messages/wake/release/GO/admissions/supervisor/Pipeline tests/media/native jobs. Self-improvement loop remains DEFERRED.\nIndependently verify ALL64 installed files against hosted-thread-links/installed-manifest.json; expected server.asar08c5cdbe53823a75cde2b320c55d9b36cdb48679c275c1651bcae6d68eed1b71, allotherfiles unchanged. Verify fresh server/mainPID,parent,path,creation/listener/start time/version4234 and actual Codex reconnection. Read this thread via actual t3_thread_read to verify the tool returns the exact user-approved full hosted Markdown link. Source88tests/typecheck/build and packaged64file/native probe passed; actual native visualbar and v4enforcement not proven yet. Never use preview_* unasked for own edits.\nAudit hook registry read-only. Human review new inactive Hosted thread handoffs and WAIT v4 id4c54ea48-b621-4efd-a5fa-13e664675004 SHA5d1d36e578f72606f2c6b4a81f7e2b7055fd4e5505071de5d76195d9934844bb; reviewpacket routing-v4/REPORT.md includes complete exact script/tests/limits. Currentv3approvedactive; fouroldglobaloverlapsdisabled; other3protectors+compatibleprojectcheckpointenabled;16total5enabled11inactiveinclv4. NEVER approve/enable/disable/replace for Maxi. Explain t3-hook-authoring requires changedscript newreview/hash. Human enablesv4 and disablesv3 AFTERruntimeverification. If notapprovedactive, completeallindependentverification/loggingandreportconcretereviewrequirement.\nOnly AFTERactualhumanactivation/hash/event/scope/enabledverified reuse existinguserauthorizedLuna708b thread(mcp:launch:708b1adf8f9fe1b4bb7c7deb09f1a79c8dd22ce6e3f76d4add6458a31cfed9d1,GPT-6Lunalow), readfirst; boundedhostedMarkdownowner,WAITnoreprompt,malformedroutecorrection/limit. Earlier v3negative3corrections stoppedterminalfailed; don'trepeatidenticalfailedtaskorweakenrules.\nUpdate own notes and SAME current followup T3NotionTopic40ff6c71-fa5e-8123-8044-fd5ecee584cf underNov5Day/Week45; updateCurrentstatusT3/Day, notPipeline orduplicateTopic. Finalmessage: Reportformat fromglobalAGENTS.md. Evidenceinlog/report,notmessage.",
+  "schedule": {
+   "type": "once",
+   "runAt": "2026-11-05T21:18:00.000Z"
+  }
+ }
+]

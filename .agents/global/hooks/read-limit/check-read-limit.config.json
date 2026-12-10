@@ -1,0 +1,6 @@
+{
+  "enabled": true,
+  "maxLines": 400,
+  "maxBytes": 40000,
+  "minBytes": 16000
+}

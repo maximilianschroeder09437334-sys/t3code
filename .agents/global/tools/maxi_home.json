@@ -1,0 +1,13 @@
+{
+ "tailscale_exe": "C:/Program Files/Tailscale/tailscale.exe",
+ "devices": [
+  {"name": "ipad-9th-gen-wifi", "os": "iOS", "why": "wifi-only iPad Maxi carries; on the home LAN it is only weak HOME evidence"}
+ ],
+ "ping_timeout_s": 5,
+ "away_max_age_h": 12,
+ "away_min": 20,
+ "sunshine_log": "C:/Program Files/Sunshine/config/sunshine.log",
+ "sunshine_tail_bytes": 2000000,
+ "remote_grace_s": 10,
+ "stream_max_h": 12
+}

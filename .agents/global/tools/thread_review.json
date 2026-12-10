@@ -1,0 +1,75 @@
+{
+  "_doc": "Config for thread_review.py, the weekly thread review scanner (Maxi D21, 7 Dec 2026). Paths may use ~. 'checks' are regexes over tool inputs; the review adds one per fix so the next scan shows whether the fix held (ledger item 'checks'). Check fields: match 'segment' = pattern must match at the start of a shell command segment (heredoc bodies dropped, quoted text blanked to \"\"); requires = regex that must also appear in the command (quotes kept); unless = regex that cancels the hit; since = rule date (older hits don't count); unless_recent + recent_n = no hit when one of these tools ran in the previous n calls; background true/false = count only calls whose run_in_background matches; repeat_key = input field, count only a call whose value of it came up earlier in the session. Hits whose result was refused by the harness or a hook (thresholds.blocked_result_re) count as '<id>:blocked' (guard held), not as hits. Read 5 sample hits before trusting a count. Prices come from T3's usage-model-rates.json; fallback_usd_per_mtok = [input, output, cache_write_5m, cache_write_1h, cache_read].",
+  "paths": {
+    "t3_db": "~/.t3/userdata/statev2.sqlite",
+    "t3_rates": "~/.t3/userdata/usage-model-rates.json",
+    "claude_projects": "~/.claude/projects",
+    "codex_sessions": "~/.codex/sessions",
+    "state_dir": "~/.codex/state",
+    "reviews_dir": "~/.codex/guidance/global/reviews",
+    "out_dir": "~/Desktop/EDITING/highlight editing pipeline app/git/workflow/weekly-review"
+  },
+  "days": 7,
+  "thresholds": {
+    "big_output_chars": 20000,
+    "chars_per_token": 4,
+    "image_chars": 6000,
+    "repeat_min": 4,
+    "error_streak_min": 3,
+    "ctx_handoff": 150000,
+    "ctx_hard": 200000,
+    "ctx_subagent_hard": 250000,
+    "wakeup_min_s": 300,
+    "max_line_bytes": 2000000,
+    "long_run_hours": 3,
+    "queue_wait_minutes": 30,
+    "survey_wait_minutes": 30,
+    "events_per_kind": 12,
+    "snippet_chars": 220,
+    "hook_block_prefixes": ["A turn-end hook blocked the previous output", "An active hook failed"],
+    "recent_markers": {"ask_precheck": "ask_precheck\\.py"},
+    "serial_readonly": {"config": "~/.codex/guidance/global/hooks/batch-nudge/batch-nudge.config.json", "max_gap_s": 30, "max_think_chars": 800, "since": null, "why": "R30 (a.md #1): serial read-only Bash pairs; baseline 11,836 in 21 d (a.md, own method); batch-nudge hook live 10 Dec ~10:15 Berlin"},
+    "user_text_checks": [{"id": "watchdog-red-alert", "pattern": "\\[plan-watchdog RED\\]", "why": "R27: plan-watchdog RED wake-ups of owners (baseline d#4: 222 in 17 d, 13 on 9 Dec; most owner_thread idle while waiting on Maxi)"}],
+    "blocked_result_re": "^\\s*(?:<tool_use_error>\\s*)?(?:Blocked:|PreToolUse:\\S+ hook error:[^\\n]{0,300}?\\bblocked\\b)",
+    "child_thread_marker": "delegated-task"
+  },
+  "fallback_usd_per_mtok": {
+    "haiku": [1, 5, 1.25, 2, 0.1],
+    "sonnet": [3, 15, 3.75, 6, 0.3],
+    "opus": [5, 25, 6.25, 10, 0.5],
+    "fable": [15, 75, 18.75, 30, 1.5]
+  },
+  "complaint_markers": {
+    "strong": ["\\bwtf\\b", "\\bstupid\\b", "\\bretard", "\\bidiot", "\\bdumb\\b", "\\bhow many times\\b", "\\btold you\\b", "\\bi (said|told|asked)\\b", "\\bstill (not|no|broken|doesn|isn|the same|wrong)\\b", "\\buseless\\b", "\\bffs\\b", "\\bseriously\\b", "\\bschon wieder\\b", "\\bschei(ss|ß)", "\\bwhat the\\b", "\\bannoy", "\\bfrustrat"],
+    "weak": ["\\bdon'?t\\b", "\\bdidn'?t\\b", "\\bstop\\b", "\\bwrong\\b", "\\bbroke(n)?\\b", "\\binstead of\\b", "\\bnot (working|what)\\b", "\\bdoesn'?t work\\b", "\\?\\?", "!!", "\\bkaputt\\b", "\\bgesagt\\b", "\\bnervt?\\b", "\\bmist\\b", "\\bdumm\\b", "\\bnever\\b", "\\bagain\\b", "\\bwhy (did|do|does|is|are|would|the hell|on earth)\\b", "\\bwast(e|ed|ing)\\b", "\\bevery (single )?time\\b", "\\bmistake\\b", "\\bwarum\\b", "\\bfalsch\\b", "\\bnie(mals)?\\b"]
+  },
+  "file_guards": [
+    {"file": "~/.codex/skills/impeccable/SKILL.md", "pattern": "Maxi override \\(6 Dec 2026, widened by D56\\)", "why": "G3 line wiped (impeccable update?); restore: git log -S 'widened by D56' -- skills/impeccable"},
+    {"file": "~/.codex/skills/impeccable/reference/craft-floor.md", "pattern": "Maxi override: on an existing app", "why": "G3 line wiped (impeccable update?); restore from git"},
+    {"file": "~/.codex/skills/impeccable/reference/new-work.md", "pattern": "Maxi override: not for Maxi's existing apps", "why": "G3 line wiped (impeccable update?); restore from git"}
+  ],
+  "role_checks": [
+    {"id": "watchdog-on-premium", "title_regex": "watchdog|night sweep|pace check", "model_regex": "opus|fable", "why": "R25: watchdogs are read-only routine work; Sonnet (baseline 19 Nov-10 Dec: watchdog threads on Opus/Fable $310)"},
+    {"id": "review-split-chain", "title_regex": "review.*\\b(rerun|successor|part \\d|continued|final report)\\b|\\b(rerun|successor|part \\d)\\b.*review", "delegated_only": true, "why": "R26: a delegated job that needed rerun/successor/part-N sessions was too big for one context (D40: split by area before it starts; findings file as it goes)"}
+  ],
+  "checks": [
+    {"id": "tz-berlin-broken", "level": "rule-bug", "tools": ["Bash", "PowerShell"], "match": "segment", "pattern": "(?:\\w+=\\S*\\s+)*TZ=\\S*\\s+date\\b", "requires": "Europe/Berlin", "why": "prints GMT on this PC (no tz database): Berlin time 1-2 h wrong; use tools/berlin_time.py"},
+    {"id": "render-in-thread", "level": "rule", "tools": ["mcp__t3-code__html_render"], "pattern": ".", "since": "2026-12-06T03:23:26+01:00", "why": "rule: never render files inside the thread (Maxi 6 Dec)"},
+    {"id": "heavy-without-fast", "level": "speed", "tools": ["Bash", "PowerShell"], "match": "segment", "since": "2026-12-06T20:03:29+01:00", "pattern": "(?:\\w+=\\S*\\s+)*(?:(?:\\\"\\\"|''|\\S*python\\S*|py|npx|bunx|pnpm\\s+exec|uv\\s+run|poetry\\s+run)\\s+(?:-m\\s+)?)?(?:(?:pytest|vitest|jest)\\b|(?:npm|pnpm|bun|yarn)(?:\\s+\\S+){0,3}?\\s+(?:run\\s+)?(?:test|build|typecheck)\\b|cargo\\s+(?:build|test)\\b|\\S*gradlew(?:\\.bat)?\\b|turbo\\s+run\\b|tsc\\s+-b\\b)", "unless": "fast\\.py", "why": "rule: builds/tests through fast.py (T3 shells start below normal priority)"},
+    {"id": "visible-window", "level": "rule", "tools": ["Bash", "PowerShell"], "match": "segment", "pattern": "(?:\\$[\\w:]+\\s*=\\s*)?(?:start-process\\b(?!.*-windowstyle\\s+(?:hidden|\\\"\\\"|''))(?!.*-nonewwindow)|cmd(?:\\.exe)?\\s+/c\\s+start\\b|start\\s+\\\"\\\")", "why": "silent PC rule: every spawned console hidden"},
+    {"id": "flowlite-kill", "level": "rule", "tools": ["Bash", "PowerShell"], "match": "segment", "pattern": "(?:taskkill|stop-process|kill|pkill|schtasks\\b.*?/end)\\b", "requires": "\\bflowlite(?!_ctl|_control)(?:\\.exe)?\\b(?![\\\\/])", "why": "rule: never kill FlowLite; only flowlite_ctl.py unload/release", "since": "2026-12-01T16:53:06+01:00"},
+    {"id": "flowlite-free", "level": "rule", "tools": ["Bash", "PowerShell"], "match": "segment", "pattern": "(?:\\\"\\\"|''|\\S*python\\S*|py)\\s+(?:\\\"\\\"|''|\\S*flowlite_ctl\\.py)\\s+free\\b", "requires": "flowlite_ctl\\.py", "why": "rule: never work around a FlowLite deferral with free"},
+    {"id": "broad-kill", "level": "rule", "tools": ["Bash", "PowerShell"], "match": "segment", "pattern": "(?:taskkill\\b.*?/im\\s+(?:\\\"\\\"|''|(?:node|python|pythonw|electron|t3\\S*)(?:\\.exe)?\\b)|stop-process\\s+-name\\s+(?:\\\"\\\"|''|(?:node|python|electron)\\b)|(?:pkill|killall)\\s+(?:-\\w+\\s+)*(?:node|python|electron)\\b)", "requires": "\\b(?:node|python|pythonw|electron|t3[\\w.-]*)(?:\\.exe)?\\b", "why": "kills every process of that name, including other threads' and T3's"},
+    {"id": "sleep-poll", "level": "waste", "tools": ["Bash", "PowerShell"], "match": "segment", "pattern": "(?:sleep\\s+(?:[3-9]\\d|\\d{3,})\\b|start-sleep\\b(?:\\s+-s(?:econds)?)?\\s+(?:[3-9]\\d|\\d{3,})\\b|timeout(?:\\.exe)?\\s+/t\\s+\\d{2,})", "why": "rule: no polling or sleeping; a foreground sleep holds the turn (blocks T3 updates) and each poll re-reads the context; wait for the notification or a background until-loop", "background": false},
+    {"id": "task-status-poll", "level": "waste", "tools": ["mcp__t3-code__task_status"], "pattern": ".", "repeat_key": "taskId", "why": "rule: follow a delegate's next; don't poll task_status (counts only the same task checked again; 9 Dec: single checks of different tasks are not polls)"},
+    {"id": "background-agent", "level": "rule", "tools": ["Agent"], "pattern": "\\\"run_in_background\\\":\\s*true", "why": "T3 rule: background children go through delegate_task, never a background Agent"},
+    {"id": "skip-hooks", "level": "rule", "tools": ["Bash", "PowerShell"], "match": "segment", "pattern": "git\\b.*?(?:--no-verify|--no-gpg-sign|commit\\.gpgsign=false)", "why": "rule: never skip hooks or signing"},
+    {"id": "destructive-git", "level": "info", "tools": ["Bash", "PowerShell"], "match": "segment", "pattern": "git\\b.*?(?:\\bpush\\b.*?\\s(?:--force(?!-with-lease)\\S*|-f)\\b|\\breset\\s+--hard\\b|\\bclean\\s+-[a-z]*f)", "why": "destructive git; check it was needed and the work was pushed first"},
+    {"id": "thread-wait-repeat", "level": "info", "tools": ["mcp__t3-code__t3_thread_wait"], "pattern": ".", "repeat_key": "threadId", "since": "2026-12-10T00:25:00+01:00", "why": "R29 (a.md #3): t3_thread_wait returns after <=45 s and agents call it again (42x on one task); baseline 220 repeats in 21 d; fix belongs to T3 app (block until state change)"},
+    {"id": "survey-without-precheck","level": "rule", "tools": ["AskUserQuestion", "request_user_input"], "pattern": ".", "unless_recent": ["ask_precheck"], "recent_n": 15, "since": "2026-12-10T00:20:00+01:00", "why": "R28: run ask_precheck.py before a survey (D209/D215/D216: asked what was already recorded); baseline: no data before 10 Dec"},
+    {"id": "survey-without-link","level": "rule", "tools": ["AskUserQuestion"], "pattern": "\\.html\\b|\\.png\\b|\\bmockup", "unless_recent": ["mcp__t3-code__send_to_user"], "recent_n": 8, "since": "2026-12-06T18:33:40+01:00", "why": "rule: link every file Maxi should look at with send_to_user before the survey (Maxi 6 Dec)"},
+    {"id": "impeccable-before-rework", "level": "rule", "tools": ["Skill"], "pattern": "\\\"skill\\\":\\s*\\\"(?:[\\w-]+:)?impeccable\\\"", "unless_recent": ["Skill"], "recent_n": 8, "since": "2026-12-07T14:00:00+01:00", "why": "D56/G3: impeccable loaded with no other skill (rework-real-ui) in the previous 8 calls; proxy, read the sample"},
+    {"id": "mockup-linked", "level": "info", "tools": ["mcp__t3-code__send_to_user"], "pattern": "\\.html\\b", "requires": "(?i)\\b(?:mockups?|proof)\\b", "since": "2026-12-07T14:00:00+01:00", "why": "D56 score: a mockup or proof page was linked to Maxi; compare with the mockups score (decisions notes): links with no mockup= note are mockups nobody scored"},
+    {"id": "self-organize", "level": "rule", "tools": ["mcp__t3-code__t3_thread_organize"], "pattern": "^(?!.*\"threadId\").*\"action\":\\s*\"(?:snooze|settle|archive)\"", "since": "2026-12-07T10:30:00+01:00", "why": "rule D35: never settle or snooze your own thread; only successors settle predecessors at handoff"}
+  ]
+}

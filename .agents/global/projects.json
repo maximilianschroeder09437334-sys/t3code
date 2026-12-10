@@ -1,0 +1,26 @@
+{
+  "roots": [
+    "C:\\Users\\maximilian\\Desktop\\EDITING\\highlight editing pipeline app\\git",
+    "C:\\Users\\maximilian\\Desktop\\EDITING\\highlight editing pipeline app\\git\\git highlight pipeline",
+    "C:\\Users\\maximilian\\Desktop\\EDITING\\highlight editing pipeline app\\git\\t3-code-hooks",
+    "C:\\Users\\maximilian\\Documents\\Codex\\T3 Code Hooks",
+    "C:\\Users\\maximilian\\Desktop\\EDITING\\highlight editing pipeline app\\git\\t3 code\\source",
+    "C:\\Users\\maximilian\\Documents\\Codex\\safeguard-control-20261101",
+    "C:\\Users\\maximilian\\.t3\\scratch",
+    "C:\\Users\\maximilian\\Desktop"
+  ],
+  "excluded": [
+    {
+      "root": "C:\\Users\\maximilian\\Desktop\\EDITING\\highlight editing pipeline app\\git\\t3 code\\test-tmp\\hook-live-smoke-ccbf53e1\\repo",
+      "reason": "Frozen smoke fixture"
+    },
+    {
+      "root": "C:\\Users\\maximilian\\Desktop\\EDITING\\highlight editing pipeline app\\git\\t3-code-hooks\\backups\\notion-browser-safeguards-integration-20261103",
+      "reason": "Preserved staged source"
+    },
+    {
+      "root": "C:\\Users\\maximilian\\Desktop\\EDITING\\highlight editing pipeline app\\git\\backups\\T3 Code\\staging\\hooks-nightly-review-20261109-d1017b20\\native-mobile-followup\\publish-worktree",
+      "reason": "Preserved merge/publication checkpoint"
+    }
+  ]
+}

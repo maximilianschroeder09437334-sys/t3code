@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "maxGapSeconds": 30,
+  "maxThinkingChars": 600,
+  "maxTextChars": 200,
+  "tailBytes": 524288,
+  "message": "[batch-nudge R30] Your last two shell calls were separate read-only commands with no reasoning between them; each costs a full request. Batch independent reads: chain them in one Bash call (a; b; c) or send them as parallel tool calls in one message. Ignore this when the next read needs this output.",
+  "plainCommands": ["ls", "cat", "head", "tail", "wc", "rg", "grep", "egrep", "fgrep", "sort", "uniq", "cut", "tr", "echo", "printf", "pwd", "which", "type", "stat", "file", "du", "df", "tree", "jq", "basename", "dirname", "realpath", "date", "test", "[", "true", "column", "diff", "cmp", "md5sum", "sha256sum", "xxd", "od", "nl", "awk", "cd", "env", "printenv", "hostname", "whoami", "uname", "readlink", "sed", "find"],
+  "gitReadOnly": ["status", "diff", "log", "show", "rev-parse", "ls-files", "ls-remote", "blame", "grep", "describe", "cat-file", "merge-base", "shortlog", "rev-list", "show-ref", "for-each-ref", "worktree list", "stash list", "config --get", "config --list", "remote -v", "remote show", "branch --show-current", "branch -a", "branch -r", "branch -v", "branch -vv", "branch --list", "branch"],
+  "pythonReadOnly": ["board.py read", "decisions.py list", "checklist.py list", "usage.py", "berlin_time.py", "maxi_editing.py", "maxi_home.py", "ask_precheck.py", "compute_claim.py status"]
+}

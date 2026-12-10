@@ -1,0 +1,18 @@
+{
+  "_doc": "Config for ui_diff_lint.py (Maxi D56, design guide G7a). Globs are fnmatch on repo-relative paths with '/'; a '*' also crosses folders. content_markers: a file matching the glob counts as UI only if its text matches the regex (Pipeline mixes Qt and non-UI .py).",
+  "ui_globs": ["*.tsx", "*.jsx", "*.css", "*.scss", "*.html", "src/app/highlight_pipeline/*.py"],
+  "skip_globs": ["*.test.*", "*.spec.*", "*.stories.*", "*/__tests__/*", "*/tests/*", "*/test/*", ".agents/*", "workflow/*"],
+  "content_markers": {"*.py": "\\bQt(?:Widgets|Gui)\\b"},
+  "token_files": ["apps/web/src/index.css", "apps/mobile/global.css", "*generated-uniwind-themes.css", "src/app/highlight_pipeline/theme.py"],
+  "comment_prefixes": ["//", "/*", "*", "{/*", "<!--", "#"],
+  "raw_values": [
+    {"id": "hex colour", "re": "(?<![\\w&#/])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\\w-])"},
+    {"id": "colour function", "re": "\\b(?:rgba?|hsla?|oklch|oklab|lch|lab)\\("},
+    {"id": "Tailwind arbitrary value", "re": "(?<![\\w-])(?!(?:data|aria|group|peer|has|supports|not|in|nth)-)[a-z][\\w-]*-\\[(?!var\\(|--)[^\\]\\s]+\\]"},
+    {"id": "inline style", "re": "\\bstyle=(?:\\{\\{|\")"},
+    {"id": "setStyleSheet literal", "re": "setStyleSheet\\(\\s*[fFrRbBuU]*[\"']"},
+    {"id": "QColor literal", "re": "\\bQColor\\(\\s*\\d"}
+  ],
+  "max_raw_lines_per_file": 5,
+  "twins": {"android": ".android", "others": ["", ".ios", ".shared", ".native"], "exts": [".tsx", ".jsx"]}
+}
