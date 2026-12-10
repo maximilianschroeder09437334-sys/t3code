@@ -5501,6 +5501,35 @@ it.layer(layerMcpTest)("delegated child handoff over MCP", (it) => {
       );
     }),
   );
+
+  it.effect("R2-3: a send to the old child id reaches the last successor and says so", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("r2-send");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const first = (yield* handOff(s.predecessor, s.taskId, s.child, "r2-send-a")).childThreadId!;
+      yield* endRun(s.child);
+      const second = (yield* handOff(s.predecessor, s.taskId, first, "r2-send-b")).childThreadId!;
+      yield* endRun(first);
+      const sent = yield* service.sendToThread(parentScope(s.predecessor), {
+        threadId: s.child,
+        message: "Also cover the edge case.",
+        mode: "queue",
+        clientRequestId: "r2-send-key",
+      } as never);
+      assert.isFalse(isOrchestratorMcpThreadSendRefused(sent));
+      if (isOrchestratorMcpThreadSendRefused(sent)) return;
+      assert.equal(sent.threadId, second);
+      assert.equal(sent.redirected?.fromThreadId, s.child);
+      assert.equal(sent.redirected?.toThreadId, second);
+      const texts = (threadId: ThreadId) =>
+        Effect.map(orchestrator.getThreadProjection(threadId), (projection) =>
+          projection.messages.map((message) => message.text),
+        );
+      assert.include(yield* texts(second), "Also cover the edge case.");
+      assert.notInclude(yield* texts(s.child), "Also cover the edge case.");
+    }),
+  );
 });
 
 /**

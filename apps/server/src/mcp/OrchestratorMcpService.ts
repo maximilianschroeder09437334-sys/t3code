@@ -1676,6 +1676,39 @@ const make = Effect.gen(function* () {
       ? Effect.void
       : assertLiveCaller(scope, parent);
 
+  /**
+   * A delegated child that handed its task off: the task's current child, which acts for it now.
+   * The task row already names the chain's last successor. Threads in the chain still reach each other.
+   */
+  const handedOffSuccessor = Effect.fn("OrchestratorMcpService.handedOffSuccessor")(function* (
+    scope: McpInvocationScope,
+    thread: Pick<OrchestrationV2ThreadProjection, "thread">["thread"],
+  ) {
+    const parentThreadId = displayParentThreadId(thread);
+    if (
+      thread.lineage.relationshipToParent !== "subagent" ||
+      thread.forkedFrom?.type !== "node" ||
+      parentThreadId === null
+    )
+      return undefined;
+    const taskId = thread.forkedFrom.nodeId;
+    const task = (yield* loadTasks(parentThreadId, [taskId])).find((row) => row.id === taskId);
+    const successor = task?.childThreadId ?? null;
+    if (
+      successor === null ||
+      successor === thread.id ||
+      task?.handedOffFrom?.includes(thread.id) !== true
+    )
+      return undefined;
+    const senderThreadId = scope.thread?.threadId;
+    if (
+      senderThreadId !== undefined &&
+      (senderThreadId === successor || task.handedOffFrom.includes(senderThreadId))
+    )
+      return undefined;
+    return successor;
+  });
+
   /** One send to a resolved target; `redirectedFrom` names the former owner the sender addressed. */
   const sendResolved = Effect.fn("OrchestratorMcpService.sendResolved")(function* (
     scope: McpInvocationScope,
@@ -4316,6 +4349,20 @@ const make = Effect.gen(function* () {
       const probe = yield* ThreadTakeoverProbe;
       for (let attempt = 1; ; attempt++) {
         const scoped = yield* loadScopedThread(scope, rawInput.threadId, ["runs"]);
+        const successor = yield* handedOffSuccessor(scope, scoped.target.thread);
+        if (successor !== undefined)
+          return yield* Effect.flatMap(loadScopedThread(scope, successor, ["runs"]), (resolved) =>
+            sendResolved(scope, { ...rawInput, threadId: successor }, resolved, rawInput.threadId),
+          ).pipe(
+            Effect.mapError((error) =>
+              error instanceof OrchestratorMcpFailure
+                ? failure(
+                    error.code,
+                    `Thread ${rawInput.threadId} handed its task to ${successor}, and the message could not reach it: ${error.message}`,
+                  )
+                : error,
+            ),
+          );
         const sender = scoped.parent?.thread;
         // After a takeover a moved child's report to its creator or an earlier owner goes to its
         // owner. The owner read here is re-checked under the owner's lock at dispatch.
