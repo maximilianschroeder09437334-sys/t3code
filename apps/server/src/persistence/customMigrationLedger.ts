@@ -11,6 +11,7 @@ import ActivityLedger from "./Migrations/084_ActivityLedger.ts";
 import HomeAutoWaits from "./Migrations/097_HomeAutoWaits.ts";
 import UsageLimitHistory from "./Migrations/098_UsageLimitHistory.ts";
 import ScheduledTaskArchive from "./Migrations/099_ScheduledTaskArchive.ts";
+import ContextTransferSubagentResultIndex from "./Migrations/100_ContextTransferSubagentResultIndex.ts";
 
 // Maxi's own migrations live in a separate ledger so they never occupy an official migration id.
 // Ids 80-85 are the names of the files and of the rows the pre-merge build wrote into the official
@@ -24,6 +25,7 @@ export const customMigrationFiles = [
   [97, "HomeAutoWaits"],
   [98, "UsageLimitHistory"],
   [99, "ScheduledTaskArchive"],
+  [100, "ContextTransferSubagentResultIndex"],
 ] as const;
 
 const runnableCustomMigrations = [
@@ -34,6 +36,7 @@ const runnableCustomMigrations = [
   [97, "HomeAutoWaits", HomeAutoWaits],
   [98, "UsageLimitHistory", UsageLimitHistory],
   [99, "ScheduledTaskArchive", ScheduledTaskArchive],
+  [100, "ContextTransferSubagentResultIndex", ContextTransferSubagentResultIndex],
 ] as const;
 
 type Probe =
@@ -297,6 +300,14 @@ const customEffects: Record<number, readonly Probe[]> = {
       columns: [col("task_id", "TEXT", true, "", 1), col("archived_at", "TEXT")],
     },
   ],
+  100: [
+    {
+      kind: "index",
+      table: "orchestration_v2_projection_context_transfers",
+      index: "custom_context_transfers_subagent_result_idx",
+      columns: ["source_thread_id", "target_thread_id"],
+    },
+  ],
 };
 
 const bookkeepingDefinitions = {
@@ -550,7 +561,7 @@ export const validateCustomMigrationState = Effect.fn("customMigrationLedger.val
   }
   const legacy = recorded.filter((row) => row.origin === "legacy");
   const count = legacy.length;
-  const expectedIds = [80, 82, 83, 84, 97, 98, 99];
+  const expectedIds = [80, 82, 83, 84, 97, 98, 99, 100];
   const executed = recorded.filter((row) => row.origin !== "legacy");
   if (
     recorded.some(

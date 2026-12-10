@@ -320,6 +320,7 @@ describe("custom-through-83 histories", () => {
               [97, "HomeAutoWaits"],
               [98, "UsageLimitHistory"],
               [99, "ScheduledTaskArchive"],
+              [100, "ContextTransferSubagentResultIndex"],
             ]
               .filter(([id]) => (id as number) > 79 + count)
               .map(([id, name]) => [id, name, "executed"]),
@@ -502,6 +503,7 @@ describe("official histories", () => {
           [97, "HomeAutoWaits", "executed"],
           [98, "UsageLimitHistory", "executed"],
           [99, "ScheduledTaskArchive", "executed"],
+          [100, "ContextTransferSubagentResultIndex", "executed"],
         ],
       );
       yield* expectCurrent;
@@ -531,6 +533,7 @@ describe("official histories", () => {
           [97, "executed"],
           [98, "executed"],
           [99, "executed"],
+          [100, "executed"],
         ],
       );
       yield* expectCurrent;
@@ -559,6 +562,7 @@ describe("official histories", () => {
       ]) {
         yield* sql.unsafe(`DROP TABLE IF EXISTS "${table}"`);
       }
+      yield* sql`DROP INDEX IF EXISTS custom_context_transfers_subagent_result_idx`;
       yield* populate(0);
       const rows = yield* rowsOfPreserved;
 
@@ -590,7 +594,7 @@ describe("upgrades from 96 with the custom ledger present", () => {
         const ledger = yield* customLedger;
         assert.deepStrictEqual(
           ledger.map((row) => row.migration_id),
-          [80, ...(source === "converted" ? [81] : []), 82, 83, 84, 97, 98, 99],
+          [80, ...(source === "converted" ? [81] : []), 82, 83, 84, 97, 98, 99, 100],
         );
 
         assert.deepStrictEqual(yield* runMigrations(), officialExecutedFrom(97));
@@ -643,6 +647,7 @@ const withoutCustomTables = Effect.gen(function* () {
   ]) {
     yield* sql.unsafe(`DROP TABLE IF EXISTS "${table}"`);
   }
+  yield* sql`DROP INDEX IF EXISTS custom_context_transfers_subagent_result_idx`;
 });
 
 describe("custom ledger runner", () => {
@@ -668,7 +673,7 @@ describe("custom ledger runner", () => {
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(
         (yield* customLedger).map((row) => row.migration_id),
-        [80, 82, 83, 84, 97, 98, 99],
+        [80, 82, 83, 84, 97, 98, 99, 100],
       );
       assert.isFalse(yield* hasPendingMigrations());
       yield* expectCurrent;
@@ -962,7 +967,7 @@ describe("repair round 2 supported no-FTS history", () => {
       yield* expectPreserved(rows);
       assert.deepStrictEqual(
         (yield* customLedger).map((row) => row.migration_id),
-        [80, 82, 83, 84, 97, 98, 99],
+        [80, 82, 83, 84, 97, 98, 99, 100],
       );
       const before = yield* dump;
       assert.deepStrictEqual(yield* runMigrations(), []);

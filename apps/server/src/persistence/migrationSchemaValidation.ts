@@ -55,6 +55,12 @@ export const validateMigrationSchema = Effect.fn("validateMigrationSchema")(func
       .filter(([key]) => !key.startsWith("custom"))
       .flatMap(([, ids]) => ids.map((id) => catalog.objects[id]!.name)),
   );
+  // A custom index on an official table is checked by the custom ledger's own validation.
+  const customNames = new Set(
+    Object.entries(histories)
+      .filter(([key]) => key.startsWith("custom"))
+      .flatMap(([, ids]) => ids.map((id) => catalog.objects[id]!.name)),
+  );
   for (const expected of candidates) {
     const tables = new Set(expected.filter((row) => row.type === "table").map((row) => row.name));
     const mismatch = expected.some(
@@ -69,7 +75,8 @@ export const validateMigrationSchema = Effect.fn("validateMigrationSchema")(func
     const extra = actual.some(
       (row) =>
         (tables.has(row.tbl_name) || (history !== "custom" && officialNames.has(row.name))) &&
-        !expected.some((e) => e.type === row.type && e.name === row.name),
+        !expected.some((e) => e.type === row.type && e.name === row.name) &&
+        !(history !== "custom" && row.type === "index" && customNames.has(row.name)),
     );
     if (!mismatch && !extra) return;
   }
