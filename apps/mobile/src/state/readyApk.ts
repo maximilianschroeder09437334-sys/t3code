@@ -12,7 +12,8 @@ export const readyApkOffer = createEnvironmentRpcQueryAtomFamily(connectionAtomR
   tag: WS_METHODS.safeUpdateReadyApk,
   staleTimeMs: 30_000,
   idleTtlMs: 5 * 60_000,
-  refreshIntervalMs: 60_000,
+  // Home keeps this mounted all the time; reconnects and remounts already refetch, so poll slowly.
+  refreshIntervalMs: 10 * 60_000,
 });
 
 /** Mints the signed URL the APK is downloaded from; asked per tap, as the URL expires. */
