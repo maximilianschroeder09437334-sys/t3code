@@ -358,6 +358,25 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
       });
     }
     expect(handled).toBe(1);
+    const unauthorized = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(WS_METHODS.assetsCreateUrl, () =>
+            Effect.sync(() => {
+              handled++;
+              return { relativeUrl: "/api/assets/file", expiresAt: 1 };
+            }),
+          ),
+          RpcAuthorization.layer([]),
+        ),
+      ),
+    );
+    expect(
+      yield* unauthorized[WS_METHODS.assetsCreateUrl](
+        { resource: { _tag: "attachment", attachmentId: "guessed-id" } },
+      ).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
+    expect(handled).toBe(1);
   }).pipe(Effect.scoped),
 );
 

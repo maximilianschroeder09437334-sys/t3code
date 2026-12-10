@@ -53,7 +53,7 @@ import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
-import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
+import { ThreadNotesToolkit, ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
 import {
   CLAUDE_PROVIDER,
@@ -361,6 +361,7 @@ export const normalizeToolInput = (name: string, input: unknown) =>
 const t3SourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
+  ThreadNotesToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,

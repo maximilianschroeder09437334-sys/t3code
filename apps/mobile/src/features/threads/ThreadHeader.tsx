@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AppBar } from "../../components/ui/AppBar";
 import { ScreenHeaderButton } from "../../components/ui/ScreenHeaderButton";
 import type { AppBarAction } from "../../components/ui/AppBar.types";
@@ -7,6 +7,8 @@ import type { ThreadInspectorMode } from "./thread-inspector-content-stack";
 import { useThreadHeaderOptions } from "./useThreadHeaderOptions";
 import { useWorkspaceBackNavigation } from "../workspace/useAndroidWorkspaceNavigation";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
+import { ThreadNotesSheet } from "./ThreadNotesSheet";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 export function ThreadHeader(
   props: Parameters<typeof useThreadHeaderOptions>[0] & {
@@ -20,6 +22,7 @@ export function ThreadHeader(
   },
 ) {
   const goBack = useWorkspaceBackNavigation("threads");
+  const [notesOpen, setNotesOpen] = useState(false);
   const { layout, panes, toggleAuxiliaryPane, composerKeyboardActive } =
     useAdaptiveWorkspaceLayout();
   const { onOpenTerminal, onMergeBack } = props.gitControls;
@@ -50,6 +53,11 @@ export function ThreadHeader(
       });
     }
     actions.push({
+      accessibilityLabel: "Thread notes",
+      icon: "doc.text",
+      onPress: () => setNotesOpen(true),
+    });
+    actions.push({
       accessibilityLabel: "Open git controls",
       icon: "point.topleft.down.curvedto.point.bottomright.up",
       onPress: props.onOpenGitInspector,
@@ -74,6 +82,9 @@ export function ThreadHeader(
     props.hasThreadCwd,
     props.hasWorkspaceRoot,
     props.gitControls.canOpenTerminal,
+    props.gitControls.environmentId,
+    props.gitControls.threadId,
+    setNotesOpen,
   ]);
 
   return (
@@ -104,6 +115,12 @@ export function ThreadHeader(
         compact={composerKeyboardActive}
       />
       {native.fallback}
+      <ThreadNotesSheet
+        environmentId={props.gitControls.environmentId as EnvironmentId}
+        threadId={props.gitControls.threadId as ThreadId}
+        visible={notesOpen}
+        onClose={() => setNotesOpen(false)}
+      />
     </>
   );
 }

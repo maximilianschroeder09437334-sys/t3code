@@ -403,6 +403,14 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import {
+  ThreadNotesCreateInput,
+  ThreadNotesDeleteInput,
+  ThreadNotesListInput,
+  ThreadNotesListResult,
+  ThreadNotesMutationResult,
+} from "./threadNotes.ts";
+import { OrchestratorMcpFailure } from "./orchestratorMcp.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -423,6 +431,9 @@ export const WS_METHODS = {
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
   assetsCreateUrl: "assets.createUrl",
+  threadNotesRead: "threadNotes.read",
+  threadNotesSave: "threadNotes.save",
+  threadNotesDelete: "threadNotes.delete",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
   attachmentsDelete: "attachments.delete",
@@ -1387,6 +1398,22 @@ const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   error: Schema.Union([AssetAccessError, EnvironmentAuthorizationError]),
 });
 
+const WsThreadNotesReadRpc = Rpc.make(WS_METHODS.threadNotesRead, {
+  payload: ThreadNotesListInput,
+  success: ThreadNotesListResult,
+  error: Schema.Union([OrchestratorMcpFailure, EnvironmentAuthorizationError]),
+});
+const WsThreadNotesSaveRpc = Rpc.make(WS_METHODS.threadNotesSave, {
+  payload: ThreadNotesCreateInput,
+  success: ThreadNotesMutationResult,
+  error: Schema.Union([OrchestratorMcpFailure, EnvironmentAuthorizationError]),
+});
+const WsThreadNotesDeleteRpc = Rpc.make(WS_METHODS.threadNotesDelete, {
+  payload: ThreadNotesDeleteInput,
+  success: ThreadNotesMutationResult,
+  error: Schema.Union([OrchestratorMcpFailure, EnvironmentAuthorizationError]),
+});
+
 const WsAssetsPersistChatAttachmentsRpc = Rpc.make(WS_METHODS.assetsPersistChatAttachments, {
   payload: PersistChatAttachmentsInput,
   success: PersistChatAttachmentsResult,
@@ -2100,6 +2127,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
   WsAssetsCreateUrlRpc,
+  WsThreadNotesReadRpc,
+  WsThreadNotesSaveRpc,
+  WsThreadNotesDeleteRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,

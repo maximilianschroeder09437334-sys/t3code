@@ -90,6 +90,10 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
+  OrchestratorMcpFailure,
+  type ThreadNotesListInput,
+  type ThreadNotesCreateInput,
+  type ThreadNotesDeleteInput,
   type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -113,6 +117,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
+import * as ThreadNotes from "./mcp/ThreadNotes.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
@@ -2935,6 +2940,72 @@ export const layerWsRpc = (
               workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
             });
           }),
+        [WS_METHODS.threadNotesRead]: (input: ThreadNotesListInput) =>
+          threadManagement.getThreadShell(input.threadId).pipe(
+            Effect.mapError(() => new OrchestratorMcpFailure({
+              code: "thread_not_found",
+              message: "The target thread was not found.",
+            })),
+            Effect.flatMap((thread) =>
+              thread === null || thread.deletedAt !== null
+                ? Effect.fail(new OrchestratorMcpFailure({
+                    code: "thread_not_found",
+                    message: "The target thread was not found.",
+                  }))
+                : ThreadNotes.read(input.threadId).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.mapError(() => new OrchestratorMcpFailure({
+                      code: "orchestration_error",
+                      message: "Thread notes are temporarily unavailable.",
+                    })),
+                    Effect.map((result) => ({ threadId: input.threadId, ...result })),
+                  ),
+            ),
+          ),
+        [WS_METHODS.threadNotesSave]: (input: ThreadNotesCreateInput) =>
+          threadManagement.getThreadShell(input.threadId).pipe(
+            Effect.mapError(() => new OrchestratorMcpFailure({
+              code: "thread_not_found",
+              message: "The target thread was not found.",
+            })),
+            Effect.flatMap((thread) =>
+              thread === null || thread.deletedAt !== null
+                ? Effect.fail(new OrchestratorMcpFailure({
+                    code: "thread_not_found",
+                    message: "The target thread was not found.",
+                  }))
+                : ThreadNotes.append({
+                    threadId: input.threadId,
+                    requestId: input.requestId,
+                    text: input.content,
+                    ...(input.attachments === undefined ? {} : { attachments: input.attachments }),
+                  }).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.mapError(() => new OrchestratorMcpFailure({
+                      code: "orchestration_error",
+                      message: "Thread notes are temporarily unavailable.",
+                    })),
+                    Effect.map((result) => ({
+                      threadId: input.threadId,
+                      requestId: input.requestId,
+                      ...result,
+                    })),
+                  ),
+            ),
+          ),
+        [WS_METHODS.threadNotesDelete]: (input: ThreadNotesDeleteInput) =>
+          ThreadNotes.remove({ threadId: input.threadId, requestId: input.requestId }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(() => new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: "Thread notes are temporarily unavailable.",
+            })),
+            Effect.map((result) => ({
+              threadId: input.threadId,
+              requestId: input.requestId,
+              ...result,
+            })),
+          ),
         [WS_METHODS.assetsPersistChatAttachments]: (input) =>
           persistChatAttachments(input).pipe(Effect.map((attachments) => ({ attachments }))),
         [WS_METHODS.subscribeVcsStatus]: (input) => vcsStatusBroadcaster.streamStatus(input),
