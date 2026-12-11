@@ -15,15 +15,15 @@ success, so the `step=<step> exit=<code>` line is authoritative. Logs go to
 
 Settings (env, forwarded into WSL by `wslenv.sh`):
 
-| Variable | Meaning |
-| --- | --- |
-| `T3_APK_VERSION_CODE` | required, Android versionCode (must match `MAXI_ANDROID_VERSION_CODE` in `apps/mobile/app.config.ts`) |
-| `T3_APK_LABEL` | required, build label in the APK name, e.g. `i51` |
-| `T3_APK_OUT` | APK output folder as a WSL path (default `$T3_APK_TOOLCHAIN/apk-out`) |
-| `T3_APK_TOOLCHAIN` | java/, sdk/, gradle/, node/, signing/ (default `~/.local/share/t3code-maxi-build-20261101`) |
-| `T3_APK_GOOGLE_SERVICES`, `..._SHA256` | Firebase config file and its expected hash |
-| `T3_APK_REPO`, `T3_APK_CERT_PREFIX` | source repo, expected signing certificate prefix |
-| `T3_APK_MARKERS_PRESENT` / `_ABSENT` | `\|`-separated strings the JS bundle must / must not contain |
+| Variable                               | Meaning                                                                                               |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `T3_APK_VERSION_CODE`                  | required, Android versionCode (must match `MAXI_ANDROID_VERSION_CODE` in `apps/mobile/app.config.ts`) |
+| `T3_APK_LABEL`                         | required, build label in the APK name, e.g. `i51`                                                     |
+| `T3_APK_OUT`                           | APK output folder as a WSL path (default `$T3_APK_TOOLCHAIN/apk-out`)                                 |
+| `T3_APK_TOOLCHAIN`                     | java/, sdk/, gradle/, node/, signing/ (default `~/.local/share/t3code-maxi-build-20261101`)           |
+| `T3_APK_GOOGLE_SERVICES`, `..._SHA256` | Firebase config file and its expected hash                                                            |
+| `T3_APK_REPO`, `T3_APK_CERT_PREFIX`    | source repo, expected signing certificate prefix                                                      |
+| `T3_APK_MARKERS_PRESENT` / `_ABSENT`   | `\|`-separated strings the JS bundle must / must not contain                                          |
 
 - `build.sh <fetch\|deps\|prebuild\|gradle\|verify\|clean> <sha> [work]`: one step. fetch uses `git init` +
   `git fetch --depth 1 origin <sha>` from GitHub; never `git clone` the /mnt/c repo (3.9 GB .git, >10 min).
@@ -55,7 +55,7 @@ defaults to `emulator-5554`).
 Never installs. Run hidden from Bash:
 
 1. Short path: `MSYS2_ARG_CONV_EXCL='*' subst Y: '<folder holding the checkout>'` (makensis fails on paths
-   >260 chars; the build checks the worktree path is at most 40 chars). Remove later with `subst Y: /D`.
+   > 260 chars; the build checks the worktree path is at most 40 chars). Remove later with `subst Y: /D`.
 2. Source: a fork checkout with its own pnpm install, at the reviewed SHA, clean. The SHA must be on the
    published `-Branch`.
 3. Put the pinned pnpm 12.14.0 `pnpm\bin` folder (`%LOCALAPPDATA%\vite-plus\data\package_manager\pnpm\<version>\pnpm\bin`)
