@@ -13,9 +13,12 @@ rm -rf "$R/win-unpacked"
 cp -r "$S/win-unpacked" "$R/win-unpacked"
 cp "$S/artifact-verification.json" "$R/artifact-verification-$NN.json"
 [ -n "$PREV" ] && rm -f "$R/artifact-verification-$PREV.json"
+bad=0
 for f in "T3 Code (Nightly).exe" "resources/app.asar" "resources/server.asar"; do
-  h=$(sha256sum "$R/win-unpacked/$f" | cut -d' ' -f1 | tr a-f A-F)
-  if grep -q "\"$f\": \"$h\"" "$R/artifact-verification-$NN.json"; then echo "MATCH $f"; else echo "MISMATCH $f $h"; fi
+  # Hash via stdin: with a path that holds backslashes ($USERPROFILE) sha256sum prefixes its output with "\".
+  h=$(sha256sum < "$R/win-unpacked/$f" | cut -d' ' -f1 | tr a-f A-F)
+  if grep -qF "\"$f\": \"$h\"" "$R/artifact-verification-$NN.json"; then echo "MATCH $f"; else echo "MISMATCH $f $h"; bad=1; fi
 done
 ls "$R"
 cat "$R/ready-update.json"
+[ "$bad" = 0 ] || { echo "PAYLOAD MISMATCH: do not offer this build"; exit 1; }
