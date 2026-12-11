@@ -34,8 +34,8 @@ Settings (env, forwarded into WSL by `wslenv.sh`):
   one compute claim (`compute_claim.py`, released on exit). `build-wait.sh` retries `all.sh` every 3 min while
   the claim is refused or DaVinci Resolve runs: Pipeline runs get the machine first (D28). `GIVEUP_EPOCH` sets
   an optional deadline.
-- `machine-guard.py`: a free claim does not prove a free machine (11 Dec 2026: a Pipeline leg released its claim
-  while still running, an APK build took it 4 s later, WSL grew to 31 GB and the leg died with WinError 1455).
+- `machine-guard.py`: a free claim does not prove a free machine (11 Dec 2026: an emulator kept running after
+  its claim was released, an APK build then grew WSL to 31 GB and a Pipeline leg died with WinError 1455).
   `all.sh` (before and after the claim), `test-wait.sh` and `d232-ab-wait.sh` refuse (exit 2, retried) while
   Windows free commit memory is below `T3_GUARD_COMMIT_MIN_GB` (36 / 16 / 12) or the GPU is above
   `T3_GUARD_GPU_UTIL_MAX` (30 %). WSL keeps its page cache after a build
@@ -49,6 +49,8 @@ Set `AGENT_DEVICE` to the agent-device command `device_open` returned for the em
 defaults to `emulator-5554`).
 
 - `d232-ab-wait.sh`: waits until Resolve is gone or the presence gate says GO, then takes the claim.
+- `emulator-release.sh`: the only way to end emulator work (D232, proofs): shuts the emulator, waits until qemu
+  is gone, then releases the claim. Never release the claim by hand while the emulator runs.
 - `d232-ab.sh <out> <base-label> <base.apk> <base-vc> <cand-label> <cand.apk> <cand-vc>`: blocks
   base/cand/base/cand, 3 reopens each after 3 min in background, installs with `-r -d` (keeps data and
   pairing). `BLOCKS="b4:<label>"` resumes. Uses `d232-overhead.sh` and `d232-timing.sh`.
