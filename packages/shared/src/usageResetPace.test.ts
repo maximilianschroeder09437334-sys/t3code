@@ -201,5 +201,9 @@ describe("5-hour limit visibility", () => {
     expect(showsLimitWindow({ ...session, resetsAt: iso(now - 1) }, now)).toBe(false);
     const { resetsAt: _r, ...unstarted } = session;
     expect(showsLimitWindow(unstarted, now)).toBe(false);
+    expect(showsLimitWindow({ ...session, usedPercent: 0 }, now)).toBe(false);
+    expect(hasActiveSessionLimit([account([weekly, { ...session, usedPercent: 0 }])], now)).toBe(
+      false,
+    );
   });
 });

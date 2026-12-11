@@ -1011,6 +1011,8 @@ export function hasActiveSessionLimit(accounts: readonly LimitAccount[], now: nu
 /** Whether a bar shows: every limit except a 5-hour one that is not running now. */
 export function showsLimitWindow(window: ServerProviderUsageWindow, now: number): boolean {
   if (window.kind !== "session") return true;
+  // Some providers (Antigravity) report an unused 5-hour window that always resets 5 h from now.
+  if (window.usedPercent <= 0) return false;
   const resetsAt = resetMillis(window);
   return resetsAt !== null && resetsAt > now;
 }
