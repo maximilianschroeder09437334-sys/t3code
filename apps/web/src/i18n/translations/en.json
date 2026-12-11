@@ -3084,6 +3084,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Untitled chat",
+  "ad8afad6f3eccbbc": ["Showing top ", ["shown"], " of ", ["total"], " chats by cost."],
   "20c45dd823ef97a4": ["Showing top ", ["shown"], " of ", ["total"], " chats by tokens."],
   "e28620d739dabd57": "To do",
   "8e87a705b94895b2": "Running",
@@ -22360,6 +22361,7 @@
   "e7bc1ae8c3cc7ad1": [["step"], ", step ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", step ", ["number"]],
   "2064b2fc45d83dd8": "Usage by chat or project",
+  "d57eef71f53204b9": "Cost",
   "091582d7b74d9daa": "Chat usage could not be read.",
   "650516ef09530d3a": "Reading chat usage…",
   "c2a48fa4d4a22db4": "No chat activity in this window.",
@@ -22513,7 +22515,6 @@
   "87f5d0c61b335f38": "View usage in ChatGPT with your connected account.",
   "d2ab31a194e6bdba": "Cache hit",
   "f22f04439026c7a9": "Tokens",
-  "d57eef71f53204b9": "Cost",
   "794c799ae95f95cd": "Unpriced",
   "ccc3d1ee721610e0": "Per 1M tokens",
   "b3f11f03195b5d6b": "Weekly",

@@ -14,6 +14,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { UsageService } from "./UsageService.ts";
+
 export class ChatUsage extends Context.Service<
   ChatUsage,
   {
@@ -49,19 +51,21 @@ const emptyTotals = (): MutableTotals => ({
   unreportedTurns: 0,
 });
 
-function addRow(totals: MutableTotals, row: UsageRow) {
+function addRow(totals: MutableTotals, row: UsageRow, costUsd: number | null) {
   totals.inputTokens += row.input_tokens;
   totals.cachedInputTokens += row.cached_input_tokens;
   totals.outputTokens += row.output_tokens;
   totals.totalTokens += row.input_tokens + row.output_tokens;
   totals.turns += row.turns;
   totals.unreportedTurns += row.unreported_turns;
+  if (costUsd !== null) totals.costUsd = (totals.costUsd ?? 0) + costUsd;
 }
 
-const byTotalDesc = (
+const byUsageDesc = (
   a: { readonly totals: ChatUsageTotals },
   b: { readonly totals: ChatUsageTotals },
-) => b.totals.totalTokens - a.totals.totalTokens;
+) =>
+  (b.totals.costUsd ?? 0) - (a.totals.costUsd ?? 0) || b.totals.totalTokens - a.totals.totalTokens;
 
 const normalizeTime = (value: string | undefined) =>
   value === undefined
@@ -73,6 +77,7 @@ const normalizeTime = (value: string | undefined) =>
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const usage = yield* UsageService;
 
   const read = Effect.fn("ChatUsage.read")(function* (input: ChatUsageInput) {
     const since = yield* normalizeTime(input.sinceTime);
@@ -144,24 +149,33 @@ const make = Effect.gen(function* () {
     >();
     const models = new Map<string, { row: UsageRow; totals: MutableTotals }>();
     const other = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
-    for (const row of rows) {
+    const costs = yield* usage.priceModelTokens(
+      rows.map((row) => ({
+        model: row.model,
+        inputTokens: row.input_tokens,
+        cachedInputTokens: row.cached_input_tokens,
+        outputTokens: row.output_tokens,
+      })),
+    );
+    for (const [index, row] of rows.entries()) {
+      const cost = costs[index] ?? null;
       other.inputTokens += row.other_input_tokens;
       other.outputTokens += row.other_output_tokens;
       const thread = threads.get(row.thread_id) ?? { row, totals: emptyTotals() };
       threads.set(row.thread_id, thread);
-      addRow(thread.totals, row);
+      addRow(thread.totals, row, cost);
       const project = projects.get(row.project_id) ?? {
         row,
         totals: emptyTotals(),
         threadIds: new Set(),
       };
       projects.set(row.project_id, project);
-      addRow(project.totals, row);
+      addRow(project.totals, row, cost);
       project.threadIds.add(row.thread_id);
       const modelKey = `${row.provider}|${row.model}`;
       const model = models.get(modelKey) ?? { row, totals: emptyTotals() };
       models.set(modelKey, model);
-      addRow(model.totals, row);
+      addRow(model.totals, row, cost);
     }
 
     const sortedThreads = [...threads.values()]
@@ -172,7 +186,7 @@ const make = Effect.gen(function* () {
         ...(row.deleted_at === null ? {} : { deleted: true }),
         totals,
       }))
-      .toSorted(byTotalDesc);
+      .toSorted(byUsageDesc);
     return {
       readAt: DateTime.formatIso(yield* DateTime.now),
       threads:
@@ -188,14 +202,14 @@ const make = Effect.gen(function* () {
           threads: threadIds.size,
           totals,
         }))
-        .toSorted(byTotalDesc),
+        .toSorted(byUsageDesc),
       models: [...models.values()]
         .map(({ row, totals }): ChatUsageByModel => ({
           provider: row.provider,
           model: row.model,
           totals,
         }))
-        .toSorted(byTotalDesc),
+        .toSorted(byUsageDesc),
     } satisfies ChatUsageResult;
   });
 

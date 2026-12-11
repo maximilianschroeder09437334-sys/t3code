@@ -8,7 +8,7 @@ import {
   createChatUsageAtom,
   type ChatUsageEnvironment,
 } from "@t3tools/client-runtime/state/chat-usage";
-import { formatTokens } from "@t3tools/shared/usageFormat";
+import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -88,9 +88,25 @@ export function ChatUsageSection(props: {
                 <UsageBudget {...row.budget} offerSet={row.budget.scope === "project"} />
               )}
             </View>
-            <Text className="text-base tabular-nums text-foreground">
-              {formatTokens(row.totals.totalTokens)}
-            </Text>
+            {row.totals.costUsd === undefined ? (
+              <Text className="text-base tabular-nums text-foreground">
+                {formatTokens(row.totals.totalTokens)}
+              </Text>
+            ) : (
+              <View className="items-end gap-0.5">
+                <Text className="text-base tabular-nums text-foreground">
+                  {formatUsd(row.totals.costUsd)}
+                </Text>
+                <Text className="text-sm tabular-nums text-foreground-muted">
+                  {[
+                    formatTokens(row.totals.totalTokens),
+                    row.share === null ? "" : formatPercent(row.share),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              </View>
+            )}
           </View>
         ))
       )}

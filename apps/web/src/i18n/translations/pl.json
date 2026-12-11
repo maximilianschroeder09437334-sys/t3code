@@ -3803,6 +3803,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Czat bez nazwy",
+  "ad8afad6f3eccbbc": [["shown"], " z ", ["total"], " czatów o najwyższym koszcie."],
   "20c45dd823ef97a4": [["shown"], " z ", ["total"], " czatów o największej liczbie tokenów."],
   "e28620d739dabd57": "Do zrobienia",
   "8e87a705b94895b2": "W toku",
@@ -24291,6 +24292,7 @@
   "e7bc1ae8c3cc7ad1": [["step"], ", krok ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", krok ", ["number"]],
   "2064b2fc45d83dd8": "Użycie według czatu lub projektu",
+  "d57eef71f53204b9": "Koszt",
   "091582d7b74d9daa": "Nie udało się odczytać użycia czatów.",
   "650516ef09530d3a": "Odczyt użycia czatów…",
   "c2a48fa4d4a22db4": "Brak aktywności czatów w tym okresie.",
@@ -24444,7 +24446,6 @@
   "87f5d0c61b335f38": "Zobacz użycie w ChatGPT na swoim połączonym koncie.",
   "d2ab31a194e6bdba": "Trafienie w cache",
   "f22f04439026c7a9": "Tokeny",
-  "d57eef71f53204b9": "Koszt",
   "794c799ae95f95cd": "Bez ceny",
   "ccc3d1ee721610e0": "Za 1M tokenów",
   "b3f11f03195b5d6b": "Tygodniowy",

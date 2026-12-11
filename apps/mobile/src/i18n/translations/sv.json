@@ -7739,6 +7739,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Namnlös chatt",
+  "ad8afad6f3eccbbc": ["Visar de ", ["shown"], " av ", ["total"], " chattar med högst kostnad."],
   "20c45dd823ef97a4": ["Visar de ", ["shown"], " av ", ["total"], " chattar med flest tokens."],
   "e28620d739dabd57": "Att göra",
   "8e87a705b94895b2": "Pågår",
@@ -11553,8 +11554,8 @@
   "bde59a7ecad9c8c8": ["”", ["title"], "” finns på en annan dator. Ta bort den ur meddelandet."],
   "2aa28e02cbad5de1": "Tråden kunde inte sparas i utkorgen.",
   "e5a6480346fec1d3": "Välj en basgren innan du skapar en worktree.",
-  "f2061614fc65be1a": ["Anslut till ", ["environmentLabel"], " för att starta en tråd."],
   "e0185809279ac3a2": "Lägg till ett projekt för att starta en tråd.",
+  "f2061614fc65be1a": ["Anslut till ", ["environmentLabel"], " för att starta en tråd."],
   "cca86cbd3fd1cdd0": ["Inga trådar matchar ”", ["value"], "”."],
   "c1e8586a2cc93954": "Inget på Hem just nu.",
   "167d7aea3979c807": "Markera alla blockerade frågor som lästa",

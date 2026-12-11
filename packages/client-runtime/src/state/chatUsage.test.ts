@@ -102,6 +102,34 @@ describe("chatUsageRows", () => {
     expect(chatUsageHint([capped, remote])).toBe("Showing top 3 of 10 chats by tokens.");
   });
 
+  it("ranks priced rows by cost and gives each its share of the period's cost", () => {
+    const priced = (totalTokens: number, costUsd?: number): ChatUsageTotals => ({
+      ...totals(totalTokens),
+      ...(costUsd === undefined ? {} : { costUsd }),
+    });
+    const part = {
+      ...local,
+      usage: {
+        ...usage(
+          [
+            { threadId: "big", projectId: "p1", title: "Cached", totals: priced(900, 1) },
+            { threadId: "dear", projectId: "p1", title: "Dear", totals: priced(100, 3) },
+            { threadId: "free", projectId: "p1", title: "Unpriced", totals: priced(500) },
+          ],
+          [{ projectId: "p1", title: "Alpha", threads: 3, totals: priced(1500, 4) }],
+        ),
+        threadCount: 9,
+      },
+    };
+    expect(chatUsageRows([part], "chat").map((row) => [row.title, row.share])).toEqual([
+      ["Dear", 0.75],
+      ["Cached", 0.25],
+      ["Unpriced", null],
+    ]);
+    expect(chatUsageRows([part], "project").map((row) => row.share)).toEqual([1]);
+    expect(chatUsageHint([part])).toBe("Showing top 3 of 9 chats by cost.");
+  });
+
   it("lists projects with their chat count", () => {
     expect(chatUsageRows([local, remote], "project").map((row) => [row.title, row.detail])).toEqual(
       [

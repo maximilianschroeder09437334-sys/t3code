@@ -3187,6 +3187,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Unbenannter Chat",
+  "ad8afad6f3eccbbc": ["Die ", ["shown"], " teuersten von ", ["total"], " Chats nach Kosten."],
   "20c45dd823ef97a4": ["Die ", ["shown"], " größten von ", ["total"], " Chats nach Tokens."],
   "e28620d739dabd57": "Offen",
   "8e87a705b94895b2": "Läuft",
@@ -22710,6 +22711,7 @@
   "e7bc1ae8c3cc7ad1": [["step"], ", Schritt ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", Schritt ", ["number"]],
   "2064b2fc45d83dd8": "Nutzung nach Chat oder Projekt",
+  "d57eef71f53204b9": "Kosten",
   "091582d7b74d9daa": "Die Chat-Nutzung konnte nicht gelesen werden.",
   "650516ef09530d3a": "Chat-Nutzung wird gelesen…",
   "c2a48fa4d4a22db4": "Keine Chat-Aktivität in diesem Zeitraum.",
@@ -22863,7 +22865,6 @@
   "87f5d0c61b335f38": "Nutzung in ChatGPT mit deinem verbundenen Konto ansehen.",
   "d2ab31a194e6bdba": "Cache-Treffer",
   "f22f04439026c7a9": "Tokens",
-  "d57eef71f53204b9": "Kosten",
   "794c799ae95f95cd": "Ohne Preis",
   "ccc3d1ee721610e0": "Pro 1 Mio. Tokens",
   "b3f11f03195b5d6b": "Wöchentlich",

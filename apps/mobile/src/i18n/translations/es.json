@@ -7800,6 +7800,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Chat sin título",
+  "ad8afad6f3eccbbc": ["Los ", ["shown"], " chats con más coste de ", ["total"], "."],
   "20c45dd823ef97a4": ["Los ", ["shown"], " chats con más tokens de ", ["total"], "."],
   "e28620d739dabd57": "Por hacer",
   "8e87a705b94895b2": "En curso",
@@ -11646,8 +11647,8 @@
   "bde59a7ecad9c8c8": ["«", ["title"], "» está en otro equipo. Quítalo del mensaje."],
   "2aa28e02cbad5de1": "No se pudo guardar el hilo en la bandeja de salida.",
   "e5a6480346fec1d3": "Elige una rama base antes de crear un worktree.",
-  "f2061614fc65be1a": ["Conéctate a ", ["environmentLabel"], " para iniciar un hilo."],
   "e0185809279ac3a2": "Añade un proyecto para iniciar un hilo.",
+  "f2061614fc65be1a": ["Conéctate a ", ["environmentLabel"], " para iniciar un hilo."],
   "cca86cbd3fd1cdd0": ["Ningún hilo coincide con «", ["value"], "»."],
   "c1e8586a2cc93954": "Ahora mismo no hay nada en Inicio.",
   "167d7aea3979c807": "Marcar como leídas todas las preguntas bloqueadas",

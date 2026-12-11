@@ -8550,6 +8550,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Czat bez nazwy",
+  "ad8afad6f3eccbbc": [["shown"], " z ", ["total"], " czatów o najwyższym koszcie."],
   "20c45dd823ef97a4": [["shown"], " z ", ["total"], " czatów o największej liczbie tokenów."],
   "e28620d739dabd57": "Do zrobienia",
   "8e87a705b94895b2": "W toku",
@@ -12646,8 +12647,8 @@
   "bde59a7ecad9c8c8": ["„", ["title"], "” jest na innym komputerze. Usuń to z wiadomości."],
   "2aa28e02cbad5de1": "Nie udało się zapisać wątku w skrzynce nadawczej.",
   "e5a6480346fec1d3": "Wybierz gałąź bazową przed utworzeniem worktree.",
-  "f2061614fc65be1a": ["Połącz się z ", ["environmentLabel"], ", aby rozpocząć wątek."],
   "e0185809279ac3a2": "Dodaj projekt, aby rozpocząć wątek.",
+  "f2061614fc65be1a": ["Połącz się z ", ["environmentLabel"], ", aby rozpocząć wątek."],
   "cca86cbd3fd1cdd0": ["Brak wątków pasujących do „", ["value"], "”."],
   "c1e8586a2cc93954": "Na stronie głównej nic teraz nie ma.",
   "167d7aea3979c807": "Oznacz wszystkie zablokowane prośby jako przeczytane",

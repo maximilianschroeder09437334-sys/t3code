@@ -3182,6 +3182,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Discussion sans titre",
+  "ad8afad6f3eccbbc": ["Les ", ["shown"], " chats les plus coûteux sur ", ["total"], "."],
   "20c45dd823ef97a4": [
     "Les ",
     ["shown"],
@@ -22759,6 +22760,7 @@
   "e7bc1ae8c3cc7ad1": [["step"], ", étape ", ["number"], ", ", ["summary"]],
   "714f828e9d55616b": [["step"], ", étape ", ["number"]],
   "2064b2fc45d83dd8": "Utilisation par discussion ou projet",
+  "d57eef71f53204b9": "Coût",
   "091582d7b74d9daa": "Impossible de lire l'utilisation des discussions.",
   "650516ef09530d3a": "Lecture de l'utilisation des discussions…",
   "c2a48fa4d4a22db4": "Aucune activité de discussion sur cette période.",
@@ -22912,7 +22914,6 @@
   "87f5d0c61b335f38": "Consultez l’utilisation dans ChatGPT avec votre compte connecté.",
   "d2ab31a194e6bdba": "Succès de cache",
   "f22f04439026c7a9": "Tokens",
-  "d57eef71f53204b9": "Coût",
   "794c799ae95f95cd": "Sans prix",
   "ccc3d1ee721610e0": "Pour 1 M de tokens",
   "b3f11f03195b5d6b": "Hebdomadaire",

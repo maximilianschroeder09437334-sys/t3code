@@ -12,6 +12,8 @@ export const ChatUsageTotals = Schema.Struct({
   /** Provider turns that reported usage; turns with none are counted apart, not as zero. */
   turns: NonNegativeInt,
   unreportedTurns: NonNegativeInt,
+  /** API list price of the models the rate table knows; absent when none is priced or from older servers. */
+  costUsd: Schema.optional(Schema.Number),
 });
 export type ChatUsageTotals = typeof ChatUsageTotals.Type;
 
@@ -61,7 +63,7 @@ export type ChatUsageInput = typeof ChatUsageInput.Type;
 
 export const ChatUsage = Schema.Struct({
   readAt: Schema.String,
-  /** Sorted by total tokens, largest first. */
+  /** Sorted by cost, then total tokens, largest first. */
   threads: Schema.Array(ChatUsageByThread),
   /** All threads with usage, before `threadLimit`. */
   threadCount: NonNegativeInt,

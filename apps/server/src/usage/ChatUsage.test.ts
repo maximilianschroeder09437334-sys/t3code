@@ -5,8 +5,22 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ChatUsage from "./ChatUsage.ts";
+import * as UsageService from "./UsageService.ts";
 
-const layer = ChatUsage.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+/** Prices "gpt" at $1 per 1000 tokens and leaves every other model unpriced. */
+const layer = ChatUsage.layer.pipe(
+  Layer.provideMerge(
+    Layer.mock(UsageService.UsageService)({
+      priceModelTokens: (rows) =>
+        Effect.succeed(
+          rows.map((row) =>
+            row.model === "gpt" ? (row.inputTokens + row.outputTokens) / 1000 : null,
+          ),
+        ),
+    }),
+  ),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+);
 
 interface SeedTurn {
   readonly id: string;
@@ -173,8 +187,12 @@ it.layer(layer)("ChatUsage", (it) => {
         totalTokens: 2150,
         turns: 3,
         unreportedTurns: 0,
+        // Only the priced model counts toward cost; the unpriced one adds nothing.
+        costUsd: 0.35,
       });
       assert.strictEqual(all.threads[2]?.totals.unreportedTurns, 2);
+      assert.closeTo(all.projects[0]?.totals.costUsd ?? 0, 0.46, 1e-9);
+      assert.isUndefined(all.models.find((model) => model.model === "opus")?.totals.costUsd);
       assert.strictEqual(all.threadCount, 3);
       assert.deepStrictEqual(
         all.projects.map((project) => [project.title, project.threads, project.totals.totalTokens]),
@@ -185,9 +203,10 @@ it.layer(layer)("ChatUsage", (it) => {
       );
       assert.deepStrictEqual(
         all.models.map((model) => [model.provider, model.model, model.totals.totalTokens]),
+        // Cost ranks first, so the priced model leads the larger unpriced one.
         [
-          ["claude", "opus", 1800],
           ["codex", "gpt", 460],
+          ["claude", "opus", 1800],
           ["codex", "unknown", 0],
         ],
       );

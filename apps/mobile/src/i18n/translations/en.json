@@ -7667,6 +7667,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Untitled chat",
+  "ad8afad6f3eccbbc": ["Showing top ", ["shown"], " of ", ["total"], " chats by cost."],
   "20c45dd823ef97a4": ["Showing top ", ["shown"], " of ", ["total"], " chats by tokens."],
   "e28620d739dabd57": "To do",
   "8e87a705b94895b2": "Running",
@@ -11449,8 +11450,8 @@
   "bde59a7ecad9c8c8": ["\"", ["title"], "\" is on another machine. Remove it from the message."],
   "2aa28e02cbad5de1": "The thread could not be saved to the outbox.",
   "e5a6480346fec1d3": "Choose a base branch before creating a worktree.",
-  "f2061614fc65be1a": ["Connect to ", ["environmentLabel"], " to start a thread."],
   "e0185809279ac3a2": "Add a project to start a thread.",
+  "f2061614fc65be1a": ["Connect to ", ["environmentLabel"], " to start a thread."],
   "cca86cbd3fd1cdd0": ["No threads matching \"", ["value"], "\"."],
   "c1e8586a2cc93954": "Nothing on Home right now.",
   "167d7aea3979c807": "Mark all blocked asks as read",

@@ -43,8 +43,8 @@ const weeklyWindow = {
 
 /** Prices 1000 tokens at $1, so 12 500 tokens fill 1% of Claude Max 5x's $1250 week. */
 const layerUsage = Layer.mock(UsageService.UsageService)({
-  estimateCostUsd: (rows) =>
-    Effect.succeed(rows.reduce((sum, row) => sum + (row.inputTokens + row.outputTokens) / 1000, 0)),
+  priceModelTokens: (rows) =>
+    Effect.succeed(rows.map((row) => (row.inputTokens + row.outputTokens) / 1000)),
 });
 
 const layerFor = (
@@ -53,8 +53,8 @@ const layerFor = (
   usageEstimatePlans: Record<string, string> = {},
 ) =>
   UsageBudgetService.layer.pipe(
-    Layer.provideMerge(usageLayer),
     Layer.provideMerge(ChatUsage.layer),
+    Layer.provideMerge(usageLayer),
     Layer.provideMerge(
       Layer.mock(ProviderRegistry.ProviderRegistry)({
         getProviders: Effect.succeed([claude(weeklyWindow)]),

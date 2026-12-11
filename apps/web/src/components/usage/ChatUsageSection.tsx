@@ -8,7 +8,7 @@ import {
   createChatUsageAtom,
   type ChatUsageEnvironment,
 } from "@t3tools/client-runtime/state/chat-usage";
-import { formatCount, formatTokens } from "@t3tools/shared/usageFormat";
+import { formatCount, formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { useState } from "react";
 
 import { serverEnvironment } from "../../state/server";
@@ -36,6 +36,7 @@ export function ChatUsageSection({
   const rows = chatUsageRows(parts, by, resolveMessage);
   const hint = chatUsageHint(parts, resolveMessage);
   const shown = expanded ? rows : rows.slice(0, CHAT_USAGE_PREVIEW_ROWS);
+  const priced = rows.some((row) => row.totals.costUsd !== undefined);
 
   return (
     <section className="flex flex-col gap-3">
@@ -72,15 +73,16 @@ export function ChatUsageSection({
             <th className="hidden py-2 pl-6 font-normal sm:table-cell">
               <T>Turns</T>
             </th>
-            <th className="py-2 pr-2 pl-6 font-normal">
+            <th className={priced ? "py-2 pl-6 font-normal" : "py-2 pr-2 pl-6 font-normal"}>
               <T>Tokens</T>
             </th>
+            {priced ? <th className="py-2 pr-2 pl-6 font-normal">{gt`Cost`}</th> : null}
           </tr>
         </thead>
         <tbody>
           {shown.length === 0 ? (
             <tr>
-              <td colSpan={3} className="py-6 text-center text-muted-foreground">
+              <td colSpan={priced ? 4 : 3} className="py-6 text-center text-muted-foreground">
                 {failed
                   ? gt`Chat usage could not be read.`
                   : waiting
@@ -116,9 +118,19 @@ export function ChatUsageSection({
                 <td className="hidden py-2.5 pl-6 sm:table-cell">
                   {row.other ? "" : formatCount(row.totals.turns)}
                 </td>
-                <td className="py-2.5 pr-2 pl-6 text-foreground">
+                <td className={priced ? "py-2.5 pl-6" : "py-2.5 pr-2 pl-6 text-foreground"}>
                   {formatTokens(row.totals.totalTokens)}
                 </td>
+                {priced ? (
+                  <td className="py-2.5 pr-2 pl-6 text-foreground">
+                    {row.totals.costUsd === undefined ? "" : formatUsd(row.totals.costUsd)}
+                    {row.share === null ? null : (
+                      <div className="text-xs text-muted-foreground">
+                        {formatPercent(row.share)}
+                      </div>
+                    )}
+                  </td>
+                ) : null}
               </tr>
             ))
           )}
