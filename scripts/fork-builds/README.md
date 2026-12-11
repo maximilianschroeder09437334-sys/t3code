@@ -37,9 +37,10 @@ Settings (env, forwarded into WSL by `wslenv.sh`):
 - `machine-guard.py`: a free claim does not prove a free machine (11 Dec 2026: an emulator kept running after
   its claim was released, an APK build then grew WSL to 31 GB and a Pipeline leg died with WinError 1455).
   `all.sh` (before and after the claim), `test-wait.sh` and `d232-ab-wait.sh` refuse (exit 2, retried) while
-  Windows free commit memory is below `T3_GUARD_COMMIT_MIN_GB` (36 / 16 / 12) or the GPU is above
+  Windows free commit memory is below `T3_GUARD_COMMIT_MIN_GB` (20 / 16 / 12; 36 was never reached on an idle PC) or the GPU is above
   `T3_GUARD_GPU_UTIL_MAX` (30 %). WSL keeps its page cache after a build
-  (vmmemWSL stayed at 16 GB), so `all.sh` and `test-wait.sh` run `wsl-drop-cache.sh` as root on exit.
+  (vmmemWSL stayed at 16 GB), so `all.sh` drops it every 2 min during the build, and `all.sh` and `test-wait.sh` run
+  `wsl-drop-cache.sh` as root on exit.
 - `test.sh <sha> [work] [paths]` (WSL) / `test-wait.sh` (Git Bash, under a claim): unit tests at the build SHA.
 - `compare-config.py a.apk b.apk`: relay + Clerk public config identical in two APKs.
 

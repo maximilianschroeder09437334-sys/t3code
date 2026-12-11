@@ -13,8 +13,11 @@ owner="${CLAIM_OWNER:-T3 next features apk}"
 guard="$HERE/machine-guard.py"
 python "$guard" || { echo "GUARD REFUSED"; exit 2; }
 python "$tool" try --owner "$owner" --what "${T3_APK_LABEL:-} APK build" --eta-min "${CLAIM_ETA_MIN:-35}" --heavy || { echo "CLAIM REFUSED"; exit 2; }
-trap 'wsl.exe -u root -e sh "$WSL_HERE/wsl-drop-cache.sh"; python "$tool" release --owner "$owner"' EXIT
+trap 'kill "${dropper:-}" 2> /dev/null; wsl.exe -u root -e sh "$WSL_HERE/wsl-drop-cache.sh"; python "$tool" release --owner "$owner"' EXIT
 python "$guard" || { echo "GUARD REFUSED"; exit 2; }
+# Keep vmmemWSL small during the build: drop the WSL page cache every 2 min (it grew to 31 GB on 11 Dec).
+(while :; do sleep 120; wsl.exe -u root -e sh "$WSL_HERE/wsl-drop-cache.sh" > /dev/null 2>&1; done) &
+dropper=$!
 out="$(wsl.exe -e bash -l "$WSL_HERE/build.sh" fetch "$1" $2)"
 echo "$out"
 echo "$out" | grep -q "^step=fetch exit=0 " || { echo "FAILED at fetch"; exit 1; }

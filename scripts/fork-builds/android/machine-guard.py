@@ -5,7 +5,7 @@ claim while the leg process was still running; WSL grew to 31 GB, Windows ran ou
 leg died with WinError 1455 (paging file too small). The claim alone does not prove the machine is free, so this
 guard measures it: free commit memory and GPU load (a Pipeline leg keeps the GPU busy).
 
-Env: T3_GUARD_COMMIT_MIN_GB (default 36: WSL build peak ~31 GB + margin), T3_GUARD_GPU_UTIL_MAX (default 30 %),
+Env: T3_GUARD_COMMIT_MIN_GB (default 20: idle PC has ~22 GB; a Pipeline leg drops it to 6-16), T3_GUARD_GPU_UTIL_MAX (default 30 %),
 T3_GUARD_SAMPLES (GPU samples 1 s apart, default 5; all must be at or below the max). T3_GUARD_SKIP=1 skips (tests).
 """
 import ctypes
@@ -63,7 +63,7 @@ def main():
     if os.environ.get("T3_GUARD_SKIP") == "1":
         print("GUARD skipped (T3_GUARD_SKIP=1)")
         return 0
-    need = float(os.environ.get("T3_GUARD_COMMIT_MIN_GB", "36"))
+    need = float(os.environ.get("T3_GUARD_COMMIT_MIN_GB", "20"))
     gpu_max = int(os.environ.get("T3_GUARD_GPU_UTIL_MAX", "30"))
     samples = int(os.environ.get("T3_GUARD_SAMPLES", "5"))
     avail, limit, phys = commit_gb()
