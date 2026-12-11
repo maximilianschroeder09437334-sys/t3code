@@ -25,6 +25,7 @@ import { View } from "react-native";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { cn } from "../../lib/cn";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -198,13 +199,14 @@ function BudgetMeter(props: {
       <View className="flex-row items-baseline justify-between gap-3">
         <Text className="text-sm text-foreground">{label}</Text>
         <Text
-          className={
+          className={cn(
+            "min-w-0 shrink text-right text-sm tabular-nums",
             summary.level === "over"
-              ? "text-sm font-t3-medium tabular-nums text-danger-foreground"
+              ? "font-t3-medium text-danger-foreground"
               : summary.level === "near"
-                ? "text-sm font-t3-medium tabular-nums text-warning-foreground"
-                : "text-sm tabular-nums text-foreground-muted"
-          }
+                ? "font-t3-medium text-warning-foreground"
+                : "text-foreground-muted",
+          )}
         >
           {text}
           {summary.level === "over" ? gt` · over` : summary.level === "near" ? gt` · near` : ""}

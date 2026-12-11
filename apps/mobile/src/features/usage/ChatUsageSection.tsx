@@ -93,7 +93,7 @@ export function ChatUsageSection(props: {
                 {formatTokens(row.totals.totalTokens)}
               </Text>
             ) : (
-              <View className="items-end gap-0.5">
+              <View className="shrink-0 items-end gap-0.5">
                 <Text className="text-base tabular-nums text-foreground">
                   {formatUsd(row.totals.costUsd)}
                 </Text>
