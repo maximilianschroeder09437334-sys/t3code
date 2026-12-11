@@ -9,8 +9,12 @@ export MSYS2_ARG_CONV_EXCL='*'
 source "$(dirname "$0")/wslenv.sh"
 tool="${COMPUTE_CLAIM:-$USERPROFILE/.codex/guidance/global/tools/compute_claim.py}"
 owner="${CLAIM_OWNER:-T3 next features apk}"
+# A free claim does not prove a free machine (11 Dec q23 crash): measure commit memory before and after claiming.
+guard="$HERE/machine-guard.py"
+python "$guard" || { echo "GUARD REFUSED"; exit 2; }
 python "$tool" try --owner "$owner" --what "${T3_APK_LABEL:-} APK build" --eta-min "${CLAIM_ETA_MIN:-35}" --heavy || { echo "CLAIM REFUSED"; exit 2; }
-trap 'python "$tool" release --owner "$owner"' EXIT
+trap 'wsl.exe -u root -e sh "$WSL_HERE/wsl-drop-cache.sh"; python "$tool" release --owner "$owner"' EXIT
+python "$guard" || { echo "GUARD REFUSED"; exit 2; }
 out="$(wsl.exe -e bash -l "$WSL_HERE/build.sh" fetch "$1" $2)"
 echo "$out"
 echo "$out" | grep -q "^step=fetch exit=0 " || { echo "FAILED at fetch"; exit 1; }

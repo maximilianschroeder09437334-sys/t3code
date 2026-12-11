@@ -34,6 +34,12 @@ Settings (env, forwarded into WSL by `wslenv.sh`):
   one compute claim (`compute_claim.py`, released on exit). `build-wait.sh` retries `all.sh` every 3 min while
   the claim is refused or DaVinci Resolve runs: Pipeline runs get the machine first (D28). `GIVEUP_EPOCH` sets
   an optional deadline.
+- `machine-guard.py`: a free claim does not prove a free machine (11 Dec 2026: a Pipeline leg released its claim
+  while still running, an APK build took it 4 s later, WSL grew to 31 GB and the leg died with WinError 1455).
+  `all.sh` (before and after the claim), `test-wait.sh` and `d232-ab-wait.sh` refuse (exit 2, retried) while
+  Windows free commit memory is below `T3_GUARD_COMMIT_MIN_GB` (36 / 16 / 12) or the GPU is above
+  `T3_GUARD_GPU_UTIL_MAX` (30 %). WSL keeps its page cache after a build
+  (vmmemWSL stayed at 16 GB), so `all.sh` and `test-wait.sh` run `wsl-drop-cache.sh` as root on exit.
 - `test.sh <sha> [work] [paths]` (WSL) / `test-wait.sh` (Git Bash, under a claim): unit tests at the build SHA.
 - `compare-config.py a.apk b.apk`: relay + Clerk public config identical in two APKs.
 

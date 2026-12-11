@@ -10,11 +10,12 @@ tool="${COMPUTE_CLAIM:-$USERPROFILE/.codex/guidance/global/tools/compute_claim.p
 owner="${CLAIM_OWNER:-T3 next features apk}"
 while :; do
   if [ -n "${GIVEUP_EPOCH:-}" ] && [ "$(date +%s)" -ge "$GIVEUP_EPOCH" ]; then echo GIVEUP; exit 3; fi
-  if ! tasklist //FI "IMAGENAME eq Resolve.exe" | grep -qi resolve.exe; then
+  if ! MSYS2_ARG_CONV_EXCL= tasklist //FI "IMAGENAME eq Resolve.exe" | grep -qi resolve.exe \
+    && T3_GUARD_COMMIT_MIN_GB="${T3_GUARD_COMMIT_MIN_GB:-16}" python "$HERE/machine-guard.py"; then
     python "$tool" try --owner "$owner" --what "APK unit tests" --eta-min 10 --heavy > /dev/null && break
   fi
   echo "waiting $(date +%H:%M)"
   sleep 180
 done
-trap 'python "$tool" release --owner "$owner"' EXIT
+trap 'wsl.exe -u root -e sh "/mnt/c${HERE#C:}/wsl-drop-cache.sh"; python "$tool" release --owner "$owner"' EXIT
 wsl.exe -e bash -l "/mnt/c${HERE#C:}/test.sh" "$@"

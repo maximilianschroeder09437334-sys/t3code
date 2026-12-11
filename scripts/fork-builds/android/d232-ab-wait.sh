@@ -13,6 +13,8 @@ while :; do
   if [ $ok = 0 ]; then
     py -3.11 -B "$G/maxi_home.py" gate --away-min 20 > /dev/null 2>&1 && ok=1
   fi
+  # Emulator needs ~6.5 GB commit; a free claim does not prove a free machine (11 Dec q23 crash).
+  [ $ok = 1 ] && ! T3_GUARD_COMMIT_MIN_GB="${T3_GUARD_COMMIT_MIN_GB:-12}" python "$(dirname "$0")/machine-guard.py" && ok=0
   if [ $ok = 1 ]; then
     python "$G/compute_claim.py" try --owner "$owner" --what "emulator A/B (D232)" --eta-min "${CLAIM_ETA_MIN:-75}" --heavy
     if [ $? = 0 ]; then echo CLAIMED; exit 0; fi
