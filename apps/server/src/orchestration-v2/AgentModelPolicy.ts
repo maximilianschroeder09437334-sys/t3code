@@ -48,12 +48,14 @@ function advertisedModels(selection: Selection, provider: Provider) {
   );
 }
 
+// OpenCode names its reasoning level "variant" (packages/provider-opencode status.ts) and sets no role.
+const REASONING_EFFORT_IDS = ["reasoningEffort", "effort", "thought_level", "variant"];
+
 function reasoningEffortDescriptor(descriptors: ReadonlyArray<ProviderOptionDescriptor>) {
   return descriptors.find(
     (descriptor): descriptor is SelectProviderOptionDescriptor =>
       descriptor.type === "select" &&
-      (descriptor.role === "reasoning" ||
-        ["reasoningEffort", "effort", "thought_level"].includes(descriptor.id)),
+      (descriptor.role === "reasoning" || REASONING_EFFORT_IDS.includes(descriptor.id)),
   );
 }
 

@@ -43,6 +43,49 @@ it("requires an explicit supported provider, model and effort, and allows any ad
   assert.isNotNull(agentModelPolicy({ ...base, provider: undefined }));
 });
 
+it("accepts an agent-created OpenCode child whose effort is its role-less variant option", () => {
+  const openCode = {
+    instanceId: "localqwen",
+    models: [
+      {
+        slug: "localqwen/qwen",
+        name: "Qwen",
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "variant",
+              label: "Reasoning",
+              type: "select",
+              options: [{ id: "t3:default" }, { id: "high" }],
+              currentValue: "t3:default",
+            },
+            { id: "agent", label: "Agent", type: "select", options: [{ id: "build" }] },
+          ],
+        },
+      },
+    ],
+  } as unknown as ServerProvider;
+  const pick = { instanceId: "localqwen", model: "localqwen/qwen" };
+  assert.isNull(
+    agentModelPolicy({
+      provider: openCode,
+      selection: {
+        ...pick,
+        options: [
+          { id: "agent", value: "build" },
+          { id: "variant", value: "high" },
+        ],
+      },
+    }),
+  );
+  assert.isNotNull(
+    agentModelPolicy({
+      provider: openCode,
+      selection: { ...pick, options: [{ id: "agent", value: "build" }] },
+    }),
+  );
+});
+
 it("rejects ambiguous model aliases rather than selecting a potentially unsafe model", () => {
   const collision = {
     ...provider,
