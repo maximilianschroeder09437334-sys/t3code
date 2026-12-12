@@ -194,7 +194,9 @@ function BudgetMeter(props: {
   const fill = summary.ratio === null ? 0 : Math.min(100, Math.round(summary.ratio * 100));
   const label =
     props.limit === null ? gt`Usage` : props.scope === "thread" ? gt`Budget` : gt`Weekly budget`;
-  const text = [summary.text, summary.detail].filter(Boolean).join(" · ");
+  // Non-breaking spaces keep "· this week" together, so a narrow row wraps before it, not inside it.
+  const detail = summary.detail ? summary.detail.replace(/ /g, " ") : summary.detail;
+  const text = [summary.text, detail].filter(Boolean).join(" · ");
   return (
     <View className="gap-1">
       {/* Wraps the summary onto its own left-aligned line when a narrow row cannot fit both. */}
