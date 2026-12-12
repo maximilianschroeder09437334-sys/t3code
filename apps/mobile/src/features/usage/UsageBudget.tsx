@@ -154,7 +154,8 @@ function UsageBudgetBody(props: {
           }}
         />
       ) : canWrite ? (
-        <View className="flex-row items-center gap-2">
+        // -ml-5 cancels the compact text button's padding so its label lines up with the meter text.
+        <View className="-ml-5 flex-row items-center gap-2">
           <Button
             tone="text"
             size="compact"
@@ -196,16 +197,17 @@ function BudgetMeter(props: {
   const text = [summary.text, summary.detail].filter(Boolean).join(" · ");
   return (
     <View className="gap-1">
-      <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="text-sm text-foreground">{label}</Text>
+      {/* Wraps the summary onto its own left-aligned line when a narrow row cannot fit both. */}
+      <View className="flex-row flex-wrap items-baseline justify-between gap-x-3">
+        <Text className="text-sm text-foreground-muted">{label}</Text>
         <Text
           className={cn(
-            "min-w-0 shrink text-right text-sm tabular-nums",
+            "max-w-full text-sm tabular-nums",
             summary.level === "over"
               ? "font-t3-medium text-danger-foreground"
               : summary.level === "near"
                 ? "font-t3-medium text-warning-foreground"
-                : "text-foreground-muted",
+                : "text-foreground",
           )}
         >
           {text}
