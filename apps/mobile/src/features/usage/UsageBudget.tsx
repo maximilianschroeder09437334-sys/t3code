@@ -154,8 +154,8 @@ function UsageBudgetBody(props: {
           }}
         />
       ) : canWrite ? (
-        // -ml-5 cancels the compact text button's padding so its label lines up with the meter text.
-        <View className="-ml-5 flex-row items-center gap-2">
+        // -ml-3.5 offsets the compact text button so its label starts at the row title (measured on Android).
+        <View className="-ml-3.5 flex-row items-center gap-2">
           <Button
             tone="text"
             size="compact"
