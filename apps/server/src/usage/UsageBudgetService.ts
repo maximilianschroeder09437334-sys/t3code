@@ -250,16 +250,9 @@ const make = Effect.gen(function* () {
         reads.set(since, read);
       }
       const driver = DRIVER_KIND[provider];
-      const costUsd = yield* usage.estimateCostUsd(
-        read.models
-          .filter((row) => row.provider === driver)
-          .map((row) => ({
-            model: row.model,
-            inputTokens: row.totals.inputTokens,
-            cachedInputTokens: row.totals.cachedInputTokens,
-            outputTokens: row.totals.outputTokens,
-          })),
-      );
+      const costUsd = read.models
+        .filter((row) => row.provider === driver)
+        .reduce((sum, row) => sum + (row.totals.costUsd ?? 0), 0);
       byProvider.push({
         provider,
         usedPercent: round2((costUsd / limit.usdPerWindow) * 100),

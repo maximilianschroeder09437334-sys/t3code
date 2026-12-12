@@ -928,8 +928,8 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
-  Layer.provideMerge(layerUsage),
   Layer.provideMerge(ChatUsage.layer),
+  Layer.provideMerge(layerUsage),
   Layer.provideMerge(UsageLimitHistory.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.

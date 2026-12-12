@@ -312,8 +312,10 @@ export class UsageService extends Context.Service<
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
-    /** API-priced USD of token totals per model; a model with no known rate adds nothing. */
-    readonly estimateCostUsd: (rows: ReadonlyArray<ModelTokenUsage>) => Effect.Effect<number>;
+    /** API-priced USD of each row's token totals; null for a model with no known rate. */
+    readonly priceModelTokens: (
+      rows: ReadonlyArray<ModelTokenUsage>,
+    ) => Effect.Effect<ReadonlyArray<number | null>>;
   }
 >()("t3/usage/UsageService") {}
 
@@ -678,17 +680,17 @@ export const make = Effect.gen(function* () {
     Effect.withSpan("UsageService.refreshRates"),
   );
 
-  const estimateCostUsd = Effect.fn("UsageService.estimateCostUsd")(function* (
+  const priceModelTokens = Effect.fn("UsageService.priceModelTokens")(function* (
     rows: ReadonlyArray<ModelTokenUsage>,
   ) {
+    if (rows.length === 0) return [];
     yield* ensureRates(false);
     const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => null));
     const overrides = createOverrideRateTable(settings?.usagePriceOverrides ?? {});
-    let total = 0;
-    for (const row of rows) {
+    return rows.map((row) => {
       // Cache writes are not reported per chat, so they price as plain input.
       const cachedInputTokens = Math.min(row.cachedInputTokens, row.inputTokens);
-      total += priceUsage(
+      const priced = priceUsage(
         rates,
         {
           model: row.model,
@@ -700,12 +702,14 @@ export const make = Effect.gen(function* () {
             reasoningTokens: 0,
           },
           speed: "standard",
+          // Totals sum many requests of unknown size, so price at the base context tier.
+          modelCalls: Number.POSITIVE_INFINITY,
           reportedCostUsd: null,
         },
         overrides,
-      ).costUsd;
-    }
-    return total;
+      );
+      return priced.costSource === "unpriced" ? null : priced.costUsd;
+    });
   });
 
   const readSettings = settingsService.getSettings.pipe(
@@ -2429,7 +2433,7 @@ export const make = Effect.gen(function* () {
     return summary;
   });
 
-  return { readSummary, refreshRates, estimateCostUsd, awaitPersisted } as const;
+  return { readSummary, refreshRates, priceModelTokens, awaitPersisted } as const;
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

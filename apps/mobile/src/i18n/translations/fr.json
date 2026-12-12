@@ -7847,6 +7847,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Discussion sans titre",
+  "ad8afad6f3eccbbc": ["Les ", ["shown"], " chats les plus coûteux sur ", ["total"], "."],
   "20c45dd823ef97a4": [
     "Les ",
     ["shown"],
@@ -11702,8 +11703,8 @@
   "bde59a7ecad9c8c8": ["« ", ["title"], " » est sur une autre machine. Retirez-le du message."],
   "2aa28e02cbad5de1": "Le fil n'a pas pu être enregistré dans la boîte d'envoi.",
   "e5a6480346fec1d3": "Choisissez une branche de base avant de créer un worktree.",
-  "f2061614fc65be1a": ["Connectez-vous à ", ["environmentLabel"], " pour démarrer un fil."],
   "e0185809279ac3a2": "Ajoutez un projet pour démarrer un fil.",
+  "f2061614fc65be1a": ["Connectez-vous à ", ["environmentLabel"], " pour démarrer un fil."],
   "cca86cbd3fd1cdd0": ["Aucun fil ne correspond à « ", ["value"], " »."],
   "c1e8586a2cc93954": "Rien sur l'accueil pour l'instant.",
   "167d7aea3979c807": "Marquer comme lues toutes les demandes bloquées",

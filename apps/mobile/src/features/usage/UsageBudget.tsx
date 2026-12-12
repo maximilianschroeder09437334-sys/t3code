@@ -25,6 +25,7 @@ import { View } from "react-native";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { cn } from "../../lib/cn";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -153,7 +154,8 @@ function UsageBudgetBody(props: {
           }}
         />
       ) : canWrite ? (
-        <View className="flex-row items-center gap-2">
+        // -ml-3.5 offsets the compact text button so its label starts at the row title (measured on Android).
+        <View className="-ml-3.5 flex-row items-center gap-2">
           <Button
             tone="text"
             size="compact"
@@ -192,19 +194,23 @@ function BudgetMeter(props: {
   const fill = summary.ratio === null ? 0 : Math.min(100, Math.round(summary.ratio * 100));
   const label =
     props.limit === null ? gt`Usage` : props.scope === "thread" ? gt`Budget` : gt`Weekly budget`;
-  const text = [summary.text, summary.detail].filter(Boolean).join(" · ");
+  // Non-breaking spaces keep "· this week" together, so a narrow row wraps before it, not inside it.
+  const detail = summary.detail ? summary.detail.replace(/ /g, " ") : summary.detail;
+  const text = [summary.text, detail].filter(Boolean).join(" · ");
   return (
     <View className="gap-1">
-      <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="text-sm text-foreground">{label}</Text>
+      {/* Wraps the summary onto its own left-aligned line when a narrow row cannot fit both. */}
+      <View className="flex-row flex-wrap items-baseline justify-between gap-x-3">
+        <Text className="text-sm text-foreground-muted">{label}</Text>
         <Text
-          className={
+          className={cn(
+            "max-w-full text-sm tabular-nums",
             summary.level === "over"
-              ? "text-sm font-t3-medium tabular-nums text-danger-foreground"
+              ? "font-t3-medium text-danger-foreground"
               : summary.level === "near"
-                ? "text-sm font-t3-medium tabular-nums text-warning-foreground"
-                : "text-sm tabular-nums text-foreground-muted"
-          }
+                ? "font-t3-medium text-warning-foreground"
+                : "text-foreground",
+          )}
         >
           {text}
           {summary.level === "over" ? gt` · over` : summary.level === "near" ? gt` · near` : ""}

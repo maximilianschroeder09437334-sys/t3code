@@ -7808,6 +7808,7 @@
     ]
   ],
   "42c5a8dc5a255fbf": "Unbenannter Chat",
+  "ad8afad6f3eccbbc": ["Die ", ["shown"], " teuersten von ", ["total"], " Chats nach Kosten."],
   "20c45dd823ef97a4": ["Die ", ["shown"], " größten von ", ["total"], " Chats nach Tokens."],
   "e28620d739dabd57": "Offen",
   "8e87a705b94895b2": "Läuft",
@@ -11676,8 +11677,8 @@
   ],
   "2aa28e02cbad5de1": "Der Thread konnte nicht im Postausgang gespeichert werden.",
   "e5a6480346fec1d3": "Wähle einen Basis-Branch, bevor du einen Worktree erstellst.",
-  "f2061614fc65be1a": ["Verbinde dich mit ", ["environmentLabel"], ", um einen Thread zu starten."],
   "e0185809279ac3a2": "Füge ein Projekt hinzu, um einen Thread zu starten.",
+  "f2061614fc65be1a": ["Verbinde dich mit ", ["environmentLabel"], ", um einen Thread zu starten."],
   "cca86cbd3fd1cdd0": ["Keine Threads passen zu „", ["value"], "“."],
   "c1e8586a2cc93954": "Gerade ist nichts auf der Startseite.",
   "167d7aea3979c807": "Alle blockierten Anfragen als gelesen markieren",

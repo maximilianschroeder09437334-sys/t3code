@@ -20,6 +20,8 @@ export interface ChatUsageRow {
   readonly title: string;
   readonly detail: string;
   readonly totals: ChatUsageTotals;
+  /** Fraction of the period's priced cost, across every environment; null when this row is unpriced. */
+  readonly share: number | null;
   /** The chat was deleted. */
   readonly deleted: boolean;
   /** Usage beyond the main agent that no chat's totals include. */
@@ -65,6 +67,14 @@ export function chatUsageRows(
   resolve: M = mFallback,
 ): readonly ChatUsageRow[] {
   const multiple = parts.length > 1;
+  // Projects list every chat, unlike the capped threads, so they sum to the period's cost.
+  const totalCostUsd = parts.reduce(
+    (sum, { usage }) =>
+      usage.projects.reduce((inner, project) => inner + (project.totals.costUsd ?? 0), sum),
+    0,
+  );
+  const shareOf = (totals: ChatUsageTotals) =>
+    totals.costUsd === undefined || totalCostUsd <= 0 ? null : totals.costUsd / totalCostUsd;
   const rows = parts.flatMap(({ environmentId, label, usage }): ChatUsageRow[] => {
     const environmentDetail = multiple ? [label] : [];
     if (by === "project") {
@@ -84,6 +94,7 @@ export function chatUsageRows(
           ...environmentDetail,
         ].join(" · "),
         totals: project.totals,
+        share: shareOf(project.totals),
         deleted: false,
         other: false,
         budget: { environmentId, scope: "project", id: project.projectId },
@@ -99,6 +110,7 @@ export function chatUsageRows(
         .filter((part) => part !== "")
         .join(" · "),
       totals: thread.totals,
+      share: shareOf(thread.totals),
       deleted: thread.deleted === true,
       other: false,
       budget: { environmentId, scope: "thread", id: thread.threadId },
@@ -120,6 +132,7 @@ export function chatUsageRows(
               turns: 0,
               unreportedTurns: 0,
             },
+            share: null,
             deleted: false,
             other: true,
             budget: null,
@@ -128,7 +141,11 @@ export function chatUsageRows(
   );
   rows.push(...otherRows);
   // Hermes lacks toSorted.
-  return [...rows].sort((a, b) => b.totals.totalTokens - a.totals.totalTokens);
+  return [...rows].sort(
+    (a, b) =>
+      (b.totals.costUsd ?? 0) - (a.totals.costUsd ?? 0) ||
+      b.totals.totalTokens - a.totals.totalTokens,
+  );
 }
 
 /** Says how many chats the per-chat list leaves out; the server caps it. */
@@ -138,9 +155,13 @@ export function chatUsageHint(
 ): string | null {
   const total = parts.reduce((sum, { usage }) => sum + usage.threadCount, 0);
   const shown = parts.reduce((sum, { usage }) => sum + usage.threads.length, 0);
-  return total > shown
-    ? resolve(msg`Showing top ${{ shown }} of ${{ total }} chats by tokens.`)
-    : null;
+  if (total <= shown) return null;
+  // Servers that price chats rank them by cost; older ones by tokens.
+  return parts.some(({ usage }) =>
+    usage.threads.some((thread) => thread.totals.costUsd !== undefined),
+  )
+    ? resolve(msg`Showing top ${{ shown }} of ${{ total }} chats by cost.`)
+    : resolve(msg`Showing top ${{ shown }} of ${{ total }} chats by tokens.`);
 }
 
 /** Per-environment chat usage for one period; the key is the JSON of `{ environments, input }`. */
