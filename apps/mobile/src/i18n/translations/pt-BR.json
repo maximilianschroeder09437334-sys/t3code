@@ -13268,6 +13268,12 @@
   ],
   "2b32ca48c990923c": "Adicionar uma nota (opcional)",
   "f0974c4ebb196184": "Digite sua resposta",
+  "5b956d77fb395352": "em um ponto de salvamento",
+  "b137768120a35ac9": "ainda sem resposta",
+  "3facc3033b54e28f": ["disse ", ["time"]],
+  "bbb8811e0d5bb6e2": ["~", ["minutes"], " min (", ["time"], ")"],
+  "dab428c18d6b9ec6": "Todas as threads estão em um ponto de salvamento",
+  "84faa07c741d3c96": ["Aguardando ", ["count"], " de ", ["total"], " threads"],
   "b19faa36e13a3a85": "O T3 está atualizando, volta em cerca de 1 min",
   "74386d68aa0f1942": ["O T3 está atualizando, volta ~", ["safeUpdateClockLabel"]],
   "1f983cd6158a6175": "Não reabra o T3 no PC. Ele reabre sozinho.",
@@ -13778,6 +13784,7 @@
     }
   ],
   "847f92938231989c": "O T3 reinicia quando as threads chegarem a um ponto de salvamento",
+  "e20f32be9feb794e": "Atualização do T3",
   "e59368d09e0a8667": "Uma atualização já está em andamento. O T3 reinicia quando ela terminar.",
   "efe92e6d06857b56": [
     "Compilada ",

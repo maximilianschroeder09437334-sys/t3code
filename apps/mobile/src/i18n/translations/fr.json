@@ -13346,6 +13346,12 @@
   ],
   "2b32ca48c990923c": "Ajouter une note (facultatif)",
   "f0974c4ebb196184": "Saisissez votre réponse",
+  "5b956d77fb395352": "à un point de sauvegarde",
+  "b137768120a35ac9": "pas encore de réponse",
+  "3facc3033b54e28f": ["a indiqué ", ["time"]],
+  "bbb8811e0d5bb6e2": ["~", ["minutes"], " min (", ["time"], ")"],
+  "dab428c18d6b9ec6": "Tous les fils sont à un point de sauvegarde",
+  "84faa07c741d3c96": ["En attente de ", ["count"], " fils sur ", ["total"]],
   "b19faa36e13a3a85": "T3 se met à jour, de retour dans environ 1 min",
   "74386d68aa0f1942": ["T3 se met à jour, retour ~", ["safeUpdateClockLabel"]],
   "1f983cd6158a6175": "Ne rouvrez pas T3 sur votre PC. Il se rouvre tout seul.",
@@ -13849,6 +13855,7 @@
     }
   ],
   "847f92938231989c": "T3 redémarre quand les fils atteignent un point de sauvegarde",
+  "e20f32be9feb794e": "Mise à jour de T3",
   "e59368d09e0a8667": "Une mise à jour est déjà en cours. T3 redémarre une fois qu'elle est terminée.",
   "efe92e6d06857b56": [
     "Compilée ",

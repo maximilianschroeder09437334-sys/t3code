@@ -13174,6 +13174,12 @@
   ],
   "2b32ca48c990923c": "Lägg till en anteckning (valfritt)",
   "f0974c4ebb196184": "Skriv ditt svar",
+  "5b956d77fb395352": "vid en sparpunkt",
+  "b137768120a35ac9": "inget svar än",
+  "3facc3033b54e28f": ["sa ", ["time"]],
+  "bbb8811e0d5bb6e2": ["~", ["minutes"], " min (", ["time"], ")"],
+  "dab428c18d6b9ec6": "Alla trådar är vid en sparpunkt",
+  "84faa07c741d3c96": ["Väntar på ", ["count"], " av ", ["total"], " trådar"],
   "b19faa36e13a3a85": "T3 uppdateras, tillbaka om cirka 1 min",
   "74386d68aa0f1942": ["T3 uppdateras, tillbaka ~", ["safeUpdateClockLabel"]],
   "1f983cd6158a6175": "Öppna inte T3 igen på datorn. Det öppnas av sig självt.",
@@ -13673,6 +13679,7 @@
     }
   ],
   "847f92938231989c": "T3 startar om när trådarna når en sparpunkt",
+  "e20f32be9feb794e": "T3-uppdatering",
   "e59368d09e0a8667": "En uppdatering körs redan. T3 startar om när den är klar.",
   "efe92e6d06857b56": [
     "Byggd ",

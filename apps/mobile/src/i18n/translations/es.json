@@ -13286,6 +13286,12 @@
   ],
   "2b32ca48c990923c": "Añadir una nota (opcional)",
   "f0974c4ebb196184": "Escribe tu respuesta",
+  "5b956d77fb395352": "en un punto de guardado",
+  "b137768120a35ac9": "aún sin respuesta",
+  "3facc3033b54e28f": ["dijo ", ["time"]],
+  "bbb8811e0d5bb6e2": ["~", ["minutes"], " min (", ["time"], ")"],
+  "dab428c18d6b9ec6": "Todos los hilos están en un punto de guardado",
+  "84faa07c741d3c96": ["Esperando ", ["count"], " de ", ["total"], " hilos"],
   "b19faa36e13a3a85": "T3 se está actualizando, vuelve en aproximadamente 1 min",
   "74386d68aa0f1942": ["T3 se está actualizando, vuelve ~", ["safeUpdateClockLabel"]],
   "1f983cd6158a6175": "No vuelvas a abrir T3 en tu PC. Se abre solo.",
@@ -13785,6 +13791,7 @@
     }
   ],
   "847f92938231989c": "T3 se reinicia cuando los hilos lleguen a un punto de guardado",
+  "e20f32be9feb794e": "Actualización de T3",
   "e59368d09e0a8667": "Ya hay una actualización en curso. T3 se reinicia cuando termine.",
   "efe92e6d06857b56": [
     "Compilada ",

@@ -14334,6 +14334,12 @@
   ],
   "2b32ca48c990923c": "Dodaj notatkę (opcjonalnie)",
   "f0974c4ebb196184": "Wpisz swoją odpowiedź",
+  "5b956d77fb395352": "w punkcie zapisu",
+  "b137768120a35ac9": "brak odpowiedzi",
+  "3facc3033b54e28f": ["podał ", ["time"]],
+  "bbb8811e0d5bb6e2": ["~", ["minutes"], " min (", ["time"], ")"],
+  "dab428c18d6b9ec6": "Wszystkie wątki są w punkcie zapisu",
+  "84faa07c741d3c96": ["Czekam na ", ["count"], " z ", ["total"], " wątków"],
   "b19faa36e13a3a85": "T3 się aktualizuje, wróci za około 1 min",
   "74386d68aa0f1942": ["T3 się aktualizuje, wróci ~", ["safeUpdateClockLabel"]],
   "1f983cd6158a6175": "Nie otwieraj T3 ponownie na komputerze. Otworzy się sam.",
@@ -14875,6 +14881,7 @@
     }
   ],
   "847f92938231989c": "T3 uruchomi się ponownie, gdy wątki dojdą do punktu zapisu",
+  "e20f32be9feb794e": "Aktualizacja T3",
   "e59368d09e0a8667": "Aktualizacja już trwa. T3 uruchomi się ponownie po jej zakończeniu.",
   "efe92e6d06857b56": [
     "Zbudowano ",

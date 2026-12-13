@@ -13319,6 +13319,12 @@
   ],
   "2b32ca48c990923c": "Notiz hinzufügen (optional)",
   "f0974c4ebb196184": "Gib deine Antwort ein",
+  "5b956d77fb395352": "an einem Speicherpunkt",
+  "b137768120a35ac9": "noch keine Antwort",
+  "3facc3033b54e28f": ["sagte ", ["time"]],
+  "bbb8811e0d5bb6e2": ["~", ["minutes"], " Min. (", ["time"], ")"],
+  "dab428c18d6b9ec6": "Alle Threads sind an einem Speicherpunkt",
+  "84faa07c741d3c96": ["Warte auf ", ["count"], " von ", ["total"], " Threads"],
   "b19faa36e13a3a85": "T3 wird aktualisiert, in etwa 1 Min. zurück",
   "74386d68aa0f1942": ["T3 wird aktualisiert, zurück ~", ["safeUpdateClockLabel"]],
   "1f983cd6158a6175": "Öffne T3 nicht erneut auf deinem PC. Es startet von selbst.",
@@ -13838,6 +13844,7 @@
     }
   ],
   "847f92938231989c": "T3 startet neu, sobald die Threads einen Speicherpunkt erreichen",
+  "e20f32be9feb794e": "T3-Update",
   "e59368d09e0a8667": "Ein Update läuft bereits. T3 startet neu, sobald es fertig ist.",
   "efe92e6d06857b56": [
     "Erstellt ",

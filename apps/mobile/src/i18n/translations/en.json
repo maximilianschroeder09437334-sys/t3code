@@ -13087,6 +13087,12 @@
   ],
   "2b32ca48c990923c": "Add a note (optional)",
   "f0974c4ebb196184": "Type your answer",
+  "5b956d77fb395352": "at a save point",
+  "b137768120a35ac9": "no answer yet",
+  "3facc3033b54e28f": ["said ", ["time"]],
+  "bbb8811e0d5bb6e2": ["~", ["minutes"], " min (", ["time"], ")"],
+  "dab428c18d6b9ec6": "All threads are at a save point",
+  "84faa07c741d3c96": ["Waiting for ", ["count"], " of ", ["total"], " threads"],
   "b19faa36e13a3a85": "T3 is updating, back in about 1 min",
   "74386d68aa0f1942": ["T3 is updating, back ~", ["safeUpdateClockLabel"]],
   "1f983cd6158a6175": "Don't reopen T3 on your PC. It reopens by itself.",
@@ -13588,6 +13594,7 @@
     }
   ],
   "847f92938231989c": "T3 restarts once threads reach a save point",
+  "e20f32be9feb794e": "T3 update",
   "e59368d09e0a8667": "An update is already running. T3 restarts when it is done.",
   "efe92e6d06857b56": [
     "Built",
