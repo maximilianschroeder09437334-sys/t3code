@@ -375,3 +375,37 @@ it("calibrates the limit from the provider's reading and the cost history, as th
   assert.strictEqual(unsure?.estimate, "plan");
   assert.strictEqual(unsure?.usdPerWindow, 1250);
 });
+
+let pricedCalls = 0;
+const countingUsage = Layer.mock(UsageService.UsageService)({
+  priceModelTokens: (rows) => {
+    pricedCalls += 1;
+    return Effect.succeed(rows.map((row) => (row.inputTokens + row.outputTokens) / 1000));
+  },
+});
+
+it.layer(layerFor({}, countingUsage))("one priced scan per window", (it) => {
+  it.effect("answers many project rows from one priced scan", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const projectIds = ["p1", "p2", "p3", "p4"];
+      for (const projectId of projectIds) {
+        yield* seedProject(projectId);
+        yield* seedThread(`t-${projectId}`, projectId, {});
+        yield* seedTurn(`t-${projectId}`, "2026-12-05T12:00:00.000Z", 125_000);
+      }
+      pricedCalls = 0;
+      const service = yield* UsageBudgetService.UsageBudgetService;
+      const results = yield* Effect.forEach(
+        projectIds,
+        (projectId) => service.status({ projectId }),
+        { concurrency: "unbounded" },
+      );
+      for (const result of results) {
+        assert.strictEqual(result.project?.usedPercent, 10);
+        assert.strictEqual(result.project?.threadCount, 1);
+      }
+      assert.strictEqual(pricedCalls, 1);
+    }),
+  );
+});

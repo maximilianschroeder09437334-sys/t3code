@@ -16,10 +16,20 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { UsageService } from "./UsageService.ts";
 
+export interface ChatUsageCost {
+  readonly threadId: string;
+  readonly projectId: string;
+  readonly provider: string;
+  readonly costUsd: number | null;
+}
+
 export class ChatUsage extends Context.Service<
   ChatUsage,
   {
     readonly read: (input: ChatUsageInput) => Effect.Effect<ChatUsageResult, ChatUsageReadError>;
+    readonly readCosts: (input: {
+      readonly sinceTime?: string | undefined;
+    }) => Effect.Effect<ReadonlyArray<ChatUsageCost>, ChatUsageReadError>;
   }
 >()("t3/usage/ChatUsage") {}
 
@@ -79,7 +89,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const usage = yield* UsageService;
 
-  const read = Effect.fn("ChatUsage.read")(function* (input: ChatUsageInput) {
+  const priced = Effect.fn("ChatUsage.priced")(function* (input: ChatUsageInput) {
     const since = yield* normalizeTime(input.sinceTime);
     const until = yield* normalizeTime(input.untilTime);
     const sinceClause =
@@ -142,13 +152,6 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new ChatUsageReadError({ cause })),
     );
 
-    const threads = new Map<string, { row: UsageRow; totals: MutableTotals }>();
-    const projects = new Map<
-      string,
-      { row: UsageRow; totals: MutableTotals; threadIds: Set<string> }
-    >();
-    const models = new Map<string, { row: UsageRow; totals: MutableTotals }>();
-    const other = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
     const costs = yield* usage.priceModelTokens(
       rows.map((row) => ({
         model: row.model,
@@ -157,6 +160,18 @@ const make = Effect.gen(function* () {
         outputTokens: row.output_tokens,
       })),
     );
+    return { rows, costs } as const;
+  });
+
+  const read = Effect.fn("ChatUsage.read")(function* (input: ChatUsageInput) {
+    const { rows, costs } = yield* priced(input);
+    const threads = new Map<string, { row: UsageRow; totals: MutableTotals }>();
+    const projects = new Map<
+      string,
+      { row: UsageRow; totals: MutableTotals; threadIds: Set<string> }
+    >();
+    const models = new Map<string, { row: UsageRow; totals: MutableTotals }>();
+    const other = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
     for (const [index, row] of rows.entries()) {
       const cost = costs[index] ?? null;
       other.inputTokens += row.other_input_tokens;
@@ -213,7 +228,21 @@ const make = Effect.gen(function* () {
     } satisfies ChatUsageResult;
   });
 
-  return ChatUsage.of({ read });
+  const readCosts = Effect.fn("ChatUsage.readCosts")(function* (input: {
+    readonly sinceTime?: string | undefined;
+  }) {
+    const { rows, costs } = yield* priced(
+      input.sinceTime === undefined ? {} : { sinceTime: input.sinceTime },
+    );
+    return rows.map((row, index): ChatUsageCost => ({
+      threadId: row.thread_id,
+      projectId: row.project_id,
+      provider: row.provider,
+      costUsd: costs[index] ?? null,
+    }));
+  });
+
+  return ChatUsage.of({ read, readCosts });
 });
 
 export const layer = Layer.effect(ChatUsage, make);

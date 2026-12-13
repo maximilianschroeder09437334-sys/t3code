@@ -1,5 +1,4 @@
 import {
-  type ChatUsage as ChatUsageResult,
   type ChatUsageReadError,
   type ServerProvider,
   type UsageBudgetStatus,
@@ -28,7 +27,9 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -152,12 +153,14 @@ interface Measured {
 
 /** One scan of threads, plan and limits, shared by every status for a minute. */
 interface World {
-  readonly at: number;
-  readonly planKey: string;
   readonly links: ReadonlyArray<ThreadLink>;
   readonly graph: ThreadGraph;
   readonly limits: ReadonlyMap<EstimateProvider, ProviderWeekly>;
   readonly measured: Map<string, Measured>;
+  readonly projectCosts: Map<
+    number,
+    Effect.Effect<ReadonlyMap<string, ReadonlyMap<string, number>>, ChatUsageReadError>
+  >;
 }
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -230,51 +233,90 @@ const make = Effect.gen(function* () {
       Effect.catchCause(() => Effect.succeed(null)),
     );
 
-  /** Share of each provider's weekly limit these threads used: all time, or since that provider's window opened. */
+  const byProviderFromCosts = (
+    limits: ReadonlyMap<EstimateProvider, ProviderWeekly>,
+    costUsd: ReadonlyMap<EstimateProvider, number>,
+  ): Measured["byProvider"] =>
+    Array.from(limits, ([provider, limit]) => ({
+      provider,
+      usedPercent: round2(((costUsd.get(provider) ?? 0) / limit.usdPerWindow) * 100),
+      estimate: limit.estimate,
+    })).toSorted((a, b) => b.usedPercent - a.usedPercent);
+
+  /** Cost per project and driver since a window opened: one priced scan shared by every project row. */
+  const projectCostsSince = Effect.fn("UsageBudgetService.projectCostsSince")(function* (
+    current: World,
+    since: number,
+  ) {
+    const hit = current.projectCosts.get(since);
+    if (hit !== undefined) return yield* hit;
+    const effect = chatUsage
+      .readCosts({ sinceTime: DateTime.formatIso(DateTime.makeUnsafe(since)) })
+      .pipe(
+        Effect.map((rows) => {
+          const byProject = new Map<string, Map<string, number>>();
+          for (const row of rows) {
+            const providers = byProject.get(row.projectId) ?? new Map();
+            providers.set(row.provider, (providers.get(row.provider) ?? 0) + (row.costUsd ?? 0));
+            byProject.set(row.projectId, providers);
+          }
+          return byProject;
+        }),
+      );
+    const memo = yield* Effect.cachedWithTTL(effect, (exit) =>
+      Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
+    );
+    current.projectCosts.set(since, memo);
+    return yield* memo;
+  });
+
+  /** Share of each provider's weekly limit these threads used, all time. */
   const measure = Effect.fn("UsageBudgetService.measure")(function* (
     threadIds: ReadonlyArray<string>,
     limits: ReadonlyMap<EstimateProvider, ProviderWeekly>,
-    windowed: boolean,
   ) {
-    const reads = new Map<number | null, ChatUsageResult>();
-    const byProvider: Array<Measured["byProvider"][number]> = [];
-    let windowResetAt: string | undefined;
-    for (const [provider, limit] of limits) {
-      const since = windowed ? limit.windowStartMs : null;
-      let read = reads.get(since);
-      if (read === undefined) {
-        read = yield* chatUsage.read({
-          threadIds,
-          ...(since === null ? {} : { sinceTime: DateTime.formatIso(DateTime.makeUnsafe(since)) }),
-        });
-        reads.set(since, read);
-      }
+    const read = yield* chatUsage.read({ threadIds });
+    const costs = new Map<EstimateProvider, number>();
+    for (const provider of limits.keys()) {
       const driver = DRIVER_KIND[provider];
-      const costUsd = read.models
-        .filter((row) => row.provider === driver)
-        .reduce((sum, row) => sum + (row.totals.costUsd ?? 0), 0);
-      byProvider.push({
+      costs.set(
         provider,
-        usedPercent: round2((costUsd / limit.usdPerWindow) * 100),
-        estimate: limit.estimate,
-      });
+        read.models
+          .filter((row) => row.provider === driver)
+          .reduce((sum, row) => sum + (row.totals.costUsd ?? 0), 0),
+      );
     }
-    byProvider.sort((a, b) => b.usedPercent - a.usedPercent);
-    const lead = byProvider[0];
-    if (windowed && lead !== undefined)
-      windowResetAt = limits.get(lead.provider as EstimateProvider)?.resetsAt;
-    return { byProvider, threadCount: threadIds.length, windowResetAt } satisfies Measured;
+    return {
+      byProvider: byProviderFromCosts(limits, costs),
+      threadCount: threadIds.length,
+      windowResetAt: undefined,
+    } satisfies Measured;
   });
 
-  let world: World | undefined;
-  const readWorld = Effect.fn("UsageBudgetService.readWorld")(function* (
+  /** Share of each provider's weekly limit one project used since its window opened. */
+  const measureProject = Effect.fn("UsageBudgetService.measureProject")(function* (
+    current: World,
+    projectId: string,
+    threadCount: number,
+  ) {
+    const costs = new Map<EstimateProvider, number>();
+    for (const [provider, limit] of current.limits) {
+      const projectCosts = yield* projectCostsSince(current, limit.windowStartMs);
+      costs.set(provider, projectCosts.get(projectId)?.get(DRIVER_KIND[provider]) ?? 0);
+    }
+    const byProvider = byProviderFromCosts(current.limits, costs);
+    const lead = byProvider[0];
+    const windowResetAt =
+      lead === undefined
+        ? undefined
+        : current.limits.get(lead.provider as EstimateProvider)?.resetsAt;
+    return { byProvider, threadCount, windowResetAt } satisfies Measured;
+  });
+
+  const buildWorld = Effect.fn("UsageBudgetService.buildWorld")(function* (
     now: number,
     planSettings: PlanSettings,
   ) {
-    const planKey = `${planSettings.claude ?? ""}|${planSettings.codex ?? ""}`;
-    if (world !== undefined && world.planKey === planKey && now - world.at < CACHE_TTL_MS) {
-      return world;
-    }
     const [links, providers, firstSeen] = yield* Effect.all([
       readLinks,
       registry.getProviders,
@@ -297,15 +339,37 @@ const make = Effect.gen(function* () {
         ),
       nowMs: now,
     });
-    world = {
-      at: now,
-      planKey,
+    return {
       links,
       graph: buildThreadGraph(links),
       limits: weeklyLimits(providers, now, estimates),
       measured: new Map(),
-    };
-    return world;
+      projectCosts: new Map(),
+    } satisfies World;
+  });
+
+  let world:
+    | {
+        readonly planKey: string;
+        readonly at: number;
+        readonly get: ReturnType<typeof buildWorld>;
+      }
+    | undefined;
+  const readWorld = Effect.fn("UsageBudgetService.readWorld")(function* (
+    now: number,
+    planSettings: PlanSettings,
+  ) {
+    const planKey = `${planSettings.claude ?? ""}|${planSettings.codex ?? ""}`;
+    if (world === undefined || world.planKey !== planKey || now - world.at >= CACHE_TTL_MS) {
+      world = {
+        planKey,
+        at: now,
+        get: yield* Effect.cachedWithTTL(buildWorld(now, planSettings), (exit) =>
+          Exit.isSuccess(exit) ? Duration.infinity : Duration.zero,
+        ),
+      };
+    }
+    return yield* world.get;
   });
 
   const cached = Effect.fn("UsageBudgetService.cached")(function* (
@@ -376,7 +440,7 @@ const make = Effect.gen(function* () {
         const measured = yield* cached(
           current,
           `thread:${root}`,
-          measure(graph.budgetThreadIds(rootId), limits, false),
+          measure(graph.budgetThreadIds(rootId), limits),
         );
         const { limitPercent, storedKeys } = chainBudget(root);
         const head = graph.headOf(root);
@@ -395,7 +459,7 @@ const make = Effect.gen(function* () {
         const measured = yield* cached(
           current,
           `project:${projectId}`,
-          measure(threadIds, limits, true),
+          measureProject(current, projectId, threadIds.length),
         );
         return toStatus(
           usageBudgetKey("project", projectId),
