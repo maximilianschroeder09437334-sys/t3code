@@ -51,17 +51,17 @@ function SafeUpdateThreads(props: { readonly threads: SafeUpdateBannerModel["thr
     }
   };
   return (
-    <div className="flex flex-col gap-0.5 text-xs" data-safe-update-threads>
+    <div className="flex min-w-0 flex-col gap-0.5 text-xs" data-safe-update-threads>
       <span className="text-muted-foreground">
         {waiting === 0
           ? gt`All threads are at a save point`
           : gt`Waiting for ${{ count: waiting }} of ${{ total: props.threads.length }} threads`}
       </span>
       <ul className="flex flex-col gap-0.5">
-        {props.threads.map((thread, index) => {
+        {props.threads.map((thread) => {
           const eta = safeUpdateThreadEta(thread, now);
           return (
-            <li key={index} className="flex min-w-0 items-baseline gap-2">
+            <li key={thread.title} className="flex min-w-0 items-baseline gap-2">
               <span
                 className={cn(
                   "size-1.5 shrink-0 self-center rounded-full bg-muted-foreground/50",
@@ -167,8 +167,7 @@ export function useSafeUpdateBannerItem(
     model.minutesLeft === null ? null : gt`~${{ minutes: model.minutesLeft }} min left`;
   const restarting = model.kind === "restarting";
   const backLabel = model.backAt === null ? null : safeUpdateClockLabel(model.backAt);
-  const threads =
-    model.threads.length === 0 ? null : <SafeUpdateThreads threads={model.threads} />;
+  const threads = model.threads.length === 0 ? null : <SafeUpdateThreads threads={model.threads} />;
   if (model.kind === "waiting")
     return {
       id: "safe-update",
@@ -197,7 +196,7 @@ export function useSafeUpdateBannerItem(
         ? gt`It reopens by itself.`
         : gt`It reopens by itself at ~${{ time: backLabel }}`,
     children: (
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         <SafeUpdateSteps
           model={model}
           stepLabels={stepLabels}

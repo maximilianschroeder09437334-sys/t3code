@@ -66,10 +66,10 @@ function SafeUpdateThreads(props: { readonly threads: SafeUpdateBannerModel["thr
           ? gt`All threads are at a save point`
           : gt`Waiting for ${{ count: waiting }} of ${{ total: props.threads.length }} threads`}
       </Text>
-      {props.threads.map((thread, index) => {
+      {props.threads.map((thread) => {
         const eta = safeUpdateThreadEta(thread, now);
         return (
-          <View key={index} className="flex-row items-center gap-2">
+          <View key={thread.title} className="flex-row items-center gap-2">
             <View
               className={cn(
                 "size-1.5 rounded-full bg-foreground-muted",

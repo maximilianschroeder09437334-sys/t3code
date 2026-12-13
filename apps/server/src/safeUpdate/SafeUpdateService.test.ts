@@ -362,10 +362,11 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* current(first.service)).toBeNull();
         const { intentId } = yield* enqueue(h, first.service);
         yield* first.service.step;
+        // Nobody answered yet: not before the reply deadline, plus the install.
         expect(yield* current(first.service)).toMatchObject({
           phase: "preparing",
           targetVersion: TARGET,
-          etaSeconds: null,
+          etaSeconds: (limits.etaReplyMinutes + limits.installEstimateMinutes) * 60,
         });
         yield* h.writeStatus(intentId, {});
         for (const id of h.shells.keys()) h.shells.set(id, idle(id));
