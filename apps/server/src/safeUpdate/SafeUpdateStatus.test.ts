@@ -56,6 +56,45 @@ describe("safeUpdateStatusOf", () => {
     expect(map({ phase: "collecting_eta" })?.etaSeconds).toBeNull();
   });
 
+  it("lists the asked threads with their answers and estimates the restart from them", () => {
+    const thread = (id: string, title: string, eta?: { minutes: number; ready: boolean }) => ({
+      threadId: ThreadId.make(id),
+      title,
+      lastRunId: null,
+      lastActivityAt: null,
+      phase: "involved" as const,
+      ...(eta === undefined
+        ? {}
+        : { eta: { ...eta, savePoint: "tests green", reportedAt: at(-1) } }),
+    });
+    const threads = [
+      thread("t1", "Build", { minutes: 0, ready: true }),
+      thread("t2", "Review", { minutes: 11, ready: false }),
+      thread("t3", "Docs"),
+      { ...thread("t4", "Paused"), phase: "paused" as const },
+    ];
+    const listed = [
+      { title: "Build", ready: true, readyAt: at(-1) },
+      { title: "Review", ready: false, readyAt: at(10) },
+      { title: "Docs", ready: false },
+    ];
+    // Latest answer at +10 min beats the +5 min reply deadline; + 2 min install.
+    expect(map({ phase: "collecting_eta", etaDeadline: at(5), threads })).toEqual({
+      phase: "preparing",
+      targetVersion: "0.1.9-nightly.35",
+      etaSeconds: 720,
+      backAt: at(12),
+      threads: listed,
+    });
+    // Unanswered: not before the reply deadline.
+    expect(
+      map({ phase: "collecting_eta", etaDeadline: at(5), threads: [thread("t3", "Docs")] })
+        ?.etaSeconds,
+    ).toBe(420);
+    expect(map({ phase: "aligned_wait", targetAt: at(10), threads })?.threads).toEqual(listed);
+    expect(map({ phase: "quiescing", holdUntil: at(4), threads })?.threads).toBeUndefined();
+  });
+
   it("names the threads a postponed update waits for, while still preparing", () => {
     const waiting = [{ threadId: ThreadId.make("t2"), title: "Build", reason: "background jobs" }];
     expect(map({ phase: "postponed", waiting })).toEqual({

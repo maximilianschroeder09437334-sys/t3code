@@ -159,7 +159,8 @@ const sameStatus = (left: SafeUpdateStatus | null, right: SafeUpdateStatus | nul
     left.etaSeconds === right.etaSeconds &&
     left.backAt === right.backAt &&
     left.holdingSince === right.holdingSince &&
-    JSON.stringify(left.waitingFor) === JSON.stringify(right.waitingFor));
+    JSON.stringify(left.waitingFor) === JSON.stringify(right.waitingFor) &&
+    JSON.stringify(left.threads) === JSON.stringify(right.threads));
 
 const toMillis = (value: DateTime.DateTime | string | null | undefined) =>
   value === null || value === undefined

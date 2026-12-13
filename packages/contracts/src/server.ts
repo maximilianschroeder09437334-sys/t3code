@@ -1102,6 +1102,18 @@ export const SafeUpdateStatus = Schema.Struct({
   waitingFor: Schema.optionalKey(
     Schema.Array(Schema.Struct({ title: Schema.String, reason: Schema.String })),
   ),
+  /** Before anything is held: each running thread the update asked and when it said it is ready. */
+  threads: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        title: Schema.String,
+        /** At a save point now. */
+        ready: Schema.Boolean,
+        /** When it said it reaches its save point; absent until it answered. */
+        readyAt: Schema.optionalKey(IsoDateTime),
+      }),
+    ),
+  ),
 });
 export type SafeUpdateStatus = typeof SafeUpdateStatus.Type;
 

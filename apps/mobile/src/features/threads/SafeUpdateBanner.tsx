@@ -2,8 +2,11 @@ import {
   safeUpdateBannerModel,
   safeUpdateClockLabel,
   safeUpdateCountdownLabel,
+  safeUpdateThreadEta,
   safeUpdateWaitingLabel,
+  type SafeUpdateBannerModel,
   type SafeUpdateStep,
+  type SafeUpdateThreadEta,
 } from "@t3tools/client-runtime/state/safe-update";
 import type { SafeUpdateStatus } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
@@ -31,6 +34,64 @@ function useNow(until: number | null): number {
     return () => clearInterval(timer);
   }, [until]);
   return now;
+}
+
+/** The asked threads and when each said it reaches a save point; re-read every 30 s. */
+function SafeUpdateThreads(props: { readonly threads: SafeUpdateBannerModel["threads"] }) {
+  const gt = useGT();
+  const [now, setNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer keeps "~N min" in step with the clock while mounted
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  if (props.threads.length === 0) return null;
+  const waiting = props.threads.filter((thread) => !thread.ready).length;
+  const etaLabel = (eta: SafeUpdateThreadEta) => {
+    switch (eta.kind) {
+      case "ready":
+        return gt`at a save point`;
+      case "unanswered":
+        return gt`no answer yet`;
+      case "at":
+        return eta.minutes === null
+          ? gt`said ${{ time: eta.clock }}`
+          : gt`~${{ minutes: eta.minutes }} min (${{ time: eta.clock }})`;
+    }
+  };
+  return (
+    <View className="mt-2 gap-1">
+      <Text className="text-xs text-foreground-muted">
+        {waiting === 0
+          ? gt`All threads are at a save point`
+          : gt`Waiting for ${{ count: waiting }} of ${{ total: props.threads.length }} threads`}
+      </Text>
+      {props.threads.map((thread, index) => {
+        const eta = safeUpdateThreadEta(thread, now);
+        return (
+          <View key={index} className="flex-row items-center gap-2">
+            <View
+              className={cn(
+                "size-1.5 rounded-full bg-foreground-muted",
+                eta.kind === "ready" && "bg-success",
+              )}
+            />
+            <Text className="min-w-0 flex-1 text-xs" numberOfLines={1}>
+              {thread.title}
+            </Text>
+            <Text
+              className={cn(
+                "text-xs text-foreground-muted",
+                eta.kind === "ready" && "text-success-foreground",
+              )}
+            >
+              {etaLabel(eta)}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
 }
 
 /**
@@ -79,6 +140,7 @@ export function SafeUpdateBanner(props: {
         <Text className="mt-0.5 text-xs text-foreground-muted">
           <T>Nothing is held. T3 updates as soon as they finish.</T>
         </Text>
+        <SafeUpdateThreads threads={model.threads} />
       </View>
     );
   }
@@ -106,6 +168,7 @@ export function SafeUpdateBanner(props: {
             ? ""
             : gt`, back ~${{ safeUpdateClockLabel: safeUpdateClockLabel(model.backAt) }}`}
         </Text>
+        <SafeUpdateThreads threads={model.threads} />
       </View>
     </View>
   );

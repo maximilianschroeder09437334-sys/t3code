@@ -57,6 +57,8 @@ export interface SafeUpdateBannerModel {
   readonly kind: "updating" | "waiting" | "restarting";
   readonly targetVersion: string;
   readonly waitingFor: ReadonlyArray<{ readonly title: string; readonly reason: string }>;
+  /** The running threads asked before anything is held; empty once T3 closes. */
+  readonly threads: ReadonlyArray<SafeUpdateThreadModel>;
   readonly steps: ReadonlyArray<{
     readonly step: SafeUpdateStep;
     readonly state: SafeUpdateStepState;
@@ -66,6 +68,33 @@ export interface SafeUpdateBannerModel {
   readonly versionLabel: string;
   /** When T3 is expected back (epoch ms); null when the server did not say. Kept while it is closed. */
   readonly backAt: number | null;
+}
+
+export interface SafeUpdateThreadModel {
+  readonly title: string;
+  readonly ready: boolean;
+  /** When it said it reaches its save point (epoch ms); null until it answered. */
+  readonly readyAt: number | null;
+}
+
+/** What one thread told the update: at a save point, not answered, or when it will be. */
+export type SafeUpdateThreadEta =
+  | { readonly kind: "ready" }
+  | { readonly kind: "unanswered" }
+  /** `minutes` is null once the time it gave has passed. */
+  | { readonly kind: "at"; readonly clock: string; readonly minutes: number | null };
+
+export function safeUpdateThreadEta(
+  thread: SafeUpdateThreadModel,
+  nowMs: number,
+): SafeUpdateThreadEta {
+  if (thread.ready) return { kind: "ready" };
+  if (thread.readyAt === null) return { kind: "unanswered" };
+  return {
+    kind: "at",
+    clock: safeUpdateClockLabel(thread.readyAt),
+    minutes: safeUpdateMinutesLeft((thread.readyAt - nowMs) / 1000),
+  };
 }
 
 /** `HH:MM` on this device's clock, for "back ~HH:MM". */
@@ -83,10 +112,14 @@ export function safeUpdateCountdownLabel(backAt: number | null, nowMs: number): 
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function statusBackAt(status: SafeUpdateStatus): number | null {
-  if (status.backAt === undefined) return null;
-  const parsed = Date.parse(status.backAt);
+function parseTime(value: string | undefined): number | null {
+  if (value === undefined) return null;
+  const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? null : parsed;
+}
+
+function statusBackAt(status: SafeUpdateStatus): number | null {
+  return parseTime(status.backAt);
 }
 
 /**
@@ -120,6 +153,13 @@ export function safeUpdateBannerModel(
     kind,
     targetVersion: status.targetVersion,
     waitingFor,
+    threads: lost
+      ? []
+      : (status.threads ?? []).map((thread) => ({
+          title: thread.title,
+          ready: thread.ready,
+          readyAt: parseTime(thread.readyAt),
+        })),
     steps: SAFE_UPDATE_STEPS.map((step, index) => ({
       step,
       state: index < currentIndex ? "done" : index === currentIndex ? "now" : "todo",

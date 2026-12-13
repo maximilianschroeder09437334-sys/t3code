@@ -12,6 +12,7 @@ import {
   safeUpdateCountdownLabel,
   safeUpdateHeldNote,
   safeUpdateMinutesLeft,
+  safeUpdateThreadEta,
   safeUpdateWaitingLabel,
   updateVersionLabel,
 } from "./safeUpdate.ts";
@@ -76,6 +77,27 @@ describe("safeUpdateBannerModel", () => {
     );
     expect(model?.kind).toBe("waiting");
     expect(safeUpdateWaitingLabel(model?.waitingFor ?? [])).toBe("Build (background jobs)");
+  });
+
+  it("lists each asked thread's answer while connected", () => {
+    const now = Date.parse("2026-12-12T22:16:00.000Z");
+    const threads = [
+      { title: "Build", ready: true, readyAt: "2026-12-12T22:15:00.000Z" },
+      { title: "Review", ready: false, readyAt: "2026-12-12T22:26:30.000Z" },
+      { title: "Docs", ready: false },
+      { title: "Late", ready: false, readyAt: "2026-12-12T22:10:00.000Z" },
+    ];
+    const model = safeUpdateBannerModel({ ...status("preparing"), threads }, true);
+    expect(model?.threads.map((thread) => safeUpdateThreadEta(thread, now).kind)).toEqual([
+      "ready",
+      "at",
+      "unanswered",
+      "at",
+    ]);
+    expect(safeUpdateThreadEta(model!.threads[1]!, now)).toMatchObject({ minutes: 11 });
+    expect(safeUpdateThreadEta(model!.threads[3]!, now)).toMatchObject({ minutes: null });
+    // Once T3 is closing and lost, only the restart matters.
+    expect(safeUpdateBannerModel({ ...status("saving"), threads }, false)?.threads).toEqual([]);
   });
 
   it("warns amber only while T3 is closing now; holding and saving say it closes soon", () => {

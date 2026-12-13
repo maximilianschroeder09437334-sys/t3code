@@ -3,9 +3,11 @@ import {
   safeUpdateBannerModel,
   safeUpdateClockLabel,
   safeUpdateCountdownLabel,
+  safeUpdateThreadEta,
   safeUpdateWaitingLabel,
   type SafeUpdateBannerModel,
   type SafeUpdateStep,
+  type SafeUpdateThreadEta,
 } from "@t3tools/client-runtime/state/safe-update";
 import { useGT } from "gt-react";
 import { InfoIcon, RefreshCwIcon } from "lucide-react";
@@ -24,6 +26,63 @@ function SafeUpdateCountdown(props: { readonly backAt: number | null }) {
     return () => clearInterval(timer);
   }, [props.backAt]);
   return <span data-safe-update-countdown>{safeUpdateCountdownLabel(props.backAt, now)}</span>;
+}
+
+/** The asked threads and when each said it reaches a save point; re-read every 30 s. */
+function SafeUpdateThreads(props: { readonly threads: SafeUpdateBannerModel["threads"] }) {
+  const gt = useGT();
+  const [now, setNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer keeps "~N min" in step with the clock while mounted
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const waiting = props.threads.filter((thread) => !thread.ready).length;
+  const etaLabel = (eta: SafeUpdateThreadEta) => {
+    switch (eta.kind) {
+      case "ready":
+        return gt`at a save point`;
+      case "unanswered":
+        return gt`no answer yet`;
+      case "at":
+        return eta.minutes === null
+          ? gt`said ${{ time: eta.clock }}`
+          : gt`~${{ minutes: eta.minutes }} min (${{ time: eta.clock }})`;
+    }
+  };
+  return (
+    <div className="flex flex-col gap-0.5 text-xs" data-safe-update-threads>
+      <span className="text-muted-foreground">
+        {waiting === 0
+          ? gt`All threads are at a save point`
+          : gt`Waiting for ${{ count: waiting }} of ${{ total: props.threads.length }} threads`}
+      </span>
+      <ul className="flex flex-col gap-0.5">
+        {props.threads.map((thread, index) => {
+          const eta = safeUpdateThreadEta(thread, now);
+          return (
+            <li key={index} className="flex min-w-0 items-baseline gap-2">
+              <span
+                className={cn(
+                  "size-1.5 shrink-0 self-center rounded-full bg-muted-foreground/50",
+                  eta.kind === "ready" && "bg-success",
+                )}
+              />
+              <span className="min-w-0 truncate">{thread.title}</span>
+              <span
+                className={cn(
+                  "ms-auto shrink-0 whitespace-nowrap tabular-nums text-muted-foreground",
+                  eta.kind === "ready" && "text-success-foreground",
+                )}
+              >
+                {etaLabel(eta)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 function SafeUpdateSteps(props: {
@@ -108,6 +167,8 @@ export function useSafeUpdateBannerItem(
     model.minutesLeft === null ? null : gt`~${{ minutes: model.minutesLeft }} min left`;
   const restarting = model.kind === "restarting";
   const backLabel = model.backAt === null ? null : safeUpdateClockLabel(model.backAt);
+  const threads =
+    model.threads.length === 0 ? null : <SafeUpdateThreads threads={model.threads} />;
   if (model.kind === "waiting")
     return {
       id: "safe-update",
@@ -116,6 +177,7 @@ export function useSafeUpdateBannerItem(
       icon: <InfoIcon />,
       title: gt`Update ready, waiting for: ${{ threads: safeUpdateWaitingLabel(model.waitingFor) }}`,
       description: gt`Nothing is held. T3 updates as soon as they finish.`,
+      ...(threads === null ? {} : { children: threads }),
     };
   return {
     id: "safe-update",
@@ -135,12 +197,15 @@ export function useSafeUpdateBannerItem(
         ? gt`It reopens by itself.`
         : gt`It reopens by itself at ~${{ time: backLabel }}`,
     children: (
-      <SafeUpdateSteps
-        model={model}
-        stepLabels={stepLabels}
-        minutesLabel={minutesLabel}
-        countdownLabel={gt`left`}
-      />
+      <div className="flex flex-col gap-2">
+        <SafeUpdateSteps
+          model={model}
+          stepLabels={stepLabels}
+          minutesLabel={minutesLabel}
+          countdownLabel={gt`left`}
+        />
+        {threads}
+      </div>
     ),
   };
 }

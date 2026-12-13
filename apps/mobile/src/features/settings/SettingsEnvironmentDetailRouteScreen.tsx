@@ -283,7 +283,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
             {config && !outdated ? (
               <>
-                <ReadyUpdateSection environmentId={environmentId} serverConfig={config} />
+                <ReadyUpdateSection
+                  environmentId={environmentId}
+                  serverConfig={config}
+                  connected={connected}
+                />
                 <ReadyApkSection environmentId={environmentId} />
                 <SettingsSection title="T3 Code">
                   <View className="gap-1 p-4">

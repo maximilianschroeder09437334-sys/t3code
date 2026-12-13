@@ -23,7 +23,7 @@ export function safeUpdateStatusOf(input: {
   readonly nowMs: number;
   readonly limits: Pick<
     SafeUpdateLimits,
-    "holdCapMinutes" | "installEstimateMinutes" | "restartEstimateSeconds"
+    "alignedCapMinutes" | "holdCapMinutes" | "installEstimateMinutes" | "restartEstimateSeconds"
   >;
 }): SafeUpdateStatus | null {
   const { intent, limits, nowMs } = input;
@@ -57,23 +57,64 @@ export function safeUpdateStatusOf(input: {
     ...(held ? holdingSince : {}),
   });
 
+  const asked = intent.threads.filter((thread) => thread.phase === "involved");
+  const readyAtOf = (thread: SafeUpdateIntent["threads"][number]) =>
+    thread.eta === undefined
+      ? undefined
+      : (toMillis(thread.eta.reportedAt) ?? nowMs) + thread.eta.minutes * MINUTE;
+  const threads =
+    asked.length === 0
+      ? {}
+      : {
+          threads: asked.map((thread) => {
+            const readyAt = readyAtOf(thread);
+            return {
+              title: thread.title,
+              ready: thread.eta?.ready ?? false,
+              ...(readyAt === undefined
+                ? {}
+                : { readyAt: DateTime.formatIso(DateTime.makeUnsafe(readyAt)) }),
+            };
+          }),
+        };
+
   switch (intent.phase) {
     case "queued":
-    case "collecting_eta":
-      return status("preparing", null, false);
+      return { ...status("preparing", null, false), ...threads };
+    case "collecting_eta": {
+      // The save point the collection will settle on: the latest answer, not before the reply
+      // deadline while someone has not answered, capped like the aligned wait.
+      const answers = asked.flatMap((thread) => {
+        const readyAt = readyAtOf(thread);
+        return readyAt === undefined ? [] : [readyAt];
+      });
+      const deadline = toMillis(intent.etaDeadline);
+      const unanswered = asked.length > answers.length;
+      if (answers.length === 0 && (deadline === undefined || !unanswered))
+        return { ...status("preparing", null, false), ...threads };
+      const savePoint = Math.min(
+        Math.max(nowMs, ...answers, unanswered && deadline !== undefined ? deadline : nowMs),
+        nowMs + limits.alignedCapMinutes * MINUTE,
+      );
+      return { ...status("preparing", savePoint - nowMs + install, false), ...threads };
+    }
     case "postponed":
       // Nothing is held: people keep sending while the update waits for these threads.
       return {
         ...status("preparing", null, false),
         waitingFor: (intent.waiting ?? []).map(({ title, reason }) => ({ title, reason })),
+        ...threads,
       };
     case "aligned_wait": {
       const targetAt = toMillis(intent.targetAt);
-      return status(
-        "preparing",
-        targetAt === undefined ? null : Math.max(0, targetAt - nowMs) + install,
-        false,
-      );
+      return {
+        ...status(
+          "preparing",
+          targetAt === undefined ? null : Math.max(0, targetAt - nowMs) + install,
+          false,
+        ),
+        ...threads,
+      };
     }
     case "quiescing":
       return status("holding", install, true);
