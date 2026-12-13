@@ -1037,6 +1037,144 @@ describe("OpenCodeAdapterV2", () => {
   );
 
   // OpenCode 1.18.18 reports a context overflow as session.error, then auto-compacts and continues.
+  it.effect.each([
+    { endpoint: "ready", retryMessage: null },
+    { endpoint: "loading", retryMessage: "Loading model" },
+    { endpoint: "busy", retryMessage: "429 Too Many Requests: no free slots" },
+    {
+      endpoint: "refused",
+      retryMessage:
+        "Cannot connect to API: ECONNREFUSED: Unable to connect. Is the computer able to access the url?",
+    },
+  ] as const)("reports a $endpoint model endpoint while OpenCode retries", (sample) =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      let promptId = "";
+      let aborts = 0;
+      const push = (event: unknown) => Effect.promise(() => nativeEvents.push(event));
+      const harness = yield* makeOpenCodeRuntimeHarness(`endpoint-${sample.endpoint}`, "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          promptAsync: async (input: { messageID: string }) => {
+            promptId = input.messageID;
+            return { data: true };
+          },
+          // OpenCode answers an abort with MessageAbortedError and idle.
+          abort: async () => {
+            aborts++;
+            await nativeEvents.push({
+              type: "session.error",
+              properties: {
+                sessionID: "root",
+                error: { name: "MessageAbortedError", data: { message: "Aborted" } },
+              },
+            });
+            await nativeEvents.push({
+              type: "session.status",
+              properties: { sessionID: "root", status: { type: "idle" } },
+            });
+            return { data: true };
+          },
+          children: async () => ({ data: [] }),
+        },
+      });
+      yield* harness.startTurn();
+      const received = yield* harness.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* push({
+        type: "message.updated",
+        properties: {
+          sessionID: "root",
+          info: { id: promptId, role: "user", time: { created: 1 } },
+        },
+      });
+      yield* push({
+        type: "session.status",
+        properties: { sessionID: "root", status: { type: "busy" } },
+      });
+      if (sample.retryMessage !== null) {
+        yield* push({
+          type: "session.status",
+          properties: {
+            sessionID: "root",
+            status: { type: "retry", attempt: 1, message: sample.retryMessage, next: 2_000 },
+          },
+        });
+      }
+      if (sample.endpoint !== "refused") {
+        yield* push({
+          type: "message.part.updated",
+          properties: {
+            sessionID: "root",
+            part: {
+              id: "answer-text",
+              sessionID: "root",
+              messageID: "answer",
+              type: "text",
+              text: "Hello",
+              time: { start: 2 },
+            },
+          },
+        });
+        yield* push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: {
+              id: "answer",
+              sessionID: "root",
+              role: "assistant",
+              time: { created: 2, completed: 3 },
+              parentID: promptId,
+            },
+          },
+        });
+        yield* push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "idle" } },
+        });
+      }
+
+      const events = Array.from(yield* Fiber.join(received));
+      const terminal = events.find((event) => event.type === "turn.terminal");
+      const retryStates = events.flatMap((event) =>
+        event.type === "turn_item.updated" && event.turnItem.type === "error"
+          ? [{ status: event.turnItem.status, failure: event.turnItem.failure }]
+          : [],
+      );
+      if (sample.endpoint === "refused") {
+        assert.equal(aborts, 1, "the first refused retry stops OpenCode's minute of backoff");
+        assert.equal(terminal?.status, "failed");
+        assert.equal(terminal?.failure?.code, "endpoint_unavailable");
+        assert.include(terminal?.failure?.message, "Model server offline");
+        assert.include(terminal?.failure?.message, "anthropic/claude-sonnet");
+        assert.deepEqual(retryStates, []);
+        return;
+      }
+      assert.equal(aborts, 0);
+      assert.equal(terminal?.status, "completed");
+      if (sample.endpoint === "ready") {
+        assert.deepEqual(retryStates, []);
+        return;
+      }
+      assert.deepEqual(
+        retryStates.map((state) => [state.status, state.failure.code]),
+        [
+          ["running", sample.endpoint === "loading" ? "model_loading" : "waiting_for_compute"],
+          ["completed", sample.endpoint === "loading" ? "model_loading" : "waiting_for_compute"],
+        ],
+      );
+      assert.include(
+        retryStates[0]?.failure.message,
+        sample.endpoint === "loading" ? "still loading the model" : "waiting for compute",
+      );
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
   it.effect("keeps a turn running through a context overflow that OpenCode auto-compacts", () =>
     Effect.gen(function* () {
       const nativeEvents = asyncEventStream();

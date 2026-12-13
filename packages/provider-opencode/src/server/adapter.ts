@@ -22,6 +22,7 @@ import {
   type OrchestrationV2PlanStep,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderFailure,
+  type OrchestrationV2ProviderRetry,
   type OrchestrationV2ProviderRef,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
@@ -72,9 +73,17 @@ import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orche
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
+import {
+  classifyOpenCodeRetry,
+  endpointUnavailableFailure,
+  retryingFailure,
+} from "./retryStatus.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import {
+  makeProviderFailure,
+  makeProviderRetryTurnItem,
+} from "@t3tools/provider-core/server/failure";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -319,6 +328,13 @@ interface ActiveOpenCodeTurn {
   interrupted: boolean;
   finalized: boolean;
   contextOverflow: OrchestrationV2ProviderFailure | null;
+  /** Set once the model endpoint refuses connections; the turn then fails with it. */
+  endpointUnavailable: OrchestrationV2ProviderFailure | null;
+  retry: {
+    readonly retry: OrchestrationV2ProviderRetry;
+    readonly failure: OrchestrationV2ProviderFailure;
+    readonly startedAt: DateTime.Utc;
+  } | null;
   planId: PlanId | null;
   admissionGeneration: number;
   admissionReconciliationGeneration: number | null;
@@ -2391,6 +2407,13 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 terminal = { failure: turn.contextOverflow };
                 lastError = turn.contextOverflow.message;
               }
+              // T3's own abort ends the session, so the refused endpoint stays the reported cause.
+              if (turn.endpointUnavailable !== null && nativeStreamFailure === null) {
+                status = "failed";
+                terminal = { failure: turn.endpointUnavailable };
+                lastError = turn.endpointUnavailable.message;
+              }
+              if (status !== "failed") yield* emitRetryItem(state, turn, status);
               turn.finalized = true;
               if (turn.priorWakeSettled !== null)
                 yield* Deferred.succeed(turn.priorWakeSettled, undefined);
@@ -2483,6 +2506,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                           class: "provider_error",
                         }),
                       threadDisposition,
+                      ...(turn.retry === null
+                        ? {}
+                        : { retry: turn.retry.retry, retryStartedAt: turn.retry.startedAt }),
                     }
                   : {
                       type: "turn.terminal",
@@ -2646,6 +2672,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             interrupted: false,
             finalized: false,
             contextOverflow: null,
+            endpointUnavailable: null,
+            retry: null,
             planId: null,
             admissionGeneration: 0,
             admissionReconciliationGeneration: null,
@@ -2745,6 +2773,74 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               attachments: [],
             },
           });
+        });
+
+        const emitRetryItem = Effect.fnUntraced(function* (
+          state: OpenCodeThreadState,
+          turn: ActiveOpenCodeTurn,
+          status: "running" | TerminalTurnStatus,
+        ) {
+          const retry = turn.retry;
+          if (retry === null) return;
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: OPENCODE_PROVIDER,
+            turnItem: makeProviderRetryTurnItem({
+              driver: OPENCODE_PROVIDER,
+              threadId: turn.threadId,
+              runId: turn.runId,
+              nodeId: turn.rootNodeId,
+              providerThreadId: state.providerThread.id,
+              providerTurnId: turn.providerTurnId,
+              itemOrdinal: itemOrdinal(turn, `terminal-failure:${turn.providerTurnId}`),
+              failure: retry.failure,
+              retry: retry.retry,
+              status,
+              startedAt: retry.startedAt,
+              updatedAt: yield* DateTime.now,
+            }),
+          });
+          if (status !== "running") turn.retry = null;
+        });
+
+        const handleRetryStatus = Effect.fnUntraced(function* (
+          state: OpenCodeThreadState,
+          turn: ActiveOpenCodeTurn,
+          status: { readonly attempt: number; readonly message: string; readonly next: number },
+        ) {
+          if (turn.finalized || turn.interrupted || turn.endpointUnavailable !== null) return;
+          if (classifyOpenCodeRetry(status.message) === "endpoint_unavailable") {
+            turn.endpointUnavailable = endpointUnavailableFailure(turn.modelSelection.model);
+            turn.retry = null;
+            yield* state.lifecyclePermit
+              .withPermit(
+                Effect.suspend(() =>
+                  state.activeTurn === turn && !turn.finalized
+                    ? cleanupSessionWork(state, abortRootSession(state))
+                    : Effect.void,
+                ),
+              )
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Could not stop OpenCode retrying an offline model endpoint.", {
+                    cause,
+                  }),
+                ),
+                Effect.forkIn(scope),
+              );
+            return;
+          }
+          const now = yield* DateTime.now;
+          turn.retry = {
+            retry: {
+              attempt: Math.max(1, status.attempt),
+              maxAttempts: null,
+              retryDelayMs: Math.max(0, Math.trunc(status.next - DateTime.toEpochMillis(now))),
+            },
+            failure: retryingFailure(status.message),
+            startedAt: turn.retry?.startedAt ?? now,
+          };
+          yield* emitRetryItem(state, turn, "running");
         });
 
         const emitCompactionItem = Effect.fn("OpenCodeAdapterV2.emitCompactionItem")(function* (
@@ -2850,6 +2946,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           if (part.type === "text" && state.messageRoles.get(part.messageID) === "user") {
             if (!turn.isRoot) yield* projectChildUserPart(state, turn, part);
             return;
+          }
+          // OpenCode sends nothing when a retry goes through; the model's first output marks it.
+          if (part.type === "text" || part.type === "reasoning" || part.type === "tool") {
+            yield* emitRetryItem(state, turn, "completed");
           }
           if (part.type === "step-finish") {
             const usage = turn.usage;
@@ -3232,6 +3332,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               if (state === undefined) return;
               if (state.activeTurn?.admissionPending) {
                 state.activeTurn.admissionStatusSequence++;
+              }
+              if (event.properties.status.type === "retry" && state.activeTurn !== null) {
+                yield* handleRetryStatus(state, state.activeTurn, event.properties.status);
+                return;
               }
               if (event.properties.status.type === "busy") {
                 yield* updateProviderThread(state, { status: "active" });
@@ -3954,6 +4058,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 interrupted: false,
                 finalized: false,
                 contextOverflow: null,
+                endpointUnavailable: null,
+                retry: null,
                 planId: null,
                 admissionGeneration: state.nextAdmissionGeneration++,
                 admissionReconciliationGeneration: null,

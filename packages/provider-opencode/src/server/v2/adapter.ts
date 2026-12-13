@@ -69,6 +69,11 @@ import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
+import {
+  classifyOpenCodeRetry,
+  endpointUnavailableFailure,
+  retryingFailure,
+} from "../retryStatus.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -280,6 +285,8 @@ interface ActiveTurn {
         readonly startedAt: DateTime.Utc;
       }
     | undefined;
+  /** Set once the model endpoint refuses connections; the turn then fails with it. */
+  endpointUnavailable: OrchestrationV2ProviderFailure | undefined;
   interrupted: boolean;
   unsent: boolean;
   readonly steers: Set<string>;
@@ -1722,6 +1729,27 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       { attempt, error }: Pick<EventOf<"session.retry.scheduled">["data"], "attempt" | "error">,
       delayMs: number,
     ) {
+      if (turn.interrupted || turn.endpointUnavailable !== undefined) return;
+      const message = readableProviderErrorMessage(
+        error.message,
+        error.status,
+        error.response?.body,
+      );
+      const kind = message === undefined ? null : classifyOpenCodeRetry(message);
+      if (kind === "endpoint_unavailable") {
+        turn.endpointUnavailable = endpointUnavailableFailure(turn.input.modelSelection.model);
+        turn.retry = undefined;
+        yield* client.session.interrupt({ sessionID: Session.ID.make(state.sessionId) }).pipe(
+          Effect.timeoutOption(INTERRUPT_TIMEOUT),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not stop OpenCode retrying an offline model endpoint.", {
+              cause,
+            }),
+          ),
+          Effect.forkIn(sessionScope),
+        );
+        return;
+      }
       turn.retry = {
         retry: {
           // OpenCode counts the first request as attempt 1, so its first retry is attempt 2.
@@ -1729,12 +1757,21 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           maxAttempts: null,
           retryDelayMs: Math.max(0, Math.trunc(delayMs)),
         },
-        failure: makeProviderFailure({
-          message: readableProviderErrorMessage(error.message, error.status, error.response?.body),
-          code: error.type,
-          class: isUsageLimit(error) ? "usage_limit" : "provider_error",
-          retryable: true,
-        }),
+        failure: isUsageLimit(error)
+          ? makeProviderFailure({
+              message,
+              code: error.type,
+              class: "usage_limit",
+              retryable: true,
+            })
+          : kind === null
+            ? makeProviderFailure({
+                message,
+                code: error.type,
+                class: "provider_error",
+                retryable: true,
+              })
+            : retryingFailure(message ?? ""),
         startedAt: turn.retry?.startedAt ?? (yield* DateTime.now),
       };
       yield* emitRetry(state, turn, "running");
@@ -1782,6 +1819,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       compactions: 0,
       todoPlanId: undefined,
       retry: undefined,
+      endpointUnavailable: undefined,
       interrupted: false,
       unsent: false,
       steers: new Set(),
@@ -2449,6 +2487,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     ) {
       const turn = state.active;
       if (turn === undefined) return;
+      // T3's own interrupt ends the execution, so the refused endpoint stays the reported cause.
+      if (turn.endpointUnavailable !== undefined && threadDisposition === "reusable") {
+        terminal = { status: "failed", failure: turn.endpointUnavailable };
+      }
       const promptDropped = terminal.status === "interrupted" && turn.unsent;
       state.active = undefined;
       for (const inboxID of turn.steers) state.strandedSteers.add(inboxID);

@@ -4228,6 +4228,32 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  it.effect("fails at the first refused model connection instead of retrying for a minute", () =>
+    Effect.gen(function* () {
+      const seen = yield* runRetryTurn([
+        event("session.retry.scheduled", {
+          sessionID: SESSION,
+          assistantMessageID: ASSISTANT,
+          attempt: 2,
+          at: 2_001,
+          error: {
+            type: "unknown",
+            message: "Cannot connect to API: ECONNREFUSED: Unable to connect.",
+          },
+        }),
+        out("session.interrupt", { sessionID: SESSION }),
+        reply("session.interrupt", { interrupted: true }),
+        event("session.execution.interrupted", { sessionID: SESSION, reason: "user" }),
+      ]);
+      assert.deepEqual(errorRows(seen), []);
+      const terminal = seen.at(-1);
+      assert.equal(terminal?.type === "turn.terminal" ? terminal.status : undefined, "failed");
+      const failure = terminal?.type === "turn.terminal" ? terminal.failure : null;
+      assert.equal(failure?.code, "endpoint_unavailable");
+      assert.include(failure?.message, "Model server offline");
+    }),
+  );
+
   it.effect("replaces a provider retry with the error that failed the turn", () =>
     Effect.gen(function* () {
       const step = {
