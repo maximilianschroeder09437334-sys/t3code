@@ -1815,20 +1815,18 @@ function ThreadRouteContent(
                       handoffReturnInFlight.current = true;
                       setReturningHandoff(true);
                       setFailedHandoffReturn(null);
-                      try {
-                        const result = await reverseHandoff(action);
-                        if (AsyncResult.isSuccess(result)) {
-                          if (!navigation.isFocused()) return;
-                          openOriginalThread({
-                            environmentId: action.environmentId,
-                            threadId: result.value,
-                          });
-                        } else {
-                          setFailedHandoffReturn(handoffReturnKey);
-                        }
-                      } finally {
+                      const result = await reverseHandoff(action).finally(() => {
                         handoffReturnInFlight.current = false;
                         setReturningHandoff(false);
+                      });
+                      if (AsyncResult.isSuccess(result)) {
+                        if (!navigation.isFocused()) return;
+                        openOriginalThread({
+                          environmentId: action.environmentId,
+                          threadId: result.value,
+                        });
+                      } else {
+                        setFailedHandoffReturn(handoffReturnKey);
                       }
                     }}
                   />
