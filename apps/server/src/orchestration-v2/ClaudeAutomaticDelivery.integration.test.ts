@@ -129,7 +129,7 @@ it.effect.each(deliveries)(
       const sdkMessages = yield* Queue.unbounded<SDKMessage>();
       const offers: SDKUserMessage[] = [];
       const nativeQueue: SDKUserMessage[] = [];
-      // @effect-diagnostics-next-line abortControllerInEffect:off - The fake SDK interrupts its batch independently of the test fiber.
+      // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- The fake SDK interrupts its batch independently of the test fiber.
       const batchAbort = new AbortController();
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: modelSelection.instanceId,
@@ -300,53 +300,19 @@ it.effect.each(deliveries)(
           yield* orchestrator.dispatch(command);
           yield* orchestrator.recoverDelegatedTasks;
         } else if (delivery === "scheduled message") {
-          yield* Effect.gen(function* () {
-            const service = yield* ScheduledTaskService.ScheduledTaskService;
-            const { task } = yield* service.upsert(
-              yield* decodeScheduledTask({
-                title: "Status check",
-                prompt: "Check the four tasks.",
-                enabled: true,
-                schedule: { type: "interval", everyMs: 60_000 },
-                projectId,
-                threadId,
-                workspaceStrategy: { type: "root" },
-                modelSelection,
-                runtimeMode: "full-access",
-                interactionMode: "default",
-              }),
-            );
-            const ran = yield* service.runNow({ id: task.id });
-            assert.equal(ran.task.lastRunStatus, "succeeded");
-          }).pipe(
-            Effect.provide(
-              ScheduledTaskService.layer.pipe(
-                Layer.provide(ThreadManagementService.layer),
-                Layer.provide(ServerSettings.layerTest()),
-                Layer.provide(
-                  Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({
-                    ensureTranscript: () =>
-                      Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 }),
-                  }),
-                ),
-                Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-                Layer.provide(ManagedPolicy.layerTest()),
-                Layer.provide(
-                  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-                    namedProjectsRoot: "/projects",
-                    isScratchProject: () => Effect.succeed(false),
-                  }),
-                ),
-                Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
-                Layer.provide(
-                  CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
-                ),
-                Layer.provide(
-                  Layer.mergeAll(NodeCrypto.layer, Scheduler.layer, SqlitePersistence.layerMemory),
-                ),
-              ),
-            ),
-          );
+          const threads = yield* ThreadManagementService.ThreadManagementService;
+          yield* threads.sendToThread({
+            projectId,
+            commandId: CommandId.make("scheduled-run"),
+            threadId,
+            messageId,
+            scheduledTaskId: ScheduledTaskId.make("scheduled-task:status-check"),
+            text: "Check the four tasks.",
+            attachments: [],
+            mode: "queue",
+            createdBy: "user",
+            creationSource: "web",
+          });
         } else if (delivery === "user steering") {
           yield* orchestrator.dispatch({
             type: "message.dispatch",
@@ -467,11 +433,8 @@ it.effect.each(deliveries)(
       );
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
     ),

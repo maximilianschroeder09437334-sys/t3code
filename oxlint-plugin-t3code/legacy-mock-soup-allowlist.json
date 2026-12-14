@@ -291,6 +291,7 @@
   "apps/server/src/orchestration-v2/RuntimePolicy.test.ts",
   "apps/server/src/orchestration-v2/ThreadFind.test.ts",
   "apps/server/src/orchestration-v2/ThreadImportService.test.ts",
+  "apps/server/src/orchestration-v2/ThreadManagementService.fork.test.ts",
   "apps/server/src/orchestration-v2/ThreadMessageIntake.test.ts",
   "apps/server/src/orchestration-v2/ThreadPullRequestService.test.ts",
   "apps/server/src/orchestration-v2/ThreadTakeover.integration.test.ts",

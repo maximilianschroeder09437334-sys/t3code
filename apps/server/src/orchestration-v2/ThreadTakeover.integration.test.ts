@@ -5,6 +5,7 @@
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { FetchHttpClient } from "effect/http";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -91,7 +92,7 @@ import { makeTestRoot } from "./testkit/testRoot.ts";
 const testRoot = makeTestRoot("takeover");
 
 const layerPlatformTest = Layer.merge(
-  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
   }),

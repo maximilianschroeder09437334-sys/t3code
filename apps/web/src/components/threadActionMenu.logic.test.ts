@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ContextMenuItem } from "@t3tools/contracts";
+
 import {
+  buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
   threadActionRequiresOperate,
   type ThreadActionMenuState,

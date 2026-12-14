@@ -228,7 +228,7 @@ function ProductionShapedSidebar() {
             </DndContext>
           </SidebarGroup>
         </SidebarContent>
-        <SidebarChromeFooter />
+        <SidebarChromeFooter isElectron={false} />
       </Sidebar>
     </SidebarProvider>
   );

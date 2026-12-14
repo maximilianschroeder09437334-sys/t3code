@@ -865,7 +865,9 @@ it.effect(
       yield* Effect.gen(function* () {
         const { orchestrator, threadId, send, complete, create } = yield* threadDriver(fake, input);
         const eventSink = yield* EventSink.EventSinkV2;
-        const ids = yield* IdAllocator.IdAllocatorV2.pipe(Effect.provide(IdAllocator.layer));
+        const ids = yield* IdAllocator.IdAllocatorV2.pipe(
+          Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer))),
+        );
         yield* create;
         yield* send("Build it");
         const firstRunId = started[0]!.runId;

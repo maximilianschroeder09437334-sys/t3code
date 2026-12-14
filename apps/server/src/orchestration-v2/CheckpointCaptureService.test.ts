@@ -303,8 +303,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                     Layer.provide(
                       Layer.mergeAll(
                         layerNoTrackedFolders,
-                        IdAllocator.layer,
-                        NodeCrypto.layer,
+                        IdAllocator.layer.pipe(Layer.provideMerge(NodeCrypto.layer)),
                         Layer.mock(CheckpointStore.CheckpointStore)({
                           listAuthoredPaths: () => Effect.succeed(null),
                           isGitRepository: () => Effect.succeed(true),

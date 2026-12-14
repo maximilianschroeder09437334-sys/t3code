@@ -45,6 +45,7 @@ function slashMenuLabels(query: string, threadNotesAvailable: boolean): string[]
         rangeStart: 0,
         rangeEnd: query.length + 1,
       },
+      slashCommandAtPromptStart: true,
       environmentId: EnvironmentId.make("environment-test"),
       linkedEnvironments: new Map(),
       gitCwd: null,

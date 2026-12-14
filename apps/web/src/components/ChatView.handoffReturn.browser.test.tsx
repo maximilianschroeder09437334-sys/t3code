@@ -32,11 +32,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 it("retries a rejected Return without navigating until the retry succeeds", async () => {
   const original = threadWithHistory("original", 1);
   const replacement = threadWithHistory("replacement", 1);

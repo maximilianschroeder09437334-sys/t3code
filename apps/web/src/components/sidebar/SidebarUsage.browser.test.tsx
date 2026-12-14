@@ -104,7 +104,7 @@ it("reserves weekly usage space below scrolling threads without covering the las
             </div>
           ))}
         </div>
-        <SidebarChromeFooter />
+        <SidebarChromeFooter isElectron={false} />
       </div>
     </SidebarProvider>,
     { router: false },

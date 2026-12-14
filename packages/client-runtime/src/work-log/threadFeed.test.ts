@@ -82,7 +82,7 @@ it("labels a closed survey with its questions beside the closed answer", () => {
     entry.type === "activity-group" ? entry.activities : [],
   )[0]!;
   expect(workEntryRowLabel(activity.workEntry)).toBe("Where to export? · How to name files?");
-  expect(getQuestionAnswerPreview(activity.workEntry.questionAnswer!)).toBe(
+  expect(getQuestionAnswerHistory(activity.workEntry.questionAnswer!, []).preview).toBe(
     `${closed} · ${closed}`,
   );
 });

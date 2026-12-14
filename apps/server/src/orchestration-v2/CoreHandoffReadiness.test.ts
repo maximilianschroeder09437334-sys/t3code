@@ -708,7 +708,8 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
       // never hit their own timeout; each observation pass parks on the probe once.
       const result =
         scenario === "probe-hang"
-          ? yield* Effect.gen(function* () {
+          ? // oxlint-disable-next-line effecttsgo/nested-effect-gen-yield -- only the probe-hang scenario runs this clock loop; the other branch observes once
+            yield* Effect.gen(function* () {
               const fiber = yield* observe().pipe(Effect.forkChild);
               while (true) {
                 const next = yield* Effect.raceFirst(

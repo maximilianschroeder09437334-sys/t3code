@@ -457,7 +457,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
     const layerTest = ProviderReplayHarness.layerWithRegistry(
       { name: "delegated-stop-race" },
       ProviderAdapterRegistry.layerSingle(adapter),
-      { runEffectWorker: false, runContinuationWorker: true },
+      { runEffectWorker: false },
     ).pipe(Layer.provide(layerModels));
 
     return yield* Effect.gen(function* () {

@@ -108,7 +108,7 @@ import { ThreadScreenBinding, ThreadScreenFallback, ThreadScreenHost } from "./T
 import { draftRouteIdentity } from "./thread-route-state";
 import { NewTaskDraftRouteScreen, type NewTaskDraftRouteParams } from "./NewTaskDraftRouteScreen";
 import { GitOverviewSheet } from "./git/GitOverviewSheet";
-import { ThreadAgentsSheet } from "./ThreadAgentsSheet";
+import { ThreadAgentsSheet, useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectedThreadGitActions } from "../../state/use-selected-thread-git-actions";
@@ -763,6 +763,7 @@ function ThreadRouteContent(
   const selectedThreadDetailState = props.selectedThreadDetailState;
   const selectedThreadDetail = Option.getOrNull(selectedThreadDetailState.data);
   const selectedStructure = useQuietThreadStructure(selectedThreadDetailRef);
+  const threadAgents = useThreadTurnSubagents(selectedThreadDetailRef);
   const threadProjection = selectedStructure?.projection;
   const activeProviderThread = threadProjection?.providerThreads.find(
     (thread) => thread.id === threadProjection.thread.activeProviderThreadId,
@@ -1647,7 +1648,7 @@ function ThreadRouteContent(
                 inspectorMode={inspectorMode}
                 onOpenFilesInspector={handleOpenFilesInspector}
                 onOpenGitInspector={handleOpenGitInspector}
-                previousAgentCount={0}
+                previousAgentCount={threadAgents?.settledCount ?? 0}
                 canOpenBrowser={serverConfig?.environment.capabilities.serverBrowser === true}
                 onOpenBrowserPreview={() =>
                   navigation.navigate("ThreadBrowserPreview", {
