@@ -9537,12 +9537,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     // A steer aborts a pending permission request in Claude, so a delivery that is not the user's
-    // own (a child's result, an agent's send) queues for the next turn. An agent's MCP send into
-    // a live user question is refused instead (dispatchSteerIntoRun).
+    // own (a child's result, an agent's send) queues for the next turn, also while the turn waits on
+    // a user question, so the message arrives after the answer instead of being refused.
     if (
       dispatchMode.type === "steer_active" &&
       command.createdBy !== "user" &&
-      !(command.creationSource === "mcp" && liveQuestionRequestIds(projection).length > 0) &&
       hasLivePendingRequest(projection, dispatchMode.targetRunId)
     ) {
       dispatchMode = { type: "queue_after_active" };

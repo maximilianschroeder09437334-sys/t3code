@@ -110,7 +110,7 @@ describe("Regressions: Steering & Stop Safety", () => {
   });
 
   it.effect(
-    "[PR #52085] refuses an agent steer into a turn waiting on a live user question",
+    "[PR #52085] queues an agent steer behind a turn waiting on a live user question",
     () => {
       const t1 = Thread.ref("no-agent-steer-on-question");
       return story(
@@ -123,10 +123,11 @@ describe("Regressions: Steering & Stop Safety", () => {
             creationSource: "mcp",
           }),
         ),
-        Story.rejected("OrchestratorSteerBlockedByQuestionError"),
+        Story.runs(t1, ["running", "queued"]),
 
         Story.emit(Provider.turnCompleted(t1)),
-        Story.runs(t1, ["completed"]),
+        Story.turnStarts(t1, /agent nudge/),
+        Story.runs(t1, ["completed", "running"]),
       );
     },
   );
