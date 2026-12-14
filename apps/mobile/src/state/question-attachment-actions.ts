@@ -13,6 +13,7 @@ import * as Dialog from "../components/ui/Dialog";
 import { m } from "../i18n/messages";
 import { convertPastedImagesToAttachments, type ComposerMediaSource } from "../lib/composerImages";
 import { appAtomRegistry } from "./atom-registry";
+import { loadResizeImageAttachments } from "./preferences";
 import {
   pickQuestionAttachments as pickIntoQuestionDraft,
   startQuestionImagePreparation,
@@ -74,7 +75,8 @@ export function pasteQuestionImages(
 ): Promise<boolean> {
   const key = questionDraftKey(target);
   const preparation = startQuestionImagePreparation(key);
-  return convertPastedImagesToAttachments({ uris })
+  return loadResizeImageAttachments()
+    .then((resizeImages) => convertPastedImagesToAttachments({ uris, resizeImages }))
     .then((result) => preparation.complete(result, draftScope(target, key)))
     .then(({ error, rejected }) => {
       const problems = [
@@ -105,6 +107,7 @@ export async function pickQuestionAttachments(
       key,
       kind,
       maxUploadBytes,
+      resizeImages: await loadResizeImageAttachments(),
       ...draftScope(target, key),
     });
     if (result.error || result.rejected > 0)
