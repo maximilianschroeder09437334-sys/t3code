@@ -8475,7 +8475,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // The lookup that follows the search is the sort it no longer needs.
       assert.notInclude(plan[lastExecutedIndex + 1] ?? "", "USE TEMP B-TREE");
 
-      const countQueries = statements.filter((statement) => statement.includes("item_count"));
+      // The fork-run range read selects ordinal, status, and completion time, so it reads the run row.
+      const countQueries = statements.filter(
+        (statement) => statement.includes("item_count") && !statement.includes("AS limits"),
+      );
       assert.isNotEmpty(countQueries);
       for (const countQuery of countQueries) {
         for (const detail of yield* planOf(countQuery)) {

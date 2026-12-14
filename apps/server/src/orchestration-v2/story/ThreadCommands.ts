@@ -24,6 +24,15 @@ import type * as Orchestrator from "../Orchestrator.ts";
 import { clip } from "./Match.ts";
 import { StepFailed } from "./Report.ts";
 
+/** Agent-created runs need an explicit reasoning effort the provider advertises. */
+export const agentSelection = (model: ModelSelection): ModelSelection => ({
+  ...model,
+  options: [
+    ...(model.options ?? []).filter((option) => option.id !== "effort"),
+    { id: "effort", value: "high" },
+  ],
+});
+
 export interface CommandContext {
   readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
   readonly defaultModel: ModelSelection;
@@ -464,6 +473,7 @@ export const Thread = {
             message: `Thread.delegate: ${tid} has no run with a root node`,
           });
         }
+        const selection = agentSelection(ctx.defaultModel);
         return {
           type: "delegated_task.request" as const,
           commandId: ctx.nextCommandId("delegate"),
@@ -471,7 +481,8 @@ export const Thread = {
           parentRunId: parentRun.id,
           parentNodeId: parentRun.rootNodeId,
           task,
-          modelSelection: ctx.defaultModel,
+          modelSelection: selection,
+          agentExecutionIntent: { modelSelection: selection },
           runtimeMode: "full-access" as const,
           interactionMode: "default" as const,
           completionWake: options.completionWake ?? "always",

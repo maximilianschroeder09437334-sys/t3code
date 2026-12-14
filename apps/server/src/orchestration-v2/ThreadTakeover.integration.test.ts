@@ -5395,7 +5395,7 @@ const waitOn = (parent: ThreadId, child: ThreadId) =>
   Effect.flatMap(OrchestratorMcpService.OrchestratorMcpService, (service) =>
     service.waitForThread(parentScope(parent), {
       threadId: child,
-      timeoutMs: 60_000,
+      timeoutMs: 45_000,
       untilDelegatedWorkSettled: true,
     } as never),
   );

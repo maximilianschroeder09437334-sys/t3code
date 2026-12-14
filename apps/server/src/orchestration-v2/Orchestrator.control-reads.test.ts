@@ -2854,8 +2854,10 @@ const checkQueueAndStopReads = (type: "thread.stop" | "run.interrupt") =>
               !detail.includes("USING COVERING INDEX") &&
               // Partial index holding only failed errors, or the full message-ordering pass.
               !detail.includes("failed_error_idx") &&
-              // Partial indexes holding only link cards still waiting, or unfinished work items.
+              // Partial indexes holding only link cards still waiting, live nodes, or unfinished
+              // work items.
               !detail.includes("waiting_link_idx") &&
+              !detail.includes("nodes_live_idx") &&
               !detail.includes("shell_pending_idx") &&
               !(detail.includes("message_ordinal_idx") && !query.includes("json_each"))) ||
             // Every active run in the environment, not only this thread's.

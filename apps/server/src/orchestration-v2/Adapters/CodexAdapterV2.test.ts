@@ -1556,6 +1556,7 @@ describe("CodexAdapterV2 model, approvals, MCP & steering", () => {
       assert.deepEqual(config["mcp_servers.t3-code"], {
         url: "http://127.0.0.1:43123/mcp",
         tool_timeout_sec: 3_900,
+        ...CodexAdapterV2.codexT3McpToolOverrides(CODEX_TEST_RUNTIME_POLICY),
         http_headers: { Authorization: "Bearer secret-codex-token" },
         disabled_tools: ["t3_thread_wait", "delegate_task"],
       });
@@ -1568,6 +1569,10 @@ describe("CodexAdapterV2 model, approvals, MCP & steering", () => {
         },
         enabled_tools: ["t3_thread_wait", "delegate_task"],
         omit_tools_from: ["code_mode", "deferred"],
+        tools: {
+          t3_thread_wait: { approval_mode: "approve" },
+          delegate_task: { approval_mode: "approve" },
+        },
       });
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );

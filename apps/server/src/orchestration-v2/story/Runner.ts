@@ -30,6 +30,7 @@ import * as EventSink from "../EventSink.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../ProviderRuntimeRecoveryService.ts";
+import { ProviderTurnStartModels } from "../ProviderTurnStartService.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
 import * as Calls from "./Calls.ts";
 import { isRecord } from "./Match.ts";
@@ -37,7 +38,7 @@ import { makeProviderOps, type ProviderOps } from "./ProviderOps.ts";
 import { describeStep, renderReport, StepFailed, type StepReport, StoryFailure } from "./Report.ts";
 import type { Step, Steps } from "./Step.ts";
 import * as StubAdapter from "./StubAdapter.ts";
-import { type CommandContext, projectionOf } from "./ThreadCommands.ts";
+import { agentSelection, type CommandContext, projectionOf } from "./ThreadCommands.ts";
 
 /** Real time a step may take before the story fails with a report instead of hanging. */
 const STEP_TIMEOUT = "5 seconds";
@@ -97,6 +98,33 @@ const run = Effect.fn("Story.run")(function* (
       )
     : undefined;
 
+  const storyModel: ModelSelection = defaultModel ?? {
+    instanceId: ProviderInstanceId.make(providers[0]?.[0] ?? "codex"),
+    model: "test-model",
+  };
+  // Agent-created runs only start on an advertised model and effort, so each story provider
+  // advertises the story model at the effort `agentSelection` states.
+  const layerAdvertisedModels = Layer.succeed(ProviderTurnStartModels, {
+    getProviders: Effect.succeed(
+      adapters.map(({ instanceId }) => ({
+        instanceId,
+        models: [
+          {
+            slug: storyModel.model,
+            name: storyModel.model,
+            capabilities: {
+              optionDescriptors: agentSelection(storyModel).options!.map((option) => ({
+                id: option.id,
+                label: option.id,
+                type: "select",
+                options: [{ id: option.value, label: String(option.value) }],
+              })),
+            },
+          },
+        ],
+      })) as never,
+    ),
+  });
   const layerDatabase = SqlitePersistence.layerMemory;
   const runtime = yield* Layer.build(
     Layer.merge(
@@ -119,7 +147,14 @@ const run = Effect.fn("Story.run")(function* (
           },
         },
       ),
-    ).pipe(Layer.provide(Layer.succeed(Quiescence.Quiescence, quiescence.tracker))),
+    ).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(Quiescence.Quiescence, quiescence.tracker),
+          layerAdvertisedModels,
+        ),
+      ),
+    ),
   ).pipe(Effect.orDie);
   const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
   const eventSink = Context.get(runtime, EventSink.EventSinkV2);
@@ -160,10 +195,7 @@ const run = Effect.fn("Story.run")(function* (
   let messageSeq = 0;
   const commandContext: CommandContext = {
     orchestrator,
-    defaultModel: defaultModel ?? {
-      instanceId: ProviderInstanceId.make(providers[0]?.[0] ?? "codex"),
-      model: "test-model",
-    },
+    defaultModel: storyModel,
     defaultProjectId: ProjectId.make(`project:${storyName}`),
     nextCommandId: (prefix) => CommandId.make(`${storyName}:${prefix}:${++commandSeq}`),
     nextMessageId: (prefix) => MessageId.make(`${storyName}:${prefix}:${++messageSeq}`),

@@ -164,6 +164,7 @@ it.effect.each([
     if (canOperate) yield* Effect.promise(() => delivered.promise);
     expect(frames).toEqual([frame, frame]);
     expect(viewports).toEqual([
+      { type: "frameCapSupported" },
       { type: "viewport", width: 1280, height: 800, isActiveSizer: false },
     ]);
     expect(inputs).toEqual(canOperate ? [...mutations, null] : []);
