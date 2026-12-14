@@ -1645,12 +1645,9 @@ type ShellThreadRow = {
   readonly activity_run_id: string | null;
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
-<<<<<<< HEAD
   readonly held_run_count: number;
-=======
   readonly runless_work_status: string | null;
   readonly runless_work_started_at: string | null;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   readonly last_error: string | null;
   readonly terminal_failure_payload_json: string | null;
   readonly blocking_run_id: string | null;
@@ -2567,16 +2564,9 @@ export function threadShellFromProjection(
       latestRun != null && isBackgroundWakeRunForShell(latestRun, projection),
     ...homeShellFieldsOf(home),
     activeRunId: activeRun?.id ?? null,
-<<<<<<< HEAD
     blockedOnThreadWait,
     waitingOn: [...waitState.waitingOn],
     waitPhase: waitState.waitPhase,
-    activityRunStatus: activityRun?.status ?? null,
-    activityRunStartedAt:
-      activityRun === null ? null : orchestrationV2RunWorkStartedAt(activityRun),
-    heldRunCount: runs.filter((run) => run.status === "queued" && run.queueHeld === true).length,
-=======
-    blockedOnThreadWait: deriveBlockedOnThreadWait({ activeRun, turnItems: projection.turnItems }),
     activityRunStatus: activityRun?.status ?? runlessWorkStatus,
     activityRunStartedAt:
       activityRun !== null
@@ -2584,7 +2574,7 @@ export function threadShellFromProjection(
         : runlessWorkStatus === null
           ? null
           : (runlessWork?.startedAt ?? null),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+    heldRunCount: runs.filter((run) => run.status === "queued" && run.queueHeld === true).length,
     status: latestRun?.status ?? "idle",
     ...threadErrorSummary(
       latestRootProviderFailure(latestRun, projection.turnItems),
@@ -2777,94 +2767,6 @@ function shellStatusFromStoredRunStatus(status: string | null): OrchestrationV2S
   }
 }
 
-<<<<<<< HEAD
-function itemCountThroughRun(input: {
-  readonly state: ShellThreadState;
-  readonly runId: RunId;
-  readonly forkCreatedAt: DateTime.Utc;
-  readonly inheritedRunIds: ReadonlySet<RunId> | null;
-}): number {
-  const runOrdinal = input.state.runsById.get(input.runId)?.ordinal;
-  if (runOrdinal === undefined) {
-    return 0;
-  }
-
-  let count = input.state.thread.historyOrigin === "v1_import" ? input.state.runlessItemCount : 0;
-  for (const [runId, itemCount] of input.state.itemCountByRunId) {
-    const itemRun = input.state.runsById.get(runId);
-    if (
-      itemRun !== undefined &&
-      itemRun.ordinal <= runOrdinal &&
-      (input.inheritedRunIds?.has(runId) ??
-        !isRolledBackBeforeFork(itemRun.rolledBackAt, input.forkCreatedAt))
-    ) {
-      count += itemCount;
-    }
-  }
-  return count;
-}
-
-function shellForkSourceIds(
-  rows: ReadonlyArray<{ readonly forked_from_run_source_thread_id: string | null }>,
-): ReadonlyArray<ThreadId> {
-  return [
-    ...new Set(
-      rows.flatMap((row) =>
-        row.forked_from_run_source_thread_id === null
-          ? []
-          : [ThreadId.make(row.forked_from_run_source_thread_id)],
-      ),
-    ),
-  ];
-}
-
-function visibleItemCountForShell(input: {
-  readonly threadId: ThreadId;
-  readonly statesByThreadId: ReadonlyMap<ThreadId, ShellThreadState>;
-  readonly seenThreadIds?: ReadonlySet<ThreadId>;
-}): number {
-  const state = input.statesByThreadId.get(input.threadId);
-  if (state === undefined) {
-    return 0;
-  }
-
-  const forkedFrom = inheritedRunFork(state.thread);
-  if (forkedFrom === null) {
-    return state.itemCount;
-  }
-
-  const seenThreadIds = input.seenThreadIds ?? new Set<ThreadId>();
-  if (seenThreadIds.has(state.thread.id)) {
-    return state.itemCount;
-  }
-
-  const sourceState = input.statesByThreadId.get(forkedFrom.threadId);
-  if (sourceState === undefined) {
-    return state.itemCount;
-  }
-
-  const inheritedPrefixCount =
-    inheritedRunFork(sourceState.thread) !== null
-      ? visibleItemCountForShell({
-          threadId: sourceState.thread.id,
-          statesByThreadId: input.statesByThreadId,
-          seenThreadIds: new Set([...seenThreadIds, state.thread.id]),
-        }) - sourceState.itemCount
-      : 0;
-
-  return (
-    inheritedPrefixCount +
-    itemCountThroughRun({
-      state: sourceState,
-      runId: forkedFrom.runId,
-      forkCreatedAt: state.thread.createdAt,
-      inheritedRunIds: state.inheritedRunIds,
-    }) +
-    1 +
-    state.itemCount
-  );
-}
-
 type ShellWaitSessionRow = {
   readonly thread_id: string;
   readonly provider_instance_id: string;
@@ -3014,8 +2916,6 @@ function shellOwnershipFields(
   };
 }
 
-=======
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 function shellFromState(input: {
   readonly state: ShellThreadState;
   readonly visibleItemCount: number;
@@ -6983,7 +6883,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
-<<<<<<< HEAD
     // Materialize a bounded index range before reading any thread JSON. Each status has its own
     // keyset cursor, so even ineligible rows advance recovery without a full-history scan.
     const getAutoTakeoverPage = Effect.fn("ProjectionStore.getAutoTakeoverPage")(
@@ -7016,7 +6915,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
-=======
+
     // SQLite needs the full predicate of the partial index even for a single status.
     const recoveryRuns = sql`
       SELECT thread_id, status, payload_json FROM orchestration_v2_projection_runs
@@ -7039,7 +6938,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WHERE ${providerThreadHasPendingBackgroundTasks}
       )
     `;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 
     const getRecoveryThreadIds = Effect.fn("ProjectionStore.getRecoveryThreadIds")(
       function* (
@@ -7108,7 +7006,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND json_extract(child.payload_json, '$.forkedFrom.type') = 'node'
                   ${kind === "owned-subagent-results" ? sql`AND json_extract(child.payload_json, '$.ownership.ownerThreadId') IS NOT NULL` : sql``}
                   ELSE 0 END
-<<<<<<< HEAD
                   ${
                     kind === "owned-subagent-results"
                       ? sql`
@@ -7122,9 +7019,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   )`
                       : sql``
                   }
-=======
                   -- A follow-up can still need a result after the original transfer.
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
                   AND (EXISTS (
                     SELECT 1 FROM orchestration_v2_projection_runs AS requested
                       INDEXED BY orchestration_v2_projection_runs_delegated_task_idx
@@ -7156,20 +7051,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                      ORDER BY ordinal DESC LIMIT 1
                     ) IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
                     AND NOT EXISTS (
-<<<<<<< HEAD
-                    SELECT 1 FROM orchestration_v2_projection_context_transfers
-                    WHERE source_thread_id = child.thread_id
-                      AND target_thread_id = ${owner}
-                      AND type = 'subagent_result'
-                  )))
-=======
                       SELECT 1 FROM orchestration_v2_projection_context_transfers
                       WHERE source_thread_id = child.thread_id
-                        AND target_thread_id = json_extract(child.payload_json, '$.lineage.parentThreadId')
+                        AND target_thread_id = ${owner}
                         AND type = 'subagent_result'
                     )
                   ))
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
               `;
             }
             case "superseded-unsettled":
@@ -12120,7 +12007,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       }
     `;
 
-<<<<<<< HEAD
     /** One batched read per shell read: reports only for completed latest runs. */
     const selectShellWaitRows = Effect.fnUntraced(function* (rows: ReadonlyArray<ShellThreadRow>) {
       const runIds = rows.flatMap((row) =>
@@ -12294,22 +12180,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       } satisfies ShellWaitInputs;
     });
 
-    const runMapsByThreadId = (input: {
-      readonly runRows: ReadonlyArray<ShellRunRow>;
-      readonly itemCountRows: ReadonlyArray<ShellRunItemCountRow>;
-    }) => {
-      const runsByThreadId = new Map<ThreadId, Map<RunId, ShellRun>>();
-      for (const row of input.runRows) {
-        const threadId = ThreadId.make(row.thread_id);
-        const runId = RunId.make(row.run_id);
-        const existing = runsByThreadId.get(threadId) ?? new Map<RunId, ShellRun>();
-        existing.set(runId, {
-          ordinal: row.ordinal,
-          rolledBackAt:
-            row.rolled_back_at === null ? null : DateTime.makeUnsafe(row.rolled_back_at),
-        });
-        runsByThreadId.set(threadId, existing);
-=======
     const shellForkCounts = Effect.fn("ProjectionStore.shellForkCounts")(function* (
       forks: ReadonlyArray<ShellForkRow>,
       runs: ReadonlyArray<ShellForkRunRow>,
@@ -12317,7 +12187,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const bySource = Map.groupBy(runs, (run) => run.thread_id);
       for (const source of bySource.values()) {
         source.sort((a, b) => a.ordinal - b.ordinal);
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       }
       const counts = new Map<string, { readonly sourceId: string; readonly count: number }>();
       for (const fork of forks) {
@@ -12735,19 +12604,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         /** Wait inputs that only shell reads load; without them the shell has no wait fields. */
         readonly waitInputs?: ShellWaitInputs;
       }) {
-<<<<<<< HEAD
         const {
           row,
-          runsByThreadId,
-          itemCountsByThreadId,
-          shellItemCountsByThreadId,
+          itemCount,
           providerThreadsByThreadId,
           pendingTurnItemsByThreadId,
           waitInputs,
         } = input;
-=======
-        const { row, itemCount, providerThreadsByThreadId, pendingTurnItemsByThreadId } = input;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
         const thread = yield* decodeThreadPayload(row.payload_json);
         const latestUserAuthoredMessageAt =
           row.latest_user_authored_message_at === null
@@ -12929,30 +12792,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunStopRequested,
           latestRunBackgroundWake,
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
-<<<<<<< HEAD
           blockedOnThreadWait,
-          activityRunStartedAt:
-            row.activity_run_started_at === null
-              ? null
-              : DateTime.makeUnsafe(row.activity_run_started_at),
           heldRunCount: row.held_run_count,
-          activityRunStatus:
-            row.activity_run_status === "preparing" ||
-            row.activity_run_status === "starting" ||
-            row.activity_run_status === "running" ||
-            row.activity_run_status === "waiting"
-              ? row.activity_run_status
-              : null,
-=======
-          blockedOnThreadWait: deriveBlockedOnThreadWait({
-            activeRun:
-              row.active_run_id === null || row.active_run_status !== "running"
-                ? null
-                : { id: RunId.make(row.active_run_id), status: "running" },
-            turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
-          }),
           ...shellActivity(row),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           ...threadErrorSummary(
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
             row.last_error,
@@ -13023,6 +12865,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         shellItemCountRows: yield* selectShellItemCounts(threadIds),
         providerThreadRows: yield* selectShellProviderThreadRows(threadIds),
         pendingTurnItemRows: yield* selectShellPendingTurnItemRows(threadIds, activeRunIds),
+        waitRows: yield* selectShellWaitRows(threadRows),
+        homeAutoWaitRows: yield* sql<{
+          readonly waiting_thread_id: string;
+          readonly target_thread_id: string;
+          readonly status: string;
+        }>`SELECT waiting_thread_id, target_thread_id, status FROM home_auto_waits WHERE status IN ('active', 'cycle')`,
       };
     });
 
@@ -13035,12 +12883,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         rows.shellItemCountRows.map((row) => [row.thread_id, row.item_count]),
       );
       const background = yield* pendingBackgroundDataByThreadId(rows);
+      const waitInputs = yield* shellWaitInputsFromRows(rows.waitRows);
       const shells: Array<OrchestrationV2ThreadShell> = [];
       for (const row of rows.threadRows) {
         const state = yield* shellThreadStateFromRow({
           row,
           itemCount: itemCounts.get(row.thread_id) ?? 0,
           ...background,
+          waitInputs,
         });
         let visibleItemCount = state.itemCount;
         if (row.inherits_history === 1) {
@@ -13056,150 +12906,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         }
         shells.push(shellFromState({ state, visibleItemCount }));
       }
-      return shells;
-    });
-
-    const readShellSnapshotRows = Effect.fn("ProjectionStore.readShellSnapshotRows")(function* (
-      options: ShellSnapshotOptions | undefined,
-    ) {
-      const worktreePath = options?.worktreePath;
-      const worktreeKey =
-        worktreePath === undefined ? undefined : normalizeProjectPathForComparison(worktreePath);
-      const targetThreadRows = (yield* selectShellThreadRows(undefined, options)).filter(
-        (row) =>
-          worktreePath === undefined ||
-          (row.worktree_path !== null &&
-            normalizeProjectPathForComparison(row.worktree_path) === worktreeKey),
-      );
-<<<<<<< HEAD
-      const targetThreadIds = new Set(targetThreadRows.map((row) => ThreadId.make(row.thread_id)));
-      const rowsByThreadId = new Map(
-        targetThreadRows.map((row) => [ThreadId.make(row.thread_id), row] as const),
-      );
-      const requestedIds = new Set(targetThreadIds);
-      let sourceRows: ReadonlyArray<ShellThreadRow> = targetThreadRows;
-      while (sourceRows.length > 0) {
-        const sourceIds = shellForkSourceIds(sourceRows).filter((id) => !requestedIds.has(id));
-        if (sourceIds.length === 0) break;
-        for (const id of sourceIds) requestedIds.add(id);
-        sourceRows = yield* selectShellThreadRows(undefined, {
-          threadIds: sourceIds,
-          includeDeleted: true,
-        });
-        for (const row of sourceRows) rowsByThreadId.set(ThreadId.make(row.thread_id), row);
-      }
-      const threadRows = [...rowsByThreadId.values()];
-      const threadIds = [...rowsByThreadId.keys()];
-      const forkSourceIds = shellForkSourceIds(threadRows);
-      const readForThreadIds = <A>(
-        read: (ids: ReadonlyArray<ThreadId>) => Effect.Effect<ReadonlyArray<A>, unknown>,
-        ids: ReadonlyArray<ThreadId> = threadIds,
-      ) => (ids.length === 0 ? Effect.succeed([] as ReadonlyArray<A>) : read(ids));
-      const [
-        runRows,
-        itemCountRows,
-        shellItemCountRows,
-        sequenceRows,
-        providerThreadRows,
-        pendingTurnItemRows,
-        homeAutoWaitRows,
-        waitRows,
-      ] = yield* Effect.all([
-        readForThreadIds(selectShellRunRows, forkSourceIds),
-        readForThreadIds(selectShellRunItemCounts, forkSourceIds),
-        readForThreadIds(selectShellItemCounts),
-        sql<{ readonly snapshot_sequence: number | null }>`
-=======
-      const rows = yield* readShellRows(targetThreadRows);
-      const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
-        SELECT MAX(sequence) AS snapshot_sequence
-        FROM orchestration_events
-        WHERE application_event_version = 2
-          AND aggregate_kind = 'thread'
-<<<<<<< HEAD
-      `,
-        readForThreadIds(selectShellProviderThreadRows),
-        readForThreadIds((ids) =>
-          selectShellPendingTurnItemRows(
-            ids,
-            threadRows.flatMap((row) =>
-              row.active_run_id !== null && row.active_run_status === "running"
-                ? [row.active_run_id]
-                : [],
-            ),
-          ),
-        ),
-        sql<{
-          readonly waiting_thread_id: string;
-          readonly target_thread_id: string;
-          readonly status: string;
-        }>`SELECT waiting_thread_id, target_thread_id, status FROM home_auto_waits WHERE status IN ('active', 'cycle')`,
-        // Only the snapshot's own threads get wait fields; fork sources never become shells.
-        selectShellWaitRows(targetThreadRows),
-      ]);
-      return {
-        targetThreadIds,
-        threadRows,
-        runRows,
-        itemCountRows,
-        shellItemCountRows,
-        sequenceRows,
-        providerThreadRows,
-        pendingTurnItemRows,
-        homeAutoWaitRows,
-        waitRows,
-      };
-    });
-
-    const decodeShellSnapshot = Effect.fn("ProjectionStore.decodeShellSnapshot")(function* ({
-      targetThreadIds,
-      threadRows,
-      runRows,
-      itemCountRows,
-      shellItemCountRows,
-      sequenceRows,
-      providerThreadRows,
-      pendingTurnItemRows,
-      homeAutoWaitRows,
-      waitRows,
-    }: Effect.Success<ReturnType<typeof readShellSnapshotRows>>) {
-      const { runsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
-        runRows,
-        itemCountRows,
-      });
-      const shellItemCountsByThreadId = shellItemCountMap(shellItemCountRows);
-      const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-        yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-      const waitInputs = yield* shellWaitInputsFromRows(waitRows);
-      const states = yield* Effect.forEach(threadRows, (row) =>
-        shellThreadStateFromRow({
-          row,
-          runsByThreadId,
-          itemCountsByThreadId,
-          shellItemCountsByThreadId,
-          providerThreadsByThreadId,
-          pendingTurnItemsByThreadId,
-          ...(targetThreadIds.has(ThreadId.make(row.thread_id)) ? { waitInputs } : {}),
-        }),
-      );
-      const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
-
-      const shells = states
-        .filter((state) => targetThreadIds.has(state.thread.id))
-        .map((state) =>
-          shellFromState({
-            state,
-            visibleItemCount: visibleItemCountForShell({
-              threadId: state.thread.id,
-              statesByThreadId,
-            }),
-          }),
-        );
       const waitersByTarget = new Map<string, number>();
       const autoWaiterIds = new Set<string>();
       const cyclesByWaiter = new Set<string>();
-      for (const wait of homeAutoWaitRows) {
+      for (const wait of rows.homeAutoWaitRows) {
         if (wait.status === "active") {
           autoWaiterIds.add(wait.waiting_thread_id);
           waitersByTarget.set(
@@ -13221,7 +12931,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           (waitersByTarget.get(thread.homeWaitingOn.threadId) ?? 0) + 1,
         );
       }
-      const enrichedShells = shells.map((thread) => {
+      return shells.map((thread) => {
         const isCycle = cyclesByWaiter.has(thread.id);
         return {
           ...thread,
@@ -13235,13 +12945,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           homeWaitingCount: waitersByTarget.get(thread.id) ?? 0,
         };
       });
+    });
 
-      return {
-        schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
-        snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0,
-        threads: enrichedShells.filter((thread) => thread.archivedAt === null),
-        archivedThreads: enrichedShells.filter((thread) => thread.archivedAt !== null),
-=======
+    const readShellSnapshotRows = Effect.fn("ProjectionStore.readShellSnapshotRows")(function* (
+      options: ShellSnapshotOptions | undefined,
+    ) {
+      const worktreePath = options?.worktreePath;
+      const worktreeKey =
+        worktreePath === undefined ? undefined : normalizeProjectPathForComparison(worktreePath);
+      const targetThreadRows = (yield* selectShellThreadRows(undefined, options)).filter(
+        (row) =>
+          worktreePath === undefined ||
+          (row.worktree_path !== null &&
+            normalizeProjectPathForComparison(row.worktree_path) === worktreeKey),
+      );
+      const rows = yield* readShellRows(targetThreadRows);
+      const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
+        SELECT MAX(sequence) AS snapshot_sequence
+        FROM orchestration_events
+        WHERE application_event_version = 2
+          AND aggregate_kind = 'thread'
       `;
       return { rows, snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0 };
     });
@@ -13256,7 +12979,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         snapshotSequence,
         threads: shells.filter((thread) => thread.archivedAt === null),
         archivedThreads: shells.filter((thread) => thread.archivedAt !== null),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       };
     }, Effect.mapError(shellSnapshotReadError));
 
@@ -13872,125 +13594,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     }, Effect.mapError(shellSnapshotReadError));
 
     const getThreadShell: ProjectionStoreV2Shape["getThreadShell"] = (threadId) =>
-<<<<<<< HEAD
-      sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const rowsByThreadId = new Map<ThreadId, ShellThreadRow>();
-            const pending: Array<ThreadId> = [threadId];
-            while (pending.length > 0) {
-              const nextId = pending.pop();
-              if (nextId === undefined || rowsByThreadId.has(nextId)) {
-                continue;
-              }
-              const rows = yield* selectShellThreadRows(nextId, {
-                includeDeleted: nextId !== threadId,
-              });
-              const row = rows[0];
-              if (row === undefined) {
-                continue;
-              }
-              rowsByThreadId.set(nextId, row);
-              if (row.forked_from_run_source_thread_id !== null) {
-                pending.push(ThreadId.make(row.forked_from_run_source_thread_id));
-              }
-            }
-            if (!rowsByThreadId.has(threadId)) {
-              return null;
-            }
-
-            const threadIds = [...rowsByThreadId.keys()];
-            const forkSourceIds = shellForkSourceIds([...rowsByThreadId.values()]);
-            const [
-              runRows,
-              itemCountRows,
-              shellItemCountRows,
-              providerThreadRows,
-              pendingTurnItemRows,
-              waitRows,
-            ] = yield* Effect.all([
-              forkSourceIds.length === 0
-                ? Effect.succeed([] as ReadonlyArray<ShellRunRow>)
-                : selectShellRunRows(forkSourceIds),
-              forkSourceIds.length === 0
-                ? Effect.succeed([] as ReadonlyArray<ShellRunItemCountRow>)
-                : selectShellRunItemCounts(forkSourceIds),
-              selectShellItemCounts(threadIds),
-              selectShellProviderThreadRows(threadIds),
-              selectShellPendingTurnItemRows(
-                threadIds,
-                [...rowsByThreadId.values()].flatMap((row) =>
-                  row.active_run_id !== null && row.active_run_status === "running"
-                    ? [row.active_run_id]
-                    : [],
-                ),
-              ),
-              selectShellWaitRows([rowsByThreadId.get(threadId)!]),
-            ]);
-            const { runsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
-              runRows,
-              itemCountRows,
-            });
-            const shellItemCountsByThreadId = shellItemCountMap(shellItemCountRows);
-            const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-              yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-            const waitInputs = yield* shellWaitInputsFromRows(waitRows);
-
-            const states = yield* Effect.forEach([...rowsByThreadId.values()], (row) =>
-              shellThreadStateFromRow({
-                row,
-                runsByThreadId,
-                itemCountsByThreadId,
-                shellItemCountsByThreadId,
-                providerThreadsByThreadId,
-                pendingTurnItemsByThreadId,
-                ...(row.thread_id === threadId ? { waitInputs } : {}),
-              }),
-            );
-            const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
-            const state = statesByThreadId.get(threadId);
-            if (state === undefined) {
-              return null;
-            }
-            const shell = shellFromState({
-              state,
-              visibleItemCount: visibleItemCountForShell({ threadId, statesByThreadId }),
-            });
-            const autoWaitRows = yield* sql<{
-              readonly waiting_thread_id: string;
-              readonly target_thread_id: string;
-              readonly status: string;
-            }>`SELECT waiting_thread_id, target_thread_id, status FROM home_auto_waits WHERE status IN ('active', 'cycle') AND (waiting_thread_id = ${threadId} OR target_thread_id = ${threadId})`;
-            const waitingCount = autoWaitRows.filter(
-              (row) => row.status === "active" && row.target_thread_id === threadId,
-            ).length;
-            const isCycle = autoWaitRows.some(
-              (row) => row.status === "cycle" && row.waiting_thread_id === threadId,
-            );
-            const autoWaitActive = autoWaitRows.some(
-              (row) => row.status === "active" && row.waiting_thread_id === threadId,
-            );
-            return {
-              ...shell,
-              homeNeedsYou: shell.homeNeedsYou === true || isCycle,
-              homeAskText: isCycle
-                ? "A wait cycle was detected. Please resolve it."
-                : shell.homeAskText,
-              homeDashboardSection: isCycle ? "needs" : shell.homeDashboardSection,
-              homeAutoWaitActive: autoWaitActive,
-              homeAutoWaitCycle: isCycle,
-              homeWaitingCount: waitingCount,
-            };
-          }),
-        )
-        .pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
-=======
       sql.withTransaction(selectShellThreadRows(threadId).pipe(Effect.flatMap(readShellRows))).pipe(
         Effect.flatMap(decodeShells),
         Effect.map((shells) => shells[0] ?? null),
         Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
       );
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 
     const readOnReader =
       <Args extends ReadonlyArray<unknown>, A, E, R>(
