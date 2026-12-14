@@ -275,7 +275,7 @@ export interface ProviderEventIngestorV2Shape {
 }
 
 /** Optional so isolated ingestion tests and alternate runtimes remain hook-free. */
-export class ProviderTurnEndHooks extends Context.Reference<
+class ProviderTurnEndHooks extends Context.Reference<
   Pick<HookRegistry.HookRegistry["Service"], "runEvent"> & { readonly environmentId?: string }
 >("t3/orchestration-v2/ProviderEventIngestor/ProviderTurnEndHooks", {
   defaultValue: () => ({

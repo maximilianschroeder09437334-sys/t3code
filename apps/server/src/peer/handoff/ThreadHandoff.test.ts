@@ -85,6 +85,12 @@ const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 
+// An agent's own task names the model and the effort the provider advertises.
+const agentModelSelection = {
+  ...modelSelection,
+  options: [{ id: "reasoningEffort", value: "medium" }],
+};
+
 // The fork's agent model rule checks a moved thread's model against the machine's providers.
 const layerTurnModels = Layer.succeed(ProviderTurnStart.ProviderTurnStartModels, {
   getProviders: Effect.succeed([
@@ -707,7 +713,8 @@ it.live("a thread whose subagents were stopped moves with their task and their w
         parentRunId: asked.id,
         parentNodeId: asked.rootNodeId!,
         task: "SUBAGENT_TASK: bisect the flake",
-        modelSelection,
+        modelSelection: agentModelSelection,
+        agentExecutionIntent: { modelSelection: agentModelSelection },
         runtimeMode: "full-access",
         interactionMode: "default",
         completionWake: "always",

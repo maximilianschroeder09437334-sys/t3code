@@ -3,6 +3,7 @@
 // real EventSink, projections, outbox and effect worker. `[F]` assertions are red on cc15112571
 // through the baseline adapter below; `[G]` pass on both; `[N]` run on the branch.
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { FetchHttpClient } from "effect/http";
@@ -148,6 +149,20 @@ const AutoTakeoverSettings = Context.Reference<AutoTakeover>(
   { defaultValue: () => autoTakeoverOff },
 );
 
+/** Background hand-offs (the continuation worker) as the story runner tracks them: lets a test wait for them. */
+class TestQuiescence extends Context.Service<TestQuiescence, Quiescence.QuiescenceController>()(
+  "t3/orchestration-v2/ThreadTakeover.integration.test/TestQuiescence",
+) {}
+const layerQuiescence = Layer.unwrap(
+  Effect.sync(() => {
+    const controller = Quiescence.makeController();
+    return Layer.mergeAll(
+      Layer.succeed(Quiescence.Quiescence, controller.tracker),
+      Layer.succeed(TestQuiescence, controller),
+    );
+  }),
+);
+
 /** The server's layers over `persistence`: one in-memory database per test file, or a file. */
 const makeLayerTest = <ROut, E, R>(
   persistence: Layer.Layer<ROut, E, R>,
@@ -215,6 +230,7 @@ const makeLayerTest = <ROut, E, R>(
     ),
     Layer.provide(layerPlatformTest),
     Layer.provideMerge(Layer.succeed(AutoTakeoverSettings, autoTakeover)),
+    Layer.provideMerge(layerQuiescence),
   );
 const layerTest = makeLayerTest(SqlitePersistence.layerMemory);
 
@@ -1943,6 +1959,8 @@ it.layer(layerForwardTestWithQuestions)("thread takeover guard, forward and reco
         // Recovery twice: the second pass writes nothing, and b stays recorded.
         yield* outbox.reconcileAfterProcessLoss;
         yield* orchestrator.recoverDelegatedTasks;
+        // The wake the first pass offers is delivered by the continuation worker, not by a pass.
+        yield* (yield* TestQuiescence).awaitIdle;
         const afterFirst = yield* sink.latestSequence();
         yield* outbox.reconcileAfterProcessLoss;
         yield* orchestrator.recoverDelegatedTasks;

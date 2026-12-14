@@ -463,7 +463,7 @@ export class ProviderTurnStartServiceV2 extends Context.Service<
 >()("t3/orchestration-v2/ProviderTurnStartService/ProviderTurnStartServiceV2") {}
 
 /** Optional at the service layer so orchestration tests and alternate runtimes can omit hooks. */
-export class ProviderTurnStartHooks extends Context.Reference<
+class ProviderTurnStartHooks extends Context.Reference<
   Pick<HookRegistry.HookRegistry["Service"], "runEvent">
 >("t3/orchestration-v2/ProviderTurnStartService/ProviderTurnStartHooks", {
   defaultValue: () => ({
@@ -755,7 +755,10 @@ export const layer: Layer.Layer<
           ...(status === "starting"
             ? []
             : ([
-                { type: "run.updated", payload: { ...runWithoutDelegatedTaskId, status, ...started, completedAt: now } },
+                {
+                  type: "run.updated",
+                  payload: { ...runWithoutDelegatedTaskId, status, ...started, completedAt: now },
+                },
                 {
                   type: "run-attempt.updated",
                   payload: { ...attempt, status, ...started, completedAt: now },

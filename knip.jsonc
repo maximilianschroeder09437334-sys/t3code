@@ -37,6 +37,8 @@
         "linux-after-pack.ts",
         // The weekly upstream catch-up runs these by path or by hand.
         "fork-upstream/verify-artifact.cjs",
+        // The fork's desktop build scripts run these by path.
+        "fork-builds/desktop/*.cjs",
         "merge-translations.ts",
         // Run by hand against a statev2.sqlite.
         "prune-statev2-online.ts",
@@ -194,6 +196,11 @@
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+    },
+    "packages/provider-opencode": {
+      "includeEntryExports": true,
+      // The local model launcher tests spawn this script by path.
+      "entry": ["src/server/localModelLauncher.fixture.mjs"],
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

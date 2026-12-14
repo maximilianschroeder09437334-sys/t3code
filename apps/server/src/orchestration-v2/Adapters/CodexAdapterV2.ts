@@ -1926,7 +1926,7 @@ export function codexT3McpToolOverrides(
 }
 const CODEX_MODELS_WITH_T3_DEFERRED_TOOL_SEARCH = new Set(["gpt-6-luna"]);
 
-export function codexT3McpExposureForModel(model: string | undefined) {
+function codexT3McpExposureForModel(model: string | undefined) {
   return model !== undefined && CODEX_MODELS_WITH_T3_DEFERRED_TOOL_SEARCH.has(model)
     ? { omit_tools_from: ["direct"] as const }
     : {};
