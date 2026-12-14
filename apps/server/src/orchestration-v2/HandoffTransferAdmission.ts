@@ -166,19 +166,18 @@ export const assertHandoffDispatch = Effect.fn("HandoffTransferAdmission.assertD
     const failed = (sourceThreadId: ThreadId, stage: string) =>
       new HandoffTransferError({ sourceThreadId, stage });
     if (commandType.startsWith("handoff.transfer.") || inertCommands.has(commandType)) return;
-    const thread = yield* projections.getThreadShell(threadId);
+    const thread = yield* projections.findThread(threadId);
     const candidateSourceId =
       threadId.startsWith("core-handoff:") && threadId.endsWith(":successor")
         ? ThreadId.make(threadId.slice("core-handoff:".length, -":successor".length))
         : undefined;
     if (candidateSourceId !== undefined) {
-      const current = thread === null ? null : yield* projections.getThread(threadId);
-      if (current?.handoffSourceThreadId !== candidateSourceId)
+      if (thread?.handoffSourceThreadId !== candidateSourceId)
         return yield* failed(candidateSourceId, "successor-unreserved");
     }
     if (thread === null) return;
     // Full payloads retain the pair binding; shells deliberately do not grow a second authority copy.
-    let current = yield* projections.getThread(threadId);
+    let current = thread;
     if (current.handoffSourceThreadId !== undefined) {
       const source = yield* projections.getThread(current.handoffSourceThreadId);
       const pair = source.handoffTransfer;

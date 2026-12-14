@@ -536,9 +536,8 @@ const layerBase: Layer.Layer<
             });
         }
       }
-      const shell = yield* projectionStore.getThreadShell(event.threadId);
-      if (shell === null) return event;
-      const thread = yield* projectionStore.getThread(event.threadId);
+      const thread = yield* projectionStore.findThread(event.threadId);
+      if (thread === null) return event;
       if (runnable && !handoffMutation) {
         if (thread.handoffSourceThreadId !== undefined) {
           const source = yield* projectionStore.getThread(thread.handoffSourceThreadId);

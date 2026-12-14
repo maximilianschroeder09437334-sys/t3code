@@ -197,8 +197,10 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
       Story.succeed(Provider.unloadThread),
       Story.projection(t1, (p) => {
         assert.isNotNull(p.thread.settledAt);
-        assert.isTrue(
-          p.runs.every((run) => run.status === "interrupted" || run.status === "cancelled"),
+        // Another agent's held message outlives the settle (fork rule); every other run ends.
+        assert.deepEqual(
+          p.runs.map((run) => run.status),
+          ["interrupted", "cancelled", "queued", "cancelled"],
         );
       }),
 
@@ -224,9 +226,10 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
       Story.rejected("OrchestratorDispatchError", /has a queued message/),
       Story.projection(t1, (p) => {
         assert.isNull(p.thread.settledAt);
+        // The agent's message held across the first settle is still queued with the two sent here.
         assert.lengthOf(
           p.runs.filter((run) => run.status === "queued"),
-          2,
+          3,
         );
       }),
     );

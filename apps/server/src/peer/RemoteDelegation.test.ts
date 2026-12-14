@@ -50,6 +50,7 @@ import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -118,6 +119,8 @@ interface BoxThread {
   readonly delegatedFrom: Ref.Ref<ThreadLaunch.ThreadLaunchInput["delegatedFrom"] | null>;
   /** The model and modes it was launched with. */
   readonly launchedWith: Ref.Ref<LaunchedWith | null>;
+  /** The worktree base the box was asked to check before it accepted the launch. */
+  readonly worktreeBase: Ref.Ref<unknown>;
   /** The first message the thread there was launched with. */
   readonly message: Ref.Ref<string | null>;
   readonly status: Ref.Ref<OrchestrationV2Run["status"]>;
@@ -183,6 +186,7 @@ const makeBoxThread = Effect.gen(function* () {
     ),
     delegatedFrom: yield* Ref.make<ThreadLaunch.ThreadLaunchInput["delegatedFrom"] | null>(null),
     launchedWith: yield* Ref.make<LaunchedWith | null>(null),
+    worktreeBase: yield* Ref.make<unknown>(null),
     message: yield* Ref.make<string | null>(null),
     status: yield* Ref.make<OrchestrationV2Run["status"]>("running"),
     reply: yield* Ref.make<string | null>("Working…"),
@@ -630,6 +634,7 @@ const boxToolkitLayer = (thread: BoxThread, legacy = false) => {
     sendToThread: (input) => there(mocked.sendToThread(input), (real) => real.sendToThread(input)),
   });
   const layerBoxLaunches = Layer.mock(ThreadLaunch.ThreadLaunchService)({
+    checkWorktreeBase: (input) => Ref.set(thread.worktreeBase, input.workspaceStrategy),
     launch: (input) =>
       Ref.get(thread.runless).pipe(
         Effect.flatMap((runless) =>
@@ -722,7 +727,12 @@ const boxToolkitLayer = (thread: BoxThread, legacy = false) => {
     Layer.provide(
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/p" }),
     ),
-    Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+    Layer.provide(
+      Layer.mock(GitVcsDriver.GitVcsDriver)({
+        resolvePrimaryRemoteName: () => Effect.succeed("origin"),
+        resolveDefaultBranchName: () => Effect.succeed("main"),
+      }),
+    ),
     Layer.provide(Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({})),
     Layer.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-remote-delegation-box-" }).pipe(
@@ -1555,7 +1565,7 @@ it.effect("a task naming another driver there never runs its model on the parent
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("refuses worktree isolation for a task there before launching anything", () =>
+it.effect("delegates worktree isolation for a task there as a worktree launch from origin", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const thread = yield* makeBoxThread;
@@ -1578,9 +1588,13 @@ it.effect("refuses worktree isolation for a task there before launching anything
         },
         isolation: "worktree",
       });
-      expect(result.isError).toBe(true);
-      expect(JSON.stringify(result.content)).toContain("isolation");
-      expect(yield* Ref.get(thread.launched)).toBeNull();
+      expect(result.isError, JSON.stringify(result.content)).toBe(false);
+      expect(yield* Ref.get(thread.worktreeBase)).toEqual({
+        type: "worktree",
+        startFromOrigin: true,
+        baseRef: "origin/main",
+      });
+      expect(yield* Ref.get(thread.launched)).not.toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -2492,7 +2506,54 @@ const followUpsBehindEachOther = Effect.fnUntraced(function* (
         }),
       );
   const started = yield* send("Now run the slow suite too.");
-  const queued = queueBehind ? yield* send("Then the e2e suite.", "queue") : undefined;
+  // The fork delivers an agent's queued send as a steer, so a queued remote task there is a
+  // person's queued message that the parent's task is bound to, as a recorded follow-up would be.
+  const queuedAfterActive = Effect.gen(function* () {
+    const queuedMessageId = MessageId.make("message:box-queued-follow-up");
+    yield* a.orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("command:send:box-queued-follow-up"),
+      createdBy: "user",
+      creationSource: "web",
+      threadId: remoteThreadId,
+      messageId: queuedMessageId,
+      text: "Then the e2e suite.",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+    });
+    const remote = yield* a.orchestrator.getThreadProjection(remoteThreadId);
+    const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+    const finished = parent.subagents.find(
+      (task) => task.remoteChild?.threadId === remoteThreadId && task.result !== null,
+    )!;
+    const parentRun = followUpOwnerRun(parent.runs)!;
+    const recorded = yield* a.orchestrator.dispatch({
+      type: "delegated_task.remote.request",
+      commandId: CommandId.make("command:remote-followup:box-queued-follow-up"),
+      parentThreadId,
+      parentRunId: parentRun.id,
+      parentNodeId: parentRun.rootNodeId!,
+      task: "Then the e2e suite.",
+      ...(finished.title === null ? {} : { title: finished.title }),
+      driver: finished.driver,
+      modelSelection: { instanceId: finished.providerInstanceId, model: finished.model! },
+      remoteChild: {
+        environmentId: box.environmentId,
+        threadId: remoteThreadId,
+        label: finished.remoteChild!.label,
+        runId: remote.runs.find((run) => run.userMessageId === queuedMessageId)!.id,
+      },
+      completionWake: "always",
+      queued: true,
+    });
+    const event = recorded.storedEvents.find((stored) => stored.event.type === "subagent.updated");
+    return (event!.event as { payload: { id: NodeId } }).payload.id;
+  });
+  const queued = queueBehind
+    ? realRuns
+      ? yield* queuedAfterActive
+      : yield* send("Then the e2e suite.", "queue")
+    : undefined;
   return { thread, a, b, started, queued, remoteThreadId, send };
 });
 

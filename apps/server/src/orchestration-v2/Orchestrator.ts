@@ -9536,13 +9536,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       }
     }
-    // A pending question or approval waits for the user's answer. A steer reaches the provider as
-    // new input and Claude aborts the pending permission request ("Tool permission request
-    // aborted"), so a delivery that is not the user's own (a child's result, an agent's send)
-    // queues for the next turn instead.
+    // A steer aborts a pending permission request in Claude, so a delivery that is not the user's
+    // own (a child's result, an agent's send) queues for the next turn. An agent's MCP send into
+    // a live user question is refused instead (dispatchSteerIntoRun).
     if (
       dispatchMode.type === "steer_active" &&
       command.createdBy !== "user" &&
+      !(command.creationSource === "mcp" && liveQuestionRequestIds(projection).length > 0) &&
       hasLivePendingRequest(projection, dispatchMode.targetRunId)
     ) {
       dispatchMode = { type: "queue_after_active" };
@@ -21577,10 +21577,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (limit !== undefined) {
       // Fork and merge-back sources are unlocked; validate the modes copied by their dispatch.
       const threadId = commandThreadId(command);
-      const shell = yield* projectionStore
-        .getThreadShell(threadId)
+      const thread = yield* projectionStore
+        .findThread(threadId)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-      if (shell !== null) yield* refuseAboveDispatchModeLimit(command, threadId, shell);
+      if (thread !== null) yield* refuseAboveDispatchModeLimit(command, threadId, thread);
     }
 
     // The run-end release can lag behind a new send; start the queue first so the send waits behind it.
@@ -21976,15 +21976,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       yield* ensureLaunchWorktree(command);
     }
-    const target = yield* projectionStore
-      .getThreadShell(commandThreadId(command))
-      .pipe(mapDispatchError(command));
+    // Only the transfer pair commands need the target thread here; every other command skips the read.
     const fullTarget =
-      target === null
-        ? null
-        : yield* projectionStore
-            .getThread(commandThreadId(command))
-            .pipe(mapDispatchError(command));
+      command.type === "handoff.transfer.prepare" ||
+      command.type === "handoff.transfer.cancel" ||
+      command.type === "handoff.transfer.reverse" ||
+      command.type === "handoff.transfer.recover" ||
+      command.type === "prepared-run.release" ||
+      command.type === "thread.stop"
+        ? yield* projectionStore
+            .findThread(commandThreadId(command))
+            .pipe(mapDispatchError(command))
+        : null;
     const pairSourceId =
       command.type === "handoff.transfer.prepare" ||
       command.type === "handoff.transfer.cancel" ||
@@ -22647,7 +22650,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadIds,
           (threadId) =>
             Effect.gen(function* () {
-              const thread = yield* projectionStore.getThreadShell(threadId);
+              const thread = yield* projectionStore.findThread(threadId);
               const parentThreadId = thread?.lineage.parentThreadId;
               if (parentThreadId === undefined || parentThreadId === null) return;
               // Exhaustion leaves the candidate for the next recovery.
