@@ -1,5 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Exercise HTTP authentication with the real SDK.
 import * as NodeHttp from "node:http";
+import * as NodeURL from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import type { ToolPart } from "@opencode-ai/sdk/v2";
@@ -58,6 +59,7 @@ import {
 } from "./adapter.ts";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
+import { type LocalModelLauncher, makeLocalModelLauncher } from "./localModelLauncher.ts";
 
 const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const decodeSettings = Schema.decodeEffect(OpenCodeSettings);
@@ -346,6 +348,65 @@ const limitCatalog = (
     }),
 });
 
+// Each run waits at its gate before it spawns the fixture, and records the lease it would change.
+const makeStubLocalModelLauncher = Effect.fnUntraced(function* (mode: string, output: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const launches: Array<ReadonlyArray<string>> = [];
+  const leases = new Set<string>();
+  const acquiring = yield* Deferred.make<void>();
+  const releasing = yield* Deferred.make<void>();
+  const released = yield* Deferred.make<void>();
+  const acquireGate = yield* Deferred.make<void>();
+  const releaseGate = yield* Deferred.make<void>();
+  let killed = false;
+  const launcher = yield* makeLocalModelLauncher({
+    command: [
+      process.execPath,
+      NodeURL.fileURLToPath(new URL("./localModelLauncher.fixture.mjs", import.meta.url)),
+      mode,
+      output,
+    ],
+    providers: ["localqwen"],
+    leaseMinutes: 180,
+    spawner: ChildProcessSpawner.make((command) => {
+      if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
+      const args = command.args.slice(3).map(String);
+      const acquire = args[0] === "acquire";
+      const thread = args.find((arg) => arg.startsWith("--thread="))?.slice("--thread=".length);
+      return Deferred.succeed(acquire ? acquiring : releasing, undefined).pipe(
+        Effect.andThen(Deferred.await(acquire ? acquireGate : releaseGate)),
+        Effect.andThen(
+          Effect.sync(() => {
+            launches.push(args);
+            if (thread === undefined) return;
+            if (acquire) leases.add(thread);
+            else leases.delete(thread);
+          }),
+        ),
+        Effect.andThen(acquire ? Effect.void : Deferred.succeed(released, undefined)),
+        Effect.andThen(spawner.spawn(command)),
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            killed = true;
+          }),
+        ),
+      );
+    }),
+  });
+  assert.isDefined(launcher);
+  return {
+    launcher: launcher!,
+    launches,
+    leases,
+    acquiring,
+    releasing,
+    released,
+    acquireGate,
+    releaseGate,
+    killed: () => killed,
+  };
+});
+
 const openHarness = Effect.fn("openHarness")(function* (
   opts: {
     suffix?: string;
@@ -360,6 +421,7 @@ const openHarness = Effect.fn("openHarness")(function* (
     host?: Partial<ProviderHost.ProviderHost["Service"]>;
     session?: Record<string, unknown>;
     sdk?: Record<string, Record<string, unknown>>;
+    localModelLauncher?: LocalModelLauncher;
   } = {},
 ) {
   const suffix = opts.suffix ?? "test";
@@ -407,6 +469,9 @@ const openHarness = Effect.fn("openHarness")(function* (
     instanceId,
     settings: TEST_SETTINGS,
     environment: {},
+    ...(opts.localModelLauncher === undefined
+      ? {}
+      : { localModelLauncher: opts.localModelLauncher }),
   }).pipe(
     Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
       connectToOpenCodeServer: () =>
@@ -729,6 +794,113 @@ const openWakeFixture = Effect.fn("openWakeFixture")(function* (
 });
 
 it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
+  it.effect.each([
+    { launcher: "ready", mode: "0", output: "OK lease 1a2b3c4d" },
+    { launcher: "busy", mode: "2", output: "NO SLOT: all 1 slots in use: Pipeline (scan)." },
+    { launcher: "broken", mode: "1", output: "server.json is missing" },
+    { launcher: "stopped", mode: "0", output: "OK lease 5e6f7a8b" },
+  ] as const)("starts a local model through its launcher when it is $launcher", (sample) =>
+    Effect.gen(function* () {
+      let promptId = "";
+      let prompts = 0;
+      const stub = yield* makeStubLocalModelLauncher(sample.mode, sample.output);
+      yield* Deferred.succeed(stub.releaseGate, undefined);
+      if (sample.launcher !== "stopped") yield* Deferred.succeed(stub.acquireGate, undefined);
+      const { harness, thread, session, push } = yield* openHarness({
+        suffix: `launcher-${sample.launcher}`,
+        model: "localqwen/qwen3-coder",
+        localModelLauncher: stub.launcher,
+        session: {
+          promptAsync: async (input: { messageID: string }) => {
+            prompts++;
+            promptId = input.messageID;
+            return ok(true);
+          },
+        },
+      });
+      const started = yield* thread.startTurn("hello").pipe(Effect.forkScoped);
+      if (sample.launcher === "stopped") {
+        yield* Deferred.await(stub.acquiring);
+        const running = yield* harness.awaitEventOf("provider_turn.updated");
+        yield* session.interruptTurn({
+          providerThread: thread.currentProviderThread(),
+          providerTurnId: running.providerTurn.id,
+        });
+      }
+      yield* Fiber.join(started);
+      if (sample.launcher === "ready") {
+        yield* push(
+          ev.user(promptId),
+          ev.text("answer-text", "answer", "Hello", "root", { time: { start: 2 } }),
+          ev.asst("answer", "root", promptId, 3, 2),
+          ev.status("idle"),
+        );
+      }
+      if (sample.launcher === "stopped") {
+        assert.deepEqual(stub.launches, [], "release waits for the pending acquire");
+        yield* Deferred.succeed(stub.acquireGate, undefined);
+      }
+      const terminal = yield* harness.awaitEventOf("turn.terminal");
+      yield* Deferred.await(stub.released);
+      assert.isFalse(stub.killed(), "Stop never kills the launcher");
+      const phases = harness
+        .eventsOf("provider_session.updated")
+        .map((event) => event.providerSession.startupPhase ?? null);
+      assert.deepEqual(stub.launches, [
+        [
+          "acquire",
+          `--owner=${thread.appThread.title}`,
+          `--thread=${thread.threadId}`,
+          "--task=T3 chat on qwen3-coder",
+          "--ttl-min=180",
+        ],
+        ["release", `--thread=${thread.threadId}`],
+      ]);
+      assert.include(phases, "local-model", "the thread shows Starting local model meanwhile");
+      assert.equal(phases.at(-1), null);
+      assert.equal(prompts, sample.launcher === "ready" ? 1 : 0);
+      if (sample.launcher === "ready") {
+        assert.equal(terminal.status, "completed");
+        return;
+      }
+      if (sample.launcher === "stopped") {
+        assert.equal(terminal.status, "interrupted");
+        return;
+      }
+      assert.equal(terminal.status, "failed");
+      assert.equal(
+        terminal.failure?.code,
+        sample.launcher === "busy" ? "waiting_for_compute" : "endpoint_unavailable",
+      );
+      assert.include(terminal.failure?.message, sample.output);
+    }),
+  );
+
+  it.effect("keeps the local model lease when the next turn acquires before the release ends", () =>
+    Effect.gen(function* () {
+      const stub = yield* makeStubLocalModelLauncher("0", "OK lease 1a2b3c4d");
+      yield* Deferred.succeed(stub.acquireGate, undefined);
+      const turn = {
+        owner: "-back-to-back",
+        threadId: "thread-1",
+        task: "T3 chat on qwen3-coder",
+        signal: yield* Effect.abortSignal,
+      };
+      assert.isNull(yield* stub.launcher.acquire(turn));
+      yield* stub.launcher.release(turn.threadId);
+      const next = yield* stub.launcher.acquire(turn).pipe(Effect.forkScoped);
+      yield* Deferred.await(stub.releasing);
+      yield* Deferred.succeed(stub.releaseGate, undefined);
+      assert.isNull(yield* Fiber.join(next));
+      assert.deepEqual(
+        stub.launches.map(([command]) => command),
+        ["acquire", "release", "acquire"],
+      );
+      assert.isTrue(stub.leases.has(turn.threadId), "the next turn keeps its lease");
+      assert.isFalse(stub.killed());
+    }),
+  );
+
   it.effect.each([
     ["empty", "prompt"],
     ["unsupported", "command"],
