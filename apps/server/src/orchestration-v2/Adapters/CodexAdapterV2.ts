@@ -1964,12 +1964,22 @@ function codexThreadRuntimeParams(input: {
           ...codexUserMcpServers(tools.servers, input.threadId),
           [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
             ...t3Server,
+            ...codexT3McpToolOverrides(input.runtimePolicy),
+            ...codexT3McpExposureForModel(input.modelSelection?.model),
             disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
           },
           // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
           // keeps polling it. A second, direct-only registration makes it a plain tool call.
           [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
             ...t3Server,
+            ...(input.runtimePolicy?.runtimeMode === "full-access"
+              ? {
+                  tools: {
+                    t3_thread_wait: { approval_mode: "approve" as const },
+                    delegate_task: { approval_mode: "approve" as const },
+                  },
+                }
+              : {}),
             http_headers: {
               ...t3Server.http_headers,
               [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
@@ -1983,14 +1993,11 @@ function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
-<<<<<<< HEAD
       // A delegated child works from its brief; only owners get Codex memories.
       ...(input.threadId !== null && IdAllocator.isDelegatedTaskThread(input.threadId)
         ? { "features.memories": false }
         : {}),
-=======
       ...(input.backgroundCompaction ? CODEX_BACKGROUND_COMPACTION_CONFIG : {}),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       ...(input.reasoningEffort === undefined
         ? {}
         : { model_reasoning_effort: input.reasoningEffort }),
@@ -2010,40 +2017,6 @@ function codexThreadRuntimeParams(input: {
                 ]),
             ),
           }),
-<<<<<<< HEAD
-      ...(t3Server === undefined
-        ? {}
-        : {
-            // Override only T3's servers so launch-argument MCP servers survive;
-            // the user's servers go in the same way, one key each.
-            ...codexUserMcpServers(tools.servers),
-            [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
-              ...t3Server,
-              ...codexT3McpToolOverrides(input.runtimePolicy),
-              ...codexT3McpExposureForModel(input.modelSelection?.model),
-              disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
-            },
-            // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
-            // keeps polling it. A second, direct-only registration makes it a plain tool call.
-            [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
-              ...t3Server,
-              ...(input.runtimePolicy?.runtimeMode === "full-access"
-                ? {
-                    tools: {
-                      t3_thread_wait: { approval_mode: "approve" as const },
-                      delegate_task: { approval_mode: "approve" as const },
-                    },
-                  }
-                : {}),
-              http_headers: {
-                ...t3Server.http_headers,
-                [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
-              },
-              enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
-              omit_tools_from: ["code_mode", "deferred"],
-            },
-          }),
-=======
       ...mcpServerConfig,
       // A partial entry for a server Codex has no definition of fails the thread, so only the
       // names its config defines are switched off.
@@ -2056,7 +2029,6 @@ function codexThreadRuntimeParams(input: {
           )
           .map((name) => [`mcp_servers.${name}.enabled`, false]),
       ),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       // Thread config is Codex's session-flags layer, which its skill rules
       // read alongside the user's config.toml; a later name rule wins.
       ...(tools.disabledSkills.length === 0

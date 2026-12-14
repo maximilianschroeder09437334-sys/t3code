@@ -120,16 +120,11 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           threadId,
           tabId,
           canOperate,
-<<<<<<< HEAD
           mobile: params.get("mobile") === "true",
           localDesktop: params.get("localDesktop") === "true",
           deviceScaleFactor: Number(params.get("deviceScaleFactor")) || 1,
-          maxWidth: intParam(params, "maxWidth", 1280, 7680),
-          maxHeight: intParam(params, "maxHeight", 800, 4320),
-=======
           maxWidth: intParam(params, "maxWidth", 1280, MAX_FRAME_WIDTH),
           maxHeight: intParam(params, "maxHeight", 800, MAX_FRAME_HEIGHT),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           quality: intParam(params, "quality", DEFAULT_QUALITY, 100),
           ...(paused ? { paused: true } : {}),
         })

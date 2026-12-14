@@ -1143,15 +1143,11 @@ const make = Effect.gen(function* () {
     );
     const width = size?.width;
     const height = size?.height;
-<<<<<<< HEAD
     // An override emulates its own scale; only the desktop's own one sizes its box.
     if (typeof size?.scale === "number" && size.scale > 0 && !tab.desktopViewportOverride)
       tab.desktopPixelRatio = size.scale;
-    if (typeof width === "number" && width > 0 && typeof height === "number" && height > 0)
-=======
     if (typeof width === "number" && width > 0 && typeof height === "number" && height > 0) {
       tab.desktopViewportMeasuredChanges = changes;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       return (tab.desktopViewport = { width, height });
     }
     tab.desktopViewportStale = true;

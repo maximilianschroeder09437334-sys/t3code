@@ -394,18 +394,13 @@ const layerEffectWorkerProvided = EffectWorker.layer.pipe(
 );
 const layerProviderRuntimeRecoveryProvided = ProviderRuntimeRecoveryService.layer.pipe(
   Layer.provide(
-<<<<<<< HEAD
     Layer.mergeAll(
       layerEffectWorkerProvided,
       layerThreadManagementProvided,
       layerStores,
       layerEventSink,
       IdAllocator.layer,
-      ProjectionStore.layer,
     ),
-=======
-    Layer.mergeAll(layerEffectWorkerProvided, layerStores, layerEventSink, IdAllocator.layer),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   ),
 );
 
@@ -430,12 +425,6 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
   ),
 );
 
-<<<<<<< HEAD
-export const layer = Layer.mergeAll(
-  layerEffectExecutorProvided,
-  layerHandoffTransferAdmissionProvided,
-  layerCommandOutputHubProvided,
-=======
 /**
  * The orchestration graph over the services it reads and drives but does not own: provider
  * adapters and their continuation queue, runtime policy, projections, command output, text
@@ -444,7 +433,8 @@ export const layer = Layer.mergeAll(
  */
 export const layerCore = Layer.mergeAll(
   BackgroundCompactionService.layer,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+  layerEffectExecutorProvided,
+  layerHandoffTransferAdmissionProvided,
   layerOrchestratorProvided,
   layerMcpAppRequestsProvided,
   layerMcpSignInProvided,

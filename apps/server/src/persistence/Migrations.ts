@@ -12,7 +12,6 @@ import {
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
 import {
-<<<<<<< HEAD
   convertLegacyCustomLedger,
   hasPendingCustomMigrations,
   legacyCustomPrefix,
@@ -23,8 +22,6 @@ import {
 } from "./customMigrationLedger.ts";
 import { validateMigrationSchema } from "./migrationSchemaValidation.ts";
 import {
-=======
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   reconciledV2PreviewHistory,
   reconcileV2PreviewMigration,
 } from "./reconcileV2PreviewMigration.ts";
@@ -324,32 +321,16 @@ const manifestNames = new Map<number, string>(migrationManifest);
 export const BUILD_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
 type MigrationRow = { readonly id: number; readonly name: string };
 
-<<<<<<< HEAD
-export function skippedV2Migrations(
-  recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
-  throughId?: number,
-): string[] {
-  // Startup converts a complete pre-merge custom ledger instead of skipping its ids.
-  if (typeof legacyCustomPrefix(recorded, migrationManifest) === "number") return [];
-  const latestRecordedId = Math.max(0, ...recorded.map((row) => row.id));
-  const recordedNames = new Map(recorded.map((row) => [row.id, row.name]));
-  return migrationManifest.flatMap(([id, name]) => {
-    if (
-      id < FIRST_V2_MIGRATION_ID ||
-      id > latestRecordedId ||
-      (throughId !== undefined && id > throughId)
-    )
-      return [];
-    const recordedName = recordedNames.get(id);
-    return recordedName === name ? [] : [`${id}_${name} (recorded: ${recordedName ?? "nothing"})`];
-  });
-=======
 // A track switch is safe only when this build knows the recorded V2 history. Older
 // databases can have site-local migrations before V2, so those remain warnings.
 export function checkMigrationHistory(
   recorded: ReadonlyArray<MigrationRow>,
   throughId = BUILD_MIGRATION_HEAD,
 ) {
+  // Startup converts a complete pre-merge custom ledger instead of rejecting its ids.
+  if (typeof legacyCustomPrefix(recorded, migrationManifest) === "number") {
+    return { history: recorded, latest: recorded.at(-1)?.id ?? 0, preview: false };
+  }
   const unknown = recorded.findLast(
     ({ id }) => id >= FIRST_V2_MIGRATION_ID && !manifestNames.has(id),
   );
@@ -380,7 +361,6 @@ export function checkMigrationHistory(
     }
   }
   return { history, latest, preview: history !== recorded };
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }
 
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
@@ -411,7 +391,6 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
 export const isDatabaseBusy = (cause: unknown) =>
   SqlError.isSqlError(cause) && cause.reason._tag === "LockTimeoutError";
 
-<<<<<<< HEAD
 // Mirrors the Migrator, which runs only ids above the highest recorded, plus the V2-preview
 // reconciliation and the custom ledger, which no official id covers.
 export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* () {
@@ -427,9 +406,10 @@ export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* 
     FROM effect_sql_migrations
   `;
   const row = rows[0];
-  if ((row?.latestId ?? 0) < latestMigrationId || (row?.previewRows ?? 0) > 0) return true;
+  if ((row?.latestId ?? 0) < BUILD_MIGRATION_HEAD || (row?.previewRows ?? 0) > 0) return true;
   return yield* hasPendingCustomMigrations();
-=======
+});
+
 // Closing a writer can checkpoint a WAL left by a crashed server, even without a single write.
 export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
   filename: string,
@@ -438,7 +418,6 @@ export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
   yield* checkMigrations().pipe(
     Effect.provide(NodeSqliteClient.layer({ ...options, filename, readonly: true })),
   );
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 });
 
 const run = Migrator.make({});
@@ -453,7 +432,6 @@ const runPendingOfficialMigrations = Effect.fn("runPendingOfficialMigrations")(f
   toMigrationInclusive: number | undefined,
 ) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-<<<<<<< HEAD
   const sql = yield* SqlClient.SqlClient;
   const ledger = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
@@ -465,14 +443,6 @@ const runPendingOfficialMigrations = Effect.fn("runPendingOfficialMigrations")(f
           readonly id: number | null;
         }>`SELECT MAX(migration_id) AS id FROM effect_sql_migrations`;
   const latestRecordedId = latest?.id ?? 0;
-=======
-  const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
-  // The desktop waits past its readiness budget until the finished line follows this one.
-  if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
-    yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
-  }
-  const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   const pending = migrationEntries.filter(
     ([id]) =>
       id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
@@ -557,7 +527,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const previewMigrations = includesV2 && started ? yield* reconcileV2PreviewMigration() : [];
   const upgrade = Effect.gen(function* () {
     if (customPrefix !== undefined) yield* convertLegacyCustomLedger(customPrefix);
-    if (includesV2) yield* assertV2MigrationsCanRun(toMigrationInclusive);
+    if (includesV2) yield* checkMigrations(toMigrationInclusive);
     const official = yield* runPendingOfficialMigrations(toMigrationInclusive);
     const [completed] = yield* sql<{
       readonly id: number;

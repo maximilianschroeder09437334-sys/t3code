@@ -22,17 +22,10 @@ export interface ProcessRunInput {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
   /**
-<<<<<<< HEAD
-   * A command line for the shell named by `command`; `args` must be empty. Node hands it to
-   * `cmd.exe` verbatim, whereas passing it as an argument turns each quote into `\"` there.
-   */
-  readonly shellScript?: string | undefined;
-=======
    * `command` is a shell and `args` holds one command line for it. cmd.exe gets the line as
    * written: argument quoting would turn its `"` into `\"`, which cmd.exe does not unescape.
    */
   readonly shell?: boolean | undefined;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   readonly cwd?: string | undefined;
   readonly spawnCwd?: string | undefined;
   readonly timeout?: Duration.Input | undefined;
@@ -306,14 +299,11 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
   const outputMode = input.outputMode ?? "error";
   const truncatedMarker = input.truncatedMarker ?? "";
   const extendEnv = input.env !== undefined;
-  const spawnCommand =
-    input.shellScript === undefined
-      ? yield* resolveSpawnCommand(
-          input.command,
-          input.args,
-          input.env === undefined ? {} : { env: input.env, extendEnv },
-        )
-      : { command: input.shellScript, args: [...input.args], shell: input.command };
+  const spawnCommand = yield* resolveSpawnCommand(
+    input.command,
+    input.args,
+    input.env === undefined ? {} : { env: input.env, extendEnv },
+  );
 
   const toSpawnError = (cause: unknown) =>
     new ProcessSpawnError({
@@ -321,14 +311,9 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
       argumentCount: input.args.length,
       cwd: input.cwd,
       spawnCwd: input.spawnCwd,
-      // A script can carry secrets, so errors name only its shell.
-      resolvedCommand: input.shellScript === undefined ? spawnCommand.command : input.command,
+      resolvedCommand: spawnCommand.command,
       resolvedArgumentCount: spawnCommand.args.length,
-<<<<<<< HEAD
-      shell: spawnCommand.shell !== false,
-=======
       shell: input.shell ?? spawnCommand.shell,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       cause,
     });
 

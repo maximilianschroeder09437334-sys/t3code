@@ -596,13 +596,8 @@ const make = Effect.gen(function* () {
           .run({
             operation: "TaskFolders.worktreeLayout",
             command: onWindows ? windowsSystem32Path(hostEnvironment, "cmd.exe") : "sh",
-<<<<<<< HEAD
-            args: [],
-            shellScript: now.command.text,
-=======
             args: [now.command.text],
             shell: true,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
             cwd: taskFolder.projectRoot,
             env: {
               ...hostEnvironment,

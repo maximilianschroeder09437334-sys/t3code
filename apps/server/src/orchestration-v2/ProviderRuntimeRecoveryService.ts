@@ -1116,13 +1116,14 @@ export const make = Effect.gen(function* () {
         cancelledEffectIds = retiredEffectIds;
         retiredEffects = retiredEffectIds.length;
       } else {
-<<<<<<< HEAD
         const commit = {
           commandId,
           threadId: projection.thread.id,
           commandType: "provider-runtime.reconcile",
           acceptedAt: now,
-          events,
+          events: events.map((event, index) =>
+            index < cutRunEventCount ? event : { ...event, cleanup: true as const },
+          ),
           effects,
           cancelUnsettledEffects: {
             effectTypes: EffectOutbox.PROCESS_BOUND_EFFECT_TYPES,
@@ -1190,30 +1191,6 @@ export const make = Effect.gen(function* () {
                     events: stopEvents,
                   });
                   return stopped.committed ? stopped : yield* eventSink.commitCommand(commit);
-=======
-        const result = yield* eventSink
-          .commitCommand({
-            commandId,
-            threadId: projection.thread.id,
-            commandType: "provider-runtime.reconcile",
-            acceptedAt: now,
-            events: events.map((event, index) =>
-              index < cutRunEventCount ? event : { ...event, cleanup: true as const },
-            ),
-            effects,
-            cancelUnsettledEffects: {
-              effectTypes: EffectOutbox.PROCESS_BOUND_EFFECT_TYPES,
-              reason: detail,
-            },
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderRuntimeRecoveryError({
-                  operation: "reconcile",
-                  threadId: projection.thread.id,
-                  cause,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
                 }),
               )
             : eventSink.commitCommand(commit);

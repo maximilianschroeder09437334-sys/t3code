@@ -534,12 +534,8 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
-<<<<<<< HEAD
     const hooks = yield* ProviderTurnStartHooks;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
-    const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
-=======
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
       worktreeRestore.markSetupPending,
@@ -756,24 +752,10 @@ export const layer: Layer.Layer<
         };
         const eventPayloads = [
           { type: "turn-item.updated", payload: item },
-<<<<<<< HEAD
-          {
-            type: "run.updated",
-            payload: { ...runWithoutDelegatedTaskId, status, ...started, completedAt: now },
-          },
-          {
-            type: "run-attempt.updated",
-            payload: { ...attempt, status, ...started, completedAt: now },
-          },
-          {
-            type: "node.updated",
-            payload: { ...rootNode, status, ...started, completedAt: now },
-          },
-=======
           ...(status === "starting"
             ? []
             : ([
-                { type: "run.updated", payload: { ...run, status, ...started, completedAt: now } },
+                { type: "run.updated", payload: { ...runWithoutDelegatedTaskId, status, ...started, completedAt: now } },
                 {
                   type: "run-attempt.updated",
                   payload: { ...attempt, status, ...started, completedAt: now },
@@ -783,7 +765,6 @@ export const layer: Layer.Layer<
                   payload: { ...rootNode, status, ...started, completedAt: now },
                 },
               ] as const)),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           ...(input.providerThreadUpdate === undefined
             ? []
             : [

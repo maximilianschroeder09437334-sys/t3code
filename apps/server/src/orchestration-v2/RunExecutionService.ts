@@ -961,26 +961,22 @@ export const layer: Layer.Layer<
         const checkpointCaptureCommandId = CommandId.make(
           `command:effect:checkpoint.capture:${input.run.id}`,
         );
-<<<<<<< HEAD
-        // Settled runs capture rollback points for the next message; enqueue before later starts on this effect lane.
+        // Every settled run, failed or stopped included, captures a rollback point for the next message; enqueue before later starts on this effect lane.
         const finalization = {
+          // Stored usage is never older than this run's snapshot, and a report that arrived
+          // after the turn settled may only be in the store.
+          keepStoredContextUsage: true,
           effects: [
-            ...(input.terminal.status === "completed" ||
-            input.terminal.status === "interrupted" ||
-            input.terminal.status === "cancelled"
-              ? [
-                  {
-                    id: `effect:checkpoint.capture:${input.run.id}`,
-                    commandId: checkpointCaptureCommandId,
-                    threadId: input.run.threadId,
-                    request: {
-                      type: "checkpoint.capture" as const,
-                      runId: input.run.id,
-                      scopeId: input.checkpointScope.id,
-                    },
-                  },
-                ]
-              : []),
+            {
+              id: `effect:checkpoint.capture:${input.run.id}`,
+              commandId: checkpointCaptureCommandId,
+              threadId: input.run.threadId,
+              request: {
+                type: "checkpoint.capture" as const,
+                runId: input.run.id,
+                scopeId: input.checkpointScope.id,
+              },
+            },
             ...((input.terminal.status === "completed" && input.continueWork) ||
             (input.terminal.status === "failed" && input.terminal.failure.code === "hook_blocked")
               ? [
@@ -1002,24 +998,6 @@ export const layer: Layer.Layer<
                   },
                 ]
               : []),
-=======
-        // Every settled run, failed or stopped included, captures a rollback point for the next message; enqueue before later starts on this effect lane.
-        const finalization = {
-          // Stored usage is never older than this run's snapshot, and a report that arrived
-          // after the turn settled may only be in the store.
-          keepStoredContextUsage: true,
-          effects: [
-            {
-              id: `effect:checkpoint.capture:${input.run.id}`,
-              commandId: checkpointCaptureCommandId,
-              threadId: input.run.threadId,
-              request: {
-                type: "checkpoint.capture" as const,
-                runId: input.run.id,
-                scopeId: input.checkpointScope.id,
-              },
-            },
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           ],
           events: [
             ...cascadedSubagentEvents,
@@ -2233,7 +2211,6 @@ export const layer: Layer.Layer<
             );
           }
           if (event.type === "turn.terminal") {
-<<<<<<< HEAD
             let rootTerminal = event;
             let continueWork = false;
             let stageWorkspaceRoot: string | undefined;
@@ -2279,8 +2256,6 @@ export const layer: Layer.Layer<
               }
             }
             yield* Ref.set(terminalEvent, rootTerminal);
-=======
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
             yield* Ref.set(rootTerminalSeen, true);
             yield* finalizeRootRun(
               rootTerminal,

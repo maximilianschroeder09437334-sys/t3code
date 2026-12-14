@@ -231,13 +231,10 @@ function metadataForV2Event(
       ? {}
       : { providerInstanceId: event.providerInstanceId }),
     ...(event.rawEventId === undefined ? {} : { rawEventId: event.rawEventId }),
-<<<<<<< HEAD
     ...("handoffStartupBefore" in event && event.handoffStartupBefore !== undefined
       ? { handoffStartupBefore: event.handoffStartupBefore }
       : {}),
-=======
     ...(event.cleanup === undefined ? {} : { cleanup: event.cleanup }),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   };
 }
 
@@ -260,13 +257,10 @@ const rowToV2StoredEvent = Effect.fnUntraced(function* (row: ApplicationEventRow
       ? {}
       : { providerInstanceId: values.providerInstanceId }),
     ...(values.rawEventId === undefined ? {} : { rawEventId: values.rawEventId }),
-<<<<<<< HEAD
     ...(values.handoffStartupBefore === undefined
       ? {}
       : { handoffStartupBefore: values.handoffStartupBefore }),
-=======
     ...(values.cleanup === undefined ? {} : { cleanup: values.cleanup }),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   });
   const { sequence, commandId } = yield* decodeV2StoredEventHeader({
     sequence: row.sequence,
@@ -529,67 +523,6 @@ const makeEventStore = Effect.gen(function* () {
                     AND json_extract(payload_json, '$.prompt') = ${subagent.prompt}
                 ) THEN json_set(${payloadJson}, '$.prompt', '', '$.promptSequence', CAST(${hint} AS INTEGER))
                 ELSE ${payloadJson} END`
-<<<<<<< HEAD
-              : sql`${payloadJson}`;
-          const rows = yield* sql<{
-            readonly sequence: number;
-            readonly stores_full_prompt?: number;
-          }>`
-            INSERT INTO orchestration_events (
-              event_id,
-              aggregate_kind,
-              stream_id,
-              stream_version,
-              event_type,
-              occurred_at,
-              command_id,
-              causation_event_id,
-              correlation_id,
-              actor_kind,
-              payload_json,
-              metadata_json,
-              application_event_version
-            )
-            VALUES (
-              ${event.id},
-              'thread',
-              ${event.threadId},
-              COALESCE(
-                (
-                  SELECT MAX(stream_version) + 1
-                  FROM orchestration_events
-                  WHERE aggregate_kind = 'thread' AND stream_id = ${event.threadId}
-                ),
-                0
-              ),
-              ${event.type},
-              ${encoded.occurredAt},
-              ${input.commandId ?? null},
-              NULL,
-              ${input.commandId ?? null},
-              ${event.rawEventId === undefined ? "server" : "provider"},
-              ${storedPayload},
-              ${yield* encodeJson(metadataForV2Event(encoded))},
-              2
-            )
-            RETURNING sequence${
-              hint === undefined
-                ? sql``
-                : sql`, json_type(payload_json, '$.promptSequence') IS NULL AS stores_full_prompt`
-            }
-          `;
-          const row = rows[0];
-          if (promptKey !== undefined && row !== undefined) {
-            promptHints.delete(promptKey);
-            promptHints.set(
-              promptKey,
-              hint === undefined || row.stores_full_prompt === 1 ? row.sequence : hint,
-            );
-            if (promptHints.size > 4096) {
-              const oldest = promptHints.keys().next().value;
-              if (oldest !== undefined) promptHints.delete(oldest);
-            }
-=======
         : sql`${payloadJson}`;
     const compareNode =
       skipUnchangedNode && event.type === "node.updated" ? event.payload.id : undefined;
@@ -632,7 +565,7 @@ const makeEventStore = Effect.gen(function* () {
         ${commandId ?? null},
         ${event.rawEventId === undefined ? "server" : "provider"},
         ${compareNode !== undefined ? sql`incoming.payload` : ordinal ? sql`json_set(${storedPayload}, '$.ordinal', ${ordinal})` : storedPayload},
-        ${yield* encodeJson(metadataForV2Event(event))},
+        ${yield* encodeJson(metadataForV2Event(encoded))},
         2
       ${
         compareNode === undefined
@@ -666,7 +599,6 @@ const makeEventStore = Effect.gen(function* () {
             if (insert === undefined) break;
             group.push(insert);
             index++;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           }
           const results =
             group.length === 1

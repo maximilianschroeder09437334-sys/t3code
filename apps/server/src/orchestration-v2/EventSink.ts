@@ -114,19 +114,17 @@ const projectedThreadIds = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =
       : [event.threadId],
   );
 
-<<<<<<< HEAD
 export interface HandoffCommitExpectation {
   readonly review: HandoffApprovalCapability;
   readonly request: HandoffRequest;
 }
 const sameHandoffReview = Schema.toEquivalence(HandoffApprovalCapability);
 const sameHandoffRequest = Schema.toEquivalence(HandoffRequest);
-=======
+
 type EffectCancellation = Omit<
   Parameters<EffectOutbox.EffectOutboxV2Shape["cancelUnsettled"]>[0],
   "threadId"
 >;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 
 export interface EventSinkV2Shape {
   /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
@@ -264,15 +262,8 @@ export interface EventSinkV2Shape {
     readonly acceptedAt: DateTime.Utc;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
-<<<<<<< HEAD
-    readonly cancelUnsettledEffects?: {
-      readonly effectTypes: ReadonlyArray<EffectOutbox.OrchestrationEffectRequestV2["type"]>;
-      readonly reason: string;
-    };
-    readonly cancelHandoffStart?: { readonly threadId: ThreadId; readonly runId: RunId };
-=======
     readonly cancelUnsettledEffects?: EffectCancellation;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+    readonly cancelHandoffStart?: { readonly threadId: ThreadId; readonly runId: RunId };
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
     /** These runs' run.updated events change only `delegatedTaskId` of the stored row. */
@@ -486,7 +477,6 @@ const layerBase: Layer.Layer<
         });
       });
 
-<<<<<<< HEAD
     const guardHandoffEvent = Effect.fn("EventSink.guardHandoffEvent")(function* (
       event: OrchestrationV2DomainEvent,
       handoffMutation: boolean,
@@ -647,7 +637,8 @@ const layerBase: Layer.Layer<
         default:
           return event;
       }
-=======
+    });
+
     // Live adapters report a resolved question from their own pending copy, which
     // never carries the user's answer. Keep the answer the orchestrator recorded.
     const decodeStoredAnswers = Schema.decodeUnknownEffect(
@@ -741,7 +732,6 @@ const layerBase: Layer.Layer<
           ...(olderSnapshot && storedUpdatedAt !== null ? { updatedAt: storedUpdatedAt } : {}),
         },
       };
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
     });
 
     const normalizeEvents = (
@@ -761,21 +751,17 @@ const layerBase: Layer.Layer<
       );
       return Effect.forEach(
         events,
-<<<<<<< HEAD
-        (incoming) =>
+        (input) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
-            const event = yield* guardHandoffEvent(
-              incoming,
+            const guarded = yield* guardHandoffEvent(
+              input,
               handoffMutation,
               takeoverMutation,
               supersedeMutation,
-=======
-        (input) =>
-          Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
+            );
             const event = yield* keepNewerContextUsage(
-              yield* keepRecordedAnswer(input),
+              yield* keepRecordedAnswer(guarded),
               keepStoredContextUsage,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
             );
             if (event.type !== "turn-item.updated") return event;
             const payload = yield* turnItemPositions.normalize(
@@ -792,10 +778,7 @@ const layerBase: Layer.Layer<
     const applyStoredEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
-<<<<<<< HEAD
-        yield* Effect.forEach(storedEvents, (stored) => projectionStore.apply(stored.event), {
-          concurrency: 1,
-        });
+        yield* projectionStore.applyStoredEvents(storedEvents);
         for (const stored of storedEvents) {
           if (
             stored.event.type !== "run.updated" ||
@@ -830,12 +813,6 @@ const layerBase: Layer.Layer<
             },
           ]);
         }
-        const sequence = storedEvents.at(-1)?.sequence;
-        if (sequence !== undefined) {
-          const batch = yield* CurrentProviderBatch;
-          if (batch !== undefined) batch.projectedSequence = sequence;
-          else yield* recordProjectedSequence(sequence);
-        }
         // Read pending handoff starts here too, on this transaction's connection, so publication
         // can wake a worker for them without querying while it holds the publish lane.
         let readyHandoffs = 0;
@@ -852,9 +829,6 @@ const layerBase: Layer.Layer<
           );
           if (Option.isSome(ready) && ready.value.status === "pending") readyHandoffs += 1;
         }
-=======
-        yield* projectionStore.applyStoredEvents(storedEvents);
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
         // Read lineage here, on the connection this transaction holds; see makeRunOutcomeRecorder.
         const outcomes = yield* runOutcomes.prepare(storedEvents);
         return { outcomes, readyHandoffs } satisfies AppliedEvents;
@@ -882,7 +856,6 @@ const layerBase: Layer.Layer<
       );
     });
 
-<<<<<<< HEAD
     // A run that may change status without its thread's lock keeps the stored status.
     const rebindDelegatedTaskOnly = Effect.fnUntraced(function* (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
@@ -905,7 +878,7 @@ const layerBase: Layer.Layer<
         }),
       );
     });
-=======
+
     interface ProgressWrite {
       readonly event: OrchestrationV2DomainEvent;
       readonly prefix: ReadonlyArray<Statement.Statement<unknown>>;
@@ -1003,7 +976,6 @@ const layerBase: Layer.Layer<
       if (SqlError.isSqlError(result)) return yield* result;
       return result === undefined ? [] : [result];
     }, Effect.uninterruptible);
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 
     const writeEffect = Effect.fn("orchestrationV2.EventSink.write")(function* (
       input: Parameters<EventSinkV2Shape["writeWithEffects"]>[0] &
@@ -1547,14 +1519,6 @@ const layerBase: Layer.Layer<
             error: null,
           };
           yield* commandReceipts.upsert(receipt);
-<<<<<<< HEAD
-          const cancelledEffectIds =
-            input.cancelUnsettledEffects === undefined
-              ? []
-              : yield* effectOutbox.cancelUnsettled({
-                  threadId: input.threadId,
-                  ...input.cancelUnsettledEffects,
-                });
           const cancelledHandoffStartIds =
             input.cancelHandoffStart === undefined
               ? []
@@ -1570,9 +1534,6 @@ const layerBase: Layer.Layer<
             committed: true as const,
             cancelledEffectIds: [...cancelledEffectIds, ...cancelledHandoffStartIds],
           };
-=======
-          return { receipt, storedEvents, outcomes, committed: true as const, cancelledEffectIds };
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
         }),
         (result) =>
           Effect.gen(function* () {

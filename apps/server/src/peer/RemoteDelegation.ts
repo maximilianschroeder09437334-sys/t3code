@@ -376,33 +376,22 @@ const make = Effect.gen(function* () {
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
-<<<<<<< HEAD
       yield* forwarding.checkLaunch(scope, target.environmentId, { runtimeMode });
       yield* requireRemoteAgentModelPolicy(scope, target.environmentId, forwarding);
-      const launched = yield* forwarding.call(
-        scope,
-        ProjectToolkit.tools.t3_thread_launch,
-        target.environmentId,
-        {
-=======
       const launched = yield* forwarding
         .call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           projectId,
           title,
           modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
           ...(interactionMode === undefined ? {} : { interactionMode }),
-<<<<<<< HEAD
           ...(input.planningPurpose === undefined
             ? {}
             : { planningPurpose: input.planningPurpose }),
-=======
           // A remote worktree branches from the peer project's default branch, fetching only its configured remote.
           ...(input.isolation === "worktree"
             ? { workspaceStrategy: { type: "worktree" as const, startFromOrigin: true } }
             : {}),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           message: task,
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.

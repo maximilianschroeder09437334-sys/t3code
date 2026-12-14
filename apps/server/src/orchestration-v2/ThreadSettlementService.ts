@@ -261,7 +261,6 @@ export function resolveAutoSettlementAt(input: {
     : null;
 }
 
-<<<<<<< HEAD
 /** Last activity, counting a snooze wake as activity. */
 function inactiveSinceMs(thread: SettlementThread, nowMs: number): number {
   const activityAtMs = threadActivityAtMs(thread);
@@ -351,9 +350,6 @@ export function resolveAgentThreadSettlementAt(input: {
 }
 
 export class ThreadSettlementServiceV2 extends Context.Service<
-=======
-class ThreadSettlementServiceV2 extends Context.Service<
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   ThreadSettlementServiceV2,
   {
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;

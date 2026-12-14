@@ -203,6 +203,10 @@ export interface ProviderReplayLayerOptions {
   readonly wrapProjectionStore?: (
     store: ProjectionStore.ProjectionStoreV2Shape,
   ) => ProjectionStore.ProjectionStoreV2Shape;
+  /** Lets a test slow or hold the workspace snapshots behind checkpoints. */
+  readonly wrapCheckpointStore?: (
+    store: CheckpointStore.CheckpointStore["Service"],
+  ) => CheckpointStore.CheckpointStore["Service"];
   readonly managedPolicy?: ManagedPolicyDocument;
   readonly worktreeSetup?: {
     readonly pending: ThreadWorktreeRestore["Service"]["pendingSetup"];
@@ -283,44 +287,8 @@ export function layerWithRegistry<Error>(
     Error,
     McpProviderSessions.McpProviderSessions
   >,
-<<<<<<< HEAD
-  options: {
-    readonly databaseLayer?: Layer.Layer<
-      SqlClient.SqlClient,
-      MigrationError | PlatformError.PlatformError | SqlError
-    >;
-    readonly runEffectWorker?: boolean;
-    readonly runContinuationWorker?: boolean;
-    readonly recoverOnStartup?: boolean;
-    readonly continueThreadsAfterServerUpdate?: boolean;
-    /** Lets a test hold a projection read open to order concurrent dispatches. */
-    readonly wrapProjectionStore?: (
-      store: ProjectionStore.ProjectionStoreV2Shape,
-    ) => ProjectionStore.ProjectionStoreV2Shape;
-    /** Lets a test slow or hold the workspace snapshots behind checkpoints. */
-    readonly wrapCheckpointStore?: (
-      store: CheckpointStore.CheckpointStore["Service"],
-    ) => CheckpointStore.CheckpointStore["Service"];
-    readonly managedPolicy?: ManagedPolicyDocument;
-    /** The instances the ingestor reads snapshots from, such as an endpoint behind a hub. */
-    readonly providerInstances?: Partial<
-      ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
-    >;
-  } = {},
-): Layer.Layer<
-  | Orchestrator.OrchestratorV2
-  | EffectOutbox.EffectOutboxV2
-  | EffectWorker.OrchestrationEffectWorkerV2
-  | EventSink.EventSinkV2
-  | ProviderSessionManager.ProviderSessionManagerV2
-  | CommandOutputRecorder.CommandOutputRecorder
-  | ThreadCommandExecutor.ThreadCommandExecutor,
-  Error | MigrationError | PlatformError.PlatformError | SqlError
-> {
-=======
   options: ProviderReplayLayerOptions = {},
 ) {
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   const layerServerConfig = Layer.effect(
     ServerConfig.ServerConfig,
     makeReplayServerConfig(scenario.name).pipe(Effect.orDie),
@@ -409,53 +377,9 @@ export function layerWithRegistry<Error>(
       runSetupOnce: (_worktreePath, setup) => setup,
     }),
   );
-  const layerReplayRuntime = Layer.mergeAll(
-    RuntimeLayer.layerCore,
-    RuntimeLayer.layerEventSink,
-    EffectOutbox.layer,
-    // The same memoized instances the orchestrator and run execution service use.
-    PreviewAgentActivity.layer,
-    ThreadCommandExecutor.layer,
-    WorktreeSetupTracker.layer,
-  ).pipe(
-    Layer.provideMerge(layerLeaves),
-    Layer.provide(
-      CheckpointStore.layer.pipe(
-        Layer.provide(VcsDriverRegistry.layer),
-        Layer.provide(VcsProcess.layer),
-      ),
-    ),
-    Layer.provide(
-      Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
-        runForThread: options.worktreeSetup?.run ?? (() => Effect.succeed({ status: "no-script" })),
-      }),
-    ),
-    Layer.provide(ProviderTurnStartServiceTestkit.layer),
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
-          options.providerInstances ?? { getInstance: () => Effect.undefined },
-        ),
-<<<<<<< HEAD
-        layerStores,
-        layerEventSinkProvided,
-        IdAllocator.layer,
-        ThreadCommandExecutor.layer,
-        GitVcsDriver.layer.pipe(
-          Layer.provide(layerServerConfig),
-          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
-      ),
-    ),
-  );
-  const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(
-    Layer.provide(VcsProcess.layer),
-    Layer.provide(layerServerConfig),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  );
   const layerRealCheckpointStore = CheckpointStore.layer.pipe(
-    Layer.provide(layerVcsDriverRegistry),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provide(VcsDriverRegistry.layer),
+    Layer.provide(VcsProcess.layer),
   );
   const wrapCheckpointStore = options.wrapCheckpointStore;
   const layerCheckpointStore =
@@ -467,71 +391,31 @@ export function layerWithRegistry<Error>(
             return wrapCheckpointStore(yield* CheckpointStore.CheckpointStore);
           }),
         ).pipe(Layer.provide(layerRealCheckpointStore));
-  const layerCheckpointServiceProvided = CheckpointService.layer.pipe(
+  const layerReplayRuntime = Layer.mergeAll(
+    RuntimeLayer.layerCore,
+    RuntimeLayer.layerEventSink,
+    EffectOutbox.layer,
+    // The same memoized instances the orchestrator and run execution service use.
+    PreviewAgentActivity.layer,
+    ThreadCommandExecutor.layer,
+    WorktreeSetupTracker.layer,
+  ).pipe(
+    Layer.provideMerge(layerLeaves),
+    Layer.provide(layerCheckpointStore),
     Layer.provide(
-      Layer.mergeAll(
-        layerCheckpointStore,
-        IdAllocator.layer,
-        WorkspaceFolders.layer.pipe(
-          Layer.provide(layerStores),
-          Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
-          Layer.provide(TaskFolderStore.layer.pipe(Layer.provide(layerDatabase))),
-        ),
-      ),
+      Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
+        runForThread: options.worktreeSetup?.run ?? (() => Effect.succeed({ status: "no-script" })),
+      }),
     ),
-  );
-  const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
-    Layer.provide(IdAllocator.layer),
-  );
-  const layerPersistence = Layer.mergeAll(
-    layerStores,
-    layerEventSinkProvided,
-    layerCommandReceiptStoreProvided,
-    IdAllocator.layer,
-    layerProviderEventIngestorProvided,
-  );
-  const layerCommandOutputHubProvided = CommandOutputRecorder.layer.pipe(
-    Layer.provide(Layer.merge(layerEventSinkProvided, layerStores)),
-  );
-  const layerProviderSessionManagerProvided = ProviderSessionManager.layerWithOptions({
-    configureMcp: false,
-  }).pipe(
+    Layer.provide(ProviderTurnStartServiceTestkit.layer),
     Layer.provide(
       Layer.mergeAll(
-        layerCommandOutputHubProvided,
-        layerProvidedRegistry,
-        layerEventSinkProvided,
-        IdAllocator.layer,
-        McpProviderSessions.layer,
-=======
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
+          options.providerInstances ?? { getInstance: () => Effect.undefined },
+        ),
         layerMcpProviderSessions,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
         McpSessionRegistryTestkit.layer,
         layerServerSettings,
-<<<<<<< HEAD
-        layerStores,
-        ThreadCommandExecutor.layer,
-      ),
-    ),
-  );
-  const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        layerContextHandoffServiceProvided,
-        layerEventSinkProvided,
-        IdAllocator.layer,
-        layerStores,
-        layerProviderSessionManagerProvided,
-        Layer.mock(ProviderAuthService.ProviderAuthService)({
-          tryHandlePromptCommand: () => Effect.succeed(false),
-        }),
-        Layer.mock(ProviderTurnStartService.ProviderTurnStartHooks)({
-          runEvent: () => Effect.succeed({ allowed: true, messages: [] }),
-        }),
-        layerRunExecutionServiceProvided,
-        layerRuntime,
-=======
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
         layerServerConfig,
       ),
     ),

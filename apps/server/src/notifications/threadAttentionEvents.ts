@@ -12,6 +12,7 @@ function isTurnItemPayload(
 
 export function shouldPublishThreadAttentionEvent(
   event: Pick<OrchestrationV2DomainEvent, "type"> & { readonly payload?: unknown },
+  foreground = false,
 ): boolean {
   if (
     event.type === "thread.created" &&
@@ -70,8 +71,8 @@ export function shouldPublishThreadAttentionEvent(
     case "turn-item.updated":
       return (
         isTurnItemPayload(event.payload) &&
-        (turnItemUpdateCanEndBackgroundWork(event.payload) ||
-          turnItemCanChangeUserWait(event.payload))
+        (turnItemCanChangeUserWait(event.payload) ||
+          (!foreground && turnItemUpdateCanEndBackgroundWork(event.payload)))
       );
     case "message.updated":
     case "plan.updated":

@@ -143,6 +143,10 @@ export interface ThreadLaunchInput {
   readonly launchedBy?: OrchestrationV2ThreadLaunchedBy;
   /** The predecessor an admitted `successorOf` names; the launch folds it under this thread. */
   readonly succeeds?: OrchestrationV2ThreadSucceeds;
+  /** The bound agent thread that launched this one. A reuse launch never changes the thread's value. */
+  readonly launchedBy?: OrchestrationV2ThreadLaunchedBy;
+  /** The predecessor an admitted `successorOf` names; the launch folds it under this thread. */
+  readonly succeeds?: OrchestrationV2ThreadSucceeds;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
 }
@@ -1620,39 +1624,22 @@ const make = Effect.gen(function* () {
           .thread({ projectId: input.projectId })
           .pipe(Effect.mapError(mapError(input, "create-thread"))));
 
-<<<<<<< HEAD
-        if (reusableLaunchReceipt !== undefined) {
-          const existing = yield* threads
-            .getThreadRecords(candidateThreadId, [])
-            .pipe(Effect.mapError(mapError(input, "update-thread", candidateThreadId)));
-          if (existing.thread.agentExecutionIntent?.restrictedTools !== undefined) {
-            return yield* mapError(
-              input,
-              "update-thread",
-              candidateThreadId,
-            )("Restricted tools are unsupported by all providers.");
-          }
-          const shell = yield* threads
-            .getThreadShell(candidateThreadId)
-            .pipe(Effect.mapError(mapError(input, "create-thread", candidateThreadId)));
-          if (shell === null) {
-            return yield* mapError(input, "create-thread", candidateThreadId)("Thread not found.");
-          }
-          if (shell.projectId !== input.projectId) {
-            return yield* mapError(
-              input,
-              "resolve-project",
-              candidateThreadId,
-            )("Project identity changed.");
-          }
-=======
       if (reusableLaunchReceipt !== undefined) {
+        const existing = yield* threads
+          .getThreadRecords(candidateThreadId, [])
+          .pipe(Effect.mapError(mapError(input, "update-thread", candidateThreadId)));
+        if (existing.thread.agentExecutionIntent?.restrictedTools !== undefined) {
+          return yield* mapError(
+            input,
+            "update-thread",
+            candidateThreadId,
+          )("Restricted tools are unsupported by all providers.");
+        }
         const shell = yield* threads
           .getThreadShell(candidateThreadId)
           .pipe(Effect.mapError(mapError(input, "create-thread", candidateThreadId)));
         if (shell === null) {
           return yield* mapError(input, "create-thread", candidateThreadId)("Thread not found.");
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
         }
         if (shell.projectId !== input.projectId) {
           return yield* mapError(
@@ -1663,101 +1650,6 @@ const make = Effect.gen(function* () {
         }
       }
 
-<<<<<<< HEAD
-        const workspaceStrategy: ThreadLaunchWorkspaceStrategy =
-          input.workspaceStrategy.type === "root" && Option.isNone(launchReceipt)
-            ? Option.match(
-                yield* managedFolders
-                  .folderForThread({
-                    projectId: input.projectId,
-                    threadId: candidateThreadId,
-                    text: input.initialMessage?.text ?? input.title,
-                  })
-                  .pipe(Effect.mapError(mapError(input, "provision-worktree", candidateThreadId))),
-                {
-                  onNone: () => input.workspaceStrategy,
-                  onSome: (worktreePath) => ({ type: "existing_worktree", worktreePath }),
-                },
-              )
-            : input.workspaceStrategy;
-        const initialBranch = yield* Effect.interruptible(
-          launchBranch(workspaceStrategy, project.workspaceRoot),
-        );
-        const initialWorktreePath =
-          workspaceStrategy.type === "existing_worktree" ? workspaceStrategy.worktreePath : null;
-        const initialMessage =
-          input.initialMessage === undefined
-            ? undefined
-            : {
-                messageId:
-                  input.initialMessage.messageId ??
-                  (yield* ids.allocate
-                    .message({ threadId: candidateThreadId, ordinal: 1 })
-                    .pipe(Effect.mapError(mapError(input, "dispatch-message", candidateThreadId)))),
-                text: input.initialMessage.text,
-                ...(input.initialMessage.scheduledTaskId === undefined
-                  ? {}
-                  : { scheduledTaskId: input.initialMessage.scheduledTaskId }),
-                ...(input.initialMessage.senderThreadId === undefined
-                  ? {}
-                  : { senderThreadId: input.initialMessage.senderThreadId }),
-                attachments: input.initialMessage.attachments,
-                ...(input.initialMessage.context ? { context: input.initialMessage.context } : {}),
-                ...(input.initialMessage.outputSchema === undefined
-                  ? {}
-                  : { outputSchema: input.initialMessage.outputSchema }),
-                ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
-              };
-        const claimDispatch =
-          input.reuseExistingThread === true
-            ? threads.dispatch({
-                type: "thread.metadata.update",
-                commandId: input.commandId,
-                threadId: candidateThreadId,
-                expectedEmpty: true,
-              })
-            : threads.dispatch({
-                type: "thread.create",
-                commandId: input.commandId,
-                threadId: candidateThreadId,
-                projectId: input.projectId,
-                title: input.title,
-                ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
-                modelSelection: input.modelSelection,
-                runtimeMode: input.runtimeMode,
-                interactionMode: input.interactionMode,
-                ...(input.agentExecutionIntent === undefined
-                  ? {}
-                  : { agentExecutionIntent: input.agentExecutionIntent }),
-                branch: initialBranch,
-                worktreePath: initialWorktreePath,
-                ...(input.toolOverrides === undefined
-                  ? {}
-                  : { toolOverrides: input.toolOverrides }),
-                ...(input.importedNativeThread === undefined
-                  ? {}
-                  : { importedNativeThread: input.importedNativeThread }),
-                ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
-                ...(input.delegatedFrom === undefined
-                  ? {}
-                  : { delegatedFrom: input.delegatedFrom }),
-                ...(input.launchedBy === undefined ? {} : { launchedBy: input.launchedBy }),
-                ...(input.succeeds === undefined ? {} : { succeeds: input.succeeds }),
-                ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
-                createdBy: input.createdBy,
-                creationSource: input.creationSource,
-                ...(initialMessage === undefined
-                  ? {}
-                  : { initialMessage: { ...initialMessage, workspaceStrategy } }),
-              });
-        const claimed = yield* claimDispatch.pipe(
-          Effect.mapError(
-            mapError(
-              input,
-              input.reuseExistingThread === true ? "update-thread" : "create-thread",
-              candidateThreadId,
-            ),
-=======
       if (input.reuseExistingThread === true && Option.isNone(launchReceipt)) {
         yield* validateReusableThread(input, candidateThreadId);
       }
@@ -1824,6 +1716,9 @@ const make = Effect.gen(function* () {
               modelSelection: input.modelSelection,
               runtimeMode: input.runtimeMode,
               interactionMode: input.interactionMode,
+              ...(input.agentExecutionIntent === undefined
+                ? {}
+                : { agentExecutionIntent: input.agentExecutionIntent }),
               branch: initialBranch,
               worktreePath: initialWorktreePath,
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
@@ -1833,6 +1728,8 @@ const make = Effect.gen(function* () {
                 : { importedNativeThread: input.importedNativeThread }),
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+              ...(input.launchedBy === undefined ? {} : { launchedBy: input.launchedBy }),
+              ...(input.succeeds === undefined ? {} : { succeeds: input.succeeds }),
               ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
               createdBy: input.createdBy,
               creationSource: input.creationSource,
@@ -1846,7 +1743,6 @@ const make = Effect.gen(function* () {
             input,
             input.reuseExistingThread === true ? "update-thread" : "create-thread",
             candidateThreadId,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           ),
         ),
       );

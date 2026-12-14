@@ -4262,11 +4262,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     initial: Effect.Effect<TerminalSessionSnapshot | null, TerminalError>,
     rawListener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
     registerCleanup?: (stop: () => void) => void,
-<<<<<<< HEAD
     interactive?: TerminalAttachInput,
-=======
     delivered?: DeliveredOutput,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   ) => {
     const { maxHistoryBytes, supportsSnapshotSequenceState } = input;
     const listener =

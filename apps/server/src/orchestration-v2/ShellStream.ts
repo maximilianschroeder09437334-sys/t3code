@@ -309,18 +309,10 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
  * The subagents `keep` picks and every subagent above them, so a walk from a kept child to the
  * row that badges it never meets a gap.
  */
-<<<<<<< HEAD
 function subagentChainIds<
   Row extends Pick<OrchestrationV2ThreadShell, "id" | "lineage" | "ownerThreadId">,
 >(rows: ReadonlyArray<Row>, keep: (row: Row) => boolean): ReadonlySet<string> {
-  const byId = new Map<string, Row>(rows.map((row) => [row.id, row]));
-=======
-function subagentChainIds<Row extends Pick<OrchestrationV2ThreadShell, "id" | "lineage">>(
-  rows: ReadonlyArray<Row>,
-  keep: (row: Row) => boolean,
-): ReadonlySet<string> {
   let byId: Map<string, Row> | undefined;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   const kept = new Set<string>();
   for (const row of rows) {
     if (row.lineage.relationshipToParent !== "subagent" || !keep(row)) continue;

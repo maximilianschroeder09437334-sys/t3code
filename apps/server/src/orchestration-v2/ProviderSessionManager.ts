@@ -3026,11 +3026,11 @@ export const layerWithOptions = (
               ),
             ),
           startTurn: (input) =>
-<<<<<<< HEAD
             guardHandoffStart(input, true).pipe(
               Effect.andThen(
                 busyTurn(input, () =>
                   guardHandoffStart(input).pipe(
+                    Effect.andThen(prepareRtfText(input.message.attachments)),
                     Effect.andThen(agentFeedbackMode),
                     Effect.flatMap((agentFeedback) =>
                       runtime.startTurn({ ...input, agentFeedback }),
@@ -3038,13 +3038,6 @@ export const layerWithOptions = (
                     turnMetrics("send", input.modelSelection.model),
                   ),
                 ),
-=======
-            busyTurn(input, () =>
-              prepareRtfText(input.message.attachments).pipe(
-                Effect.andThen(agentFeedbackMode),
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
-                turnMetrics("send", input.modelSelection.model),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
               ),
             ),
           ...(runtime.resumeTurn === undefined

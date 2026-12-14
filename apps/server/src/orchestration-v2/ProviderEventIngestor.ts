@@ -420,7 +420,6 @@ export const layer: Layer.Layer<
         );
       });
 
-<<<<<<< HEAD
     const contextRolloverNotices = Effect.fnUntraced(function* (
       input: ProviderEventIngestInput,
       turn: Extract<
@@ -554,10 +553,7 @@ export const layer: Layer.Layer<
         ),
     );
 
-    const dismissNativeUserInputs = Effect.fn("ProviderEventIngestor.dismissNativeUserInputs")(
-=======
     const dismissNativeRequests = Effect.fn("ProviderEventIngestor.dismissNativeRequests")(
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       function* (
         input: ProviderEventIngestInput,
         providerTurnId: ProviderTurnId,

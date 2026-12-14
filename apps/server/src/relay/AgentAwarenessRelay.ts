@@ -17,12 +17,7 @@ import {
 import {
   type SubagentRequestAwareness,
   projectThreadAwarenessV2,
-<<<<<<< HEAD
-  subagentAwaitsUser,
-=======
   subagentUserWait,
-  turnItemCanChangeUserWait,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 } from "@t3tools/shared/agentAwareness";
 import { shouldPublishThreadAttentionEvent } from "../notifications/threadAttentionEvents.ts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
@@ -75,78 +70,6 @@ function eventThreadId(event: OrchestrationV2DomainEvent): ThreadId {
   return event.threadId;
 }
 
-<<<<<<< HEAD
-=======
-function shouldPublishAgentAwarenessEvent(
-  event: OrchestrationV2DomainEvent,
-  foreground: boolean,
-): boolean {
-  if (event.type === "thread.created" && event.payload.historyOrigin === "v1_import") {
-    return false;
-  }
-  switch (event.type) {
-    case "thread.created":
-    case "thread.archived":
-    case "thread.unarchived":
-    case "thread.deleted":
-    case "thread.metadata-updated":
-    case "thread.pull-request-link-updated":
-    case "thread.pull-request-synced":
-    case "thread.issue-synced":
-    case "thread.settled":
-    case "thread.model-selection-updated":
-    case "thread.provider-switched":
-    case "run.created":
-    case "run.updated":
-    case "runtime-request.updated":
-    case "subagent.updated":
-    case "provider-thread.updated":
-      return true;
-    // Unsettling must not re-alert a dismissed result.
-    case "thread.unsettled":
-    case "thread.guest-share-updated":
-    case "thread.snoozed":
-    case "thread.unsnoozed":
-    case "thread.auto-settle-set":
-    case "thread.pinned":
-    case "thread.unpinned":
-    case "thread.pin-reordered":
-    case "thread.active-reordered":
-    case "thread.tags-updated":
-    case "thread.tool-overrides-updated":
-    case "thread.visited":
-    case "thread.visit-recorded":
-    case "thread.marked-unread":
-    case "thread.runtime-mode-updated":
-    case "thread.interaction-mode-updated":
-    case "run.background-work-cancelled":
-    case "run.output-submitted":
-    case "run-attempt.created":
-    case "run-attempt.updated":
-    case "node.updated":
-    case "provider-session.attached":
-    case "provider-session.updated":
-    case "provider-session.detached":
-    case "provider-turn.updated":
-      return false;
-    case "turn-item.updated":
-      return (
-        turnItemCanChangeUserWait(event.payload) ||
-        (!foreground && turnItemUpdateCanEndBackgroundWork(event.payload))
-      );
-    case "message.updated":
-    case "plan.updated":
-    case "checkpoint-scope.created":
-    case "checkpoint.captured":
-    case "checkpoint.rollback-requested":
-    case "context-handoff.updated":
-    case "context-transfer.created":
-    case "context-transfer.updated":
-      return false;
-  }
-}
-
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 export const makeAgentAwarenessPublishWorker = Effect.fnUntraced(function* <R>(
   publish: (threadId: ThreadId) => Effect.Effect<void, never, R>,
 ) {
@@ -1123,11 +1046,7 @@ export const make = Effect.gen(function* () {
       yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) => {
           const threadId = eventThreadId(event);
-<<<<<<< HEAD
-          if (!shouldPublishThreadAttentionEvent(event)) {
-=======
-          if (!shouldPublishAgentAwarenessEvent(event, isForegroundItem(event))) {
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+          if (!shouldPublishThreadAttentionEvent(event, isForegroundItem(event))) {
             return Effect.void;
           }
           return Effect.logDebug("agent activity publishing queued thread publish", {

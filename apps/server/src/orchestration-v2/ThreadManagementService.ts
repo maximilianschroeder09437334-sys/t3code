@@ -205,13 +205,10 @@ export interface ThreadManagementSendResult {
   readonly run: OrchestrationV2Run;
   readonly turnItem: Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }> | null;
   readonly delivery: "started" | "queued" | "steered" | "restarted";
-<<<<<<< HEAD
   /** Held for an idle target's next run instead of starting one. */
   readonly held: boolean;
-=======
   /** With `steered`: whether the provider has read the message yet. */
   readonly read?: boolean;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }
 
 export interface ThreadManagementWaitInput {
@@ -1287,7 +1284,6 @@ const make = Effect.gen(function* () {
     const delivery: ThreadManagementSendResult["delivery"] = promotedRun
       ? run.status === "queued"
         ? "queued"
-<<<<<<< HEAD
         : "started"
       : restartedAsNextTurn
         ? "restarted"
@@ -1305,13 +1301,6 @@ const make = Effect.gen(function* () {
       (holdWhileIdle || promotedRun !== undefined) &&
       run.status === "queued" &&
       run.queueHeld === true;
-    return { dispatch: dispatched, message, run, turnItem, delivery, held };
-=======
-        : turnItem.inputIntent === "turn_start"
-          ? "started"
-          : mode === "restart"
-            ? "restarted"
-            : "steered";
     // Dispatch writes a steer as completed at once; only a provider's later completion is a read.
     const read =
       delivery !== "steered" || turnItem === null
@@ -1326,9 +1315,9 @@ const make = Effect.gen(function* () {
       run,
       turnItem,
       delivery,
+      held,
       ...(read === undefined ? {} : { read }),
     };
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   });
 
   const submitRunOutput: ThreadManagementServiceShape["submitRunOutput"] = Effect.fn(
