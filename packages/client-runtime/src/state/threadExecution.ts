@@ -147,6 +147,8 @@ function providerStartingPhase(phase: string | undefined, provider: string) {
       return msg`Resuming ${{ provider }} session`;
     case "connecting":
       return msg`Connecting to ${{ provider }}`;
+    case "local-model":
+      return msg`Starting local model`;
     default:
       return msg`Starting ${{ provider }}`;
   }

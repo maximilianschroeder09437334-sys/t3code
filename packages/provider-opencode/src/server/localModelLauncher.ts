@@ -24,9 +24,19 @@ export interface LocalModelLauncher {
     readonly owner: string;
     readonly threadId: string;
     readonly task: string;
+    /** Stop cancels the launcher; the caller then sees no failure and checks its own turn. */
+    readonly signal: AbortSignal;
   }) => Effect.Effect<OrchestrationV2ProviderFailure | null>;
   readonly release: (threadId: string) => Effect.Effect<void>;
 }
+
+const untilAborted = (signal: AbortSignal) =>
+  Effect.callback<null>((resume) => {
+    if (signal.aborted) return resume(Effect.succeed(null));
+    const onAbort = () => resume(Effect.succeed(null));
+    signal.addEventListener("abort", onAbort, { once: true });
+    return Effect.sync(() => signal.removeEventListener("abort", onAbort));
+  });
 
 const lastLines = (text: string) => {
   const trimmed = text.trim();
@@ -50,7 +60,7 @@ export function makeLocalModelLauncher(input: {
     );
   return {
     serves: (openCodeProviderId) => providers.has(openCodeProviderId),
-    acquire: ({ owner, threadId, task }) =>
+    acquire: ({ owner, threadId, task, signal }) =>
       run(
         ["acquire", "--owner", owner, "--thread", threadId, "--task", task],
         ACQUIRE_TIMEOUT,
@@ -85,6 +95,7 @@ export function makeLocalModelLauncher(input: {
             ),
           ),
         ),
+        Effect.raceFirst(untilAborted(signal)),
       ),
     release: (threadId) =>
       run(["release", "--thread", threadId], RELEASE_TIMEOUT).pipe(

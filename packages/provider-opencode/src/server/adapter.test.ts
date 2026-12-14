@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Exercise HTTP authentication with the real SDK.
 import * as NodeHttp from "node:http";
+import * as NodeURL from "node:url";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
@@ -42,6 +43,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import type * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
+import { type LocalModelLauncher, makeLocalModelLauncher } from "./localModelLauncher.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -224,6 +226,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
     readonly options?: ReadonlyArray<ProviderOptionSelection>;
     readonly interactionMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["interactionMode"];
     readonly attachments?: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["attachments"];
+    readonly localModelLauncher?: LocalModelLauncher;
   } = {},
 ) {
   const instanceId = ProviderInstanceId.make(`opencode-${suffix}`);
@@ -241,6 +244,9 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
     instanceId,
     settings: OPEN_CODE_TEST_SETTINGS,
     environment: {},
+    ...(turnSettings.localModelLauncher === undefined
+      ? {}
+      : { localModelLauncher: turnSettings.localModelLauncher }),
   }).pipe(
     Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
       connectToOpenCodeServer: () =>
@@ -1173,6 +1179,157 @@ describe("OpenCodeAdapterV2", () => {
         sample.endpoint === "loading" ? "still loading the model" : "waiting for compute",
       );
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect.each([
+    { launcher: "ready", mode: "0", output: "OK lease 1a2b3c4d" },
+    { launcher: "busy", mode: "2", output: "NO SLOT: all 1 slots in use: Pipeline (scan)." },
+    { launcher: "broken", mode: "1", output: "server.json is missing" },
+    { launcher: "stopped", mode: "hang", output: "" },
+  ] as const)("starts a local model through its launcher when it is $launcher", (sample) =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const push = (event: unknown) => Effect.promise(() => nativeEvents.push(event));
+      let promptId = "";
+      let prompts = 0;
+      const launches: Array<ReadonlyArray<string>> = [];
+      const acquiring = yield* Deferred.make<void>();
+      const released = yield* Deferred.make<void>();
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const localModelLauncher = makeLocalModelLauncher({
+        command: [
+          process.execPath,
+          NodeURL.fileURLToPath(new URL("./localModelLauncher.fixture.mjs", import.meta.url)),
+          sample.mode,
+          sample.output,
+        ],
+        providers: ["localqwen"],
+        spawner: ChildProcessSpawner.make((command) => {
+          if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
+          const args = command.args.slice(3).map(String);
+          launches.push(args);
+          return Deferred.succeed(args[0] === "acquire" ? acquiring : released, undefined).pipe(
+            Effect.andThen(spawner.spawn(command)),
+          );
+        }),
+      });
+      const harness = yield* makeOpenCodeRuntimeHarness(
+        `launcher-${sample.launcher}`,
+        "root",
+        {
+          event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+          session: {
+            create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+            promptAsync: async (input: { messageID: string }) => {
+              prompts++;
+              promptId = input.messageID;
+              return { data: true };
+            },
+            abort: async () => ({ data: true }),
+            children: async () => ({ data: [] }),
+          },
+        },
+        {},
+        { model: "localqwen/qwen3-coder", localModelLauncher: localModelLauncher! },
+      );
+      const received = yield* harness.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      const started = yield* harness.startTurn().pipe(Effect.forkScoped);
+      if (sample.launcher === "stopped") {
+        yield* Deferred.await(acquiring);
+        const running = yield* harness.awaitLatestTurn();
+        yield* harness.runtime.interruptTurn({
+          providerThread: harness.providerThread,
+          providerTurnId: running.id,
+        });
+      }
+      yield* Fiber.join(started);
+      if (sample.launcher === "ready") {
+        yield* push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: { id: promptId, role: "user", time: { created: 1 } },
+          },
+        });
+        yield* push({
+          type: "message.part.updated",
+          properties: {
+            sessionID: "root",
+            part: {
+              id: "answer-text",
+              sessionID: "root",
+              messageID: "answer",
+              type: "text",
+              text: "Hello",
+              time: { start: 2 },
+            },
+          },
+        });
+        yield* push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: {
+              id: "answer",
+              sessionID: "root",
+              role: "assistant",
+              time: { created: 2, completed: 3 },
+              parentID: promptId,
+            },
+          },
+        });
+        yield* push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "idle" } },
+        });
+      }
+
+      const events = Array.from(yield* Fiber.join(received));
+      yield* Deferred.await(released);
+      const terminal = events.find((event) => event.type === "turn.terminal");
+      const phases = events.flatMap((event) =>
+        event.type === "provider_session.updated"
+          ? [event.providerSession.startupPhase ?? null]
+          : [],
+      );
+      assert.deepEqual(launches, [
+        [
+          "acquire",
+          "--owner",
+          `launcher-${sample.launcher}`,
+          "--thread",
+          harness.threadId,
+          "--task",
+          "T3 chat on qwen3-coder",
+        ],
+        ["release", "--thread", harness.threadId],
+      ]);
+      assert.include(phases, "local-model", "the thread shows Starting local model meanwhile");
+      assert.equal(phases.at(-1), null);
+      assert.equal(prompts, sample.launcher === "ready" ? 1 : 0);
+      if (sample.launcher === "ready") {
+        assert.equal(terminal?.status, "completed");
+        return;
+      }
+      if (sample.launcher === "stopped") {
+        assert.equal(terminal?.status, "interrupted");
+        return;
+      }
+      assert.equal(terminal?.status, "failed");
+      assert.equal(
+        terminal?.failure?.code,
+        sample.launcher === "busy" ? "waiting_for_compute" : "endpoint_unavailable",
+      );
+      assert.include(terminal?.failure?.message, sample.output);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
+    ),
   );
 
   it.effect("keeps a turn running through a context overflow that OpenCode auto-compacts", () =>

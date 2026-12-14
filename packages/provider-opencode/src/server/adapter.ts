@@ -50,6 +50,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
@@ -78,6 +79,7 @@ import {
   endpointUnavailableFailure,
   retryingFailure,
 } from "./retryStatus.ts";
+import { type LocalModelLauncher, makeLocalModelLauncher } from "./localModelLauncher.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -330,6 +332,8 @@ interface ActiveOpenCodeTurn {
   contextOverflow: OrchestrationV2ProviderFailure | null;
   /** Set once the model endpoint refuses connections; the turn then fails with it. */
   endpointUnavailable: OrchestrationV2ProviderFailure | null;
+  /** The local model launcher ran `acquire` for this turn, so its end runs `release`. */
+  localModelLeased: boolean;
   retry: {
     readonly retry: OrchestrationV2ProviderRetry;
     readonly failure: OrchestrationV2ProviderFailure;
@@ -494,6 +498,7 @@ export interface OpenCodeAdapterV2Options {
   readonly settings: OpenCodeSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly nativeEventLogger?: ProviderEventLoggers.EventNdjsonLogger;
+  readonly localModelLauncher?: LocalModelLauncher;
 }
 
 export interface OpenCodeProtocolLogEvent {
@@ -1362,6 +1367,24 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               providerSession: sessionEntity,
             });
           });
+
+        const reportStartupPhase = Effect.fnUntraced(function* (
+          phase: { readonly name: string; readonly threadId: ThreadId } | null,
+        ) {
+          const { startupPhase: _phase, startupPhaseThreadId: _threadId, ...rest } = sessionEntity;
+          sessionEntity = {
+            ...rest,
+            ...(phase === null
+              ? {}
+              : { startupPhase: phase.name, startupPhaseThreadId: phase.threadId }),
+            updatedAt: yield* DateTime.now,
+          };
+          yield* emitProviderEvent({
+            type: "provider_session.updated",
+            driver: OPENCODE_PROVIDER,
+            providerSession: sessionEntity,
+          });
+        });
 
         const updateProviderThread =
           /* Provider events include streaming deltas; avoid a span for each update. */
@@ -2415,6 +2438,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               }
               if (status !== "failed") yield* emitRetryItem(state, turn, status);
               turn.finalized = true;
+              if (turn.localModelLeased && options.localModelLauncher !== undefined) {
+                yield* options.localModelLauncher
+                  .release(String(turn.threadId))
+                  .pipe(Effect.forkIn(scope));
+              }
               if (turn.priorWakeSettled !== null)
                 yield* Deferred.succeed(turn.priorWakeSettled, undefined);
               const completedAt = yield* DateTime.now;
@@ -2673,6 +2701,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             finalized: false,
             contextOverflow: null,
             endpointUnavailable: null,
+            localModelLeased: false,
             retry: null,
             planId: null,
             admissionGeneration: 0,
@@ -4059,6 +4088,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 finalized: false,
                 contextOverflow: null,
                 endpointUnavailable: null,
+                localModelLeased: false,
                 retry: null,
                 planId: null,
                 admissionGeneration: state.nextAdmissionGeneration++,
@@ -4170,6 +4200,29 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 yield* Deferred.await(turn.priorWakeSettled);
                 turn.priorWakeSettled = null;
                 if (!turnIsLive(state, turn)) {
+                  yield* Deferred.succeed(admissionSettled, undefined);
+                  return;
+                }
+              }
+              const launcher = options.localModelLauncher;
+              if (launcher?.serves(parsedModel.providerID) === true) {
+                turn.localModelLeased = true;
+                yield* reportStartupPhase({ name: "local-model", threadId: turnInput.threadId });
+                const failure = yield* launcher
+                  .acquire({
+                    owner: turnInput.appThread.title,
+                    threadId: String(turnInput.threadId),
+                    task: `T3 chat on ${parsedModel.modelID}`,
+                    signal: admissionAbortController!.signal,
+                  })
+                  .pipe(Effect.ensuring(reportStartupPhase(null)));
+                if (failure !== null || !turnIsLive(state, turn)) {
+                  yield* finalizeTurn(
+                    state,
+                    turn,
+                    turn.interrupted ? "interrupted" : "failed",
+                    turn.interrupted || failure === null ? undefined : { failure },
+                  );
                   yield* Deferred.succeed(admissionSettled, undefined);
                   return;
                 }
@@ -4755,7 +4808,8 @@ export type OpenCodeAdapterV2DriverEnv =
   | IdAllocator.IdAllocatorV2
   | McpProviderSessions.McpProviderSessions
   | ProviderEventLoggers.ProviderEventLoggers
-  | ProviderHost.ProviderHost;
+  | ProviderHost.ProviderHost
+  | ChildProcessSpawner.ChildProcessSpawner;
 
 export const OpenCodeAdapterV2Driver: ProviderAdapterDriver<
   OpenCodeSettings,
@@ -4768,6 +4822,12 @@ export const OpenCodeAdapterV2Driver: ProviderAdapterDriver<
     function* (input: ProviderAdapterDriverCreateInput<OpenCodeSettings>) {
       const hostEnvironment = yield* HostProcess.Environment;
       const providerEventLoggers = yield* ProviderEventLoggers.ProviderEventLoggers;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const localModelLauncher = makeLocalModelLauncher({
+        command: input.config.localModelLauncher,
+        providers: input.config.localModelProviders,
+        spawner,
+      });
       return yield* makeOpenCodeAdapterV2({
         instanceId: input.instanceId,
         settings: { ...input.config, enabled: input.enabled },
@@ -4775,6 +4835,7 @@ export const OpenCodeAdapterV2Driver: ProviderAdapterDriver<
         ...(providerEventLoggers.native === undefined
           ? {}
           : { nativeEventLogger: providerEventLoggers.native }),
+        ...(localModelLauncher === undefined ? {} : { localModelLauncher }),
       });
     },
     (effect, input) =>
