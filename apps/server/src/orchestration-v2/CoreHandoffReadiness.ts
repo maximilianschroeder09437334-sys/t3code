@@ -509,6 +509,8 @@ export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")
         reviewedChildSequences?.find(({ id }) => id === child.id)?.sequence ?? child.sequence,
     })),
     request: null,
+    // The successor's own turn start cycles a shared session busy/idle, bumping this timer counter.
+    providers: after.providers.map(({ idleGeneration: _idleGeneration, ...provider }) => provider),
     sourceRecords:
       after.sourceRecords === null ? null : { ...after.sourceRecords, thread: normalizedThread },
   };
