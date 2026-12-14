@@ -19,11 +19,11 @@ import {
 } from "./customMigrationLedger.ts";
 import { materialize } from "../../scripts/generate-migration-schema-catalog.ts";
 import {
+  checkMigrationHistory,
   hasPendingMigrations,
   migrationEntries,
   migrationManifest,
   runMigrations,
-  skippedV2Migrations,
 } from "./Migrations.ts";
 import V2Preview from "./Migrations/055_OrchestrationV2.ts";
 import ThreadNotes from "./Migrations/080_ThreadNotes.ts";
@@ -766,12 +766,15 @@ describe("custom ledger runner", () => {
     ];
     assert.strictEqual(legacyCustomPrefix(ledger(0), migrationManifest), undefined);
     assert.strictEqual(legacyCustomPrefix(ledger(3), migrationManifest), 3);
-    assert.deepStrictEqual(skippedV2Migrations(ledger(4)), []);
+    assert.strictEqual(checkMigrationHistory(ledger(4)).reason, undefined);
     assert.strictEqual(
       legacyCustomPrefix([...ledger(2), { id: 84, name: "Other" }], migrationManifest),
       "invalid",
     );
-    assert.notDeepEqual(skippedV2Migrations([...ledger(2), { id: 84, name: "Other" }]), []);
+    assert.notStrictEqual(
+      checkMigrationHistory([...ledger(2), { id: 84, name: "Other" }]).reason,
+      undefined,
+    );
     assert.strictEqual(
       legacyCustomPrefix(
         ledger(3).filter((row) => row.id !== 81),
