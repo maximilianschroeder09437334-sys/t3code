@@ -8,12 +8,8 @@ export type ThreadActionMenuId =
   | "mute"
   | "unmute"
   | "find"
-<<<<<<< ours
   | "show-predecessors"
-||||||| base
-=======
   | "popout"
->>>>>>> theirs
   | "new-thread-on-branch"
   | "turn-into-project"
   | "project-settings"
@@ -113,15 +109,11 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
-<<<<<<< ours
   /** Earlier threads of this thread's chain; the menu item only shows when there are some. */
   readonly predecessorCount?: number | undefined;
-||||||| base
-=======
   /** Labs pop-out windows are on, or the thread has a window to return from. */
   readonly canPopout?: boolean;
   readonly isPoppedOut?: boolean;
->>>>>>> theirs
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
   readonly grouped?: boolean;
@@ -179,14 +171,10 @@ export type SidebarThreadMenuState = Omit<
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
     "find",
-<<<<<<< ours
     "show-predecessors",
-||||||| base
-=======
     "organize",
     "hand-off",
     "popout",
->>>>>>> theirs
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -565,12 +553,9 @@ export function buildThreadActionMenuItems(
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
-<<<<<<< ours
     ...((state.predecessorCount ?? 0) > 0
       ? [{ id: "show-predecessors" as const, label: resolve(msg("Show predecessors")) }]
       : []),
-||||||| base
-=======
     ...(state.canPopout && !state.isPoppedOut
       ? [
           {
@@ -580,7 +565,6 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
->>>>>>> theirs
     ...(state.branch
       ? [
           {

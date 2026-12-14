@@ -17,7 +17,6 @@ export const ClientCacheKind = Schema.Literals([
   "vcs-refs",
   "project-favicon",
   "pull-request",
-  "hooks",
 ]);
 export type ClientCacheKind = typeof ClientCacheKind.Type;
 
@@ -136,29 +135,6 @@ type DatabaseReady =
   | { readonly _tag: "Success"; readonly database: SQLiteDatabase }
   | { readonly _tag: "Failure"; readonly error: MobileDatabaseError };
 
-<<<<<<< ours
-const makeLazy = Effect.gen(function* () {
-  let closed = false;
-  let openedDatabase: SQLiteDatabase | null = null;
-
-  const readyPromise: Promise<DatabaseReady> = (async (): Promise<DatabaseReady> => {
-    let database: SQLiteDatabase;
-    try {
-      database = await openSqliteDatabase();
-    } catch (cause) {
-      return { _tag: "Failure", error: databaseError("open")(cause) };
-    }
-    if (closed) {
-      void database.closeAsync().catch(() => undefined);
-      return { _tag: "Failure", error: databaseError("close")(new Error("Database closed.")) };
-    }
-    openedDatabase = database;
-    try {
-||||||| base
-  yield* Effect.tryPromise({
-    try: async () => {
-      await database.execAsync("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-=======
 const makeLazy = Effect.gen(function* () {
   let closed = false;
   let openedDatabase: SQLiteDatabase | null = null;
@@ -176,7 +152,6 @@ const makeLazy = Effect.gen(function* () {
     }
     openedDatabase = database;
     try {
->>>>>>> theirs
       const schema = await database.getFirstAsync<{ readonly user_version: number }>(
         "PRAGMA user_version",
       );
@@ -206,7 +181,6 @@ const makeLazy = Effect.gen(function* () {
         });
         await database.execAsync(`PRAGMA user_version = ${DATABASE_SCHEMA_VERSION};`);
       }
-<<<<<<< ours
       return { _tag: "Success", database };
     } catch (cause) {
       return { _tag: "Failure", error: databaseError("migrate")(cause) };
@@ -238,57 +212,6 @@ const makeLazy = Effect.gen(function* () {
             }),
       ),
     );
-||||||| base
-    },
-    catch: databaseError("migrate"),
-  });
-=======
-      return { _tag: "Success", database };
-    } catch (cause) {
-      return { _tag: "Failure", error: databaseError("migrate")(cause) };
-    }
-  })();
-
-  yield* Effect.addFinalizer(() =>
-    Effect.promise(async () => {
-      closed = true;
-      const ready = await readyPromise;
-      const handle = openedDatabase ?? (ready._tag === "Success" ? ready.database : null);
-      if (handle !== null) {
-        await handle.closeAsync().catch(() => undefined);
-      }
-    }),
-  );
->>>>>>> theirs
-
-<<<<<<< ours
-  return {
-    readyPromise,
-    service: MobileDatabase.of({
-      loadCache: Effect.fn("MobileDatabase.loadCache")(function* (environmentId, kind, cacheKey) {
-        const now = yield* Clock.currentTimeMillis;
-        const row = yield* withDatabase("load-cache", (database) =>
-||||||| base
-  return MobileDatabase.of({
-    loadCache: Effect.fn("MobileDatabase.loadCache")(function* (environmentId, kind, cacheKey) {
-      const now = yield* Clock.currentTimeMillis;
-      const row = yield* Effect.tryPromise({
-        try: () =>
-=======
-  const withDatabase = <A>(
-    operation: typeof MobileDatabaseOperation.Type,
-    run: (database: SQLiteDatabase) => Promise<A>,
-  ): Effect.Effect<A, MobileDatabaseError> =>
-    Effect.promise(() => readyPromise).pipe(
-      Effect.flatMap((ready) =>
-        ready._tag === "Failure"
-          ? Effect.fail(ready.error)
-          : Effect.tryPromise({
-              try: () => run(ready.database),
-              catch: databaseError(operation),
-            }),
-      ),
-    );
 
   return {
     readyPromise,
@@ -296,7 +219,6 @@ const makeLazy = Effect.gen(function* () {
       loadCache: Effect.fn("MobileDatabase.loadCache")(function* (environmentId, kind, cacheKey) {
         const now = yield* Clock.currentTimeMillis;
         const row = yield* withDatabase("load-cache", (database) =>
->>>>>>> theirs
           database.getFirstAsync<{ readonly payload: string }>(
             `SELECT payload
                    FROM client_cache
@@ -396,49 +318,6 @@ const makeLazy = Effect.gen(function* () {
       ).pipe(Effect.asVoid),
       inspectCaches: withDatabase("inspect-caches", (database) =>
         database.getAllAsync<unknown>(`
-<<<<<<< ours
-              SELECT
-                environment_id AS environmentId,
-                kind,
-                COUNT(*) AS recordCount,
-                COALESCE(SUM(LENGTH(CAST(payload AS BLOB))), 0) AS payloadBytes
-              FROM client_cache
-              GROUP BY environment_id, kind
-              ORDER BY environment_id, kind
-            `),
-      ).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(ClientCacheSummaryRows)),
-        Effect.mapError(databaseError("inspect-caches")),
-        Effect.map((rows): ReadonlyArray<ClientCacheSummaryRow> =>
-          rows.map((row) => ({
-            environmentId: row.environmentId as EnvironmentId,
-            kind: row.kind,
-            recordCount: row.recordCount,
-            payloadBytes: row.payloadBytes,
-          })),
-        ),
-||||||| base
-                SELECT
-                  environment_id AS environmentId,
-                  kind,
-                  COUNT(*) AS recordCount,
-                  COALESCE(SUM(LENGTH(CAST(payload AS BLOB))), 0) AS payloadBytes
-                FROM client_cache
-                GROUP BY environment_id, kind
-                ORDER BY environment_id, kind
-              `),
-      catch: databaseError("inspect-caches"),
-    }).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(ClientCacheSummaryRows)),
-      Effect.mapError(databaseError("inspect-caches")),
-      Effect.map((rows): ReadonlyArray<ClientCacheSummaryRow> =>
-        rows.map((row) => ({
-          environmentId: row.environmentId as EnvironmentId,
-          kind: row.kind,
-          recordCount: row.recordCount,
-          payloadBytes: row.payloadBytes,
-        })),
-=======
               SELECT
                 environment_id AS environmentId,
                 kind,
@@ -460,7 +339,6 @@ const makeLazy = Effect.gen(function* () {
             payloadBytes: row.payloadBytes,
           })),
         ),
->>>>>>> theirs
       ),
       loadPreferencesJson: withDatabase("load-preferences", (database) =>
         database.getFirstAsync<StoredPreferencesJson>(

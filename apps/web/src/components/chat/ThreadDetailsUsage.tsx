@@ -15,16 +15,11 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
-<<<<<<< HEAD
-import { msg, useGT, useLocale, useMessages } from "gt-react";
-import { useId, type ReactNode } from "react";
-=======
 import { groupBy } from "effect/Array";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
-import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+import { useId, useRef, type ReactNode, type RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
@@ -34,22 +29,15 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
-<<<<<<< HEAD
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { formatContextWindowCompactionMessage } from "./compaction.logic";
-import { UsageBudget } from "../usage/UsageBudget";
-=======
 import { providerClients } from "../settings/providerDriverMeta";
-import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { UsageAccessDialog } from "../usage/UsageAccessDialog";
+import { UsageBudget } from "../usage/UsageBudget";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
   nextPoolReset,
@@ -82,7 +70,6 @@ function limitTone(left: number, ahead: boolean): UsageTone {
   return null;
 }
 
-<<<<<<< HEAD
 /** The thread chain's warning-only budget, a share of the weekly limit. Hidden where the server keeps no budgets. */
 export function ThreadDetailsBudget({
   environmentId,
@@ -105,14 +92,12 @@ export function ThreadDetailsBudget({
   );
 }
 
-/** The selected provider's limit windows. Each row reads as room left and opens the usage page. */
-=======
 function openUsageLimits() {
   saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
 }
 
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 export function ThreadDetailsUsage({
+  environmentId,
   providerInstanceId,
   model,
   providers,
@@ -157,32 +142,14 @@ export function ThreadDetailsUsage({
       title={gt`Usage limits`}
       showHeading={false}
       data-thread-details-compact-rows={
-        limits?.needsUsageAccess || rows.length === 0 ? true : undefined
+        rows.length === 0 ? true : undefined
       }
     >
-<<<<<<< HEAD
-      <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        {resolved?.kind === "pool"
-          ? resolved.windows.map((window) => <PoolRow key={window.id} window={window} now={now} />)
-          : resolved &&
-            (quotas.length === 0 || limitsNotice(resolved.limits) === null) && (
-              <InstanceRows limits={resolved.limits} now={now} />
-            )}
-        {quotas.map(({ key, accountLabel, window }) => (
-          <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
-        ))}
-=======
       <div
         ref={limitsRef}
         className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 gap-y-1 text-xs"
       >
-        {limits?.needsUsageAccess && providerInstanceId !== null ? (
-          <UsageAccessRow
-            environmentId={environmentId}
-            instanceId={providerInstanceId}
-            providers={providers}
-          />
-        ) : notice && quotas.length === 0 ? (
+        {notice && quotas.length === 0 ? (
           <UsageRow
             label={gt({ context: "usage limits row label" })`Limits`}
             fill={null}
@@ -290,85 +257,9 @@ export function ThreadDetailsUsage({
             </Collapsible>
           );
         })}
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       </div>
     </ThreadDetailsSection>
   );
-}
-
-<<<<<<< HEAD
-function InstanceRows({
-  limits,
-  now,
-}: {
-  readonly limits: ServerProviderUsageLimits;
-  readonly now: number;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const notice = limitsNotice(limits, m);
-  if (notice) {
-    return (
-      <UsageRow
-        label={gt({ context: "usage limits row label" })`Limits`}
-        fill={null}
-        tone={null}
-        value={gt`Unavailable`}
-        description={[notice]}
-        tooltip={<span className="text-foreground">{notice}</span>}
-        opensUsage
-      />
-    );
-  }
-  return limits.windows.map((window) => <LimitRow key={window.id} window={window} now={now} />);
-=======
-/** Limits that need T3 to read the agent's sign-in, which the user has not allowed yet. */
-function UsageAccessRow({
-  environmentId,
-  instanceId,
-  providers,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly instanceId: ProviderInstanceId;
-  readonly providers: readonly ServerProvider[];
-}) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const canAnswer = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const provider = providers.find((entry) => entry.instanceId === instanceId);
-  if (provider === undefined) return null;
-  return (
-    <>
-      <div className="col-span-3 grid h-6 grid-cols-subgrid items-center px-2.5">
-        <span className="text-muted-foreground">
-          {gt({ context: "usage limits row label" })`Limits`}
-        </span>
-        <span className="col-span-2 text-end">
-          {canAnswer ? (
-            <Button size="micro" variant="outline" onClick={() => setOpen(true)}>
-              {gt({ context: "allow reading an agent's usage limits" })`Set up`}
-            </Button>
-          ) : (
-            <span className="text-muted-foreground">{gt`Unavailable`}</span>
-          )}
-        </span>
-      </div>
-      {open ? (
-        <UsageAccessDialog
-          prompts={[
-            {
-              environmentId,
-              environmentLabel: "",
-              instanceId,
-              driver: provider.driver,
-            },
-          ]}
-          onOpenChange={setOpen}
-        />
-      ) : null}
-    </>
-  );
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }
 
 /** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */

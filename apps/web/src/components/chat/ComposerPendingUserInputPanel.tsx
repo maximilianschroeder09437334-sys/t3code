@@ -1,10 +1,6 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "~/textDirection";
-<<<<<<< HEAD
 import { useGT, T } from "gt-react";
-import { memo, use, useEffect, useEffectEvent, useRef, useState } from "react";
-=======
-import { useGT } from "gt-react";
 import { CheckIcon, MessageCircleQuestionIcon } from "lucide-react";
 import {
   memo,
@@ -15,7 +11,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 import { BackgroundThreadContext } from "./backgroundThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { type PendingUserInput } from "../../session-logic";
@@ -46,14 +41,11 @@ interface PendingUserInputPanelProps {
   onToggleOption: (questionId: string, optionValue: string) => boolean;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
-<<<<<<< HEAD
   /** The survey is tucked into its slim bar; the composer then sends normal messages. */
   hidden: boolean;
   onHiddenChange: (hidden: boolean) => void;
-=======
   /** The provider asking, such as "Codex", for the card's heading. */
   providerLabel?: string | null;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }
 
 export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserInputPanel({
@@ -67,12 +59,9 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   onToggleOption,
   onAdvance,
   onDismiss,
-<<<<<<< HEAD
   hidden,
   onHiddenChange,
-=======
   providerLabel = null,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }: PendingUserInputPanelProps) {
   if (pendingUserInputs.length === 0) return null;
   const activePrompt = pendingUserInputs[0];
@@ -91,12 +80,9 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       onToggleOption={onToggleOption}
       onAdvance={onAdvance}
       onDismiss={onDismiss}
-<<<<<<< HEAD
       hidden={hidden}
       onHiddenChange={onHiddenChange}
-=======
       providerLabel={providerLabel}
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
     />
   );
 });
@@ -112,12 +98,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption,
   onAdvance,
   onDismiss,
-<<<<<<< HEAD
   hidden: isCollapsed,
   onHiddenChange,
-=======
   providerLabel,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }: {
   prompt: PendingUserInput;
   cwd: string | undefined;
@@ -129,12 +112,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption: (questionId: string, optionValue: string) => boolean;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
-<<<<<<< HEAD
   hidden: boolean;
   onHiddenChange: (hidden: boolean) => void;
-=======
   providerLabel: string | null;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }) {
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
@@ -311,8 +291,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
         className="px-4 py-1.5"
       >
-<<<<<<< HEAD
-        <ComposerBanner.Content>
+        <ComposerBanner.Content className="gap-1.5">
           {isCollapsed ? (
             <>
               <span className="flex-none font-medium text-foreground">
@@ -331,29 +310,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               </span>
             </>
           ) : (
-            <span
-              className="min-w-0 truncate text-muted-foreground"
-              dir={textDirection(activeQuestion.header)}
-            >
-              {activeQuestion.header}
-=======
-        {/* The heading names what this is and who asks; folded, it carries the question instead. */}
-        <ComposerBanner.Content className="gap-1.5">
-          <MessageCircleQuestionIcon
-            aria-hidden
-            className="size-3.5 shrink-0 text-muted-foreground"
-          />
-          <span className="shrink-0 font-medium text-foreground/85">
-            {gt({ context: "heading of a question the agent asks" })`Question`}
-          </span>
-          {isCollapsed ? (
-            <span
-              className={cn("min-w-0 flex-1 truncate text-muted-foreground", questionTextAlign)}
-              dir={markdownProseDirection(activeQuestion.question)}
-            >
-              {activeQuestion.question}
+            <>
+            <MessageCircleQuestionIcon
+              aria-hidden
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+            <span className="shrink-0 font-medium text-foreground/85">
+              {gt({ context: "heading of a question the agent asks" })`Question`}
             </span>
-          ) : (
             <span
               className="min-w-0 flex-1 truncate text-muted-foreground"
               dir={textDirection(topic)}
@@ -362,8 +326,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 (providerLabel
                   ? gt`${{ provider: providerLabel }} needs an answer`
                   : gt`The agent needs an answer`)}
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
             </span>
+            </>
           )}
         </ComposerBanner.Content>
         <ComposerBanner.Actions className="gap-0">
@@ -449,13 +413,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         </span>
                       ) : null}
                     </div>
-<<<<<<< HEAD
-                    {index < 9 ? (
-                      <span className="flex h-5 w-6 shrink-0 items-center justify-center max-sm:hidden pointer-coarse:hidden">
-                        <Kbd>{index + 1}</Kbd>
-                      </span>
-                    ) : null}
-=======
                     <span className="pointer-events-none flex h-5 shrink-0 items-center">
                       {activeQuestion.multiSelect ? (
                         <CheckboxMark checked={isSelected} variant="contrast" />
@@ -463,7 +420,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         <CheckIcon aria-hidden className="size-3.5" />
                       ) : null}
                     </span>
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
                   </>
                 );
                 // The preview sits outside the button: it can hold links, and a click on a single-select option advances.

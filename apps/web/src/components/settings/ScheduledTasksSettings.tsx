@@ -5,15 +5,11 @@ import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { scheduledTaskDestinationRows } from "@t3tools/client-runtime/scheduled-task-destination";
 import { AsyncResult } from "effect/reactivity";
 import {
-<<<<<<< ours
   ArchiveIcon,
   ArchiveRestoreIcon,
-||||||| base
-=======
   AlarmClockIcon,
   ArrowRightIcon,
   CalendarClockIcon,
->>>>>>> theirs
   ChevronDownIcon,
   ChevronRightIcon,
   Clock3Icon,
@@ -716,60 +712,6 @@ function ScheduledTaskEnvironmentList({
               }
               label={summary}
             >
-<<<<<<< ours
-              <ConnectionStatusDot
-                dotClassName={connectionPhaseDotClassName(environment.connection.phase)}
-                tooltipText={connectionStatusTitle(environment.connection, messages)}
-              />
-              <span className="text-xs text-muted-foreground">
-                {connectionStatusTitle(environment.connection, messages)}
-              </span>
-            </EnvironmentRow>
-            {tasks ? (
-              <ScheduledTaskRows
-                environmentId={environment.environmentId}
-                tasks={tasks}
-                timeZone={timeZone}
-                onEdit={onEdit}
-              />
-            ) : null}
-          </div>
-        );
-      })}
-      {taskId && linkedState?.tasks && linkedState.error === null && !linkedTask ? (
-        <SettingsRow
-          title={gt`Task unavailable`}
-          description={gt`This task was deleted or belongs to a different project. Check your project filter.`}
-          role="status"
-        />
-||||||| base
-              <ConnectionStatusDot
-                dotClassName={connectionPhaseDotClassName(environment.connection.phase)}
-                tooltipText={connectionStatusTitle(environment.connection, messages)}
-              />
-              <span className="text-xs text-muted-foreground">
-                {connectionStatusTitle(environment.connection, messages)}
-              </span>
-            </EnvironmentRow>
-            {tasks?.map((task) => (
-              <ScheduledTaskRow
-                key={task.id}
-                environmentId={environment.environmentId}
-                task={task}
-                timeZone={timeZone}
-                onEdit={() => onEdit(environment.environmentId, task)}
-              />
-            ))}
-          </div>
-        );
-      })}
-      {taskId && linkedState?.tasks && linkedState.error === null && !linkedTask ? (
-        <SettingsRow
-          title={gt`Task unavailable`}
-          description={gt`This task was deleted or belongs to a different project. Check your project filter.`}
-          role="status"
-        />
-=======
               {summary}
             </SharedTooltipTrigger>
           );
@@ -777,7 +719,6 @@ function ScheduledTaskEnvironmentList({
       </SettingsGroup>
       {empty && !hiddenBySelection && onUseTemplate ? (
         <ScheduledTaskTemplates onUseTemplate={onUseTemplate} />
->>>>>>> theirs
       ) : null}
       {empty && !hiddenBySelection ? <ScheduledTaskRunTiles /> : null}
     </>
@@ -832,100 +773,6 @@ function ScheduledTaskEnvironmentSection({
   const hasAnyTask = (tasksQuery.data?.tasks.length ?? 0) > 0;
   const linkedTask = tasks?.find((task) => task.id === taskId);
   return (
-<<<<<<< ours
-    <SettingsSection
-      title={environment.label}
-      hideTitle
-      icon={
-        <EnvironmentMachineIcon
-          kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-          className="size-3.5"
-        />
-      }
-    >
-      {!connected ? (
-        <SettingsRow
-          title={gt`Environment disconnected`}
-          description={gt`Reconnect ${{ label: environment.label }} to view its scheduled tasks.`}
-        />
-      ) : tasksQuery.error ? (
-        <SettingsRow title={gt`Could not load scheduled tasks`} description={tasksQuery.error} />
-      ) : !tasks ? (
-        <ScheduledTaskRowsSkeleton />
-      ) : (
-        <>
-          {taskId && !linkedTask ? (
-            <SettingsRow
-              title={gt`Task unavailable`}
-              description={gt`This task was deleted or belongs to a different project. Check your project filter.`}
-              role="status"
-            />
-          ) : null}
-          {tasks.length === 0 ? (
-            <SettingsRow
-              title={gt`No scheduled tasks`}
-              description={gt`No tasks match this environment and project selection.`}
-            />
-          ) : (
-            <ScheduledTaskRows
-              environmentId={environment.environmentId}
-              tasks={tasks}
-              timeZone={tasksQuery.data?.timeZone}
-              onEdit={onEdit}
-            />
-          )}
-        </>
-      )}
-    </SettingsSection>
-||||||| base
-    <SettingsSection
-      title={environment.label}
-      hideTitle
-      icon={
-        <EnvironmentMachineIcon
-          kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-          className="size-3.5"
-        />
-      }
-    >
-      {!connected ? (
-        <SettingsRow
-          title={gt`Environment disconnected`}
-          description={gt`Reconnect ${{ label: environment.label }} to view its scheduled tasks.`}
-        />
-      ) : tasksQuery.error ? (
-        <SettingsRow title={gt`Could not load scheduled tasks`} description={tasksQuery.error} />
-      ) : !tasks ? (
-        <ScheduledTaskRowsSkeleton />
-      ) : (
-        <>
-          {taskId && !linkedTask ? (
-            <SettingsRow
-              title={gt`Task unavailable`}
-              description={gt`This task was deleted or belongs to a different project. Check your project filter.`}
-              role="status"
-            />
-          ) : null}
-          {tasks.length === 0 ? (
-            <SettingsRow
-              title={gt`No scheduled tasks`}
-              description={gt`No tasks match this environment and project selection.`}
-            />
-          ) : (
-            tasks.map((task) => (
-              <ScheduledTaskRow
-                key={task.id}
-                environmentId={environment.environmentId}
-                task={task}
-                timeZone={tasksQuery.data?.timeZone}
-                onEdit={() => onEdit(environment.environmentId, task)}
-              />
-            ))
-          )}
-        </>
-      )}
-    </SettingsSection>
-=======
     <>
       <SettingsSection
         title={environment.label}
@@ -968,15 +815,12 @@ function ScheduledTaskEnvironmentSection({
                 description={gt`A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a thread when it runs.`}
               />
             ) : (
-              tasks.map((task) => (
-                <ScheduledTaskRow
-                  key={task.id}
-                  environmentId={environment.environmentId}
-                  task={task}
-                  timeZone={tasksQuery.data?.timeZone}
-                  onEdit={() => onEdit(environment.environmentId, task)}
-                />
-              ))
+              <ScheduledTaskRows
+                environmentId={environment.environmentId}
+                tasks={tasks}
+                timeZone={tasksQuery.data?.timeZone}
+                onEdit={onEdit}
+              />
             )}
           </>
         )}
@@ -1048,7 +892,6 @@ function ScheduledTaskRunTiles() {
         description={gt`It lands in the sidebar as a thread, like any other run.`}
       />
     </PageEmptyTiles>
->>>>>>> theirs
   );
 }
 
@@ -2637,16 +2480,8 @@ function ScheduledTaskEditorForm({
               </div>
             ) : draft.scheduleMode === "once" ? (
               <div className="flex items-center gap-2">
-<<<<<<< ours
                 <Label htmlFor="scheduled-task-run-at-date">
-                  <T>Run on</T>
-||||||| base
-                <Label htmlFor="scheduled-task-run-at">
-                  <T>Run on</T>
-=======
-                <Label htmlFor="scheduled-task-run-at">
                   <T context="a date and time">Run on</T>
->>>>>>> theirs
                 </Label>
                 <DateTimeFields
                   idPrefix="scheduled-task-run-at"

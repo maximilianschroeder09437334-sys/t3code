@@ -1211,7 +1211,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Called before the derivation below: a hook between it and its uses stops React Compiler
   // from caching the mode options, and the footer then re-renders on every keystroke.
   const managedPolicy = useManagedPolicy(environmentId);
-<<<<<<< HEAD
   // While the update has T3 closed or restarting, typing is held: say what it waits for.
   const serverConfigs = useServerConfigs();
   const waitingForUpdate =
@@ -1219,11 +1218,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       serverConfigs.get(environmentId)?.safeUpdate,
       environmentUnavailable === null,
     )?.kind === "restarting";
-=======
   // Same gate as Settings: a policy that allows no provider leaves nothing to add.
   const canAddProvider =
     canManageProviders && managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   const runtimeModeLimitsFor = runtimeModeLimitsTarget(
     environmentId,
     draftRuntimeModeLimitsInstance(selectedProviderEntry?.instanceId, multipleModelSelections),
@@ -4841,50 +4838,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPreviewFileIdChange={setPreviewFileId}
                   />
                 ) : null}
-<<<<<<< HEAD
-                <ComposerContextActionsContext value={composerContextActions}>
-                  <ComposerPromptEditor
-                    draftKey={composerDraftTargetKey}
-                    answeringQuestion={activePendingProgress !== null}
-                    // Switching threads lands focus here, so the label names the thread.
-                    ariaLabel={
-                      activeThread
-                        ? gt`Message ${{ title: activeThread.title }}`
-                        : gt({ context: "noun, label of the message input" })`Message`
-                    }
-                    suggestionListId={composerSuggestionListId}
-                    activeSuggestionId={
-                      composerSuggestionListVisible && activeComposerMenuItem
-                        ? composerSuggestionOptionId(
-                            composerSuggestionListId,
-                            activeComposerMenuItem.id,
-                          )
-                        : undefined
-                    }
-                    editorRef={composerEditorRef}
-                    richTextEnabled={settings.composerRichTextEnabled}
-                    literalText={isLiteralPendingAnswer}
-                    isPathQueryActive={isPathQueryActiveStable}
-                    value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
-                    cursor={composerCursor}
-                    contextRecords={composerContextRecords}
-                    buildContextClipboardFragment={buildContextClipboardFragmentStable}
-                    importContextFragment={importContextFragmentStable}
-                    skills={selectedProviderSkills}
-                    className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
-                    onChange={onPromptChangeStable}
-                    onCommandKeyDown={onComposerCommandKeyStable}
-                    onPageScrollKeyDown={onPageScrollKeyDown}
-                    onPageScrollKeyUp={onPageScrollKeyUp}
-                    onPageScrollRelease={onPageScrollRelease}
-                    onCitationSubmitAndSend={submitCitationAndSendStable}
-                    onCitationDraftSave={saveCitationDraftToPromptStable}
-                    onPaste={onComposerPasteStable}
-                    placeholder={
-                      waitingForUpdate
-                        ? gt`Waiting for T3 to come back...`
-                        : isComposerApprovalState
-=======
                 {dictationCoversDraft ? (
                   <div
                     data-chat-composer-dictation-level="true"
@@ -4940,8 +4893,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       citationVoiceDraft={citationVoiceDraft}
                       onPaste={onComposerPasteStable}
                       placeholder={
-                        isComposerApprovalState
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+                        waitingForUpdate
+                          ? gt`Waiting for T3 to come back...`
+                          : isComposerApprovalState
                           ? activePendingApproval?.supportsFeedback
                             ? gt`Send feedback to decline this request`
                             : gt`Send a message to decline and redirect the agent`
@@ -4956,32 +4910,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               : showProviderUnavailable
                                 ? gt`Enable a provider in Settings to send a message`
                                 : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
-<<<<<<< HEAD
-                    }
-                    placeholderSuffix={
-                      offeredPromptSuggestion !== null ? (
-                        // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          aria-label={gt`Use suggested prompt`}
-                          className="pointer-events-auto relative ml-2 inline-flex cursor-pointer rounded align-[1px] pointer-coarse:after:absolute pointer-coarse:after:left-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&:hover_kbd]:text-foreground"
-                          onPointerDown={(event) => event.preventDefault()}
-                          onClick={() => {
-                            const accepted = promptSuggestionToAccept(
-                              offeredPromptSuggestion,
-                              promptRef.current,
-                            );
-                            if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
-                          }}
-                        >
-                          <span className="pointer-coarse:hidden">
-                            <Kbd variant="outline">⇥ Tab</Kbd>
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            className="hidden h-5 items-center justify-center rounded-full border border-foreground/15 px-1.5 text-muted-foreground pointer-coarse:inline-flex"
-=======
                       }
                       placeholderSuffix={
                         offeredPromptSuggestion !== null ? (
@@ -4999,7 +4927,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               );
                               if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
                             }}
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
                           >
                             <span className="pointer-coarse:hidden">
                               <Kbd dir="ltr" variant="outline">
@@ -5069,16 +4996,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-<<<<<<< HEAD
-                {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2">{composerAttachButton}</div>
-                ) : null}
+                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
                 {props.homeProjectControl ? (
                   <div className="me-auto min-w-0">{props.homeProjectControl}</div>
                 ) : null}
-=======
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"

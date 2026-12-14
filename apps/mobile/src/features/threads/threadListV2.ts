@@ -165,135 +165,7 @@ export function resolveThreadListV2SnoozeMenuSelection(input: {
   return preset ? { _tag: "selected", preset } : { _tag: "expired" };
 }
 
-<<<<<<< ours
-export function resolveThreadListV2SwipeActions(input: {
-  readonly variant: ThreadListV2Variant;
-  readonly settlementSupported: boolean;
-  readonly snoozeSupported: boolean;
-  readonly snoozable: boolean;
-  readonly snoozed?: boolean;
-}): {
-  readonly primary: Exclude<ThreadListV2SwipeAction, "snooze">;
-  readonly secondary: "snooze" | null;
-} {
-  if (input.snoozed === true) {
-    return { primary: "unsnooze", secondary: null };
-  }
-  const primary = input.settlementSupported
-    ? input.variant === "slim"
-      ? "unsettle"
-      : "settle"
-    : "archive";
-  return {
-    primary,
-    secondary: input.snoozeSupported && input.snoozable ? "snooze" : null,
-  };
-}
-
-// Nested keeps iOS menus short: UIKit scrolls a taller menu, and that scroll
-// cancels press-drag-release selection.
-export function layoutThreadListV2RowMenuActions(
-  input: {
-    readonly nested: boolean;
-    readonly direct: readonly MenuAction[];
-    readonly reorder: readonly MenuAction[];
-    readonly pin: readonly MenuAction[];
-    readonly secondary: readonly MenuAction[];
-  },
-  resolve: MessageResolver = m,
-): MenuAction[] {
-  if (!input.nested) {
-    return [...input.direct, ...input.reorder, ...input.pin, ...input.secondary];
-  }
-  return [
-    ...input.direct,
-    ...input.pin,
-    {
-      id: "more",
-      title: resolve(msg({ context: "menu that holds more thread actions" })`More`),
-      image: "ellipsis.circle",
-      subactions: [
-        ...(input.reorder.length > 1
-          ? [
-              {
-                id: "reorder-menu",
-                title: resolve(msg({ context: "submenu for reordering threads" })`Reorder`),
-                image: "arrow.up.arrow.down",
-                subactions: [...input.reorder],
-              },
-            ]
-          : input.reorder),
-        ...input.secondary,
-      ],
-    },
-  ];
-}
-||||||| base
-export function resolveThreadListV2SwipeActions(input: {
-  readonly variant: ThreadListV2Variant;
-  readonly settlementSupported: boolean;
-  readonly snoozeSupported: boolean;
-  readonly snoozable: boolean;
-  readonly snoozed?: boolean;
-}): {
-  readonly primary: Exclude<ThreadListV2SwipeAction, "snooze">;
-  readonly secondary: "snooze" | null;
-} {
-  if (input.snoozed === true) {
-    return { primary: "unsnooze", secondary: null };
-  }
-  const primary = input.settlementSupported
-    ? input.variant === "slim"
-      ? "unsettle"
-      : "settle"
-    : "archive";
-  return {
-    primary,
-    secondary: input.snoozeSupported && input.snoozable ? "snooze" : null,
-  };
-}
-
-// Nested keeps iOS menus short: UIKit scrolls a taller menu, and that scroll
-// cancels press-drag-release selection.
-export function layoutThreadListV2RowMenuActions(
-  input: {
-    readonly nested: boolean;
-    readonly direct: readonly MenuAction[];
-    readonly reorder: readonly MenuAction[];
-    readonly pin: readonly MenuAction[];
-    readonly secondary: readonly MenuAction[];
-  },
-  resolve: MessageResolver = m,
-): MenuAction[] {
-  if (!input.nested) {
-    return [...input.direct, ...input.reorder, ...input.pin, ...input.secondary];
-  }
-  return [
-    ...input.direct,
-    ...input.pin,
-    {
-      id: "more",
-      title: resolve(msg({ context: "menu that holds more thread actions" })`More`),
-      image: "ellipsis.circle",
-      subactions: [
-        ...(input.reorder.length > 1
-          ? [
-              {
-                id: "arrange-menu",
-                title: resolve(msg({ context: "submenu for reordering threads" })`Arrange`),
-                image: "arrow.up.arrow.down",
-                subactions: [...input.reorder],
-              },
-            ]
-          : input.reorder),
-        ...input.secondary,
-      ],
-    },
-  ];
-}
-=======
 export { layoutThreadListV2RowMenuActions };
->>>>>>> theirs
 
 export function resolveThreadListV2SnoozeGateExpiryMs(
   thread: Pick<
@@ -1046,30 +918,6 @@ export function buildThreadListV2Items(input: {
         };
   };
   const items: ThreadListV2Item[] = [];
-<<<<<<< ours
-  for (const thread of orderedPinned) {
-    items.push({
-      thread,
-      variant: "card",
-      snoozed: false,
-      pinned: true,
-      wokeAt: resolveThreadListV2WokeAt(thread, { now }),
-      isLast: false,
-      ...chainOf(thread),
-    });
-  }
-||||||| base
-  for (const thread of orderedPinned) {
-    items.push({
-      thread,
-      variant: "card",
-      snoozed: false,
-      pinned: true,
-      wokeAt: resolveThreadListV2WokeAt(thread, { now }),
-      isLast: false,
-    });
-  }
-=======
   const groupHeadings: ThreadListV2GroupHeadingPlacement[] = [];
   const push = (
     section: ThreadListSection,
@@ -1101,11 +949,11 @@ export function buildThreadListV2Items(input: {
         pinned: shape.pinned && thread.pinnedAt != null,
         wokeAt: shape.variant !== "slim" ? resolveThreadListV2WokeAt(thread, { now }) : null,
         isLast: false,
+        ...chainOf(thread),
       });
     }
   };
   push("pinned", orderedPinned, { variant: "card", snoozed: false, pinned: true });
->>>>>>> theirs
   const builtFolders =
     projectFolders === null
       ? null
@@ -1120,115 +968,31 @@ export function buildThreadListV2Items(input: {
       variant: "folder",
       snoozed: false,
       pinned: false,
-<<<<<<< ours
-      wokeAt: resolveThreadListV2WokeAt(thread, { now }),
-      isLast: false,
-      ...chainOf(thread),
-||||||| base
-      wokeAt: resolveThreadListV2WokeAt(thread, { now }),
-      isLast: false,
-=======
->>>>>>> theirs
     });
   } else {
     push("active", orderedActive, { variant: "card", snoozed: false, pinned: false });
   }
   const workingShelfHeaderIndex = shelves.workingCount > 0 ? items.length : null;
-<<<<<<< ours
-  for (const thread of shelves.visibleWorkingThreads) {
-    items.push({
-      thread,
-      variant: "card",
-      snoozed: false,
-      pinned: false,
-      wokeAt: resolveThreadListV2WokeAt(thread, { now }),
-      isLast: false,
-      ...chainOf(thread),
-    });
-  }
-||||||| base
-  for (const thread of shelves.visibleWorkingThreads) {
-    items.push({
-      thread,
-      variant: "card",
-      snoozed: false,
-      pinned: false,
-      wokeAt: resolveThreadListV2WokeAt(thread, { now }),
-      isLast: false,
-    });
-  }
-=======
   push(
     "working",
     shelves.visibleWorkingThreads,
     { variant: "card", snoozed: false, pinned: false },
     input.workingShelfExpanded ? partition.workingThreads : null,
   );
->>>>>>> theirs
   const snoozedShelfHeaderIndex = shelves.snoozedCount > 0 ? items.length : null;
-<<<<<<< ours
-  for (const thread of shelves.visibleSnoozedThreads) {
-    items.push({
-      thread,
-      variant: "slim",
-      snoozed: true,
-      pinned: false,
-      wokeAt: null,
-      isLast: false,
-      ...chainOf(thread),
-    });
-  }
-||||||| base
-  for (const thread of shelves.visibleSnoozedThreads) {
-    items.push({
-      thread,
-      variant: "slim",
-      snoozed: true,
-      pinned: false,
-      wokeAt: null,
-      isLast: false,
-    });
-  }
-=======
   push(
     "snoozed",
     shelves.visibleSnoozedThreads,
     { variant: "slim", snoozed: true, pinned: false },
     input.snoozedShelfExpanded ? partition.snoozedThreads : null,
   );
->>>>>>> theirs
   const settledShelfHeaderIndex = shelves.settledCount > 0 ? items.length : null;
-<<<<<<< ours
-  for (const thread of shelves.renderedSettledThreads) {
-    items.push({
-      thread,
-      variant: "slim",
-      snoozed: false,
-      pinned: false,
-      wokeAt: null,
-      isLast: false,
-      ...chainOf(thread),
-    });
-  }
-||||||| base
-  for (const thread of shelves.renderedSettledThreads) {
-    items.push({
-      thread,
-      variant: "slim",
-      snoozed: false,
-      pinned: false,
-      wokeAt: null,
-      isLast: false,
-    });
-  }
-=======
   push(
     "settled",
     shelves.renderedSettledThreads,
     { variant: "slim", snoozed: false, pinned: false },
     input.settledShelfExpanded !== false ? partition.settledThreads : null,
   );
->>>>>>> theirs
   const last = items.at(-1);
   if (last) {
     items[items.length - 1] = { ...last, isLast: true };

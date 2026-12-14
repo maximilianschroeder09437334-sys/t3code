@@ -546,25 +546,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.sendBlockedReason ??
     (pendingPastedTextAttachmentCount > 0 ? gt`Attaching pasted text` : null) ??
     attachmentBlockReason;
-<<<<<<< ours
   const survey = props.survey ?? null;
-  const canSend = survey
-    ? survey.actionEnabled && !isSubmissionLocked && pendingPastedTextAttachmentCount === 0
-    : (props.canOperateThread || props.connectionState !== "connected") &&
-      hasContent &&
-      !contextImports[composerDraftKey] &&
-      !isSubmissionLocked &&
-      sendBlockedReason === null &&
-      !modelUnavailable;
-||||||| base
-  const canSend =
-    (props.canOperateThread || props.connectionState !== "connected") &&
-    hasContent &&
-    !contextImports[composerDraftKey] &&
-    !isSubmissionLocked &&
-    sendBlockedReason === null &&
-    !modelUnavailable;
-=======
   // Dictation adds the content and lifts its own lock before the queued send runs.
   const canSendAfterDictation =
     (props.canOperateThread || props.connectionState !== "connected") &&
@@ -573,11 +555,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     queuedEdit?.saving !== true &&
     sendBlockedReason === null &&
     !modelUnavailable;
-  const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
-  const canTapSend = isRecordingDictation
-    ? canSendAfterDictation && !voiceInput.sendPending
-    : canSend;
->>>>>>> theirs
+  const canSend = survey
+    ? survey.actionEnabled && !isSubmissionLocked && pendingPastedTextAttachmentCount === 0
+    : canSendAfterDictation && hasContent && !isSubmissionLocked;
+  const canTapSend =
+    isRecordingDictation && !survey
+      ? canSendAfterDictation && !voiceInput.sendPending
+      : canSend;
 
   // A pending sheet presentation or focus restore has no composer left to act on.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount
@@ -957,12 +941,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               setCompactRowWidth(event.nativeEvent.layout.width);
             }}
           >
-<<<<<<< ours
-            <ComposerDictationDraftContent
-              className="flex-row items-end"
-              compact
-              hidden={showsCompactDictation}
-            >
+            <View className="flex-row items-end">
               {survey ? null : (
                 <ComposerAttachmentButton
                   size={usesLargeControls ? "large" : "regular"}
@@ -972,29 +951,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   onPickFiles={props.onPickDraftFiles}
                 />
               )}
-||||||| base
-            <ComposerDictationDraftContent
-              className="flex-row items-end"
-              compact
-              hidden={showsCompactDictation}
-            >
-              <ComposerAttachmentButton
-                size={usesLargeControls ? "large" : "regular"}
-                disabled={isSubmissionLocked}
-                supportsFiles={props.serverConfig !== null}
-                onPickMedia={props.onPickDraftMedia}
-                onPickFiles={props.onPickDraftFiles}
-              />
-=======
-            <View className="flex-row items-end">
-              <ComposerAttachmentButton
-                size={usesLargeControls ? "large" : "regular"}
-                disabled={isSubmissionLocked}
-                supportsFiles={props.serverConfig !== null}
-                onPickMedia={props.onPickDraftMedia}
-                onPickFiles={props.onPickDraftFiles}
-              />
->>>>>>> theirs
               <Animated.View
                 className="min-w-0 flex-1"
                 onLayout={compactEditor.onEditorLayout}
@@ -1154,7 +1110,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       }
                       insertPaste();
                     }}
-                    placeholder={editorPlaceholder}
+                    // A native Android hint is cut to one line; the survey draws its own two-line one below.
+                    placeholder={drawsSurveyPlaceholder ? "" : editorPlaceholder}
                     placeholderHint={editorPlaceholderHint}
                     onFocus={handleFocus}
                     onBlur={handleBlur}
@@ -1165,34 +1122,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                           : undefined,
                       )
                     }
-<<<<<<< ours
-                    insertPaste();
-                  }}
-                  // A native Android hint is cut to one line; the survey draws its own two-line one below.
-                  placeholder={drawsSurveyPlaceholder ? "" : props.placeholder}
-                  onFocus={handleFocus}
-                  onBlur={handleBlur}
-                  onSubmit={(alternate) =>
-                    void handleSend(
-                      alternate && sendPresentation.alternate !== null
-                        ? sendPresentation.alternate
-                        : undefined,
-                    )
-                  }
-                  submitTitle={survey?.actionLabel ?? sendPresentation.label}
-                  alternateSubmitTitle={
-                    survey
-                      ? survey.actionLabel
-                      : sendPresentation.alternate === null
-                        ? sendPresentation.label
-                        : messages(FOLLOW_UP_ACTION_LABEL[sendPresentation.alternate])
-                  }
-                  {...compactEditor.editorProps}
-                  textStyle={{
-                    ...bodyText,
-                    color: foregroundColor,
-                  }}
-                />
+                    submitTitle={survey?.actionLabel ?? sendPresentation.label}
+                    alternateSubmitTitle={
+                      survey
+                        ? survey.actionLabel
+                        : sendPresentation.alternate === null
+                          ? sendPresentation.label
+                          : messages(FOLLOW_UP_ACTION_LABEL[sendPresentation.alternate])
+                    }
+                    {...compactEditor.editorProps}
+                    textStyle={{
+                      ...bodyText,
+                      color: foregroundColor,
+                    }}
+                  />
+                </View>
                 {drawsSurveyPlaceholder && draftMessage.length === 0 ? (
                   <View
                     pointerEvents="none"
@@ -1208,45 +1152,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     </Text>
                   </View>
                 ) : null}
-||||||| base
-                    insertPaste();
-                  }}
-                  placeholder={props.placeholder}
-                  onFocus={handleFocus}
-                  onBlur={handleBlur}
-                  onSubmit={(alternate) =>
-                    void handleSend(
-                      alternate && sendPresentation.alternate !== null
-                        ? sendPresentation.alternate
-                        : undefined,
-                    )
-                  }
-                  submitTitle={sendPresentation.label}
-                  alternateSubmitTitle={
-                    sendPresentation.alternate === null
-                      ? sendPresentation.label
-                      : messages(FOLLOW_UP_ACTION_LABEL[sendPresentation.alternate])
-                  }
-                  {...compactEditor.editorProps}
-                  textStyle={{
-                    ...bodyText,
-                    color: foregroundColor,
-                  }}
-                />
-=======
-                    submitTitle={sendPresentation.label}
-                    alternateSubmitTitle={
-                      sendPresentation.alternate === null
-                        ? sendPresentation.label
-                        : messages(FOLLOW_UP_ACTION_LABEL[sendPresentation.alternate])
-                    }
-                    {...compactEditor.editorProps}
-                    textStyle={{
-                      ...bodyText,
-                      color: foregroundColor,
-                    }}
-                  />
-                </View>
                 {dictationCoversDraft ? (
                   <View
                     accessibilityElementsHidden
@@ -1265,7 +1170,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     <VoiceWaveform audioLevels={voiceInput.audioLevels} height={firstLineHeight} />
                   </View>
                 ) : null}
->>>>>>> theirs
               </Animated.View>
               {!isExpanded && stripAttachments.length > 0 ? (
                 <View className="h-[44px] shrink-0 flex-row items-center gap-1 pl-1">
@@ -1304,15 +1208,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {showsComposerExtraControls(survey) ? compactControl : null}
                   {showsComposerExtraControls(survey) ? modelControl : null}
                 </Animated.View>
-<<<<<<< ours
                 {showsComposerExtraControls(survey) ? (
-                  <ComposerDictationStartAction
-                    ref={dictationStartRef}
+                  <ComposerDictationButton
                     size={usesLargeControls ? "large" : "regular"}
                     state={voiceInput.state}
+                    statusLabel={voicePresentation.statusLabel}
                     isAvailable={voiceInput.isAvailable}
                     disabled={isSubmissionLocked}
                     onStart={voiceInput.start}
+                    onStop={voiceInput.stop}
                     onCancel={voiceInput.cancel}
                   />
                 ) : null}
@@ -1322,31 +1226,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     disabled={!canSend}
                     onAction={() => void handleSend()}
                   />
-                ) : showStopAction ? (
-||||||| base
-                <ComposerDictationStartAction
-                  ref={dictationStartRef}
-                  size={usesLargeControls ? "large" : "regular"}
-                  state={voiceInput.state}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
-                  onStart={voiceInput.start}
-                  onCancel={voiceInput.cancel}
-                />
-                {showStopAction ? (
-=======
-                <ComposerDictationButton
-                  size={usesLargeControls ? "large" : "regular"}
-                  state={voiceInput.state}
-                  statusLabel={voicePresentation.statusLabel}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
-                  onStart={voiceInput.start}
-                  onStop={voiceInput.stop}
-                  onCancel={voiceInput.cancel}
-                />
-                {showStopAction && !dictationOwnsSend ? (
->>>>>>> theirs
+                ) : showStopAction && !dictationOwnsSend ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}
                     accessibilityLabel={gt`Stop agent`}
@@ -1375,162 +1255,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               </View>
             </View>
           </View>
-<<<<<<< ours
-          <Animated.View
-            accessibilityElementsHidden={!isToolbarVisible}
-            collapsable={false}
-            importantForAccessibility={isToolbarVisible ? "auto" : "no-hide-descendants"}
-            pointerEvents={isToolbarVisible ? "auto" : "none"}
-            style={{ position: "absolute", bottom: surfacePaddingVertical, left: 0, right: 0 }}
-          >
-            <ComposerDictationToolbar
-              showsDictation={isVoiceInputPresented}
-              onShown={focusFinish}
-              onHidden={focusStart}
-              visible={isToolbarVisible}
-            >
-              <ComposerToolbarRow
-                paddingBottom={0}
-                paddingHorizontal={0}
-                paddingTop={0}
-                style={{ gap: 0 }}
-              >
-                <ComposerDictationCancelAction
-                  size={usesLargeControls ? "large" : "regular"}
-                  presentation={voicePresentation}
-                  onCancel={voiceInput.cancel}
-                />
-                <ComposerDictationStatus
-                  audioLevels={voiceInput.audioLevels}
-                  elapsedSeconds={voiceInput.elapsedSeconds}
-                  phase={voiceInput.state.phase}
-                  presentation={voicePresentation}
-                />
-                <View className="shrink-0 flex-row items-center">
-                  <ComposerDictationPrimaryAction
-                    ref={dictationFinishRef}
-                    size={usesLargeControls ? "large" : "regular"}
-                    state={voiceInput.state}
-                    presentation={voicePresentation}
-                    isAvailable={voiceInput.isAvailable}
-                    disabled={isSubmissionLocked}
-                    onStart={voiceInput.start}
-                    onConfirm={voiceInput.stop}
-                    onCancel={voiceInput.cancel}
-                  />
-                  {survey ? (
-                    voicePresentation.showsSend ? (
-                      <SurveyActions
-                        survey={survey}
-                        disabled={!canSend}
-                        onAction={() => void handleSend()}
-                      />
-                    ) : null
-                  ) : showStopAction ? (
-                    <ComposerActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={gt`Stop agent`}
-                      icon="stop.fill"
-                      variant="danger"
-                      disabled={!props.canOperateThread}
-                      onPress={props.onStopThread}
-                    />
-                  ) : showResumeAction && voicePresentation.showsSend ? (
-                    <ComposerActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={gt`Resume thread`}
-                      icon="play"
-                      disabled={!props.canOperateThread || resumingQueue}
-                      onPress={() => void handleResumeQueue()}
-                    />
-                  ) : voicePresentation.showsSend ? (
-                    <SendActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={sendBlockedReason ?? sendLabel}
-                      presentation={sendPresentation}
-                      disabled={!canSend}
-                      onSend={handleSend}
-                    />
-                  ) : null}
-                </View>
-              </ComposerToolbarRow>
-            </ComposerDictationToolbar>
-          </Animated.View>
-||||||| base
-          <Animated.View
-            accessibilityElementsHidden={!isToolbarVisible}
-            collapsable={false}
-            importantForAccessibility={isToolbarVisible ? "auto" : "no-hide-descendants"}
-            pointerEvents={isToolbarVisible ? "auto" : "none"}
-            style={{ position: "absolute", bottom: surfacePaddingVertical, left: 0, right: 0 }}
-          >
-            <ComposerDictationToolbar
-              showsDictation={isVoiceInputPresented}
-              onShown={focusFinish}
-              onHidden={focusStart}
-              visible={isToolbarVisible}
-            >
-              <ComposerToolbarRow
-                paddingBottom={0}
-                paddingHorizontal={0}
-                paddingTop={0}
-                style={{ gap: 0 }}
-              >
-                <ComposerDictationCancelAction
-                  size={usesLargeControls ? "large" : "regular"}
-                  presentation={voicePresentation}
-                  onCancel={voiceInput.cancel}
-                />
-                <ComposerDictationStatus
-                  audioLevels={voiceInput.audioLevels}
-                  elapsedSeconds={voiceInput.elapsedSeconds}
-                  phase={voiceInput.state.phase}
-                  presentation={voicePresentation}
-                />
-                <View className="shrink-0 flex-row items-center">
-                  <ComposerDictationPrimaryAction
-                    ref={dictationFinishRef}
-                    size={usesLargeControls ? "large" : "regular"}
-                    state={voiceInput.state}
-                    presentation={voicePresentation}
-                    isAvailable={voiceInput.isAvailable}
-                    disabled={isSubmissionLocked}
-                    onStart={voiceInput.start}
-                    onConfirm={voiceInput.stop}
-                    onCancel={voiceInput.cancel}
-                  />
-                  {showStopAction ? (
-                    <ComposerActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={gt`Stop agent`}
-                      icon="stop.fill"
-                      variant="danger"
-                      disabled={!props.canOperateThread}
-                      onPress={props.onStopThread}
-                    />
-                  ) : showResumeAction && voicePresentation.showsSend ? (
-                    <ComposerActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={gt`Resume thread`}
-                      icon="play"
-                      disabled={!props.canOperateThread || resumingQueue}
-                      onPress={() => void handleResumeQueue()}
-                    />
-                  ) : voicePresentation.showsSend ? (
-                    <SendActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={sendBlockedReason ?? sendLabel}
-                      presentation={sendPresentation}
-                      disabled={!canSend}
-                      onSend={handleSend}
-                    />
-                  ) : null}
-                </View>
-              </ComposerToolbarRow>
-            </ComposerDictationToolbar>
-          </Animated.View>
-=======
->>>>>>> theirs
         </ComposerSurface>
 
         {props.connectionState === "connected" && operateDenied ? (

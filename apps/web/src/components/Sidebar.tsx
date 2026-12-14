@@ -144,13 +144,8 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
-<<<<<<< HEAD
-import { registerSettleAndAdvance } from "../settleAndAdvance";
-import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
-=======
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
-import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -168,11 +163,8 @@ import {
   useProjects,
   useServerConfigs,
   useQuietThreadShells,
-<<<<<<< HEAD
   useVisibleThreadShells,
-=======
   readEnvironmentThreadGroupsEnabled,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -3299,13 +3291,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 : {}),
               supports: {
                 settlement: configLoaded,
-<<<<<<< HEAD
-                autoSettleOptOut: supportsAutoSettleOptOut,
-                notificationControls:
-                  serverConfigs.get(thread.environmentId)?.environment.capabilities
-                    .threadNotificationControls === true,
-=======
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
                 snooze: configLoaded,
                 pinning: configLoaded,
                 titleRegeneration: configLoaded,
@@ -3382,43 +3367,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }
             return;
           }
-<<<<<<< HEAD
-          case "auto-settle:enabled":
-          case "auto-settle:disabled": {
-            const result = await setThreadAutoSettle(
-              threadRef,
-              clicked.value === "auto-settle:enabled",
-            );
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: gt`Failed to update auto-settle`,
-                  description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-                }),
-              );
-            }
-            return;
-          }
-          case "mute":
-          case "unmute": {
-            const result = await updateThreadMetadata({
-              environmentId: threadRef.environmentId,
-              input: { threadId: threadRef.threadId, notificationsMuted: clicked.value === "mute" },
-            });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: m(msg("Could not update thread notifications")),
-                  description: String(squashAtomCommandFailure(result)),
-                }),
-              );
-            return;
-          }
-=======
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           case "rename":
             startThreadRename(threadRef, thread.title);
             return;
@@ -3617,12 +3565,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
-<<<<<<< HEAD
-        // oxlint-disable-next-line shadcn/require-static-classes -- shared with the layout browser test
-        className={THREAD_SIDEBAR_CONTENT_CLASS}
-=======
         className={cn(
-          "min-h-full",
+          THREAD_SIDEBAR_CONTENT_CLASS,
           // dnd-kit scrolls by the labels that open above the lifted row; a short list must have that room.
           dragState !== null &&
             !isContextDrag &&
@@ -3631,7 +3575,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ? "min-h-[calc(100%+1.5rem)]"
               : "min-h-[calc(100%+3rem)]"),
         )}
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
