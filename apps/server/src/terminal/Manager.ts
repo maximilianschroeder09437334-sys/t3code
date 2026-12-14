@@ -4468,6 +4468,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
       listener,
       registerCleanup,
+      undefined,
       delivered,
     );
 

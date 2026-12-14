@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Cycle boundaries are wall-clock instants bucketed via Intl.
+// oxlint-disable effecttsgo/global-date -- Cycle boundaries are wall-clock instants bucketed via Intl.
 /**
  * A cycle is one run of a limit window between resets, rebuilt from the recorded limit history.
  * Tokens and API-equivalent cost come from the daily usage totals, the same source as the Totals

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- Home labels compare ISO timestamps and epoch seconds.
 // Data rules of the one-page Home. Web and mobile only render what these return.
 import type { ChecklistItem, EnvironmentId } from "@t3tools/contracts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";

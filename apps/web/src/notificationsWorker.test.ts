@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Executes the actual shipped worker in an isolated JavaScript context.
+// oxlint-disable effecttsgo/node-builtin-import -- Executes the actual shipped worker in an isolated JavaScript context.
 import * as NodeFS from "node:fs";
 import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off nodeBuiltinImport:off - Plain Node script, no Effect runtime.
+// oxlint-disable effecttsgo/global-console, effecttsgo/node-builtin-import -- Plain Node script, no Effect runtime.
 // Rollout definitions for the T3 update guard. Print them with:
 //   node scripts/safe-update/hooks/definitions.ts
 import * as NodePath from "node:path";

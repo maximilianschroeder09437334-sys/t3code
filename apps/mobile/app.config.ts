@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - config runs under Node before the app exists.
+// oxlint-disable effecttsgo/node-builtin-import -- config runs under Node before the app exists.
 import * as NodeChildProcess from "node:child_process";
 
 import type { ExpoConfig } from "expo/config";

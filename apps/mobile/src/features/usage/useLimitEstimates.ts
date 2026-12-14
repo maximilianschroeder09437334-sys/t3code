@@ -27,7 +27,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useUsage } from "../../state/usage";
+import { NO_HIDDEN_USAGE_PROVIDERS, useUsage } from "../../state/usage";
 
 export interface LimitEstimates extends LimitEstimateView {
   readonly onMeasureChange: (measure: LimitMeasure) => void;
@@ -71,8 +71,8 @@ export function useLimitEstimates(input: {
     if (enabled) setWindows(calibrationWindows());
   }
   // Every environment, whatever the selection: an account's cost may sit in any of them.
-  const daily = useUsage(windows.daily, null, enabled);
-  const hourly = useUsage(windows.hourly, null, enabled);
+  const daily = useUsage(windows.daily, null, NO_HIDDEN_USAGE_PROVIDERS, enabled);
+  const hourly = useUsage(windows.hourly, null, NO_HIDDEN_USAGE_PROVIDERS, enabled);
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);

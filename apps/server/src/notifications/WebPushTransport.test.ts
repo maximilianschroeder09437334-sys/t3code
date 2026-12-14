@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Generates ephemeral cryptographic fixtures for Web Push.
+// oxlint-disable effecttsgo/node-builtin-import -- Generates ephemeral cryptographic fixtures for Web Push.
 import * as NodeCrypto from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import * as WebPush from "web-push";

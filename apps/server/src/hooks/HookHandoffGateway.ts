@@ -14,6 +14,9 @@ export const runHookedHandoff = Effect.fn("HookHandoffGateway.run")(function* <A
 ) {
   const automation = yield* HookAutomation.HookAutomation;
   const decision = yield* automation.emit(owner, "before_handoff", payload).pipe(
+    Effect.tapError((cause) =>
+      Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+    ),
     Effect.mapError(
       () =>
         new OrchestratorMcpFailure({

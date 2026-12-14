@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- Note times use the device's local calendar and locale.
 import type { ThreadNote, ThreadNotesListResult } from "@t3tools/contracts";
 
 /** What the notes sheet shows, from the notes query's data and error. */

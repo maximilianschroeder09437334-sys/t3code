@@ -7,7 +7,7 @@ import {
   type ActivityListInput,
   type ActivitySubscribeInput,
 } from "@t3tools/contracts";
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import * as NodeCrypto from "node:crypto";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

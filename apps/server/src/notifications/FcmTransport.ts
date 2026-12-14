@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Signs the Google service-account assertion with Node's RSA support.
+// oxlint-disable effecttsgo/node-builtin-import -- Signs the Google service-account assertion with Node's RSA support.
 import * as NodeCrypto from "node:crypto";
 import { WebPushError } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";

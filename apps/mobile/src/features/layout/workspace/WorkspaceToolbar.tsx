@@ -221,8 +221,6 @@ export function WorkspaceToolbar(props: { readonly sidebar?: boolean }) {
       <Toolbar placement="bottom">
         {sidebarTabs === "toolbar" ? <WorkspaceTabToolbarButtons /> : null}
         {bottomSearch && searchVisible ? <Toolbar.SearchBarSlot /> : null}
-        {bottomCompose ? <Toolbar.Spacer width={0} /> : null}
-        {bottomCompose ? composeButton : null}
       </Toolbar>
     </>
   );

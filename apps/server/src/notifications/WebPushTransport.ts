@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Web Push uses Node's HTTPS transport through the upstream library.
 import * as WebPush from "web-push";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

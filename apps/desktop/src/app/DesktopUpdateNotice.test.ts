@@ -151,7 +151,7 @@ describe("DesktopUpdateNotice", () => {
   );
 
   it("words the notice the same as the banner and the toast", () => {
-    // @effect-diagnostics-next-line globalDate:off -- the expected local clock time of a fixed instant
+    // oxlint-disable-next-line effecttsgo/global-date -- the expected local clock time of a fixed instant
     const back = new Date(Date.parse(BACK_AT));
     const clock = `${String(back.getHours()).padStart(2, "0")}:${String(back.getMinutes()).padStart(2, "0")}`;
     assert.strictEqual(

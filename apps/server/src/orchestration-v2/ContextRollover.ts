@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Synchronous IDs are shared by projection reads and event creation.
+// oxlint-disable effecttsgo/node-builtin-import -- Synchronous IDs are shared by projection reads and event creation.
 import * as NodeCrypto from "node:crypto";
 import {
   CommandId,

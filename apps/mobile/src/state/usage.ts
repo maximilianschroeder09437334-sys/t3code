@@ -126,6 +126,9 @@ export interface UsageView {
   readonly refresh: (input?: UsageSummaryInput) => Promise<void>;
 }
 
+/** No provider is hidden: this fork has no provider filter on mobile usage. */
+export const NO_HIDDEN_USAGE_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
+
 export function useUsage(
   input: UsageSummaryInput,
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,

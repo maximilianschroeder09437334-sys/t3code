@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Limit readings and usage reads are wall-clock instants.
+// oxlint-disable effecttsgo/global-date -- Limit readings and usage reads are wall-clock instants.
 /**
  * Decides which live limit reading and cost history may calibrate a provider's limits: cost only
  * from settled environments on that account, and only from homes tied to it (no extra or

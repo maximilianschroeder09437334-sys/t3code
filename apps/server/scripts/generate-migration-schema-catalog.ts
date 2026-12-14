@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off - offline generator for a checked-in catalog.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-json-in-effect -- offline generator for a checked-in catalog.
 /**
  * Adds the schema histories `migrationSchemaValidation.ts` needs after new official migrations
  * arrive. It only appends: recorded histories are what shipped databases look like.
@@ -155,16 +155,13 @@ export const extendSchemaCatalog = Effect.fn("generateMigrationSchemaCatalog.ext
         );
         if (previous === 80 && histories.legacyHooks80) parents.push("legacyHooks80");
       }
-      const schemas: Array<ReadonlyArray<SchemaObject>> = [];
-      for (const parent of parents) {
-        schemas.push(
-          yield* materialize(schemaOf(parent)).pipe(
-            Effect.andThen(run),
-            Effect.andThen(capture),
-            Effect.provide(memoryDatabase()),
-          ),
-        );
-      }
+      const schemas: Array<ReadonlyArray<SchemaObject>> = yield* Effect.forEach(parents, (parent) =>
+        materialize(schemaOf(parent)).pipe(
+          Effect.andThen(run),
+          Effect.andThen(capture),
+          Effect.provide(memoryDatabase()),
+        ),
+      );
       schemas.push(freshSchema);
 
       const known = new Set(keysAt(prefix, id).map((key) => signature(schemaOf(key))));

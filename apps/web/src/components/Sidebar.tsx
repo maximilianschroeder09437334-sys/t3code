@@ -3566,6 +3566,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       <SidebarContent
         ref={sidebarContentRef}
         className={cn(
+          // oxlint-disable-next-line shadcn/require-static-classes -- shared with the layout browser test
           THREAD_SIDEBAR_CONTENT_CLASS,
           // dnd-kit scrolls by the labels that open above the lifted row; a short list must have that room.
           dragState !== null &&

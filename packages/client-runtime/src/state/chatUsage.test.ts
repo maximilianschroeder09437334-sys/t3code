@@ -149,9 +149,9 @@ describe("chatUsageInput", () => {
       untilDay: day("2026-12-02"),
       timeZone: "UTC",
     });
-    // @effect-diagnostics-next-line globalDate:off
+    // oxlint-disable-next-line effecttsgo/global-date -- wall-clock Date for display, comparison or a fixed instant
     expect(input.sinceTime).toBe(new Date("2026-11-30T00:00:00").toISOString());
-    // @effect-diagnostics-next-line globalDate:off
+    // oxlint-disable-next-line effecttsgo/global-date -- wall-clock Date for display, comparison or a fixed instant
     expect(input.untilTime).toBe(new Date("2026-12-03T00:00:00").toISOString());
   });
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Generates an ephemeral RSA key for the service-account fixture.
+// oxlint-disable effecttsgo/node-builtin-import -- Generates an ephemeral RSA key for the service-account fixture.
 import * as NodeCrypto from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

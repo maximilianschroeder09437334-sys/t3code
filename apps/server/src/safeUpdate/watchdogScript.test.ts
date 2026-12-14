@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -162,7 +162,7 @@ it.skipIf(!WINDOWS)(
       { T3_UPDATE_NO_TOAST: "0" },
     );
     const pad = (value: number) => String(value).padStart(2, "0");
-    // @effect-diagnostics-next-line globalDate:off -- the expected local clock time of a fixed instant
+    // oxlint-disable-next-line effecttsgo/global-date -- the expected local clock time of a fixed instant
     const local = new Date(backAt);
     expect(toastXml).toContain(
       `T3 is updating, back ~${pad(local.getHours())}:${pad(local.getMinutes())}`,

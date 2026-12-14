@@ -1441,7 +1441,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const inFolder = variant === "folder";
   const dormant = useSwipeRowDormant(props.activationKey);
 
-  const selectThread = () => onSelectThread(thread);
   const composerDraft = useComposerDraft(scopedThreadKey(thread.environmentId, thread.id));
   const hasUnsentDraft = composerDraftHasUserContent(composerDraft);
   const { providerStack, providerIconUrl } = useMemo(() => {
@@ -1597,6 +1596,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
+  const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
     thread.lineage.relationshipToParent !== "subagent" &&
@@ -1977,6 +1977,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   }, [
     autoSettleMenuItems,
     muteMenuItems,
+    canContinueElsewhere,
     canShareWithGuest,
     canMoveWorkspace,
     canTurnIntoProject,

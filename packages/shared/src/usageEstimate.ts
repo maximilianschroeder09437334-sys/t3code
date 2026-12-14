@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Limit windows and usage days are wall-clock instants bucketed via Intl.
+// oxlint-disable effecttsgo/global-date -- Limit windows and usage days are wall-clock instants bucketed via Intl.
 /**
  * Limits are published only as percentages, so a share is API cost divided by the cost of a full
  * window: calibrated from this account's open window, remembered, or a public per-plan figure.

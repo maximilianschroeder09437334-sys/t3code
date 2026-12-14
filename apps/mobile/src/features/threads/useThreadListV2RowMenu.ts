@@ -4,7 +4,6 @@ import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { useCallback, useMemo } from "react";
-import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { useNowAfter } from "../../lib/clock";
@@ -18,12 +17,12 @@ import { threadCanArchive } from "../home/threadArchive";
 import { getThreadListV2NewBranchMenuTitle } from "./thread-list-v2-row-appearance";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import {
-  layoutThreadListV2RowMenuActions,
+  layoutThreadListV2RowMenuActions as layoutRowMenuGroups,
   resolveThreadListV2SnoozeGateExpiryMs,
   resolveThreadListV2SnoozeMenuSelection,
   resolveThreadListV2SnoozePresets,
-  resolveThreadListV2SwipeActions,
 } from "./threadListV2";
+import { resolveThreadListV2SwipeActions } from "@t3tools/client-runtime/state/thread-list";
 import type { ThreadMoveDestination } from "./threadOrder";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { msg, useGT, type Msg } from "gt-react-native";
@@ -108,6 +107,24 @@ export interface ThreadListV2RowMenuInput {
  * The thread-list row action menu (long press) and the handlers shared with its swipe actions.
  * Chats rows and Home rows both use it so they offer the same actions.
  */
+// The shared layout groups pinned/reorder/secondary actions under More; this hook keeps its own
+// slot names, mapped onto them.
+function layoutRowMenu(input: {
+  readonly direct: readonly MenuAction[];
+  readonly reorder: readonly MenuAction[];
+  readonly pin: readonly MenuAction[];
+  readonly secondary: readonly MenuAction[];
+}): MenuAction[] {
+  return layoutRowMenuGroups(
+    {
+      direct: [...input.direct, ...input.pin],
+      organize: input.reorder,
+      trailing: input.secondary,
+    },
+    m,
+  ) as MenuAction[];
+}
+
 export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
   const gt = useGT();
   const {
@@ -277,7 +294,6 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
     [canTurnIntoProject, props.titleRegenerationSupported, thread.runtime, isRegeneratingTitle, gt],
   );
   const menuActions = useMemo<MenuAction[]>(() => {
-    const nested = Platform.OS === "ios";
     const direct: MenuAction[] = [
       ...(thread.branch
         ? [
@@ -292,8 +308,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
       { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
     ];
     if (snoozedRow) {
-      return layoutThreadListV2RowMenuActions({
-        nested,
+      return layoutRowMenu({
         direct: [...direct, localized(SNOOZED_MENU_ACTIONS[0]!)],
         reorder: [],
         pin: [],
@@ -315,8 +330,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
       });
     }
     if (!props.settlementSupported) {
-      return layoutThreadListV2RowMenuActions({
-        nested,
+      return layoutRowMenu({
         direct: [...direct, localized(LEGACY_MENU_ACTIONS[0]!)],
         reorder: reorderMenuItems,
         pin: pinMenuItems,
@@ -324,8 +338,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
       });
     }
     if (canUnsettle) {
-      return layoutThreadListV2RowMenuActions({
-        nested,
+      return layoutRowMenu({
         direct: [...direct, localized(SLIM_MENU_ACTIONS[0]!)],
         reorder: reorderMenuItems.filter(
           (action) => action.id !== "move-up" && action.id !== "move-down",
@@ -348,8 +361,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
         ],
       });
     }
-    return layoutThreadListV2RowMenuActions({
-      nested,
+    return layoutRowMenu({
       direct: [
         ...direct,
         localized(CARD_MENU_ACTIONS[0]!),

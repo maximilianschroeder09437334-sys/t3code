@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Measures real local HTTP, SSE, and WebSocket sockets.
+// oxlint-disable effecttsgo/node-builtin-import -- Measures real local HTTP, SSE, and WebSocket sockets.
 import * as WebPushNotifications from "../src/notifications/WebPushNotifications.ts";
 import * as UserInputDrafts from "../src/userInputDrafts/UserInputDrafts.ts";
 import * as UsageLimitHistory from "../src/usage/UsageLimitHistory.ts";

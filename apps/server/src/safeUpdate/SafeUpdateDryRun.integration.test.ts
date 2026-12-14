@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 /**
  * Opt-in, Windows-only dry run of t3_safe_update: SAFE_UPDATE_DRY_RUN_WATCHDOG=<skill>\scripts\t3-update-watchdog.ps1.
  * Real service, host (Scheduled Task running the skill watchdog) and this worktree's server as the

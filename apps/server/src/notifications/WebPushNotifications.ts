@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Digests identify private subscriptions without returning their endpoints.
+// oxlint-disable effecttsgo/node-builtin-import -- Digests identify private subscriptions without returning their endpoints.
 import * as NodeCrypto from "node:crypto";
 import {
   AndroidPushRegistration,

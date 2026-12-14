@@ -93,10 +93,7 @@ describe("layoutThreadListV2RowMenuActions", () => {
       "settle",
       "snooze",
       "unpin",
-      "more",
-    ]);
-    expect(nested.at(-1)?.subactions?.map((action) => action.id)).toEqual([
-      "reorder-menu",
+      "select",
       "rename",
       "more",
       "delete",
@@ -125,8 +122,8 @@ describe("layoutThreadListV2RowMenuActions", () => {
         .toSorted(),
     );
 
-    // Slim rows only offer "Drag to reorder…", which needs no submenu of its own.
-    const slim = layoutThreadListV2RowMenuActions({
+    // A group with one entry shows that entry directly instead of a one-item submenu.
+    const singleChild = layoutThreadListV2RowMenuActions({
       ...full,
       organize: actions("arrange"),
       handOff: actions("continue-elsewhere"),

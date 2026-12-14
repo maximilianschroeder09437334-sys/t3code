@@ -2,9 +2,9 @@
  * Runs `t3_run_commands` batches hidden, one log file per batch, and returns a summary.
  * Invariant: no matched line or failing tail is dropped without the result saying so.
  */
-// @effect-diagnostics nodeBuiltinImport:off -- Raw pipes stream into one log in arrival order.
-// @effect-diagnostics globalTimers:off -- Timeout and pipe-close timers live in child callbacks.
-// @effect-diagnostics globalTimersInEffect:off
+// oxlint-disable effecttsgo/node-builtin-import -- Raw pipes stream into one log in arrival order.
+// oxlint-disable effecttsgo/global-timers -- Timeout and pipe-close timers live in child callbacks.
+// oxlint-disable effecttsgo/global-timers-in-effect -- timer owned by a callback, not the Effect
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

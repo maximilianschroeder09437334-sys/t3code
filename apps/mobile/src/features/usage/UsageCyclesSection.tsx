@@ -21,7 +21,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { serverEnvironment } from "../../state/server";
-import { useUsage } from "../../state/usage";
+import { NO_HIDDEN_USAGE_PROVIDERS, useUsage } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { msg, T, Var, useGT, useMessages } from "gt-react-native";
 
@@ -58,7 +58,7 @@ export function UsageCyclesSection(props: {
     () => new Set(environmentKey === "" ? [] : (environmentKey.split(",") as EnvironmentId[])),
     [environmentKey],
   );
-  const { merged } = useUsage(window, environmentIds);
+  const { merged } = useUsage(window, environmentIds, NO_HIDDEN_USAGE_PROVIDERS);
   const { parts, waiting, failed } = useAtomValue(
     usageLimitHistoryAtom(usageCycleHistoryKey(props.environments)),
   );

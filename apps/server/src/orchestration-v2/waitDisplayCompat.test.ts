@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads and writes the compatibility gate's fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads and writes the compatibility gate's fixtures.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

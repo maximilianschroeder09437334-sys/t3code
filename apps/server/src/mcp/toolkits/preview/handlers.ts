@@ -92,6 +92,9 @@ const guardedBrowserAction = <A, E, R>(
     Effect.gen(function* () {
       const threads = yield* ThreadManagementService.ThreadManagementService;
       const thread = yield* threads.getThreadShell(threadId).pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+        ),
         Effect.mapError(
           () =>
             new OrchestratorMcpFailure({
@@ -113,6 +116,9 @@ const guardedBrowserAction = <A, E, R>(
           payload: { threadId, action, ...browserRecovery.state(threadId) },
         })
         .pipe(
+          Effect.tapError((cause) =>
+            Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+          ),
           Effect.mapError(
             () =>
               new OrchestratorMcpFailure({

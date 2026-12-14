@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date -- synchronous Node builtin outside an Effect context; one-shot tool output; wall-clock Date for display, comparison or a fixed instant
 // Marks a built Android APK as the one the phone app offers as "Update available".
 // It copies the APK into the folder named by T3CODE_SAFE_UPDATE_READY_APK_DIR (or --dir), which
 // the server only offers APKs from, and writes `ready-apk.json` beside it.

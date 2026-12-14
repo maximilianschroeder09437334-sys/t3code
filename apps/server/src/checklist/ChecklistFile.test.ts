@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - the lock protocol is plain file I/O, so the test drives real temp files and mtimes.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- the lock protocol is plain file I/O, so the test drives real temp files and mtimes.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

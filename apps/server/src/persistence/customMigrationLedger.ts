@@ -405,8 +405,7 @@ type EffectsState = "absent" | "present" | "inconsistent";
 
 // An unrecorded migration is safe to run only when none of its objects exist.
 const effectsState = Effect.fn("customMigrationLedger.effectsState")(function* (id: number) {
-  const results: ProbeResult[] = [];
-  for (const check of customEffects[id] ?? []) results.push(yield* probe(check));
+  const results = yield* Effect.forEach(customEffects[id] ?? [], probe);
   if (results.every((result) => result === "absent")) return "absent" satisfies EffectsState;
   if (results.every((result) => result === "match")) return "present" satisfies EffectsState;
   return "inconsistent" satisfies EffectsState;

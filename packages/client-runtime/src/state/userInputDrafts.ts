@@ -79,7 +79,7 @@ export function createUserInputDraftSyncClient<R, E>(
         { reportFailure: false },
       ),
     schedule: (run, ms) => {
-      // @effect-diagnostics-next-line globalTimers:off - UI debounce, outside an Effect runtime.
+      // oxlint-disable-next-line effecttsgo/global-timers -- UI debounce, outside an Effect runtime.
       const handle = setTimeout(run, ms);
       return () => clearTimeout(handle);
     },

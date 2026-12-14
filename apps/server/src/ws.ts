@@ -4376,6 +4376,9 @@ export const layerWsRpc = (
           }),
         [WS_METHODS.threadNotesRead]: (input: ThreadNotesListInput) =>
           threadManagement.getThreadShell(input.threadId).pipe(
+            Effect.tapError((cause) =>
+              Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+            ),
             Effect.mapError(
               () =>
                 new OrchestratorMcpFailure({
@@ -4393,6 +4396,9 @@ export const layerWsRpc = (
                   )
                 : ThreadNotes.read(input.threadId).pipe(
                     Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.tapError((cause) =>
+                      Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+                    ),
                     Effect.mapError(
                       () =>
                         new OrchestratorMcpFailure({
@@ -4406,6 +4412,9 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.threadNotesSave]: (input: ThreadNotesCreateInput) =>
           threadManagement.getThreadShell(input.threadId).pipe(
+            Effect.tapError((cause) =>
+              Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+            ),
             Effect.mapError(
               () =>
                 new OrchestratorMcpFailure({
@@ -4428,6 +4437,9 @@ export const layerWsRpc = (
                     ...(input.attachments === undefined ? {} : { attachments: input.attachments }),
                   }).pipe(
                     Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.tapError((cause) =>
+                      Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+                    ),
                     Effect.mapError(
                       () =>
                         new OrchestratorMcpFailure({
@@ -4446,6 +4458,9 @@ export const layerWsRpc = (
         [WS_METHODS.threadNotesDelete]: (input: ThreadNotesDeleteInput) =>
           ThreadNotes.remove({ threadId: input.threadId, requestId: input.requestId }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.tapError((cause) =>
+              Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+            ),
             Effect.mapError(
               () =>
                 new OrchestratorMcpFailure({
@@ -4736,6 +4751,9 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.safeUpdateReadyApkDownload]: (_input) =>
           issueReadyApkUrl().pipe(
+            Effect.tapError((cause) =>
+              Effect.logDebug("replacing failure with SafeUpdateReadyApkError", cause),
+            ),
             Effect.mapError(
               () => new SafeUpdateReadyApkError({ message: "Could not prepare the APK download." }),
             ),

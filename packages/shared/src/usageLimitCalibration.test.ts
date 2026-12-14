@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Fixed instants keep reading and query lifecycles deterministic.
+// oxlint-disable effecttsgo/global-date -- Fixed instants keep reading and query lifecycles deterministic.
 import {
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,

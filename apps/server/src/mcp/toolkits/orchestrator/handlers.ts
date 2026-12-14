@@ -29,6 +29,9 @@ const gateHandoff = Effect.fn("OrchestratorHandlers.gateHandoff")(function* <A, 
   const { caller, threads } = yield* readCaller();
   if (caller === undefined) return yield* delivery;
   const records = yield* threads.getThreadRecords(caller.id, ["runs"]).pipe(
+    Effect.tapError((cause) =>
+      Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+    ),
     Effect.mapError(
       () =>
         new OrchestratorMcpFailure({

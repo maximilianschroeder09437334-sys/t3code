@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Fixed instants keep window and bucket assertions deterministic.
+// oxlint-disable effecttsgo/global-date -- Fixed instants keep window and bucket assertions deterministic.
 import type { ServerProviderUsageWindow, UsageProviderKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 

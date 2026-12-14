@@ -98,7 +98,7 @@ export const OPEN_ANYWAY_RESPONSE = UPDATE_NOTICE_BUTTONS.indexOf("Open anyway")
 /** The wording of the small dialog: the same sentence the banner and the toast use. */
 export function updateNoticeMessage(notice: UpdateNotice): string {
   if (notice.backAtMs === null) return "T3 is updating. It reopens by itself.";
-  // @effect-diagnostics-next-line globalDate:off -- the local wall-clock time of a fixed instant
+  // oxlint-disable-next-line effecttsgo/global-date -- the local wall-clock time of a fixed instant
   const back = new Date(notice.backAtMs);
   return `T3 is updating, back ~${pad(back.getHours())}:${pad(back.getMinutes())}. It reopens by itself.`;
 }

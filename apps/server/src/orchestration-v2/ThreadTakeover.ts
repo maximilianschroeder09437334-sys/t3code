@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a synchronous hash keeps admission a pure function.
+// oxlint-disable effecttsgo/node-builtin-import -- a synchronous hash keeps admission a pure function.
 import * as NodeCrypto from "node:crypto";
 
 import {

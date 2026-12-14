@@ -143,10 +143,6 @@ export interface ThreadLaunchInput {
   readonly launchedBy?: OrchestrationV2ThreadLaunchedBy;
   /** The predecessor an admitted `successorOf` names; the launch folds it under this thread. */
   readonly succeeds?: OrchestrationV2ThreadSucceeds;
-  /** The bound agent thread that launched this one. A reuse launch never changes the thread's value. */
-  readonly launchedBy?: OrchestrationV2ThreadLaunchedBy;
-  /** The predecessor an admitted `successorOf` names; the launch folds it under this thread. */
-  readonly succeeds?: OrchestrationV2ThreadSucceeds;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
 }

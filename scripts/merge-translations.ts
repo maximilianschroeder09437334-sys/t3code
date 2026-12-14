@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot merge tool; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A one-shot merge tool; synchronous Node APIs keep it small.
 // Key-level 3-way merge for the translation catalogs, whose line conflicts cover whole files.
 // During a merge: `node scripts/merge-translations.ts <path...>` reads index stages 1/2/3.
 // Outside one:    `node scripts/merge-translations.ts --refs <base> <ours> <theirs> <path...>`.

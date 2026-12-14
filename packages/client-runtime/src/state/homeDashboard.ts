@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Home labels use local calendar days and Intl formatting.
+// oxlint-disable effecttsgo/global-date -- Home labels use local calendar days and Intl formatting.
 import { scopedProjectKey, scopedThreadKey, scopeProjectRef } from "../environment/index.ts";
 import {
   threadRuntimeIsActive,

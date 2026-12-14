@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off processEnvInEffect:off - Real subprocess fixtures need real temp files and the live environment.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/process-env-in-effect -- Real subprocess fixtures need real temp files and the live environment.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

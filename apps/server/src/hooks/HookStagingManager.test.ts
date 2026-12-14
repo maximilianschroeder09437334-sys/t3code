@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "node:crypto";
@@ -79,7 +79,9 @@ it.live("keeps every file in the manifest when staging concurrently", () =>
     try {
       await prepareHookStage(session);
       const paths = ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"];
+      // oxlint-disable-next-line effecttsgo/promise-all-in-effect -- the test races the stage calls on purpose
       await Promise.all(paths.map((path) => stageHookFile(session, { path, create: true })));
+      // oxlint-disable-next-line effecttsgo/promise-all-in-effect -- the test races the stage calls on purpose
       await Promise.all(
         paths.map((path) => writeHookStagedFile(session, { path, contents: `${path}\n` })),
       );

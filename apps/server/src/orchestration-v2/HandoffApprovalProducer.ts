@@ -124,6 +124,7 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(
       () =>
+        // oxlint-disable-next-line t3code/require-error-cause -- a parked request only needs the fixed reason, whatever the review failure was
         new HandoffParked({
           message: "Review observation changed or was unavailable; request remains parked.",
         }),

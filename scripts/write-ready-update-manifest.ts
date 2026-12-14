@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date -- synchronous Node builtin outside an Effect context; one-shot tool output; wall-clock Date for display, comparison or a fixed instant
 // Marks a verified desktop installer as the ready build that Settings' "Install update" offers.
 // It copies the installer into the folder named by T3CODE_SAFE_UPDATE_READY_DIR (or --dir), which
 // the server only offers installers from, and writes `ready-update.json` beside it.

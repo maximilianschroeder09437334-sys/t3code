@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off extendsNativeError:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/extends-native-error, effecttsgo/global-date -- synchronous Node builtin outside an Effect context; one-shot tool output; plain Error subclass for a thrown boundary error; wall-clock Date for display, comparison or a fixed instant
 /**
  * Ours-wins merge helper: cherry-picks one approved upstream feature onto the checked-out branch,
  * our side winning conflicts, and lists each dropped upstream file in a change list. Never pushes

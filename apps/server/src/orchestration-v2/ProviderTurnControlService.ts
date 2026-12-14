@@ -110,6 +110,7 @@ export const layer: Layer.Layer<
   ProviderTurnControlServiceV2,
   never,
   | EventSink.EventSinkV2
+  | IdAllocator.IdAllocatorV2
   | McpAppModelContext.McpAppModelContext
   | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
@@ -557,4 +558,4 @@ export const layer: Layer.Layer<
     });
   }),
   // Stateless; the derived turn item id must match the Orchestrator's.
-).pipe(Layer.provide(IdAllocator.layer));
+);

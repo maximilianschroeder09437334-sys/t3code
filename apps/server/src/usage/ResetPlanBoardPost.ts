@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a detached, hidden one-shot spawn and a sync file check at the config boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- a detached, hidden one-shot spawn and a sync file check at the config boundary.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 

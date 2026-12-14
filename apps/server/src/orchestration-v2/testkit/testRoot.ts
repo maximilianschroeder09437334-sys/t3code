@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the root exists before any Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- the root exists before any Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

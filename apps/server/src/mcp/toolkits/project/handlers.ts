@@ -32,7 +32,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import type * as Tool from "effect/ai/Tool";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as HookRegistry from "../../../hooks/HookRegistry.ts";
 import * as HookStagingManager from "../../../hooks/HookStagingManager.ts";
@@ -73,7 +72,6 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
-import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
   type Caller,
@@ -980,7 +978,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             environmentId,
           );
         // A task or a workflow step there belongs to its run here, not to a group.
-        if (caller === undefined || input.delegatedFrom !== undefined || input.workflowRun !== undefined)
+        if (
+          caller === undefined ||
+          input.delegatedFrom !== undefined ||
+          input.workflowRun !== undefined
+        )
           return launched;
         // The machine there refuses while its Thread groups is off, and an older one has no such tool.
         yield* SpawnGroup.groupSpawnedThread(
@@ -1142,6 +1144,9 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     Effect.gen(function* () {
       const registry = yield* HookRegistry.HookRegistry;
       return yield* registry.simulate(input).pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+        ),
         Effect.mapError(
           () =>
             new OrchestratorMcpFailure({

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import { it, expect, describe } from "@effect/vitest";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
