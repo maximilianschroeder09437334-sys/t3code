@@ -172,7 +172,6 @@ const runDelegation = (input: {
       ProviderAdapterRegistry.layerSingle(adapter),
       {
         runEffectWorker: false,
-        runContinuationWorker: true,
         wrapProjectionStore: (store) => ({
           ...store,
           getThreadRecords: (threadId, fields, filter) =>

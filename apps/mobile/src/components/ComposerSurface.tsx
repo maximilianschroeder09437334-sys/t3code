@@ -44,10 +44,13 @@ const EXPANDED_EDITOR_INSET = 14;
 // Room under the expanded editor for the toolbar row.
 const EXPANDED_EDITOR_BOTTOM = 52;
 
-/** `forceExpanded` is the survey's answer field: two lines of text over a toolbar, as on web, even while empty. */
+/**
+ * `hasContent`: a draft, or a placeholder that wraps (`placeholderHint`), so it may need the row.
+ * `forceExpanded` is the survey's answer field: two lines of text over a toolbar, as on web, even while empty.
+ */
 export function useCompactComposerEditor(
   text: ScaledTextRole,
-  value: string,
+  hasContent: boolean,
   animate: boolean,
   forceExpanded = false,
 ) {
@@ -72,7 +75,7 @@ export function useCompactComposerEditor(
   // Compare its measured width too so widening cannot trigger a collapse loop.
   const isExpanded =
     forceExpanded ||
-    (value.length > 0 &&
+    (hasContent &&
       (contentHeight > text.lineHeight * 1.5 ||
         (compactWidth > 0 && contentSize.width > compactWidth)));
   const compactRowHeight = Math.max(44, minimum);

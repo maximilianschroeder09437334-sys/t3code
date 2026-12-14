@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { use } from "react";
@@ -11,7 +12,14 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { useThreadSearchHistory } from "./useThreadSearchHistory";
 
+<<<<<<< ours
 import { useDelegatedUnderParent, useProjects } from "../../state/entities";
+||||||| base
+import { useProjects } from "../../state/entities";
+=======
+import { useProjects } from "../../state/entities";
+import { threadListEnvironmentsAtom } from "../../state/presentation";
+>>>>>>> theirs
 import {
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
@@ -158,7 +166,11 @@ export function HomeRouteScreen() {
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
-  const environments = homeListFilterEnvironments(workspaceEnvironments);
+  const machines = useAtomValue(
+    threadListEnvironmentsAtom,
+    (state) => state.machineByEnvironmentId,
+  );
+  const environments = homeListFilterEnvironments(workspaceEnvironments, machines);
   const availableEnvironmentIds = useMemo(
     () => new Set(environments.map((environment) => environment.environmentId)),
     [environments],

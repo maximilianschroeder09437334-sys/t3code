@@ -469,19 +469,24 @@ function HtmlRenderDocumentFrame(props: HtmlRenderDocumentProps) {
       props.onContentHeight?.(height);
       return;
     }
+<<<<<<< HEAD
     const pageState = readHtmlRenderPageState(event.data);
     if (pageState !== undefined) {
       if (props.stateKey !== undefined) writeHtmlPageState(props.stateKey, pageState);
       return;
     }
     if (document.activeElement !== frame) return;
+=======
+    if (frame.ownerDocument.activeElement !== frame) return;
+>>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
     const key = readHtmlRenderKeyDown(event.data);
     // Escape does not grant transient user activation.
     if (key?.key === "Escape") {
       if (expandedImage === null) props.onUnhandledEscape?.();
       return;
     }
-    if (navigator.userActivation?.isActive === false) return;
+    const view = frame.ownerDocument.defaultView ?? window;
+    if (view.navigator.userActivation?.isActive === false) return;
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       open(linkRequest.url, linkRequest);
@@ -491,7 +496,7 @@ function HtmlRenderDocumentFrame(props: HtmlRenderDocumentProps) {
     if (key !== undefined) {
       if (isShortcut(key)) {
         frame.dispatchEvent(
-          new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true }),
+          new view.KeyboardEvent("keydown", { ...key, view, bubbles: true, cancelable: true }),
         );
       }
       return;
@@ -509,8 +514,10 @@ function HtmlRenderDocumentFrame(props: HtmlRenderDocumentProps) {
     const onMessage = (event: MessageEvent) => {
       if (event.source === frame.contentWindow) onFrameMessage(frame, event);
     };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    // A frame in a thread pop-out posts to the pop-out's window.
+    const view = frame.ownerDocument.defaultView ?? window;
+    view.addEventListener("message", onMessage);
+    return () => view.removeEventListener("message", onMessage);
   }, [frameRef]);
   return (
     <>
@@ -527,7 +534,10 @@ function HtmlRenderDocumentFrame(props: HtmlRenderDocumentProps) {
           setLoaded(true);
           const frame = event.currentTarget;
           // A navigation can leave the frame element focused while keys still go to the old document.
-          if (props.onUnhandledEscape !== undefined && document.activeElement === frame) {
+          if (
+            props.onUnhandledEscape !== undefined &&
+            frame.ownerDocument.activeElement === frame
+          ) {
             frame.contentWindow?.focus();
           }
           // Covers a theme change that landed while the page was loading.

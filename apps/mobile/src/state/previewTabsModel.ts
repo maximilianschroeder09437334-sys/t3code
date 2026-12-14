@@ -40,6 +40,8 @@ export function applyPreviewEvent(
           code: event.code,
           description: event.description,
         },
+        canGoBack: event.canGoBack ?? existing.canGoBack,
+        canGoForward: event.canGoForward ?? existing.canGoForward,
         updatedAt: event.createdAt,
       };
     }

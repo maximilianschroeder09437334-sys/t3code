@@ -1,7 +1,21 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "~/textDirection";
+<<<<<<< HEAD
 import { useGT, T } from "gt-react";
 import { memo, use, useEffect, useEffectEvent, useRef, useState } from "react";
+=======
+import { useGT } from "gt-react";
+import { CheckIcon, MessageCircleQuestionIcon } from "lucide-react";
+import {
+  memo,
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+>>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 import { BackgroundThreadContext } from "./backgroundThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { type PendingUserInput } from "../../session-logic";
@@ -13,8 +27,9 @@ import { derivePendingUserInputProgress } from "../../pendingUserInput";
 import { CheckboxMark } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
@@ -31,9 +46,14 @@ interface PendingUserInputPanelProps {
   onToggleOption: (questionId: string, optionValue: string) => boolean;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+<<<<<<< HEAD
   /** The survey is tucked into its slim bar; the composer then sends normal messages. */
   hidden: boolean;
   onHiddenChange: (hidden: boolean) => void;
+=======
+  /** The provider asking, such as "Codex", for the card's heading. */
+  providerLabel?: string | null;
+>>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }
 
 export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserInputPanel({
@@ -47,8 +67,12 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   onToggleOption,
   onAdvance,
   onDismiss,
+<<<<<<< HEAD
   hidden,
   onHiddenChange,
+=======
+  providerLabel = null,
+>>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }: PendingUserInputPanelProps) {
   if (pendingUserInputs.length === 0) return null;
   const activePrompt = pendingUserInputs[0];
@@ -67,8 +91,12 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       onToggleOption={onToggleOption}
       onAdvance={onAdvance}
       onDismiss={onDismiss}
+<<<<<<< HEAD
       hidden={hidden}
       onHiddenChange={onHiddenChange}
+=======
+      providerLabel={providerLabel}
+>>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
     />
   );
 });
@@ -84,8 +112,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption,
   onAdvance,
   onDismiss,
+<<<<<<< HEAD
   hidden: isCollapsed,
   onHiddenChange,
+=======
+  providerLabel,
+>>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }: {
   prompt: PendingUserInput;
   cwd: string | undefined;
@@ -97,8 +129,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   onToggleOption: (questionId: string, optionValue: string) => boolean;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+<<<<<<< HEAD
   hidden: boolean;
   onHiddenChange: (hidden: boolean) => void;
+=======
+  providerLabel: string | null;
+>>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }) {
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
@@ -190,23 +226,43 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     activeQuestion && !responseDisabled && !isCollapsed && !backgroundThread
       ? Math.min(activeQuestion.options.length, 9)
       : 0;
+  // The panel's own window: a thread pop-out has its own keys and focus.
+  const ownerDocument = useOwnerWindow().document;
+  const answerBoxFocused = useSyncExternalStore(
+    (onChange) => subscribeToDocumentFocus(ownerDocument, onChange),
+    () => isComposerEditorElement(ownerDocument.activeElement),
+  );
+  const shortcutBadgePrefix =
+    shortcutOptionCount > 0 && answerBoxFocused
+      ? isMacPlatform(navigator.platform)
+        ? "⌥"
+        : "Alt+"
+      : "";
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a document keydown listener for digit shortcuts while a question is answerable
   useEffect(() => {
     if (!activeQuestion || shortcutOptionCount === 0) return;
     const handler = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.defaultPrevented) return;
       const target = event.target;
-      if (isInSideChatPane(target) || isEditableFocused(target)) return;
-      if (
-        target instanceof HTMLElement &&
-        target.closest(
-          '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
-        )
-      ) {
-        return;
+      if (isInSideChatPane(target)) return;
+      // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
+      let digit: number;
+      if (isComposerEditorElement(target)) {
+        digit = answerBoxShortcutDigit(event);
+      } else {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (isEditableFocused(target)) return;
+        if (
+          target instanceof HTMLElement &&
+          target.closest(
+            '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
+          )
+        ) {
+          return;
+        }
+        digit = Number.parseInt(event.key, 10);
       }
-      const digit = Number.parseInt(event.key, 10);
       if (Number.isNaN(digit) || digit < 1 || digit > 9) return;
       const optionIndex = digit - 1;
       if (optionIndex >= activeQuestion.options.length) return;
@@ -216,9 +272,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       if (event.repeat) return;
       selectOptionFromShortcut(activeQuestion.id, option.value ?? option.label);
     };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [activeQuestion, shortcutOptionCount]);
+    ownerDocument.addEventListener("keydown", handler);
+    return () => ownerDocument.removeEventListener("keydown", handler);
+  }, [activeQuestion, shortcutOptionCount, ownerDocument]);
 
   if (!activeQuestion) {
     return null;
@@ -234,6 +290,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       .join(" "),
   );
   const questionTextAlign = promptDirection === "rtl" ? "text-right" : "text-left";
+  const topic = questionTopic(activeQuestion.header);
 
   return (
     <Collapsible
@@ -254,6 +311,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
         className="px-4 py-1.5"
       >
+<<<<<<< HEAD
         <ComposerBanner.Content>
           {isCollapsed ? (
             <>
@@ -278,6 +336,33 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               dir={textDirection(activeQuestion.header)}
             >
               {activeQuestion.header}
+=======
+        {/* The heading names what this is and who asks; folded, it carries the question instead. */}
+        <ComposerBanner.Content className="gap-1.5">
+          <MessageCircleQuestionIcon
+            aria-hidden
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+          <span className="shrink-0 font-medium text-foreground/85">
+            {gt({ context: "heading of a question the agent asks" })`Question`}
+          </span>
+          {isCollapsed ? (
+            <span
+              className={cn("min-w-0 flex-1 truncate text-muted-foreground", questionTextAlign)}
+              dir={markdownProseDirection(activeQuestion.question)}
+            >
+              {activeQuestion.question}
+            </span>
+          ) : (
+            <span
+              className="min-w-0 flex-1 truncate text-muted-foreground"
+              dir={textDirection(topic)}
+            >
+              {topic ||
+                (providerLabel
+                  ? gt`${{ provider: providerLabel }} needs an answer`
+                  : gt`The agent needs an answer`)}
+>>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
             </span>
           )}
         </ComposerBanner.Content>
@@ -317,7 +402,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <ComposerBanner.Scroll>
-          <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
+          <ComposerBanner.Body className="ps-11 pe-4 pb-2 wrap-anywhere sm:ps-10.5">
             <ChatMarkdown
               text={activeQuestion.question}
               cwd={cwd}
@@ -325,8 +410,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               lineBreaks
               className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
             />
-            {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
-            <div className="-ms-2 mt-1.5 sm:-ms-1.5">
+            {/* The options sit in one box, each a row led by its number key. */}
+            <div className="mt-1.5 flex min-w-0 flex-col rounded-lg border border-border bg-background p-1 empty:hidden">
               {activeQuestion.options.map((option, index) => {
                 const optionValue = option.value ?? option.label;
                 const isOptimisticallySelected =
@@ -336,21 +421,21 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   isOptimisticallySelected || draftSelectedOptions?.[index] === true;
                 const className = cn(
                   questionTextAlign,
-                  "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-                  isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+                  "group flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+                  isSelected
+                    ? "bg-foreground/5 text-foreground"
+                    : "text-foreground/85 hover:bg-muted/30",
                   (disabled || isResponding) && "opacity-50 cursor-not-allowed",
                   !disabled && !isResponding && "cursor-pointer",
                 );
-                // The h-5 slots match the label's line box, so the indicator and shortcut stay on its first line.
+                // The h-5 slots match the label's line box, so the key and the mark stay on its first line.
                 const content = (
                   <>
-                    <span className="pointer-events-none flex h-5 shrink-0 items-center">
-                      {activeQuestion.multiSelect ? (
-                        <CheckboxMark checked={isSelected} variant="contrast" />
-                      ) : (
-                        <OptionRadio checked={isSelected} />
-                      )}
-                    </span>
+                    {index < 9 ? (
+                      <span className="flex h-5 min-w-5 shrink-0 items-center justify-center">
+                        <Kbd>{`${shortcutBadgePrefix}${index + 1}`}</Kbd>
+                      </span>
+                    ) : null}
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                       <span className="text-sm font-medium" dir={textDirection(option.label)}>
                         {option.label}
@@ -364,11 +449,21 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         </span>
                       ) : null}
                     </div>
+<<<<<<< HEAD
                     {index < 9 ? (
                       <span className="flex h-5 w-6 shrink-0 items-center justify-center max-sm:hidden pointer-coarse:hidden">
                         <Kbd>{index + 1}</Kbd>
                       </span>
                     ) : null}
+=======
+                    <span className="pointer-events-none flex h-5 shrink-0 items-center">
+                      {activeQuestion.multiSelect ? (
+                        <CheckboxMark checked={isSelected} variant="contrast" />
+                      ) : isSelected ? (
+                        <CheckIcon aria-hidden className="size-3.5" />
+                      ) : null}
+                    </span>
+>>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
                   </>
                 );
                 // The preview sits outside the button: it can hold links, and a click on a single-select option advances.
@@ -391,7 +486,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         cwd={cwd}
                         threadRef={threadRef}
                         lineBreaks
-                        className="ps-9 pe-2 pb-1.5 text-xs text-foreground/70 sm:ps-8"
+                        className="ps-10 pe-2 pb-1.5 text-xs text-foreground/70"
                       />
                     ) : null}
                   </div>
@@ -405,20 +500,39 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   );
 });
 
-// Drawn with ui/radio-group's look instead of using its Radio: Radio only checks inside a
-// RadioGroup, whose arrow keys select options and would trip the single-select auto-advance.
-function OptionRadio({ checked }: { checked: boolean }) {
+function isComposerEditorElement(target: EventTarget | null): boolean {
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-foreground/55 bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32",
-        checked ? "shadow-none" : "shadow-xs/5",
-      )}
-    >
-      {checked ? (
-        <span className="-inset-px absolute flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5" />
-      ) : null}
-    </span>
+    target instanceof Element &&
+    !isInSideChatPane(target) &&
+    target.closest('[data-testid="composer-editor"]') !== null
   );
+}
+
+function subscribeToDocumentFocus(doc: Document, onChange: () => void) {
+  doc.addEventListener("focusin", onChange);
+  doc.addEventListener("focusout", onChange);
+  return () => {
+    doc.removeEventListener("focusin", onChange);
+    doc.removeEventListener("focusout", onChange);
+  };
+}
+
+// Option+digit, plus Control+digit on macOS; the digit comes from event.code. Numpad is excluded
+// (Alt+numpad enters character codes on Windows). On macOS, Option+digit that types printable
+// ASCII (UK `#`, German `[`) keeps typing; AZERTY Alt+Digit1 reports `&` off macOS and still picks.
+function answerBoxShortcutDigit(event: globalThis.KeyboardEvent): number {
+  if (event.metaKey || event.shiftKey) return Number.NaN;
+  const isMac = isMacPlatform(navigator.platform);
+  const optionDigit = event.altKey && !event.ctrlKey;
+  const controlDigit = event.ctrlKey && !event.altKey && isMac;
+  if (!optionDigit && !controlDigit) return Number.NaN;
+  if (optionDigit && isMac && /^[!-/:-~]$/.test(event.key)) return Number.NaN;
+  const match = /^Digit([1-9])$/.exec(event.code);
+  return match ? Number(match[1]) : Number.NaN;
+}
+
+// Providers with no topic send "Question" or "Question 2" as the header; that is not a topic.
+function questionTopic(header: string): string {
+  const topic = header.trim();
+  return /^question(\s+\d+)?$/i.test(topic) ? "" : topic;
 }

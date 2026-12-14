@@ -91,7 +91,6 @@ const isPullRequestRoute = (route: Route) =>
 
 const isIssueRoute = (route: Route) => route.name.startsWith("Issue");
 
-// Every step of starting a task, from the project picker to the draft thread itself.
 /** Beside the list, the first Settings page shows on one native screen that swaps its content. */
 const SETTINGS_DETAIL_SCREEN = "settings-detail";
 

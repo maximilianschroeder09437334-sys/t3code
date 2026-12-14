@@ -1,7 +1,22 @@
 import { TextInputWrapper } from "expo-paste-input";
 import { AppTextInput as TextInput } from "../../components/ui/AppText";
 import { useNativePaste } from "../../lib/useNativePaste";
+<<<<<<< ours
 import type { EnvironmentId, ThreadId, UserInputQuestion } from "@t3tools/contracts";
+||||||| base
+import {
+  convertPastedImagesToAttachments,
+  type ComposerMediaSource,
+} from "../../lib/composerImages";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type UserInputQuestion } from "@t3tools/contracts";
+=======
+import {
+  convertPastedImagesToAttachments,
+  type ComposerMediaSource,
+} from "../../lib/composerImages";
+import { loadResizeImageAttachments } from "../../state/preferences";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type UserInputQuestion } from "@t3tools/contracts";
+>>>>>>> theirs
 import { useAtomValue } from "@effect/atom-react";
 import { View, type TextInputInstance } from "react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -83,8 +98,64 @@ export function QuestionAttachments(props: {
   });
   const paste = useNativePaste((uris) => {
     if (!selectedThread || props.disabled || !configs.get(selectedThread.environmentId)) return;
+<<<<<<< ours
     pasteQuestionImages(attachmentTarget(selectedThread), uris);
+||||||| base
+    const key = questionAttachmentDraftKey(
+      selectedThread.environmentId,
+      selectedThread.id,
+      props.requestId,
+      props.question.id,
+    );
+    const preparation = startQuestionImagePreparation(key);
+    void convertPastedImagesToAttachments({ uris })
+      .then((result) =>
+        preparation.complete(result, {
+          isActive: () => scope.active,
+          append: (attachments) => append(key, attachments),
+        }),
+      )
+      .then(({ error, rejected }) => {
+        const problems = [
+          ...(error ? [error] : []),
+          ...(rejected > 0 ? [gt`Too many attachments.`] : []),
+        ];
+        if (problems.length) Dialog.alert(gt`Could not paste image`, problems.join("\n\n"));
+      })
+      .catch((error) =>
+        Dialog.alert(gt`Could not paste image`, errorDisplayMessage(error, m) ?? gt`Try again.`),
+      )
+      .finally(preparation.finish);
+=======
+    const key = questionAttachmentDraftKey(
+      selectedThread.environmentId,
+      selectedThread.id,
+      props.requestId,
+      props.question.id,
+    );
+    const preparation = startQuestionImagePreparation(key);
+    void loadResizeImageAttachments()
+      .then((resizeImages) => convertPastedImagesToAttachments({ uris, resizeImages }))
+      .then((result) =>
+        preparation.complete(result, {
+          isActive: () => scope.active,
+          append: (attachments) => append(key, attachments),
+        }),
+      )
+      .then(({ error, rejected }) => {
+        const problems = [
+          ...(error ? [error] : []),
+          ...(rejected > 0 ? [gt`Too many attachments.`] : []),
+        ];
+        if (problems.length) Dialog.alert(gt`Could not paste image`, problems.join("\n\n"));
+      })
+      .catch((error) =>
+        Dialog.alert(gt`Could not paste image`, errorDisplayMessage(error, m) ?? gt`Try again.`),
+      )
+      .finally(preparation.finish);
+>>>>>>> theirs
   });
+<<<<<<< ours
   if (props.question.allowCustomAnswer === false) return null;
   // The note field renders without a selected thread; only attachments need one.
   const thread = selectedThread
@@ -109,6 +180,68 @@ export function QuestionAttachments(props: {
           capabilities?.fileAttachments?.maxUploadBytes,
         )
       : Promise.resolve();
+||||||| base
+  if (!selectedThread || props.question.allowCustomAnswer === false) return null;
+  const { environmentId, id: threadId } = selectedThread;
+  const capabilities = configs.get(environmentId)?.environment.capabilities;
+  const canAttach = capabilities !== undefined;
+  const key = questionAttachmentDraftKey(
+    environmentId,
+    threadId,
+    props.requestId,
+    props.question.id,
+  );
+  const attachments = drafts[key]?.attachments ?? [];
+  const pick = async (kind: ComposerMediaSource | "files") => {
+    const scope = pickerScope.current;
+    const picked = await settlePromise(async () => {
+      const result = await pickQuestionAttachments({
+        key,
+        kind,
+        maxUploadBytes: capabilities?.fileAttachments?.maxUploadBytes,
+        isActive: () => scope.active,
+        append: (attachments) => append(key, attachments),
+      });
+      if (result.error || result.rejected > 0)
+        Dialog.alert(gt`Could not attach file`, result.error ?? gt`Too many attachments.`);
+    });
+    if (AsyncResult.isFailure(picked)) {
+      const error = squashAtomCommandFailure(picked);
+      Dialog.alert(gt`Could not attach file`, errorDisplayMessage(error, m) ?? gt`Try again.`);
+    }
+  };
+=======
+  if (!selectedThread || props.question.allowCustomAnswer === false) return null;
+  const { environmentId, id: threadId } = selectedThread;
+  const capabilities = configs.get(environmentId)?.environment.capabilities;
+  const canAttach = capabilities !== undefined;
+  const key = questionAttachmentDraftKey(
+    environmentId,
+    threadId,
+    props.requestId,
+    props.question.id,
+  );
+  const attachments = drafts[key]?.attachments ?? [];
+  const pick = async (kind: ComposerMediaSource | "files") => {
+    const scope = pickerScope.current;
+    const picked = await settlePromise(async () => {
+      const result = await pickQuestionAttachments({
+        key,
+        kind,
+        maxUploadBytes: capabilities?.fileAttachments?.maxUploadBytes,
+        resizeImages: await loadResizeImageAttachments(),
+        isActive: () => scope.active,
+        append: (attachments) => append(key, attachments),
+      });
+      if (result.error || result.rejected > 0)
+        Dialog.alert(gt`Could not attach file`, result.error ?? gt`Too many attachments.`);
+    });
+    if (AsyncResult.isFailure(picked)) {
+      const error = squashAtomCommandFailure(picked);
+      Dialog.alert(gt`Could not attach file`, errorDisplayMessage(error, m) ?? gt`Try again.`);
+    }
+  };
+>>>>>>> theirs
   return (
     <View className="gap-2">
       {thread && key ? (
