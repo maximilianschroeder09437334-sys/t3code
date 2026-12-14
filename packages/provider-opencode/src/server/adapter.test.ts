@@ -69,6 +69,65 @@ const OPEN_CODE_TEST_SETTINGS = Schema.decodeSync(OpenCodeSettings)({
   serverUrl: "http://test.invalid",
 });
 
+// Each run waits at its gate before it spawns the fixture, and records the lease it would change.
+const makeStubLocalModelLauncher = Effect.fnUntraced(function* (mode: string, output: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const launches: Array<ReadonlyArray<string>> = [];
+  const leases = new Set<string>();
+  const acquiring = yield* Deferred.make<void>();
+  const releasing = yield* Deferred.make<void>();
+  const released = yield* Deferred.make<void>();
+  const acquireGate = yield* Deferred.make<void>();
+  const releaseGate = yield* Deferred.make<void>();
+  let killed = false;
+  const launcher = yield* makeLocalModelLauncher({
+    command: [
+      process.execPath,
+      NodeURL.fileURLToPath(new URL("./localModelLauncher.fixture.mjs", import.meta.url)),
+      mode,
+      output,
+    ],
+    providers: ["localqwen"],
+    leaseMinutes: 180,
+    spawner: ChildProcessSpawner.make((command) => {
+      if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
+      const args = command.args.slice(3).map(String);
+      const acquire = args[0] === "acquire";
+      const thread = args.find((arg) => arg.startsWith("--thread="))?.slice("--thread=".length);
+      return Deferred.succeed(acquire ? acquiring : releasing, undefined).pipe(
+        Effect.andThen(Deferred.await(acquire ? acquireGate : releaseGate)),
+        Effect.andThen(
+          Effect.sync(() => {
+            launches.push(args);
+            if (thread === undefined) return;
+            if (acquire) leases.add(thread);
+            else leases.delete(thread);
+          }),
+        ),
+        Effect.andThen(acquire ? Effect.void : Deferred.succeed(released, undefined)),
+        Effect.andThen(spawner.spawn(command)),
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            killed = true;
+          }),
+        ),
+      );
+    }),
+  });
+  assert.isDefined(launcher);
+  return {
+    launcher: launcher!,
+    launches,
+    leases,
+    acquiring,
+    releasing,
+    released,
+    acquireGate,
+    releaseGate,
+    killed: () => killed,
+  };
+});
+
 function promiseGate<A>() {
   let resolve!: (value: A) => void;
   const promise = new Promise<A>((done) => {
@@ -1185,34 +1244,18 @@ describe("OpenCodeAdapterV2", () => {
     { launcher: "ready", mode: "0", output: "OK lease 1a2b3c4d" },
     { launcher: "busy", mode: "2", output: "NO SLOT: all 1 slots in use: Pipeline (scan)." },
     { launcher: "broken", mode: "1", output: "server.json is missing" },
-    { launcher: "stopped", mode: "hang", output: "" },
+    { launcher: "stopped", mode: "0", output: "OK lease 5e6f7a8b" },
   ] as const)("starts a local model through its launcher when it is $launcher", (sample) =>
     Effect.gen(function* () {
       const nativeEvents = asyncEventStream();
       const push = (event: unknown) => Effect.promise(() => nativeEvents.push(event));
       let promptId = "";
       let prompts = 0;
-      const launches: Array<ReadonlyArray<string>> = [];
-      const acquiring = yield* Deferred.make<void>();
-      const released = yield* Deferred.make<void>();
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const localModelLauncher = makeLocalModelLauncher({
-        command: [
-          process.execPath,
-          NodeURL.fileURLToPath(new URL("./localModelLauncher.fixture.mjs", import.meta.url)),
-          sample.mode,
-          sample.output,
-        ],
-        providers: ["localqwen"],
-        spawner: ChildProcessSpawner.make((command) => {
-          if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
-          const args = command.args.slice(3).map(String);
-          launches.push(args);
-          return Deferred.succeed(args[0] === "acquire" ? acquiring : released, undefined).pipe(
-            Effect.andThen(spawner.spawn(command)),
-          );
-        }),
-      });
+      const launcher = yield* makeStubLocalModelLauncher(sample.mode, sample.output);
+      const { launches, acquiring, released } = launcher;
+      const localModelLauncher = launcher.launcher;
+      yield* Deferred.succeed(launcher.releaseGate, undefined);
+      if (sample.launcher !== "stopped") yield* Deferred.succeed(launcher.acquireGate, undefined);
       const harness = yield* makeOpenCodeRuntimeHarness(
         `launcher-${sample.launcher}`,
         "root",
@@ -1230,7 +1273,7 @@ describe("OpenCodeAdapterV2", () => {
           },
         },
         {},
-        { model: "localqwen/qwen3-coder", localModelLauncher: localModelLauncher! },
+        { model: "localqwen/qwen3-coder", localModelLauncher },
       );
       const received = yield* harness.events.pipe(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
@@ -1289,7 +1332,12 @@ describe("OpenCodeAdapterV2", () => {
       }
 
       const events = Array.from(yield* Fiber.join(received));
+      if (sample.launcher === "stopped") {
+        assert.deepEqual(launches, [], "release waits for the pending acquire");
+        yield* Deferred.succeed(launcher.acquireGate, undefined);
+      }
       yield* Deferred.await(released);
+      assert.isFalse(launcher.killed(), "Stop never kills the launcher");
       const terminal = events.find((event) => event.type === "turn.terminal");
       const phases = events.flatMap((event) =>
         event.type === "provider_session.updated"
@@ -1299,14 +1347,12 @@ describe("OpenCodeAdapterV2", () => {
       assert.deepEqual(launches, [
         [
           "acquire",
-          "--owner",
-          `launcher-${sample.launcher}`,
-          "--thread",
-          harness.threadId,
-          "--task",
-          "T3 chat on qwen3-coder",
+          `--owner=launcher-${sample.launcher}`,
+          `--thread=${harness.threadId}`,
+          "--task=T3 chat on qwen3-coder",
+          "--ttl-min=180",
         ],
-        ["release", "--thread", harness.threadId],
+        ["release", `--thread=${harness.threadId}`],
       ]);
       assert.include(phases, "local-model", "the thread shows Starting local model meanwhile");
       assert.equal(phases.at(-1), null);
@@ -1330,6 +1376,31 @@ describe("OpenCodeAdapterV2", () => {
         Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
       ),
     ),
+  );
+
+  it.effect("keeps the local model lease when the next turn acquires before the release ends", () =>
+    Effect.gen(function* () {
+      const stub = yield* makeStubLocalModelLauncher("0", "OK lease 1a2b3c4d");
+      yield* Deferred.succeed(stub.acquireGate, undefined);
+      const turn = {
+        owner: "-back-to-back",
+        threadId: "thread-1",
+        task: "T3 chat on qwen3-coder",
+        signal: yield* Effect.abortSignal,
+      };
+      assert.isNull(yield* stub.launcher.acquire(turn));
+      yield* stub.launcher.release(turn.threadId);
+      const next = yield* stub.launcher.acquire(turn).pipe(Effect.forkScoped);
+      yield* Deferred.await(stub.releasing);
+      yield* Deferred.succeed(stub.releaseGate, undefined);
+      assert.isNull(yield* Fiber.join(next));
+      assert.deepEqual(
+        stub.launches.map(([command]) => command),
+        ["acquire", "release", "acquire"],
+      );
+      assert.isTrue(stub.leases.has(turn.threadId), "the next turn keeps its lease");
+      assert.isFalse(stub.killed());
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("keeps a turn running through a context overflow that OpenCode auto-compacts", () =>

@@ -177,6 +177,7 @@ function selectOpenCodeRuntimeAdapter(input: {
   readonly resolve: Effect.Effect<ProbedOpenCode, OpenCodeRuntime.OpenCodeRuntimeError>;
   readonly v1: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly v2: ProviderAdapter.ProviderAdapterV2["Service"];
+  readonly localModelLauncherConfigured: boolean;
 }): ProviderAdapter.ProviderAdapterV2["Service"] {
   const pick = <PE>(probed: Effect.Effect<ProbedOpenCode | undefined, PE>) =>
     byOpenCodeRuntime(probed, { v1: Effect.succeed(input.v1), v2: Effect.succeed(input.v2) });
@@ -201,7 +202,13 @@ function selectOpenCodeRuntimeAdapter(input: {
     planSelectionTransition: (transition) =>
       Effect.flatMap(hot, (adapter) => adapter.planSelectionTransition(transition)),
     openSession: (session) =>
-      Effect.flatMap(pick(input.resolve), (adapter) => adapter.openSession(session)),
+      Effect.flatMap(pick(input.resolve), (adapter) =>
+        adapter === input.v2 && input.localModelLauncherConfigured
+          ? Effect.logWarning(
+              "The OpenCode local model launcher setting only works with OpenCode 1; on OpenCode 2 start the local model server yourself.",
+            ).pipe(Effect.andThen(adapter.openSession(session)))
+          : adapter.openSession(session),
+      ),
   };
 }
 
@@ -402,6 +409,9 @@ export const OpenCodeDriver: ProviderDriver<
       ),
     );
     const orchestrationAdapter = selectOpenCodeRuntimeAdapter({
+      localModelLauncherConfigured:
+        effectiveConfig.localModelLauncher.length > 0 &&
+        effectiveConfig.localModelProviders.length > 0,
       probe: runtimeProbe,
       resolve: resolveRuntime,
       v1: openCodeV1Adapter,

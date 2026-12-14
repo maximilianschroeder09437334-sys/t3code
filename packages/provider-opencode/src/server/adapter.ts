@@ -2439,9 +2439,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               if (status !== "failed") yield* emitRetryItem(state, turn, status);
               turn.finalized = true;
               if (turn.localModelLeased && options.localModelLauncher !== undefined) {
-                yield* options.localModelLauncher
-                  .release(String(turn.threadId))
-                  .pipe(Effect.forkIn(scope));
+                yield* options.localModelLauncher.release(String(turn.threadId));
               }
               if (turn.priorWakeSettled !== null)
                 yield* Deferred.succeed(turn.priorWakeSettled, undefined);
@@ -4823,9 +4821,10 @@ export const OpenCodeAdapterV2Driver: ProviderAdapterDriver<
       const hostEnvironment = yield* HostProcess.Environment;
       const providerEventLoggers = yield* ProviderEventLoggers.ProviderEventLoggers;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const localModelLauncher = makeLocalModelLauncher({
+      const localModelLauncher = yield* makeLocalModelLauncher({
         command: input.config.localModelLauncher,
         providers: input.config.localModelProviders,
+        leaseMinutes: input.config.localModelLeaseMinutes,
         spawner,
       });
       return yield* makeOpenCodeAdapterV2({
