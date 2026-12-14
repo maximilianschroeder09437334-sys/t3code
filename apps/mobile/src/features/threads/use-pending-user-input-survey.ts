@@ -23,7 +23,7 @@ import {
   derivePendingUserInputSurveyProgress,
   resolveSurveyTextSync,
 } from "./pendingUserInputSurvey";
-import type { ThreadComposerSurvey } from "./ThreadComposer";
+import type { ThreadComposerSurvey } from "./threadComposerSurvey";
 import { useGT } from "gt-react-native";
 
 interface SurveyUiState {

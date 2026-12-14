@@ -64,6 +64,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { SurveyActions } from "./SurveyActions";
+import type { ThreadComposerSurvey } from "./threadComposerSurvey";
 import { showsComposerExtraControls } from "./surveyComposerControls";
 import {
   ComposerAttachmentStrip,
@@ -132,15 +133,6 @@ export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
 
 const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
-
-/** An open survey: the composer's text is the open question's note and its action moves the survey on. */
-export interface ThreadComposerSurvey {
-  /** "Next" or "Submit", translated. */
-  readonly actionLabel: string;
-  readonly actionEnabled: boolean;
-  readonly onAction: () => void;
-  readonly onPrevious: (() => void) | null;
-}
 
 export interface ThreadComposerProps {
   readonly survey?: ThreadComposerSurvey | null;
@@ -559,9 +551,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     ? survey.actionEnabled && !isSubmissionLocked && pendingPastedTextAttachmentCount === 0
     : canSendAfterDictation && hasContent && !isSubmissionLocked;
   const canTapSend =
-    isRecordingDictation && !survey
-      ? canSendAfterDictation && !voiceInput.sendPending
-      : canSend;
+    isRecordingDictation && !survey ? canSendAfterDictation && !voiceInput.sendPending : canSend;
 
   // A pending sheet presentation or focus restore has no composer left to act on.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount

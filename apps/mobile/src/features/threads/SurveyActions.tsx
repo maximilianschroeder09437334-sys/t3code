@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
-import type { ThreadComposerSurvey } from "./ThreadComposer";
+import type { ThreadComposerSurvey } from "./threadComposerSurvey";
 import { useGT } from "gt-react-native";
 
 // Web's phone-width survey actions: an outline back chevron and a primary pill.
