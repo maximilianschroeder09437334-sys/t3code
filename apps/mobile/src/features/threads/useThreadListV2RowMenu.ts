@@ -218,7 +218,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
     () =>
       props.reorderSupported === true
         ? [
-            { id: "arrange", title: gt`Drag to reorder…`, image: "line.3.horizontal" },
+            { id: "arrange", title: gt`Arrange threads…`, image: "line.3.horizontal" },
             {
               id: "move-up",
               title: gt`Move up`,

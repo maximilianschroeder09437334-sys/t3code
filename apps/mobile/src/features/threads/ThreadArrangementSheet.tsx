@@ -437,7 +437,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
             <SafeAreaView style={{ flex: 1 }}>
               <SheetHeader
                 presentation="inline"
-                title={gt`Reorder threads`}
+                title={gt`Arrange threads`}
                 onClose={props.onClose}
                 accessibilityLabel={gt`Close reorder threads`}
               />
