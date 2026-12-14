@@ -32,6 +32,7 @@ vi.mock("react-native", () => ({
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => data.providers }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
+vi.mock("../../components/ProviderIcon", () => ({ ProviderIcon: Children }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: Children }));
 vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: Children }));

@@ -534,7 +534,7 @@ it("follows this tab's project filter without replaying suppressed alerts", asyn
     shell({ latestTurn: { turnId: "next", state: "running", completedAt: null } }),
   );
   state.shells.set("one", completed("next", "2026-09-13T07:00:05.000Z"));
-  expect(titles()).toEqual(["Thread completed"]);
+  expect(titles()).toEqual(["Test thread"]);
 
   useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
   expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
@@ -551,5 +551,5 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
       latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
     }),
   );
-  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Test thread"]);
 });

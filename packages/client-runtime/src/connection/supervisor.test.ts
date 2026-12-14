@@ -585,8 +585,9 @@ describe("EnvironmentSupervisor", () => {
       }).pipe(Effect.provide(harness.dependencies));
 
       // The harness draws the maximum jitter. Even repeated wakes during setup
-      // must leave the third failure on its original rung.
-      for (const [index, delay] of [2_000, 2_000, 8_000].entries()) {
+      // must leave the third failure on its original rung. A wake turns on the foreground
+      // retry ladder (250 ms base, 4 s cap), so the rungs after it are on that ladder.
+      for (const [index, delay] of [2_000, 500, 2_000].entries()) {
         if (index > 0) yield* harness.wake("network-changed");
         yield* TestClock.adjust("100 millis");
         const state = yield* SubscriptionRef.get(supervisor.state);

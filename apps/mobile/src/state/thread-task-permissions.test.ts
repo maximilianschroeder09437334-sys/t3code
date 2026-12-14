@@ -155,7 +155,9 @@ vi.mock("@effect/atom-react", async () => {
   const { appAtomRegistry } = await import("./atom-registry");
   return { useAtomValue: <A>(atom: Atom.Atom<A>) => appAtomRegistry.get(atom) };
 });
-vi.mock("./entities", () => ({ useServerConfigs: () => new Map() }));
+vi.mock("./entities", () => ({ useEnvironmentServerConfig: () => null }));
+vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
+vi.mock("./query", () => ({ useEnvironmentQuery: () => ({ data: undefined }) }));
 // The draft sync module pulls in the Expo connection runtime, which needs the native bundler.
 vi.mock("./user-input-draft-sync", () => ({
   userInputDraftSync: { localEdit: vi.fn(), requestsResolved: vi.fn(), setFocused: vi.fn() },

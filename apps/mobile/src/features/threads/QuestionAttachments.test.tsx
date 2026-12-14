@@ -58,6 +58,7 @@ vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: (
 vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
 vi.mock("../../components/ui/VideoPreviewModal", () => ({ VideoPreviewModal: () => null }));
 vi.mock("../../state/entities", () => ({ useServerConfigs: () => harness.configs }));
+vi.mock("../../state/preferences", () => ({ loadResizeImageAttachments: async () => false }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: { get: () => ({}) },
 }));

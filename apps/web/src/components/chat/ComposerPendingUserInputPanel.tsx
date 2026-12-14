@@ -311,22 +311,22 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             </>
           ) : (
             <>
-            <MessageCircleQuestionIcon
-              aria-hidden
-              className="size-3.5 shrink-0 text-muted-foreground"
-            />
-            <span className="shrink-0 font-medium text-foreground/85">
-              {gt({ context: "heading of a question the agent asks" })`Question`}
-            </span>
-            <span
-              className="min-w-0 flex-1 truncate text-muted-foreground"
-              dir={textDirection(topic)}
-            >
-              {topic ||
-                (providerLabel
-                  ? gt`${{ provider: providerLabel }} needs an answer`
-                  : gt`The agent needs an answer`)}
-            </span>
+              <MessageCircleQuestionIcon
+                aria-hidden
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
+              <span className="shrink-0 font-medium text-foreground/85">
+                {gt({ context: "heading of a question the agent asks" })`Question`}
+              </span>
+              <span
+                className="min-w-0 flex-1 truncate text-muted-foreground"
+                dir={textDirection(topic)}
+              >
+                {topic ||
+                  (providerLabel
+                    ? gt`${{ provider: providerLabel }} needs an answer`
+                    : gt`The agent needs an answer`)}
+              </span>
             </>
           )}
         </ComposerBanner.Content>
@@ -396,7 +396,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 const content = (
                   <>
                     {index < 9 ? (
-                      <span className="flex h-5 min-w-5 shrink-0 items-center justify-center">
+                      <span className="flex h-5 min-w-5 shrink-0 items-center justify-center max-sm:hidden pointer-coarse:hidden">
                         <Kbd>{`${shortcutBadgePrefix}${index + 1}`}</Kbd>
                       </span>
                     ) : null}
