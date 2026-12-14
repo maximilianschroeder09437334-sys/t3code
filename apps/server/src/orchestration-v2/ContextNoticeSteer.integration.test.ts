@@ -17,6 +17,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -24,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import {
@@ -302,6 +304,8 @@ const threadDriver = (fake: FakeProvider, input: ScenarioInput) =>
       // A new notice that can steer is awaited through its steer message.
       const usage = (usedTokens: number, notice?: TurnItemId) =>
         Effect.gen(function* () {
+          // RunExecutionService holds counter-only updates for 10 s; this one must not wait.
+          yield* TestClock.adjust(Duration.seconds(11));
           const turn = turns.at(-1)!;
           const now = yield* DateTime.now;
           const seen = yield* watch(

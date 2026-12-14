@@ -1862,7 +1862,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : (
           <span
             className={cn(
-              "flex items-center gap-1.5 text-secondary-label text-xs",
+              // Clipped so its icon never paints into the card's padding when hover controls
+              // leave this label no room.
+              "flex items-center gap-1.5 overflow-hidden text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >

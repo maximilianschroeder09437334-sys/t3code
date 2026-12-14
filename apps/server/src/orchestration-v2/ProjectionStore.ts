@@ -7004,11 +7004,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                   AND json_extract(child.payload_json, '$.lineage.parentThreadId') IS NOT NULL
                   AND json_extract(child.payload_json, '$.forkedFrom.type') = 'node'
-                  ${kind === "owned-subagent-results" ? sql`AND json_extract(child.payload_json, '$.ownership.ownerThreadId') IS NOT NULL` : sql``}
                   ELSE 0 END
                   ${
                     kind === "owned-subagent-results"
                       ? sql`
+                  -- Its own term, so the CASE above still matches subagent_result_idx's predicate.
+                  AND CASE WHEN json_valid(child.payload_json)
+                    THEN json_extract(child.payload_json, '$.ownership.ownerThreadId') IS NOT NULL
+                    ELSE 0 END
                   -- Finalize settles only the owner's tasks naming this child: a handed-off
                   -- anchor names the successor, and a moved task forwards through its obligation.
                   AND EXISTS (

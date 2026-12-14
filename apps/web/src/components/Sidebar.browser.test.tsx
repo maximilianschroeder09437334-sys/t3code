@@ -741,6 +741,18 @@ async function useDesktopViewport() {
 /** Elements that poke out of the card, which would paint over the card next to it. */
 function overflowingParts(card: HTMLElement) {
   const box = card.getBoundingClientRect();
+  // A line clips what it has no room for, so a part wholly past a clipping ancestor paints nothing.
+  const clippedAway = (node: HTMLElement, rect: DOMRect) => {
+    for (
+      let parent = node.parentElement;
+      parent && parent !== card;
+      parent = parent.parentElement
+    ) {
+      if (getComputedStyle(parent).overflowX === "visible") continue;
+      if (rect.left >= parent.getBoundingClientRect().right) return true;
+    }
+    return false;
+  };
   return [...card.querySelectorAll<HTMLElement>("*")].flatMap((node) => {
     const rect = node.getBoundingClientRect();
     const past = Math.max(
@@ -749,7 +761,7 @@ function overflowingParts(card: HTMLElement) {
       rect.bottom - box.bottom,
       box.top - rect.top,
     );
-    return rect.width > 0 && rect.height > 0 && past > 0.5
+    return rect.width > 0 && rect.height > 0 && past > 0.5 && !clippedAway(node, rect)
       ? [`${Math.round(past)}px ${node.outerHTML.slice(0, 60)}`]
       : [];
   });
