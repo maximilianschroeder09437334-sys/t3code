@@ -174,8 +174,6 @@ import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
-import { ThreadAgentsSheet } from "./ThreadAgentsSheet";
 import { ThreadPullRequestsSheet } from "./ThreadPullRequestsSheet";
 import {
   deriveLatestContextWindowSnapshot,
@@ -765,11 +763,6 @@ function ThreadRouteContent(
   const selectedThreadDetailState = props.selectedThreadDetailState;
   const selectedThreadDetail = Option.getOrNull(selectedThreadDetailState.data);
   const selectedStructure = useQuietThreadStructure(selectedThreadDetailRef);
-  const threadAgents = useThreadTurnSubagents(
-    selectedThread
-      ? { environmentId: selectedThread.environmentId, threadId: selectedThread.id }
-      : null,
-  );
   const threadProjection = selectedStructure?.projection;
   const activeProviderThread = threadProjection?.providerThreads.find(
     (thread) => thread.id === threadProjection.thread.activeProviderThreadId,
@@ -1654,7 +1647,7 @@ function ThreadRouteContent(
                 inspectorMode={inspectorMode}
                 onOpenFilesInspector={handleOpenFilesInspector}
                 onOpenGitInspector={handleOpenGitInspector}
-                previousAgentCount={threadAgents?.settledCount ?? 0}
+                previousAgentCount={0}
                 canOpenBrowser={serverConfig?.environment.capabilities.serverBrowser === true}
                 onOpenBrowserPreview={() =>
                   navigation.navigate("ThreadBrowserPreview", {
