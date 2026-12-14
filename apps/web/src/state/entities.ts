@@ -536,7 +536,6 @@ export function useThreadRelationshipShells(
   return useAtomValue(relationshipShellsAtomFamily(threadKey(ref)));
 }
 
-<<<<<<< HEAD
 export function readEnvironmentSupportsThreadNotifications(environmentId: EnvironmentId): boolean {
   return (
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
@@ -544,7 +543,6 @@ export function readEnvironmentSupportsThreadNotifications(environmentId: Enviro
   );
 }
 
-=======
 const EMPTY_SUBAGENT_SHELLS: ReadonlyArray<OrchestrationV2ThreadShell> = [];
 const EMPTY_SUBAGENT_SHELLS_ATOM = Atom.make(EMPTY_SUBAGENT_SHELLS);
 
@@ -561,7 +559,6 @@ export function useDescendantSubagentShells(
 const EMPTY_NODE_ID_SET: ReadonlySet<NodeId> = new Set();
 const EMPTY_NODE_ID_SET_ATOM = Atom.make(EMPTY_NODE_ID_SET);
 
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 const reopenedRemoteTasksAtomFamily = Atom.family((key: string) => {
   const ref = parseThreadKey(key);
   return Atom.make((get) => {

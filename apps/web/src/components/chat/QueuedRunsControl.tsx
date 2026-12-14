@@ -135,11 +135,8 @@ export function QueuedRunsControl({
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
-<<<<<<< HEAD
   const safeUpdate = useAtomValue(environmentSafeUpdateAtom(props.environmentId));
-=======
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   const [showAll, setShowAll] = useState(false);
   const queueListId = useId();
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
@@ -154,7 +151,6 @@ export function QueuedRunsControl({
   const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
   const queued = workflow?.queuedRuns ?? [];
   const activeRun = workflow?.activeRun ?? null;
-<<<<<<< HEAD
   // With nothing running, held runs wait for the next one: the queue says Held, not busy.
   const heldLabel =
     activeRun === null
@@ -171,11 +167,7 @@ export function QueuedRunsControl({
           safeUpdate,
           (projection?.runs ?? []).filter((run) => run.status === "queued"),
         );
-  // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
-  const canSendRun = (freshContext: boolean, stopBlocksPromotion = false) =>
-=======
   const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion = false) =>
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
     !props.workspaceMissing &&
     (workflow?.canSendNow === true ||
       (workflow?.canPromoteToSteer === true &&
@@ -406,12 +398,6 @@ export function QueuedRunsControl({
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
               >
-<<<<<<< HEAD
-                {/* A message held for the update sends by itself; "Send now" would only be refused. */}
-                {safeUpdateNote === null &&
-                canSendRun(item.freshContext, item.stopBlocksPromotion) &&
-                !isEditing ? (
-=======
                 {props.canOperateThread &&
                 item.serverIndex !== null &&
                 queued.length > 1 &&
@@ -445,8 +431,10 @@ export function QueuedRunsControl({
                     )}
                   </span>
                 ) : null}
-                {canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) && !isEditing ? (
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+                {/* A message held for the update sends by itself; "Send now" would only be refused. */}
+                {safeUpdateNote === null &&
+                canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) &&
+                !isEditing ? (
                   <>
                     <SharedTooltipTrigger
                       render={<span className="flex shrink-0" />}

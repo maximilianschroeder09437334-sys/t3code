@@ -35,13 +35,9 @@ import { Atom } from "effect/reactivity";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
-<<<<<<< HEAD
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { usePrimarySettings } from "../../hooks/useSettings";
-import { cn } from "../../lib/utils";
-=======
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+import { cn } from "../../lib/utils";
 import { observeResize } from "../../lib/observeResize";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
@@ -346,7 +342,6 @@ export function LimitWindows({
           : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
       }
     >
-<<<<<<< HEAD
       {windows
         .filter((window) => showsLimitWindow(window, now))
         .map((window) => {
@@ -377,21 +372,10 @@ export function LimitWindows({
                   </span>
                 ) : null}
                 <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                  {gt`${{ remaining: remainingPercent(window) }}% left`}
+                  {showUsed
+                    ? gt`${{ used: usageLimitDisplayPercent(remainingPercent(window), true) }}% used`
+                    : gt`${{ remaining: remainingPercent(window) }}% left`}
                 </span>
-=======
-      {windows.map((window) => {
-        const pace = paceOf(window, now);
-        const resetsIn = formatResetsIn(window, now, m);
-        return (
-          <Fragment key={window.id}>
-            <span className="flex min-w-0 items-center gap-2 text-xs">
-              <span className="truncate text-muted-foreground">{window.label}</span>
-              <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                {showUsed
-                  ? gt`${{ used: usageLimitDisplayPercent(remainingPercent(window), true) }}% used`
-                  : gt`${{ remaining: remainingPercent(window) }}% left`}
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
               </span>
               <div className={cn("min-w-0", marker && "pt-6")}>
                 <WindowBar color={color} window={window} now={now} marker={marker} />

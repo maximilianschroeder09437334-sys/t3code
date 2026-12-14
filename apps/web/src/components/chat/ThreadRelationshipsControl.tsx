@@ -30,11 +30,7 @@ import {
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
-<<<<<<< HEAD
   displayParentThreadId,
-  isOrchestrationV2WorkActive,
-=======
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   isProviderNativeSubagentThread,
   NodeId,
   type EnvironmentId,

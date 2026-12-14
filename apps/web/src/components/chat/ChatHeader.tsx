@@ -69,11 +69,6 @@ interface ChatHeaderProps {
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
-<<<<<<< HEAD
-=======
-  /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
-  onNewThreadInProject?: (() => void) | undefined;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
 }
@@ -241,12 +236,9 @@ export const ChatHeader = memo(function ChatHeader({
     onStartRename: startRename,
     onFind: onFindInThread,
     canShareWithGuest,
-<<<<<<< HEAD
     predecessorCount: predecessors.length,
     onShowPredecessors: () => setPredecessorsOpenFor(activeThreadKey),
-=======
     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   });
   // Click, tap or Enter/Space opens the options; earlier threads are listed from "Show predecessors".
   const handleTitleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -344,48 +336,9 @@ export const ChatHeader = memo(function ChatHeader({
         {activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
-<<<<<<< HEAD
               <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground">
-                <ProjectFavicon project={activeProject} className="size-3.5" />
-                <MiddleTruncate
-                  data-slot="workspace-breadcrumb-text"
-                  value={activeProjectName ?? ""}
-                  showTitle={false}
-                  variant="cap-aligned"
-                />
+                {projectLabel}
               </span>
-=======
-              {onNewThreadInProject === undefined ? (
-                <SharedTooltipTrigger
-                  render={
-                    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground" />
-                  }
-                  label={activeProjectName}
-                >
-                  {projectLabel}
-                </SharedTooltipTrigger>
-              ) : (
-                <SharedTooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={gt`New thread in ${{ project: activeProjectName }}`}
-                      onClick={onNewThreadInProject}
-                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    />
-                  }
-                  label={
-                    <>
-                      <T>
-                        New thread in <Var>{activeProjectName}</Var>
-                      </T>
-                    </>
-                  }
-                >
-                  {projectLabel}
-                </SharedTooltipTrigger>
-              )}
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>

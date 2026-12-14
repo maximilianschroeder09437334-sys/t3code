@@ -49,13 +49,9 @@ type ThreadDetailsItemSettings = Pick<
 
 // People who turned on the retired Labs toggle keep Usage until they change it here.
 function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSettings) {
-<<<<<<< HEAD
-  return item.id === "usage" ? settings.threadDetailsUsageEnabled : item.defaultVisible;
-=======
-  if (item.id === "usage" || item.id === "context") return settings.threadDetailsUsageEnabled;
+  if (item.id === "usage") return settings.threadDetailsUsageEnabled;
   if (item.id === "repositories") return settings.threadDetailsItems.gitActions ?? true;
   return item.defaultVisible;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 }
 
 export function resolveThreadDetailsVisibility(

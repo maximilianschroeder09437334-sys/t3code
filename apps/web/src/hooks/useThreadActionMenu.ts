@@ -87,10 +87,11 @@ export function useThreadActionMenu(input: {
   readonly onStartRename?: (() => void) | undefined;
   readonly onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
   readonly canShareWithGuest: boolean;
-<<<<<<< HEAD
   /** Earlier threads of the chain; "Show predecessors" is in the menu only when there are some. */
   readonly predecessorCount?: number;
   readonly onShowPredecessors?: (() => void) | undefined;
+  /** Only where the menu belongs to the open thread, which is what the shortcuts act on. */
+  readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
 }) {
   const gt = useGT();
   const {
@@ -101,13 +102,8 @@ export function useThreadActionMenu(input: {
     canShareWithGuest,
     predecessorCount,
     onShowPredecessors,
+    shortcutLabel,
   } = input;
-=======
-  /** Only where the menu belongs to the open thread, which is what the shortcuts act on. */
-  readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
-}) {
-  const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
   const router = useRouter();
   const projects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -185,15 +181,10 @@ export function useThreadActionMenu(input: {
       canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
       isPoppedOut: wasPoppedOut,
       canRename: onStartRename !== undefined,
-<<<<<<< HEAD
+      ...(groups ? { grouped: !!thread.group, groups } : {}),
       predecessorCount: onShowPredecessors === undefined ? 0 : predecessorCount,
       branch: thread.branch ?? null,
-      projectFilter: null,
       notificationsMuted: thread.notificationsMuted ?? true,
-=======
-      ...(groups ? { grouped: !!thread.group, groups } : {}),
-      branch: thread.branch ?? null,
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       isPinned: thread.pinnedAt != null,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -271,10 +262,9 @@ export function useThreadActionMenu(input: {
         case "find":
           onFind?.(threadRef);
           return;
-<<<<<<< HEAD
         case "show-predecessors":
           onShowPredecessors?.();
-=======
+          return;
         case "popout":
           if (!wasPoppedOut) {
             popOutThread(threadRef);
@@ -287,7 +277,6 @@ export function useThreadActionMenu(input: {
             to: "/$environmentId/$threadId",
             params: buildThreadRouteParams(threadRef),
           });
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
           return;
         case "project-settings": {
           const project = projects.find(

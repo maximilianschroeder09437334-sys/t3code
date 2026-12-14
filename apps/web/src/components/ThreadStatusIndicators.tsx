@@ -88,14 +88,11 @@ import {
   type PullRequestGlyphIcon,
 } from "./pullRequest/pullRequestIcons";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
-<<<<<<< HEAD
 import { useThreadWait } from "../state/threadWaits";
-=======
 import { ThreadDetailsIssueRows } from "./chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "./issue/issuePresentation";
 import { useSidebarLinkedIssueState } from "../state/issues";
 import type { ThreadIssueLink } from "@t3tools/contracts";
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
 
 export interface PrStatusIndicator {
   label: string;

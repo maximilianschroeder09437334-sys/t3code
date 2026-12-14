@@ -516,10 +516,6 @@ export function ServerBrowserSurface(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the preview stream client and paints its frames onto the canvas while visible
   useEffect(() => {
     const canvas = canvasRef.current;
-<<<<<<< HEAD
-    if (!visible || accessDenied || hostSetup || !access || !cap || !canvas) return;
-    let attemptHasFrame = false;
-=======
     const cap = capRef.current;
     if (
       !visible ||
@@ -532,7 +528,7 @@ export function ServerBrowserSurface(props: {
       !canvas
     )
       return;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+    let attemptHasFrame = false;
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     const painter = createPreviewFramePainter(
       canvas,
@@ -1244,15 +1240,6 @@ export function ServerBrowserSurface(props: {
           </Button>
         </div>
       ) : null}
-<<<<<<< HEAD
-      {visible && !hasFrame && frameError ? (
-        <div className="visible absolute inset-0 z-10 flex items-center justify-center bg-background p-4 text-center">
-          <p role="alert" className="max-w-sm text-sm text-muted-foreground">
-            <T>
-              Browser preview could not decode its first frame: <Var>{frameError}</Var>
-            </T>
-          </p>
-=======
       {visible && unavailable !== null ? (
         <div className="visible absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center">
           <p role="alert" className="max-w-sm text-sm text-muted-foreground">
@@ -1261,7 +1248,15 @@ export function ServerBrowserSurface(props: {
           <Button variant="outline" size="sm" onClick={() => setUnavailable(null)}>
             <T>Try again</T>
           </Button>
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+        </div>
+      ) : null}
+      {visible && !hasFrame && frameError ? (
+        <div className="visible absolute inset-0 z-10 flex items-center justify-center bg-background p-4 text-center">
+          <p role="alert" className="max-w-sm text-sm text-muted-foreground">
+            <T>
+              Browser preview could not decode its first frame: <Var>{frameError}</Var>
+            </T>
+          </p>
         </div>
       ) : null}
       {visible && accessDenied ? (

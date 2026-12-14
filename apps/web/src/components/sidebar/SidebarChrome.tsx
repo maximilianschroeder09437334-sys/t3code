@@ -340,12 +340,8 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron: boolean;
 }) {
   return (
-<<<<<<< HEAD
-    <SidebarFooter className="relative z-10 shrink-0">
+    <SidebarFooter className="@container relative z-10 shrink-0">
       <SidebarUsage />
-=======
-    <SidebarFooter className="@container">
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
         <SidebarProviderUpdatePill />

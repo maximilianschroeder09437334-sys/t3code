@@ -1273,28 +1273,10 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const answer = row.workEntry.questionAnswer;
   const previewText =
     readTitle ?? row.groupStandIn?.label ?? workEntryRowLabel(row.workEntry, false, messages);
-<<<<<<< ours
-  // Like web: only a real answer gets the answer part; an empty one would repeat the question.
-  const answerPreview =
-    row.workEntry.questionAnswer && hasQuestionAnswer(row.workEntry.questionAnswer)
-      ? getQuestionAnswerPreview(
-          row.workEntry.questionAnswer,
-          userInputRequestQuestions(row.projectedItem.item),
-        )
-      : null;
-||||||| base
-  const answerPreview = row.workEntry.questionAnswer
-    ? getQuestionAnswerPreview(
-        row.workEntry.questionAnswer,
-        userInputRequestQuestions(row.projectedItem.item),
-      )
-    : null;
-=======
   const history = answer
     ? getQuestionAnswerHistory(answer, userInputRequestQuestions(row.projectedItem.item), messages)
     : null;
   const answerPreview = history?.preview;
->>>>>>> theirs
   const accessiblePreview = [previewText, answerPreview].filter(Boolean).join(": ");
   const displayText =
     readTitle ?? row.groupStandIn?.label ?? workEntryRowLabel(row.workEntry, expanded, messages);
@@ -1431,25 +1413,10 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                 />
               )}
             </WorkLogIconSlot>
-<<<<<<< ours
             {answerPreview ? (
               // Question and answer truncate side by side, so a long question can't hide it.
               <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
-||||||| base
-            <WorkLogLabel
-              tone={isUsageLimit ? "warning" : iconIsDestructive ? "danger" : "default"}
-            >
-              {displayText}
-              {answerPreview ? (
-=======
-            {answerPreview ? (
-              <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
-                <Text numberOfLines={1} className="shrink text-sm text-foreground-muted">
-                  {displayText}
-                </Text>
->>>>>>> theirs
                 <Text
-<<<<<<< ours
                   selectable={false}
                   numberOfLines={1}
                   className="min-w-0 shrink text-sm text-foreground-muted"
@@ -1474,35 +1441,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                 {displayText}
               </WorkLogLabel>
             )}
-||||||| base
-                  className={
-                    !expanded &&
-                    row.workEntry.questionAnswer &&
-                    hasQuestionAnswer(row.workEntry.questionAnswer)
-                      ? "text-foreground"
-                      : "text-foreground-muted"
-                  }
-                >{`  ${answerPreview}`}</Text>
-              ) : null}
-            </WorkLogLabel>
-=======
-                  numberOfLines={1}
-                  className={cn(
-                    "max-w-[50%] text-sm",
-                    expanded ? "text-foreground-muted" : "text-foreground",
-                  )}
-                >
-                  {answerPreview}
-                </Text>
-              </View>
-            ) : (
-              <WorkLogLabel
-                tone={isUsageLimit ? "warning" : iconIsDestructive ? "danger" : "default"}
-              >
-                {displayText}
-              </WorkLogLabel>
-            )}
->>>>>>> theirs
           </>
         )}
 

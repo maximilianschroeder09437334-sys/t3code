@@ -12,14 +12,8 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { useThreadSearchHistory } from "./useThreadSearchHistory";
 
-<<<<<<< ours
 import { useDelegatedUnderParent, useProjects } from "../../state/entities";
-||||||| base
-import { useProjects } from "../../state/entities";
-=======
-import { useProjects } from "../../state/entities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
->>>>>>> theirs
 import {
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,

@@ -301,15 +301,8 @@ export function startThreadNotifications(
           children: m(msg("Open thread")),
           onClick: () => {
             toastManager.close(toastId);
-<<<<<<< HEAD
-            openTarget();
-=======
             if (revealThreadPopout(threadRef)) return;
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+            openTarget();
           },
         },
       });
@@ -454,14 +447,9 @@ export function startThreadNotifications(
     const now = Date.now();
     for (const [prior, state] of changed) {
       entry.gate.observe(state.thread.id, prior, state, {
-<<<<<<< HEAD
         archived: state.thread.archivedAt !== null || state.thread.settledOverride === "settled",
-        quiet: state.raw.latestRunStopRequested === true,
-=======
-        archived: state.thread.archivedAt !== null,
         quiet:
           state.raw.latestRunStopRequested === true || !inProjectScope(environmentId, state.thread),
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }

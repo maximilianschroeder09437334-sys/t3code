@@ -1629,13 +1629,13 @@ function ThreadRouteContent(
       />
       <ThreadScreenBinding
         header={
-<<<<<<< ours
           <>
             {props.inspectorPresentation ? null : (
               <ThreadRouteHeader
                 title={selectedThread.title}
                 project={selectedThreadProject}
                 statusLabel={threadStatusLabel}
+                statusAccent={syncingMessages}
                 environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
                 originLabel={headerOriginLabel}
                 contextUsage={
@@ -1648,6 +1648,7 @@ function ThreadRouteContent(
                 }
                 contextPercentage={activeContextUsage?.usedPercentage ?? null}
                 gitControls={threadGitControlProps}
+                activityMenu={activityMenu}
                 hasThreadCwd={selectedThreadCwd !== null}
                 cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
                 inspectorMode={inspectorMode}
@@ -1849,41 +1850,6 @@ function ThreadRouteContent(
               </View>
             ) : null}
           </>
-||||||| base
-          props.inspectorPresentation ? null : (
-            <ThreadRouteHeader
-              title={selectedThread.title}
-              project={selectedThreadProject}
-              statusLabel={threadStatusLabel}
-              environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
-              originLabel={headerOriginLabel}
-              gitControls={threadGitControlProps}
-              hasThreadCwd={selectedThreadCwd !== null}
-              cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
-              inspectorMode={inspectorMode}
-              onOpenFilesInspector={handleOpenFilesInspector}
-              onReturnToThread={props.onReturnToThread}
-            />
-          )
-=======
-          props.inspectorPresentation ? null : (
-            <ThreadRouteHeader
-              title={selectedThread.title}
-              project={selectedThreadProject}
-              statusLabel={threadStatusLabel}
-              statusAccent={syncingMessages}
-              environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
-              originLabel={headerOriginLabel}
-              gitControls={threadGitControlProps}
-              activityMenu={activityMenu}
-              hasThreadCwd={selectedThreadCwd !== null}
-              cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
-              inspectorMode={inspectorMode}
-              onOpenFilesInspector={handleOpenFilesInspector}
-              onReturnToThread={props.onReturnToThread}
-            />
-          )
->>>>>>> theirs
         }
         canOperateThread={canOperateThread}
         selectedThread={selectedThreadWithDraftSettings ?? selectedThread}

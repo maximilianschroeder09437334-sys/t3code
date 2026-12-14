@@ -469,16 +469,12 @@ function HtmlRenderDocumentFrame(props: HtmlRenderDocumentProps) {
       props.onContentHeight?.(height);
       return;
     }
-<<<<<<< HEAD
     const pageState = readHtmlRenderPageState(event.data);
     if (pageState !== undefined) {
       if (props.stateKey !== undefined) writeHtmlPageState(props.stateKey, pageState);
       return;
     }
-    if (document.activeElement !== frame) return;
-=======
     if (frame.ownerDocument.activeElement !== frame) return;
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
     const key = readHtmlRenderKeyDown(event.data);
     // Escape does not grant transient user activation.
     if (key?.key === "Escape") {

@@ -404,15 +404,12 @@ function PoolWindowRow({
             onPress={() => openAccount(account)}
             className={wide ? "h-9 min-w-0 flex-1 rounded-md" : "h-7 min-w-0 flex-1 rounded-md"}
           >
-<<<<<<< ours
-            <SegmentPaceGap account={account} window={window} now={now} timeLeft={timeLeft}>
-||||||| base
-            <PaceGap timeLeft={timeLeft}>
-=======
-            <PaceGap
+            <SegmentPaceGap
+              account={account}
+              window={window}
+              now={now}
               timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
             >
->>>>>>> theirs
               <View className="absolute inset-0 rounded-md bg-subtle" />
               <View className="absolute inset-0 overflow-hidden rounded-md">
                 <AccountSegment
@@ -489,15 +486,9 @@ function PoolWindowRow({
       {pool.columns.map(({ account, window }, index) => {
         if (!window) return null;
         const segmentColor = normalizeProviderAccentColor(account.accentColor) ?? color;
-<<<<<<< ours
-        const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
-||||||| base
-        const credits = account.limits.resetCredits?.availableCount ?? 0;
-=======
         const remaining = remainingPercent(window);
         const used = usageLimitDisplayPercent(remaining, true);
-        const credits = account.limits.resetCredits?.availableCount ?? 0;
->>>>>>> theirs
+        const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
         const reset = resetLabels(window, now, m);
         const resetsIn = reset?.full;
         return (
@@ -691,29 +682,10 @@ export function UsageLimitsSection({
         </View>
       ))}
       {pools.map((pool) => {
-<<<<<<< ours
         const windows = displayLimitWindows(pool).filter(
           (window) => window.kind !== "session" || fiveHourActive,
         );
         if (windows.length === 0) return null;
-        return (
-          <Fragment key={pool.driver}>
-            <View className="gap-3">
-              <View className="flex-row items-center gap-2 px-1">
-                <ProviderIcon provider={pool.driver} size={18} />
-                <Text className="text-base font-t3-medium text-foreground">
-                  {providerClients.get(pool.driver)?.label ?? pool.driver}
-||||||| base
-        const windows = displayLimitWindows(pool);
-        return (
-          <Fragment key={pool.driver}>
-            <View className="gap-3">
-              <View className="flex-row items-center gap-2 px-1">
-                <ProviderIcon provider={pool.driver} size={18} />
-                <Text className="text-base font-t3-medium text-foreground">
-                  {providerClients.get(pool.driver)?.label ?? pool.driver}
-=======
-        const windows = displayLimitWindows(pool);
         const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
         const provider = providerClients.get(pool.driver)?.label ?? pool.driver;
         const account = single && accountName(single, m);
@@ -733,7 +705,6 @@ export function UsageLimitsSection({
               {account && account !== provider ? (
                 <Text numberOfLines={1} className="text-sm text-foreground-muted">
                   {account}
->>>>>>> theirs
                 </Text>
               ) : null}
             </View>

@@ -418,14 +418,10 @@ function SegmentTriggers({
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceRemainingPercent(window, now);
-<<<<<<< HEAD
-  const [segmentRef, paceMark] = usePaceMark(timeLeft);
-  const marker = resetMarkerFor(window, plan, account.limits.resetCredits, now);
-=======
   const [segmentRef, paceMark] = usePaceMark(
     timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
   );
->>>>>>> 9399eccfe4076de1f74151ce0f837a3a05ff8f28
+  const marker = resetMarkerFor(window, plan, account.limits.resetCredits, now);
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
   const refillIn = formatResetsIn(window, now, m, "refill");
