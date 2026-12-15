@@ -62,7 +62,6 @@ import {
   OPENCODE_PROVIDER,
 } from "./adapter.ts";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
-import type { LocalModelLauncher } from "./localModelLauncher.ts";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import { type LocalModelLauncher, makeLocalModelLauncher } from "./localModelLauncher.ts";
 
@@ -373,6 +372,11 @@ const makeStubLocalModelLauncher = Effect.fnUntraced(function* (mode: string, ou
     ],
     providers: ["localqwen"],
     leaseMinutes: 180,
+    releaseGraceSeconds: 0,
+    healthUrl: "",
+    healthCheckSeconds: 30,
+    failedChecksBeforeRestart: 2,
+    maxRestartsPerTurn: 2,
     spawner: ChildProcessSpawner.make((command) => {
       if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
       const args = command.args.slice(3).map(String);

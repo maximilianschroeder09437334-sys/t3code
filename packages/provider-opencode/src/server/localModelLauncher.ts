@@ -157,6 +157,11 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
     );
   // Releases waiting out their grace period; a newer release or an acquire replaces the token.
   const scheduledReleases = new Map<string, symbol>();
+  type Lease = { readonly owner: string; readonly threadId: string; readonly task: string };
+  // Held leases renew at half their TTL, so a turn, subagent, or question that outlasts the TTL
+  // keeps its slot. The token ends a renewal loop once its lease is released. Declared before the
+  // finalizer below so a failed setup can still close the scope cleanly.
+  const renewals = new Map<string, { readonly token: symbol; lease: Lease }>();
   // A lease left behind outlives T3 for its whole TTL, so shutdown releases what is still waiting.
   yield* Effect.addFinalizer(() =>
     Effect.forEach(Array.from(scheduledReleases.keys()), runRelease, {
@@ -175,7 +180,6 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
   const healthCheckInterval = Duration.seconds(input.healthCheckSeconds);
   const checkHealth = input.checkHealth ?? answers;
 
-  type Lease = { readonly owner: string; readonly threadId: string; readonly task: string };
   const runAcquire = ({ owner, threadId, task }: Lease) =>
     enqueue(
       threadId,
@@ -201,9 +205,6 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
         ),
       ),
     );
-  // Held leases renew at half their TTL, so a turn, subagent, or question that outlasts the TTL
-  // keeps its slot. The token ends a renewal loop once its lease is released.
-  const renewals = new Map<string, { readonly token: symbol; lease: Lease }>();
   const renewEvery = Duration.minutes(input.leaseMinutes / 2);
   const keepRenewing = (lease: Lease) =>
     Effect.suspend(() => {
