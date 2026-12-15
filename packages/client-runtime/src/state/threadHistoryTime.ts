@@ -140,7 +140,16 @@ export function formatThreadHistoryLabel(
   timeZone?: string,
   resolve: M = mFallback,
 ): string | null {
-  const time = resolveThreadHistoryTime(thread);
+  return formatHistoryTimeLabel(resolveThreadHistoryTime(thread), now, timeZone, resolve);
+}
+
+/** The same label from an already resolved history time (e.g. a header predecessor entry). */
+export function formatHistoryTimeLabel(
+  time: ThreadHistoryTime,
+  now: string,
+  timeZone?: string,
+  resolve: M = mFallback,
+): string | null {
   if (time.at === null) return null;
   const when = formatHistoryDateTime(time.at, now, timeZone, resolve);
   if (time.kind === "handedOff") return resolve(msg`Handed off ${{ when }}`);

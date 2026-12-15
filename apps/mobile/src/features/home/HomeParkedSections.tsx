@@ -1,10 +1,13 @@
 import {
   homeChainEntryLabel,
   homeSettledTotal,
-  formatHomeParkedTime,
   HOME_SETTLED_PAGE_SIZE,
   type HomeParkedThreads,
 } from "@t3tools/client-runtime/state/homeDashboard";
+import {
+  formatSnoozeTimes,
+  formatThreadHistoryLabel,
+} from "@t3tools/client-runtime/state/threadHistoryTime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 import { useState } from "react";
@@ -123,6 +126,11 @@ function ParkedGroup(props: {
             const predecessors =
               props.predecessorsByKey.get(scopedThreadKey(thread.environmentId, thread.id)) ?? [];
             const chainOpen = chainOpenKeys.has(threadKey);
+            // D578: a snoozed row says when it last did anything and, separately, when it wakes.
+            const snoozeTimes =
+              props.kind === "snoozed"
+                ? formatSnoozeTimes(thread, props.now, undefined, resolveMessage)
+                : null;
             return (
               <View key={threadKey}>
                 <HomeThreadActionMenu
@@ -191,11 +199,22 @@ function ParkedGroup(props: {
                     <Text numberOfLines={1} className="text-xs text-foreground-muted">
                       {[
                         props.projectNames.get(`${thread.environmentId}:${thread.projectId}`),
-                        formatHomeParkedTime(thread, props.kind, props.now),
+                        snoozeTimes !== null
+                          ? snoozeTimes.lastActive
+                          : formatThreadHistoryLabel(thread, props.now, undefined, resolveMessage),
                       ]
                         .filter(Boolean)
                         .join(" · ")}
                     </Text>
+                    {snoozeTimes !== null ? (
+                      <Text
+                        numberOfLines={1}
+                        className="text-xs text-foreground-muted"
+                        testID="home-parked-wakes"
+                      >
+                        {snoozeTimes.wakes}
+                      </Text>
+                    ) : null}
                     {props.kind === "snoozed" ? (
                       <ParkedPrBadge thread={thread} onOpen={props.onOpenPullRequests} />
                     ) : null}
@@ -210,7 +229,17 @@ function ParkedGroup(props: {
                         className="ml-6 px-3 py-1.5 active:opacity-70"
                       >
                         <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                          {homeChainEntryLabel(previous, resolveMessage).text}
+                          {[
+                            homeChainEntryLabel(previous, resolveMessage).text,
+                            formatThreadHistoryLabel(
+                              previous,
+                              props.now,
+                              undefined,
+                              resolveMessage,
+                            ),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </Text>
                       </Pressable>
                     ))

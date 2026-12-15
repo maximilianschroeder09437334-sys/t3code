@@ -29,6 +29,11 @@ import {
 } from "@t3tools/client-runtime/state/thread-sort";
 import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import {
+  formatThreadHistoryLabel,
+  sortThreadsByHistory,
+  type ThreadHistoryTimeInput,
+} from "@t3tools/client-runtime/state/threadHistoryTime";
+import {
   formatWorkingDurationLabel,
   resolveThreadProviderStack,
   threadHeldLabel,
@@ -732,19 +737,26 @@ function WaitingOnStatusButton(props: {
   );
 }
 
-export interface SidebarChainPredecessor {
+export interface SidebarChainPredecessor extends ThreadHistoryTimeInput {
   readonly environmentId: EnvironmentId;
   readonly id: ThreadId;
   readonly title: string;
 }
 
-/** A successor chain is one row: its earlier threads fold under the head until the chevron opens them. */
+/**
+ * A successor chain is one row: its earlier threads fold under the head until the chevron opens
+ * them, newest finish first, each with its date and time (D578).
+ */
 function SidebarChainPredecessors(props: {
   predecessors: ReadonlyArray<SidebarChainPredecessor>;
   onOpen: (threadRef: ScopedThreadRef) => void;
 }) {
   const [open, setOpen] = useState(false);
   const count = props.predecessors.length;
+  const nowMinute = useNowMinute();
+  const m = useMessages();
+  const now = `${nowMinute}:00.000Z`;
+  const ordered = sortThreadsByHistory(props.predecessors);
   return (
     <div className="pl-3 text-2xs text-muted-foreground" data-testid="sidebar-chain-predecessors">
       <button
@@ -759,17 +771,28 @@ function SidebarChainPredecessors(props: {
       </button>
       {open ? (
         <ul className="ml-2 border-l border-border/70 pl-2">
-          {props.predecessors.map((previous) => (
-            <li key={previous.id}>
-              <button
-                type="button"
-                className="block w-full truncate py-0.5 text-left hover:text-foreground"
-                onClick={() => props.onOpen(scopeThreadRef(previous.environmentId, previous.id))}
-              >
-                {previous.title}
-              </button>
-            </li>
-          ))}
+          {ordered.map((previous) => {
+            const when = formatThreadHistoryLabel(previous, now, undefined, m);
+            return (
+              <li key={previous.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-baseline gap-2 py-0.5 text-left hover:text-foreground"
+                  onClick={() => props.onOpen(scopeThreadRef(previous.environmentId, previous.id))}
+                >
+                  <span className="min-w-0 flex-1 truncate">{previous.title}</span>
+                  {when !== null ? (
+                    <span
+                      className="shrink-0 text-muted-foreground/70"
+                      data-testid="sidebar-chain-predecessor-time"
+                    >
+                      {when}
+                    </span>
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </div>

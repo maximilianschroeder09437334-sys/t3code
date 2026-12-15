@@ -28,8 +28,7 @@ import {
   runAfterModalDismiss,
 } from "./threadHeader.logic";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { homeChainEntryText } from "@t3tools/client-runtime/state/homeDashboard";
-import { NO_PREDECESSORS_LABEL } from "@t3tools/client-runtime/state/thread-predecessors";
+import { ThreadPredecessorSheetList } from "./ThreadPredecessorSheetList";
 import { useSideChats, useThreadPredecessors, useThreadShell } from "../../state/entities";
 import { Menu } from "../../components/ui/Menu";
 import { appBarMenuItemsFromActions } from "../../components/ui/menuActionItems";
@@ -533,25 +532,19 @@ export function ThreadHeader(props: {
               </View>
             </>
           ) : sheet === "predecessors" ? (
-            predecessors.length === 0 ? (
-              <AppText className="px-4 py-6 text-center text-sm text-foreground-muted">
-                {NO_PREDECESSORS_LABEL}
-              </AppText>
-            ) : (
-              predecessors.map((entry) =>
-                surfaceRow(
-                  homeChainEntryText(entry.title, entry.finishing, resolveMessage),
-                  "bubble.left",
-                  () => {
-                    dismiss();
-                    openLinkedThread({
-                      environmentId: String(entry.environmentId),
-                      threadId: String(entry.threadId),
-                    });
-                  },
-                ),
-              )
-            )
+            <ThreadPredecessorSheetList
+              predecessors={predecessors}
+              renderRow={(label, detail, onPress) =>
+                surfaceRow(label, "bubble.left", onPress, detail)
+              }
+              onPick={(entry) => {
+                dismiss();
+                openLinkedThread({
+                  environmentId: String(entry.environmentId),
+                  threadId: String(entry.threadId),
+                });
+              }}
+            />
           ) : sheet === "surface-list" ? (
             <>
               {surfaceRow("Thread details", "list.number", () => setSheet("details"))}

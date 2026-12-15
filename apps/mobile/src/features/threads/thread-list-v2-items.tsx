@@ -47,6 +47,7 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react-native";
+import { ThreadChainPredecessorRows } from "./ThreadChainPredecessorRows";
 import {
   memo,
   useCallback,
@@ -2732,20 +2733,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             {chainPredecessors.length + 1} threads
           </Text>
         </Pressable>
-        {props.chainOpen === true
-          ? chainPredecessors.map((previous) => (
-              <Pressable
-                key={previous.id}
-                accessibilityRole="button"
-                onPress={() => props.onSelectThread(previous)}
-                className="px-2 py-1.5 active:opacity-70"
-              >
-                <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                  {previous.title}
-                </Text>
-              </Pressable>
-            ))
-          : null}
+        {props.chainOpen === true ? (
+          <ThreadChainPredecessorRows
+            predecessors={chainPredecessors}
+            onSelectThread={props.onSelectThread}
+          />
+        ) : null}
       </View>
     ) : null;
 

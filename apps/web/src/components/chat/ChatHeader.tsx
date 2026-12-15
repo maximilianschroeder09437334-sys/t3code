@@ -16,9 +16,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
-import { NO_PREDECESSORS_LABEL } from "@t3tools/client-runtime/state/thread-predecessors";
-import { homeChainEntryText } from "@t3tools/client-runtime/state/homeDashboard";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { ThreadPredecessorList } from "./ThreadPredecessorList";
+import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, HomeIcon } from "lucide-react";
 import {
   memo,
@@ -225,7 +224,6 @@ export const ChatHeader = memo(function ChatHeader({
     });
   };
   const predecessors = useThreadPredecessors(isServerThread ? activeThreadRef : null);
-  const resolveMessage = useMessages();
   const [predecessorsOpenFor, setPredecessorsOpenFor] = useState<string | null>(null);
   const activeThreadKey = `${activeThreadEnvironmentId}:${activeThreadId}`;
   // Tied to the thread it opened for, so it closes itself when the header moves to another thread.
@@ -450,26 +448,13 @@ export const ChatHeader = memo(function ChatHeader({
                 padding="compact"
                 data-testid="thread-predecessors-popover"
               >
-                <ul aria-label={gt`Earlier threads`} className="flex w-full flex-col text-sm">
-                  {predecessors.length === 0 ? (
-                    <li className="px-1 py-1 text-muted-foreground">{NO_PREDECESSORS_LABEL}</li>
-                  ) : (
-                    predecessors.map((entry) => (
-                      <li key={entry.threadId}>
-                        <button
-                          type="button"
-                          className="block w-full truncate rounded-sm px-1 py-1 text-left hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                          onClick={() => {
-                            setPredecessorsOpenFor(null);
-                            onOpenThread(entry.threadId);
-                          }}
-                        >
-                          {homeChainEntryText(entry.title, entry.finishing, resolveMessage)}
-                        </button>
-                      </li>
-                    ))
-                  )}
-                </ul>
+                <ThreadPredecessorList
+                  predecessors={predecessors}
+                  onPick={(threadId) => {
+                    setPredecessorsOpenFor(null);
+                    onOpenThread(threadId);
+                  }}
+                />
               </PopoverPopup>
             </Popover>
           ) : null}

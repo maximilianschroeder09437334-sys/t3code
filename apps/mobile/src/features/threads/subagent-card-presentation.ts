@@ -1,4 +1,5 @@
 import { isActiveSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
+import { formatSubagentHistoryTime } from "@t3tools/client-runtime/state/threadHistoryTime";
 import type { OrchestrationV2Subagent } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
@@ -21,4 +22,21 @@ export function subagentCardElapsed(
   );
   const duration = (live ? nowMs : Math.max(...ends)) - Math.min(...starts);
   return duration > 0 ? formatDuration(duration, resolve) : null;
+}
+
+/** When a subagent finished (or started, while it runs) as a 12-hour date and time (D578). */
+export function subagentCardHistoryTime(
+  agent: Pick<OrchestrationV2Subagent, "startedAt" | "completedAt">,
+  nowMs: number,
+  resolve: MessageResolver = m,
+): string | null {
+  return formatSubagentHistoryTime(
+    {
+      startedAt: agent.startedAt ? DateTime.formatIso(agent.startedAt) : null,
+      completedAt: agent.completedAt ? DateTime.formatIso(agent.completedAt) : null,
+    },
+    new Date(nowMs).toISOString(),
+    undefined,
+    resolve,
+  );
 }

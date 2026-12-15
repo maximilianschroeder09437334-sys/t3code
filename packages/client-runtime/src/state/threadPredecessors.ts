@@ -5,7 +5,11 @@ import { parseThreadKey, threadKey } from "./entities.ts";
 
 import { homeChainEntryLabel } from "./homeDashboard.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
-import { sortThreadsByHistory } from "./threadHistoryTime.ts";
+import {
+  resolveThreadHistoryTime,
+  sortThreadsByHistory,
+  type ThreadHistoryTime,
+} from "./threadHistoryTime.ts";
 import { resolveThreadPredecessors } from "./threadSupersession.ts";
 
 /** Shown by a predecessors list that has no entries. */
@@ -18,6 +22,8 @@ export interface ThreadPredecessorEntry {
   readonly title: string;
   /** English. Headers translate at render with `homeChainEntryText`. */
   readonly text: string;
+  /** When it handed off or finished (D578); headers format it with `formatHistoryTimeLabel`. */
+  readonly history: ThreadHistoryTime;
 }
 
 /** The thread header's predecessors list: nearest first, text from the Home chain entry label. */
@@ -31,7 +37,21 @@ export function threadPredecessorEntries(
     threadId: previous.id,
     title: previous.title,
     ...homeChainEntryLabel(previous),
+    history: resolveThreadHistoryTime(previous),
   }));
+}
+
+/** Above this many earlier threads the pickers get a title filter, so an old one is easy to find. */
+export const PREDECESSOR_FILTER_MIN = 8;
+
+/** Case-insensitive title match; an empty query keeps every entry. */
+export function filterPredecessorEntries(
+  entries: ReadonlyArray<ThreadPredecessorEntry>,
+  query: string,
+): ReadonlyArray<ThreadPredecessorEntry> {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return entries;
+  return entries.filter((entry) => entry.title.toLowerCase().includes(needle));
 }
 
 const EMPTY_ENTRIES: ReadonlyArray<ThreadPredecessorEntry> = [];
@@ -47,7 +67,9 @@ function sameEntries(
         entry.environmentId === right[index]?.environmentId &&
         entry.threadId === right[index]?.threadId &&
         entry.finishing === right[index]?.finishing &&
-        entry.text === right[index]?.text,
+        entry.text === right[index]?.text &&
+        entry.history.kind === right[index]?.history.kind &&
+        entry.history.at === right[index]?.history.at,
     )
   );
 }

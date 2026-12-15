@@ -1,7 +1,7 @@
 import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
 import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { AgentElapsed } from "./AgentElapsed";
+import { AgentElapsed, AgentHistoryTime } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
 import { use, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
@@ -567,6 +567,7 @@ function SubagentTimelineLink(props: {
           </>
         ) : (
           <>
+            <AgentHistoryTime agent={timing} />
             <AgentElapsed agent={timing} />
             {failed ? (
               <XIcon aria-hidden className="size-3.5 text-destructive" />

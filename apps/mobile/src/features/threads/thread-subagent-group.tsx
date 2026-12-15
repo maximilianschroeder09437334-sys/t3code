@@ -8,7 +8,7 @@ import type { EnvironmentId, OrchestrationV2TurnItem } from "@t3tools/contracts"
 import { AppText as Text } from "../../components/ui/AppText";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import { environmentThreadDetails } from "../../state/threads";
-import { subagentCardElapsed } from "./subagent-card-presentation";
+import { subagentCardElapsed, subagentCardHistoryTime } from "./subagent-card-presentation";
 import { SubagentProviderMark, useSubagentProvider } from "./SubagentRow";
 import { SubagentStatusDot } from "./SubagentStatusDot";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation";
@@ -27,9 +27,15 @@ function AgentMark({ environmentId, item }: { environmentId: EnvironmentId; item
 
 function AgentElapsed({ agent }: { agent: SubagentItem }) {
   const nowMs = useVisibleSecondClock(isActiveSubagentStatus(agent.status));
-  const elapsed = subagentCardElapsed([agent], nowMs, useMessages());
-  return elapsed ? (
-    <Text className="text-xs tabular-nums text-foreground-muted">{elapsed}</Text>
+  const resolveMessage = useMessages();
+  const elapsed = subagentCardElapsed([agent], nowMs, resolveMessage);
+  // D578: each child row says when it finished, next to how long it ran.
+  const when = subagentCardHistoryTime(agent, nowMs, resolveMessage);
+  const text = [when, elapsed].filter(Boolean).join(" · ");
+  return text ? (
+    <Text numberOfLines={1} className="text-xs tabular-nums text-foreground-muted">
+      {text}
+    </Text>
   ) : null;
 }
 
