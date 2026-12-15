@@ -1816,9 +1816,6 @@ export class CodexAppServerClientFactory extends Context.Service<
   CodexAppServerClientFactoryShape
 >()("t3/orchestration-v2/Adapters/CodexAdapterV2/CodexAppServerClientFactory") {}
 
-export const CODEX_ASYNC_QUESTIONS_DISABLED_INSTRUCTIONS =
-  "To ask the user a question, use request_user_input, which waits for the answer; if it is not available, ask in your reply. Never call request_user_input_async; this client has disabled it.";
-
 /** MCP startup grace in milliseconds; the 1 s default excludes cold npx/uvx servers from the first model request. */
 export const CODEX_THREAD_CONFIG = {
   "tools.update_plan.enabled": true,
@@ -1826,10 +1823,6 @@ export const CODEX_THREAD_CONFIG = {
   // Tool calls stop waiting on the detailed reasoning summary. Codex applies it only to its
   // built-in OpenAI provider and sends each summary section whole, not as token deltas.
   "features.concurrent_reasoning_summaries": true,
-  // D590: no Codex setting turns off only request_user_input_async (the model catalog adds it;
-  // tools.experimental_request_user_input also drops the blocking card), so an instruction
-  // disables it. The async handling below stays for a model that still calls it.
-  developer_instructions: CODEX_ASYNC_QUESTIONS_DISABLED_INSTRUCTIONS,
 } as const;
 
 // Codex compacts beside the turn and swaps the result in at a step boundary, keeping what came
