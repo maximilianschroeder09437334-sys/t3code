@@ -32,6 +32,7 @@ import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
+import * as SteerEnvelopes from "./SteerEnvelopes.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 
 const threadId = ThreadId.make("thread:control-reads");
@@ -404,6 +405,7 @@ it.effect.each(storageCases)(
                 layerSessions,
                 layerEvents,
                 McpAppModelContext.layerEmpty,
+                SteerEnvelopes.layer,
                 IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
               ),
             ),
