@@ -21,6 +21,7 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   CircleCheckIcon,
+  MessageSquareDotIcon,
   CircleStopIcon,
   Clock3Icon,
   FolderIcon,
@@ -827,16 +828,18 @@ function HomeRowCard({
                   Date.parse(thread.lastVisitedAt) >=
                     Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt))
               ? "text-muted-foreground"
-              : "text-success";
+              : "text-foreground";
   const TimeIcon = waiting
     ? WaitingStatusIcon
     : row.section === "needs"
       ? Clock3Icon
       : stopped || status === "failed"
         ? CircleStopIcon
-        : row.section === "done" || row.section === "wrapped"
+        : row.section === "wrapped"
           ? CircleCheckIcon
-          : LoaderCircleIcon;
+          : row.section === "done"
+            ? MessageSquareDotIcon
+            : LoaderCircleIcon;
   const heldLabel = threadHeldLabel(thread);
   const title = thread.title || "New thread";
   const stepProgress = row.section === "running" ? homeStepProgress(thread) : null;
