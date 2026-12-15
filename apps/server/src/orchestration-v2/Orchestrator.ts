@@ -19488,12 +19488,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       taskId: task.transferredTo!.taskId,
     }));
     // An anchor an earlier takeover made moved with this one and left no record on the predecessor.
-    const continuedBy = (yield* projectionStore.getThread(predecessorThreadId)).continuedBy;
-    const successorId = continuedBy?.threadId;
-    const effectiveAt =
-      continuedBy?.state === "effective" && continuedBy.effectiveAt !== undefined
-        ? DateTime.toEpochMillis(continuedBy.effectiveAt)
-        : null;
+    // The child's ownership (this transfer, this anchor id) identifies it. Not its startedAt: a
+    // moved anchor keeps when the child's work really started (D579), not this commit's time.
+    const successorId = (yield* projectionStore.getThread(predecessorThreadId)).continuedBy
+      ?.threadId;
     if (successorId !== undefined) {
       const { subagents: held } = yield* projectionStore.getThreadRecords(successorId, [
         "subagents",
@@ -19502,10 +19500,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (
           task.childThreadId === null ||
           task.origin !== "app_owned" ||
-          current.has(task.childThreadId) ||
-          // The takeover stamped every anchor it wrote with its own commit time.
-          (effectiveAt !== null &&
-            (task.startedAt === null || DateTime.toEpochMillis(task.startedAt) !== effectiveAt))
+          current.has(task.childThreadId)
         )
           continue;
         const child = yield* projectionStore

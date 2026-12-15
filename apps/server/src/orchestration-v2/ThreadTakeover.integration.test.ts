@@ -3797,6 +3797,8 @@ it.layer(layerAutoTest)(
         const { predecessor: a, successor: b, child } = yield* setupAuto("mv1");
         const c = ThreadId.make("mv1-c");
         yield* seedThread({ threadId: c, projectId: ProjectId.make("mv1-project"), launchedBy: b });
+        // The child started before the handoffs, so its anchor's startedAt is not a commit time.
+        yield* TestClock.adjust("1 second");
         assert.isTrue((yield* takeover(a, b)).ok);
         const anchorId = String((yield* thread(child)).ownership!.anchorTaskId);
         assert.deepEqual(yield* anchorRows(b), {
@@ -3821,6 +3823,7 @@ it.layer(layerAutoTest)(
           ]);
         // The result B and C report is repeatable: a second call answers the same.
         const repeated = yield* takeover(b, c);
+        assert.isTrue(repeated.ok);
         if (repeated.ok)
           assert.deepEqual(repeated.result.migrated, [
             { childThreadId: child, taskId: NodeId.make(anchorId) },
@@ -3879,11 +3882,18 @@ it.layer(layerAutoTest)(
           taskId: received.id,
           observedByRunId: (yield* orchestrator.getThreadProjection(b)).runs[0]!.id,
         });
+        // The second handoff comes later: the finished child must not take its time (D579).
+        yield* TestClock.adjust("1 second");
         assert.isTrue((yield* takeover(b, c)).ok);
         const settled = (yield* orchestrator.getThreadProjection(c)).subagents.find(
           (task) => task.childThreadId === child,
         )!;
         assert.equal(settled.completionDelivery?.state, "disposed");
+        // Finished, not current work: same status, start and finish as on B, so it sorts by its
+        // real finish and reads its real date on C.
+        assert.equal(settled.status, received.status);
+        assert.deepEqual(settled.startedAt, received.startedAt);
+        assert.deepEqual(settled.completedAt, received.completedAt);
         const toC = Effect.map(
           orchestrator.getThreadProjection(child),
           (projection) =>
