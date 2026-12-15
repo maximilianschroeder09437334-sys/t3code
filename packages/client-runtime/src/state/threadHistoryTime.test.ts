@@ -115,5 +115,15 @@ describe("threadHistoryTime", () => {
       formatSnoozeTimes(shell("i", { latestUserMessageAt: "2026-12-15T12:10:00.000Z" }), now, zone)
         .wakes,
     ).toBe("Wakes: no time set");
+    expect(
+      formatSnoozeTimes(
+        shell("forever", {
+          latestUserMessageAt: "2026-12-15T12:10:00.000Z",
+          snoozedUntil: "9999-12-31T23:59:59.000Z",
+        }),
+        now,
+        zone,
+      ),
+    ).toEqual({ lastActive: "Last active Today 1:10 PM", wakes: "Snoozed indefinitely" });
   });
 });
