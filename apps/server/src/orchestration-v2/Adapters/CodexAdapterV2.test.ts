@@ -2535,6 +2535,14 @@ describe("CodexAdapterV2 compaction, hooks, audio, effort & thread resume", () =
         };
         assert.equal(threadStart.config?.["model_reasoning_effort"], "medium");
         assert.notProperty(threadStart.config, "features.async_compaction");
+        // D590: the async question route is turned off by instruction; the normal card stays on.
+        assert.include(
+          String(threadStart.config?.["developer_instructions"]),
+          "Never call request_user_input_async",
+        );
+        assert.notProperty(threadStart.config, "features.default_mode_request_user_input");
+        assert.notProperty(threadStart.config, "tools.experimental_request_user_input");
+        assert.notProperty(threadStart.config, "features.defer_async_user_messaging");
         yield* thread.turn("work");
         const turnStart = controller.requests().find((r) => r.method === "turn/start")?.params as {
           readonly effort?: string;
