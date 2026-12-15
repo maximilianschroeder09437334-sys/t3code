@@ -1,4 +1,6 @@
 {
+  "529c1b535d4d01d6": "replied",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
   "6cd82d178109829d": "Snoozed indefinitely",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
@@ -8140,7 +8142,6 @@
   "900bcb327a8c1247": "P3 · When you have time",
   "69f6b1d115463a4b": "nothing waits on these",
   "d54ffce850ba18fb": ["failed: ", ["error"]],
-  "f01b66211bbeb26b": "finished",
   "06620430d521eda4": "checklist done",
   "12ebc88b678d7a97": "Issues cannot be browsed for this host yet.",
   "bee6095ec0820dd2": "Not connected. Add your personal API key to list its issues.",
@@ -11766,7 +11767,6 @@
   ],
   "f1e5c1be1ac92361": "Approve",
   "b327c37cdee25461": ["Checklist, ", ["openChecklistCount"], " open"],
-  "9f8fdeb58139055f": "Finished, not looked at",
   "4b261a8abd2ea3c0": "Features in progress",
   "583e5a7826328208": "Wrapped up",
   "70130c3d39a795b0": "Mark as read",

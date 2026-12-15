@@ -136,14 +136,14 @@ import { formatThreadHistoryLabel } from "@t3tools/client-runtime/state/threadHi
 const sectionColor: Record<HomeDashboardSection, string> = {
   needs: "text-warning-foreground",
   waiting: "text-foreground-muted",
-  done: "text-adaptive-emerald-600-400",
+  done: "text-foreground",
   wrapped: "text-foreground-muted",
   running: "text-adaptive-sky-600-400",
 };
 
 const blockColor: Record<HomeOnePageSection, string> = {
   needs: "text-warning-foreground",
-  finished: "text-adaptive-emerald-600-400",
+  finished: "text-foreground",
   progress: "text-adaptive-sky-600-400",
   running: "text-adaptive-sky-600-400",
   wrapped: "text-foreground-muted",

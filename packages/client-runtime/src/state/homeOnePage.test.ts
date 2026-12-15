@@ -327,7 +327,7 @@ describe("deriveHomeSinceFeed", () => {
     });
     expect(feed.map((entry) => [entry.kind, entry.title, entry.detail])).toEqual([
       ["failed", "failed", "failed: signing timed out"],
-      ["finished", "finished", "finished"],
+      ["finished", "finished", "replied"],
       ["merged", "fix: drafts", "merged"],
       ["checklist", "item 1", "checklist done"],
     ]);

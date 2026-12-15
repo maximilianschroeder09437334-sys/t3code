@@ -1,4 +1,6 @@
 {
+  "529c1b535d4d01d6": "replied",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
   "6cd82d178109829d": "Snoozed indefinitely",
   "1cddd78588e82fc5": "Chattar",
   "b6bcd5a674924f68": "Pull requests",
@@ -8216,7 +8218,6 @@
   "900bcb327a8c1247": "P3 · När du har tid",
   "69f6b1d115463a4b": "inget väntar på de här",
   "d54ffce850ba18fb": ["misslyckades: ", ["error"]],
-  "f01b66211bbeb26b": "klar",
   "06620430d521eda4": "checklistan klar",
   "12ebc88b678d7a97": "Det går inte att bläddra bland ärenden för den här värden än.",
   "bee6095ec0820dd2": "Inte ansluten. Lägg till din personliga API-nyckel för att lista dess ärenden.",
@@ -11870,7 +11871,6 @@
   ],
   "f1e5c1be1ac92361": "Godkänn",
   "b327c37cdee25461": ["Checklista, ", ["openChecklistCount"], " öppna"],
-  "9f8fdeb58139055f": "Klara, inte sedda",
   "4b261a8abd2ea3c0": "Pågående funktioner",
   "583e5a7826328208": "Avrundad",
   "70130c3d39a795b0": "Markera som läst",

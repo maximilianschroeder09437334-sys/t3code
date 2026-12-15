@@ -24,7 +24,7 @@ export const HOME_ONE_PAGE_BLOCKS: ReadonlyArray<{
   readonly section: HomeOnePageBlockSection;
   readonly title: string | Msg;
 }> = [
-  { section: "finished", title: msg("Finished, not looked at") },
+  { section: "finished", title: msg("New replies, not looked at") },
   { section: "progress", title: msg("Features in progress") },
   { section: "running", title: msg("Running") },
   { section: "wrapped", title: msg("Wrapped up") },

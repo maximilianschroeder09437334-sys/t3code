@@ -37,7 +37,7 @@ function formatAge(from: string, now: string): string {
         : `${weeks} ${weeks === 1 ? "week" : "weeks"}`;
 }
 
-/** The grouped list's label: "waiting 5 min", "running 5 min", "done 5 min ago". */
+/** The grouped list's label: "waiting 5 min", "running 5 min", "replied 5 min ago" ("done" only once wrapped up). */
 export function homeAgeLabel(
   thread: EnvironmentThreadShell,
   section: HomeDashboardSection,
@@ -48,7 +48,9 @@ export function homeAgeLabel(
     ? `waiting ${age}`
     : section === "running"
       ? `running ${age}`
-      : `done ${age} ago`;
+      : section === "wrapped"
+        ? `done ${age} ago`
+        : `replied ${age} ago`;
 }
 
 function clockTime(date: Date): string {
@@ -83,7 +85,7 @@ function formatStartedAt(startedAt: string, now: string): string {
   return `${started.getDate()} ${MONTHS[started.getMonth()]}`;
 }
 
-/** The time-sorted list's label: "done 5 min ago", "running since 14:05", "waiting 5 min". */
+/** The time-sorted list's label: "replied 5 min ago", "running since 14:05", "waiting 5 min". */
 export function homeRecentLabel(
   thread: EnvironmentThreadShell,
   section: HomeDashboardSection,

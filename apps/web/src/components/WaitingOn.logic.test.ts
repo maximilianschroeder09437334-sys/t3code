@@ -293,7 +293,7 @@ describe("Waiting for awaited work, PR checks and lineage children (WP A1, A2)",
     expect(resolveThreadStatusPill({ thread: a, wait })?.label).not.toBe("Waiting");
     const row = homeRow([a]);
     expect(row?.section).toBe("done");
-    expect(formatHomeTimeLabel(a, NOW, undefined, row?.wait)).toMatch(/^done /);
+    expect(formatHomeTimeLabel(a, NOW, undefined, row?.wait)).toMatch(/^replied /);
   });
 
   it("opens a PR checks target in the pull request view, and without its link at the waiter", () => {

@@ -25,9 +25,9 @@ const run = (input: { startedAt?: string; completedAt?: string }) =>
   }) as never;
 
 describe("homeAgeLabel", () => {
-  it("counts a done thread from its completion", () => {
+  it("counts an ended turn from its completion: a reply until wrapped up", () => {
     const t = thread({ latestRun: run({ completedAt: at(14, 55) }) });
-    expect(homeAgeLabel(t, "done", NOW)).toBe("done 5 min ago");
+    expect(homeAgeLabel(t, "done", NOW)).toBe("replied 5 min ago");
     expect(homeAgeLabel(t, "wrapped", NOW)).toBe("done 5 min ago");
   });
 
@@ -38,21 +38,23 @@ describe("homeAgeLabel", () => {
 
   it("labels waiting rows and uses days and weeks for old ones", () => {
     expect(homeAgeLabel(thread({ updatedAt: at(14, 0) }), "waiting", NOW)).toBe("waiting 1 h");
-    expect(homeAgeLabel(thread({ updatedAt: at(15, 0, 4) }), "done", NOW)).toBe("done 1 day ago");
+    expect(homeAgeLabel(thread({ updatedAt: at(15, 0, 4) }), "done", NOW)).toBe(
+      "replied 1 day ago",
+    );
     expect(
       homeAgeLabel(
         thread({ updatedAt: new Date(2026, 10, 21, 15, 0, 0).toISOString() }),
         "done",
         NOW,
       ),
-    ).toBe("done 2 weeks ago");
+    ).toBe("replied 2 weeks ago");
   });
 });
 
 describe("homeRecentLabel", () => {
-  it("keeps the done and waiting labels", () => {
+  it("keeps the replied and waiting labels", () => {
     const t = thread({ latestRun: run({ completedAt: at(14, 30) }) });
-    expect(homeRecentLabel(t, "done", NOW)).toBe("done 30 min ago");
+    expect(homeRecentLabel(t, "done", NOW)).toBe("replied 30 min ago");
   });
 
   it("shows when a run started instead of how long it has run", () => {

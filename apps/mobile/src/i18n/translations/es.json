@@ -1,4 +1,6 @@
 {
+  "529c1b535d4d01d6": "replied",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
   "6cd82d178109829d": "Snoozed indefinitely",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
@@ -8303,7 +8305,6 @@
   "900bcb327a8c1247": "P3 · Cuando tengas tiempo",
   "69f6b1d115463a4b": "nada depende de esto",
   "d54ffce850ba18fb": ["falló: ", ["error"]],
-  "f01b66211bbeb26b": "terminado",
   "06620430d521eda4": "lista completada",
   "12ebc88b678d7a97": "Todavía no se pueden explorar las issues de este host.",
   "bee6095ec0820dd2": "Sin conexión. Añade tu clave de API personal para listar sus issues.",
@@ -11981,7 +11982,6 @@
   ],
   "f1e5c1be1ac92361": "Aprobar",
   "b327c37cdee25461": ["Lista de tareas, ", ["openChecklistCount"], " abiertos"],
-  "9f8fdeb58139055f": "Terminado, sin revisar",
   "4b261a8abd2ea3c0": "Funciones en curso",
   "583e5a7826328208": "Finalizado",
   "70130c3d39a795b0": "Marcar como leído",
