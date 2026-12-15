@@ -33,6 +33,7 @@ import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -58,6 +59,7 @@ import {
   OPENCODE_PROVIDER,
 } from "./adapter.ts";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
+import type { LocalModelLauncher } from "./localModelLauncher.ts";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import { type LocalModelLauncher, makeLocalModelLauncher } from "./localModelLauncher.ts";
 
@@ -468,6 +470,7 @@ const openHarness = Effect.fn("openHarness")(function* (
   const adapter = yield* makeOpenCodeAdapterV2({
     instanceId,
     settings: TEST_SETTINGS,
+    ...(opts.localModelLauncher ? { localModelLauncher: opts.localModelLauncher } : {}),
     environment: {},
     ...(opts.localModelLauncher === undefined
       ? {}
@@ -794,6 +797,194 @@ const openWakeFixture = Effect.fn("openWakeFixture")(function* (
 });
 
 it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
+  describe("local model launcher", () => {
+    const LOCAL_MODEL = "localqwen/qwen";
+    const fakeLauncher = (
+      alive?: Ref.Ref<boolean>,
+      opts: { readonly hangRestart?: boolean } = {},
+    ) =>
+      Effect.gen(function* () {
+        const calls = yield* Queue.unbounded<string>();
+        let acquires = 0;
+        // A restart that never finishes until Stop aborts its wait.
+        const untilAborted = (signal: AbortSignal) =>
+          Effect.callback<void>((resume) => {
+            if (signal.aborted) return resume(Effect.void);
+            signal.addEventListener("abort", () => resume(Effect.void), { once: true });
+          });
+        const launcher: LocalModelLauncher = {
+          serves: (providerId) => providerId === "localqwen",
+          acquire: ({ threadId, signal }) =>
+            Queue.offer(calls, `acquire ${threadId}`).pipe(
+              Effect.andThen(
+                opts.hangRestart === true && ++acquires > 1
+                  ? untilAborted(signal).pipe(Effect.andThen(Queue.offer(calls, "aborted")))
+                  : Effect.void,
+              ),
+              Effect.as(null),
+            ),
+          release: (threadId) => Queue.offer(calls, `release ${threadId}`).pipe(Effect.asVoid),
+          maxRestartsPerTurn: 2,
+          liveness:
+            alive === undefined
+              ? undefined
+              : {
+                  interval: Duration.seconds(30),
+                  alive: Ref.get(alive),
+                  failedChecksBeforeRestart: 2,
+                },
+        };
+        return { launcher, calls };
+      });
+    const refused = {
+      type: "session.status",
+      properties: {
+        sessionID: "root",
+        status: {
+          type: "retry",
+          attempt: 1,
+          message: "Cannot connect to API: connect ECONNREFUSED 127.0.0.1:8080",
+          next: 0,
+        },
+      },
+    };
+
+    it.effect("releases the lease only once the thread and its subagents are idle", () =>
+      Effect.gen(function* () {
+        const { launcher, calls } = yield* fakeLauncher();
+        const { thread, push, promptIds, threadId } = yield* openHarness({
+          suffix: "local-busy",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+        });
+        const turn = yield* thread.startTurn("hello");
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(
+          ev.user(promptIds[0]!),
+          ev.status("busy"),
+          ev.created("ses_bg"),
+          ev.status("busy", "ses_bg"),
+          ev.status("idle"),
+        );
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+        assert.equal(yield* Queue.size(calls), 0);
+        yield* push(ev.status("idle", "ses_bg"));
+        assert.equal(yield* Queue.take(calls), `release ${threadId}`);
+      }),
+    );
+
+    it.effect("releases the lease when the user stops the turn", () =>
+      Effect.gen(function* () {
+        const { launcher, calls } = yield* fakeLauncher();
+        const { thread, push, promptIds, threadId } = yield* openHarness({
+          suffix: "local-stop",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+        });
+        const turn = yield* thread.startTurn("hello");
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"));
+        yield* turn.interrupt();
+        yield* push(ev.status("idle"));
+        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        assert.equal(yield* Queue.take(calls), `release ${threadId}`);
+      }),
+    );
+
+    it.effect("releases a held lease when the session closes mid-turn", () =>
+      Effect.gen(function* () {
+        const { launcher, calls } = yield* fakeLauncher();
+        const sessionScope = yield* Scope.make();
+        const { thread, push, promptIds, threadId } = yield* openHarness({
+          suffix: "local-close",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+        }).pipe(Effect.provideService(Scope.Scope, sessionScope));
+        yield* thread.startTurn("hello");
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"));
+        yield* Scope.close(sessionScope, Exit.void);
+        assert.equal(yield* Queue.take(calls), `release ${threadId}`);
+      }),
+    );
+
+    it.effect("stops a mid-turn restart when the user stops the turn", () =>
+      Effect.gen(function* () {
+        const { launcher, calls } = yield* fakeLauncher(undefined, { hangRestart: true });
+        const { thread, push, promptIds, threadId } = yield* openHarness({
+          suffix: "local-stop-restart",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+        });
+        const turn = yield* thread.startTurn("hello");
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"), refused);
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* turn.interrupt();
+        assert.equal(yield* Queue.take(calls), "aborted");
+        yield* push(ev.status("idle"));
+        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        assert.equal(yield* Queue.take(calls), `release ${threadId}`);
+      }),
+    );
+
+    it.effect("restarts a local model that refuses connections mid-turn", () =>
+      Effect.gen(function* () {
+        const { launcher, calls } = yield* fakeLauncher();
+        const { harness, thread, push, promptIds, threadId } = yield* openHarness({
+          suffix: "local-refused",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+        });
+        const turn = yield* thread.startTurn("hello");
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"), refused);
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        assert.include(JSON.stringify(harness.turnItems()), "Restarting local model");
+        yield* push(ev.status("busy"), ev.status("idle"));
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      }),
+    );
+
+    it.effect("restarts a local model that stops answering its health check", () =>
+      Effect.gen(function* () {
+        const alive = yield* Ref.make(true);
+        const { launcher, calls } = yield* fakeLauncher(alive);
+        const { thread, push, promptIds, threadId } = yield* openHarness({
+          suffix: "local-dead",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+        });
+        const turn = yield* thread.startTurn("hello");
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"));
+        yield* TestClock.adjust("60 seconds");
+        assert.equal(yield* Queue.size(calls), 0);
+        yield* Ref.set(alive, false);
+        yield* TestClock.adjust("60 seconds");
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(ev.status("idle"));
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      }),
+    );
+
+    it.effect("leaves models the launcher does not serve alone", () =>
+      Effect.gen(function* () {
+        const { launcher, calls } = yield* fakeLauncher();
+        const { thread, push, promptIds } = yield* openHarness({
+          suffix: "local-off",
+          localModelLauncher: launcher,
+        });
+        const turn = yield* thread.startTurn("hello");
+        // Not launched by T3, so a refused endpoint fails the turn as before.
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"), refused, ev.status("idle"));
+        const terminal = yield* turn.awaitTerminal();
+        assert.equal(terminal.failure?.code, "endpoint_unavailable");
+        assert.equal(yield* Queue.size(calls), 0);
+      }),
+    );
+  });
+
   it.effect.each([
     { launcher: "ready", mode: "0", output: "OK lease 1a2b3c4d" },
     { launcher: "busy", mode: "2", output: "NO SLOT: all 1 slots in use: Pipeline (scan)." },
