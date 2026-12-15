@@ -38,6 +38,7 @@ import {
   contextRolloverLimitText,
   contextNoticeThreshold,
   contextRolloverNoticeId,
+  contextReopenedNudgeText,
 } from "./ContextRollover.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
@@ -792,6 +793,80 @@ it.effect.each([
         ),
       );
     }),
+);
+
+// D597: a handed-off Astra thread was written to again, resumed ~245k tokens and compacted.
+it.effect("reminds a later turn on a context that already got its 150k notice", () =>
+  Effect.gen(function* () {
+    const input: ScenarioInput = { driverName: "codex", steer: "restart" };
+    const fake = yield* fakeProvider(input);
+    const { started, adapter } = fake;
+    yield* Effect.gen(function* () {
+      const t = yield* threadDriver(fake, input);
+      yield* t.create;
+      yield* t.send("Build it");
+      yield* t.threadUsage(100_000, false);
+      yield* t.threadUsage(160_000, true);
+      yield* t.complete;
+      yield* t.send("Next step");
+      const next = started.at(-1)!;
+      // The restart delivered the notice, so the run right after it reads nothing new.
+      assert.isFalse(next.message.text.includes(contextHandoffNudgeMessage));
+      assert.isFalse(next.message.text.includes("already got its handoff notice"));
+      yield* t.complete;
+      yield* t.send("Reopened later");
+      const reopened = started.at(-1)!;
+      assert.notEqual(reopened.runId, next.runId);
+      assert.include(
+        reopened.message.text,
+        contextReopenedNudgeText(contextNoticeThreshold(CONTEXT_HANDOFF_NUDGE, undefined)),
+      );
+      assert.isFalse(reopened.message.text.includes(contextHandoffNudgeMessage));
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "context-notice-reopened" },
+          ProviderAdapterRegistry.layerSingle(adapter),
+          { runEffectWorker: false },
+        ),
+      ),
+    );
+  }),
+);
+
+// Codex reports context size per turn, not on the provider thread.
+it.effect("reminds a later turn from per-turn usage when the notice was steered in", () =>
+  Effect.gen(function* () {
+    const input: ScenarioInput = { driverName: "codex", steer: "ok" };
+    const fake = yield* fakeProvider(input);
+    const { started, adapter } = fake;
+    yield* Effect.gen(function* () {
+      const t = yield* threadDriver(fake, input);
+      yield* t.create;
+      yield* t.send("Build it");
+      const provider = (yield* t.orchestrator.getThreadProjection(t.threadId)).providerThreads[0]!;
+      yield* t.usage(160_000, contextRolloverNoticeId(provider, CONTEXT_HANDOFF_NUDGE)!);
+      yield* t.complete;
+      yield* t.send("Next step");
+      const next = started.at(-1)!;
+      assert.isFalse(next.message.text.includes(contextHandoffNudgeMessage));
+      assert.isFalse(next.message.text.includes("already got its handoff notice"));
+      yield* t.complete;
+      yield* t.send("Reopened later");
+      assert.include(
+        started.at(-1)!.message.text,
+        contextReopenedNudgeText(contextNoticeThreshold(CONTEXT_HANDOFF_NUDGE, undefined)),
+      );
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "context-notice-reopened-turn-usage" },
+          ProviderAdapterRegistry.layerSingle(adapter),
+          { runEffectWorker: false },
+        ),
+      ),
+    );
+  }),
 );
 
 it.effect("inlines the notice at the next run when its restarted turn failed to start", () =>
