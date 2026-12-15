@@ -30,6 +30,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -38,8 +39,10 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
@@ -2966,6 +2969,45 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
         { agent: steer?.agent, variant: steer?.variant, system: steer?.system },
         { agent: start?.agent, variant: start?.variant, system: start?.system },
       );
+    }),
+  );
+
+  it.effect("gives every thread the cwd's Claude instructions except the worker agent", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-opencode-claude-" });
+      const project = path.join(root, "project");
+      yield* fs.makeDirectory(path.join(project, ".git"), { recursive: true });
+      yield* fs.writeFileString(path.join(project, "CLAUDE.md"), "@rules.md");
+      yield* fs.writeFileString(path.join(project, "rules.md"), "PROJECT RULE");
+      const delegated = {
+        parentThreadId: ThreadId.make("thread-parent"),
+        relationshipToParent: "subagent" as const,
+        rootThreadId: ThreadId.make("thread-parent"),
+      };
+      const systemFor = Effect.fn("systemFor")(function* (
+        suffix: string,
+        agent?: string,
+        lineage?: AdapterHarness.StartTurnOptions["lineage"],
+      ) {
+        const systems: Array<string | undefined> = [];
+        const h = yield* openHarness({
+          suffix,
+          cwd: project,
+          options: agent === undefined ? [] : [{ id: "agent", value: agent }],
+          session: {
+            promptAsync: async (i: { system?: string }) => (systems.push(i.system), ok(true)),
+          },
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, root));
+        yield* h.thread.startTurn("hello", lineage === undefined ? {} : { lineage });
+        return systems[0] ?? "";
+      });
+      assert.include(yield* systemFor("claude-main"), "PROJECT RULE");
+      assert.include(yield* systemFor("claude-child", "build", delegated), "PROJECT RULE");
+      const worker = yield* systemFor("claude-worker", "worker", delegated);
+      assert.include(worker, "OpenCode");
+      assert.notInclude(worker, "PROJECT RULE");
     }),
   );
 

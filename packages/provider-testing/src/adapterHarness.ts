@@ -213,6 +213,7 @@ export interface StartTurnOptions {
   readonly nativeThreadHasTurns?: boolean;
   readonly restartContinuationOfRunId?: RunId;
   readonly carriedSteerMessageIds?: ReadonlyArray<MessageId>;
+  readonly lineage?: OrchestrationV2AppThread["lineage"];
 }
 
 export interface TurnHandle {
@@ -728,7 +729,10 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
         const turnModel = turnOptions.modelSelection ?? modelSelection;
         const turnPolicy = runtimePolicy({ ...policy, ...turnOptions.runtimePolicy });
         const input: ProviderAdapter.ProviderAdapterV2TurnInput = {
-          appThread: thread,
+          appThread:
+            turnOptions.lineage === undefined
+              ? thread
+              : { ...thread, lineage: turnOptions.lineage },
           threadId,
           runId,
           runOrdinal: ordinal,
