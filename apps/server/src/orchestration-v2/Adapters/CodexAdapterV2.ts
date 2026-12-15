@@ -330,13 +330,28 @@ function canReuseCodexContextUsage(previous: ModelSelection, next: ModelSelectio
   );
 }
 
+/**
+ * Codex compacts on its own at nine tenths of the model window unless configured otherwise, and
+ * does not report that point. Measured on a 272k Astra thread: compaction right after 245,141.
+ */
+export const CODEX_AUTO_COMPACT_WINDOW_SHARE = 0.9;
+
 export function codexProviderTurnTokenUsage(
   tokenUsage: CodexSchema.V2ThreadTokenUsageUpdatedNotification["tokenUsage"],
   updatedAt: string,
 ) {
+  const window = tokenUsage.modelContextWindow ?? null;
+  const autoCompactThreshold =
+    window === null || window <= 0
+      ? undefined
+      : Math.floor(window * CODEX_AUTO_COMPACT_WINDOW_SHARE);
   return {
     usedTokens: Math.max(0, tokenUsage.last.totalTokens),
-    maxTokens: tokenUsage.modelContextWindow ?? null,
+    maxTokens: window,
+    // Handoff notices stay below this point so a large thread hands off before Codex compacts.
+    ...(autoCompactThreshold === undefined || autoCompactThreshold <= 0
+      ? {}
+      : { autoCompactThreshold }),
     inputTokens: Math.max(0, tokenUsage.last.inputTokens),
     cachedInputTokens: Math.max(0, tokenUsage.last.cachedInputTokens),
     outputTokens: Math.max(0, tokenUsage.last.outputTokens),

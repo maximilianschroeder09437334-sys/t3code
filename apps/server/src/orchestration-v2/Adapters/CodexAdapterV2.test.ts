@@ -53,6 +53,11 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp";
 
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
+import {
+  CONTEXT_ROLLOVER_LIMIT,
+  contextNoticeThreshold,
+  reachedContextNotice,
+} from "../ContextRollover.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
@@ -100,12 +105,46 @@ describe("CodexAdapterV2 context usage", () => {
     assert.deepEqual(usage, {
       usedTokens: 50_000,
       maxTokens: 200_000,
+      autoCompactThreshold: 180_000,
       inputTokens: 45_000,
       cachedInputTokens: 10_000,
       outputTokens: 5_000,
       reasoningOutputTokens: 1_000,
       updatedAt: "2026-08-29T00:00:00.000Z",
     });
+  });
+
+  it("puts the handoff cap below Codex's own compaction point (D597)", () => {
+    const last = {
+      totalTokens: 240_000,
+      inputTokens: 230_000,
+      cachedInputTokens: 0,
+      outputTokens: 10_000,
+      reasoningOutputTokens: 0,
+    };
+    const usage = CodexAdapterV2.codexProviderTurnTokenUsage(
+      { total: last, last, modelContextWindow: 272_000 },
+      "2026-12-15T21:52:00.000Z",
+    );
+    assert.equal(usage.autoCompactThreshold, 244_800);
+    // Compaction came right after 245,141 tokens; the cap now fires well before it.
+    assert.isTrue(reachedContextNotice(CONTEXT_ROLLOVER_LIMIT, usage));
+    assert.isBelow(contextNoticeThreshold(CONTEXT_ROLLOVER_LIMIT, usage), 245_141);
+  });
+
+  it("reports no compaction point without a window", () => {
+    const last = {
+      totalTokens: 1_000,
+      inputTokens: 1_000,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      reasoningOutputTokens: 0,
+    };
+    const usage = CodexAdapterV2.codexProviderTurnTokenUsage(
+      { total: last, last, modelContextWindow: null },
+      "2026-12-15T21:52:00.000Z",
+    );
+    assert.notProperty(usage, "autoCompactThreshold");
   });
 });
 

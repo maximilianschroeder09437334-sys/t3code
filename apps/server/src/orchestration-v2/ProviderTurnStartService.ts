@@ -108,6 +108,7 @@ import {
   CONTEXT_HANDOFF_NUDGE,
   CONTEXT_ROLLOVER_LIMIT,
   contextHandoffNudgeText,
+  contextReopenedNudgeText,
   contextNoticeThreshold,
   contextRolloverInstructions,
   contextRolloverNoticeId,
@@ -3370,6 +3371,16 @@ export const layer: Layer.Layer<
                 });
           if (nudge?.runId === previousRun?.id && nudge !== null && !(yield* steeredBefore(nudge)))
             rolloverContext = contextHandoffNudgeText(
+              contextNoticeThreshold(CONTEXT_HANDOFF_NUDGE, measured?.usage),
+            );
+          // D597: a notice from an earlier run means this context was already told to hand off;
+          // a new turn on it (often a reopened, handed-off thread) hears that again before working.
+          else if (
+            nudge !== null &&
+            nudge.runId !== previousRun?.id &&
+            reachedContextNotice(CONTEXT_HANDOFF_NUDGE, measured?.usage)
+          )
+            rolloverContext = contextReopenedNudgeText(
               contextNoticeThreshold(CONTEXT_HANDOFF_NUDGE, measured?.usage),
             );
         }
