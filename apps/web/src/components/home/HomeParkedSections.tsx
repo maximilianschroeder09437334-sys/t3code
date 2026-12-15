@@ -59,35 +59,38 @@ function ParkedRow({
         <button
           type="button"
           onClick={() => onOpen(thread)}
-          className="flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted/50"
+          className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted/50 sm:flex-row sm:items-baseline sm:gap-2"
         >
-          <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-          <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">
-            {projectNames.get(`${thread.environmentId}:${thread.projectId}`) ?? ""}
-          </span>
-          {snoozeTimes !== null ? (
-            <>
-              <span
-                className="shrink-0 text-xs tabular-nums text-muted-foreground"
-                data-testid="home-parked-last-active"
-              >
-                {snoozeTimes.lastActive}
-              </span>
-              <span
-                className="shrink-0 text-xs tabular-nums text-muted-foreground"
-                data-testid="home-parked-wakes"
-              >
-                {snoozeTimes.wakes}
-              </span>
-            </>
-          ) : (
-            <span
-              className="shrink-0 text-xs tabular-nums text-muted-foreground"
-              data-testid="home-parked-finished"
-            >
-              {formatThreadHistoryLabel(thread, now, undefined, resolveMessage) ?? ""}
+          <span className="w-full min-w-0 truncate sm:w-auto sm:flex-1">{thread.title}</span>
+          {/* Phone width: details wrap under the title; from sm up they sit inline. */}
+          <span className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground sm:contents">
+            <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">
+              {projectNames.get(`${thread.environmentId}:${thread.projectId}`) ?? ""}
             </span>
-          )}
+            {snoozeTimes !== null ? (
+              <>
+                <span
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                  data-testid="home-parked-last-active"
+                >
+                  {snoozeTimes.lastActive}
+                </span>
+                <span
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                  data-testid="home-parked-wakes"
+                >
+                  {snoozeTimes.wakes}
+                </span>
+              </>
+            ) : (
+              <span
+                className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                data-testid="home-parked-finished"
+              >
+                {formatThreadHistoryLabel(thread, now, undefined, resolveMessage) ?? ""}
+              </span>
+            )}
+          </span>
         </button>
       </div>
       {chainOpen ? (

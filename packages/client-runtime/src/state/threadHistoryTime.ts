@@ -3,6 +3,7 @@ import { DateTime } from "effect";
 import { mFallback, msg, type M } from "gt-i18n";
 
 import type { EnvironmentThreadShell } from "./models.ts";
+import { isIndefiniteSnooze } from "./threadSettled.ts";
 import { resolveThreadActivityTimestamp } from "./threadSort.ts";
 
 /**
@@ -174,9 +175,11 @@ export function formatSnoozeTimes(
         ? resolve(msg`Last active unknown`)
         : resolve(msg`Last active ${{ when: activeAt }}`),
     wakes:
-      wakesAt === null
-        ? resolve(msg`Wakes: no time set`)
-        : resolve(msg`Wakes ${{ when: wakesAt }}`),
+      until !== null && isIndefiniteSnooze(until)
+        ? resolve(msg({ context: "snoozed row with no wake time" })`Snoozed indefinitely`)
+        : wakesAt === null
+          ? resolve(msg`Wakes: no time set`)
+          : resolve(msg`Wakes ${{ when: wakesAt }}`),
   };
 }
 
