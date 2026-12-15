@@ -123,7 +123,6 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Preview an HTML page", msg("Preview an HTML page")],
   ["Render an HTML page", msg("Render an HTML page")],
   ["Send a message", msg("Send a message")],
-  ["Verify a T3 message", msg("Verify a T3 message")],
 ]);
 
 /** @public */

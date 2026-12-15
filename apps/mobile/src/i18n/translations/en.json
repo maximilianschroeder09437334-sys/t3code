@@ -10349,20 +10349,6 @@
       }
     ]
   ],
-  "3cebf3ecffb0c958": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Verified a T3 message",
-        "declined": "Declined to verify a T3 message",
-        "failed": "Failed to verify a T3 message",
-        "inProgress": "Verifying a T3 message",
-        "other": "Verifying a T3 message",
-        "stopped": "Stopped verifying a T3 message"
-      }
-    ]
-  ],
   "e9425ec49c42b470": "Thought",
   "547f96861c267f10": "Read file",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " more"],
@@ -10609,7 +10595,6 @@
   "80aef62df7099103": "Preview an HTML page",
   "adc1435d48c7bf60": "Render an HTML page",
   "badd5d18a9ce67c5": "Send a message",
-  "8ae8f229742f1aa6": "Verify a T3 message",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["License entry ", ["number"], " is not an object."],
   "2b05c9878fcc5d2a": ["License entry ", ["number"], " has an invalid shape."],

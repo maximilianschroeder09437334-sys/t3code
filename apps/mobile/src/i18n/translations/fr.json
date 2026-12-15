@@ -10579,20 +10579,6 @@
       }
     ]
   ],
-  "3cebf3ecffb0c958": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Message T3 vérifié",
-        "declined": "Refus de vérifier un message T3",
-        "failed": "Impossible de vérifier un message T3",
-        "inProgress": "Vérification d’un message T3",
-        "other": "Vérification d’un message T3",
-        "stopped": "Arrêt de la vérification d’un message T3"
-      }
-    ]
-  ],
   "e9425ec49c42b470": "Réflexion",
   "547f96861c267f10": "Fichier lu",
   "7e2c9d593ebbeb07": [["path"], " et ", ["count"], " de plus"],
@@ -10839,7 +10825,6 @@
   "80aef62df7099103": "Prévisualiser une page HTML",
   "adc1435d48c7bf60": "Rendre une page HTML",
   "badd5d18a9ce67c5": "Envoyer un message",
-  "8ae8f229742f1aa6": "Vérifier un message T3",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["L’entrée de licence ", ["number"], " n’est pas un objet."],
   "2b05c9878fcc5d2a": ["L’entrée de licence ", ["number"], " a une forme non valide."],

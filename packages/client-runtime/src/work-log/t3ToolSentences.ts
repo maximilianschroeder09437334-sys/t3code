@@ -1991,21 +1991,4 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         )}`,
     },
   ],
-  [
-    "Verify\nVerifying\nVerified\na T3 message",
-    {
-      detail: ({ status }: { status: string }) =>
-        msg`${select(
-          { status },
-          {
-            inProgress: "Verifying a T3 message",
-            completed: "Verified a T3 message",
-            failed: "Failed to verify a T3 message",
-            declined: "Declined to verify a T3 message",
-            stopped: "Stopped verifying a T3 message",
-            other: "Verifying a T3 message",
-          },
-        )}`,
-    },
-  ],
 ]);
