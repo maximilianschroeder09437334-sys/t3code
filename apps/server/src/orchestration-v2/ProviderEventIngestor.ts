@@ -63,7 +63,8 @@ import * as EventSink from "./EventSink.ts";
 import {
   CONTEXT_HANDOFF_NUDGE,
   CONTEXT_ROLLOVER_LIMIT,
-  contextHandoffNudgeMessage,
+  contextHandoffNudgeText,
+  contextNoticeThreshold,
   contextRolloverInstructions,
   contextRolloverNoticeId,
   reachedContextNotice,
@@ -503,8 +504,9 @@ export const layer: Layer.Layer<
                 ? contextRolloverInstructions(
                     run.id,
                     (yield* projections.getThread(input.threadId)).branch,
+                    contextNoticeThreshold(threshold, measured),
                   )
-                : contextHandoffNudgeMessage,
+                : contextHandoffNudgeText(contextNoticeThreshold(threshold, measured)),
             },
           }),
         );

@@ -107,7 +107,8 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import {
   CONTEXT_HANDOFF_NUDGE,
   CONTEXT_ROLLOVER_LIMIT,
-  contextHandoffNudgeMessage,
+  contextHandoffNudgeText,
+  contextNoticeThreshold,
   contextRolloverInstructions,
   contextRolloverNoticeId,
   contextNoticeSteerCommandId,
@@ -3356,6 +3357,7 @@ export const layer: Layer.Layer<
             rolloverContext = contextRolloverInstructions(
               cap?.runId ?? run.id,
               projection.thread.branch,
+              contextNoticeThreshold(CONTEXT_ROLLOVER_LIMIT, measured?.usage),
             );
         } else {
           const nudgeId = contextRolloverNoticeId(runningProviderThread, CONTEXT_HANDOFF_NUDGE);
@@ -3367,7 +3369,9 @@ export const layer: Layer.Layer<
                   itemId: nudgeId,
                 });
           if (nudge?.runId === previousRun?.id && nudge !== null && !(yield* steeredBefore(nudge)))
-            rolloverContext = contextHandoffNudgeMessage;
+            rolloverContext = contextHandoffNudgeText(
+              contextNoticeThreshold(CONTEXT_HANDOFF_NUDGE, measured?.usage),
+            );
         }
       }
       if (!goalCommand) {

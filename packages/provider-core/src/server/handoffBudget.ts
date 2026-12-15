@@ -62,6 +62,9 @@ export function latestNativeContextUsage(
         ...(turn.tokenUsage.maxTokens != null && turn.tokenUsage.maxTokens > 0
           ? { maxTokens: turn.tokenUsage.maxTokens }
           : {}),
+        ...(turn.tokenUsage.autoCompactThreshold === undefined
+          ? {}
+          : { autoCompactThreshold: turn.tokenUsage.autoCompactThreshold }),
       },
       modelSelection: run.modelSelection,
       reportedAt: turn.tokenUsage.updatedAt,

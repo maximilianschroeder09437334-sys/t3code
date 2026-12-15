@@ -281,7 +281,8 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import { latestNativeContextUsage } from "@t3tools/provider-core/server/handoffBudget";
 import {
   CONTEXT_ROLLOVER_LIMIT,
-  contextRolloverLimitMessage,
+  contextNoticeThreshold,
+  contextRolloverLimitText,
   contextRolloverInstructions,
   hasVoluntaryHandoffNudge,
   contextRolloverFollowupId,
@@ -8730,7 +8731,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           id: forcedItemId,
           ordinal: yield* nextTurnItemOrdinal(projection),
           title: "Relay handoff required",
-          message: contextRolloverInstructions(cap.runId, projection.thread.branch),
+          message: contextRolloverInstructions(
+            cap.runId,
+            projection.thread.branch,
+            contextNoticeThreshold(
+              CONTEXT_ROLLOVER_LIMIT,
+              latestNativeContextUsage(projection, currentProvider!)?.usage,
+            ),
+          ),
           updatedAt: now,
         },
       });
@@ -11807,7 +11815,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: contextRolloverLimitMessage,
+          cause: contextRolloverLimitText(contextNoticeThreshold(CONTEXT_ROLLOVER_LIMIT, usage)),
         });
     },
   );
@@ -22314,7 +22322,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           );
       }
       if (run.status === "completed") {
-        const current = yield* projectionStore.getThreadRecords(threadId, ["providerThreads"]);
+        const current = yield* projectionStore.getThreadRecords(threadId, [
+          "providerThreads",
+          "providerTurns",
+          "attempts",
+          "runs",
+        ]);
         const provider = current.providerThreads.find(
           (value) => value.id === current.thread.activeProviderThreadId,
         );
@@ -22339,6 +22352,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             text: contextRolloverInstructions(
               (yield* projectionStore.getTurnItem({ threadId, itemId: capId }))?.runId ?? run.id,
               current.thread.branch,
+              contextNoticeThreshold(
+                CONTEXT_ROLLOVER_LIMIT,
+                latestNativeContextUsage(current, provider!)?.usage,
+              ),
             ),
             attachments: [],
             modelSelection: run.modelSelection,
