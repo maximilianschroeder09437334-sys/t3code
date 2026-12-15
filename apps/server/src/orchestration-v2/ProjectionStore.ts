@@ -1662,6 +1662,7 @@ type ShellThreadRow = {
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
+  readonly latest_conversation_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
 };
 
@@ -2344,6 +2345,28 @@ export function threadShellFromProjection(
       (left, right) =>
         DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
     );
+  let latestConversationMessageAt: DateTime.Utc | null = null;
+  for (const message of projection.messages) {
+    if (
+      message.threadId !== projection.thread.id ||
+      message.notification !== undefined ||
+      message.scheduledTaskId !== undefined ||
+      message.delegatedCompletion !== undefined ||
+      !(
+        message.role === "assistant" ||
+        (message.role === "user" &&
+          message.createdBy === "user" &&
+          idleCompactionOf(message) === undefined)
+      )
+    )
+      continue;
+    if (
+      latestConversationMessageAt === null ||
+      DateTime.isGreaterThan(message.createdAt, latestConversationMessageAt)
+    ) {
+      latestConversationMessageAt = message.createdAt;
+    }
+  }
   const latestUserAuthoredMessageAt =
     userMessages.find(
       (message) => message.createdBy === "user" && message.scheduledTaskId === undefined,
@@ -2586,6 +2609,7 @@ export function threadShellFromProjection(
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
+    latestConversationMessageAt,
     latestUserAuthoredMessageAt,
     hasActionableProposedPlan: projection.plans.some(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
@@ -2737,6 +2761,7 @@ type ShellThreadState = {
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
+  readonly latestConversationMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
@@ -2994,6 +3019,7 @@ function shellFromState(input: {
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
+    latestConversationMessageAt: input.state.latestConversationMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
@@ -11773,6 +11799,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_authored_message_at,
+              (
+                SELECT message.created_at
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND (message.role = 'assistant' OR (
+                    message.role = 'user'
+                    AND json_extract(message.payload_json, '$.createdBy') = 'user'
+                    AND NOT ${isIdleCompactionMessage("message")}
+                  ))
+                  AND json_extract(message.payload_json, '$.notification') IS NULL
+                  AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
+                  AND json_extract(message.payload_json, '$.delegatedCompletion') IS NULL
+                ORDER BY message.created_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS latest_conversation_message_at,
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -12808,6 +12849,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ? null
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
+          latestConversationMessageAt:
+            row.latest_conversation_message_at === null
+              ? null
+              : DateTime.makeUnsafe(row.latest_conversation_message_at),
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
           runningSubagentCount,

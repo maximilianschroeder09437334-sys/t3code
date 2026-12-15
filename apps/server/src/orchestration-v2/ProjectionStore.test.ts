@@ -969,6 +969,51 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("uses message creation time for conversation age across edits and wake-ups", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addRolledBackRecoveryCandidate("conversation-age");
+    const now = yield* DateTime.now;
+    const reply = DateTime.add(now, { minutes: 1 });
+    const wake = DateTime.add(now, { minutes: 2 });
+    const edited = DateTime.add(now, { minutes: 3 });
+    for (const [id, role, createdBy, creationSource, createdAt, updatedAt] of [
+      ["reply", "assistant", "agent", "provider", reply, reply],
+      ["wake", "user", "agent", "server", wake, wake],
+      ["edit", "user", "user", "web", now, edited],
+    ] as const) {
+      yield* store.apply({
+        id: EventId.make(`conversation-age:${id}`),
+        type: "message.updated",
+        threadId,
+        occurredAt: updatedAt,
+        payload: {
+          id: MessageId.make(`conversation-age:${id}`),
+          threadId,
+          runId: null,
+          nodeId: null,
+          createdBy,
+          creationSource,
+          role,
+          text: id,
+          attachments: [],
+          streaming: false,
+          createdAt,
+          updatedAt,
+        },
+      });
+    }
+    const projection = yield* store.getThreadProjection(threadId);
+    for (const shell of [
+      yield* store.getThreadShell(threadId),
+      ProjectionStore.threadShellFromProjection(projection),
+    ]) {
+      assert.deepStrictEqual(shell?.latestConversationMessageAt, reply);
+      assert.deepStrictEqual(shell?.latestUserAuthoredMessageAt, edited);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps mute settings and exact human-run origin in shell and relay projections", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -9498,6 +9543,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           const memoryShell = ProjectionStore.threadShellFromProjection(
             yield* projectionStore.getThreadProjection(threadId),
           );
+          for (const shell of [sqlShell, memoryShell]) {
+            assert.deepStrictEqual(shell?.latestConversationMessageAt, silent ? null : now);
+          }
           return [sqlShell, memoryShell].map((shell) => ({
             latestRunId: shell?.latestRunId ?? null,
             activityRunStatus: shell?.activityRunStatus ?? null,

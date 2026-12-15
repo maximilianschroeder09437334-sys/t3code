@@ -7,6 +7,7 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   formatSnoozeTimes,
+  formatPredecessorTimeLabel,
   formatThreadHistoryLabel,
 } from "@t3tools/client-runtime/state/threadHistoryTime";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -93,20 +94,21 @@ function ParkedRow({
       {chainOpen ? (
         <ul className="ml-7 space-y-0.5 border-l border-border/70 pl-2 text-xs text-muted-foreground">
           {predecessors.map((previous) => {
-            const when = formatThreadHistoryLabel(previous, now, undefined, resolveMessage);
+            const when = formatPredecessorTimeLabel(previous, now, undefined, resolveMessage);
             return (
               <li key={previous.id}>
                 <button
                   type="button"
-                  className="flex w-full items-baseline gap-2 py-0.5 text-left hover:text-foreground"
+                  className="block w-full py-0.5 text-left hover:text-foreground"
                   onClick={() => onOpen(previous)}
                 >
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="block truncate">
                     {homeChainEntryLabel(previous, resolveMessage).text}
                   </span>
-                  {when !== null ? (
-                    <span className="shrink-0 tabular-nums text-muted-foreground/70">{when}</span>
-                  ) : null}
+
+                  <span className="block whitespace-pre-line tabular-nums text-muted-foreground/70">
+                    {when}
+                  </span>
                 </button>
               </li>
             );

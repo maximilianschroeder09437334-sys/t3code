@@ -20621,5 +20621,10 @@
   "944cb0a21da09ddb": ["5 horas: ", { "i": 1, "v": "v" }],
   "47cecd487098cbf7": "La calibración compara la lectura actual del límite con el coste que ve T3. El uso fuera de estos entornos, como en las apps de Claude o ChatGPT, hace que las cifras calibradas salgan bajas.",
   "e38c393e465869cb": ["Cuota estimada por hora de ", ["shareLabel"], " por proveedor"],
-  "851e5333a30d0965": ["Cuota estimada diaria de ", ["shareLabel"], " por proveedor"]
+  "851e5333a30d0965": ["Cuota estimada diaria de ", ["shareLabel"], " por proveedor"],
+  "610d12012ef84333": [["when"], " (ahora mismo)"],
+  "8e849cd0ae9c2891": [["when"], " (hace ", ["age"], ")"],
+  "ddc36a5eb3e519a5": "Se desconoce la hora del último mensaje",
+  "181f8b07ca977417": ["Último mensaje ", ["when"]],
+  "68bb651d72ee1cc4": ["Resuelto ", ["when"]]
 }

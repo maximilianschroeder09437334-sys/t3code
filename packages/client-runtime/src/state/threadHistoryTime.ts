@@ -15,6 +15,7 @@ export type ThreadHistoryTimeInput = Pick<
   "settledAt" | "snoozedUntil" | "snoozedAt" | "latestUserMessageAt" | "latestRun" | "updatedAt"
 > & {
   readonly supersededBy?: EnvironmentThreadShell["supersededBy"];
+  readonly latestConversationMessageAt?: string | null;
 };
 
 export type ThreadHistoryTime =
@@ -155,6 +156,47 @@ export function formatHistoryTimeLabel(
   if (time.kind === "handedOff") return resolve(msg`Handed off ${{ when }}`);
   if (time.kind === "finished") return resolve(msg`Finished ${{ when }}`);
   return resolve(msg`Last active ${{ when }}`);
+}
+
+export function relativeAge(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+export function formatPredecessorTimeLabel(
+  thread:
+    | ThreadHistoryTimeInput
+    | {
+        readonly history: ThreadHistoryTime;
+        readonly latestConversationMessageAt: string | null;
+        readonly settledAt: string | null;
+      },
+  now: string,
+  timeZone?: string,
+  resolve: M = mFallback,
+): string {
+  const history = "history" in thread ? thread.history : resolveThreadHistoryTime(thread);
+  const last = validIso(thread.latestConversationMessageAt);
+  const settled = validIso(thread.settledAt);
+  const withAge = (iso: string) => {
+    const when = formatHistoryDateTime(iso, now, timeZone, resolve);
+    const elapsed = Date.parse(now) - Date.parse(iso);
+    if (!Number.isFinite(elapsed) || elapsed < 0) return when;
+    if (elapsed < 60_000) return resolve(msg`${{ when }} (just now)`);
+    return resolve(msg`${{ when }} (${{ age: relativeAge(elapsed) }} ago)`);
+  };
+  return [
+    formatHistoryTimeLabel(history, now, timeZone, resolve),
+    last === null
+      ? resolve(msg`Last message unknown`)
+      : resolve(msg`Last message ${{ when: withAge(last) }}`),
+    settled === null ? null : resolve(msg`Settled ${{ when: withAge(settled) }}`),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Snoozed rows show both, clearly apart (D578): when it last did anything, and when it wakes. */

@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
-  formatThreadHistoryLabel,
+  formatPredecessorTimeLabel,
   sortThreadsByHistory,
 } from "@t3tools/client-runtime/state/threadHistoryTime";
 import { useMessages } from "gt-react-native";
@@ -22,7 +22,7 @@ export function ThreadChainPredecessorRows(props: {
   const now = new Date(useNowMinuteMs()).toISOString();
   const ordered = useMemo(() => sortThreadsByHistory(props.predecessors), [props.predecessors]);
   return ordered.map((previous) => {
-    const when = formatThreadHistoryLabel(previous, now, undefined, resolveMessage);
+    const when = formatPredecessorTimeLabel(previous, now, undefined, resolveMessage);
     return (
       <Pressable
         key={previous.id}
@@ -30,19 +30,17 @@ export function ThreadChainPredecessorRows(props: {
         onPress={() => props.onSelectThread(previous)}
         className="px-2 py-1.5 active:opacity-70"
       >
-        <View className="flex-row items-baseline gap-2">
-          <Text numberOfLines={1} className="flex-1 text-xs text-foreground-muted">
+        <View>
+          <Text numberOfLines={1} className="text-xs text-foreground-muted">
             {previous.title}
           </Text>
-          {when !== null ? (
-            <Text
-              numberOfLines={1}
-              className="shrink-0 text-xs tabular-nums text-foreground-muted"
-              testID="thread-chain-predecessor-time"
-            >
-              {when}
-            </Text>
-          ) : null}
+
+          <Text
+            className="text-xs tabular-nums text-foreground-muted"
+            testID="thread-chain-predecessor-time"
+          >
+            {when}
+          </Text>
         </View>
       </Pressable>
     );

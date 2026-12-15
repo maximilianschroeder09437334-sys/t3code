@@ -1,5 +1,6 @@
 import {
   acknowledgedThreadMessagesAtom,
+  composerRedirectAtom,
   pruneCaughtUpAcknowledgedThreadMessages,
 } from "./acknowledged-thread-messages";
 import * as Effect from "effect/Effect";
@@ -282,6 +283,53 @@ describe("thread outbox attachment preparation", () => {
 });
 
 describe("thread outbox drain delivery cleanup", () => {
+  it.effect(
+    "removes the original outbox row and tracks a redirected send only on its successor",
+    () =>
+      Effect.gen(function* () {
+        const message = queuedMessage({ messageId: "redirect", text: "Question" });
+        const successor = ThreadId.make("successor");
+        yield* Effect.promise(() => harness.manager.enqueue(message));
+        const receipts: unknown[] = [];
+        const record = () =>
+          appAtomRegistry.subscribe(composerRedirectAtom, (receipt) => receipts.push(receipt));
+        const stop = record();
+        const outcome = yield* completeQueuedMessageDelivery(
+          message,
+          harness.manager.revisionOf(message.messageId),
+          12,
+          successor,
+        );
+        stop();
+        expect(outcome).toBe("removed");
+        expect(remainingMessages()).toEqual([]);
+        expect(receipts).toEqual([
+          {
+            source: { environmentId: message.environmentId, threadId: message.threadId },
+            redirectedToThreadId: successor,
+          },
+        ]);
+        const reopen = record();
+        reopen();
+        expect(receipts).toHaveLength(1);
+        pruneCaughtUpAcknowledgedThreadMessages(
+          scopedThreadKey(message.environmentId, message.threadId),
+          {
+            sequence: 12,
+            messages: [],
+          },
+        );
+        expect(appAtomRegistry.get(acknowledgedThreadMessagesAtom)).toEqual([
+          { ...message, threadId: successor, sequence: 12 },
+        ]);
+        pruneCaughtUpAcknowledgedThreadMessages(scopedThreadKey(message.environmentId, successor), {
+          sequence: 12,
+          messages: [],
+        });
+        expect(appAtomRegistry.get(acknowledgedThreadMessagesAtom)).toEqual([]);
+      }),
+  );
+
   it.effect(
     "drops an acknowledged row once the open thread catches up, so a reload cannot resurrect it",
     () =>

@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/homeDashboard";
 import {
   formatSnoozeTimes,
+  formatPredecessorTimeLabel,
   formatThreadHistoryLabel,
 } from "@t3tools/client-runtime/state/threadHistoryTime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -229,17 +230,15 @@ function ParkedGroup(props: {
                         className="ml-6 px-3 py-1.5 active:opacity-70"
                       >
                         <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                          {[
-                            homeChainEntryLabel(previous, resolveMessage).text,
-                            formatThreadHistoryLabel(
-                              previous,
-                              props.now,
-                              undefined,
-                              resolveMessage,
-                            ),
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
+                          {homeChainEntryLabel(previous, resolveMessage).text}
+                        </Text>
+                        <Text className="text-xs text-foreground-muted">
+                          {formatPredecessorTimeLabel(
+                            previous,
+                            props.now,
+                            undefined,
+                            resolveMessage,
+                          )}
                         </Text>
                       </Pressable>
                     ))

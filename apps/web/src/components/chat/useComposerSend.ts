@@ -147,6 +147,7 @@ import {
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
+import { composerRedirectTarget } from "@t3tools/client-runtime/state/thread-supersession";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -1524,6 +1525,13 @@ export function useComposerSend(input: ComposerSendInput) {
       optimisticBlobPreviews.release(optimisticMessage);
     }
     setOptimisticUserMessages((existing) => [...existing, optimisticMessage]);
+    const removeOptimisticMessage = () => {
+      setOptimisticUserMessages((existing) => {
+        const next = existing.filter((message) => message.id !== messageIdForSend);
+        return next.length === existing.length ? existing : next;
+      });
+      optimisticBlobPreviews.release(optimisticMessage);
+    };
     setThreadError(threadIdForSend, null);
     if (expiredTerminalContextCount > 0) {
       const toastCopy = buildExpiredTerminalContextToastCopy(
@@ -1726,6 +1734,16 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        const redirectedTo =
+          "redirectedToThreadId" in startResult.value
+            ? startResult.value.redirectedToThreadId
+            : undefined;
+        const source = scopeThreadRef(environmentId, threadIdForSend);
+        const redirect = composerRedirectTarget(
+          source,
+          redirectedTo,
+          currentRouteThreadKeyRef.current,
+        );
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
@@ -1738,7 +1756,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         if (checkoutPullRequestUrl) {
           linkCheckoutPullRequest(
-            scopeThreadRef(environmentId, threadIdForSend),
+            scopeThreadRef(environmentId, redirectedTo ?? threadIdForSend),
             checkoutPullRequestUrl,
           );
         }
@@ -1748,7 +1766,12 @@ export function useComposerSend(input: ComposerSendInput) {
         if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);
         }
-        acknowledgeActiveThreadWoke();
+        if (redirectedTo !== undefined) {
+          removeOptimisticMessage();
+          if (isCurrentRouteThread()) resetLocalDispatch();
+        } else {
+          acknowledgeActiveThreadWoke();
+        }
         // A draft still on screen finalizes once its thread route takes over.
         if (sentDraftThreadRef) {
           if (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey) {
@@ -1757,7 +1780,12 @@ export function useComposerSend(input: ComposerSendInput) {
             clearBackgroundDraftSubmissionByRef(sentDraftThreadRef);
           }
         }
-        if (backgroundThreadRef) {
+        if (redirect !== null) {
+          void navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(redirect),
+          });
+        } else if (backgroundThreadRef) {
           if (backgroundDraftOpened) {
             toastManager.add({
               type: "success",
@@ -1794,13 +1822,7 @@ export function useComposerSend(input: ComposerSendInput) {
         );
         clearBackgroundDraftSubmissionByRef(scopeThreadRef(environmentId, threadIdForSend));
       }
-      // Only an acknowledged send replaces its optimistic row, so a failed one leaves here.
-      setOptimisticUserMessages((existing) => {
-        const next = existing.filter((message) => message.id !== messageIdForSend);
-        return next.length === existing.length ? existing : next;
-      });
-      // A restored draft clones its images, so the sent copies are no longer used.
-      optimisticBlobPreviews.release(optimisticMessage);
+      removeOptimisticMessage();
       if (
         composerDraftHasUserContent(
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),

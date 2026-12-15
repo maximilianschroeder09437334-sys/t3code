@@ -43,7 +43,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { formatThreadHistoryLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
+import { formatPredecessorTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
 import { cn } from "../../lib/utils";
 import { sortScopedProjectsForSidebar, resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { useDelegatedUnderParent, useProjects, useVisibleThreadShells } from "../../state/entities";
@@ -1010,15 +1010,15 @@ function HomeRowCard({
         <ul className="mt-2 space-y-0.5 border-t border-border/70 pt-2 text-xs text-muted-foreground">
           {row.predecessors.map((previous) => {
             const entry = homeChainEntryLabel(previous, resolveMessage);
-            const when = formatThreadHistoryLabel(previous, now, undefined, resolveMessage);
+            const when = formatPredecessorTimeLabel(previous, now, undefined, resolveMessage);
             return (
               <li key={previous.id}>
                 <button
                   type="button"
-                  className="flex w-full items-baseline gap-2 py-0.5 text-left hover:text-foreground"
+                  className="block w-full py-0.5 text-left hover:text-foreground"
                   onClick={() => onOpen(previous)}
                 >
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="block truncate">
                     {entry.finishing ? (
                       <span className="inline-flex items-center gap-1">
                         <LoaderCircleIcon className="size-3" aria-hidden="true" />
@@ -1028,14 +1028,13 @@ function HomeRowCard({
                       <>{entry.text}</>
                     )}
                   </span>
-                  {when !== null ? (
-                    <span
-                      className="shrink-0 tabular-nums text-muted-foreground/70"
-                      data-testid="home-chain-time"
-                    >
-                      {when}
-                    </span>
-                  ) : null}
+
+                  <span
+                    className="block whitespace-pre-line tabular-nums text-muted-foreground/70"
+                    data-testid="home-chain-time"
+                  >
+                    {when}
+                  </span>
                 </button>
               </li>
             );

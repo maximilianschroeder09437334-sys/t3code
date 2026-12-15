@@ -14632,5 +14632,10 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "610d12012ef84333": [["when"], " (just nu)"],
+  "8e849cd0ae9c2891": [["when"], " (för ", ["age"], " sedan)"],
+  "ddc36a5eb3e519a5": "Okänd tid för senaste meddelandet",
+  "181f8b07ca977417": ["Senaste meddelandet ", ["when"]],
+  "68bb651d72ee1cc4": ["Klar ", ["when"]]
 }

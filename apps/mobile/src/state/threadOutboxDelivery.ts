@@ -24,6 +24,7 @@ import {
   MessageId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -47,6 +48,7 @@ import {
   isModelSelectionUnavailable,
 } from "../lib/modelOptions";
 import {
+  composerRedirectAtom,
   retainAcknowledgedThreadMessage,
   forgetAcknowledgedThreadMessage,
 } from "./acknowledged-thread-messages";
@@ -331,6 +333,7 @@ export const completeQueuedMessageDelivery = Effect.fn("ThreadOutbox.completeDel
   queuedMessage: QueuedThreadMessage,
   deliveryRevision: number,
   sequence?: number,
+  redirectedToThreadId?: ThreadId,
 ) {
   clearThreadComposerError(
     scopedThreadKey(queuedMessage.environmentId, queuedMessage.threadId),
@@ -339,9 +342,11 @@ export const completeQueuedMessageDelivery = Effect.fn("ThreadOutbox.completeDel
   yield* forgetCloudQueuedMessage(queuedMessage);
   // Editors can acquire entries during startTurn without bumping revisions; CAS alone would lose unsaved edits.
   if (isEditingQueuedMessage(queuedMessage.messageId)) return "edited" as const;
-  retainAcknowledgedThreadMessage(
-    sequence === undefined ? queuedMessage : { ...queuedMessage, sequence },
-  );
+  retainAcknowledgedThreadMessage({
+    ...queuedMessage,
+    threadId: redirectedToThreadId ?? queuedMessage.threadId,
+    ...(sequence === undefined ? {} : { sequence }),
+  });
   const removed = yield* storage("remove-delivered", queuedMessage.messageId, () =>
     removeThreadOutboxMessage(
       queuedMessage,
@@ -358,7 +363,15 @@ export const completeQueuedMessageDelivery = Effect.fn("ThreadOutbox.completeDel
       }).pipe(Effect.as(null)),
     ),
   );
-  if (removed === true) return "removed" as const;
+  if (removed === true) {
+    if (redirectedToThreadId !== undefined) {
+      appAtomRegistry.set(composerRedirectAtom, {
+        source: { environmentId: queuedMessage.environmentId, threadId: queuedMessage.threadId },
+        redirectedToThreadId,
+      });
+    }
+    return "removed" as const;
+  }
   forgetAcknowledgedThreadMessage(queuedMessage);
   if (removed === null) return "failed" as const;
   threadOutboxDebug.log("delivered message was edited before cleanup", {
@@ -1064,6 +1077,9 @@ export function createThreadOutboxDelivery(): {
       persistedMessage,
       deliveryRevision,
       deliveredSequence(deliveryResult),
+      AsyncResult.isSuccess(deliveryResult) && "redirectedToThreadId" in deliveryResult.value
+        ? deliveryResult.value.redirectedToThreadId
+        : undefined,
     );
     if (outcome !== "removed") return yield* retryDelivery;
     acknowledgedExistingThreadMessageIds.delete(persistedMessage.messageId);
