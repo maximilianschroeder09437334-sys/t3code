@@ -10439,6 +10439,20 @@
       }
     ]
   ],
+  "3cebf3ecffb0c958": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Verifierade ett T3-meddelande",
+        "declined": "Avböjde att verifiera ett T3-meddelande",
+        "failed": "Kunde inte verifiera ett T3-meddelande",
+        "inProgress": "Verifierar ett T3-meddelande",
+        "other": "Verifierar ett T3-meddelande",
+        "stopped": "Slutade verifiera ett T3-meddelande"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Tanke",
   "547f96861c267f10": "Läste fil",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " till"],
@@ -10685,6 +10699,7 @@
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
+  "8ae8f229742f1aa6": "Verifiera ett T3-meddelande",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["Licensposten ", ["number"], " är inget objekt."],
   "2b05c9878fcc5d2a": ["Licensposten ", ["number"], " har en ogiltig form."],

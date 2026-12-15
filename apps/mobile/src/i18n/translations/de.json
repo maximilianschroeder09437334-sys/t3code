@@ -10564,6 +10564,20 @@
       }
     ]
   ],
+  "3cebf3ecffb0c958": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "T3-Nachricht geprüft",
+        "declined": "Prüfen einer T3-Nachricht abgelehnt",
+        "failed": "T3-Nachricht konnte nicht geprüft werden",
+        "inProgress": "T3-Nachricht wird geprüft",
+        "other": "T3-Nachricht wird geprüft",
+        "stopped": "Prüfen einer T3-Nachricht abgebrochen"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Gedanke",
   "547f96861c267f10": "Datei gelesen",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " weitere"],
@@ -10810,6 +10824,7 @@
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
   "adc1435d48c7bf60": "HTML-Seite rendern",
   "badd5d18a9ce67c5": "Nachricht senden",
+  "8ae8f229742f1aa6": "T3-Nachricht prüfen",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["Lizenzeintrag ", ["number"], " ist kein Objekt."],
   "2b05c9878fcc5d2a": ["Lizenzeintrag ", ["number"], " hat eine ungültige Struktur."],
