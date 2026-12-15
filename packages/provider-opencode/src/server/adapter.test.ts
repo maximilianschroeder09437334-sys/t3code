@@ -808,10 +808,11 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
     const LOCAL_MODEL = "localqwen/qwen";
     const fakeLauncher = (
       alive?: Ref.Ref<boolean>,
-      opts: { readonly hangRestart?: boolean } = {},
+      opts: { readonly hangRestart?: boolean; readonly healthUrl?: string | undefined } = {},
     ) =>
       Effect.gen(function* () {
         const calls = yield* Queue.unbounded<string>();
+        const checkedUrls: Array<string> = [];
         let acquires = 0;
         // A restart that never finishes until Stop aborts its wait.
         const untilAborted = (signal: AbortSignal) =>
@@ -837,11 +838,13 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
               ? undefined
               : {
                   interval: Duration.seconds(30),
-                  alive: Ref.get(alive),
+                  url: "healthUrl" in opts ? opts.healthUrl : "http://127.0.0.1:1/health",
+                  alive: (url) =>
+                    Effect.sync(() => checkedUrls.push(url)).pipe(Effect.andThen(Ref.get(alive))),
                   failedChecksBeforeRestart: 2,
                 },
         };
-        return { launcher, calls };
+        return { launcher, calls, checkedUrls };
       });
     const refused = {
       type: "session.status",
@@ -970,6 +973,38 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
         yield* Ref.set(alive, false);
         yield* TestClock.adjust("60 seconds");
         assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(ev.status("idle"));
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      }),
+    );
+
+    it.effect("checks <provider baseURL>/models when no health URL is set", () =>
+      Effect.gen(function* () {
+        const alive = yield* Ref.make(true);
+        const { launcher, checkedUrls } = yield* fakeLauncher(alive, { healthUrl: undefined });
+        const { thread, push, promptIds } = yield* openHarness({
+          suffix: "local-derived-health",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+          sdk: {
+            provider: {
+              list: async () =>
+                ok({
+                  all: [
+                    {
+                      id: "localqwen",
+                      options: { baseURL: "http://127.0.0.1:8081/v1/" },
+                      models: { qwen: { id: "qwen" } },
+                    },
+                  ],
+                }),
+            },
+          },
+        });
+        const turn = yield* thread.startTurn("hello");
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"));
+        yield* TestClock.adjust("60 seconds");
+        assert.include(checkedUrls, "http://127.0.0.1:8081/v1/models");
         yield* push(ev.status("idle"));
         assert.equal((yield* turn.awaitTerminal()).status, "completed");
       }),

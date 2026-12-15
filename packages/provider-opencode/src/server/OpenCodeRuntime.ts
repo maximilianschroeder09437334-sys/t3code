@@ -278,6 +278,8 @@ export interface OpenCodeCatalogModel {
   readonly limit:
     | { readonly context: number; readonly input?: number; readonly output: number }
     | undefined;
+  /** The provider's `options.baseURL` from OpenCode's config, for an OpenAI-style local server. */
+  readonly baseUrl: string | undefined;
 }
 
 export type OpenCodeVariantCache = Map<string, OpenCodeCatalogModel | undefined>;
@@ -302,12 +304,14 @@ export const readOpenCodeCatalogModel = Effect.fnUntraced(function* (
   );
   if (response?.data === undefined) return undefined;
 
-  const catalogModel = response.data.all.find((provider) => provider.id === model.providerID)
-    ?.models[model.modelID];
+  const provider = response.data.all.find((candidate) => candidate.id === model.providerID);
+  const catalogModel = provider?.models[model.modelID];
+  const baseUrl = provider?.options?.baseURL;
   const entry: OpenCodeCatalogModel | undefined = catalogModel && {
     variants: new Set(Object.keys(catalogModel.variants ?? {})),
     contextWindow: catalogModel.limit?.input ?? catalogModel.limit?.context,
     limit: catalogModel.limit,
+    baseUrl: typeof baseUrl === "string" && baseUrl.trim() !== "" ? baseUrl.trim() : undefined,
   };
   // Keep only what this model needs; provider.list can return several megabytes.
   cache?.set(key, entry);

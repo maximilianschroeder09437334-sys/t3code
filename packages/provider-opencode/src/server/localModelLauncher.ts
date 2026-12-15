@@ -38,11 +38,16 @@ export interface LocalModelLauncher {
    */
   readonly release: (threadId: string) => Effect.Effect<void>;
   readonly maxRestartsPerTurn: number;
-  /** Present when a health URL is set: whether the server answers it, checked every `interval`. */
+  /**
+   * Whether the server answers its health URL, checked every `interval`. `url` is the configured
+   * one; when it is empty the caller uses `<provider baseURL>/models` from OpenCode's config, and
+   * skips the check if the provider has none. Undefined turns the check off.
+   */
   readonly liveness:
     | {
         readonly interval: Duration.Duration;
-        readonly alive: Effect.Effect<boolean>;
+        readonly url: string | undefined;
+        readonly alive: (url: string) => Effect.Effect<boolean>;
         readonly failedChecksBeforeRestart: number;
       }
     | undefined;
@@ -240,14 +245,12 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
   return {
     serves: (openCodeProviderId: string) => providers.has(openCodeProviderId),
     maxRestartsPerTurn: input.maxRestartsPerTurn,
-    liveness:
-      healthUrl === ""
-        ? undefined
-        : {
-            interval: healthCheckInterval,
-            alive: checkHealth(healthUrl, healthCheckInterval),
-            failedChecksBeforeRestart: input.failedChecksBeforeRestart,
-          },
+    liveness: {
+      interval: healthCheckInterval,
+      url: healthUrl === "" ? undefined : healthUrl,
+      alive: (url) => checkHealth(url, healthCheckInterval),
+      failedChecksBeforeRestart: input.failedChecksBeforeRestart,
+    },
     acquire: ({ signal, ...lease }) =>
       Effect.sync(() => scheduledReleases.delete(lease.threadId)).pipe(
         Effect.andThen(runAcquire(lease)),

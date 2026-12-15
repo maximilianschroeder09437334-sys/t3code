@@ -3220,6 +3220,25 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           }
         });
 
+        // An OpenAI-style server lists its models at `<baseURL>/models`, so a provider with a
+        // baseURL in OpenCode's config needs no health URL setting.
+        const localModelHealthUrl = (turn: ActiveOpenCodeTurn) => {
+          const model = OpenCodeRuntime.parseOpenCodeModelSlug(turn.modelSelection.model);
+          if (model === null) return Effect.undefined;
+          return OpenCodeRuntime.readOpenCodeCatalogModel(
+            client,
+            model,
+            undefined,
+            variantCache,
+          ).pipe(
+            Effect.map((entry) =>
+              entry?.baseUrl === undefined
+                ? undefined
+                : `${entry.baseUrl.replace(/\/+$/, "")}/models`,
+            ),
+          );
+        };
+
         // A dead server can leave OpenCode waiting on a request that never answers, so a turn on a
         // launched model checks the server itself and restarts it instead of thinking forever.
         const watchLocalModel = (state: OpenCodeThreadState, turn: ActiveOpenCodeTurn) => {
@@ -3231,11 +3250,13 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             turn.endpointUnavailable === null &&
             state.activeTurn === turn;
           return Effect.gen(function* () {
+            const url = liveness.url ?? (yield* localModelHealthUrl(turn));
+            if (url === undefined) return;
             let failedChecks = 0;
             while (live()) {
               yield* Effect.sleep(liveness.interval);
               if (!live() || turn.localModelRestart !== null) continue;
-              failedChecks = (yield* liveness.alive) ? 0 : failedChecks + 1;
+              failedChecks = (yield* liveness.alive(url)) ? 0 : failedChecks + 1;
               // One slow answer is not a dead server; restarting a live one would start a second.
               if (failedChecks < liveness.failedChecksBeforeRestart || !live()) continue;
               failedChecks = 0;

@@ -121,15 +121,15 @@ describe("makeLocalModelLauncher", () => {
     }),
   );
 
-  it.effect("checks liveness only when a health URL is set", () =>
+  it.effect("checks the URL it is given; an empty setting leaves the URL to the caller", () =>
     Effect.gen(function* () {
       const scope = yield* Scope.make();
-      const off = yield* openLauncher(scope);
-      expect(off.launcher!.liveness).toBeUndefined();
-      const up = yield* openLauncher(scope, { healthUrl: "http://127.0.0.1:1/up" });
-      expect(yield* up.launcher!.liveness!.alive).toBe(true);
-      const down = yield* openLauncher(scope, { healthUrl: "http://127.0.0.1:1/down" });
-      expect(yield* down.launcher!.liveness!.alive).toBe(false);
+      const unset = yield* openLauncher(scope);
+      expect(unset.launcher!.liveness!.url).toBeUndefined();
+      expect(yield* unset.launcher!.liveness!.alive("http://127.0.0.1:1/up")).toBe(true);
+      const set = yield* openLauncher(scope, { healthUrl: "http://127.0.0.1:1/down" });
+      expect(set.launcher!.liveness!.url).toBe("http://127.0.0.1:1/down");
+      expect(yield* set.launcher!.liveness!.alive(set.launcher!.liveness!.url!)).toBe(false);
     }),
   );
 });
