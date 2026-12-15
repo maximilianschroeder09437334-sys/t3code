@@ -4,8 +4,10 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {
+  filterPredecessorEntries,
   makeThreadPredecessorsAtom,
   NO_PREDECESSORS_LABEL,
+  PREDECESSOR_FILTER_MIN,
   threadPredecessorEntries,
 } from "./threadPredecessors.ts";
 
@@ -42,9 +44,53 @@ describe("threadPredecessorEntries", () => {
     ]);
   });
 
+  it("orders by handoff time, newest first, and carries that time on each entry (D578)", () => {
+    const handedAt = (threadId: string, at: string) => ({
+      supersededBy: { threadId: ThreadId.make(threadId), at },
+    });
+    const entries = threadPredecessorEntries(
+      [
+        thread("old", handedAt("mid", "2026-12-01T09:00:00.000Z")),
+        thread("mid", {
+          ...handedAt("s", "2026-12-15T13:36:00.000Z"),
+          updatedAt: "2026-12-15T14:30:00.000Z",
+        }),
+        thread("s"),
+      ],
+      active("s"),
+    );
+    expect(entries.map((entry) => [entry.threadId, entry.history])).toEqual([
+      ["mid", { kind: "handedOff", at: "2026-12-15T13:36:00.000Z" }],
+      ["old", { kind: "handedOff", at: "2026-12-01T09:00:00.000Z" }],
+    ]);
+  });
+
   it("is empty for a thread with no earlier threads", () => {
     expect(threadPredecessorEntries([thread("alone")], active("alone"))).toEqual([]);
     expect(NO_PREDECESSORS_LABEL).toBe("No earlier threads");
+  });
+});
+
+describe("filterPredecessorEntries", () => {
+  const entries = threadPredecessorEntries(
+    [
+      thread("p1", { title: "Fix Usage graph", ...supersededBy("p2") }),
+      thread("p2", { title: "Phone survey", ...supersededBy("s") }),
+      thread("s"),
+    ],
+    active("s"),
+  );
+
+  it("matches titles case-insensitively and keeps everything for an empty query", () => {
+    expect(filterPredecessorEntries(entries, "  usage ").map((entry) => entry.threadId)).toEqual([
+      "p1",
+    ]);
+    expect(filterPredecessorEntries(entries, "   ")).toBe(entries);
+    expect(filterPredecessorEntries(entries, "nothing like this")).toEqual([]);
+  });
+
+  it("offers the filter only above eight earlier threads", () => {
+    expect(PREDECESSOR_FILTER_MIN).toBe(8);
   });
 });
 

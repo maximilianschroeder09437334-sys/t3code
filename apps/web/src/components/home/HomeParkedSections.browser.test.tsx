@@ -48,3 +48,37 @@ it("keeps Snoozed and Settled collapsed, opens a thread and pages settled thread
   await screen.getByRole("button", { name: "Show more (3)" }).click();
   await expect.element(screen.getByText(`Settled ${HOME_SETTLED_PAGE_SIZE}`)).toBeInTheDocument();
 });
+
+it("labels last activity and wake apart on snoozed rows and the finish on settled rows (D578)", async () => {
+  const withWake = makeThreadFixture({
+    id: "snoozed-wake" as never,
+    title: "Wakes later",
+    snoozedUntil: "2026-11-22T09:00:00Z",
+  });
+  const noWake = makeThreadFixture({
+    id: "snoozed-forever" as never,
+    title: "Snoozed with no time",
+    snoozedUntil: null,
+  });
+  await using screen = await render(
+    <HomeParkedSections
+      parked={{ snoozed: [withWake, noWake], settled: settled(1), predecessorsByKey: new Map() }}
+      now="2026-11-21T12:00:00Z"
+      projectNames={new Map()}
+      onOpen={() => undefined}
+    />,
+  );
+  await screen.getByRole("button", { name: /Snoozed/ }).click();
+  const lastActive = screen.getByTestId("home-parked-last-active");
+  const wakes = screen.getByTestId("home-parked-wakes");
+  await expect.element(lastActive.first()).toBeVisible();
+  const textOf = (locator: typeof lastActive) => locator.element().textContent ?? "";
+  expect(textOf(lastActive.first())).toMatch(/^Last active .*\d:\d\d\s[AP]M$/);
+  expect(textOf(wakes.first())).toMatch(/^Wakes Tomorrow \d+:\d\d\s[AP]M$/);
+  expect(textOf(wakes.nth(1))).toBe("Wakes: no time set");
+
+  await screen.getByRole("button", { name: /^Settled/ }).click();
+  const finished = screen.getByTestId("home-parked-finished");
+  await expect.element(finished).toBeVisible();
+  expect(textOf(finished)).toMatch(/^Finished Yesterday \d+:\d\d\s[AP]M$/);
+});

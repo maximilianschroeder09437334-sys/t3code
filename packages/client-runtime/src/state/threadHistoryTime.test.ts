@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   formatHistoryDateTime,
+  formatHistoryTimeLabel,
   formatSnoozeTimes,
   formatThreadHistoryLabel,
   sortThreadsByHistory,
@@ -46,6 +47,20 @@ describe("threadHistoryTime", () => {
     expect(formatHistoryDateTime("2025-11-28T13:36:00.000Z", now, zone)).toBe(
       "Nov 28, 2025, 2:36 PM",
     );
+  });
+
+  it("labels an already resolved history time", () => {
+    const at = "2026-12-15T13:36:00.000Z";
+    expect(formatHistoryTimeLabel({ kind: "handedOff", at }, now, zone)).toBe(
+      "Handed off Today 2:36 PM",
+    );
+    expect(formatHistoryTimeLabel({ kind: "finished", at }, now, zone)).toBe(
+      "Finished Today 2:36 PM",
+    );
+    expect(formatHistoryTimeLabel({ kind: "lastActive", at }, now, zone)).toBe(
+      "Last active Today 2:36 PM",
+    );
+    expect(formatHistoryTimeLabel({ kind: "lastActive", at: null }, now, zone)).toBeNull();
   });
 
   it("uses the handoff time, not a later settle or metadata touch", () => {

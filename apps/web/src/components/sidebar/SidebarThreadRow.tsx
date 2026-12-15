@@ -747,7 +747,7 @@ export interface SidebarChainPredecessor extends ThreadHistoryTimeInput {
  * A successor chain is one row: its earlier threads fold under the head until the chevron opens
  * them, newest finish first, each with its date and time (D578).
  */
-function SidebarChainPredecessors(props: {
+export function SidebarChainPredecessors(props: {
   predecessors: ReadonlyArray<SidebarChainPredecessor>;
   onOpen: (threadRef: ScopedThreadRef) => void;
 }) {
