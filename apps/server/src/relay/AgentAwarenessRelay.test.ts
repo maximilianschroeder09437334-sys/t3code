@@ -212,6 +212,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
   const threads = ThreadManagementService.ThreadManagementService.of({
     readHandoffRecords: () => Effect.die("unused readiness"),
     readHandoffChildIds: () => Effect.die("unused readiness"),
+    messageReceiptThreadId: unused,
     getThreadShell: unused,
     getShellSnapshot: unused,
     getAgentAwarenessSnapshot: (threadId) =>
