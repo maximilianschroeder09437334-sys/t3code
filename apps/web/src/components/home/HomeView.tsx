@@ -1609,8 +1609,9 @@ export function HomeSidebarLink({
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold">Home</span>
         <span className="mt-1 block truncate text-xs text-muted-foreground">
-          {counts.needs + counts.done + counts.wrapped + counts.running > 0 ? (
-            <HomeCountSummary counts={{ ...counts, waiting: 0 }} doneLabel={gt`new`} />
+          {/* The card shows only what wants a look; waiting and wrapped-up work stay on Home. */}
+          {counts.needs + counts.done + counts.running > 0 ? (
+            <HomeCountSummary counts={{ ...counts, waiting: 0, wrapped: 0 }} doneLabel={gt`new`} />
           ) : (
             gt`All clear`
           )}
