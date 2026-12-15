@@ -1,4 +1,6 @@
 {
+  "529c1b535d4d01d6": "replied",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
   "6cd82d178109829d": "Snoozed indefinitely",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
@@ -8279,7 +8281,6 @@
   "900bcb327a8c1247": "P3 · Quando tiver tempo",
   "69f6b1d115463a4b": "nada depende disto",
   "d54ffce850ba18fb": ["falhou: ", ["error"]],
-  "f01b66211bbeb26b": "concluída",
   "06620430d521eda4": "checklist concluído",
   "12ebc88b678d7a97": "Ainda não é possível navegar pelas issues deste host.",
   "bee6095ec0820dd2": "Não conectado. Adicione sua chave de API pessoal para listar as issues.",
@@ -11956,7 +11957,6 @@
   ],
   "f1e5c1be1ac92361": "Aprovar",
   "b327c37cdee25461": ["Checklist, ", ["openChecklistCount"], " abertos"],
-  "9f8fdeb58139055f": "Concluídas, não vistas",
   "4b261a8abd2ea3c0": "Funcionalidades em andamento",
   "583e5a7826328208": "Encerrada",
   "70130c3d39a795b0": "Marcar como lido",

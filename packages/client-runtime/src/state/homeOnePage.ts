@@ -306,7 +306,7 @@ export function deriveHomeSinceFeed(input: {
         kind: "finished",
         at,
         title: thread.title || resolve(msg("New thread")),
-        detail: resolve(msg("finished")),
+        detail: resolve(msg("replied")),
         thread,
       });
     }
