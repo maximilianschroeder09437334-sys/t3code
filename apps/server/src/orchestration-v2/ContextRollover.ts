@@ -9,6 +9,36 @@ import {
 
 export const CONTEXT_HANDOFF_NUDGE = 150_000;
 export const CONTEXT_ROLLOVER_LIMIT = 250_000;
+/** Share of the provider's own compaction point a context notice stays below. */
+export const CONTEXT_NOTICE_COMPACTION_MARGIN = 0.1;
+
+interface MeasuredContext {
+  readonly usedTokens: number;
+  readonly autoCompactThreshold?: number | undefined;
+}
+
+/**
+ * Where a notice fires: its threshold, or earlier when the provider reports that it compacts
+ * before it. A window alone moves nothing; only a reported compaction point does.
+ */
+export function contextNoticeThreshold(
+  threshold: typeof CONTEXT_HANDOFF_NUDGE | typeof CONTEXT_ROLLOVER_LIMIT,
+  usage: Omit<MeasuredContext, "usedTokens"> | undefined,
+) {
+  const compactsAt = usage?.autoCompactThreshold;
+  if (compactsAt === undefined || compactsAt <= 0) return threshold;
+  return Math.max(
+    1,
+    Math.min(threshold, Math.floor(compactsAt * (1 - CONTEXT_NOTICE_COMPACTION_MARGIN))),
+  );
+}
+
+export function reachedContextNotice(
+  threshold: typeof CONTEXT_HANDOFF_NUDGE | typeof CONTEXT_ROLLOVER_LIMIT,
+  usage: MeasuredContext | undefined,
+) {
+  return usage !== undefined && usage.usedTokens >= contextNoticeThreshold(threshold, usage);
+}
 
 const noticePrefix = "context-rollover:";
 
@@ -72,7 +102,12 @@ export function isContextRolloverLimitNotice(itemId: TurnItemId) {
 const handOffSteps =
   "commit and push your work, update STATE, then start the successor yourself with t3_thread_launch (same project and model, explicit effort, full brief) and confirm it runs with t3_thread_list. Do not call t3_handoff_submit. Delegated child: hand off with t3_thread_launch; T3 makes the successor a sibling under your parent and forwards its result there. Do not report a partial result as final.";
 
-export const contextRolloverLimitMessage = `This thread reached 250,000 context tokens. Do not compact or start another delegate. Hand off now: ${handOffSteps}`;
+const formatTokens = (tokens: number) => tokens.toLocaleString("en-US");
+
+export const contextRolloverLimitText = (tokens: number) =>
+  `This thread reached ${formatTokens(tokens)} context tokens. Do not compact or start another delegate. Hand off now: ${handOffSteps}`;
+
+export const contextRolloverLimitMessage = contextRolloverLimitText(CONTEXT_ROLLOVER_LIMIT);
 
 export function hasVoluntaryHandoffNudge(records: {
   readonly thread: { readonly activeProviderThreadId: string | null };
@@ -87,11 +122,18 @@ export function hasVoluntaryHandoffNudge(records: {
   return id !== undefined && records.turnItems.some((item) => item.id === id);
 }
 
-export function contextRolloverInstructions(_capRunId: string | null, branch: string | null) {
-  return `${contextRolloverLimitMessage} The successor uses branch ${JSON.stringify(branch)}.`;
+export function contextRolloverInstructions(
+  _capRunId: string | null,
+  branch: string | null,
+  tokens: number = CONTEXT_ROLLOVER_LIMIT,
+) {
+  return `${contextRolloverLimitText(tokens)} The successor uses branch ${JSON.stringify(branch)}.`;
 }
 
-export const contextHandoffNudgeMessage = `This thread reached 150,000 context tokens. Do not compact. At the next natural break, hand off: ${handOffSteps}`;
+export const contextHandoffNudgeText = (tokens: number) =>
+  `This thread reached ${formatTokens(tokens)} context tokens. Do not compact. At the next natural break, hand off: ${handOffSteps}`;
+
+export const contextHandoffNudgeMessage = contextHandoffNudgeText(CONTEXT_HANDOFF_NUDGE);
 
 export function contextRolloverFollowupId(provider: OrchestrationV2ProviderThread) {
   const notice = contextRolloverNoticeId(provider, CONTEXT_ROLLOVER_LIMIT);

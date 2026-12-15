@@ -284,6 +284,7 @@ function accumulateOpenCodeStepUsage(
 function openCodeContextUsage(
   lastStep: OpenCodeStepUsage | null,
   contextWindow: number | undefined,
+  autoCompactThreshold: number | undefined,
   completedAt: DateTime.Utc,
 ): Pick<OrchestrationV2ProviderTurn, "tokenUsage"> {
   if (lastStep === null) return {};
@@ -293,6 +294,7 @@ function openCodeContextUsage(
     tokenUsage: {
       usedTokens: inputTokens + tokens.output,
       maxTokens: contextWindow ?? null,
+      ...(autoCompactThreshold === undefined ? {} : { autoCompactThreshold }),
       inputTokens,
       cachedInputTokens: tokens.cache.read,
       outputTokens: tokens.output,
@@ -1428,6 +1430,17 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         let nativeStreamFailure: OrchestrationV2ProviderFailure | null = null;
         const threads = new Map<string, OpenCodeThreadState>();
         const variantCache: OpenCodeRuntime.OpenCodeVariantCache = new Map();
+        // Bypasses the cache so a limit edited in OpenCode's config replaces the one read before;
+        // a failed read keeps the last entry.
+        const refreshCatalogModel = (model: OpenCodeRuntime.ParsedOpenCodeModelSlug) =>
+          OpenCodeRuntime.readOpenCodeCatalogModel(client, model).pipe(
+            Effect.tap((entry) =>
+              Effect.sync(() => {
+                if (entry !== undefined)
+                  variantCache.set(`${model.providerID}/${model.modelID}`, entry);
+              }),
+            ),
+          );
         // OpenCode reads its config once per server; undefined until read.
         let compactionConfig: { readonly value: OpenCodeCompactionConfig | undefined } | undefined;
         // A server T3 did not start may run with another output cap; OpenCode does not report it.
@@ -1456,7 +1469,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 compaction: compactionConfig.value,
                 outputTokenMax,
               });
-        // Kept out of stored token usage so nothing outside background compaction changes.
         const compactionThreshold = Effect.fnUntraced(function* (nativeThreadId: string) {
           const model = threads.get(nativeThreadId)?.compactionModel;
           return model !== undefined && (yield* backgroundCompactionEnabled)
@@ -1632,10 +1644,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           runningUsageAt: DateTime.Utc | null = null,
         ) {
           const contextWindow = variantCache.get(turn.modelSelection.model.trim())?.contextWindow;
+          const compactsAt = autoCompactThresholdFor(turn.modelSelection.model);
           const providerTurn: OrchestrationV2ProviderTurn = {
             ...turn.providerTurn,
             ...(completedAt === null && runningUsageAt !== null
-              ? openCodeContextUsage(turn.usage.lastStep, contextWindow, runningUsageAt)
+              ? openCodeContextUsage(turn.usage.lastStep, contextWindow, compactsAt, runningUsageAt)
               : {}),
             nativeTurnRef:
               turn.nativeUserMessageId === null
@@ -1669,7 +1682,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                           reasoningTokens: turn.usage.reasoningTokens,
                           hasSubagents: turn.usage.hasSubagents,
                         },
-                  ...openCodeContextUsage(turn.usage.lastStep, contextWindow, completedAt),
+                  ...openCodeContextUsage(
+                    turn.usage.lastStep,
+                    contextWindow,
+                    compactsAt,
+                    completedAt,
+                  ),
                 }),
           };
           state.providerTurns.set(String(providerTurn.id), providerTurn);
@@ -1681,18 +1699,13 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           });
         });
 
-        // Background compaction starts from usage a running turn reports after each step.
+        // Context notices and background compaction start from usage a running turn reports after
+        // each step; one long turn may otherwise reach OpenCode's own compaction unmeasured.
         const reportRunningUsage = Effect.fnUntraced(function* (
           state: OpenCodeThreadState,
           turn: ActiveOpenCodeTurn,
         ) {
-          if (
-            !turn.isRoot ||
-            turn.finalized ||
-            turn.usage.lastStep === null ||
-            !(yield* backgroundCompactionEnabled)
-          )
-            return;
+          if (!turn.isRoot || turn.finalized || turn.usage.lastStep === null) return;
           yield* emitProviderTurn(state, turn, "running", null, false, yield* DateTime.now);
         });
 
@@ -2707,17 +2720,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   yield* resolveRuntimeRequest(pending.nativeRequestId, "cancelled");
                 }
               }
-              // Prompts read the catalog only for variants; a completed turn needs its context window.
+              // A completed turn reports its context window as OpenCode's config has it now.
               const parsedModel = OpenCodeRuntime.parseOpenCodeModelSlug(turn.modelSelection.model);
               if (status === "completed" && turn.usage.lastStep !== null && parsedModel !== null) {
-                yield* restore(
-                  OpenCodeRuntime.readOpenCodeCatalogModel(
-                    client,
-                    parsedModel,
-                    undefined,
-                    variantCache,
-                  ),
-                ).pipe(Effect.exit);
+                yield* restore(refreshCatalogModel(parsedModel)).pipe(Effect.exit);
               }
               // OpenCode can save a submitted prompt after acknowledging Stop.
               const promptDropped = status === "interrupted" && turn.unsentRootPromptId !== null;
@@ -5022,19 +5028,22 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               }
               yield* applyPermissionRules(state, turnInput.runtimePolicy);
               state.compactionModel = turnInput.modelSelection.model;
+              const catalogModel = OpenCodeRuntime.readOpenCodeCatalogModel(
+                client,
+                parsedModel,
+                undefined,
+                variantCache,
+              );
               if (yield* backgroundCompactionEnabled) {
                 // Cached here so the scheduler's compactionThreshold reads need no request.
-                yield* Effect.all(
-                  [
-                    OpenCodeRuntime.readOpenCodeCatalogModel(
-                      client,
-                      parsedModel,
-                      undefined,
-                      variantCache,
-                    ),
-                    readCompactionConfig(),
-                  ],
-                  { concurrency: "unbounded" },
+                yield* Effect.all([catalogModel, readCompactionConfig()], {
+                  concurrency: "unbounded",
+                });
+              } else {
+                // Off the prompt path; running usage reports the window once it is read.
+                yield* Effect.forkIn(
+                  Effect.all([catalogModel, readCompactionConfig()], { concurrency: "unbounded" }),
+                  scope,
                 );
               }
               // A continuation admits a wake OpenCode is already running, so it sends no prompt.

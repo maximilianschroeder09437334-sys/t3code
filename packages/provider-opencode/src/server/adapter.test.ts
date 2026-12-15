@@ -1493,6 +1493,13 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
             : [ev.status("busy"), ev.status("idle")]),
         );
         yield* turn.awaitTerminal();
+        // Context notices measure a long turn mid-run, with background compaction off.
+        const running = harness
+          .eventsOf("provider_turn.updated")
+          .find((e) => e.providerTurn.status === "running" && e.providerTurn.tokenUsage)
+          ?.providerTurn.tokenUsage;
+        if (ending === "unavailable") assert.isUndefined(running);
+        else assert.equal(running?.usedTokens, 22);
         const completed = harness.eventsOf("provider_turn.updated").at(-1)?.providerTurn;
         assert.deepEqual(
           completed?.turnTokenUsage,
@@ -1512,6 +1519,53 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
         if (ending === "completed")
           assert.deepInclude(completed?.tokenUsage, { usedTokens: 22, maxTokens: 200_000 });
       }),
+  );
+
+  it.effect("reports the context window OpenCode's config has at each turn", () =>
+    Effect.gen(function* () {
+      let context = 160_000;
+      const { harness, thread, push, promptIds } = yield* openHarness({
+        suffix: "usage-window",
+        sdk: {
+          config: { get: async () => ok({}) },
+          provider: {
+            list: async () =>
+              ok({
+                all: [
+                  {
+                    id: MODEL.providerID,
+                    models: { [MODEL.modelID]: { limit: { context, output: 16_384 } } },
+                  },
+                ],
+              }),
+          },
+        },
+      });
+      const runTurn = Effect.fn("runTurn")(function* (index: number) {
+        const before = harness.eventsOf("provider_turn.updated").length;
+        const turn = yield* thread.startTurn(`turn ${index}`);
+        yield* push(
+          ev.user(promptIds[index]!),
+          ev.asst(`assistant-${index}`, "root", promptIds[index]!),
+          ev.step(`step-${index}`, `assistant-${index}`),
+          ev.status("busy"),
+          ev.status("idle"),
+        );
+        yield* turn.awaitTerminal();
+        const updates = harness.eventsOf("provider_turn.updated").slice(before);
+        return [
+          updates.find((e) => e.providerTurn.status === "running" && e.providerTurn.tokenUsage)
+            ?.providerTurn.tokenUsage?.maxTokens,
+          updates.at(-1)?.providerTurn.tokenUsage?.maxTokens,
+          updates.at(-1)?.providerTurn.tokenUsage?.autoCompactThreshold,
+        ];
+      });
+      assert.equal((yield* runTurn(0))[1], 160_000);
+      context = 245_760;
+      // Mid-turn usage carries the window read last; the completed turn reads it again and
+      // reports where OpenCode compacts: the window less its 16,384 output tokens.
+      assert.deepEqual(yield* runTurn(1), [160_000, 245_760, 229_376]);
+    }),
   );
 
   it.effect(
