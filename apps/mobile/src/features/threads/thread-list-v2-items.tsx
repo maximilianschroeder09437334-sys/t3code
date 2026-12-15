@@ -240,11 +240,13 @@ const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLabel>> =
 /** A row whose environment is checking in, so its content can be out of date. */
 const SYNC_DIMMED_STYLE = { opacity: 0.76 } as const;
 const FADED_CARD_STYLE = { opacity: 0.55 } as const;
-const DONE_STATUS_LABEL: StatusLabel = {
-  label: msg({ context: "thread status, turn finished" })`Done`,
-  icon: "checkmark.circle",
-  className: "text-adaptive-emerald-700-300",
-  iconTintClassName: "accent-adaptive-emerald-700-300",
+// The agent's turn ended after the user last looked. That says nothing about whether the work
+// is finished (D587), so it reads as a reply to look at, not as done.
+const NEW_REPLY_STATUS_LABEL: StatusLabel = {
+  label: msg({ context: "thread status, the agent's turn ended and it is unread" })`New reply`,
+  icon: "bubble.left",
+  className: "text-foreground",
+  iconTintClassName: "accent-icon",
 };
 
 // DM Sans has no tabular figures, so a ticking timer in it reflows the row every second.
@@ -290,7 +292,7 @@ export function threadRowStatusLabel(
     return { ...label, label: msg({ context: "thread status, working toward a goal" })`Goal` };
   }
   if (label) return label;
-  if (options.unread) return DONE_STATUS_LABEL;
+  if (options.unread) return NEW_REPLY_STATUS_LABEL;
   return status === "ready" && options.heldLabel ? heldStatusLabel(options.heldLabel) : undefined;
 }
 

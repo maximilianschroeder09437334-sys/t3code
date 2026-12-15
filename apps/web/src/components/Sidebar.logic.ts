@@ -1440,11 +1440,13 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
+  // The agent's turn ended after the user last looked. That says nothing about whether the work
+  // is finished (D587), so it reads as a reply to look at, not as done.
   if (hasUnseenCompletion(thread)) {
     return {
-      label: msg("Completed"),
-      colorClass: "text-success-foreground",
-      dotClass: "bg-success",
+      label: msg("New reply"),
+      colorClass: "text-foreground",
+      dotClass: "bg-foreground",
       pulse: false,
     };
   }
