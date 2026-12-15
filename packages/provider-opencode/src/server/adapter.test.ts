@@ -1029,7 +1029,6 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
 
   it.effect.each([
     { launcher: "ready", mode: "0", output: "OK lease 1a2b3c4d" },
-    { launcher: "busy", mode: "2", output: "NO SLOT: all 1 slots in use: Pipeline (scan)." },
     { launcher: "broken", mode: "1", output: "server.json is missing" },
     { launcher: "stopped", mode: "0", output: "OK lease 5e6f7a8b" },
   ] as const)("starts a local model through its launcher when it is $launcher", (sample) =>
@@ -1101,13 +1100,12 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
         return;
       }
       assert.equal(terminal.status, "failed");
-      assert.equal(
-        terminal.failure?.code,
-        sample.launcher === "busy" ? "waiting_for_compute" : "endpoint_unavailable",
-      );
+      assert.equal(terminal.failure?.code, "endpoint_unavailable");
       assert.include(terminal.failure?.message, sample.output);
     }),
   );
+
+  // A busy launcher (exit 2) keeps the turn waiting: localModelLauncher.test.ts covers it under TestClock.
 
   it.effect("keeps the local model lease when the next turn acquires before the release ends", () =>
     Effect.gen(function* () {
