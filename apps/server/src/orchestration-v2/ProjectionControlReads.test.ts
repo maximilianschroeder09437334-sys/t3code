@@ -47,6 +47,8 @@ const nodeId = NodeId.make("node:control-reads");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-6" };
+const steerId = "00000000000000a1";
+const sealedSteer = `[T3 MESSAGE id=${steerId} from=user]\nUse the smaller fix.\n[T3 MESSAGE END id=${steerId}]`;
 
 function fixtureEvents(now: DateTime.Utc): ReadonlyArray<OrchestrationV2DomainEvent> {
   const common = { threadId, occurredAt: now };
@@ -340,7 +342,7 @@ it.effect.each(storageCases)(
           messageId,
         });
         yield* reply.respond({ threadId, providerSessionId, requestId, decision: "accept" });
-        assert.deepEqual(calls, ["interrupt", "Use the smaller fix.", "reply"]);
+        assert.deepEqual(calls, ["interrupt", sealedSteer, "reply"]);
         const wrongSession = ProviderSessionId.make("session:wrong");
         assert.equal(
           (yield* Effect.exit(
@@ -390,13 +392,7 @@ it.effect.each(storageCases)(
         });
         yield* Fiber.join(confirmed);
         yield* interrupt;
-        assert.deepEqual(calls, [
-          "interrupt",
-          "Use the smaller fix.",
-          "reply",
-          "interrupt",
-          "interrupt",
-        ]);
+        assert.deepEqual(calls, ["interrupt", sealedSteer, "reply", "interrupt", "interrupt"]);
       }).pipe(
         Effect.provide(
           Layer.merge(ProviderTurnControlService.layer, RuntimeRequestService.layer).pipe(
@@ -405,7 +401,10 @@ it.effect.each(storageCases)(
                 layerSessions,
                 layerEvents,
                 McpAppModelContext.layerEmpty,
-                SteerEnvelopes.layer,
+                Layer.succeed(
+                  SteerEnvelopes.SteerEnvelopes,
+                  SteerEnvelopes.make({ nextId: () => steerId }),
+                ),
                 IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
               ),
             ),
