@@ -2555,7 +2555,7 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
     }),
   );
 
-  it.effect("gives user threads the cwd's Claude instructions and delegated children none", () =>
+  it.effect("gives every thread the cwd's Claude instructions except the worker agent", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -2564,14 +2564,21 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
       yield* fs.makeDirectory(path.join(project, ".git"), { recursive: true });
       yield* fs.writeFileString(path.join(project, "CLAUDE.md"), "@rules.md");
       yield* fs.writeFileString(path.join(project, "rules.md"), "PROJECT RULE");
+      const delegated = {
+        parentThreadId: ThreadId.make("thread-parent"),
+        relationshipToParent: "subagent" as const,
+        rootThreadId: ThreadId.make("thread-parent"),
+      };
       const systemFor = Effect.fn("systemFor")(function* (
         suffix: string,
+        agent?: string,
         lineage?: AdapterHarness.StartTurnOptions["lineage"],
       ) {
         const systems: Array<string | undefined> = [];
         const h = yield* openHarness({
           suffix,
           cwd: project,
+          options: agent === undefined ? [] : [{ id: "agent", value: agent }],
           session: {
             promptAsync: async (i: { system?: string }) => (systems.push(i.system), ok(true)),
           },
@@ -2580,13 +2587,10 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
         return systems[0] ?? "";
       });
       assert.include(yield* systemFor("claude-main"), "PROJECT RULE");
-      const child = yield* systemFor("claude-child", {
-        parentThreadId: ThreadId.make("thread-parent"),
-        relationshipToParent: "subagent",
-        rootThreadId: ThreadId.make("thread-parent"),
-      });
-      assert.include(child, "OpenCode");
-      assert.notInclude(child, "PROJECT RULE");
+      assert.include(yield* systemFor("claude-child", "build", delegated), "PROJECT RULE");
+      const worker = yield* systemFor("claude-worker", "worker", delegated);
+      assert.include(worker, "OpenCode");
+      assert.notInclude(worker, "PROJECT RULE");
     }),
   );
 

@@ -7,6 +7,12 @@ import * as Path from "effect/Path";
 
 const MAX_IMPORT_DEPTH = 5;
 const MAX_FILE_BYTES = 100_000;
+const MAX_TOTAL_BYTES = 300_000;
+
+export const OPENCODE_INSTRUCTIONS_PREAMBLE =
+  "The instructions below were written for Claude Code. Tools they name that you do not have (AskUserQuestion, Agent or fork subagents, ToolSearch, Skill, mcp__windows-mcp__*) are skipped, or replaced by the T3 tools you do have. On a local model such as Qwen, the rule to hand code to Qwen build workers does not apply to you: write the code yourself and never start Qwen build workers.";
+
+const textEncoder = new TextEncoder();
 const IMPORT = /(?:^|\s)@(\S+)/g;
 
 const isSet = (value: string | undefined) => value === "1" || value?.toLowerCase() === "true";
@@ -97,6 +103,8 @@ export const resolveClaudeInstructions = Effect.fn("OpenCode.resolveClaudeInstru
 
     const seen = new Set<string>();
     const sections: Array<string> = [];
+    const cut: Array<string> = [];
+    let totalBytes = 0;
     const expand = Effect.fnUntraced(function* (
       filePath: string,
       depth: number,
@@ -134,7 +142,14 @@ export const resolveClaudeInstructions = Effect.fn("OpenCode.resolveClaudeInstru
         !sentTexts.has(content)
       ) {
         sentTexts.add(content);
-        sections.push(`Instructions from: ${real}\n${content}`);
+        const section = `Instructions from: ${real}\n${content}`;
+        const bytes = textEncoder.encode(section).length;
+        if (cut.length > 0 || totalBytes + bytes > MAX_TOTAL_BYTES) {
+          cut.push(real);
+        } else {
+          totalBytes += bytes;
+          sections.push(section);
+        }
       }
       for (const target of imports) yield* expand(target, depth + 1);
     });
@@ -149,6 +164,15 @@ export const resolveClaudeInstructions = Effect.fn("OpenCode.resolveClaudeInstru
         yield* expand(path.join(dir, name), 0);
       }
     }
-    return sections.join("\n\n");
+    if (sections.length === 0) return "";
+    return [
+      OPENCODE_INSTRUCTIONS_PREAMBLE,
+      ...sections,
+      ...(cut.length === 0
+        ? []
+        : [
+            `Instructions not sent, over the ${MAX_TOTAL_BYTES / 1000} KB limit: ${cut.join(", ")}`,
+          ]),
+    ].join("\n\n");
   },
 );

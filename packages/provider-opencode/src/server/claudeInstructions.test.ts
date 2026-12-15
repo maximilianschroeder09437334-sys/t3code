@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { resolveClaudeInstructions } from "./claudeInstructions.ts";
+import { OPENCODE_INSTRUCTIONS_PREAMBLE, resolveClaudeInstructions } from "./claudeInstructions.ts";
 
 const WORKER = "WORKER RULES";
 const GLOBAL = "GLOBAL RULES, not `@nested.md`, mail a@b.c";
@@ -40,12 +40,30 @@ it.effect("adds the expanded Claude layers OpenCode skips, once each", () =>
       "home/project/AGENTS.project.md": "PROJECT RULES\n@nested.md",
       "home/project/nested.md": "NESTED RULES",
     });
+    assert.isTrue(text.startsWith(OPENCODE_INSTRUCTIONS_PREAMBLE));
+    assert.equal(count(text, OPENCODE_INSTRUCTIONS_PREAMBLE), 1);
     assert.equal(count(text, "GLOBAL RULES"), 1);
     assert.isBelow(text.indexOf("GLOBAL RULES"), text.indexOf("PROJECT RULES"));
     assert.isBelow(text.indexOf("PROJECT RULES"), text.indexOf("NESTED RULES"));
     // OpenCode already loads the worker file and the project's raw CLAUDE.md.
     assert.notInclude(text, WORKER);
     assert.notInclude(text, "@AGENTS.project.md");
+  }),
+);
+
+it.effect("drops the files past the total size limit and names them", () =>
+  Effect.gen(function* () {
+    const files: Record<string, string> = {
+      "home/.config/opencode/AGENTS.md": WORKER,
+      "home/.claude/CLAUDE.md": "@a.md @b.md @c.md @d.md",
+    };
+    for (const name of ["a", "b", "c", "d"]) {
+      files[`home/.claude/${name}.md`] = `${name.toUpperCase()} START ${name.repeat(90_000)}`;
+    }
+    const text = yield* resolveIn(files);
+    for (const kept of ["A START", "B START", "C START"]) assert.include(text, kept);
+    assert.notInclude(text, "D START");
+    assert.match(text, /Instructions not sent, over the 300 KB limit: \S+d\.md$/);
   }),
 );
 

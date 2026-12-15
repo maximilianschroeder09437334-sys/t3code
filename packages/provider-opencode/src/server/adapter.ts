@@ -1275,6 +1275,9 @@ function unwrapData<A>(operation: string, result: { readonly data?: A }): NonNul
   return result.data as NonNullable<A>;
 }
 
+// Build workers run on this OpenCode agent and keep only its own rules.
+const OPENCODE_WORKER_AGENT = "worker";
+
 export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function* (
   options: OpenCodeAdapterV2Options,
 ) {
@@ -1351,7 +1354,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           mcpSession?.capabilities?.has("device") === true,
           mcpSession?.capabilities?.has("preview") === true,
         );
-        // Read once per session, as Claude does, so the system prompt stays cacheable.
+        // Read once per session, as Claude does, so the system prompt stays cacheable;
+        // edits to the files apply from the next session, never mid-session.
         const claudeInstructions = yield* resolveClaudeInstructions({
           cwd,
           homeDir: yield* HostProcess.HomeDirectory,
@@ -3997,10 +4001,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             ...(agent === undefined ? {} : { agent }),
             ...(variant === undefined ? {} : { variant }),
             system: [
-              // Delegated children (local build workers) keep only OpenCode's own rules.
-              turn.appThread.lineage.relationshipToParent === "subagent"
-                ? undefined
-                : claudeInstructions,
+              agent === OPENCODE_WORKER_AGENT ? undefined : claudeInstructions,
               orchestrationSystemPrompt,
               buildRuntimeInstructions({
                 harness: "OpenCode",
