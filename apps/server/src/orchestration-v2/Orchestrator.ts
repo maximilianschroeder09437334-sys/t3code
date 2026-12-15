@@ -114,7 +114,9 @@ import {
   supersededRequestNotice,
   AutomaticTakeover,
   AutoTakeoverSettings,
+  ComposerRoute,
   SendOwnerFence,
+  transferredTo,
   TakeoverReconcilerSettings,
   takeoverRearmSpacingMs,
   ThreadTakeoverProbe,
@@ -512,6 +514,7 @@ type DispatchCommand =
   | RunInterruptCommand;
 
 export interface OrchestratorV2DispatchResult {
+  readonly redirectedToThreadId?: ThreadId;
   readonly sequence: number;
   readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
   /** The command id was already accepted; analytics skip it. */
@@ -8650,6 +8653,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (
+      isUserClientSend(command) &&
+      command.notification === undefined &&
+      command.guestMessageId === undefined &&
+      (projection.thread.supersededBy != null || transferredTo(projection.thread) !== undefined)
+    ) {
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This thread handed off while sending. Send again to reach its successor.",
+      });
+    }
     if (projection.thread.agentExecutionIntent?.restrictedTools !== undefined) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -9132,24 +9147,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
         payload: thread,
-      });
-      projection = applyToProjection(projection, event);
-    }
-    // The user writing to a superseded thread brings it back for good, as unsettle does.
-    if (
-      projection.thread.supersededBy != null &&
-      command.createdBy === "user" &&
-      command.scheduledTaskId === undefined &&
-      command.notification === undefined
-    ) {
-      const event = yield* emit(
-        events,
-        command,
-      )({
-        type: "thread.metadata-updated",
-        threadId: command.threadId,
-        occurredAt: yield* DateTime.now,
-        payload: { ...projection.thread, supersededBy: null },
       });
       projection = applyToProjection(projection, event);
     }
@@ -21785,6 +21782,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         storedEvents: [],
       } satisfies OrchestratorV2DispatchResult;
     }
+    const route = command.type === "message.dispatch" ? yield* ComposerRoute : undefined;
+    const expectedThreadSequences =
+      route?.commandId === command.commandId ? route.predecessors : plan.expectedThreadSequences;
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
     const committed = yield* eventSink
       .commitCommand({
@@ -21807,9 +21807,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ],
         effects: plan.effects,
         ...(plan.expectedHandoff === undefined ? {} : { expectedHandoff: plan.expectedHandoff }),
-        ...(plan.expectedThreadSequences === undefined
-          ? {}
-          : { expectedThreadSequences: plan.expectedThreadSequences }),
+        ...(expectedThreadSequences === undefined ? {} : { expectedThreadSequences }),
         ...(plan.cancelUnsettledEffects === undefined
           ? {}
           : { cancelUnsettledEffects: plan.cancelUnsettledEffects }),

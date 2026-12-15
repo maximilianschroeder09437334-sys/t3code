@@ -4699,14 +4699,15 @@ it.layer(layerAutoTest)("a superseded predecessor keeps what it must", (it) => {
     }),
   );
 
-  it.effect("the user's message brings it back for good; an agent's does not", () =>
+  it.effect("a stale direct user send cannot reopen a predecessor after handoff", () =>
     Effect.gen(function* () {
       const predecessor = ThreadId.make("sup9-p");
       const { successor } = yield* setupAuto("sup9", { child: false, successorOf: true });
       yield* messageTo(predecessor, "sup9-agent", "agent");
       assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor, "agent");
-      yield* messageTo(predecessor, "sup9-user", "user");
-      assert.isNull((yield* thread(predecessor)).supersededBy, "user");
+      const rejected = yield* messageTo(predecessor, "sup9-user", "user").pipe(Effect.flip);
+      assert.equal(rejected._tag, "OrchestratorCommandRejectedError");
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor);
     }),
   );
 });
