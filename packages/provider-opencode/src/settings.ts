@@ -69,6 +69,25 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(180)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
+    // How long an idle thread keeps its lease, so a queued or follow-up turn reuses the slot.
+    localModelReleaseGraceSeconds: Schema.Int.check(
+      Schema.isBetween({ minimum: 0, maximum: 3600 }),
+    ).pipe(
+      Schema.withDecodingDefault(Effect.succeed(120)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    // URL that answers 2xx while the local model server is up (an OpenAI-style server answers
+    // `<base>/models`). Empty turns off the periodic check; a refused connection still restarts it.
+    localModelHealthUrl: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    localModelHealthCheckSeconds: Schema.Int.check(
+      Schema.isBetween({ minimum: 5, maximum: 3600 }),
+    ).pipe(
+      Schema.withDecodingDefault(Effect.succeed(30)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
   },
   {
     order: ["binaryPath", "serverUrl", "serverPassword"],

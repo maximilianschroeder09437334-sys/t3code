@@ -498,8 +498,14 @@ interface ActiveOpenCodeTurn {
   contextOverflow: OrchestrationV2ProviderFailure | null;
   /** Set once the model endpoint refuses connections; the turn then fails with it. */
   endpointUnavailable: OrchestrationV2ProviderFailure | null;
-  /** The local model launcher ran `acquire` for this turn, so its end runs `release`. */
-  localModelLeased: boolean;
+  /** The `acquire` input when this turn runs on a launched local model; a restart repeats it. */
+  localModelLease: {
+    readonly owner: string;
+    readonly threadId: string;
+    readonly task: string;
+  } | null;
+  localModelRestarts: number;
+  localModelRestarting: boolean;
   retry: {
     readonly retry: OrchestrationV2ProviderRetry;
     readonly failure: OrchestrationV2ProviderFailure;
@@ -1200,6 +1206,11 @@ function sessionWorkEventSessionId(event: OpenCodeEvent): string | undefined {
 function isMessageAbortedError(event: Extract<OpenCodeEvent, { type: "session.error" }>): boolean {
   return event.properties.error?.name === "MessageAbortedError";
 }
+
+// Each restart reloads the model; a server that keeps dying fails the turn instead.
+const LOCAL_MODEL_MAX_RESTARTS_PER_TURN = 2;
+const LOCAL_MODEL_FAILED_CHECKS_BEFORE_RESTART = 2;
+const NEVER_ABORTED = new AbortController().signal;
 
 // Node's fetch reports these when the connection failed before the request was sent.
 const OPENCODE_UNSENT_REQUEST_CODES = new Set([
@@ -2627,6 +2638,29 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           );
         });
 
+        // Root native session -> app thread whose local model lease is held. The lease lasts while
+        // the root or any of its subagent sessions still works, not just one turn.
+        const localModelLeases = new Map<string, string>();
+        const localModelRootOf = (sessionId: string) => {
+          let owner = threads.get(sessionId) ?? relatedSessionOwners.get(sessionId);
+          while (owner?.parentSubagent) owner = owner.parentSubagent.parentState;
+          return owner?.nativeSessionId;
+        };
+        const settleLocalModelLeases = Effect.suspend(() => {
+          const launcher = options.localModelLauncher;
+          if (launcher === undefined || localModelLeases.size === 0) return Effect.void;
+          const working = new Set<string | undefined>();
+          for (const state of threads.values()) {
+            if (state.activeTurn !== null) working.add(localModelRootOf(state.nativeSessionId));
+          }
+          for (const sessionId of busySessionIds) working.add(localModelRootOf(sessionId));
+          const idle = Array.from(localModelLeases).filter(([root]) => !working.has(root));
+          for (const [root] of idle) localModelLeases.delete(root);
+          return Effect.forEach(idle, ([, threadId]) => launcher.release(threadId), {
+            discard: true,
+          });
+        });
+
         const finalizeTurn = Effect.fnUntraced(function* (
           state: OpenCodeThreadState,
           turn: ActiveOpenCodeTurn,
@@ -2658,9 +2692,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               }
               if (status !== "failed") yield* emitRetryItem(state, turn, status);
               turn.finalized = true;
-              if (turn.localModelLeased && options.localModelLauncher !== undefined) {
-                yield* options.localModelLauncher.release(String(turn.threadId));
-              }
               if (turn.priorWakeSettled !== null)
                 yield* Deferred.succeed(turn.priorWakeSettled, undefined);
               const completedAt = yield* DateTime.now;
@@ -2701,6 +2732,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                     : providerRef(turn.nativeUserMessageId, "weak"),
               });
               state.activeTurn = null;
+              yield* settleLocalModelLeases;
               if (!turn.isRoot) {
                 yield* emitProviderEvent({
                   type: "node.updated",
@@ -2919,7 +2951,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             finalized: false,
             contextOverflow: null,
             endpointUnavailable: null,
-            localModelLeased: false,
+            localModelLease: null,
+            localModelRestarts: 0,
+            localModelRestarting: false,
             retry: null,
             planId: null,
             admissionGeneration: 0,
@@ -3057,24 +3091,17 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         ) {
           if (turn.finalized || turn.interrupted || turn.endpointUnavailable !== null) return;
           if (classifyOpenCodeRetry(status.message) === "endpoint_unavailable") {
-            turn.endpointUnavailable = endpointUnavailableFailure(turn.modelSelection.model);
-            turn.retry = null;
-            yield* state.lifecyclePermit
-              .withPermit(
-                Effect.suspend(() =>
-                  state.activeTurn === turn && !turn.finalized
-                    ? cleanupSessionWork(state, abortRootSession(state))
-                    : Effect.void,
-                ),
-              )
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Could not stop OpenCode retrying an offline model endpoint.", {
-                    cause,
-                  }),
-                ),
-                Effect.forkIn(scope),
-              );
+            // OpenCode keeps retrying while the launcher brings a dead local server back.
+            if (turn.localModelRestarting) return;
+            if (canRestartLocalModel(turn)) {
+              yield* restartLocalModel(state, turn).pipe(Effect.forkIn(scope));
+              return;
+            }
+            yield* failOnOfflineEndpoint(
+              state,
+              turn,
+              endpointUnavailableFailure(turn.modelSelection.model),
+            );
             return;
           }
           const now = yield* DateTime.now;
@@ -3089,6 +3116,110 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           };
           yield* emitRetryItem(state, turn, "running");
         });
+
+        const failOnOfflineEndpoint = Effect.fnUntraced(function* (
+          state: OpenCodeThreadState,
+          turn: ActiveOpenCodeTurn,
+          failure: OrchestrationV2ProviderFailure,
+        ) {
+          if (turn.finalized || turn.endpointUnavailable !== null) return;
+          turn.endpointUnavailable = failure;
+          turn.retry = null;
+          yield* state.lifecyclePermit
+            .withPermit(
+              Effect.suspend(() =>
+                state.activeTurn === turn && !turn.finalized
+                  ? cleanupSessionWork(state, abortRootSession(state))
+                  : Effect.void,
+              ),
+            )
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Could not stop OpenCode retrying an offline model endpoint.", {
+                  cause,
+                }),
+              ),
+              Effect.forkIn(scope),
+            );
+        });
+
+        const canRestartLocalModel = (turn: ActiveOpenCodeTurn) =>
+          options.localModelLauncher !== undefined &&
+          turn.localModelLease !== null &&
+          turn.localModelRestarts < LOCAL_MODEL_MAX_RESTARTS_PER_TURN;
+
+        // `acquire` again restarts a dead server; the turn shows it as a retry meanwhile.
+        const restartLocalModel = Effect.fnUntraced(function* (
+          state: OpenCodeThreadState,
+          turn: ActiveOpenCodeTurn,
+        ) {
+          const launcher = options.localModelLauncher;
+          const lease = turn.localModelLease;
+          if (launcher === undefined || lease === null) return;
+          if (turn.localModelRestarting || turn.finalized || turn.interrupted) return;
+          turn.localModelRestarting = true;
+          turn.localModelRestarts += 1;
+          turn.retry = {
+            retry: {
+              attempt: turn.localModelRestarts,
+              maxAttempts: LOCAL_MODEL_MAX_RESTARTS_PER_TURN,
+              retryDelayMs: 0,
+            },
+            failure: makeProviderFailure({
+              message: "Restarting local model: its server stopped answering.",
+              code: "model_loading",
+              class: "provider_error",
+              retryable: true,
+            }),
+            startedAt: yield* DateTime.now,
+          };
+          yield* emitRetryItem(state, turn, "running");
+          yield* reportStartupPhase({ name: "local-model", threadId: turn.threadId });
+          const failure = yield* launcher
+            .acquire({ ...lease, signal: turn.admissionAbortController?.signal ?? NEVER_ABORTED })
+            .pipe(
+              Effect.ensuring(reportStartupPhase(null)),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  turn.localModelRestarting = false;
+                }),
+              ),
+            );
+          if (failure !== null && !turn.interrupted) {
+            yield* failOnOfflineEndpoint(state, turn, failure);
+          }
+        });
+
+        // A dead server can leave OpenCode waiting on a request that never answers, so a turn on a
+        // launched model checks the server itself and restarts it instead of thinking forever.
+        const watchLocalModel = (state: OpenCodeThreadState, turn: ActiveOpenCodeTurn) => {
+          const liveness = options.localModelLauncher?.liveness;
+          if (liveness === undefined || turn.localModelLease === null) return Effect.void;
+          const live = () =>
+            !turn.finalized &&
+            !turn.interrupted &&
+            turn.endpointUnavailable === null &&
+            state.activeTurn === turn;
+          return Effect.gen(function* () {
+            let failedChecks = 0;
+            while (live()) {
+              yield* Effect.sleep(liveness.interval);
+              if (!live() || turn.localModelRestarting) continue;
+              failedChecks = (yield* liveness.alive) ? 0 : failedChecks + 1;
+              // One slow answer is not a dead server; restarting a live one would start a second.
+              if (failedChecks < LOCAL_MODEL_FAILED_CHECKS_BEFORE_RESTART || !live()) continue;
+              failedChecks = 0;
+              if (canRestartLocalModel(turn)) yield* restartLocalModel(state, turn);
+              else {
+                yield* failOnOfflineEndpoint(
+                  state,
+                  turn,
+                  endpointUnavailableFailure(turn.modelSelection.model),
+                );
+              }
+            }
+          }).pipe(Effect.forkIn(scope), Effect.asVoid);
+        };
 
         const emitCompactionItem = Effect.fn("OpenCodeAdapterV2.emitCompactionItem")(function* (
           state: OpenCodeThreadState,
@@ -3566,6 +3697,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               busySessionIds.delete(event.properties.info.id);
               unstartedSessionIds.delete(event.properties.info.id);
               yield* settleLaunchedSubagents(event.properties.info.id, "interrupted");
+              yield* settleLocalModelLeases;
               return;
             case "session.status": {
               const sessionId = event.properties.sessionID;
@@ -3579,6 +3711,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   break;
                 case "idle":
                   busySessionIds.delete(sessionId);
+                  yield* settleLocalModelLeases;
                   break;
               }
               const state = threads.get(sessionId);
@@ -3619,6 +3752,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             case "session.idle": {
               busySessionIds.delete(event.properties.sessionID);
               unstartedSessionIds.delete(event.properties.sessionID);
+              yield* settleLocalModelLeases;
               const state = threads.get(event.properties.sessionID);
               if (state?.activeTurn !== null && state?.activeTurn !== undefined) {
                 if (state.activeTurn.priorWakeSettled !== null) {
@@ -3728,6 +3862,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               busySessionIds.clear();
               unstartedSessionIds.clear();
               sessionErrorOutcomes.clear();
+              yield* settleLocalModelLeases;
               if (closing || abortController.signal.aborted) return;
               const detail = Exit.isSuccess(exit)
                 ? "OpenCode event stream ended unexpectedly."
@@ -4937,7 +5072,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 finalized: false,
                 contextOverflow: null,
                 endpointUnavailable: null,
-                localModelLeased: false,
+                localModelLease: null,
+                localModelRestarts: 0,
+                localModelRestarting: false,
                 retry: null,
                 planId: null,
                 admissionGeneration: state.nextAdmissionGeneration++,
@@ -5044,7 +5181,31 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   );
                 }),
               );
-              if (continuation) return;
+              const launcher = options.localModelLauncher;
+              const leaseLocalModel = () => {
+                if (launcher?.serves(parsedModel.providerID) !== true || turn.finalized) {
+                  return null;
+                }
+                const lease = {
+                  owner: turnInput.appThread.title,
+                  threadId: String(turnInput.threadId),
+                  task: `T3 chat on ${parsedModel.modelID}`,
+                };
+                turn.localModelLease = lease;
+                localModelLeases.set(state.nativeSessionId, lease.threadId);
+                return { launcher, lease };
+              };
+              if (continuation) {
+                // OpenCode already runs a woken turn; renewing the lease also cancels its release.
+                const leased = leaseLocalModel();
+                if (leased !== null) {
+                  yield* leased.launcher
+                    .acquire({ ...leased.lease, signal: NEVER_ABORTED })
+                    .pipe(Effect.forkIn(scope));
+                  yield* watchLocalModel(state, turn);
+                }
+                return;
+              }
               if (turn.priorWakeSettled !== null) {
                 yield* Deferred.await(turn.priorWakeSettled);
                 turn.priorWakeSettled = null;
@@ -5053,18 +5214,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   return;
                 }
               }
-              const launcher = options.localModelLauncher;
-              if (launcher?.serves(parsedModel.providerID) === true) {
-                turn.localModelLeased = true;
+              const leased = leaseLocalModel();
+              if (leased !== null) {
                 yield* reportStartupPhase({ name: "local-model", threadId: turnInput.threadId });
-                const failure = yield* launcher
-                  .acquire({
-                    owner: turnInput.appThread.title,
-                    threadId: String(turnInput.threadId),
-                    task: `T3 chat on ${parsedModel.modelID}`,
-                    signal: admissionAbortController!.signal,
-                  })
+                const failure = yield* leased.launcher
+                  .acquire({ ...leased.lease, signal: admissionAbortController!.signal })
                   .pipe(Effect.ensuring(reportStartupPhase(null)));
+                if (failure === null && turnIsLive(state, turn)) {
+                  yield* watchLocalModel(state, turn);
+                }
                 if (failure !== null || !turnIsLive(state, turn)) {
                   yield* finalizeTurn(
                     state,
@@ -5633,6 +5791,9 @@ export const OpenCodeAdapterV2Driver: ProviderAdapterDriver<
         command: input.config.localModelLauncher,
         providers: input.config.localModelProviders,
         leaseMinutes: input.config.localModelLeaseMinutes,
+        releaseGraceSeconds: input.config.localModelReleaseGraceSeconds,
+        healthUrl: input.config.localModelHealthUrl,
+        healthCheckSeconds: input.config.localModelHealthCheckSeconds,
         spawner,
       });
       return yield* makeOpenCodeAdapterV2({
