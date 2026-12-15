@@ -32,6 +32,7 @@ import * as ServerConfig from "../config.ts";
 import packageJson from "../../package.json" with { type: "json" };
 import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { SAFE_UPDATE_MESSAGE_ID_PREFIX } from "../orchestration-v2/SteerEnvelopes.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import * as Intent from "./SafeUpdateIntent.ts";
@@ -315,7 +316,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         type: "message.dispatch",
         commandId: CommandId.make(`command:safe-update:${key}${suffix}`),
         threadId,
-        messageId: MessageId.make(`message:safe-update:${key}${suffix}`),
+        messageId: MessageId.make(`${SAFE_UPDATE_MESSAGE_ID_PREFIX}${key}${suffix}`),
         text,
         notification: {
           source: { kind: "system" },
@@ -336,7 +337,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
               projectId: live.projectId,
               threadId,
               commandId: CommandId.make(`command:safe-update:${key}`),
-              messageId: MessageId.make(`message:safe-update:${key}`),
+              messageId: MessageId.make(`${SAFE_UPDATE_MESSAGE_ID_PREFIX}${key}`),
               expectedRunId: activeRunId,
               text,
               attachments: [],
