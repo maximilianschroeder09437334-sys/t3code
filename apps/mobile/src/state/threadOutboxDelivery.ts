@@ -224,7 +224,6 @@ class ThreadOutboxStorageError extends Schema.TaggedError<ThreadOutboxStorageErr
     operation: Schema.Literals([
       "forget-sign-out-snapshot",
       "remove-delivered",
-      "remove-acknowledged",
       "remove-unsendable",
       "hand-back-to-draft",
       "restore-to-draft",
@@ -397,88 +396,66 @@ export const queuedMessageThreadExists = Effect.fn("ThreadOutbox.threadExists")(
   return threads[queuedMessage.threadId] !== undefined;
 });
 
-export const removeAcknowledgedExistingThreadMessage = Effect.fn(
-  "ThreadOutbox.removeAcknowledgedMessage",
-)(function* (queuedMessage: QueuedThreadMessage, acknowledgedMessageIds: Set<MessageId>) {
-  yield* forgetCloudQueuedMessage(queuedMessage);
-  const removed = yield* storage("remove-acknowledged", queuedMessage.messageId, () =>
-    removeThreadOutboxMessage(queuedMessage),
+/** A delivered command cannot be edited or reused. Keep the later edit as a draft. */
+const recoverEditedMessageAfterDelivery = Effect.fn("ThreadOutbox.recoverEditedMessage")(function* (
+  queuedMessage: QueuedThreadMessage,
+) {
+  const kept = Object.values(appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom))
+    .flat()
+    .find((candidate) => candidate.messageId === queuedMessage.messageId);
+  if (!kept || isEditingQueuedMessage(kept.messageId)) return;
+  const keptRevision = threadOutboxRevision(kept.messageId);
+  const draftKey = scopedThreadKey(kept.environmentId, kept.threadId);
+  const handedBack = yield* Effect.gen(function* () {
+    // Merge before removal to retain file ownership; allow overflow and let send guards require trimming.
+    yield* storage("hand-back-to-draft", kept.messageId, () =>
+      mergeComposerDraftContent(draftKey, {
+        text: kept.text,
+        context: kept.context,
+        attachments: [],
+      }),
+    );
+    if (isEditingQueuedMessage(kept.messageId)) return "edited" as const;
+    if (threadOutboxRevision(kept.messageId) !== keptRevision) return "changed" as const;
+    const existingAttachmentIds = new Set(
+      getComposerDraftSnapshot(draftKey).attachments.map((attachment) => attachment.id),
+    );
+    appendComposerDraftAttachments(
+      draftKey,
+      kept.attachments.filter((attachment) => !existingAttachmentIds.has(attachment.id)),
+      { restore: true },
+    );
+    updateComposerDraftSettings(draftKey, {
+      ...(kept.modelSelection !== undefined ? { modelSelection: kept.modelSelection } : {}),
+      ...(kept.runtimeMode !== undefined ? { runtimeMode: kept.runtimeMode } : {}),
+      ...(kept.interactionMode !== undefined ? { interactionMode: kept.interactionMode } : {}),
+    });
+    // Flush before removal: append only schedules persistence, leaving the queue as the sole durable copy.
+    yield* storage("flush-drafts", kept.messageId, () => flushComposerDrafts());
+    return "handed-back" as const;
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "[thread-outbox] could not hand an edited pending task to the composer",
+        error.cause,
+      ).pipe(Effect.as("failed" as const)),
+    ),
+  );
+  if (handedBack === "edited") return;
+  if (handedBack !== "handed-back") return yield* retryDelivery;
+  if (isEditingQueuedMessage(kept.messageId)) return;
+  const removed = yield* storage("remove-recovered", kept.messageId, () =>
+    removeThreadOutboxMessage(kept, keptRevision, () => !isEditingQueuedMessage(kept.messageId)),
   ).pipe(
     Effect.catch((error) =>
-      Effect.logWarning("[thread-outbox] failed to remove acknowledged queued message", {
-        environmentId: queuedMessage.environmentId,
-        threadId: queuedMessage.threadId,
-        messageId: queuedMessage.messageId,
-        error: error.cause,
-      }).pipe(Effect.as(false)),
+      Effect.logWarning(
+        "[thread-outbox] could not remove recovered pending task",
+        error.cause,
+      ).pipe(Effect.as(false)),
     ),
   );
   if (!removed) return yield* retryDelivery;
-  acknowledgedMessageIds.delete(queuedMessage.messageId);
 });
-
-/** Hands a new task edited after its launch back to the composer, then drops it from the queue. */
-export const recoverEditedCreationAfterDelivery = Effect.fn("ThreadOutbox.recoverEditedCreation")(
-  function* (queuedMessage: QueuedThreadMessage) {
-    const kept = Object.values(
-      appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
-    )
-      .flat()
-      .find((candidate) => candidate.messageId === queuedMessage.messageId);
-    if (!kept || isEditingQueuedMessage(kept.messageId)) return;
-    const keptRevision = threadOutboxRevision(kept.messageId);
-    const draftKey = scopedThreadKey(kept.environmentId, kept.threadId);
-    const handedBack = yield* Effect.gen(function* () {
-      // Merge before removal to retain file ownership; allow overflow and let send guards require trimming.
-      yield* storage("hand-back-to-draft", kept.messageId, () =>
-        mergeComposerDraftContent(draftKey, {
-          text: kept.text,
-          context: kept.context,
-          attachments: [],
-        }),
-      );
-      if (isEditingQueuedMessage(kept.messageId)) return "edited" as const;
-      if (threadOutboxRevision(kept.messageId) !== keptRevision) return "changed" as const;
-      const existingAttachmentIds = new Set(
-        getComposerDraftSnapshot(draftKey).attachments.map((attachment) => attachment.id),
-      );
-      appendComposerDraftAttachments(
-        draftKey,
-        kept.attachments.filter((attachment) => !existingAttachmentIds.has(attachment.id)),
-        { restore: true },
-      );
-      updateComposerDraftSettings(draftKey, {
-        ...(kept.modelSelection !== undefined ? { modelSelection: kept.modelSelection } : {}),
-        ...(kept.runtimeMode !== undefined ? { runtimeMode: kept.runtimeMode } : {}),
-        ...(kept.interactionMode !== undefined ? { interactionMode: kept.interactionMode } : {}),
-      });
-      // Flush before removal: append only schedules persistence, leaving the queue as the sole durable copy.
-      yield* storage("flush-drafts", kept.messageId, () => flushComposerDrafts());
-      return "handed-back" as const;
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning(
-          "[thread-outbox] could not hand an edited pending task to the composer",
-          error.cause,
-        ).pipe(Effect.as("failed" as const)),
-      ),
-    );
-    if (handedBack === "edited") return;
-    if (handedBack !== "handed-back") return yield* retryDelivery;
-    if (isEditingQueuedMessage(kept.messageId)) return;
-    const removed = yield* storage("remove-recovered", kept.messageId, () =>
-      removeThreadOutboxMessage(kept, keptRevision, () => !isEditingQueuedMessage(kept.messageId)),
-    ).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning(
-          "[thread-outbox] could not remove recovered pending task",
-          error.cause,
-        ).pipe(Effect.as(false)),
-      ),
-    );
-    if (!removed) return yield* retryDelivery;
-  },
-);
 
 /**
  * Hands an undeliverable message back to its draft with the reason. "blocked" means the draft
@@ -814,7 +791,14 @@ export function createThreadOutboxDelivery(): {
   let readyEnvironmentIds = new Set<EnvironmentId>();
   // Existing-thread turns the server accepted but whose outbox removal has
   // not landed; the next pass retries only the removal, never the send.
-  const acknowledgedExistingThreadMessageIds = new Set<MessageId>();
+  const acknowledgedTurns = new Map<
+    MessageId,
+    {
+      readonly revision: number;
+      readonly sequence: number | undefined;
+      readonly redirectedToThreadId: ThreadId | undefined;
+    }
+  >();
   // Revision and workspace each new task's launch carried. Launch replays by command id, so an
   // unedited task whose reply was lost is resent in that workspace, not handed back.
   const launchedCreations = new Map<
@@ -883,6 +867,24 @@ export function createThreadOutboxDelivery(): {
     blockedRecoveries.set(queuedMessage.messageId, { message: queuedMessage, unsubscribe });
   });
 
+  const finishAcknowledgedTurn = Effect.fn("ThreadOutbox.finishAcknowledgedTurn")(function* (
+    message: QueuedThreadMessage,
+  ) {
+    const receipt = acknowledgedTurns.get(message.messageId);
+    if (!receipt || isEditingQueuedMessage(message.messageId)) return;
+    if (threadOutboxRevision(message.messageId) !== receipt.revision) {
+      return yield* recoverEditedMessageAfterDelivery(message);
+    }
+    const outcome = yield* completeQueuedMessageDelivery(
+      message,
+      receipt.revision,
+      receipt.sequence,
+      receipt.redirectedToThreadId,
+    );
+    if (outcome !== "removed") return yield* retryDelivery;
+    acknowledgedTurns.delete(message.messageId);
+  });
+
   const sendQueuedMessage = Effect.fn("ThreadOutbox.sendQueuedMessage")(function* (
     queuedMessage: QueuedThreadMessage,
     thread: EnvironmentThreadShell,
@@ -895,7 +897,11 @@ export function createThreadOutboxDelivery(): {
     );
     if (!serverConfig) return yield* retryDelivery;
     const settings = resolveQueuedThreadSettings(queuedMessage, thread, serverConfig.providers);
-    if (isModelSelectionUnavailable(serverConfig, settings.modelSelection, thread.projectId)) {
+    const isPredecessor = thread.supersededBy != null;
+    if (
+      !isPredecessor &&
+      isModelSelectionUnavailable(serverConfig, settings.modelSelection, thread.projectId)
+    ) {
       const { title, detail } = describeUnavailableModelSelection(
         serverConfig,
         settings.modelSelection,
@@ -909,11 +915,11 @@ export function createThreadOutboxDelivery(): {
       settings.runtimeMode,
       m,
     );
-    if (runtimeModeDenial !== undefined) {
+    if (!isPredecessor && runtimeModeDenial !== undefined) {
       return yield* restoreQueuedMessage(queuedMessage, runtimeModeDenial);
     }
 
-    if (settings.runtimeMode !== thread.runtimeMode) {
+    if (!isPredecessor && settings.runtimeMode !== thread.runtimeMode) {
       if (!hasAccess()) return;
       const runtimeResult = yield* deliveryCommand(threadEnvironment.setRuntimeMode, {
         environmentId: queuedMessage.environmentId,
@@ -934,7 +940,7 @@ export function createThreadOutboxDelivery(): {
       }
     }
 
-    if (settings.interactionMode !== thread.interactionMode) {
+    if (!isPredecessor && settings.interactionMode !== thread.interactionMode) {
       if (!hasAccess()) return;
       const interactionResult = yield* deliveryCommand(threadEnvironment.setInteractionMode, {
         environmentId: queuedMessage.environmentId,
@@ -986,7 +992,10 @@ export function createThreadOutboxDelivery(): {
       serverEnvironment.configValueAtom(queuedMessage.environmentId),
     );
     if (!currentConfig) return yield* retryDelivery;
-    if (isModelSelectionUnavailable(currentConfig, settings.modelSelection, thread.projectId)) {
+    if (
+      !isPredecessor &&
+      isModelSelectionUnavailable(currentConfig, settings.modelSelection, thread.projectId)
+    ) {
       const { title, detail } = describeUnavailableModelSelection(
         currentConfig,
         settings.modelSelection,
@@ -999,7 +1008,7 @@ export function createThreadOutboxDelivery(): {
       settings,
       currentConfig.providers,
     );
-    if (queuedMessage.compactBeforeSend === true) {
+    if (!isPredecessor && queuedMessage.compactBeforeSend === true) {
       if (!hasAccess()) return;
       // Queued, since steering a running turn with a compaction is rejected.
       const compactionResult = yield* deliveryCommand(threadEnvironment.startTurn, {
@@ -1072,17 +1081,15 @@ export function createThreadOutboxDelivery(): {
     if (failure?.action === "restore") {
       return yield* restoreQueuedMessage(persistedMessage, failure.message);
     }
-    acknowledgedExistingThreadMessageIds.add(persistedMessage.messageId);
-    const outcome = yield* completeQueuedMessageDelivery(
-      persistedMessage,
-      deliveryRevision,
-      deliveredSequence(deliveryResult),
-      AsyncResult.isSuccess(deliveryResult) && "redirectedToThreadId" in deliveryResult.value
-        ? deliveryResult.value.redirectedToThreadId
-        : undefined,
-    );
-    if (outcome !== "removed") return yield* retryDelivery;
-    acknowledgedExistingThreadMessageIds.delete(persistedMessage.messageId);
+    acknowledgedTurns.set(persistedMessage.messageId, {
+      revision: deliveryRevision,
+      sequence: deliveredSequence(deliveryResult),
+      redirectedToThreadId:
+        AsyncResult.isSuccess(deliveryResult) && "redirectedToThreadId" in deliveryResult.value
+          ? deliveryResult.value.redirectedToThreadId
+          : undefined,
+    });
+    yield* finishAcknowledgedTurn(persistedMessage);
   });
 
   const sendQueuedCreation = Effect.fn("ThreadOutbox.sendQueuedCreation")(function* (
@@ -1268,7 +1275,7 @@ export function createThreadOutboxDelivery(): {
     );
     if (outcome === "edited") {
       if (isEditingQueuedMessage(queuedMessage.messageId)) return;
-      return yield* recoverEditedCreationAfterDelivery(persistedMessage);
+      return yield* recoverEditedMessageAfterDelivery(persistedMessage);
     }
     if (outcome !== "removed") return yield* retryDelivery;
   });
@@ -1293,24 +1300,18 @@ export function createThreadOutboxDelivery(): {
       return { _tag: "Wait" };
     }
     const messageId = nextQueuedMessage.messageId;
-    if (
-      nextQueuedMessage.creation === undefined &&
-      acknowledgedExistingThreadMessageIds.has(messageId)
-    ) {
+    if (editingQueuedMessageIds[messageId]) {
+      return { _tag: "Wait" };
+    }
+    if (acknowledgedTurns.has(messageId)) {
       if (retryNotBefore(messageId) > Date.now()) {
         return { _tag: "Wait", until: retryNotBefore(messageId) };
       }
       return {
         _tag: "Dispatch",
         messageId,
-        run: removeAcknowledgedExistingThreadMessage(
-          nextQueuedMessage,
-          acknowledgedExistingThreadMessageIds,
-        ),
+        run: finishAcknowledgedTurn(nextQueuedMessage),
       };
-    }
-    if (editingQueuedMessageIds[messageId]) {
-      return { _tag: "Wait" };
     }
     const blockedRecovery = blockedRecoveries.get(messageId);
     if (blockedRecovery) {
@@ -1476,7 +1477,7 @@ export function createThreadOutboxDelivery(): {
       if (deliveryAction === "remove") {
         if (creation !== undefined) {
           // Edited since launch, or launched before a restart that lost the revision: hand it back.
-          return yield* recoverEditedCreationAfterDelivery(nextQueuedMessage);
+          return yield* recoverEditedMessageAfterDelivery(nextQueuedMessage);
         }
         if (yield* queuedMessageThreadExists(nextQueuedMessage)) {
           return yield* restoreQueuedMessage(
@@ -1579,8 +1580,8 @@ export function createThreadOutboxDelivery(): {
     readyEnvironmentIds = ready;
 
     const queuedMessageIds = new Set(queued.map((message) => message.messageId));
-    for (const messageId of acknowledgedExistingThreadMessageIds) {
-      if (!queuedMessageIds.has(messageId)) acknowledgedExistingThreadMessageIds.delete(messageId);
+    for (const messageId of acknowledgedTurns.keys()) {
+      if (!queuedMessageIds.has(messageId)) acknowledgedTurns.delete(messageId);
     }
     for (const messageId of launchedCreations.keys()) {
       if (!queuedMessageIds.has(messageId)) launchedCreations.delete(messageId);

@@ -622,8 +622,8 @@ export const OrchestrationV2ThreadLaunchedBy = Schema.Struct({
 export type OrchestrationV2ThreadLaunchedBy = typeof OrchestrationV2ThreadLaunchedBy.Type;
 
 /**
- * The successor that replaced this predecessor. Its own run can finish while new composer
- * messages follow the verified successor chain.
+ * On a predecessor: the successor taking over its app-owned children. The owner of truth for the
+ * transfer; `attempting` past `deadlineAt` reads as `timed_out`.
  */
 export const OrchestrationV2ThreadContinuedBy = Schema.Struct({
   threadId: ThreadId,
@@ -656,8 +656,8 @@ export const OrchestrationV2ThreadSucceeds = Schema.Struct({
 export type OrchestrationV2ThreadSucceeds = typeof OrchestrationV2ThreadSucceeds.Type;
 
 /**
- * On a predecessor: the successor that replaced it. Display only: clients fold the thread under
- * the successor at once, even while its own run is still finishing. Never blocks the predecessor.
+ * Clients fold a predecessor under its successor while its run finishes. New composer
+ * messages follow the chain only after the server verifies the reverse links.
  */
 export const OrchestrationV2ThreadSupersededBy = Schema.Struct({
   threadId: ThreadId,

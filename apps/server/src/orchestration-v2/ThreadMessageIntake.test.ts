@@ -274,6 +274,8 @@ it.effect(
       const captured: OrchestrationV2ServerCommand[] = [];
       let replay = false;
       let broken = false;
+      let cycle = false;
+      let unavailable: { id: ThreadId; field: "archivedAt" | "deletedAt" } | undefined;
       const request = {
         type: "message.dispatch",
         commandId: CommandId.make("composer-send"),
@@ -294,13 +296,20 @@ it.effect(
               projectId: "project",
               archivedAt: null,
               deletedAt: null,
+              ...(unavailable?.id === threadId ? { [unavailable.field]: "gone" } : {}),
               supersededBy:
-                threadId === a ? { threadId: b } : threadId === b ? { threadId: c } : null,
+                threadId === a
+                  ? { threadId: b }
+                  : threadId === b
+                    ? { threadId: c }
+                    : cycle
+                      ? { threadId: a }
+                      : null,
               succeeds: { threadId: threadId === b || broken ? a : b },
             },
           } as unknown as OrchestrationV2ThreadProjection),
         getThreadEventSequence: () => Effect.succeed(1),
-        hasReceipt: () => Effect.succeed(replay),
+        messageReceiptThreadId: () => Effect.succeed(replay ? b : undefined),
         getMessagesById: (threadId) =>
           Effect.succeed(new Map(threadId === b ? [[request.messageId, {} as never]] : [])),
         dispatch: (command) => {
@@ -327,6 +336,16 @@ it.effect(
       replay = false;
       broken = true;
       expect((yield* send.pipe(Effect.flip))._tag).toBe("OrchestratorCommandRejectedError");
+      broken = false;
+      cycle = true;
+      expect((yield* send.pipe(Effect.flip))._tag).toBe("OrchestratorCommandRejectedError");
+      cycle = false;
+      for (const id of [a, b, c]) {
+        for (const field of ["archivedAt", "deletedAt"] as const) {
+          unavailable = { id, field };
+          expect((yield* send.pipe(Effect.flip))._tag).toBe("OrchestratorCommandRejectedError");
+        }
+      }
       expect(captured).toHaveLength(2);
     }).pipe(Effect.provide(layerIntakeTest)),
 );

@@ -211,7 +211,7 @@ import {
   isBufferedProviderNotification,
   isUndeliveredMailboxSteer,
 } from "./NotificationMailbox.ts";
-import { type HandoffCommitExpectation, EventSinkV2 } from "./EventSink.ts";
+import { type HandoffCommitExpectation, EventSinkV2, ThreadSequenceConflict } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
   guestShareAfterCancelledSend,
@@ -305,6 +305,8 @@ const encodeCoreHandoff = Schema.encodeEffect(Schema.fromJsonString(HandoffInput
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
 );
+
+const isThreadSequenceConflict = Schema.is(ThreadSequenceConflict);
 
 export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDispatchError>()(
   "OrchestratorDispatchError",
@@ -21822,13 +21824,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { rebindDelegatedTaskOnlyRunIds: plan.rebindDelegatedTaskOnlyRunIds }),
       })
       .pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause,
-            }),
+        Effect.mapError((cause) =>
+          route?.commandId === command.commandId && isThreadSequenceConflict(cause.cause)
+            ? new OrchestratorCommandRejectedError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause: "The successor changed while sending. Try again.",
+              })
+            : new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause,
+              }),
         ),
       );
 

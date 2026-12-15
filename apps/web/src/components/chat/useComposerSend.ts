@@ -1081,6 +1081,7 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
     const plainProjectBaseBranch = readWorktreeBaseBranch(activeProject);
+    const isPredecessor = activeThread.supersededBy != null;
     const {
       missingWorktreeBaseBranch,
       baseBranchForWorktree,
@@ -1088,6 +1089,7 @@ export function useComposerSend(input: ComposerSendInput) {
       turnDispatchMode,
       shouldQueueBehindActiveRun,
     } = planComposerTurn({
+      isPredecessor,
       messageText: messageTextForSend,
       sendQueuesBehindSetup,
       isServerThread,
@@ -1330,7 +1332,7 @@ export function useComposerSend(input: ComposerSendInput) {
             sendCtx?.shownPendingApprovalIds.includes(approval.requestId),
           )
         : [];
-    if (approvalsToDecline.length > 0 || approvalFeedbackTarget !== undefined) {
+    if (!isPredecessor && (approvalsToDecline.length > 0 || approvalFeedbackTarget !== undefined)) {
       // A draft edited since send, or a paste still landing in it, is no longer the message
       // the user sent.
       const attachmentIdsAtSend = composerAttachmentsSnapshot.map((attachment) => attachment.id);
@@ -1567,7 +1569,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let failure: AtomCommandResult<unknown, unknown> | null = null;
 
-    if (failure === null && isServerThread) {
+    if (failure === null && isServerThread && !isPredecessor) {
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId: threadIdForSend,
         createdAt: messageCreatedAt,

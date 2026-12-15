@@ -170,14 +170,28 @@ const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute
   const predecessors: { threadId: ThreadId; sequence: number }[] = [];
   const seen = new Set<ThreadId>();
   let { thread } = yield* threads.getThreadRecords(command.threadId, []);
-  const replay = yield* threads.hasReceipt(command.commandId);
+  const recipient = yield* threads.messageReceiptThreadId(command.commandId);
+  if (recipient !== undefined) {
+    // Unsettling clears a forward link. Only replay on a recorded descendant with this message.
+    if (recipient !== command.threadId) {
+      if (!(yield* threads.getMessagesById(recipient, [command.messageId])).has(command.messageId))
+        return yield* reject();
+      let id = recipient;
+      while (id !== command.threadId) {
+        if (seen.has(id)) return yield* reject();
+        seen.add(id);
+        const { thread: delivered } = yield* threads.getThreadRecords(id, []);
+        const parent =
+          delivered.succeeds?.threadId ??
+          delivered.handoffSourceThreadId ??
+          delivered.continues?.threadId;
+        if (parent == null || delivered.projectId !== thread.projectId) return yield* reject();
+        id = parent;
+      }
+    }
+    return { command: { ...command, threadId: recipient }, predecessors, replay: true };
+  }
   while (true) {
-    // Reconnects replay the original delivery, even if its recipient has since handed off.
-    if (
-      replay &&
-      (yield* threads.getMessagesById(thread.id, [command.messageId])).has(command.messageId)
-    )
-      break;
     if (thread.supersededBy == null && transferredTo(thread) === undefined) break;
     const threadId = thread.id;
     seen.add(threadId);
@@ -214,7 +228,7 @@ const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute
     predecessors.push({ threadId, sequence });
     thread = next;
   }
-  if (predecessors.length === 0) return { command, predecessors, replay };
+  if (predecessors.length === 0) return { command, predecessors, replay: false };
   const { modelSelection: _model, titleSeed: _title, ...message } = command;
   const redirected: ComposerMessage = {
     ...message,
@@ -223,7 +237,7 @@ const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute
       ? { deliveryIntent: "auto" as const }
       : {}),
   };
-  return { command: redirected, predecessors, replay };
+  return { command: redirected, predecessors, replay: false };
 });
 
 /**
@@ -352,7 +366,10 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       }
     }
   }
-  const redirected = route !== undefined && route.predecessors.length > 0;
+  const redirected =
+    route !== undefined &&
+    incoming.type === "message.dispatch" &&
+    incoming.threadId !== command.threadId;
   const acknowledge = (result: Orchestrator.OrchestratorV2DispatchResult) =>
     redirected ? { ...result, redirectedToThreadId: command.threadId } : result;
   if (route?.replay) return acknowledge(yield* threads.dispatch(command));

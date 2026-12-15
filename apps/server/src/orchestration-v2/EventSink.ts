@@ -49,6 +49,11 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
+export class ThreadSequenceConflict extends Schema.TaggedError<ThreadSequenceConflict>()(
+  "ThreadSequenceConflict",
+  { threadId: ThreadId },
+) {}
+
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
   {
@@ -1434,11 +1439,7 @@ const layerBase: Layer.Layer<
               (yield* eventStore.latestSequence({ threadId: expected.threadId })) !==
               expected.sequence
             )
-              return yield* new EventSinkWriteError({
-                eventCount: input.events.length,
-                commandId: input.commandId,
-                cause: "Handoff owner changed before conditional commit.",
-              });
+              return yield* new ThreadSequenceConflict({ threadId: expected.threadId });
           }
 
           // Planning does not lock the source. Once deletion commits, maintenance
