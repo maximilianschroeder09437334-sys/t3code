@@ -14,7 +14,7 @@ import {
 } from "./threadSupersession.ts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
 import { mFallback, msg, type M } from "gt-i18n";
-import { isHomeAskRead } from "./homeOnePage.ts";
+import { isHomeAskRead, isHomeFinishedUnseen } from "./homeOnePage.ts";
 
 /** `wrapped`: done, nothing asked of Maxi and nothing pending; only Maxi settles it. */
 export type HomeDashboardSection = "needs" | "waiting" | "done" | "wrapped" | "running";
@@ -291,6 +291,11 @@ export function countHomeDashboardRows(
   for (const row of rows) {
     // An ask marked as read stays listed but quiet, so it does not count as needing you.
     if (row.section === "needs" && row.thread !== undefined && isHomeAskRead(row.thread)) continue;
+    // A reply already read sits under Wrapped up, so it counts there, not as new.
+    if (row.section === "done" && row.thread !== undefined && !isHomeFinishedUnseen(row.thread)) {
+      counts.wrapped += 1;
+      continue;
+    }
     counts[row.section] += 1;
   }
   return counts;
@@ -308,7 +313,7 @@ export function homeCountSegments(
     ...(waiting > 0
       ? [{ section: "waiting" as const, text: resolve(msg`${{ waiting }} waiting`) }]
       : []),
-    ...(done > 0 ? [{ section: "done" as const, text: resolve(msg`${{ done }} done`) }] : []),
+    ...(done > 0 ? [{ section: "done" as const, text: resolve(msg`${{ done }} new`) }] : []),
     ...(wrapped > 0
       ? [{ section: "wrapped" as const, text: resolve(msg`${{ wrapped }} wrapped up`) }]
       : []),
