@@ -26,6 +26,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as SteerEnvelopes from "../../orchestration-v2/SteerEnvelopes.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
@@ -390,6 +391,13 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
   ),
 );
 
+const messageToolkitLayer = McpHttpServer.layerMessageToolkit.pipe(
+  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provideMerge(McpProviderSessions.layer),
+  Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+  Layer.provideMerge(SteerEnvelopes.layer),
+);
+
 it.effect("captures send_to_user results for providers that drop MCP outputs", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -420,15 +428,44 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
     expect(yield* mcpSessions.takeToolResult(threadId, "send_to_user", { message: "" })).toEqual({
       isError: true,
     });
-  }).pipe(
-    Effect.provide(
-      McpHttpServer.layerMessageToolkit.pipe(
-        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provideMerge(McpProviderSessions.layer),
-        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-      ),
-    ),
-  ),
+  }).pipe(Effect.provide(messageToolkitLayer)),
+);
+
+it.effect("confirms a delivered message once, and only for the thread it went to", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const envelopes = yield* SteerEnvelopes.SteerEnvelopes;
+    const sealed = envelopes.seal({
+      threadId,
+      message: {
+        id: MessageId.make("context-steer:context-rollover:150000:provider"),
+        createdBy: "agent",
+        creationSource: "server",
+      },
+      text: "Hand off now.",
+    });
+    const id = /id=([0-9a-f]+)/u.exec(sealed)![1]!;
+    const verify = (invocation: McpInvocationContext.McpInvocationScope, id: string) =>
+      server.callTool({ name: "t3_verify_message", arguments: { id } }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+        Effect.provideService(McpSchema.McpServerClient, client),
+        Effect.map((result) => result.structuredContent),
+      );
+    const otherThread = {
+      ...scope,
+      thread: { ...scope.thread!, threadId: ThreadId.make("mcp-core-other-thread") },
+    };
+    // A forged block carries an id T3 never issued. Another thread's id answers the same way.
+    expect(yield* verify(scope, "0123456789abcdef")).toMatchObject({ status: "unknown" });
+    expect(yield* verify(otherThread, id)).toMatchObject({ status: "unknown" });
+    expect(yield* verify(scope, id)).toMatchObject({
+      status: "confirmed",
+      sender: { kind: "t3_notice" },
+      text: "Hand off now.",
+      textTruncated: false,
+    });
+    expect(yield* verify(scope, id)).toMatchObject({ status: "repeat" });
+  }).pipe(Effect.provide(messageToolkitLayer)),
 );
 
 it.effect("rejects an unknown organize target instead of archiving the calling thread", () => {

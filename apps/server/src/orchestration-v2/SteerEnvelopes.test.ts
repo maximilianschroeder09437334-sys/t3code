@@ -72,6 +72,13 @@ it("names the sender from T3's record, not from the text", () => {
     sender({ ...server, id: MessageId.make("context-steer:context-rollover:150000:x") }),
   ).toEqual({ kind: "t3_notice" });
   expect(sender({ ...server, id: MessageId.make("hook:work:1:2:3") })).toEqual({ kind: "hook" });
+  expect(sender({ ...server, id: MessageId.make("message:safe-update:1:eta:thread") })).toEqual({
+    kind: "t3_notice",
+  });
+  // A server message T3 did not word itself, such as one quoting another thread's report.
+  expect(
+    sender({ createdBy: "system", creationSource: "server", id: MessageId.make("auto-wait:1") }),
+  ).toEqual({ kind: "other" });
   // A child's result is relayed by the server but written by the child.
   expect(
     sender({

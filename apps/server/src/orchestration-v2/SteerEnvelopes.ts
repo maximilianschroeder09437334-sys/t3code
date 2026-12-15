@@ -7,6 +7,11 @@ import {
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 
+import { contextNoticeOfSteerMessage } from "./ContextRollover.ts";
+
+/** Starts the id of every update notice. Its sender builds the id from this, so the two agree. */
+export const SAFE_UPDATE_MESSAGE_ID_PREFIX = "message:safe-update:";
+
 type SenderFields = Pick<
   OrchestrationV2ConversationMessage,
   | "id"
@@ -68,11 +73,15 @@ export function steerSender(message: SenderFields): SteerSender {
   if (message.scheduledTaskId !== undefined) {
     return { kind: "scheduled_task", scheduledTaskId: message.scheduledTaskId };
   }
+  // Every client command is stamped as the user's, so nothing below is reachable from a client.
   if (message.createdBy === "user") return { kind: "user" };
-  if (message.creationSource === "server") {
-    return { kind: message.id.startsWith("hook:") ? "hook" : "t3_notice" };
-  }
-  return { kind: "other" };
+  if (message.creationSource !== "server") return { kind: "other" };
+  if (message.id.startsWith("hook:")) return { kind: "hook" };
+  // Named one by one: an agent obeys this label, and other server messages can quote a report.
+  const ownWording =
+    contextNoticeOfSteerMessage(message.id) !== undefined ||
+    message.id.startsWith(SAFE_UPDATE_MESSAGE_ID_PREFIX);
+  return { kind: ownWording ? "t3_notice" : "other" };
 }
 
 /** Below Claude Code's MCP result limit, so a confirmed text arrives whole or flagged as cut. */

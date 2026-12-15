@@ -45,6 +45,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { usageBudgetNoticeId, usageBudgetNoticeMessage } from "../usage/UsageBudgetNoticeText.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as SteerEnvelopes from "./SteerEnvelopes.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
@@ -557,7 +558,27 @@ const contextNoticeScenario = (input: ScenarioInput) =>
       if (input.steer === "ok") yield* lateSteer(nudgeId, firstRunId, "replayed");
       const steered = steers.map((steer) => steer.message.text);
       assert.lengthOf(steered, offered ? (input.cap ? 2 : 1) : 0);
-      if (offered) assert.equal(steered[0], contextHandoffNudgeMessage);
+      if (offered) {
+        // The provider gets the notice in an envelope whose id confirms once, for this thread.
+        const sealed =
+          /^\[T3 MESSAGE id=([0-9a-f]{16}) from=t3_notice\]\n([\s\S]*)\n\[T3 MESSAGE END id=\1\]$/u.exec(
+            steered[0]!,
+          );
+        assert.equal(sealed?.[2], contextHandoffNudgeMessage);
+        const envelopes = yield* SteerEnvelopes.SteerEnvelopes;
+        const id = sealed![1]!;
+        assert.deepEqual(envelopes.verify({ threadId: ThreadId.make("thread:other"), id }), {
+          status: "unknown",
+        });
+        assert.deepEqual(envelopes.verify({ threadId, id }), {
+          status: "confirmed",
+          messageId: contextNoticeSteerMessageId(nudgeId),
+          sender: { kind: "t3_notice" },
+          text: contextHandoffNudgeMessage,
+          textTruncated: false,
+        });
+        assert.deepEqual(envelopes.verify({ threadId, id }), { status: "repeat" });
+      }
       const capMessage =
         input.window === undefined
           ? contextRolloverLimitMessage
@@ -609,7 +630,8 @@ const contextNoticeScenario = (input: ScenarioInput) =>
           { name: `context-notice-steer-${input.driverName}` },
           ProviderAdapterRegistry.layerSingle(adapter),
           { runEffectWorker: false },
-        ),
+          // The same layer the runtime seals with, as server.ts provides it to the MCP tool.
+        ).pipe(Layer.provideMerge(SteerEnvelopes.layer)),
       ),
     );
   });
