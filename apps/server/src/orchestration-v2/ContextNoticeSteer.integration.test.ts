@@ -834,6 +834,41 @@ it.effect("reminds a later turn on a context that already got its 150k notice", 
   }),
 );
 
+// Codex reports context size per turn, not on the provider thread.
+it.effect("reminds a later turn from per-turn usage when the notice was steered in", () =>
+  Effect.gen(function* () {
+    const input: ScenarioInput = { driverName: "codex", steer: "ok" };
+    const fake = yield* fakeProvider(input);
+    const { started, adapter } = fake;
+    yield* Effect.gen(function* () {
+      const t = yield* threadDriver(fake, input);
+      yield* t.create;
+      yield* t.send("Build it");
+      const provider = (yield* t.orchestrator.getThreadProjection(t.threadId)).providerThreads[0]!;
+      yield* t.usage(160_000, contextRolloverNoticeId(provider, CONTEXT_HANDOFF_NUDGE)!);
+      yield* t.complete;
+      yield* t.send("Next step");
+      const next = started.at(-1)!;
+      assert.isFalse(next.message.text.includes(contextHandoffNudgeMessage));
+      assert.isFalse(next.message.text.includes("already got its handoff notice"));
+      yield* t.complete;
+      yield* t.send("Reopened later");
+      assert.include(
+        started.at(-1)!.message.text,
+        contextReopenedNudgeText(contextNoticeThreshold(CONTEXT_HANDOFF_NUDGE, undefined)),
+      );
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "context-notice-reopened-turn-usage" },
+          ProviderAdapterRegistry.layerSingle(adapter),
+          { runEffectWorker: false },
+        ),
+      ),
+    );
+  }),
+);
+
 it.effect("inlines the notice at the next run when its restarted turn failed to start", () =>
   Effect.gen(function* () {
     const input: ScenarioInput = { driverName: "codex", steer: "restartFails" };

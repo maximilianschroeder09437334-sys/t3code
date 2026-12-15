@@ -3375,14 +3375,15 @@ export const layer: Layer.Layer<
             );
           // D597: a notice from an earlier run means this context was already told to hand off;
           // a new turn on it (often a reopened, handed-off thread) hears that again before working.
-          else if (
-            nudge !== null &&
-            nudge.runId !== previousRun?.id &&
-            reachedContextNotice(CONTEXT_HANDOFF_NUDGE, measured?.usage)
-          )
-            rolloverContext = contextReopenedNudgeText(
-              contextNoticeThreshold(CONTEXT_HANDOFF_NUDGE, measured?.usage),
-            );
+          // ACP agents report context size on the provider thread only.
+          else if (nudge !== null && nudge.runId !== previousRun?.id) {
+            const reopenedUsage =
+              measured?.usage ?? runningProviderThread.contextUsage ?? undefined;
+            if (reachedContextNotice(CONTEXT_HANDOFF_NUDGE, reopenedUsage))
+              rolloverContext = contextReopenedNudgeText(
+                contextNoticeThreshold(CONTEXT_HANDOFF_NUDGE, reopenedUsage),
+              );
+          }
         }
       }
       if (!goalCommand) {
