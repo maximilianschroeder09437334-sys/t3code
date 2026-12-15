@@ -112,6 +112,7 @@ import {
   contextRolloverNoticeId,
   contextNoticeSteerCommandId,
   contextNoticeSteerMessageId,
+  reachedContextNotice,
 } from "./ContextRollover.ts";
 import { isUsageBudgetNotice } from "../usage/UsageBudgetNoticeText.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
@@ -3350,7 +3351,7 @@ export const layer: Layer.Layer<
                 threadId: input.threadId,
                 itemId: capId,
               });
-        if (cap !== null || (measured?.usage.usedTokens ?? 0) >= CONTEXT_ROLLOVER_LIMIT) {
+        if (cap !== null || reachedContextNotice(CONTEXT_ROLLOVER_LIMIT, measured?.usage)) {
           if (!(yield* steeredBefore(cap)))
             rolloverContext = contextRolloverInstructions(
               cap?.runId ?? run.id,

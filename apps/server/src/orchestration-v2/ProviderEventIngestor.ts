@@ -66,6 +66,7 @@ import {
   contextHandoffNudgeMessage,
   contextRolloverInstructions,
   contextRolloverNoticeId,
+  reachedContextNotice,
 } from "./ContextRollover.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -426,11 +427,11 @@ export const layer: Layer.Layer<
         ProviderAdapter.ProviderAdapterV2Event,
         { type: "provider_turn.updated" }
       >["providerTurn"],
-      usedTokens: number,
+      measured: Parameters<typeof reachedContextNotice>[1],
     ) {
       const usage = turn.tokenUsage;
       if (
-        usedTokens < CONTEXT_HANDOFF_NUDGE ||
+        !reachedContextNotice(CONTEXT_HANDOFF_NUDGE, measured) ||
         input.runId === undefined ||
         turn.runAttemptId === null ||
         turn.nodeId === null
@@ -466,7 +467,7 @@ export const layer: Layer.Layer<
         ? ([CONTEXT_ROLLOVER_LIMIT] as const)
         : ([CONTEXT_HANDOFF_NUDGE, CONTEXT_ROLLOVER_LIMIT] as const);
       for (const threshold of thresholds) {
-        if (usedTokens < threshold) continue;
+        if (!reachedContextNotice(threshold, measured)) continue;
         const id = contextRolloverNoticeId(provider, threshold);
         if (
           id === undefined ||
@@ -522,8 +523,8 @@ export const layer: Layer.Layer<
         threadId: ThreadId,
         providerThread: OrchestrationV2ProviderThread,
       ) {
-        const usedTokens = providerThread.contextUsage?.usedTokens;
-        if (usedTokens === undefined || usedTokens < CONTEXT_HANDOFF_NUDGE) return [];
+        const measured = providerThread.contextUsage ?? undefined;
+        if (!reachedContextNotice(CONTEXT_HANDOFF_NUDGE, measured)) return [];
         const { run, providerTurn } = yield* projections.getRunningTurnContext(threadId);
         if (
           run === undefined ||
@@ -536,7 +537,7 @@ export const layer: Layer.Layer<
         return yield* contextRolloverNotices(
           { ...input, threadId, runId: run.id },
           providerTurn,
-          usedTokens,
+          measured,
         );
       },
       // A notice is advice: a failed read never blocks the provider thread update.
@@ -945,7 +946,7 @@ export const layer: Layer.Layer<
                   : yield* contextRolloverNotices(
                       input,
                       input.event.providerTurn,
-                      input.event.providerTurn.tokenUsage.usedTokens,
+                      input.event.providerTurn.tokenUsage,
                     )),
               ];
             case "node.updated":

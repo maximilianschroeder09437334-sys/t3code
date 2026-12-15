@@ -284,6 +284,7 @@ function accumulateOpenCodeStepUsage(
 function openCodeContextUsage(
   lastStep: OpenCodeStepUsage | null,
   contextWindow: number | undefined,
+  autoCompactThreshold: number | undefined,
   completedAt: DateTime.Utc,
 ): Pick<OrchestrationV2ProviderTurn, "tokenUsage"> {
   if (lastStep === null) return {};
@@ -293,6 +294,7 @@ function openCodeContextUsage(
     tokenUsage: {
       usedTokens: inputTokens + tokens.output,
       maxTokens: contextWindow ?? null,
+      ...(autoCompactThreshold === undefined ? {} : { autoCompactThreshold }),
       inputTokens,
       cachedInputTokens: tokens.cache.read,
       outputTokens: tokens.output,
@@ -1458,7 +1460,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 compaction: compactionConfig.value,
                 outputTokenMax,
               });
-        // Kept out of stored token usage so nothing outside background compaction changes.
         const compactionThreshold = Effect.fnUntraced(function* (nativeThreadId: string) {
           const model = threads.get(nativeThreadId)?.compactionModel;
           return model !== undefined && (yield* backgroundCompactionEnabled)
@@ -1634,10 +1635,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           runningUsageAt: DateTime.Utc | null = null,
         ) {
           const contextWindow = variantCache.get(turn.modelSelection.model.trim())?.contextWindow;
+          const compactsAt = autoCompactThresholdFor(turn.modelSelection.model);
           const providerTurn: OrchestrationV2ProviderTurn = {
             ...turn.providerTurn,
             ...(completedAt === null && runningUsageAt !== null
-              ? openCodeContextUsage(turn.usage.lastStep, contextWindow, runningUsageAt)
+              ? openCodeContextUsage(turn.usage.lastStep, contextWindow, compactsAt, runningUsageAt)
               : {}),
             nativeTurnRef:
               turn.nativeUserMessageId === null
@@ -1671,7 +1673,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                           reasoningTokens: turn.usage.reasoningTokens,
                           hasSubagents: turn.usage.hasSubagents,
                         },
-                  ...openCodeContextUsage(turn.usage.lastStep, contextWindow, completedAt),
+                  ...openCodeContextUsage(
+                    turn.usage.lastStep,
+                    contextWindow,
+                    compactsAt,
+                    completedAt,
+                  ),
                 }),
           };
           state.providerTurns.set(String(providerTurn.id), providerTurn);
@@ -4878,7 +4885,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 });
               } else {
                 // Off the prompt path; running usage reports the window once it is read.
-                yield* Effect.forkIn(catalogModel, scope);
+                yield* Effect.forkIn(
+                  Effect.all([catalogModel, readCompactionConfig()], { concurrency: "unbounded" }),
+                  scope,
+                );
               }
               // A continuation admits a wake OpenCode is already running, so it sends no prompt.
               const isCompaction =

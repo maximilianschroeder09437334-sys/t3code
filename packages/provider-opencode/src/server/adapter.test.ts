@@ -1164,6 +1164,7 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
       const { harness, thread, push, promptIds } = yield* openHarness({
         suffix: "usage-window",
         sdk: {
+          config: { get: async () => ok({}) },
           provider: {
             list: async () =>
               ok({
@@ -1193,12 +1194,14 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
           updates.find((e) => e.providerTurn.status === "running" && e.providerTurn.tokenUsage)
             ?.providerTurn.tokenUsage?.maxTokens,
           updates.at(-1)?.providerTurn.tokenUsage?.maxTokens,
+          updates.at(-1)?.providerTurn.tokenUsage?.autoCompactThreshold,
         ];
       });
       assert.equal((yield* runTurn(0))[1], 160_000);
       context = 245_760;
-      // Mid-turn usage carries the window read last; the completed turn reads it again.
-      assert.deepEqual(yield* runTurn(1), [160_000, 245_760]);
+      // Mid-turn usage carries the window read last; the completed turn reads it again and
+      // reports where OpenCode compacts: the window less its 16,384 output tokens.
+      assert.deepEqual(yield* runTurn(1), [160_000, 245_760, 229_376]);
     }),
   );
 

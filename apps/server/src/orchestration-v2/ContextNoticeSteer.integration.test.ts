@@ -35,6 +35,7 @@ import {
   contextNoticeSteerCommandId,
   contextNoticeSteerMessageId,
   contextRolloverLimitMessage,
+  contextNoticeThreshold,
   contextRolloverNoticeId,
 } from "./ContextRollover.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -74,6 +75,8 @@ type ScenarioInput = {
   readonly driverName: "codex" | "claudeAgent";
   readonly steer: SteerMode;
   readonly cap?: boolean;
+  /** The model's window and where the provider compacts on its own, as usage reports them. */
+  readonly window?: { readonly maxTokens: number; readonly autoCompactThreshold: number };
   /** The first run's message; a goal command run is never steered into. */
   readonly firstMessage?: string;
 };
@@ -333,7 +336,7 @@ const threadDriver = (fake: FakeProvider, input: ScenarioInput) =>
             driver,
             providerTurn: {
               ...turn,
-              tokenUsage: { usedTokens, updatedAt: DateTime.formatIso(now) },
+              tokenUsage: { usedTokens, ...input.window, updatedAt: DateTime.formatIso(now) },
             },
           });
           yield* Fiber.join(seen);
@@ -521,8 +524,10 @@ const contextNoticeScenario = (input: ScenarioInput) =>
       // Repeated usage above the threshold does not steer again.
       yield* usage(170_000);
       if (input.cap) {
-        yield* usage(260_000, contextRolloverNoticeId(provider, CONTEXT_ROLLOVER_LIMIT)!);
-        yield* usage(270_000);
+        // A window that compacts before 250k moves the cap ahead of that compaction.
+        const capAt = input.window === undefined ? 260_000 : 210_000;
+        yield* usage(capAt, contextRolloverNoticeId(provider, CONTEXT_ROLLOVER_LIMIT)!);
+        yield* usage(capAt + 10_000);
       }
       const offered = input.steer === "ok" || input.steer === "cancelled";
       const reachedDispatch = offered || input.steer === "declined" || input.steer === "failed";
@@ -612,6 +617,42 @@ it.effect.each(["codex", "claudeAgent"] as const)(
 it.effect.each(["codex", "claudeAgent"] as const)(
   "%s steers the 250k cap once and does not inline it into the follow-up run",
   (driverName) => contextNoticeScenario({ driverName, steer: "ok", cap: true }),
+);
+
+it.each([
+  ["no reported window", {}, [150_000, 250_000]],
+  ["a 1M window", { maxTokens: 1_000_000 }, [150_000, 250_000]],
+  ["a 400k window", { maxTokens: 400_000 }, [150_000, 250_000]],
+  [
+    "OpenCode's 245,760 window",
+    { maxTokens: 245_760, autoCompactThreshold: 229_376 },
+    [150_000, 204_800],
+  ],
+  [
+    "a window compacting before 150k",
+    { maxTokens: 160_000, autoCompactThreshold: 143_616 },
+    [127_616, 127_616],
+  ],
+] as const)(
+  "context notices fire before the provider compacts with %s",
+  (_name, usage, expected) => {
+    assert.deepEqual<ReadonlyArray<number>>(
+      [
+        contextNoticeThreshold(CONTEXT_HANDOFF_NUDGE, usage),
+        contextNoticeThreshold(CONTEXT_ROLLOVER_LIMIT, usage),
+      ],
+      expected,
+    );
+  },
+);
+
+it.effect("steers the cap before a 245,760 window compacts at 229,376", () =>
+  contextNoticeScenario({
+    driverName: "codex",
+    steer: "ok",
+    cap: true,
+    window: { maxTokens: 245_760, autoCompactThreshold: 229_376 },
+  }),
 );
 
 it.effect("inlines the 150k notice at the next run when the provider cannot steer", () =>

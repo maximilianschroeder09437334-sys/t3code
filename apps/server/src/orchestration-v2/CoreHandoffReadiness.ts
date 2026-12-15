@@ -1,5 +1,9 @@
 import { latestNativeContextUsage } from "@t3tools/provider-core/server/handoffBudget";
-import { CONTEXT_ROLLOVER_LIMIT, hasVoluntaryHandoffNudge } from "./ContextRollover.ts";
+import {
+  CONTEXT_ROLLOVER_LIMIT,
+  hasVoluntaryHandoffNudge,
+  reachedContextNotice,
+} from "./ContextRollover.ts";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
@@ -203,8 +207,10 @@ export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")
       );
       if (
         provider === undefined ||
-        ((latestNativeContextUsage(sourceRecords, provider)?.usage.usedTokens ?? 0) <
-          CONTEXT_ROLLOVER_LIMIT &&
+        (!reachedContextNotice(
+          CONTEXT_ROLLOVER_LIMIT,
+          latestNativeContextUsage(sourceRecords, provider)?.usage,
+        ) &&
           !hasVoluntaryHandoffNudge(sourceRecords))
       )
         blockers.push("Successor must reach the nudge on its own native session");

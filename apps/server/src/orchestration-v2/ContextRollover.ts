@@ -9,6 +9,35 @@ import {
 
 export const CONTEXT_HANDOFF_NUDGE = 150_000;
 export const CONTEXT_ROLLOVER_LIMIT = 250_000;
+/** Share of the model's window a context notice leaves before the provider compacts on its own. */
+export const CONTEXT_NOTICE_COMPACTION_MARGIN = 0.1;
+
+interface MeasuredContext {
+  readonly usedTokens: number;
+  readonly maxTokens?: number | null | undefined;
+  readonly autoCompactThreshold?: number | undefined;
+}
+
+/** Where a notice fires: its threshold, or earlier when the provider would compact before it. */
+export function contextNoticeThreshold(
+  threshold: typeof CONTEXT_HANDOFF_NUDGE | typeof CONTEXT_ROLLOVER_LIMIT,
+  usage: Omit<MeasuredContext, "usedTokens">,
+) {
+  const window = usage.maxTokens;
+  if (window == null || window <= 0) return threshold;
+  const compactsAt = Math.min(window, usage.autoCompactThreshold ?? window);
+  return Math.max(
+    1,
+    Math.min(threshold, Math.floor(compactsAt - window * CONTEXT_NOTICE_COMPACTION_MARGIN)),
+  );
+}
+
+export function reachedContextNotice(
+  threshold: typeof CONTEXT_HANDOFF_NUDGE | typeof CONTEXT_ROLLOVER_LIMIT,
+  usage: MeasuredContext | undefined,
+) {
+  return usage !== undefined && usage.usedTokens >= contextNoticeThreshold(threshold, usage);
+}
 
 const noticePrefix = "context-rollover:";
 

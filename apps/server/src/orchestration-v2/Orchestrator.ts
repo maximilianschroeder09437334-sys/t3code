@@ -292,6 +292,7 @@ import {
   contextNoticeSteerMessageId,
   isContextRolloverLimitNotice,
   isContextRolloverNotice,
+  reachedContextNotice,
 } from "./ContextRollover.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
@@ -8826,7 +8827,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ))
       )
         return;
-      const atContextLimit = usage !== undefined && usage.usedTokens >= CONTEXT_ROLLOVER_LIMIT;
+      const atContextLimit = reachedContextNotice(CONTEXT_ROLLOVER_LIMIT, usage);
       if (atContextLimit || command.hookStageWorkspaceRoot === undefined) {
         const now = yield* DateTime.now;
         yield* emit(
@@ -11790,7 +11791,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       if (provider === undefined) return;
       const itemId = contextRolloverNoticeId(provider, CONTEXT_ROLLOVER_LIMIT);
-      const usage = latestNativeContextUsage(projection, provider)?.usage.usedTokens ?? 0;
+      const usage = latestNativeContextUsage(projection, provider)?.usage;
       const notice =
         itemId === undefined
           ? null
@@ -11802,7 +11803,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
                 ),
               );
-      if (usage >= CONTEXT_ROLLOVER_LIMIT || notice !== null)
+      if (reachedContextNotice(CONTEXT_ROLLOVER_LIMIT, usage) || notice !== null)
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -20673,8 +20674,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           );
           if (
             provider === undefined ||
-            ((latestNativeContextUsage(own, provider)?.usage.usedTokens ?? 0) <
-              CONTEXT_ROLLOVER_LIMIT &&
+            (!reachedContextNotice(
+              CONTEXT_ROLLOVER_LIMIT,
+              latestNativeContextUsage(own, provider)?.usage,
+            ) &&
               !hasVoluntaryHandoffNudge(own))
           )
             return yield* new OrchestratorDispatchError({
