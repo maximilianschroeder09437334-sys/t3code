@@ -234,6 +234,7 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
     "side-chat",
     "successor",
     "chain-ready",
+    "chain-compaction",
     "chain-pending",
     "contradictory",
     "non-context-handoff",
@@ -411,7 +412,8 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
             },
           ],
         };
-      if (scenario === "chain-ready" || scenario === "chain-pending") {
+      const chain = ["chain-ready", "chain-compaction", "chain-pending"].includes(scenario);
+      if (chain) {
         records = decodeRecords({
           ...records,
           thread: { ...records.thread, handoffSourceThreadId: sourceId },
@@ -447,7 +449,16 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
               status: "completed",
               startedAt: now,
               completedAt: now,
-              tokenUsage: { usedTokens: 250_000, updatedAt: DateTime.formatIso(now) },
+              // OpenCode compacts at 229,376, so its cap sits at 206,438 and 210k reaches it.
+              tokenUsage:
+                scenario === "chain-compaction"
+                  ? {
+                      usedTokens: 210_000,
+                      maxTokens: 245_760,
+                      autoCompactThreshold: 229_376,
+                      updatedAt: DateTime.formatIso(now),
+                    }
+                  : { usedTokens: 250_000, updatedAt: DateTime.formatIso(now) },
             },
           ],
         });
@@ -522,7 +533,7 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
       const readRecords: Threads.ThreadManagementService["Service"]["readHandoffRecords"] = (id) =>
         Effect.sync(() => {
           reads++;
-          if (id === sourceId && (scenario === "chain-ready" || scenario === "chain-pending"))
+          if (id === sourceId && chain)
             return decodeRecords({
               ...recordsFor(fixture.cwd),
               thread: {
@@ -533,7 +544,7 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
                   sourceThreadId: sourceId,
                   successorThreadId: threadId,
                   runId: capRunId,
-                  state: scenario === "chain-ready" ? "started" : "released",
+                  state: scenario === "chain-pending" ? "released" : "started",
                 },
               },
             }) as never;
@@ -806,6 +817,11 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
         );
       if (["head-change", "run-change", "child-change"].includes(scenario))
         assert.isFalse(result.stable);
+      if (scenario === "chain-compaction")
+        assert.notInclude(
+          result.after.blockers,
+          "Successor must reach the nudge on its own native session",
+        );
       if (scenario === "cap-run-missing")
         assert.include(
           result.after.manualReview,
