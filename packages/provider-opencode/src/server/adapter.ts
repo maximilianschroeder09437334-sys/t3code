@@ -505,7 +505,8 @@ interface ActiveOpenCodeTurn {
     readonly task: string;
   } | null;
   localModelRestarts: number;
-  localModelRestarting: boolean;
+  /** Aborted by Stop, so a restart never outlives its turn. */
+  localModelRestart: AbortController | null;
   retry: {
     readonly retry: OrchestrationV2ProviderRetry;
     readonly failure: OrchestrationV2ProviderFailure;
@@ -1207,9 +1208,6 @@ function isMessageAbortedError(event: Extract<OpenCodeEvent, { type: "session.er
   return event.properties.error?.name === "MessageAbortedError";
 }
 
-// Each restart reloads the model; a server that keeps dying fails the turn instead.
-const LOCAL_MODEL_MAX_RESTARTS_PER_TURN = 2;
-const LOCAL_MODEL_FAILED_CHECKS_BEFORE_RESTART = 2;
 const NEVER_ABORTED = new AbortController().signal;
 
 // Node's fetch reports these when the connection failed before the request was sent.
@@ -2692,6 +2690,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               }
               if (status !== "failed") yield* emitRetryItem(state, turn, status);
               turn.finalized = true;
+              turn.localModelRestart?.abort();
               if (turn.priorWakeSettled !== null)
                 yield* Deferred.succeed(turn.priorWakeSettled, undefined);
               const completedAt = yield* DateTime.now;
@@ -2953,7 +2952,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             endpointUnavailable: null,
             localModelLease: null,
             localModelRestarts: 0,
-            localModelRestarting: false,
+            localModelRestart: null,
             retry: null,
             planId: null,
             admissionGeneration: 0,
@@ -3092,7 +3091,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           if (turn.finalized || turn.interrupted || turn.endpointUnavailable !== null) return;
           if (classifyOpenCodeRetry(status.message) === "endpoint_unavailable") {
             // OpenCode keeps retrying while the launcher brings a dead local server back.
-            if (turn.localModelRestarting) return;
+            if (turn.localModelRestart !== null) return;
             if (canRestartLocalModel(turn)) {
               yield* restartLocalModel(state, turn).pipe(Effect.forkIn(scope));
               return;
@@ -3146,7 +3145,16 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         const canRestartLocalModel = (turn: ActiveOpenCodeTurn) =>
           options.localModelLauncher !== undefined &&
           turn.localModelLease !== null &&
-          turn.localModelRestarts < LOCAL_MODEL_MAX_RESTARTS_PER_TURN;
+          turn.localModelRestarts < options.localModelLauncher.maxRestartsPerTurn;
+
+        // Clears the restart's phase only while it is still this thread's and no newer turn runs.
+        const clearRestartPhase = (state: OpenCodeThreadState, turn: ActiveOpenCodeTurn) =>
+          Effect.suspend(() =>
+            sessionEntity.startupPhaseThreadId === turn.threadId &&
+            (state.activeTurn === null || state.activeTurn === turn)
+              ? reportStartupPhase(null)
+              : Effect.void,
+          );
 
         // `acquire` again restarts a dead server; the turn shows it as a retry meanwhile.
         const restartLocalModel = Effect.fnUntraced(function* (
@@ -3156,13 +3164,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           const launcher = options.localModelLauncher;
           const lease = turn.localModelLease;
           if (launcher === undefined || lease === null) return;
-          if (turn.localModelRestarting || turn.finalized || turn.interrupted) return;
-          turn.localModelRestarting = true;
+          if (turn.localModelRestart !== null || turn.finalized || turn.interrupted) return;
+          // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Stop aborts the launcher wait.
+          const restart = new AbortController();
+          turn.localModelRestart = restart;
           turn.localModelRestarts += 1;
           turn.retry = {
             retry: {
               attempt: turn.localModelRestarts,
-              maxAttempts: LOCAL_MODEL_MAX_RESTARTS_PER_TURN,
+              maxAttempts: launcher.maxRestartsPerTurn,
               retryDelayMs: 0,
             },
             failure: makeProviderFailure({
@@ -3175,17 +3185,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           };
           yield* emitRetryItem(state, turn, "running");
           yield* reportStartupPhase({ name: "local-model", threadId: turn.threadId });
-          const failure = yield* launcher
-            .acquire({ ...lease, signal: turn.admissionAbortController?.signal ?? NEVER_ABORTED })
-            .pipe(
-              Effect.ensuring(reportStartupPhase(null)),
-              Effect.ensuring(
-                Effect.sync(() => {
-                  turn.localModelRestarting = false;
-                }),
-              ),
-            );
-          if (failure !== null && !turn.interrupted) {
+          const failure = yield* launcher.acquire({ ...lease, signal: restart.signal }).pipe(
+            Effect.ensuring(clearRestartPhase(state, turn)),
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (turn.localModelRestart === restart) turn.localModelRestart = null;
+              }),
+            ),
+          );
+          if (failure !== null && !turn.interrupted && !restart.signal.aborted) {
             yield* failOnOfflineEndpoint(state, turn, failure);
           }
         });
@@ -3204,10 +3212,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             let failedChecks = 0;
             while (live()) {
               yield* Effect.sleep(liveness.interval);
-              if (!live() || turn.localModelRestarting) continue;
+              if (!live() || turn.localModelRestart !== null) continue;
               failedChecks = (yield* liveness.alive) ? 0 : failedChecks + 1;
               // One slow answer is not a dead server; restarting a live one would start a second.
-              if (failedChecks < LOCAL_MODEL_FAILED_CHECKS_BEFORE_RESTART || !live()) continue;
+              if (failedChecks < liveness.failedChecksBeforeRestart || !live()) continue;
               failedChecks = 0;
               if (canRestartLocalModel(turn)) yield* restartLocalModel(state, turn);
               else {
@@ -3948,6 +3956,19 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           Effect.sync(() => {
             closing = true;
             for (const state of threads.values()) state.wake = null;
+          }),
+        );
+        // The event stream stops before its idle events can settle a lease, so a closing session
+        // releases every lease it still holds.
+        yield* Scope.addFinalizer(
+          scope,
+          Effect.suspend(() => {
+            const launcher = options.localModelLauncher;
+            const held = Array.from(localModelLeases.values());
+            localModelLeases.clear();
+            return launcher === undefined
+              ? Effect.void
+              : Effect.forEach(held, launcher.release, { discard: true });
           }),
         );
 
@@ -5074,7 +5095,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 endpointUnavailable: null,
                 localModelLease: null,
                 localModelRestarts: 0,
-                localModelRestarting: false,
+                localModelRestart: null,
                 retry: null,
                 planId: null,
                 admissionGeneration: state.nextAdmissionGeneration++,
@@ -5504,6 +5525,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   const admissionWasPending = turn.admissionPending;
                   cancelOpenCodePromptAdmission(turn, state!.nextAdmissionGeneration++);
                   turn.admissionAbortController?.abort();
+                  turn.localModelRestart?.abort();
                   if (turn.priorWakeSettled !== null)
                     yield* Deferred.succeed(turn.priorWakeSettled, undefined);
                   if (admissionWasPending) {
@@ -5794,6 +5816,8 @@ export const OpenCodeAdapterV2Driver: ProviderAdapterDriver<
         releaseGraceSeconds: input.config.localModelReleaseGraceSeconds,
         healthUrl: input.config.localModelHealthUrl,
         healthCheckSeconds: input.config.localModelHealthCheckSeconds,
+        failedChecksBeforeRestart: input.config.localModelFailedChecksBeforeRestart,
+        maxRestartsPerTurn: input.config.localModelMaxRestartsPerTurn,
         spawner,
       });
       return yield* makeOpenCodeAdapterV2({

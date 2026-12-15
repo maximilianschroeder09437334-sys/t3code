@@ -735,18 +735,40 @@ const openWakeFixture = Effect.fn("openWakeFixture")(function* (
 it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
   describe("local model launcher", () => {
     const LOCAL_MODEL = "localqwen/qwen";
-    const fakeLauncher = (alive?: Ref.Ref<boolean>) =>
+    const fakeLauncher = (
+      alive?: Ref.Ref<boolean>,
+      opts: { readonly hangRestart?: boolean } = {},
+    ) =>
       Effect.gen(function* () {
         const calls = yield* Queue.unbounded<string>();
+        let acquires = 0;
+        // A restart that never finishes until Stop aborts its wait.
+        const untilAborted = (signal: AbortSignal) =>
+          Effect.callback<void>((resume) => {
+            if (signal.aborted) return resume(Effect.void);
+            signal.addEventListener("abort", () => resume(Effect.void), { once: true });
+          });
         const launcher: LocalModelLauncher = {
           serves: (providerId) => providerId === "localqwen",
-          acquire: ({ threadId }) =>
-            Queue.offer(calls, `acquire ${threadId}`).pipe(Effect.as(null)),
+          acquire: ({ threadId, signal }) =>
+            Queue.offer(calls, `acquire ${threadId}`).pipe(
+              Effect.andThen(
+                opts.hangRestart === true && ++acquires > 1
+                  ? untilAborted(signal).pipe(Effect.andThen(Queue.offer(calls, "aborted")))
+                  : Effect.void,
+              ),
+              Effect.as(null),
+            ),
           release: (threadId) => Queue.offer(calls, `release ${threadId}`).pipe(Effect.asVoid),
+          maxRestartsPerTurn: 2,
           liveness:
             alive === undefined
               ? undefined
-              : { interval: Duration.seconds(30), alive: Ref.get(alive) },
+              : {
+                  interval: Duration.seconds(30),
+                  alive: Ref.get(alive),
+                  failedChecksBeforeRestart: 2,
+                },
         };
         return { launcher, calls };
       });
@@ -799,6 +821,43 @@ it.layer(testLayer)("OpenCodeAdapterV2", (it) => {
         assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
         yield* push(ev.user(promptIds[0]!), ev.status("busy"));
         yield* turn.interrupt();
+        yield* push(ev.status("idle"));
+        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        assert.equal(yield* Queue.take(calls), `release ${threadId}`);
+      }),
+    );
+
+    it.effect("releases a held lease when the session closes mid-turn", () =>
+      Effect.gen(function* () {
+        const { launcher, calls } = yield* fakeLauncher();
+        const sessionScope = yield* Scope.make();
+        const { thread, push, promptIds, threadId } = yield* openHarness({
+          suffix: "local-close",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+        }).pipe(Effect.provideService(Scope.Scope, sessionScope));
+        yield* thread.startTurn("hello");
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"));
+        yield* Scope.close(sessionScope, Exit.void);
+        assert.equal(yield* Queue.take(calls), `release ${threadId}`);
+      }),
+    );
+
+    it.effect("stops a mid-turn restart when the user stops the turn", () =>
+      Effect.gen(function* () {
+        const { launcher, calls } = yield* fakeLauncher(undefined, { hangRestart: true });
+        const { thread, push, promptIds, threadId } = yield* openHarness({
+          suffix: "local-stop-restart",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+        });
+        const turn = yield* thread.startTurn("hello");
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"), refused);
+        assert.equal(yield* Queue.take(calls), `acquire ${threadId}`);
+        yield* turn.interrupt();
+        assert.equal(yield* Queue.take(calls), "aborted");
         yield* push(ev.status("idle"));
         assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
         assert.equal(yield* Queue.take(calls), `release ${threadId}`);

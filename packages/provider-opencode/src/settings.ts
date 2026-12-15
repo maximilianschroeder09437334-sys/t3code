@@ -88,6 +88,20 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(30)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
+    // One slow answer is not a dead server; restarting a live one would start a second.
+    localModelFailedChecksBeforeRestart: Schema.Int.check(
+      Schema.isBetween({ minimum: 1, maximum: 20 }),
+    ).pipe(
+      Schema.withDecodingDefault(Effect.succeed(2)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    // Each restart reloads the model; a server that keeps dying fails the turn instead.
+    localModelMaxRestartsPerTurn: Schema.Int.check(
+      Schema.isBetween({ minimum: 0, maximum: 10 }),
+    ).pipe(
+      Schema.withDecodingDefault(Effect.succeed(2)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
   },
   {
     order: ["binaryPath", "serverUrl", "serverPassword"],

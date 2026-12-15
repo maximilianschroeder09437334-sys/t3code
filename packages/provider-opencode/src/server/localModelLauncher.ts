@@ -37,9 +37,14 @@ export interface LocalModelLauncher {
    * turns keep their slot. Returns without waiting.
    */
   readonly release: (threadId: string) => Effect.Effect<void>;
+  readonly maxRestartsPerTurn: number;
   /** Present when a health URL is set: whether the server answers it, checked every `interval`. */
   readonly liveness:
-    | { readonly interval: Duration.Duration; readonly alive: Effect.Effect<boolean> }
+    | {
+        readonly interval: Duration.Duration;
+        readonly alive: Effect.Effect<boolean>;
+        readonly failedChecksBeforeRestart: number;
+      }
     | undefined;
 }
 
@@ -74,6 +79,8 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
   readonly releaseGraceSeconds: number;
   readonly healthUrl: string;
   readonly healthCheckSeconds: number;
+  readonly failedChecksBeforeRestart: number;
+  readonly maxRestartsPerTurn: number;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   /** Tests replace the HTTP check. */
   readonly checkHealth?: (url: string, timeout: Duration.Duration) => Effect.Effect<boolean>;
@@ -155,57 +162,102 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
     Effect.forEach(Array.from(scheduledReleases.keys()), runRelease, {
       concurrency: "unbounded",
       discard: true,
-    }).pipe(Effect.ensuring(Effect.sync(() => scheduledReleases.clear()))),
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          scheduledReleases.clear();
+          renewals.clear();
+        }),
+      ),
+    ),
   );
   const healthUrl = input.healthUrl.trim();
   const healthCheckInterval = Duration.seconds(input.healthCheckSeconds);
   const checkHealth = input.checkHealth ?? answers;
 
+  type Lease = { readonly owner: string; readonly threadId: string; readonly task: string };
+  const runAcquire = ({ owner, threadId, task }: Lease) =>
+    enqueue(
+      threadId,
+      run([
+        "acquire",
+        `--owner=${owner}`,
+        `--thread=${threadId}`,
+        `--task=${task}`,
+        `--ttl-min=${input.leaseMinutes}`,
+      ]).pipe(
+        Effect.map(acquireFailure),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not run the local model launcher.", { cause }).pipe(
+            Effect.as(
+              makeProviderFailure({
+                message: `Model server offline: T3 could not run its launcher (${executable}). Check the OpenCode local model launcher setting.`,
+                code: "endpoint_unavailable",
+                class: "transport_error",
+                retryable: false,
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+  // Held leases renew at half their TTL, so a turn, subagent, or question that outlasts the TTL
+  // keeps its slot. The token ends a renewal loop once its lease is released.
+  const renewals = new Map<string, { readonly token: symbol; lease: Lease }>();
+  const renewEvery = Duration.minutes(input.leaseMinutes / 2);
+  const keepRenewing = (lease: Lease) =>
+    Effect.suspend(() => {
+      const held = renewals.get(lease.threadId);
+      if (held !== undefined) {
+        held.lease = lease;
+        return Effect.void;
+      }
+      const token = Symbol(lease.threadId);
+      renewals.set(lease.threadId, { token, lease });
+      const renew: Effect.Effect<void> = Effect.sleep(renewEvery).pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            const current = renewals.get(lease.threadId);
+            if (current?.token !== token) return Effect.void;
+            return runAcquire(current.lease).pipe(
+              Effect.flatMap(Fiber.join),
+              Effect.flatMap((failure) =>
+                failure === null
+                  ? Effect.void
+                  : Effect.logWarning("Could not renew a local model lease.", {
+                      reason: failure.message,
+                    }),
+              ),
+              Effect.andThen(renew),
+            );
+          }),
+        ),
+      );
+      return renew.pipe(Effect.forkIn(scope), Effect.asVoid);
+    });
+
   return {
     serves: (openCodeProviderId: string) => providers.has(openCodeProviderId),
+    maxRestartsPerTurn: input.maxRestartsPerTurn,
     liveness:
       healthUrl === ""
         ? undefined
         : {
             interval: healthCheckInterval,
             alive: checkHealth(healthUrl, healthCheckInterval),
+            failedChecksBeforeRestart: input.failedChecksBeforeRestart,
           },
-    acquire: ({ owner, threadId, task, signal }) =>
-      Effect.sync(() => scheduledReleases.delete(threadId)).pipe(
-        Effect.andThen(
-          enqueue(
-            threadId,
-            run([
-              "acquire",
-              `--owner=${owner}`,
-              `--thread=${threadId}`,
-              `--task=${task}`,
-              `--ttl-min=${input.leaseMinutes}`,
-            ]).pipe(
-              Effect.map(acquireFailure),
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Could not run the local model launcher.", { cause }).pipe(
-                  Effect.as(
-                    makeProviderFailure({
-                      message: `Model server offline: T3 could not run its launcher (${executable}). Check the OpenCode local model launcher setting.`,
-                      code: "endpoint_unavailable",
-                      class: "transport_error",
-                      retryable: false,
-                    }),
-                  ),
-                ),
-              ),
-            ),
-          ).pipe(
-            Effect.flatMap((fiber) =>
-              Fiber.join(fiber).pipe(
-                Effect.timeoutOption(Duration.minutes(ACQUIRE_WAIT_MINUTES)),
-                Effect.map(Option.getOrElse(() => stillStarting)),
-                Effect.raceFirst(untilAborted(signal)),
-              ),
-            ),
+    acquire: ({ signal, ...lease }) =>
+      Effect.sync(() => scheduledReleases.delete(lease.threadId)).pipe(
+        Effect.andThen(runAcquire(lease)),
+        Effect.flatMap((fiber) =>
+          Fiber.join(fiber).pipe(
+            Effect.timeoutOption(Duration.minutes(ACQUIRE_WAIT_MINUTES)),
+            Effect.map(Option.getOrElse(() => stillStarting)),
+            Effect.raceFirst(untilAborted(signal)),
           ),
         ),
+        Effect.tap((failure) => (failure === null ? keepRenewing(lease) : Effect.void)),
       ),
     release: (threadId) =>
       Effect.suspend(() => {
@@ -216,6 +268,7 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
             Effect.suspend(() => {
               if (scheduledReleases.get(threadId) !== token) return Effect.void;
               scheduledReleases.delete(threadId);
+              renewals.delete(threadId);
               return enqueue(threadId, runRelease(threadId)).pipe(Effect.asVoid);
             }).pipe(Effect.uninterruptible),
           ),

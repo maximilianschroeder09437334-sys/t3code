@@ -42,6 +42,8 @@ const openLauncher = Effect.fn("openLauncher")(function* (
     releaseGraceSeconds: 120,
     healthUrl: overrides.healthUrl ?? "",
     healthCheckSeconds: 30,
+    failedChecksBeforeRestart: 2,
+    maxRestartsPerTurn: 2,
     spawner: recordingSpawner(calls),
     checkHealth: (url) => Effect.succeed(url.endsWith("/up")),
   }).pipe(Scope.provide(scope));
@@ -91,6 +93,21 @@ describe("makeLocalModelLauncher", () => {
       yield* launcher!.acquire(acquireInput);
       yield* TestClock.adjust("10 minutes");
       expect(calls).toEqual([ACQUIRE, ACQUIRE]);
+    }),
+  );
+
+  it.effect("renews a held lease at half its TTL until it is released", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const { launcher, calls } = yield* openLauncher(scope);
+      yield* launcher!.acquire(acquireInput);
+      yield* TestClock.adjust("30 minutes");
+      expect(calls).toEqual([ACQUIRE, ACQUIRE]);
+      yield* launcher!.release("thread-1");
+      yield* TestClock.adjust("2 minutes");
+      expect(calls).toEqual([ACQUIRE, ACQUIRE, "release --thread=thread-1"]);
+      yield* TestClock.adjust("2 hours");
+      expect(calls).toEqual([ACQUIRE, ACQUIRE, "release --thread=thread-1"]);
     }),
   );
 
