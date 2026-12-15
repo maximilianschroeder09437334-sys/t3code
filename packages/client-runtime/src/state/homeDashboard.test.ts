@@ -76,9 +76,21 @@ describe("Home dashboard helpers", () => {
     });
   });
 
+  it("counts a reply already read as wrapped up, not new", () => {
+    const finished = { completedAt: "2026-12-06T01:00:00.000Z" };
+    const unread = { lastVisitedAt: null, latestRun: finished, updatedAt: finished.completedAt };
+    const read = { ...unread, lastVisitedAt: "2026-12-06T02:00:00.000Z" };
+    expect(
+      countHomeDashboardRows([
+        { section: "done", projectKey: "p", thread: unread as never },
+        { section: "done", projectKey: "p", thread: read as never },
+      ]),
+    ).toEqual({ needs: 0, waiting: 0, done: 1, wrapped: 1, running: 0 });
+  });
+
   it("hides zero counts from the pinned Home row", () => {
     expect(homeCountSegments({ needs: 0, waiting: 0, done: 14, wrapped: 0, running: 1 })).toEqual([
-      { section: "done", text: "14 done" },
+      { section: "done", text: "14 new" },
       { section: "running", text: "1 running" },
     ]);
     expect(homeCountSegments({ needs: 0, waiting: 0, done: 0, wrapped: 0, running: 0 })).toEqual(
@@ -185,14 +197,14 @@ describe("Home dashboard helpers", () => {
     expect(rows[0]?.section).toBe(section);
   });
 
-  it("counts wrapped-up rows apart from done", () => {
+  it("counts wrapped-up rows apart from new replies", () => {
     const counts = countHomeDashboardRows([
       { section: "wrapped", projectKey: "a" },
       { section: "done", projectKey: "a" },
     ]);
     expect(counts).toMatchObject({ done: 1, wrapped: 1 });
     expect(homeCountSegments(counts).map((segment) => segment.text)).toEqual([
-      "1 done",
+      "1 new",
       "1 wrapped up",
     ]);
   });
