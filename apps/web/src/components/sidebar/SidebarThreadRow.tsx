@@ -65,6 +65,7 @@ import {
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
+  MessageSquareDotIcon,
   PinIcon,
   PinOffIcon,
   PauseIcon,
@@ -687,6 +688,7 @@ const TOP_STATUS_ICONS = {
   approval: ShieldQuestionIcon,
   failed: CircleAlertIcon,
   done: CircleCheckIcon,
+  reply: MessageSquareDotIcon,
   held: PauseIcon,
   woke: AlarmClockIcon,
 } as const;
@@ -875,9 +877,12 @@ export function resolveThreadStatusPresentation(
                       }
                     : input.unread
                       ? {
-                          label: gt({ context: "thread status" })`Done`,
-                          icon: "done" as const,
-                          className: "text-success-foreground",
+                          // An ended turn says nothing about whether the work is finished.
+                          label: gt({
+                            context: "thread status, the agent's turn ended and it is unread",
+                          })`New reply`,
+                          icon: "reply" as const,
+                          className: "text-foreground",
                         }
                       : input.heldLabel
                         ? {
