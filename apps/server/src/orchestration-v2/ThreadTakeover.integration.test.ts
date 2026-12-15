@@ -711,6 +711,8 @@ it.layer(layerTest)("thread takeover attempt and commit", (it) => {
       const recorded = yield* recordedTask(successor, child, runId);
       assert.isDefined(recorded, "the successor records the waiting result");
       assert.equal(recorded?.resultRunId, runId);
+      // D579: the moved row keeps when the child's work started, so it never reads 0s or new.
+      assert.deepEqual(recorded?.startedAt, waiting.startedAt);
       assert.isTrue(notifiable(recorded));
       assert.isTrue(outcome.ok);
       // [N] no new claim on the predecessor: its waiting delivery is disposed.

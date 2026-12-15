@@ -102,6 +102,10 @@
       "types": "./src/state/homeDashboard.ts",
       "default": "./src/state/homeDashboard.ts"
     },
+    "./state/threadHistoryTime": {
+      "types": "./src/state/threadHistoryTime.ts",
+      "default": "./src/state/threadHistoryTime.ts"
+    },
     "./state/homeOnePage": {
       "types": "./src/state/homeOnePage.ts",
       "default": "./src/state/homeOnePage.ts"

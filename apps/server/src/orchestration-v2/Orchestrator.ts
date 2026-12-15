@@ -896,6 +896,22 @@ function currentOwnerThreadId(
 }
 
 /** Latest first: a child's current task on its owner. */
+/**
+ * Order in which a takeover lays moved children out on the successor (D578): open work first,
+ * then the newest finish first, ties by id. Their rows then read newest-first instead of by id.
+ */
+function takeoverChildOrder(
+  byChild: ReadonlyMap<ThreadId, ReadonlyArray<OrchestrationV2Subagent>>,
+): Array<ThreadId> {
+  const rank = (id: ThreadId) => {
+    const task = [...(byChild.get(id) ?? [])].toSorted(latestTaskFirst)[0];
+    if (task === undefined) return Number.NEGATIVE_INFINITY;
+    if (task.result === null || task.completedAt === null) return Number.POSITIVE_INFINITY;
+    return DateTime.toEpochMillis(task.completedAt);
+  };
+  return [...byChild.keys()].toSorted((a, b) => rank(b) - rank(a) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
 function latestTaskFirst(a: OrchestrationV2Subagent, b: OrchestrationV2Subagent): number {
   const started = (task: OrchestrationV2Subagent) =>
     task.startedAt === null ? 0 : DateTime.toEpochMillis(task.startedAt);
@@ -19639,7 +19655,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const providerTurnId = providerTurnForRun(successorRecords, successorRun)?.id ?? null;
     const reboundRunIds: Array<RunId> = [];
     let plansDelivery = false;
-    for (const [index, childThreadId] of childThreadIds.entries()) {
+    for (const [index, childThreadId] of takeoverChildOrder(byChild).entries()) {
       // A follow-up is recorded only once the task before it has a result, so the latest is current.
       const tasks = (byChild.get(childThreadId) ?? []).toSorted(latestTaskFirst);
       const current = tasks[0];
@@ -19752,6 +19768,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               };
       const anchorKey = reusedAnchor?.id ?? takeoverAnchorKey(command.transferId, childThreadId);
       const anchorId = NodeId.make(anchorKey);
+      // The moved row keeps when its work really started; `now` made every finished child read 0s
+      // and look brand new on each successor (D579).
+      const anchorStartedAt = laterRun?.startedAt ?? current.startedAt ?? now;
       let anchor: OrchestrationV2Subagent = {
         ...current,
         ...laterFields,
@@ -19765,7 +19784,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cancelledRunId: undefined,
         transferredTo: undefined,
         resultRunId: resultRun?.id,
-        startedAt: now,
+        startedAt: anchorStartedAt,
         updatedAt: now,
       };
       if (!open && !delivered) {
@@ -19811,7 +19830,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           nativeItemRef: null,
           runtimeRequestId: null,
           checkpointScopeId: null,
-          startedAt: now,
+          startedAt: anchorStartedAt,
           completedAt: anchor.completedAt,
         },
       });
@@ -19831,7 +19850,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ordinal: firstOrdinal + index,
           status: anchor.status,
           title: child.thread.title,
-          startedAt: now,
+          startedAt: anchorStartedAt,
           completedAt: anchor.completedAt,
           updatedAt: now,
           type: "subagent",

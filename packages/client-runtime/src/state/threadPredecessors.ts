@@ -5,6 +5,7 @@ import { parseThreadKey, threadKey } from "./entities.ts";
 
 import { homeChainEntryLabel } from "./homeDashboard.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
+import { sortThreadsByHistory } from "./threadHistoryTime.ts";
 import { resolveThreadPredecessors } from "./threadSupersession.ts";
 
 /** Shown by a predecessors list that has no entries. */
@@ -24,7 +25,8 @@ export function threadPredecessorEntries(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   active: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
 ): ReadonlyArray<ThreadPredecessorEntry> {
-  return resolveThreadPredecessors(threads, active).map((previous) => ({
+  // D578: newest finish (handoff) first, not walk order.
+  return sortThreadsByHistory(resolveThreadPredecessors(threads, active)).map((previous) => ({
     environmentId: previous.environmentId,
     threadId: previous.id,
     title: previous.title,

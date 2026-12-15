@@ -7,6 +7,7 @@ import {
 } from "./models.ts";
 import { isShownUnderParent } from "./threadShell.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
+import { compareThreadsByHistory, sortThreadsByHistory } from "./threadHistoryTime.ts";
 import {
   resolveChainPredecessorsByHeadKey,
   resolveLiveSuccessorsByThreadKey,
@@ -247,7 +248,8 @@ export function deriveHomeDashboardRows(input: {
       section: homeWrappedUpSection(thread, sectionFor(thread)),
       projectName: project?.title ?? "Unknown project",
       projectKey,
-      predecessors: [...chain, ...settledByTitle],
+      // D578: newest finish first across the chain and the workstream's settled threads.
+      predecessors: sortThreadsByHistory([...chain, ...settledByTitle]),
       ...(waitingOn ? { waitingOn } : {}),
       ...(waitingThread
         ? {
@@ -371,12 +373,10 @@ export function deriveHomeParkedThreads(input: {
   const at = (value: string | null | undefined) => Date.parse(value ?? "") || 0;
   return {
     snoozed: snoozed.sort((a, b) => at(a.snoozedUntil) - at(b.snoozedUntil)),
-    settled: settled.sort((a, b) => at(b.settledAt) - at(a.settledAt)),
+    // D578: newest real finish first; a later settle by triage does not move a thread up.
+    settled: settled.sort(compareThreadsByHistory),
     predecessorsByKey: new Map(
-      [...predecessorsByHead].map(([key, members]) => [
-        key,
-        [...members].sort((a, b) => activity(b) - activity(a)),
-      ]),
+      [...predecessorsByHead].map(([key, members]) => [key, sortThreadsByHistory(members)]),
     ),
   };
 }
