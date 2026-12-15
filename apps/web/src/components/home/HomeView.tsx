@@ -118,7 +118,7 @@ import { T, Var, useGT, useMessages } from "gt-react";
 const sectionColors: Record<HomeSection, string> = {
   needs: "text-warning-foreground",
   waiting: "text-muted-foreground",
-  done: "text-success",
+  done: "text-foreground",
   wrapped: "text-muted-foreground",
   running: "text-info-foreground",
 };
@@ -533,7 +533,7 @@ export function HomeView() {
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                <HomeCountSummary counts={counts} doneLabel={gt`done since you looked`} />
+                <HomeCountSummary counts={counts} doneLabel={gt`new since you looked`} />
               </p>
             </div>
             <label className="flex h-8 w-full max-w-58 items-center gap-2 rounded-lg border border-border/70 bg-background px-2.5 text-sm text-muted-foreground focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring sm:w-58">
@@ -666,8 +666,8 @@ export function HomeView() {
           ) : null}
           {renderBlock({
             section: "finished",
-            label: gt`Finished, not looked at`,
-            color: "text-success",
+            label: gt`New replies, not looked at`,
+            color: "text-foreground",
           })}
           <HomeSinceFeed
             entries={feedEntries}
@@ -861,7 +861,7 @@ function HomeRowCard({
   const time = (
     <span className={cn("flex shrink-0 items-center gap-1.5 text-xs tabular-nums", timeColor)}>
       <TimeIcon className="size-3.5" aria-hidden="true" />
-      {formatHomeTimeLabel(thread, now, undefined, row.wait)}
+      {formatHomeTimeLabel(thread, now, undefined, row.wait, row.section)}
     </span>
   );
 
@@ -1607,7 +1607,7 @@ export function HomeSidebarLink({
         <span className="block text-sm font-semibold">Home</span>
         <span className="mt-1 block truncate text-xs text-muted-foreground">
           {counts.needs + counts.done + counts.wrapped + counts.running > 0 ? (
-            <HomeCountSummary counts={{ ...counts, waiting: 0 }} doneLabel={gt`done`} />
+            <HomeCountSummary counts={{ ...counts, waiting: 0 }} doneLabel={gt`new`} />
           ) : (
             gt`All clear`
           )}
