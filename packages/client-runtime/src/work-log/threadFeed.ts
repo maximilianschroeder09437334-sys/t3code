@@ -11,6 +11,7 @@ import {
   turnItemIsWorkspacePreparation,
 } from "../state/turnItemPresentation.ts";
 import { formatSubagentDisplayTitle, subagentGroupSummary } from "../state/subagentDisplay.ts";
+import { isStaleCarriedSubagent } from "../state/threadHistoryTime.ts";
 import {
   isLiveSubagentTurnItem,
   createSubagentWakeMatcher,
@@ -2169,7 +2170,8 @@ function isAgentGroup(entry: ThreadFeedEntry): entry is ThreadFeedActivityGroup 
   );
 }
 
-function mobileAgentRows(
+/** @internal Exported for tests. */
+export function mobileAgentRows(
   agents: ThreadFeedActivity[],
   expanded: boolean,
   display: ThreadFeedDisplay,
@@ -2180,12 +2182,18 @@ function mobileAgentRows(
   const visible = new Set<ThreadFeedActivity>();
   const running: ThreadFeedActivity[] = [];
   const settled: ThreadFeedActivity[] = [];
+  // Children carried over at a takeover that ended long before it (D579): fold only.
+  const stale: ThreadFeedActivity[] = [];
   let active = 0;
   for (const activity of agents) {
     const { item } = activity.projectedItem;
     if (item.type !== "subagent") continue;
     const live = isLiveSubagentTurnItem(item);
     if (live) active++;
+    if (isStaleCarriedSubagent(item)) {
+      if (expanded) stale.push(activity);
+      continue;
+    }
     if (
       item.status === "failed" ||
       item.status === "waiting" ||
@@ -2201,14 +2209,16 @@ function mobileAgentRows(
     }
   }
   // Select across the fold, then render at the original launch positions.
-  const routine = [...running, ...settled];
+  const fresh = [...running, ...settled];
+  const inline = Math.min(fresh.length, 2);
+  const routine = [...fresh, ...stale];
   const showAll = expandedGroups.has(groupId);
-  for (const activity of showAll ? routine : routine.slice(0, 2)) visible.add(activity);
+  for (const activity of showAll ? routine : routine.slice(0, inline)) visible.add(activity);
   const toggle =
-    routine.length > 2
+    routine.length > inline
       ? {
           groupId,
-          count: routine.length - 2,
+          count: routine.length - inline,
           expanded: showAll,
           summary: subagentGroupSummary(
             agents.map(({ projectedItem }) => projectedItem.item),

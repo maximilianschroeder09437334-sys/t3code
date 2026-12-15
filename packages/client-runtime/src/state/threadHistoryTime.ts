@@ -185,3 +185,34 @@ export function formatSubagentHistoryTime(
   const when = formatHistoryDateTime(started, now, timeZone, resolve);
   return resolve(msg`Started ${{ when }}`);
 }
+
+/** How long before a takeover a carried child must have ended to count as old history (D579). */
+export const STALE_CARRIED_SUBAGENT_MS = 6 * 60 * 60 * 1000;
+
+function timestampMillis(value: unknown): number | null {
+  if (typeof value === "string") {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (DateTime.isDateTime(value)) return DateTime.toEpochMillis(value);
+  return null;
+}
+
+/**
+ * A subagent row a successor carried over at takeover (turn item id `takeover:...`) whose child
+ * ended well before that takeover (D579). Such rows are old history: they fold behind "Show more"
+ * instead of being pinned, even when they failed, and stay reachable there and in the predecessor.
+ */
+export function isStaleCarriedSubagent(item: {
+  readonly id?: string | undefined;
+  readonly status: string;
+  readonly completedAt?: unknown;
+  readonly updatedAt?: unknown;
+}): boolean {
+  if (item.id === undefined || !item.id.startsWith("takeover:")) return false;
+  // A child still waiting on Maxi is never old history; live children have no completedAt.
+  if (item.status === "waiting") return false;
+  const ended = timestampMillis(item.completedAt);
+  const carried = timestampMillis(item.updatedAt);
+  return ended !== null && carried !== null && carried - ended > STALE_CARRIED_SUBAGENT_MS;
+}
