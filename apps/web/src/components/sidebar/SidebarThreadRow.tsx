@@ -1,6 +1,7 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { statusShowsNextCheck } from "@t3tools/client-runtime/scheduled-task-next-check";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
@@ -801,15 +802,6 @@ export function SidebarChainPredecessors(props: {
   );
 }
 
-/**
- * Idle rows show their next scheduled check (D589) beside whatever status they have (New reply,
- * Failed, Woke). Running rows and rows that need someone keep their line as it is, and so do
- * rows whose environment is not connected, whose task list may be stale.
- */
-export function rowShowsNextCheck(status: ThreadListStatus): boolean {
-  return status === "ready" || status === "failed" || status === "limited";
-}
-
 /** A thread's status as rows show it: label, icon and color. Null when there is nothing to show. */
 export function resolveThreadStatusPresentation(
   gt: ReturnType<typeof useGT>,
@@ -1177,7 +1169,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const wait = useThreadWait(thread.environmentId, thread.id);
   const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt }, wait);
   const nextCheckText =
-    props.nextCheckLabelText && rowShowsNextCheck(status) ? props.nextCheckLabelText : null;
+    props.nextCheckLabelText && statusShowsNextCheck(status) ? props.nextCheckLabelText : null;
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =

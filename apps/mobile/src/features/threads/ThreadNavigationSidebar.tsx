@@ -44,6 +44,7 @@ import {
 } from "../../state/threads";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
+import { useThreadNextChecks } from "./useThreadNextChecks";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
@@ -185,6 +186,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const environmentLabelsById = useSavedEnvironmentLabels();
+  const nextCheckByThreadKey = useThreadNextChecks(
+    workspaceEnvironments
+      .filter((environment) => environment.connectionState === "connected")
+      .map((environment) => environment.environmentId),
+  );
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
   const threadListActions = useThreadListActions();
@@ -632,6 +638,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 : resolvedSnoozePresets.get(thread.environmentId)
             }
             snoozeWakeLabelText={item.snoozeWakeLabelText}
+            nextCheckLabelText={nextCheckByThreadKey.get(threadKey) ?? null}
             timeLabel={item.timeLabel}
             project={projectByKey.get(scopeKey) ?? null}
             projectIconFallbacks={projectIconFallbacksByKey.get(scopeKey)}

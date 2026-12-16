@@ -72,7 +72,9 @@ import { PendingUserInputForm } from "../threads/PendingUserInputForm";
 import type { SavedRemoteConnection } from "../../lib/connection";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
-import { ThreadListV2PendingRow } from "../threads/thread-list-v2-items";
+import { ThreadListV2PendingRow, ThreadNextCheck } from "../threads/thread-list-v2-items";
+import { useThreadNextChecks } from "../threads/useThreadNextChecks";
+import { statusShowsNextCheck } from "@t3tools/client-runtime/scheduled-task-next-check";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import {
   ThreadRowMetaLine,
@@ -301,6 +303,7 @@ export function HomeDashboardScreen(props: {
   const selectTab = useSelectWorkspaceTab();
   const hiddenTabs = useHiddenNavigationTabs();
   const checklistSnapshots = useChecklistSnapshots(props.checklistEnvironmentIds);
+  const nextCheckByThreadKey = useThreadNextChecks(props.checklistEnvironmentIds);
   const feedEntries = useMemo(
     () =>
       deriveHomeSinceFeed({
@@ -389,6 +392,9 @@ export function HomeDashboardScreen(props: {
         row.waitingThread ? () => props.onOpenThread(row.waitingThread!) : undefined
       }
       now={now}
+      nextCheckText={
+        nextCheckByThreadKey.get(scopedThreadKey(row.thread.environmentId, row.thread.id)) ?? null
+      }
       actions={props.threadActions}
       reorder={props.pinReorder}
       snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
@@ -702,6 +708,8 @@ function HomeDashboardRow(props: {
   readonly onOpenPredecessor: (thread: EnvironmentThreadShell) => void;
   readonly onOpenWaitingThread?: () => void;
   readonly now: string;
+  /** "Next check 11:05 AM" from a scheduled task bound to this thread (D589); shown while idle. */
+  readonly nextCheckText: string | null;
   readonly actions: HomeThreadActions;
   readonly reorder: HomeThreadReorder;
   readonly snoozePresets: Parameters<typeof resolveThreadListV2SnoozePresets>[0]["presets"];
@@ -734,10 +742,13 @@ function HomeDashboardRow(props: {
   const pr = useThreadPr(thread);
   const acknowledgeWoke = useAcknowledgeThreadWoke(thread, props.wokeAt);
   // Working and waiting rows sit back, as in the Chats list.
-  const recede = shouldFadeThreadRow({
-    status: resolveThreadRowStatusDisplay(thread, props.wokeAt).status,
-    selected: props.selected,
-  });
+  const rowStatus = resolveThreadRowStatusDisplay(thread, props.wokeAt).status;
+  const recede = shouldFadeThreadRow({ status: rowStatus, selected: props.selected });
+  // Idle cards show their next scheduled check (D589) in the meta line; the status keeps its slot.
+  const nextCheckText =
+    props.nextCheckText !== null && props.block !== "needs" && statusShowsNextCheck(rowStatus)
+      ? props.nextCheckText
+      : null;
   const hasSeenDone =
     props.section === "done" &&
     thread.lastVisitedAt != null &&
@@ -936,6 +947,22 @@ function HomeDashboardRow(props: {
                           type="monochrome"
                         />
                       ) : null}
+                      {nextCheckText === null ? null : (
+                        <ThreadNextCheck
+                          text={nextCheckText}
+                          textClassName={
+                            props.selected
+                              ? selectedThreadRowColors.mutedForegroundClassName
+                              : "text-foreground-muted"
+                          }
+                          iconTintClassName={
+                            props.selected
+                              ? selectedThreadRowColors.mutedIconTintClassName
+                              : "accent-icon-muted"
+                          }
+                          iconSize={11}
+                        />
+                      )}
                       <ThreadRowStatusBadge
                         thread={thread}
                         selected={props.selected}

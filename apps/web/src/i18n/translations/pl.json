@@ -22850,5 +22850,6 @@
   "8e849cd0ae9c2891": [["when"], " (", ["age"], " temu)"],
   "ddc36a5eb3e519a5": "Nieznany czas ostatniej wiadomości",
   "181f8b07ca977417": ["Ostatnia wiadomość ", ["when"]],
-  "68bb651d72ee1cc4": ["Dokończone ", ["when"]]
+  "68bb651d72ee1cc4": ["Dokończone ", ["when"]],
+  "23de04a3bc49bf31": ["Next check ", ["when"]]
 }

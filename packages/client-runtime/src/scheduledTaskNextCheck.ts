@@ -7,6 +7,15 @@ import {
   formatHistoryDateTime,
   isSameHistoryDay,
 } from "./state/threadHistoryTime.ts";
+import type { ThreadListStatus } from "./state/threadStatus.ts";
+
+/**
+ * Idle rows show their next scheduled check (D589) beside whatever status they have (New reply,
+ * Failed, Woke). Running rows and rows that need someone keep their line as it is.
+ */
+export function statusShowsNextCheck(status: ThreadListStatus): boolean {
+  return status === "ready" || status === "failed" || status === "limited";
+}
 
 export type NextCheckTaskFields = Pick<
   ScheduledTask,

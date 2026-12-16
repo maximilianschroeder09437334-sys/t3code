@@ -1,8 +1,11 @@
 import { expect, it } from "vite-plus/test";
 
+import type { ThreadListStatus } from "./state/threadStatus.ts";
+
 import {
   formatNextCheckLabel,
   nextCheckByThread,
+  statusShowsNextCheck,
   type NextCheckTaskFields,
 } from "./scheduledTaskNextCheck.ts";
 
@@ -95,4 +98,22 @@ it("keeps AM and PM for the locale setting and follows an explicit 24-hour choic
       timestampFormat: "24-hour",
     }),
   ).toBe("Next check Tomorrow 00:05");
+});
+
+it("shows the next check only on idle rows, never on running rows or rows that need someone", () => {
+  const all: ReadonlyArray<ThreadListStatus> = [
+    "connecting",
+    "reconnecting",
+    "offline",
+    "approval",
+    "input",
+    "request",
+    "preparing",
+    "working",
+    "waiting",
+    "failed",
+    "limited",
+    "ready",
+  ];
+  expect(all.filter(statusShowsNextCheck)).toEqual(["failed", "limited", "ready"]);
 });

@@ -1,7 +1,13 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import { statusShowsNextCheck } from "@t3tools/client-runtime/scheduled-task-next-check";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { workflowInlinePlain, workflowOneLine } from "@t3tools/client-runtime/workflows";
 import { ProviderDriverKind } from "@t3tools/contracts";
@@ -20,6 +26,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  CalendarClockIcon,
   CircleCheckIcon,
   MessageSquareDotIcon,
   CircleStopIcon,
@@ -113,6 +120,8 @@ import {
   type HomeSection,
 } from "./Home.logic";
 import ChatView from "../ChatView";
+import { useClientSettings } from "../../hooks/useSettings";
+import { useThreadNextChecks } from "../sidebar/useThreadNextChecks";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { T, Var, useGT, useMessages } from "gt-react";
 
@@ -352,6 +361,13 @@ export function HomeView() {
       ? []
       : selectedPillProjects.map((project) => project.title);
   const checklistEnvironmentIds = [...new Set(environments.map((entry) => entry.environmentId))];
+  const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const nextCheckByThreadKey = useThreadNextChecks({
+    environmentIds: checklistEnvironmentIds,
+    now,
+    timestampFormat,
+    resolve: resolveMessage,
+  });
   const otherRowsCount = rows.filter((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY).length;
   const onePageRows = (section: HomeOnePageSection) =>
     visible.filter((row) => homeOnePageSection(row) === section);
@@ -407,6 +423,11 @@ export function HomeView() {
         itemKey={key}
         row={row}
         now={now}
+        nextCheckText={
+          nextCheckByThreadKey.get(
+            scopedThreadKey(scopeThreadRef(row.thread.environmentId, row.thread.id)),
+          ) ?? null
+        }
         subagentTitle={homeWaitingOnSubagentTitle(row.thread, threadTitles)}
         projectLabel={row.projectName}
         providerIcon={
@@ -779,6 +800,7 @@ function HomeRowCard({
   itemKey,
   row,
   now,
+  nextCheckText,
   subagentTitle,
   projectLabel,
   providerIcon,
@@ -794,6 +816,8 @@ function HomeRowCard({
   markRead?: ((row: HomeRow) => void) | undefined;
   markUnread?: ((row: HomeRow) => void) | undefined;
   now: string;
+  /** "Next check 11:05 AM" from a scheduled task bound to this thread (D589); shown while idle. */
+  nextCheckText: string | null;
   /** The subagent this thread waits on, when no resolved wait names a target. */
   subagentTitle: string | null;
   projectLabel: string;
@@ -841,6 +865,11 @@ function HomeRowCard({
             ? MessageSquareDotIcon
             : LoaderCircleIcon;
   const heldLabel = threadHeldLabel(thread);
+  // Idle cards show their next scheduled check (D589) beside the summary; the time keeps its slot.
+  const shownNextCheck =
+    nextCheckText !== null && row.section !== "needs" && statusShowsNextCheck(status)
+      ? nextCheckText
+      : null;
   const title = thread.title || "New thread";
   const stepProgress = row.section === "running" ? homeStepProgress(thread) : null;
   const contextLabel = stepProgress === null ? null : homeContextLabel(thread);
@@ -983,6 +1012,15 @@ function HomeRowCard({
                 )}
               >
                 {summary}
+              </span>
+            )}
+            {shownNextCheck === null ? null : (
+              <span
+                data-next-check=""
+                className="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground"
+              >
+                <CalendarClockIcon className="size-3" aria-hidden="true" />
+                {shownNextCheck}
               </span>
             )}
             {contextLabel ? (

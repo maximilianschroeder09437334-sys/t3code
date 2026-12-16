@@ -20658,5 +20658,6 @@
   "8e849cd0ae9c2891": [["when"], " (há ", ["age"], ")"],
   "ddc36a5eb3e519a5": "Horário da última mensagem desconhecido",
   "181f8b07ca977417": ["Última mensagem ", ["when"]],
-  "68bb651d72ee1cc4": ["Concluída ", ["when"]]
+  "68bb651d72ee1cc4": ["Concluída ", ["when"]],
+  "23de04a3bc49bf31": ["Next check ", ["when"]]
 }

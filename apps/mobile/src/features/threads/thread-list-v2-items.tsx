@@ -43,6 +43,7 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
+import { statusShowsNextCheck } from "@t3tools/client-runtime/scheduled-task-next-check";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { StackActions, useNavigation } from "@react-navigation/native";
@@ -1410,6 +1411,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly chainPredecessors?: ReadonlyArray<EnvironmentThreadShell>;
   readonly chainOpen?: boolean;
   readonly onToggleChain?: (thread: EnvironmentThreadShell) => void;
+  /** "Next check 11:05 AM" from a scheduled task bound to this thread (D589); shown while idle. */
+  readonly nextCheckLabelText?: string | null;
 }) {
   const { width: windowWidth } = useWindowDimensions();
   const metrics = useThreadRowMetrics();
@@ -2288,6 +2291,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       providerSurfaceColor: rowAppearance.providerIconSurfaceColor,
     },
   };
+  // Idle rows show their next scheduled check (D589); status and age keep their slot.
+  const nextCheckText =
+    props.nextCheckLabelText && !pendingSync && statusShowsNextCheck(status)
+      ? props.nextCheckLabelText
+      : null;
+  const nextCheckNode =
+    nextCheckText === null ? null : (
+      <ThreadNextCheck
+        text={nextCheckText}
+        textClassName={rowItemContent.tone.text}
+        iconTintClassName={rowItemContent.tone.icon}
+        iconSize={metrics.machineIconSize}
+      />
+    );
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
   const hasTopTrailing = Boolean(
@@ -2362,6 +2379,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ) : undefined
       }
       status={statusNode}
+      nextCheck={nextCheckNode}
       belowTitle={
         props.searchMatch ? (
           <ThreadSearchMatchExcerpt
@@ -2622,6 +2640,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             >
               {thread.title}
             </Text>
+            {/* One-line rows have no meta line, so the next check gets its own under the title. */}
+            {nextCheckNode ? <View className="mt-0.5">{nextCheckNode}</View> : null}
             {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(
@@ -2876,6 +2896,28 @@ export interface ThreadRowItemContent {
   };
 }
 
+/** "Next check 11:05 AM" with the calendar clock that sets a scheduled time apart from an age. */
+export function ThreadNextCheck(props: {
+  readonly text: string;
+  readonly textClassName: string;
+  readonly iconTintClassName: string;
+  readonly iconSize: number;
+}) {
+  return (
+    <View className="min-w-0 flex-row items-center gap-1" testID="thread-row-next-check">
+      <SymbolView
+        name="calendar.badge.clock"
+        size={props.iconSize}
+        tintColorClassName={props.iconTintClassName}
+        type="monochrome"
+      />
+      <Text className={cn("shrink text-xs tabular-nums", props.textClassName)} numberOfLines={1}>
+        {props.text}
+      </Text>
+    </View>
+  );
+}
+
 function ThreadWorktreeSymbol(props: {
   readonly size: number;
   readonly tintColorClassName: string;
@@ -3127,10 +3169,13 @@ export function ThreadRowLines(props: {
   readonly status?: ReactNode;
   readonly topTrailing?: ReactNode;
   readonly belowTitle?: ReactNode;
+  /** The next scheduled check (D589). It joins the line under the title, before its spacer. */
+  readonly nextCheck?: ReactNode;
 }) {
   const { content, layout } = props;
   const { metrics } = content;
   const status = props.status ?? null;
+  const nextCheck = props.nextCheck ?? null;
   const titleLine =
     VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
   const titleLineIndex = VISIBLE_ROW_LINES.indexOf(titleLine);
@@ -3144,18 +3189,43 @@ export function ThreadRowLines(props: {
   };
   // A failed run's error takes the line under the title, as it always has, even when that line
   // would fold. It replaces the line's text items and keeps its badges.
-  const errorLine = props.error ? (titleLine === "bottom" ? "middle" : "bottom") : null;
+  const lineUnderTitle = titleLine === "bottom" ? "middle" : "bottom";
+  const errorLine = props.error ? lineUnderTitle : null;
+  // A next check keeps that line too: the time sits on it.
+  const nextCheckLine = nextCheck === null ? null : lineUnderTitle;
+  const extraLine = errorLine ?? nextCheckLine;
   const resolvedLines = resolveSidebarRowLines({
     lines: layout,
     titleLine,
-    keepLines: errorLine ? [...layout.keepLines, errorLine] : layout.keepLines,
+    keepLines:
+      extraLine && !layout.keepLines.includes(extraLine)
+        ? [...layout.keepLines, extraLine]
+        : layout.keepLines,
     hasContent: (token) => itemNode(token) !== null,
   });
-  // A line with no items still folds, so the error gets an empty one.
+  // A line with no items still folds, so the error or next check gets an empty one.
   const lines =
-    errorLine && resolvedLines[errorLine] === null
-      ? { ...resolvedLines, [errorLine]: [] }
+    extraLine && resolvedLines[extraLine] === null
+      ? { ...resolvedLines, [extraLine]: [] }
       : resolvedLines;
+  const nextCheckNode =
+    nextCheck === null ? null : (
+      <View key="next-check" className="min-w-0 shrink">
+        {nextCheck}
+      </View>
+    );
+  // The next check joins the line's leading items, before its first spacer.
+  const withNextCheck = (
+    line: (typeof VISIBLE_ROW_LINES)[number],
+    tokens: ReadonlyArray<SidebarRowToken>,
+    items: ReadonlyArray<ReactNode>,
+  ) => {
+    if (line !== nextCheckLine || nextCheckNode === null) return items;
+    const at = tokens.findIndex((token) => token.id === "spacer");
+    return at === -1
+      ? [...items, nextCheckNode]
+      : [...items.slice(0, at), nextCheckNode, ...items.slice(at)];
+  };
   // A time that ends the top line sits in the trailing slot. Agents from a folded line join
   // after it, so the slot reads the layout, not the resolved line.
   const slotTime = layout.top.at(-1)?.id === "time" ? layout.top.at(-1) : undefined;
@@ -3225,13 +3295,14 @@ export function ThreadRowLines(props: {
                   <Text className={cn("flex-1 text-xs", props.error.className)} numberOfLines={1}>
                     {props.error.text}
                   </Text>
+                  {line === nextCheckLine ? nextCheckNode : null}
                   {renderItems(
                     shown.filter((token) => !isTextItem(token) && token.id !== "spacer"),
                     isTitleLine,
                   )}
                 </>
               ) : (
-                renderItems(shown, isTitleLine)
+                withNextCheck(line, shown, renderItems(shown, isTitleLine))
               )}
               {line === "top" && showsTopTrailing ? (
                 <View
