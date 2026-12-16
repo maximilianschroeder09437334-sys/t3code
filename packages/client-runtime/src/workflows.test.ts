@@ -25,6 +25,7 @@ import {
   workflowRunChildren,
   workflowRunState,
   workflowOneLine,
+  workflowInlinePlain,
   workflowSaidStart,
   workflowTriggerLine,
 } from "./workflows.ts";
@@ -435,6 +436,22 @@ describe("readWorkflowQuestion", () => {
     } finally {
       URL.parse = parse;
     }
+  });
+});
+
+describe("workflowInlinePlain", () => {
+  it("reads inline markdown as words and keeps every sentence", () => {
+    expect(
+      workflowInlinePlain(
+        "Answer the **FlowLite 114** phone update survey. The `reboot` test passed.",
+      ),
+    ).toBe("Answer the FlowLite 114 phone update survey. The reboot test passed.");
+    expect(workflowInlinePlain("- Review [the build](https://example.com) _today_")).toBe(
+      "Review the build today",
+    );
+    expect(workflowInlinePlain("Check src/**/*.ts and snake_case_name")).toBe(
+      "Check src/**/*.ts and snake_case_name",
+    );
   });
 });
 

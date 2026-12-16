@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { workflowInlinePlain } from "@t3tools/client-runtime/workflows";
 
 export type HomeNotificationEvent = {
   readonly kind: "needs" | "done";
@@ -33,7 +34,11 @@ export function classifyHomeThreadNotification(
   if (thread.homeAskKey != null && thread.homeAskReadKey === thread.homeAskKey) return null;
   const runId = thread.latestRun?.runId ?? thread.id;
   if (thread.homeNeedsYou || thread.homeDashboardSection === "needs") {
-    return { kind: "needs", body: thread.homeAskText ?? "Needs you", runId };
+    return {
+      kind: "needs",
+      body: thread.homeAskText ? workflowInlinePlain(thread.homeAskText) : "Needs you",
+      runId,
+    };
   }
   const firstStep = thread.homeFirstNextStep ?? "";
   const handedOff = /^T3:\s+\[[^\]]+\]\(https:\/\/app\.t3\.codes\/threads\/[^)]+\):/iu.test(

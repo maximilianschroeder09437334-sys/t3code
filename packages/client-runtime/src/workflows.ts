@@ -1135,6 +1135,18 @@ export function workflowOneLine(text: string): string {
       ?.trim() ??
     indented?.trim() ??
     "";
+  return inlinePlain(line, true);
+}
+
+/**
+ * One line of agent text, such as a Home ask, with its inline markdown read as words: quote and
+ * list marks, code, emphasis, and links. Unlike workflowOneLine it keeps every sentence.
+ */
+export function workflowInlinePlain(text: string): string {
+  return inlinePlain(text.trim(), false);
+}
+
+function inlinePlain(line: string, firstSentence: boolean): string {
   const code: string[] = [];
   const stripped = line
     .replace(/^(?:>\s*)+/, "")
@@ -1150,7 +1162,9 @@ export function workflowOneLine(text: string): string {
     );
   // CJK sentences end in full-width marks with no space after them, before any closing quote.
   // Code is still a placeholder here, so its punctuation never ends the sentence.
-  const end = /(?<!(?:^|\s)["'“‘])[.!?]["'”’]?(?=\s|$)|[。！？]["'”’）」』]?/.exec(plain);
+  const end = firstSentence
+    ? /(?<!(?:^|\s)["'“‘])[.!?]["'”’]?(?=\s|$)|[。！？]["'”’）」』]?/.exec(plain)
+    : null;
   const sentence = end === null ? plain : plain.slice(0, end.index + end[0].length);
   return sentence.replace(/\0(\d+)\0/g, (match, index: string) => code[Number(index)] ?? match);
 }

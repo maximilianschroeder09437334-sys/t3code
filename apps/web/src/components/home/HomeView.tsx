@@ -3,7 +3,7 @@ import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-ru
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import { workflowOneLine } from "@t3tools/client-runtime/workflows";
+import { workflowInlinePlain, workflowOneLine } from "@t3tools/client-runtime/workflows";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
@@ -1568,7 +1568,9 @@ function HomeNeedsPanel({
     <div className="mt-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="min-w-0 flex-1 text-base font-semibold leading-6 text-foreground @max-[40rem]:basis-full">
-          {askText ?? thread.pendingSubagentRequest ?? gt`Waiting for your response`}
+          {(askText ? workflowInlinePlain(askText) : null) ??
+            thread.pendingSubagentRequest ??
+            gt`Waiting for your response`}
         </span>
         <HomeCardActions
           variant="ask"
