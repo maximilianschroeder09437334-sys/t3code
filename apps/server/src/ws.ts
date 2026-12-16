@@ -2833,7 +2833,13 @@ export const layerWsRpc = (
                   Effect.tap((result) =>
                     result.replayed ? Effect.void : recordClientCommandAnalytics(command),
                   ),
-                  Effect.map((result) => ({ sequence: result.sequence })),
+                  Effect.map((result) => ({
+                    sequence: result.sequence,
+                    ...("redirectedToThreadId" in result &&
+                    result.redirectedToThreadId !== undefined
+                      ? { redirectedToThreadId: result.redirectedToThreadId }
+                      : {}),
+                  })),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;
                     const detail = userFacingDispatchErrorMessage(cause);

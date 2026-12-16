@@ -19656,5 +19656,10 @@
   "944cb0a21da09ddb": ["5-hour: ", { "i": 1, "v": "v" }],
   "47cecd487098cbf7": "Calibration compares the live limit reading with the cost T3 sees. Use outside these environments, such as the Claude or ChatGPT apps, makes calibrated figures read low.",
   "e38c393e465869cb": ["Hourly estimated share of ", ["shareLabel"], " by provider"],
-  "851e5333a30d0965": ["Daily estimated share of ", ["shareLabel"], " by provider"]
+  "851e5333a30d0965": ["Daily estimated share of ", ["shareLabel"], " by provider"],
+  "610d12012ef84333": [["when"], " (just now)"],
+  "8e849cd0ae9c2891": [["when"], " (", ["age"], " ago)"],
+  "ddc36a5eb3e519a5": "Last message unknown",
+  "181f8b07ca977417": ["Last message ", ["when"]],
+  "68bb651d72ee1cc4": ["Settled ", ["when"]]
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   formatHistoryDateTime,
   formatHistoryTimeLabel,
+  formatPredecessorTimeLabel,
   formatSnoozeTimes,
   formatThreadHistoryLabel,
   sortThreadsByHistory,
@@ -39,6 +40,34 @@ const run = (completedAt: string | null, startedAt = "2026-12-10T08:00:00.000Z")
   }) as never;
 
 describe("threadHistoryTime", () => {
+  it("keeps last message and settlement ages independent from the handoff and later updates", () => {
+    const predecessor = {
+      history: { kind: "handedOff", at: "2026-12-15T12:30:00Z" },
+      latestConversationMessageAt: "2026-12-15T12:45:00Z",
+      settledAt: "2026-12-15T13:50:00Z",
+    } as const;
+    expect(formatPredecessorTimeLabel(predecessor, now, zone).split("\n")).toEqual([
+      "Handed off Today 1:30 PM",
+      "Last message Today 1:45 PM (1h ago)",
+      "Settled Today 2:50 PM (10m ago)",
+    ]);
+    expect(formatPredecessorTimeLabel(predecessor, "2026-12-15T14:01:00Z", zone)).toContain(
+      "11m ago",
+    );
+    const legacy = shell("old", { latestUserMessageAt: now, latestRun: run(now) });
+    expect(formatPredecessorTimeLabel(legacy, now, zone)).toContain("Last message unknown");
+    expect(
+      formatPredecessorTimeLabel({ ...legacy, latestConversationMessageAt: now }, now, zone),
+    ).toContain("just now");
+    expect(
+      formatPredecessorTimeLabel(
+        { ...predecessor, latestConversationMessageAt: "invalid", settledAt: null },
+        now,
+        zone,
+      ),
+    ).toBe("Handed off Today 1:30 PM\nLast message unknown");
+  });
+
   it("formats 12-hour dates relative to now", () => {
     expect(formatHistoryDateTime("2026-12-15T13:36:00.000Z", now, zone)).toBe("Today 2:36 PM");
     expect(formatHistoryDateTime("2026-12-14T08:05:00.000Z", now, zone)).toBe("Yesterday 9:05 AM");

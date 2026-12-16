@@ -656,8 +656,8 @@ export const OrchestrationV2ThreadSucceeds = Schema.Struct({
 export type OrchestrationV2ThreadSucceeds = typeof OrchestrationV2ThreadSucceeds.Type;
 
 /**
- * On a predecessor: the successor that replaced it. Display only: clients fold the thread under
- * the successor at once, even while its own run is still finishing. Never blocks the predecessor.
+ * Clients fold a predecessor under its successor while its run finishes. New composer
+ * messages follow the chain only after the server verifies the reverse links.
  */
 export const OrchestrationV2ThreadSupersededBy = Schema.Struct({
   threadId: ThreadId,
@@ -2960,6 +2960,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  latestConversationMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   hasActionableProposedPlan: Schema.Boolean,
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -3079,6 +3080,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   latestVisibleMessage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestVisibleMessage),
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),
   latestUserAuthoredMessageAt: OrchestrationV2ThreadShell.fields.latestUserAuthoredMessageAt,
+  latestConversationMessageAt: OrchestrationV2ThreadShell.fields.latestConversationMessageAt,
   hasActionableProposedPlan: Schema.optionalKey(
     OrchestrationV2ThreadShell.fields.hasActionableProposedPlan,
   ),
@@ -3596,6 +3598,7 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummaryJson),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  latestConversationMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
   archivedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
@@ -4923,6 +4926,7 @@ export const OrchestrationV2ThreadLaunchResult = Schema.Struct({
 export type OrchestrationV2ThreadLaunchResult = typeof OrchestrationV2ThreadLaunchResult.Type;
 
 export const OrchestrationV2DispatchCommandResult = Schema.Struct({
+  redirectedToThreadId: Schema.optionalKey(ThreadId),
   sequence: NonNegativeInt,
 });
 export type OrchestrationV2DispatchCommandResult = typeof OrchestrationV2DispatchCommandResult.Type;

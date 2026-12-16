@@ -1,6 +1,6 @@
 import type { ThreadId } from "@t3tools/contracts";
 import { homeChainEntryText } from "@t3tools/client-runtime/state/homeDashboard";
-import { formatHistoryTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
+import { formatPredecessorTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
 import {
   filterPredecessorEntries,
   NO_PREDECESSORS_LABEL,
@@ -51,7 +51,7 @@ export function ThreadPredecessorList(props: {
           </li>
         ) : (
           visible.map((entry) => {
-            const when = formatHistoryTimeLabel(entry.history, now, undefined, resolveMessage);
+            const when = formatPredecessorTimeLabel(entry, now, undefined, resolveMessage);
             return (
               <li key={entry.threadId}>
                 <button
@@ -62,14 +62,13 @@ export function ThreadPredecessorList(props: {
                   <span className="block truncate">
                     {homeChainEntryText(entry.title, entry.finishing, resolveMessage)}
                   </span>
-                  {when !== null ? (
-                    <span
-                      className="block truncate text-xs text-muted-foreground"
-                      data-testid="thread-predecessor-time"
-                    >
-                      {when}
-                    </span>
-                  ) : null}
+
+                  <span
+                    className="block whitespace-pre-line text-xs text-muted-foreground"
+                    data-testid="thread-predecessor-time"
+                  >
+                    {when}
+                  </span>
                 </button>
               </li>
             );

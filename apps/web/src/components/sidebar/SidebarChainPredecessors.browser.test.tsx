@@ -10,7 +10,8 @@ const previous = (id: string, handedOffAt: string): SidebarChainPredecessor =>
     environmentId,
     id: ThreadId.make(id),
     title: `Thread ${id}`,
-    settledAt: null,
+    latestConversationMessageAt: "2026-11-01T10:00:00.000Z",
+    settledAt: "2026-11-30T12:15:00.000Z",
     snoozedUntil: null,
     snoozedAt: null,
     latestUserMessageAt: null,
@@ -42,7 +43,10 @@ it("lists the folded earlier threads newest handoff first with a date and 12-hou
     "Thread oldest",
   ]);
   for (const time of times.all()) {
-    expect(time.element().textContent ?? "").toMatch(/^Handed off .*\d:\d\d\s[AP]M$/);
+    const lines = time.element().textContent?.split("\n");
+    expect(lines?.[0]).toMatch(/^Handed off .*\d:\d\d\s[AP]M$/);
+    expect(lines?.[1]).toMatch(/^Last message .*\d:\d\d\s[AP]M/);
+    expect(lines?.[2]).toMatch(/^Settled .*\d:\d\d\s[AP]M/);
   }
 
   await screen.getByRole("button", { name: /Thread middle/ }).click();

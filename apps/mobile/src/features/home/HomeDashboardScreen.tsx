@@ -131,7 +131,7 @@ import { HomeStepBar } from "./HomeStepBar";
 import { ThreadSwipeable } from "./thread-swipe-actions";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { T, Var, useGT, useMessages } from "gt-react-native";
-import { formatThreadHistoryLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
+import { formatPredecessorTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
 
 const sectionColor: Record<HomeDashboardSection, string> = {
   needs: "text-warning-foreground",
@@ -1030,17 +1030,15 @@ function HomeDashboardRow(props: {
                           className="py-1 active:opacity-70"
                         >
                           <Text numberOfLines={1} className="text-xs text-foreground-muted">
-                            {[
-                              entry.text,
-                              formatThreadHistoryLabel(
-                                previous,
-                                props.now,
-                                undefined,
-                                resolveMessage,
-                              ),
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
+                            {entry.text}
+                          </Text>
+                          <Text className="text-xs text-foreground-muted">
+                            {formatPredecessorTimeLabel(
+                              previous,
+                              props.now,
+                              undefined,
+                              resolveMessage,
+                            )}
                           </Text>
                         </Pressable>
                       );

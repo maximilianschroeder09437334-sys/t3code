@@ -9,6 +9,8 @@ const entry = (index: number, title = `Earlier ${index}`): ThreadPredecessorEntr
   environmentId: EnvironmentId.make("environment"),
   threadId: ThreadId.make(`p${index}`),
   finishing: false,
+  latestConversationMessageAt: "2026-11-01T10:00:00.000Z",
+  settledAt: "2026-11-30T12:15:00.000Z",
   title,
   text: `${title} · settled by successor`,
   history: { kind: "handedOff", at: `2026-11-${String(index).padStart(2, "0")}T13:36:00.000Z` },
@@ -23,7 +25,10 @@ it("shows the handoff date and 12-hour time on every earlier thread, no filter f
   await expect.element(times.first()).toBeVisible();
   expect(times.all()).toHaveLength(2);
   for (const time of times.all()) {
-    expect(time.element().textContent ?? "").toMatch(/^Handed off .*\d:\d\d\s[AP]M$/);
+    const lines = time.element().textContent?.split("\n");
+    expect(lines?.[0]).toMatch(/^Handed off .*\d:\d\d\s[AP]M$/);
+    expect(lines?.[1]).toMatch(/^Last message .*\d:\d\d\s[AP]M/);
+    expect(lines?.[2]).toMatch(/^Settled .*\d:\d\d\s[AP]M/);
   }
   await expect.element(screen.getByTestId("thread-predecessors-filter")).not.toBeInTheDocument();
 

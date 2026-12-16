@@ -269,6 +269,7 @@ export interface EnvironmentThreadShell {
   } | null;
   readonly latestUserMessageAt: string | null;
   readonly latestUserAuthoredMessageAt?: string | null;
+  readonly latestConversationMessageAt?: string | null;
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly pendingUserInputAt?: string | null;
@@ -493,6 +494,9 @@ export function presentThreadShell(
       : { latestRunSenderThreadId: thread.latestRunSenderThreadId }),
     ...homeShellFields(thread),
     latestUserMessageAt: nullableIso(thread.latestUserMessageAt),
+    ...(thread.latestConversationMessageAt === undefined
+      ? {}
+      : { latestConversationMessageAt: nullableIso(thread.latestConversationMessageAt) }),
     ...(thread.latestUserAuthoredMessageAt === undefined
       ? {}
       : { latestUserAuthoredMessageAt: nullableIso(thread.latestUserAuthoredMessageAt) }),

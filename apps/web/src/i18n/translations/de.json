@@ -20990,5 +20990,10 @@
   "944cb0a21da09ddb": ["5 Stunden: ", { "i": 1, "v": "v" }],
   "47cecd487098cbf7": "Die Kalibrierung vergleicht den aktuellen Limitstand mit den Kosten, die T3 sieht. Nutzung außerhalb dieser Umgebungen, etwa in den Apps von Claude oder ChatGPT, lässt kalibrierte Werte zu niedrig erscheinen.",
   "e38c393e465869cb": ["Stündlich geschätzter Anteil von ", ["shareLabel"], " nach Anbieter"],
-  "851e5333a30d0965": ["Täglich geschätzter Anteil von ", ["shareLabel"], " nach Anbieter"]
+  "851e5333a30d0965": ["Täglich geschätzter Anteil von ", ["shareLabel"], " nach Anbieter"],
+  "610d12012ef84333": [["when"], " (gerade eben)"],
+  "8e849cd0ae9c2891": [["when"], " (vor ", ["age"], ")"],
+  "ddc36a5eb3e519a5": "Zeit der letzten Nachricht unbekannt",
+  "181f8b07ca977417": ["Letzte Nachricht ", ["when"]],
+  "68bb651d72ee1cc4": ["Erledigt ", ["when"]]
 }

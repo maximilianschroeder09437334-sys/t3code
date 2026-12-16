@@ -7,7 +7,7 @@ import {
 } from "./models.ts";
 import { isShownUnderParent } from "./threadShell.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
-import { compareThreadsByHistory, sortThreadsByHistory } from "./threadHistoryTime.ts";
+import { compareThreadsByHistory, relativeAge, sortThreadsByHistory } from "./threadHistoryTime.ts";
 import {
   resolveChainPredecessorsByHeadKey,
   resolveLiveSuccessorsByThreadKey,
@@ -397,14 +397,6 @@ export function homeSettledTotal(input: {
   readonly exhausted: boolean;
 }): number {
   return input.listed + (input.exhausted ? 0 : input.unloaded);
-}
-
-function relativeAge(ms: number): string {
-  const minutes = Math.max(0, Math.floor(ms / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
 }
 
 /** "until 14:30" (or "until Sat 14:30" on another day) for snoozed, "settled 3d ago" for settled. */

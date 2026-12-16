@@ -112,6 +112,14 @@ describe("makeThreadPredecessorsAtom", () => {
       thread("other", { title: "Renamed" }),
     ]);
     expect(registry.get(predecessorsAtom)).toBe(first);
+    const latestConversationMessageAt = "2026-12-15T13:40:00.000Z";
+    const settledAt = "2026-12-15T13:50:00.000Z";
+    const predecessor = thread("a", { ...supersededBy("b"), latestConversationMessageAt });
+    registry.set(shells, [predecessor, thread("b")]);
+    const updated = registry.get(predecessorsAtom);
+    expect(updated[0]?.latestConversationMessageAt).toBe(latestConversationMessageAt);
+    registry.set(shells, [{ ...predecessor, settledAt }, thread("b")]);
+    expect(registry.get(predecessorsAtom)[0]?.settledAt).toBe(settledAt);
     registry.set(shells, [thread("a", { title: "New", ...supersededBy("b") }), thread("b")]);
     expect(registry.get(predecessorsAtom)).not.toBe(first);
     unmount();

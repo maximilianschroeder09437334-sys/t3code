@@ -181,6 +181,7 @@ vi.mock("./use-composer-drafts", async () => {
 });
 
 import { usePendingTaskListActions } from "../features/home/usePendingTaskListActions";
+import { composerRedirectAtom } from "./acknowledged-thread-messages";
 import { appAtomRegistry } from "./atom-registry";
 import { buildPendingNewTasks } from "./pending-new-tasks-model";
 import { pendingThreadCreationOutcomesAtom } from "./pending-thread-creation";
@@ -265,6 +266,7 @@ beforeEach(() => {
   setOperateGrant("secondary", false);
   state.draftText = "Keep this draft separate";
   state.config.shellThreadFamilies = false;
+  appAtomRegistry.set(composerRedirectAtom, null);
   state.modelUnavailable.mockReset().mockReturnValue(false);
   state.familyMount.mockReset().mockReturnValue(() => {});
   appAtomRegistry.set(state.threadShells, [state.thread]);
@@ -514,15 +516,6 @@ describe("queued task launches", () => {
     appAtomRegistry.set(state.threadShells, [state.thread, { ...state.thread, id: "new-thread" }]);
   }
 
-  async function fireRetry(): Promise<void> {
-    const settled = Promise.withResolvers<void>();
-    const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdsAtom, (ids) => {
-      if (Object.keys(ids).length === 0) settled.resolve();
-    });
-    vi.advanceTimersByTime(threadOutboxRetryDelayMs(1));
-    await settled.promise.finally(release);
-  }
-
   it("resends an unedited launch instead of handing its text back", async () => {
     await loseLaunchReply(queuedTask());
     await fireRetry();
@@ -543,6 +536,78 @@ describe("queued task launches", () => {
     expect(state.draftText).toBe("Keep this draft separate\nEdited idea");
     expect(state.start).toHaveBeenCalledOnce();
     expect(remaining()).toEqual([]);
+  });
+});
+
+async function fireRetry(): Promise<void> {
+  const settled = Promise.withResolvers<void>();
+  const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdsAtom, (ids) => {
+    if (Object.keys(ids).length === 0) settled.resolve();
+  });
+  vi.advanceTimersByTime(threadOutboxRetryDelayMs(1));
+  await settled.promise.finally(release);
+}
+
+describe("delivery from a predecessor", () => {
+  const successor = ThreadId.make("successor");
+  beforeEach(() => {
+    setOperateGrant("secondary", true);
+    appAtomRegistry.set(state.threadShells, [
+      { ...state.thread, supersededBy: { threadId: successor } },
+    ]);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    state.cleanups.push(() => vi.useRealTimers());
+    state.start.mockResolvedValue(
+      AsyncResult.success({ sequence: 31, redirectedToThreadId: successor }),
+    );
+  });
+
+  it("sends the reply without syncing settings or compacting the predecessor", async () => {
+    await state.manager.enqueue(
+      message({
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+        compactBeforeSend: true,
+        dispatchMode: "queue",
+      }),
+    );
+    await runDrain();
+    expect(state.runtime).not.toHaveBeenCalled();
+    expect(state.interaction).not.toHaveBeenCalled();
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(state.start.mock.calls[0]?.[0].input).toMatchObject({
+      commandId: "command",
+      threadId: "thread",
+      dispatchMode: "queue",
+    });
+    expect(remaining()).toEqual([]);
+  });
+
+  it("keeps the redirect through a storage failure without resending the turn", async () => {
+    const queued = message();
+    await state.manager.enqueue(queued);
+    state.removeStoredMessage.mockRejectedValueOnce(new Error("storage busy"));
+    await runDrain();
+    expect(remaining()).toEqual([queued]);
+    expect(appAtomRegistry.get(composerRedirectAtom)).toBeNull();
+    await fireRetry();
+    expect(remaining()).toEqual([]);
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(appAtomRegistry.get(composerRedirectAtom)?.redirectedToThreadId).toBe(successor);
+  });
+
+  it("returns an edit made during delivery to the composer without sending it", async () => {
+    const queued = message();
+    await state.manager.enqueue(queued);
+    state.start.mockImplementationOnce(async () => {
+      await state.manager.update({ ...queued, text: "My later edit" });
+      return AsyncResult.success({ sequence: 31, redirectedToThreadId: successor });
+    });
+    await runDrain();
+    expect(state.draftText).toBe("Keep this draft separate\nMy later edit");
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(remaining()).toEqual([]);
+    expect(appAtomRegistry.get(composerRedirectAtom)).toBeNull();
   });
 });
 

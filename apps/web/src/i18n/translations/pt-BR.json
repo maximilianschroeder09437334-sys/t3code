@@ -20653,5 +20653,10 @@
   "944cb0a21da09ddb": ["5 horas: ", { "i": 1, "v": "v" }],
   "47cecd487098cbf7": "A calibração compara a leitura atual do limite com o custo que o T3 vê. O uso fora desses ambientes, como nos apps do Claude ou do ChatGPT, faz os números calibrados parecerem baixos.",
   "e38c393e465869cb": ["Fatia estimada por hora de ", ["shareLabel"], " por provedor"],
-  "851e5333a30d0965": ["Fatia estimada diária de ", ["shareLabel"], " por provedor"]
+  "851e5333a30d0965": ["Fatia estimada diária de ", ["shareLabel"], " por provedor"],
+  "610d12012ef84333": [["when"], " (agora mesmo)"],
+  "8e849cd0ae9c2891": [["when"], " (há ", ["age"], ")"],
+  "ddc36a5eb3e519a5": "Horário da última mensagem desconhecido",
+  "181f8b07ca977417": ["Última mensagem ", ["when"]],
+  "68bb651d72ee1cc4": ["Concluída ", ["when"]]
 }

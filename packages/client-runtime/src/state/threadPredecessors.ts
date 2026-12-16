@@ -22,7 +22,8 @@ export interface ThreadPredecessorEntry {
   readonly title: string;
   /** English. Headers translate at render with `homeChainEntryText`. */
   readonly text: string;
-  /** When it handed off or finished (D578); headers format it with `formatHistoryTimeLabel`. */
+  readonly latestConversationMessageAt: string | null;
+  readonly settledAt: string | null;
   readonly history: ThreadHistoryTime;
 }
 
@@ -38,6 +39,8 @@ export function threadPredecessorEntries(
     title: previous.title,
     ...homeChainEntryLabel(previous),
     history: resolveThreadHistoryTime(previous),
+    latestConversationMessageAt: previous.latestConversationMessageAt ?? null,
+    settledAt: previous.settledAt ?? null,
   }));
 }
 
@@ -68,6 +71,8 @@ function sameEntries(
         entry.threadId === right[index]?.threadId &&
         entry.finishing === right[index]?.finishing &&
         entry.text === right[index]?.text &&
+        entry.latestConversationMessageAt === right[index]?.latestConversationMessageAt &&
+        entry.settledAt === right[index]?.settledAt &&
         entry.history.kind === right[index]?.history.kind &&
         entry.history.at === right[index]?.history.at,
     )

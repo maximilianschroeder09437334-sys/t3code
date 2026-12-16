@@ -1,6 +1,19 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 
 import { scopedThreadKey } from "../environment/scoped.ts";
+
+/** A delayed receipt may arrive after the sender has switched threads or environments. */
+export function composerRedirectTarget(
+  source: ScopedThreadRef,
+  redirectedToThreadId: ThreadId | undefined,
+  currentThreadKey: string | null,
+): ScopedThreadRef | null {
+  return redirectedToThreadId !== undefined &&
+    redirectedToThreadId !== source.threadId &&
+    currentThreadKey === scopedThreadKey(source)
+    ? { environmentId: source.environmentId, threadId: redirectedToThreadId }
+    : null;
+}
 
 export interface SupersessionShell {
   readonly id: ThreadId;

@@ -1,3 +1,4 @@
+import type { ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { scopedThreadKey } from "../lib/scopedEntities";
@@ -5,6 +6,12 @@ import { appAtomRegistry } from "./atom-registry";
 import { threadHasCaughtUpTo } from "@t3tools/client-runtime/state/threads";
 import type { AcknowledgedThreadMessage, QueuedThreadMessage } from "./thread-outbox-model";
 import { environmentThreadDetails } from "./threads";
+
+// Only mounted routes observe a receipt. Reopening the predecessor must never redirect again.
+export const composerRedirectAtom = Atom.make<{
+  readonly source: ScopedThreadRef;
+  readonly redirectedToThreadId: ThreadId;
+} | null>(null);
 
 // Keep acknowledged rows until the thread catches up; command receipts can precede messages.
 export const acknowledgedThreadMessagesAtom = Atom.make<ReadonlyArray<AcknowledgedThreadMessage>>(

@@ -5,7 +5,7 @@ import {
   PREDECESSOR_FILTER_MIN,
   type ThreadPredecessorEntry,
 } from "@t3tools/client-runtime/state/thread-predecessors";
-import { formatHistoryTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
+import { formatPredecessorTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
 import { T, useGT, useMessages } from "gt-react-native";
 import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { type TextInputInstance, View } from "react-native";
@@ -64,7 +64,7 @@ export function ThreadPredecessorSheetList(props: {
           <Fragment key={`${entry.environmentId}:${entry.threadId}`}>
             {props.renderRow(
               homeChainEntryText(entry.title, entry.finishing, resolveMessage),
-              formatHistoryTimeLabel(entry.history, now, undefined, resolveMessage) ?? undefined,
+              formatPredecessorTimeLabel(entry, now, undefined, resolveMessage),
               () => props.onPick(entry),
             )}
           </Fragment>

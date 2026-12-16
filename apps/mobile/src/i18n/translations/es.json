@@ -14772,5 +14772,10 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "610d12012ef84333": [["when"], " (ahora mismo)"],
+  "8e849cd0ae9c2891": [["when"], " (hace ", ["age"], ")"],
+  "ddc36a5eb3e519a5": "Se desconoce la hora del último mensaje",
+  "181f8b07ca977417": ["Último mensaje ", ["when"]],
+  "68bb651d72ee1cc4": ["Resuelto ", ["when"]]
 }
