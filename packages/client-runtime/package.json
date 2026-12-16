@@ -186,6 +186,10 @@
       "types": "./src/scheduledTaskArchive.ts",
       "default": "./src/scheduledTaskArchive.ts"
     },
+    "./scheduled-task-next-check": {
+      "types": "./src/scheduledTaskNextCheck.ts",
+      "default": "./src/scheduledTaskNextCheck.ts"
+    },
     "./scheduled-task-time-zone": {
       "types": "./src/scheduledTaskTimeZone.ts",
       "default": "./src/scheduledTaskTimeZone.ts"

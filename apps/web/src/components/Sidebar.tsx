@@ -297,6 +297,7 @@ import {
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
+import { useThreadNextChecks } from "./sidebar/useThreadNextChecks";
 import {
   draftTerminalLabel,
   SidebarDraftBlock,
@@ -1044,6 +1045,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const nextCheckByThreadKey = useThreadNextChecks({
+    environmentIds: [...serverConfigs.keys()],
+    now: `${homeNow}:00.000Z`,
+    timestampFormat,
+    resolve: messages,
+  });
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
@@ -3881,6 +3888,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 )
                               : null
                           }
+                          nextCheckLabelText={nextCheckByThreadKey.get(threadKey) ?? null}
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                           chainPredecessors={chainPredecessorsByHeadKey.get(threadKey)}
                           isActive={routeRowThreadKey === threadKey}

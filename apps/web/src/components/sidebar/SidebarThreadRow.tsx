@@ -56,6 +56,7 @@ import {
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   BotIcon,
+  CalendarClockIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -800,6 +801,15 @@ export function SidebarChainPredecessors(props: {
   );
 }
 
+/**
+ * Idle rows show their next scheduled check (D589) beside whatever status they have (New reply,
+ * Failed, Woke). Running rows and rows that need someone keep their line as it is, and so do
+ * rows whose environment is not connected, whose task list may be stale.
+ */
+export function rowShowsNextCheck(status: ThreadListStatus): boolean {
+  return status === "ready" || status === "failed" || status === "limited";
+}
+
 /** A thread's status as rows show it: label, icon and color. Null when there is nothing to show. */
 export function resolveThreadStatusPresentation(
   gt: ReturnType<typeof useGT>,
@@ -921,6 +931,8 @@ type SidebarThreadRowProps = {
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
   snoozeWakeLabelText: string | null;
+  /** "Next check 11:05 AM" from a scheduled task bound to this thread (D589); shown while idle. */
+  nextCheckLabelText?: string | null | undefined;
   wokeAt: string | null;
   /** Earlier threads of this row's successor chain; they nest under it instead of listing. */
   chainPredecessors?: ReadonlyArray<SidebarChainPredecessor> | undefined;
@@ -1164,6 +1176,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
   const wait = useThreadWait(thread.environmentId, thread.id);
   const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt }, wait);
+  const nextCheckText =
+    props.nextCheckLabelText && rowShowsNextCheck(status) ? props.nextCheckLabelText : null;
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
@@ -1981,6 +1995,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       .filter((item) => item.node !== null)
       .map((item) => <Fragment key={item.token.key}>{item.node}</Fragment>);
   };
+  const nextCheckNode =
+    nextCheckText === null ? null : (
+      <span
+        key="next-check"
+        data-next-check=""
+        className="inline-flex min-w-0 shrink items-center gap-1 truncate text-secondary-label text-xs tabular-nums"
+      >
+        {/* The calendar clock marks a scheduled time apart from an age or a wake time. */}
+        <CalendarClockIcon aria-hidden className="size-3 shrink-0" />
+        <span className="truncate">{nextCheckText}</span>
+      </span>
+    );
+  // The next check joins the bottom line's leading items, before its first spacer.
+  const renderLineWithNextCheck = (tokens: ReadonlyArray<SidebarRowToken>) => {
+    const rendered = renderLine("bottom", tokens);
+    if (nextCheckNode === null) return rendered;
+    const visible = tokens.filter((token) => nodeFor(token) !== null);
+    const spacerAt = visible.findIndex((token) => token.id === "spacer");
+    const at = spacerAt === -1 ? rendered.length : spacerAt;
+    return [...rendered.slice(0, at), nextCheckNode, ...rendered.slice(at)];
+  };
   // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
   // and so does the top line, where hover controls narrow the title and would make it rewrap.
   const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
@@ -2022,13 +2057,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           titleLine: "middle",
           // The merged line keeps whenever any of the card's lines is kept. Outline rows always keep
           // it, so the provider icon stays under the title.
-          keepLines: props.layout.keepLines.length > 0 || variant === "outline" ? ["bottom"] : [],
+          // A next check keeps it too: the time sits on that line.
+          keepLines:
+            props.layout.keepLines.length > 0 || variant === "outline" || nextCheckText !== null
+              ? ["bottom"]
+              : [],
           hasContent: (token) => nodeFor(token) !== null,
         }
       : {
           lines: props.layout,
           titleLine,
-          keepLines: props.layout.keepLines,
+          keepLines:
+            nextCheckText !== null && !props.layout.keepLines.includes("bottom")
+              ? [...props.layout.keepLines, "bottom"]
+              : props.layout.keepLines,
           hasContent: (token) => nodeFor(token) !== null,
         },
   );
@@ -2057,7 +2099,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
       )}
     >
-      {renderLine("bottom", tokensFor("bottom"))}
+      {renderLineWithNextCheck(tokensFor("bottom"))}
       {shows("agents") ? null : cardRowActions}
     </div>
   );
@@ -2079,12 +2121,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const inFolder = variant === "folder" || multiline;
     // Like Woke, a resolved Waiting stays in place on hover with the row action beside it.
     const keepsStatusOnHover = isWoke || showsWaitingOnButton;
+    // One-line rows have no meta line, so a next check (D589) adds one under the title holding only
+    // the time; the status and age keep their slot.
+    const underLine = multiline ? (
+      metaLine
+    ) : nextCheckNode === null ? null : (
+      <div className="mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs">
+        {nextCheckNode}
+      </div>
+    );
+    // Rows with a line under the title stack their lines like multi-line rows do.
+    const stacked = multiline || underLine !== null;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
     const skipOffscreenClassName = cn(
       "[content-visibility:auto]",
-      metaLine !== null && multiline
+      underLine !== null
         ? outline
           ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
           : "[contain-intrinsic-size:auto_--spacing(13.5)]"
@@ -2154,7 +2207,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               className={cn(
                 rowSurfaceClassName,
                 outline && skipOffscreenClassName,
-                multiline
+                stacked
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
@@ -2171,7 +2224,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+          <div className={stacked ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {inFolder ? null : (
               <span
                 className={cn(
@@ -2392,7 +2445,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {multiline ? metaLine : null}
+          {underLine}
         </ThreadHoverCardTrigger>
         {props.chainPredecessors !== undefined && props.chainPredecessors.length > 0 ? (
           <SidebarChainPredecessors

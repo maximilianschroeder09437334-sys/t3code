@@ -90,27 +90,52 @@ export function sortThreadsByHistory<T extends ThreadHistoryTimeInput & { readon
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+function formatHistoryClock(date: Date, zone: { readonly timeZone?: string }, hour12: boolean) {
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    // hour12: false can print midnight as 24:05 in en-US; h23 prints 00:05.
+    ...(hour12 ? { hour12: true } : { hourCycle: "h23" as const }),
+    ...zone,
+  }).format(date);
+}
+
+/** True when both instants fall on the same calendar day (in `timeZone` when given). */
+export function isSameHistoryDay(aMs: number, bMs: number, timeZone?: string): boolean {
+  const day = (value: number) =>
+    new Intl.DateTimeFormat("en-CA", timeZone ? { timeZone } : {}).format(new Date(value));
+  return day(aMs) === day(bMs);
+}
+
+/** The clock part alone, as `formatHistoryDateTime` writes it: "2:36 PM", or "14:36" in 24-hour. */
+export function formatHistoryClockTime(
+  iso: string,
+  timeZone?: string,
+  options?: { readonly hour12?: boolean },
+): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  return formatHistoryClock(new Date(ms), timeZone ? { timeZone } : {}, options?.hour12 ?? true);
+}
+
 /**
  * Absolute date and 12-hour time (D467): "Today 2:36 PM", "Yesterday 9:05 AM", "Mon 2:36 PM"
  * within a week, "Dec 14, 2:36 PM" this year, "Dec 14 2025, 2:36 PM" otherwise.
+ * `hour12: false` is for someone who picked 24-hour timestamps.
  */
 export function formatHistoryDateTime(
   iso: string,
   now: string,
   timeZone?: string,
   resolve: M = mFallback,
+  options?: { readonly hour12?: boolean },
 ): string {
   const ms = Date.parse(iso);
   const nowMs = Date.parse(now);
   if (!Number.isFinite(ms)) return "";
   const zone = timeZone ? { timeZone } : {};
   const date = new Date(ms);
-  const clock = new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-    ...zone,
-  }).format(date);
+  const clock = formatHistoryClock(date, zone, options?.hour12 ?? true);
   if (!Number.isFinite(nowMs)) {
     return `${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", ...zone }).format(date)}, ${clock}`;
   }
