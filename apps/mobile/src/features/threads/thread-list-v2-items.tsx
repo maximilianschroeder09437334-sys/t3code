@@ -2291,9 +2291,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       providerSurfaceColor: rowAppearance.providerIconSurfaceColor,
     },
   };
-  // Idle rows show their next scheduled check (D589); status and age keep their slot.
+  // Idle rows show their next scheduled check (D589); status and age keep their slot. A row that
+  // needs Maxi shows its ask instead, like Home's Needs-you section.
   const nextCheckText =
-    props.nextCheckLabelText && !pendingSync && statusShowsNextCheck(status)
+    props.nextCheckLabelText && !pendingSync && !thread.homeNeedsYou && statusShowsNextCheck(status)
       ? props.nextCheckLabelText
       : null;
   const nextCheckNode =

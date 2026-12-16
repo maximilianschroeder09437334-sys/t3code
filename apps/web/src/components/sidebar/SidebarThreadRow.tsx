@@ -1168,8 +1168,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
   const wait = useThreadWait(thread.environmentId, thread.id);
   const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt }, wait);
+  // A row that needs Maxi shows its ask, not its next check, like Home's Needs-you section.
   const nextCheckText =
-    props.nextCheckLabelText && statusShowsNextCheck(status) ? props.nextCheckLabelText : null;
+    props.nextCheckLabelText && !thread.homeNeedsYou && statusShowsNextCheck(status)
+      ? props.nextCheckLabelText
+      : null;
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
@@ -1999,10 +2002,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <span className="truncate">{nextCheckText}</span>
       </span>
     );
-  // The next check joins the bottom line's leading items, before its first spacer.
-  const renderLineWithNextCheck = (tokens: ReadonlyArray<SidebarRowToken>) => {
-    const rendered = renderLine("bottom", tokens);
-    if (nextCheckNode === null) return rendered;
+  const inFolderVariant = variant !== "card" && variant !== "slim";
+  // The next check sits on the line under the title, or above it when the title is on the bottom
+  // line, like the phone. Folder and outline rows merge every other line under the title.
+  const nextCheckLine: "middle" | "bottom" =
+    !inFolderVariant && titleLine === "bottom" ? "middle" : "bottom";
+  // The next check joins its line's leading items, before its first spacer.
+  const renderLineWithNextCheck = (
+    line: "middle" | "bottom",
+    tokens: ReadonlyArray<SidebarRowToken>,
+  ) => {
+    const rendered = renderLine(line, tokens);
+    if (nextCheckNode === null || line !== nextCheckLine) return rendered;
     const visible = tokens.filter((token) => nodeFor(token) !== null);
     const spacerAt = visible.findIndex((token) => token.id === "spacer");
     const at = spacerAt === -1 ? rendered.length : spacerAt;
@@ -2011,7 +2022,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
   // and so does the top line, where hover controls narrow the title and would make it rewrap.
   const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
-  const inFolderVariant = variant !== "card" && variant !== "slim";
   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
   // keeps its other items, and every other line joins one line under it.
   // An outline row ends the line under its title with its pull request and provider icon.
@@ -2060,8 +2070,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           lines: props.layout,
           titleLine,
           keepLines:
-            nextCheckText !== null && !props.layout.keepLines.includes("bottom")
-              ? [...props.layout.keepLines, "bottom"]
+            nextCheckText !== null && !props.layout.keepLines.includes(nextCheckLine)
+              ? [...props.layout.keepLines, nextCheckLine]
               : props.layout.keepLines,
           hasContent: (token) => nodeFor(token) !== null,
         },
@@ -2091,11 +2101,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
       )}
     >
-      {renderLineWithNextCheck(tokensFor("bottom"))}
+      {renderLineWithNextCheck("bottom", tokensFor("bottom"))}
       {shows("agents") ? null : cardRowActions}
     </div>
   );
-  const titleLineItems = renderLine("middle", tokensFor("middle"));
+  const titleLineItems = renderLineWithNextCheck("middle", tokensFor("middle"));
   // Matches the rendered height so content-visibility reserves the right space before a row paints.
   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
   // Summed in px at the 16px default, then set in rem so the card grows with the interface font
