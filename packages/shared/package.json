@@ -108,6 +108,10 @@
       "types": "./src/homeNextStep.ts",
       "import": "./src/homeNextStep.ts"
     },
+    "./markdownInlinePlain": {
+      "types": "./src/markdownInlinePlain.ts",
+      "import": "./src/markdownInlinePlain.ts"
+    },
     "./homeNotificationRules": {
       "types": "./src/homeNotificationRules.ts",
       "import": "./src/homeNotificationRules.ts"
