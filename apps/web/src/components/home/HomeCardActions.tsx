@@ -12,11 +12,11 @@ import { T } from "gt-react";
  * buttons below the text; the card is the `@container`.
  */
 export function HomeCardActions(props: {
-  /** `ask` has no Settle (a live question settles by being answered); `open` is Open only. */
+  /** `open` is Open only; `ask` shows Settle only when given one (a live question settles by being answered). */
   readonly variant: "settle" | "ask" | "open";
   readonly threadRef: ScopedThreadRef;
   readonly onOpen: () => void;
-  readonly onSettle?: () => void;
+  readonly onSettle?: (() => void) | undefined;
   /** A "Blocked on your step" card: Open, Mark as read, Snooze. */
   readonly onMarkRead?: () => void;
   /** A read card: Open, Mark unread (no Snooze; it is already quiet). */
@@ -37,7 +37,7 @@ export function HomeCardActions(props: {
       <Button size="xs" variant="ghost" onClick={props.onOpen}>
         <T>Open</T>
       </Button>
-      {props.variant === "settle" ? (
+      {props.variant !== "open" && props.onSettle ? (
         <Button size="xs" variant="ghost" onClick={props.onSettle}>
           <CheckIcon /> <T>Settle</T>
         </Button>

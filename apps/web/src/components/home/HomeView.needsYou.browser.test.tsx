@@ -338,13 +338,17 @@ it.each([
   await page.viewport(width, height);
   await using screen = await render(<HomeView />);
 
-  // Ask card: the question keeps the card's width; Open, Snooze go in one row below it on a phone
+  // Ask card: the question keeps the card's width; Open, Settle, Snooze go in one row below it on a phone
   // and stay in one line at the right on a desktop.
   const ask = cardOf(await screen.getByText("approve the Home layout").element());
   const question = screen.getByText("approve the Home layout").element();
   const actions = ask.querySelector<HTMLElement>("[data-home-actions]")!;
   const askButtons = buttonsIn(actions);
-  expect(askButtons.map((button) => button.textContent?.trim())).toEqual(["Open", "Snooze"]);
+  expect(askButtons.map((button) => button.textContent?.trim())).toEqual([
+    "Open",
+    "Settle",
+    "Snooze",
+  ]);
   const askBox = rectOf(ask);
   const questionBox = rectOf(question);
   const actionsBox = rectOf(actions);

@@ -43,7 +43,10 @@ export function HomeCardActions(props: {
           <T>Open</T>
         </Text>
       </Pressable>
-      {props.variant === "settle" ? (
+      {props.variant === "settle" ||
+      props.variant === "needs" ||
+      props.variant === "blocked" ||
+      props.variant === "read" ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Settle ${{ title: props.title }}`}

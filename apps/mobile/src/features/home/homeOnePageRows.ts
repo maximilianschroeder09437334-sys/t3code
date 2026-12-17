@@ -105,10 +105,11 @@ export function homeStepSegments(
 }
 
 /**
- * Which buttons a card offers: a live question has no Settle, a running card only Open. A
- * "Blocked on your step" ask adds Mark as read (`blocked`); once read it offers Mark unread (`read`).
+ * Which buttons a card offers: a live question has no Settle, a running card only Open. A text
+ * ask in Needs you can be settled (`needs`); a "Blocked on your step" ask adds Mark as read
+ * (`blocked`); once read it offers Mark unread (`read`).
  */
-export type HomeCardActionsVariant = "settle" | "ask" | "open" | "blocked" | "read";
+export type HomeCardActionsVariant = "settle" | "ask" | "open" | "needs" | "blocked" | "read";
 
 export function homeCardActionsVariant(
   block: HomeOnePageSection,
@@ -131,7 +132,8 @@ export function homeCardActionsVariant(
   ) {
     return "ask";
   }
-  if (block === "needs" && isHomeAskMarkable(thread)) {
+  if (block === "needs") {
+    if (!isHomeAskMarkable(thread)) return "needs";
     return isHomeAskRead(thread) ? "read" : "blocked";
   }
   return block === "finished" || block === "wrapped" ? "settle" : "open";
@@ -150,7 +152,9 @@ export function homeCardAccessibilityActions(
   resolve: MessageResolver = m,
 ): ReadonlyArray<{ readonly name: string; readonly label: string }> {
   return [
-    ...(variant === "settle" ? [{ name: "settle", label: resolve(msg("Settle")) }] : []),
+    ...(variant === "settle" || variant === "needs" || variant === "blocked" || variant === "read"
+      ? [{ name: "settle", label: resolve(msg("Settle")) }]
+      : []),
     ...(variant === "blocked" ? [{ name: "mark-read", label: resolve(msg("Mark as read")) }] : []),
     ...(variant === "read" ? [{ name: "mark-unread", label: resolve(msg("Mark unread")) }] : []),
     ...(variant === "open" || variant === "read"

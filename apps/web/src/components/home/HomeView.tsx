@@ -936,6 +936,7 @@ function HomeRowCard({
             thread={thread}
             askText={thread.homeAskText}
             onOpen={() => onOpen(thread)}
+            onSettle={onSettle}
             onMarkRead={markRead ? () => markRead(row) : undefined}
             onMarkUnread={markUnread ? () => markUnread(row) : undefined}
             expanded={expanded}
@@ -1266,6 +1267,7 @@ function HomeNeedsPanel({
   thread,
   askText,
   onOpen,
+  onSettle,
   onMarkRead,
   onMarkUnread,
   expanded,
@@ -1274,6 +1276,8 @@ function HomeNeedsPanel({
   thread: EnvironmentThreadShell;
   askText?: string | null | undefined;
   onOpen: () => void;
+  /** Offered on text asks only; live approvals and questions settle by being answered. */
+  onSettle: () => void;
   /** Set only for a "Blocked on your step" ask that is still unread. */
   onMarkRead?: (() => void) | undefined;
   /** Set only for a read ask in the Read row. */
@@ -1614,6 +1618,7 @@ function HomeNeedsPanel({
           variant="ask"
           threadRef={ref}
           onOpen={onOpen}
+          onSettle={onSettle}
           {...(onMarkRead ? { onMarkRead } : {})}
           {...(onMarkUnread ? { onMarkUnread } : {})}
         />
