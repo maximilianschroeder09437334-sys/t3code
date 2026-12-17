@@ -8,15 +8,17 @@ import type { HomeCardActionsVariant } from "./homeOnePageRows";
 import { T, useGT } from "gt-react-native";
 
 const BUTTON =
-  "h-9 flex-1 flex-row items-center justify-center gap-1 rounded-lg border border-border px-2 active:opacity-70";
+  "h-9 flex-row items-center justify-center gap-1 rounded-lg border border-border px-2 active:opacity-70";
 
 /** A button's share of the row: the Snooze menu's native wrapper takes it as a style. */
 const EQUAL_SHARE = { flex: 1 } as const;
+/** Two per row: a phone card is too narrow for "Mark as read" or "Mark unread" beside two more. */
+const HALF_SHARE = { flexGrow: 1, flexShrink: 0, flexBasis: "40%" } as const;
 
 /**
- * A card's Open / Settle / Snooze in one row under the card's text, equal width, so the title and
- * body keep the whole card width. `ask` has no Settle (a live question settles by being answered);
- * `open` is Open only.
+ * A card's Open / Settle / Snooze under the card's text, equal width, so the title and body keep
+ * the whole card width. `ask` has no Settle (a live question settles by being answered); `open`
+ * is Open only. Cards with a Mark button wrap to two columns.
  */
 export function HomeCardActions(props: {
   readonly variant: HomeCardActionsVariant;
@@ -30,13 +32,15 @@ export function HomeCardActions(props: {
   readonly onMarkUnread?: () => void;
 }) {
   const gt = useGT();
+  const share = props.variant === "blocked" || props.variant === "read" ? HALF_SHARE : EQUAL_SHARE;
   return (
-    <View accessibilityLabel={gt`Card actions`} className="flex-row items-stretch gap-2">
+    <View accessibilityLabel={gt`Card actions`} className="flex-row flex-wrap items-stretch gap-2">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`Open ${{ title: props.title }}`}
         onPress={props.onOpen}
         className={BUTTON}
+        style={share}
       >
         <SymbolView name="arrow.right" size={12} tintColorClassName="accent-icon-muted" />
         <Text className="text-xs font-medium text-foreground">
@@ -52,6 +56,7 @@ export function HomeCardActions(props: {
           accessibilityLabel={gt`Settle ${{ title: props.title }}`}
           onPress={props.onSettle}
           className={BUTTON}
+          style={share}
         >
           <SymbolView name="checkmark" size={12} tintColorClassName="accent-icon-muted" />
           <Text className="text-xs font-medium text-foreground">
@@ -65,6 +70,7 @@ export function HomeCardActions(props: {
           accessibilityLabel={gt`Mark ${{ title: props.title }} as read`}
           onPress={props.onMarkRead}
           className={BUTTON}
+          style={share}
         >
           <SymbolView name="checkmark" size={12} tintColorClassName="accent-icon-muted" />
           <Text className="text-xs font-medium text-foreground">
@@ -78,6 +84,7 @@ export function HomeCardActions(props: {
           accessibilityLabel={gt`Mark ${{ title: props.title }} unread`}
           onPress={props.onMarkUnread}
           className={BUTTON}
+          style={share}
         >
           <SymbolView
             name="arrow.uturn.backward"
@@ -93,13 +100,14 @@ export function HomeCardActions(props: {
         <Menu
           actions={[...props.snoozeActions]}
           onPressAction={props.onSnoozeAction}
-          style={EQUAL_SHARE}
+          style={share}
           title={gt`Snooze until`}
         >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Choose when to snooze ${{ title: props.title }}`}
             className={BUTTON}
+            style={EQUAL_SHARE}
           >
             <SymbolView name="clock" size={12} tintColorClassName="accent-icon-muted" />
             <Text className="text-xs font-medium text-foreground">

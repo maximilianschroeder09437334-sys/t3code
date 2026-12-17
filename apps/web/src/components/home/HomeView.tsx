@@ -630,11 +630,13 @@ export function HomeView() {
                   );
                   return (
                     <div key={group.priority} data-home-priority={group.priority}>
-                      <div className="mb-1.5 flex min-h-6 items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
+                      <div className="mb-1.5 flex min-h-6 flex-wrap items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
                         <span className="shrink-0 rounded-full border border-warning/32 bg-warning-surface px-2 py-0.5 text-2xs font-semibold text-warning-foreground">
                           {group.label}
                         </span>
-                        <span className="truncate">{group.hint}</span>
+                        <span className="min-w-0 flex-1 basis-0 truncate max-sm:hidden">
+                          {group.hint}
+                        </span>
                         {group.rows.length >= 2 ? (
                           <span className="ml-auto shrink-0 tabular-nums">
                             <T>
@@ -646,7 +648,11 @@ export function HomeView() {
                           <Button
                             size="xs"
                             variant="ghost"
-                            className={group.rows.length >= 2 ? "shrink-0" : "ml-auto shrink-0"}
+                            className={
+                              group.rows.length >= 2
+                                ? "shrink-0 max-sm:ml-auto"
+                                : "ml-auto shrink-0"
+                            }
                             onClick={() => markAsksRead(group.rows)}
                           >
                             <T>Mark all as read</T>

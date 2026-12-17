@@ -30,7 +30,7 @@ export function HomeCardActions(props: {
         "ml-auto flex shrink-0 items-center gap-1",
         // Open-only sits inside a one-line row; the others wrap to their own full-width row.
         separated
-          ? "border-l border-border/70 ps-2 @max-[40rem]:ml-0 @max-[40rem]:w-full @max-[40rem]:basis-full @max-[40rem]:border-l-0 @max-[40rem]:ps-0 @max-[40rem]:*:flex-1"
+          ? "border-l border-border/70 ps-2 @max-[40rem]:ml-0 @max-[40rem]:w-full @max-[40rem]:basis-full @max-[40rem]:flex-wrap @max-[40rem]:gap-0 @max-[40rem]:border-l-0 @max-[40rem]:ps-0 @max-[40rem]:*:flex-1 @max-[40rem]:*:px-1"
           : "@max-[40rem]:flex-col @max-[40rem]:items-stretch",
       )}
     >
