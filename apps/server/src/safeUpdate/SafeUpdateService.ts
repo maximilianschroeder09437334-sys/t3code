@@ -291,10 +291,12 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
 
   /**
    * A thread the update can reach: one mid-turn, or one whose only activity is live subagents or
-   * background jobs. A thread waiting on an approval answers nothing until a person acts.
+   * background jobs. A thread waiting on an approval answers nothing until a person acts, and a
+   * steer sent then is queued behind the whole turn, so its notice waits until the answer.
    */
   const reachable = (shell: Shell) =>
-    shell.activeRunId !== null || (shell.pendingBackgroundTasks ?? []).length > 0;
+    shell.pendingRuntimeRequest === null &&
+    (shell.activeRunId !== null || (shell.pendingBackgroundTasks ?? []).length > 0);
 
   const send = (
     intent: Intent.SafeUpdateIntent,
