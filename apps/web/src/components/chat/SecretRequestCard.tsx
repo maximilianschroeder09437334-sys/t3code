@@ -23,6 +23,7 @@ import {
   AuthProvidersManageScope,
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
+  type ScopedThreadRef,
   type SecretProviderId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
@@ -41,11 +42,17 @@ import {
 import { useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 
+import { recordVisitForThread } from "../../browserHistoryStore";
+import { canOpenLinksInApp, isWebUrl } from "../../browser/browserLinkTarget";
+import { isBrowserSettingsReadError, openUrlInPreview } from "../../browser/openFileInPreview";
+import { useOpenInSystemBrowser } from "../../browser/useOpenInSystemBrowser";
+import { previewEnvironment } from "../../state/preview";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SecretSourceSelect } from "../settings/SecretSourceInput";
@@ -53,6 +60,7 @@ import { WorkLogRow } from "./WorkLog";
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef | null;
   readonly item: SecretRequestItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
 }) {
@@ -79,7 +87,13 @@ export function SecretRequestCard(props: {
       />
     );
   }
-  return <PendingSecretRequestForm environmentId={props.environmentId} item={item} />;
+  return (
+    <PendingSecretRequestForm
+      environmentId={props.environmentId}
+      threadRef={props.threadRef}
+      item={item}
+    />
+  );
 }
 
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
@@ -87,8 +101,65 @@ const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 /** A label written as an environment variable name, the only kind worth repeating as a prefix. */
 const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]{0,47}$/;
 
-/** The host as a text link inside the reason; the full address shows on hover and focus. */
-function HostLink(props: { readonly href: string; readonly host: string }) {
+const HOST_LINK_CLASS =
+  "inline-flex cursor-pointer items-center gap-0.5 font-medium text-foreground underline underline-offset-4";
+
+/**
+ * The host as a text link inside the reason. Where the integrated browser can open it, a click asks
+ * which browser to use: a sign-in page may need the one that already holds the session.
+ */
+function HostLink(props: {
+  readonly href: string;
+  readonly host: string;
+  readonly threadRef: ScopedThreadRef | null;
+}) {
+  const { href, threadRef } = props;
+  const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
+  const openInSystemBrowser = useOpenInSystemBrowser(threadRef?.environmentId ?? null);
+  const openExternal = () =>
+    openInSystemBrowser(href).catch((cause: unknown) => console.error(cause));
+  if (threadRef === null || !canOpenLinksInApp(threadRef) || !isWebUrl(href)) {
+    return <PlainHostLink href={href} host={props.host} />;
+  }
+  return (
+    <Menu>
+      <MenuTrigger render={<button type="button" className={HOST_LINK_CLASS} />}>
+        {props.host}
+        <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0" />
+      </MenuTrigger>
+      <MenuPopup align="start">
+        <MenuGroup>
+          <MenuGroupLabel>
+            <span className="block max-w-80 truncate">{href}</span>
+          </MenuGroupLabel>
+          <MenuItem
+            onClick={() => {
+              void openUrlInPreview({ threadRef, url: href, openPreview }).then((result) => {
+                if (isAtomCommandInterrupted(result)) return;
+                if (result._tag === "Success") {
+                  recordVisitForThread(threadRef, href);
+                  return;
+                }
+                console.error(result.cause);
+                if (!isBrowserSettingsReadError(squashAtomCommandFailure(result))) {
+                  void openExternal();
+                }
+              });
+            }}
+          >
+            <T>Open in integrated browser</T>
+          </MenuItem>
+          <MenuItem onClick={() => void openExternal()}>
+            <T>Open in system browser</T>
+          </MenuItem>
+        </MenuGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/** The full address shows on hover and focus. */
+function PlainHostLink(props: { readonly href: string; readonly host: string }) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -97,7 +168,7 @@ function HostLink(props: { readonly href: string; readonly host: string }) {
             href={props.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-4"
+            className={HOST_LINK_CLASS}
           />
         }
       >
@@ -123,6 +194,7 @@ function useSecretRequestSources(environmentId: EnvironmentId) {
 
 function PendingSecretRequestForm(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef | null;
   readonly item: SecretRequestItem;
 }) {
   const { item } = props;
@@ -277,7 +349,11 @@ function PendingSecretRequestForm(props: {
           <p className="min-w-0 px-1 text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">
             {reason.before}
             {reason.link !== null ? (
-              <HostLink href={reason.link.href} host={reason.link.host} />
+              <HostLink
+                href={reason.link.href}
+                host={reason.link.host}
+                threadRef={props.threadRef}
+              />
             ) : null}
             {reason.after}
           </p>
