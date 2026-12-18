@@ -348,6 +348,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               aria-label={gt`Close survey without answering`}
               title={gt`Close survey without answering`}
               disabled={isResponding}
+              className="ms-3"
               data-pending-user-input-dismiss
               onClick={(event) => {
                 event.preventDefault();

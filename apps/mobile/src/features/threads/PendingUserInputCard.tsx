@@ -161,7 +161,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             disabled={responding}
             hitSlop={6}
             onPress={props.onDismiss}
-            className="size-7 items-center justify-center active:opacity-70"
+            className="ml-3 size-7 items-center justify-center active:opacity-70"
           >
             <SymbolView
               name="xmark"
