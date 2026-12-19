@@ -4,7 +4,7 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
-import type { HomeCardActionsVariant } from "./homeOnePageRows";
+import { homeCardMarkAction, type HomeCardActionsVariant } from "./homeOnePageRows";
 import { T, useGT } from "gt-react-native";
 
 const BUTTON =
@@ -27,12 +27,13 @@ export function HomeCardActions(props: {
   readonly onSnoozeAction: (event: { readonly nativeEvent: { readonly event: string } }) => void;
   readonly onOpen: () => void;
   readonly onSettle: () => void;
-  /** `blocked` cards offer Mark as read; `read` cards offer Mark unread. */
+  /** Unread keyed asks offer Mark as read; read ones offer Mark unread. */
   readonly onMarkRead?: () => void;
   readonly onMarkUnread?: () => void;
 }) {
   const gt = useGT();
-  const share = props.variant === "blocked" || props.variant === "read" ? HALF_SHARE : EQUAL_SHARE;
+  const mark = homeCardMarkAction(props.variant);
+  const share = mark === null ? EQUAL_SHARE : HALF_SHARE;
   return (
     <View accessibilityLabel={gt`Card actions`} className="flex-row flex-wrap items-stretch gap-2">
       <Pressable
@@ -64,7 +65,7 @@ export function HomeCardActions(props: {
           </Text>
         </Pressable>
       ) : null}
-      {props.variant === "blocked" ? (
+      {mark === "read" ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Mark ${{ title: props.title }} as read`}
@@ -78,7 +79,7 @@ export function HomeCardActions(props: {
           </Text>
         </Pressable>
       ) : null}
-      {props.variant === "read" ? (
+      {mark === "unread" ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Mark ${{ title: props.title }} unread`}
@@ -96,7 +97,7 @@ export function HomeCardActions(props: {
           </Text>
         </Pressable>
       ) : null}
-      {props.variant === "open" || props.variant === "read" ? null : (
+      {props.variant === "open" || mark === "unread" ? null : (
         <Menu
           actions={[...props.snoozeActions]}
           onPressAction={props.onSnoozeAction}

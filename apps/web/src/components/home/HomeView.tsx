@@ -628,6 +628,7 @@ export function HomeView() {
                   const age = Math.max(
                     ...group.rows.map((row) => homeDurationMinutes(row.thread, now, row.wait)),
                   );
+                  const markableRows = group.rows.filter((row) => isHomeAskMarkable(row.thread));
                   return (
                     <div key={group.priority} data-home-priority={group.priority}>
                       <div className="mb-1.5 flex min-h-6 flex-wrap items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
@@ -644,7 +645,7 @@ export function HomeView() {
                             </T>
                           </span>
                         ) : null}
-                        {group.priority === "p2" && group.rows.length >= 1 ? (
+                        {markableRows.length >= 1 ? (
                           <Button
                             size="xs"
                             variant="ghost"
@@ -653,7 +654,7 @@ export function HomeView() {
                                 ? "shrink-0 max-sm:ml-auto"
                                 : "ml-auto shrink-0"
                             }
-                            onClick={() => markAsksRead(group.rows)}
+                            onClick={() => markAsksRead(markableRows)}
                           >
                             <T>Mark all as read</T>
                           </Button>
@@ -1284,7 +1285,7 @@ function HomeNeedsPanel({
   onOpen: () => void;
   /** Offered on text asks only; live approvals and questions settle by being answered. */
   onSettle: () => void;
-  /** Set only for a "Blocked on your step" ask that is still unread. */
+  /** Set for any keyed ask that is still unread. */
   onMarkRead?: (() => void) | undefined;
   /** Set only for a read ask in the Read row. */
   onMarkUnread?: (() => void) | undefined;
@@ -1443,7 +1444,13 @@ function HomeNeedsPanel({
           >
             <T>Reject</T>
           </Button>
-          <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />
+          <HomeCardActions
+            variant="ask"
+            threadRef={ref}
+            onOpen={onOpen}
+            {...(onMarkRead ? { onMarkRead } : {})}
+            {...(onMarkUnread ? { onMarkUnread } : {})}
+          />
           {detailsToggle}
         </div>
         {rejecting ? (
@@ -1479,7 +1486,13 @@ function HomeNeedsPanel({
       userInput.questions.length === 1 && userInput.questions[0]?.multiSelect !== true;
     const actions = (
       <>
-        <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />
+        <HomeCardActions
+          variant="ask"
+          threadRef={ref}
+          onOpen={onOpen}
+          {...(onMarkRead ? { onMarkRead } : {})}
+          {...(onMarkUnread ? { onMarkUnread } : {})}
+        />
         {detailsToggle}
       </>
     );

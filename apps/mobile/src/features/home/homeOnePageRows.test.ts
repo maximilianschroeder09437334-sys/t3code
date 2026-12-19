@@ -193,6 +193,22 @@ describe("marking a blocked ask as read", () => {
       { name: "mark-unread", label: "Mark unread" },
     ]);
   });
+
+  it("offers Mark as read on an open survey or approval, still without Settle", () => {
+    const survey = { hasPendingUserInput: true, homeAskKey: "request-q:abc" };
+    expect(homeCardActionsVariant("needs", thread(survey))).toBe("ask-unread");
+    expect(
+      homeCardActionsVariant("needs", thread({ ...survey, homeAskReadKey: "request-q:abc" })),
+    ).toBe("ask-read");
+    const snooze = [{ id: "snooze:1h", title: "In 1 hour" }];
+    expect(homeCardAccessibilityActions("ask-unread", snooze).map((a) => a.name)).toEqual([
+      "mark-read",
+      "snooze:1h",
+    ]);
+    expect(homeCardAccessibilityActions("ask-read", snooze).map((a) => a.name)).toEqual([
+      "mark-unread",
+    ]);
+  });
 });
 
 describe("homeFeedAgeLabel", () => {

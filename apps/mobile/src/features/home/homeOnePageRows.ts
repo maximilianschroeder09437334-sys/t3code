@@ -106,10 +106,25 @@ export function homeStepSegments(
 
 /**
  * Which buttons a card offers: a live question has no Settle, a running card only Open. A text
- * ask in Needs you can be settled (`needs`); a "Blocked on your step" ask adds Mark as read
- * (`blocked`); once read it offers Mark unread (`read`).
+ * ask in Needs you can be settled (`needs`); a keyed text ask adds Mark as read (`blocked`), a
+ * keyed live question or approval too (`ask-unread`); once read they offer Mark unread.
  */
-export type HomeCardActionsVariant = "settle" | "ask" | "open" | "needs" | "blocked" | "read";
+export type HomeCardActionsVariant =
+  | "settle"
+  | "ask"
+  | "ask-unread"
+  | "ask-read"
+  | "open"
+  | "needs"
+  | "blocked"
+  | "read";
+
+/** Needs-you cards whose ask can be marked read (`blocked`, `ask-unread`) or unread again. */
+export function homeCardMarkAction(variant: HomeCardActionsVariant): "read" | "unread" | null {
+  if (variant === "blocked" || variant === "ask-unread") return "read";
+  if (variant === "read" || variant === "ask-read") return "unread";
+  return null;
+}
 
 export function homeCardActionsVariant(
   block: HomeOnePageSection,
@@ -125,17 +140,16 @@ export function homeCardActionsVariant(
     | "runtime"
   >,
 ): HomeCardActionsVariant {
-  if (
+  const live =
     thread.hasPendingApprovals ||
     thread.hasPendingUserInput ||
-    thread.pendingSubagentRequest != null
-  ) {
-    return "ask";
+    thread.pendingSubagentRequest != null;
+  if (block === "needs" && isHomeAskMarkable(thread)) {
+    if (isHomeAskRead(thread)) return live ? "ask-read" : "read";
+    return live ? "ask-unread" : "blocked";
   }
-  if (block === "needs") {
-    if (!isHomeAskMarkable(thread)) return "needs";
-    return isHomeAskRead(thread) ? "read" : "blocked";
-  }
+  if (live) return "ask";
+  if (block === "needs") return "needs";
   return block === "finished" || block === "wrapped" ? "settle" : "open";
 }
 
@@ -155,9 +169,13 @@ export function homeCardAccessibilityActions(
     ...(variant === "settle" || variant === "needs" || variant === "blocked" || variant === "read"
       ? [{ name: "settle", label: resolve(msg("Settle")) }]
       : []),
-    ...(variant === "blocked" ? [{ name: "mark-read", label: resolve(msg("Mark as read")) }] : []),
-    ...(variant === "read" ? [{ name: "mark-unread", label: resolve(msg("Mark unread")) }] : []),
-    ...(variant === "open" || variant === "read"
+    ...(homeCardMarkAction(variant) === "read"
+      ? [{ name: "mark-read", label: resolve(msg("Mark as read")) }]
+      : []),
+    ...(homeCardMarkAction(variant) === "unread"
+      ? [{ name: "mark-unread", label: resolve(msg("Mark unread")) }]
+      : []),
+    ...(variant === "open" || homeCardMarkAction(variant) === "unread"
       ? []
       : snoozeActions.flatMap((action) =>
           action.id === undefined || action.title === undefined

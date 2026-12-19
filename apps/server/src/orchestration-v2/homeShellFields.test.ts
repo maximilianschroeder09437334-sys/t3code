@@ -65,35 +65,19 @@ describe("deriveHomeShellFields homeAskKey", () => {
     ).not.toBe(a.homeAskKey);
   });
 
-  it("is null for questions, approvals and threads without an ask", () => {
-    expect(
-      deriveHomeShellFields(
-        input({ pendingRuntimeRequest: { kind: "user_input" } as never, reportRunId: "run-1" }),
-      ).homeAskKey,
-    ).toBeNull();
-    expect(
-      deriveHomeShellFields(input({ pendingRequestAskText: "Approve?", reportRunId: "run-1" }))
-        .homeAskKey,
-    ).toBeNull();
+  it("keys open questions by request id and guest asks by count, so a new one is unread", () => {
+    const key = (overrides: Partial<HomeShellInput>) =>
+      deriveHomeShellFields(input({ reportRunId: "run-1", ...overrides })).homeAskKey;
+    const question = (id: string) => ({ id, kind: "user_input" }) as never;
+    expect(key({ pendingRuntimeRequest: question("req-1") })).toMatch(/^request-req-1:/u);
+    expect(key({ pendingRuntimeRequest: question("req-2") })).not.toBe(
+      key({ pendingRuntimeRequest: question("req-1") }),
+    );
+    expect(key({ pendingGuestMessageCount: 1 })).toMatch(/^guest-1:/u);
+    expect(key({ pendingGuestMessageCount: 2 })).not.toBe(key({ pendingGuestMessageCount: 1 }));
+    // A report step next to an open question still goes live again with the next question.
+    const withReport = { reportTexts: [report("review A")], pendingRuntimeRequest: question("q") };
+    expect(key(withReport)).toMatch(/^request-q:/u);
     expect(deriveHomeShellFields(input()).homeAskKey).toBeNull();
-  });
-
-  it("is null while a question, approval or guest ask is open next to a report Maxi step", () => {
-    const base = { reportTexts: [report("review A")], reportRunId: "run-1" };
-    expect(deriveHomeShellFields(input(base)).homeAskKey).not.toBeNull();
-    for (const open of [
-      { pendingRuntimeRequest: { kind: "user_input" } as never },
-      { pendingRuntimeRequest: { kind: "approval" } as never },
-      { pendingRequestAskText: "Approve?" },
-      { guestRequestAskText: "Guest asks" },
-      { pendingGuestMessageCount: 1 },
-    ]) {
-      expect(deriveHomeShellFields(input({ ...base, ...open })).homeAskKey).toBeNull();
-    }
-    expect(
-      deriveHomeShellFields(
-        input({ ...base, pendingRuntimeRequest: { kind: "auth_refresh" } as never }),
-      ).homeAskKey,
-    ).not.toBeNull();
   });
 });

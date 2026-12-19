@@ -14,6 +14,7 @@ import {
   homeContextLabel,
   homeOnePageSection,
   homeWaitingOnSubagentTitle,
+  isHomeAskMarkable,
   resolveHomeOpenTarget,
   type HomeOnePageSection,
 } from "@t3tools/client-runtime/state/homeOnePage";
@@ -123,6 +124,7 @@ import {
   deriveHomeOnePageWithPins,
   homeCardAccessibilityActions,
   homeCardActionsVariant,
+  homeCardMarkAction,
 } from "./homeOnePageRows";
 import { HomeCardActions } from "./HomeCardActions";
 import { HomeCardTitle } from "./HomeCardTitle";
@@ -604,10 +606,10 @@ export function HomeDashboardScreen(props: {
                   <Text numberOfLines={1} className="min-w-0 shrink text-xs text-foreground-muted">
                     {group.hint}
                   </Text>
-                  {group.priority === "p2" ? (
+                  {group.rows.some((row) => isHomeAskMarkable(row.thread)) ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={gt`Mark all blocked asks as read`}
+                      accessibilityLabel={gt`Mark all as read`}
                       onPress={() =>
                         void props.onMarkAsksRead(
                           group.rows.map((row) => row.thread),
@@ -869,7 +871,11 @@ function HomeDashboardRow(props: {
                 props.onOpen();
               }}
               // A read ask recedes like the other quiet rows.
-              style={recede || cardVariant === "read" ? { opacity: 0.55 } : undefined}
+              style={
+                recede || homeCardMarkAction(cardVariant) === "unread"
+                  ? { opacity: 0.55 }
+                  : undefined
+              }
               className={cn(
                 "gap-3 rounded-xl border px-3 py-3",
                 props.selected ? "border-transparent bg-thread-selected" : "border-border bg-card",

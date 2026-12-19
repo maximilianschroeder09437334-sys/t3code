@@ -17,7 +17,7 @@ export function HomeCardActions(props: {
   readonly threadRef: ScopedThreadRef;
   readonly onOpen: () => void;
   readonly onSettle?: (() => void) | undefined;
-  /** A "Blocked on your step" card: Open, Mark as read, Snooze. */
+  /** An unread Needs-you card: Mark as read next to Open, Settle, Snooze. */
   readonly onMarkRead?: () => void;
   /** A read card: Open, Mark unread (no Snooze; it is already quiet). */
   readonly onMarkUnread?: () => void;
