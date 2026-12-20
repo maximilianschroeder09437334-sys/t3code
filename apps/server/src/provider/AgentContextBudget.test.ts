@@ -24,6 +24,7 @@ import { TerminalManager } from "../terminal/Manager.ts";
 import * as HookAutomation from "../hooks/HookAutomation.ts";
 import * as UsageBudgetService from "../usage/UsageBudgetService.ts";
 import * as ActivityLedger from "../activity/ActivityLedger.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as SafeUpdateService from "../safeUpdate/SafeUpdateService.ts";
 import { GitWorkflowService } from "../git/GitWorkflowService.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
@@ -80,6 +81,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ProjectStoreV2)({}),
   Layer.mock(TerminalManager)({}),
   Layer.mock(SafeUpdateService.SafeUpdateService)({}),
+  Layer.mock(SessionStore.SessionStore)({ cookieName: "", legacyCookieName: undefined }),
   Layer.mock(AnalyticsService)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),

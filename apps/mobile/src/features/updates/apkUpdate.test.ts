@@ -106,6 +106,18 @@ describe("parseInstalledApkBuild", () => {
     });
   });
 
+  it("reads the build's own name when it embedded one", () => {
+    expect(parseInstalledApkBuild({ apkBuildId: "abc", apkBuildLabel: "i62" })).toEqual({
+      buildId: "abc",
+      builtAt: null,
+      buildLabel: "i62",
+    });
+    expect(parseInstalledApkBuild({ apkBuildId: "abc", apkBuildLabel: "" })).toEqual({
+      buildId: "abc",
+      builtAt: null,
+    });
+  });
+
   it("is none for a build that embedded no id", () => {
     expect(parseInstalledApkBuild(undefined)).toBeNull();
     expect(parseInstalledApkBuild({})).toBeNull();

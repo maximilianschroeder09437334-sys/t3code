@@ -3,6 +3,7 @@ import {
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   AuthEnvironmentScopes,
+  type AuthClientBuild,
   type AuthClientMetadata,
   type AuthClientSession,
   type AuthEnvironmentScope,
@@ -483,7 +484,11 @@ export class SessionStore extends Context.Service<
     readonly revokeByProofKey: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
-    readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
+    /** `build` is what the client says it runs; the last one reported stays until restart. */
+    readonly markConnected: (
+      sessionId: AuthSessionId,
+      build?: AuthClientBuild,
+    ) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
   }
 >()("t3/auth/SessionStore") {}
@@ -565,6 +570,12 @@ const make = Effect.gen(function* () {
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
   const connectedSessionsRef = yield* Ref.make(new Map<AuthSessionId, number>());
+  // Kept in memory only: a client reports its build again on every connection.
+  const reportedBuilds = new Map<AuthSessionId, AuthClientBuild>();
+  const buildOf = (sessionId: AuthSessionId) => {
+    const build = reportedBuilds.get(sessionId);
+    return build === undefined ? {} : { build };
+  };
   const changesPubSub = yield* PubSub.unbounded<SessionCredentialChange>();
   // Newest session per DPoP key. A live socket moves to it at expiry, so a
   // client that renews its short-lived token keeps its socket.
@@ -642,12 +653,15 @@ const make = Effect.gen(function* () {
         expiresAt: row.value.expiresAt,
         lastConnectedAt: row.value.lastConnectedAt,
         connected,
+        ...buildOf(row.value.sessionId),
       }),
     );
   });
 
-  const markConnected: SessionStore["Service"]["markConnected"] = (sessionId) =>
+  const markConnected: SessionStore["Service"]["markConnected"] = (sessionId, build) =>
     Ref.modify(connectedSessionsRef, (current) => {
+      if (build !== undefined && Object.keys(build).length > 0)
+        reportedBuilds.set(sessionId, build);
       const next = new Map(current);
       const wasDisconnected = !next.has(sessionId);
       next.set(sessionId, (next.get(sessionId) ?? 0) + 1);
@@ -788,6 +802,10 @@ const make = Effect.gen(function* () {
         yield* Ref.update(connectedSessionsRef, (current) => {
           const next = new Map(current);
           for (const replacedSessionId of replacedSessionIds) {
+            // The renewed session is the same client, so it keeps the build it reported.
+            const replacedBuild = reportedBuilds.get(replacedSessionId);
+            if (replacedBuild !== undefined) reportedBuilds.set(sessionId, replacedBuild);
+            reportedBuilds.delete(replacedSessionId);
             next.delete(replacedSessionId);
           }
           return next;
@@ -808,6 +826,7 @@ const make = Effect.gen(function* () {
           expiresAt: sessionExpiresAt,
           lastConnectedAt: null,
           connected: false,
+          ...buildOf(sessionId),
         }),
       );
 
@@ -1172,6 +1191,7 @@ const make = Effect.gen(function* () {
           expiresAt: row.expiresAt,
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
+          ...buildOf(row.sessionId),
         }),
       );
     },

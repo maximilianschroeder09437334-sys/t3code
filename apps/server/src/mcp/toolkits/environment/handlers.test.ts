@@ -1,5 +1,8 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  type AuthClientSession,
+  AuthSessionId,
   CALM_HOST_PRESSURE,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
@@ -10,10 +13,12 @@ import {
   type ServerSettingsPatch,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import * as SessionStore from "../../../auth/SessionStore.ts";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
@@ -38,9 +43,16 @@ const layerEnvironment = (overrides: {
   readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
   readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
   readonly settings?: typeof DEFAULT_SERVER_SETTINGS;
+  readonly sessions?: ReadonlyArray<AuthClientSession>;
 }) =>
   Layer.mergeAll(
+    NodeServices.layer,
     ThreadCommandExecutor.layer,
+    Layer.mock(SessionStore.SessionStore)({
+      cookieName: "",
+      legacyCookieName: undefined,
+      listActive: () => Effect.succeed(overrides.sessions ?? []),
+    }),
     Layer.mock(McpSignIn.McpSignIn)({
       // Saves as settings would; sign-in cleanup is McpSignIn's own concern, tested there.
       saveServer: ({ name, config }) =>
@@ -103,6 +115,55 @@ const layerEnvironment = (overrides: {
       readPressure: Effect.succeed({ ...CALM_HOST_PRESSURE, memory: "severe", cpu: "elevated" }),
     }),
   );
+
+it.effect("t3_environment_read tells an agent which build each phone runs", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const result = yield* toolkit
+      .handle("t3_environment_read", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(result.at(-1)?.result).toMatchObject({
+      clientBuilds: {
+        offer: null,
+        clients: [
+          {
+            sessionId: "phone",
+            label: "T3 Code Mobile",
+            os: "Android",
+            connected: true,
+            build: { appVersion: "2.2.9", buildLabel: "i62", buildId: "abc123" },
+            freshness: "unknown",
+          },
+        ],
+      },
+    });
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          layerEnvironment({
+            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+            sessions: [
+              {
+                sessionId: AuthSessionId.make("phone"),
+                subject: "client",
+                scopes: [],
+                method: "dpop-access-token",
+                client: { deviceType: "mobile", os: "Android", label: "T3 Code Mobile" },
+                build: { appVersion: "2.2.9", buildLabel: "i62", buildId: "abc123" },
+                issuedAt: DateTime.makeUnsafe("2026-12-05T10:00:00.000Z"),
+                expiresAt: DateTime.makeUnsafe("2026-12-06T10:00:00.000Z"),
+                lastConnectedAt: null,
+                connected: true,
+                current: false,
+              },
+            ],
+          }),
+        ),
+      ),
+    ),
+  ),
+);
 
 it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
   const ref = SecretRef.make("secret-ref:linear");

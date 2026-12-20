@@ -1,4 +1,5 @@
 import {
+  AuthClientBuild,
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
@@ -12,8 +13,11 @@ import {
   ServerSettingsPatch,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
+import * as SessionStore from "../../../auth/SessionStore.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -47,6 +51,9 @@ const shared = {
     ThreadCommandExecutor.ThreadCommandExecutor,
     HostResources.HostResources,
     McpSignIn.McpSignIn,
+    SessionStore.SessionStore,
+    FileSystem.FileSystem,
+    Path.Path,
   ],
 };
 const Machine = Schema.Struct({
@@ -65,10 +72,32 @@ const Machine = Schema.Struct({
   memoryTotalGb: Schema.Number,
   diskFreeGb: Schema.NullOr(Schema.Number),
 });
+const ClientBuilds = Schema.Struct({
+  /** The Android build this PC offers phones, if any. */
+  offer: Schema.NullOr(
+    Schema.Struct({
+      buildId: Schema.String,
+      buildLabel: Schema.NullOr(Schema.String),
+      versionName: Schema.String,
+      builtAt: Schema.String,
+    }),
+  ),
+  clients: Schema.Array(
+    Schema.Struct({
+      sessionId: Schema.String,
+      label: Schema.NullOr(Schema.String),
+      os: Schema.NullOr(Schema.String),
+      connected: Schema.Boolean,
+      lastConnectedAt: Schema.NullOr(Schema.String),
+      build: Schema.NullOr(AuthClientBuild),
+      freshness: Schema.Literals(["current", "newer-available", "unknown"]),
+    }),
+  ),
+});
 const EnvironmentReadTool = Tool.make("t3_environment_read", {
   ...shared,
   description:
-    "Read this server's identity, preferences and current machine load. To pick the least loaded machine, read each linked environment and compare `machine`. Providers and models: `orchestrator_capabilities`.",
+    "Read this server's identity, preferences, current machine load and the build each authorized client runs. To pick the least loaded machine, read each linked environment and compare `machine`. Providers and models: `orchestrator_capabilities`.",
   parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
   success: Schema.Struct({
     environmentId: ExecutionEnvironmentDescriptor.fields.environmentId,
@@ -78,6 +107,8 @@ const EnvironmentReadTool = Tool.make("t3_environment_read", {
     preferences: Schema.Struct(PreferenceFields),
     /** Absent from older servers. */
     machine: Schema.optionalKey(Machine),
+    /** Which build each phone and other client last reported; absent from older servers. */
+    clientBuilds: Schema.optionalKey(ClientBuilds),
   }),
 })
   .annotate(Tool.Readonly, true)

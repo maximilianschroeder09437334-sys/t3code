@@ -17,6 +17,7 @@ import {
   registerHiddenUpdateTap,
   runAppUpdateCheck,
 } from "../updates/app-updates";
+import { parseInstalledApkBuild } from "../updates/apkUpdate";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -60,7 +61,10 @@ function AppSettingsSection() {
   // EAS assigns build numbers remotely; only the installed binary knows its own.
   const build = Application.nativeBuildVersion;
   const versionWithBuild = build ? `${version} (${build})` : version;
-  const versionLabel = variantLabel ? `${versionWithBuild} · ${variantLabel}` : versionWithBuild;
+  // Every Maxi build shares one version, so its own name (such as "i62") tells builds apart.
+  const buildLabel = parseInstalledApkBuild(Constants.expoConfig?.extra)?.buildLabel ?? null;
+  const versionWithLabel = buildLabel ? `${versionWithBuild} · ${buildLabel}` : versionWithBuild;
+  const versionLabel = variantLabel ? `${versionWithLabel} · ${variantLabel}` : versionWithLabel;
   const updateCheckAvailable = isAppUpdateCheckAvailable();
   const busy =
     updateState === "checking" || updateState === "downloading" || updateState === "restarting";

@@ -225,6 +225,12 @@ export const AuthClientPresentationMetadata = Schema.Struct({
   webDeployment: Schema.optionalKey(ClientWebDeployment),
   browser: Schema.optionalKey(TrimmedNonEmptyString),
   appVersion: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The build's own name, such as "i62"; every build shares one version. */
+  buildLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The git commit the client was built from. */
+  buildId: Schema.optionalKey(TrimmedNonEmptyString),
+  /** When that commit was made, as an ISO time. */
+  builtAt: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type AuthClientPresentationMetadata = typeof AuthClientPresentationMetadata.Type;
 
@@ -388,12 +394,23 @@ export const AuthConnectDevice = Schema.Struct({
 });
 export type AuthConnectDevice = typeof AuthConnectDevice.Type;
 
+/** What a client last said about the build it runs, when it connected. */
+export const AuthClientBuild = Schema.Struct({
+  appVersion: Schema.optionalKey(TrimmedNonEmptyString),
+  buildLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  buildId: Schema.optionalKey(TrimmedNonEmptyString),
+  builtAt: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type AuthClientBuild = typeof AuthClientBuild.Type;
+
 export const AuthClientSession = Schema.Struct({
   sessionId: AuthSessionId,
   subject: TrimmedNonEmptyString,
   ...authScopeResponseFields,
   method: ServerAuthSessionMethod,
   client: AuthClientMetadata,
+  /** Set once the client has connected with its build. Older servers and clients omit it. */
+  build: Schema.optionalKey(AuthClientBuild),
   issuedAt: Schema.DateTimeUtc,
   expiresAt: Schema.DateTimeUtc,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtc),

@@ -36,6 +36,10 @@
       "types": "./src/changedFileKind.ts",
       "import": "./src/changedFileKind.ts"
     },
+    "./clientBuildFreshness": {
+      "types": "./src/clientBuildFreshness.ts",
+      "import": "./src/clientBuildFreshness.ts"
+    },
     "./authScopeOptions": {
       "types": "./src/authScopeOptions.ts",
       "import": "./src/authScopeOptions.ts"

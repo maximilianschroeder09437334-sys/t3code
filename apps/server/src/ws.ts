@@ -59,6 +59,7 @@ import {
   ProviderDriverKind,
   type ScheduledTaskListResult,
   WorkflowRequestError,
+  type AuthClientBuild,
   AuthSessionId,
   ClientConnectionMethod,
   ClientDeviceType,
@@ -1370,6 +1371,28 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
     ...(hasOsMajorVersion ? { osMajorVersion, clientOsMajorVersion: osMajorVersion } : {}),
     ...(hasDeviceModel ? { deviceModel, clientDeviceModel: deviceModel } : {}),
     ...(isClientConnectionMethod(connectionMethod) ? { connectionMethod } : {}),
+  };
+}
+
+const MAX_CLIENT_BUILD_FIELD_LENGTH = 64;
+
+/** The build a connecting client reports; kept per session for Settings and agents, not analytics. */
+export function readClientBuild(request: HttpServerRequest.HttpServerRequest): AuthClientBuild {
+  const url = requestUrl(request);
+  if (Option.isNone(url)) return {};
+  const read = (name: string) => {
+    const value = url.value.searchParams.get(name)?.trim() ?? "";
+    return value !== "" && value.length <= MAX_CLIENT_BUILD_FIELD_LENGTH ? value : undefined;
+  };
+  const appVersion = read("clientAppVersion");
+  const buildLabel = read("clientBuildLabel");
+  const buildId = read("clientBuildId");
+  const builtAt = read("clientBuiltAt");
+  return {
+    ...(appVersion === undefined ? {} : { appVersion }),
+    ...(buildLabel === undefined ? {} : { buildLabel }),
+    ...(buildId === undefined ? {} : { buildId }),
+    ...(builtAt === undefined ? {} : { builtAt }),
   };
 }
 
@@ -5335,7 +5358,7 @@ export const layer = Layer.unwrap(
           ),
         );
         return yield* Effect.acquireUseRelease(
-          sessions.markConnected(session.sessionId),
+          sessions.markConnected(session.sessionId, readClientBuild(request)),
           () =>
             Effect.raceFirst(
               framedRpcWebSocketHttpEffect,

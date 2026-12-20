@@ -163,6 +163,7 @@ export function formatSessionList(
         scopes: session.scopes,
         subject: session.subject,
         client: session.client,
+        ...(session.build === undefined ? {} : { build: session.build }),
         connected: session.connected,
         issuedAt: toIsoString(session.issuedAt),
         expiresAt: toIsoString(session.expiresAt),
@@ -186,6 +187,17 @@ export function formatSessionList(
           `  method: ${session.method}`,
           `  subject: ${session.subject}`,
           `  client: ${formatClientMetadata(session.client)}`,
+          ...(session.build === undefined
+            ? []
+            : [
+                `  build: ${[
+                  session.build.appVersion,
+                  session.build.buildLabel,
+                  session.build.buildId?.slice(0, 10),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}`,
+              ]),
           `  issued: ${toIsoString(session.issuedAt)}`,
           `  last connected: ${
             session.lastConnectedAt ? toIsoString(session.lastConnectedAt) : "never"

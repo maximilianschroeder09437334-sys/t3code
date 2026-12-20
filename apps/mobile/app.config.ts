@@ -56,8 +56,11 @@ function resolveApkBuild() {
   const id = repoEnv.T3CODE_APK_BUILD_ID?.trim() || git(["rev-parse", "HEAD"]);
   if (id === undefined) return {};
   const committedAt = Date.parse(git(["show", "-s", "--format=%cI", id]) ?? "");
+  // The build's own name (such as "i62"), the one `write-ready-apk-manifest --build-label` offers.
+  const label = repoEnv.T3CODE_APK_BUILD_LABEL?.trim();
   return {
     apkBuildId: id,
+    ...(label ? { apkBuildLabel: label } : {}),
     ...(Number.isNaN(committedAt) ? {} : { apkBuiltAt: new Date(committedAt).toISOString() }),
   };
 }
