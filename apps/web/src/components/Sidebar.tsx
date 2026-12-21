@@ -30,8 +30,10 @@ import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-
 import {
   canSnooze,
   effectiveSnoozed,
+  isAutoSnooze,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import {
   asLaunchingThread,
   createInboxReturnTracker,
@@ -301,6 +303,7 @@ import {
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
+import { useThreadNextChecks } from "./sidebar/useThreadNextChecks";
 import {
   draftTerminalLabel,
   SidebarDraftBlock,
@@ -1087,6 +1090,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const nextCheckByThreadKey = useThreadNextChecks({
+    environmentIds: [...serverConfigs.keys()],
+    now: `${homeNow}:00.000Z`,
+    timestampFormat,
+    resolve: messages,
+  });
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
@@ -4162,6 +4171,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               ? (thread.snoozedUntil ?? null)
                               : null
                           }
+                          snoozeWakeAuto={isAutoSnooze(thread.snoozedUntil)}
+                          autoSnoozeLabelText={
+                            section === "snoozed" &&
+                            !outline?.sharedWakeAt &&
+                            isAutoSnooze(thread.snoozedUntil) &&
+                            thread.snoozedAt != null
+                              ? gt`Auto snooze · snoozed ${{ time: formatRelativeTimeLabel(thread.snoozedAt, messages) }}`
+                              : null
+                          }
+                          nextCheckLabelText={nextCheckByThreadKey.get(threadKey) ?? null}
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                           chainPredecessors={chainPredecessorsByHeadKey.get(threadKey)}
                           isActive={routeRowThreadKey === threadKey}

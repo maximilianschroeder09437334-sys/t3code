@@ -629,7 +629,7 @@ export const make = Effect.gen(function* () {
       (thread) =>
         !agentSettled.has(thread.id) &&
         thread.subagentParentOpen !== true &&
-        (automaticSettlementEnabled || isDelegatedAppThread(thread)) &&
+        (automaticSettlementEnabled || settlesWithoutTimer(thread)) &&
         isAutoSettlementCandidate(thread, nowMs),
     );
 

@@ -4,6 +4,8 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
+import { formatSubagentHistoryTime } from "@t3tools/client-runtime/state/threadHistoryTime";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { msg, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickTextContent } from "~/lib/tickTextContent";
@@ -63,7 +65,9 @@ export function AgentElapsed({ agent, compact = false }: { agent: Timing; compac
   const format = compact ? formatCompactElapsedSeconds : formatElapsedSeconds;
   const live = isOrchestrationV2WorkActive(agent.status);
   const { status, startedAt, completedAt } = agent;
-  if (deriveSubagentElapsedMs(agent, 0) === null) {
+  const settledElapsedMs = deriveSubagentElapsedMs(agent, 0);
+  // A finished child with no measurable run time would read "0s" (D579): show nothing instead.
+  if (settledElapsedMs === null || (!live && settledElapsedMs <= 0)) {
     return null;
   }
   return (
@@ -90,5 +94,21 @@ export function WorkflowMemberElapsed({
     <span>{workflowMemberCachedLabel(m)}</span>
   ) : (
     <AgentElapsed agent={member} compact={compact} />
+  );
+}
+
+/** When a child finished (or started, while it runs), as a 12-hour date and time (D578). */
+export function AgentHistoryTime({
+  agent,
+}: {
+  agent: { readonly startedAt: string | null; readonly completedAt: string | null };
+}) {
+  const m = useMessages();
+  const nowMinute = useNowMinute();
+  const label = formatSubagentHistoryTime(agent, `${nowMinute}:00.000Z`, undefined, m);
+  return label === null ? null : (
+    <span className="tabular-nums" data-testid="subagent-history-time">
+      {label}
+    </span>
   );
 }

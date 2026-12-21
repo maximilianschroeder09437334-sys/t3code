@@ -842,6 +842,7 @@
   "0fa16fcdb2476ac4": "Refreshing source control status",
   "0fa184e38ea1281b": "Device stream failed.",
   "0fa47bab705b125d": "Saved. Enter a new value to replace it",
+  "0fa8e97e69fb59fd": [["done"], " new"],
   "0fbd3d602ac34d33": "Provider",
   "0fc91263aa1e4422": "The shared content is no longer available.",
   "0fcc836b691057f8": [
@@ -1198,6 +1199,7 @@
   ],
   "18040c4f55f3b533": "Version",
   "181a346ebbedf4a6": "Couldn't advance the list. Try again.",
+  "181f8b07ca977417": ["Last message ", ["when"]],
   "182f9f0359f6e72d": [["denial"], " Switch this thread's mode to continue."],
   "18457433acb0b0d5": ["Retry ", ["host"]],
   "18472ab165b6dce3": ["No threads matching \"", ["query"], "\"."],
@@ -1450,6 +1452,7 @@
   "1bc077d73c9484de": "browser access",
   "1bc76534865951ed": "Open it in the file viewer, save it, or add it to chat.",
   "1bc98082547bea7b": "This thread is working. Interrupt it first, then try again.",
+  "1bcad95d250e6021": "Clear earlier thread search",
   "1bd9dfcadea4c554": ["Running ", ["groups"]],
   "1beaf4a85c14844b": "Pairing code",
   "1c044052eb832c83": ["Sign in to ", ["product"], " to connect this environment."],
@@ -1943,6 +1946,7 @@
   "2376abb5040f2fe6": ["Pulled latest on ", ["branch"]],
   "23b9335e655cc1be": "Unarchive",
   "23bf53d6d6f69a61": "Add filter",
+  "23de04a3bc49bf31": ["Next check ", ["when"]],
   "23f502eecfad76da": "Close author filter",
   "24072b0c95f5549b": [
     "Cloning ",
@@ -2985,6 +2989,7 @@
   "3625049ca3119da9": "Skills",
   "3625dcd6c3fe7c45": "No limits available",
   "362e364a5e90281f": "spacer",
+  "3630ec83f90a75a7": ["Yesterday ", ["clock"]],
   "3632732db1ce1416": [
     [
       "status",
@@ -4574,6 +4579,7 @@
     ["product"],
     ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
   ],
+  "529c1b535d4d01d6": "replied",
   "52ac6b901825e792": [["title"], " · Archived"],
   "52b04d66bd3db5da": "T3 restarts on your PC once every thread has reached a save point. Running threads are asked how long they need, and new runs are held until the update is done.",
   "52b49895273b823e": "Microphone access",
@@ -4990,6 +4996,7 @@
   "5b956d77fb395352": "at a save point",
   "5b9acf8a434c232e": "Saved securely and kept private",
   "5ba1a795e4ccbb92": "Could not move the thread.",
+  "5ba6bf71d401acdc": ["Last active ", ["when"]],
   "5bc4fd28bc869955": "Could not rotate URL",
   "5bc8a1e94c73fec7": [["preview"], ", tool call failed"],
   "5bd53cc3c8ecec50": "Loading environments",
@@ -5234,6 +5241,7 @@
       }
     ]
   ],
+  "610d12012ef84333": [["when"], " (just now)"],
   "6121a350c9f27859": "Reconnect to merge.",
   "612d4933262f05d8": "Opens the thread. Swipe left to settle.",
   "613383a88d730855": "Link several environments",
@@ -5658,6 +5666,7 @@
   "68a4c492229c25be": "Wrap to two lines",
   "68a6002c522ab033": ["Read file +", ["count"], " more"],
   "68b22e747355ffc4": ["Cloning ", ["name"]],
+  "68bb651d72ee1cc4": ["Settled ", ["when"]],
   "68bbd009a6d1b2d9": "Stopped",
   "68c10cbbb0399ed2": [
     "This environment runs an older ",
@@ -5966,6 +5975,7 @@
     ]
   ],
   "6cd19936ba9f9f89": "Retry dictation",
+  "6cd82d178109829d": "Snoozed indefinitely",
   "6cd96f5df77bdddd": "under pace",
   "6ce488aca787e6c3": "Checked linked issues",
   "6d105eb6d0655ea7": [
@@ -6025,6 +6035,7 @@
     ]
   ],
   "6d63f6013a39f986": "Ongoing Agent Activity",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
   "6d9f3fb9c7f97392": [
     [
       "count",
@@ -6452,6 +6463,7 @@
   ],
   "74af5724665f324b": "Snooze",
   "74e399545dcd6c39": "Next Friday",
+  "74f11ba9d3fa4351": ["Wakes ", ["when"]],
   "74f297a7ce3240b7": "Could not cancel the run",
   "74f2a3cac928b01b": "Show all",
   "750644884d474a34": "Use the repository's t3.json, or the current checkout.",
@@ -6853,6 +6865,7 @@
   ],
   "7a7ce201c35ad042": "Loading the thread's folder",
   "7a821793d52b4864": ["Labels ", ["count"]],
+  "7a8443f452092c69": ["Finished ", ["when"]],
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
   "7a871f89631f987e": "Create a token",
   "7a9aecbb0df4bf6b": ["Move ", ["item"], " to ", ["line"]],
@@ -7121,7 +7134,6 @@
   "7fbd7ddab3647afc": ["Give ", ["app"], " access to ", ["owner"]],
   "7fc0162beda1b257": "Mark this draft ready for review before merging.",
   "7fc716a043339639": "Inspect turn diffs",
-  "7fc89bebd8408247": [["done"], " done"],
   "7fc8f79fcdf6155a": ["↻ +", ["percent"], "% now"],
   "7fc9b5db11995463": "After the turn",
   "7fcd2323ff2d0db8": "It may be incomplete or damaged. Save the ZIP to open it in another app.",
@@ -7654,6 +7666,7 @@
     ]
   ],
   "88cb06f3a469014e": "P1 · Asks you",
+  "88cb52f3ab0e4713": "No earlier thread matches",
   "88ce790ab2ad728f": "Runs before each scheduled run. The agent starts only if it exits 0.",
   "88e62b27bfc8fb32": "draft",
   "88e63f144acff25e": "Stop reading",
@@ -8098,6 +8111,7 @@
   ],
   "8e6d1ce8c44ca156": "Expand subtasks",
   "8e800a9dfe7f9487": "Settle",
+  "8e849cd0ae9c2891": [["when"], " (", ["age"], " ago)"],
   "8e87a705b94895b2": "Running",
   "8e922e5211799412": ["Actions for ", ["title"]],
   "8eb77e1d870796b9": "Lime",
@@ -8460,6 +8474,7 @@
   "9381c8db61c7b0d4": ["Stopped ", ["program"]],
   "9387a8d2fa579d7d": "Machine",
   "93ba9bd4e6aea7c1": "Your unsaved changes will be lost.",
+  "93bdecf695fd2dc2": "Last active unknown",
   "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
   "93d59b8f1587be26": "This project tracks no repositories",
   "93e4cb5e21ff0d3c": ["Move ", ["tab"], " up"],
@@ -8963,6 +8978,7 @@
   ],
   "99f461386ef60b26": "Preparing report…",
   "9a0dec0467a9d35e": ["Could not connect to ", ["target"], "."],
+  "9a10d7e3a3c8ae3d": ["Today ", ["clock"]],
   "9a26c77caf8469e4": "No active agents",
   "9a2772060dcbd67b": [
     [
@@ -9345,7 +9361,6 @@
   "9f8348a59b2613e2": "Background setup",
   "9f88f92f3dc304d1": "watching",
   "9f8dd2a1ed8088ef": ["Reorder ", ["title"]],
-  "9f8fdeb58139055f": "Finished, not looked at",
   "9f93cd2411723c4a": "Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.",
   "9fa1f2b28f48c18f": "Disable auto-merge?",
   "9fb98cdaf4b1fde3": "Loading video",
@@ -10028,6 +10043,7 @@
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], "% left"],
   "ab2bc227a65b87d3": "Choose another environment or create a new task.",
   "ab3942bf93ba68fc": "Transcribing",
+  "ab56caadff9f4d0f": "New reply",
   "ab5a84914ebe86c8": "This repository has no labels",
   "ab5d0a2a8d3ae7e1": [
     [
@@ -10079,6 +10095,7 @@
   "ac0e7f48d9a9bd7e": "Snooze",
   "ac296deca15da9a3": [["theme"], " light theme"],
   "ac3738ed4aa2003c": "Refresh the stack to load its latest revisions before merging.",
+  "ac5c4907df5df538": "Wakes: no time set",
   "ac651a03d06afa23": "Could not update the API key",
   "ac6e291d0364e865": ["Could not check releases (", ["status"], "). Try again."],
   "ac73cf5a2fe2e009": [["name"], " is almost out of disk space"],
@@ -10619,6 +10636,7 @@
   "b554ce38015db36b": "The environment rejected the authentication request.",
   "b55a208cde6310e5": [["host"], " did not answer in time"],
   "b55a46e7bc8068f6": [["environment"], " doesn't share its localhost"],
+  "b561a049f778be75": ["Handed off ", ["when"]],
   "b586099637c674fd": [
     [
       "status",
@@ -11110,6 +11128,7 @@
   "bf0454a93bc145ac": "Choose a date and time in the future.",
   "bf19826f81484328": "Include the conversation",
   "bf2f724f147bb77a": ["Install Jujutsu with ", ["command"], " or from ", ["url"], "."],
+  "bf3103070140502b": "Find an earlier thread",
   "bf3283f05a785a2d": "Folder",
   "bf66f2a6e7907771": "Attachments",
   "bf71c45f4bc0373f": [["title"], " · Settled"],
@@ -11834,6 +11853,7 @@
   "cd33167e7c49cac0": "This action needs a saved thread.",
   "cd3933c4d1740135": "Worktree",
   "cd3f4759866a714c": ["Sign in to ", ["product"], " to receive notifications on this device."],
+  "cd5add917b7e97f3": ["Tomorrow ", ["clock"]],
   "cd5b9b44450869c0": "Enable word wrap",
   "cd67e5a8864abc63": "Save draft",
   "cd6d6c0e481568bc": "The environment could not be updated.",
@@ -12907,6 +12927,7 @@
   "dda9fdfd76d93cca": ["Running for ", ["elapsed"], "s"],
   "ddb7e6f8ce99e657": "Only someone who can run agents on this machine can send or decline it.",
   "ddc0929c7efc970d": "Restart turn",
+  "ddc36a5eb3e519a5": "Last message unknown",
   "ddec2a75ea2105f3": "No widgets yet.",
   "de082c52595ec918": "hide tabs",
   "de1ad9640b872c27": "Built-in microphone",
@@ -13950,8 +13971,8 @@
   "efecdbff3e0124d7": "Compacts first",
   "f000b56920d8deae": "Starting",
   "f00677a25c67c859": "Cancelled",
+  "f0109e2aa7ef87f9": ["Started ", ["when"]],
   "f014b8c4f111a8d0": "Couldn't change labels",
-  "f01b66211bbeb26b": "finished",
   "f046283284b14165": "Opens environment settings",
   "f060dfc4581205ca": "Images",
   "f063a3a6abaf3c2b": "List pull requests",

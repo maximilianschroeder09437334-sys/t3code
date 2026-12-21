@@ -246,7 +246,7 @@ describe("resolveThreadStatusPill", () => {
     });
   });
 
-  it("shows completed when there is an unseen completion and no active blocker", () => {
+  it("shows a new reply, not done, when a turn ended unseen and nothing blocks (D587)", () => {
     expect(
       resolveThreadStatusPill({
         thread: {
@@ -262,9 +262,9 @@ describe("resolveThreadStatusPill", () => {
         },
       }),
     ).toMatchObject({
-      label: "Completed",
-      colorClass: "text-success-foreground",
-      dotClass: "bg-success",
+      label: "New reply",
+      colorClass: "text-foreground",
+      dotClass: "bg-foreground",
       pulse: false,
     });
   });
@@ -523,7 +523,7 @@ describe("unseen completion with background work", () => {
       task: { kind: "command" },
       status: "ready",
       receded: false,
-      pill: "Completed",
+      pill: "New reply",
     },
     {
       roster: "awaited command",

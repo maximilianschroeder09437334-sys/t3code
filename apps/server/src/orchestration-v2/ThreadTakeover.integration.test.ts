@@ -13,6 +13,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  ChatAttachmentId,
   type ModelSelection,
   NodeId,
   type OrchestrationV2AppThread,
@@ -56,6 +57,8 @@ import * as TestClock from "effect/testing/TestClock";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import * as ServerConfig from "../config.ts";
+import { createPendingAttachmentId } from "../attachmentStore.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
@@ -88,6 +91,8 @@ import * as ModelManifest from "../provider/ModelManifest.ts";
 import { omitIdleSubagentShells } from "./ShellStream.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
+import * as ThreadManagement from "./ThreadManagementService.ts";
 import { makeTestRoot } from "../../testkit/testRoot.ts";
 
 const testRoot = makeTestRoot("takeover");
@@ -715,6 +720,8 @@ it.layer(layerTest)("thread takeover attempt and commit", (it) => {
       const recorded = yield* recordedTask(successor, child, runId);
       assert.isDefined(recorded, "the successor records the waiting result");
       assert.equal(recorded?.resultRunId, runId);
+      // D579: the moved row keeps when the child's work started, so it never reads 0s or new.
+      assert.deepEqual(recorded?.startedAt, waiting.startedAt);
       assert.isTrue(notifiable(recorded));
       assert.isTrue(outcome.ok);
       // [N] no new claim on the predecessor: its waiting delivery is disposed.
@@ -3802,6 +3809,8 @@ it.layer(layerAutoTest)(
         const { predecessor: a, successor: b, child } = yield* setupAuto("mv1");
         const c = ThreadId.make("mv1-c");
         yield* seedThread({ threadId: c, projectId: ProjectId.make("mv1-project"), launchedBy: b });
+        // The child started before the handoffs, so its anchor's startedAt is not a commit time.
+        yield* TestClock.adjust("1 second");
         assert.isTrue((yield* takeover(a, b)).ok);
         const anchorId = String((yield* thread(child)).ownership!.anchorTaskId);
         assert.deepEqual(yield* anchorRows(b), {
@@ -3826,6 +3835,7 @@ it.layer(layerAutoTest)(
           ]);
         // The result B and C report is repeatable: a second call answers the same.
         const repeated = yield* takeover(b, c);
+        assert.isTrue(repeated.ok);
         if (repeated.ok)
           assert.deepEqual(repeated.result.migrated, [
             { childThreadId: child, taskId: NodeId.make(anchorId) },
@@ -3884,11 +3894,18 @@ it.layer(layerAutoTest)(
           taskId: received.id,
           observedByRunId: (yield* orchestrator.getThreadProjection(b)).runs[0]!.id,
         });
+        // The second handoff comes later: the finished child must not take its time (D579).
+        yield* TestClock.adjust("1 second");
         assert.isTrue((yield* takeover(b, c)).ok);
         const settled = (yield* orchestrator.getThreadProjection(c)).subagents.find(
           (task) => task.childThreadId === child,
         )!;
         assert.equal(settled.completionDelivery?.state, "disposed");
+        // Finished, not current work: same status, start and finish as on B, so it sorts by its
+        // real finish and reads its real date on C.
+        assert.equal(settled.status, received.status);
+        assert.deepEqual(settled.startedAt, received.startedAt);
+        assert.deepEqual(settled.completedAt, received.completedAt);
         const toC = Effect.map(
           orchestrator.getThreadProjection(child),
           (projection) =>
@@ -4553,6 +4570,80 @@ const messageTo = (threadId: ThreadId, name: string, createdBy: "user" | "agent"
   });
 
 it.layer(layerAutoTest)("a superseded predecessor keeps what it must", (it) => {
+  it.effect("replays a queued composer reply on the original successor even after unsettle", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor } = yield* setupAuto("composer-replay", {
+        child: false,
+        successorOf: true,
+      });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = MessageId.make("composer-reply");
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const id = ChatAttachmentId.make(createPendingAttachmentId()!);
+      yield* fs.writeFile(`${config.attachmentsDir}/${id}.png`, new Uint8Array([1, 2, 3]));
+      const before = yield* fs.readDirectory(config.attachmentsDir);
+      const send = ThreadMessageIntake.dispatchCommand(
+        {
+          type: "message.dispatch",
+          commandId: CommandId.make("composer-send"),
+          messageId,
+          threadId: predecessor,
+          createdBy: "user",
+          creationSource: "web",
+          text: "One reply",
+          modelSelection: { ...modelSelection, model: "predecessor-only" },
+          titleSeed: "old title",
+          dispatchMode: { type: "queue_after_active" },
+          attachments: [
+            { type: "image", id, name: "test.png", mimeType: "image/png", sizeBytes: 3 },
+          ],
+        },
+        { managesProviders: true },
+      );
+      const service = yield* ThreadManagement.ThreadManagementService;
+      const stale = yield* send.pipe(
+        Effect.provideService(ThreadManagement.ThreadManagementService, {
+          ...service,
+          getThreadEventSequence: () => Effect.succeed(0),
+        }),
+        Effect.flip,
+      );
+      assert.equal(stale._tag, "OrchestratorCommandRejectedError");
+      assert.sameMembers(yield* fs.readDirectory(config.attachmentsDir), before);
+      const result = yield* send;
+      assert.equal(result.redirectedToThreadId, successor);
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor);
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("composer-unsettle"),
+        reason: "user",
+        threadId: predecessor,
+      });
+      assert.isNull((yield* thread(predecessor)).supersededBy);
+      const replay = yield* send;
+      assert.isTrue(replay.replayed);
+      assert.lengthOf(yield* fs.readDirectory(config.attachmentsDir), before.length + 1);
+      assert.equal(replay.redirectedToThreadId, successor);
+      assert.equal(replay.sequence, result.sequence);
+      assert.equal((yield* orchestrator.getMessagesById(predecessor, [messageId])).size, 0);
+      const target = yield* orchestrator.getThreadProjection(successor);
+      assert.equal(target.messages.filter((row) => row.id === messageId).length, 1);
+      const queued = target.runs.filter((run) => run.userMessageId === messageId);
+      assert.lengthOf(queued, 1);
+      assert.equal(queued[0]?.status, "queued");
+      assert.equal(target.thread.modelSelection.model, modelSelection.model);
+      assert.notEqual(target.thread.title, "old title");
+    }).pipe(
+      Effect.provide(
+        layerServerConfig.pipe(
+          Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+          Layer.provideMerge(ServerSettings.layerTest()),
+        ),
+      ),
+    ),
+  );
+
   it.effect("a stale whole-row write neither drops nor revives the fold", () =>
     Effect.gen(function* () {
       const predecessor = ThreadId.make("sup7-p");
@@ -4694,14 +4785,15 @@ it.layer(layerAutoTest)("a superseded predecessor keeps what it must", (it) => {
     }),
   );
 
-  it.effect("the user's message brings it back for good; an agent's does not", () =>
+  it.effect("a stale direct user send cannot reopen a predecessor after handoff", () =>
     Effect.gen(function* () {
       const predecessor = ThreadId.make("sup9-p");
       const { successor } = yield* setupAuto("sup9", { child: false, successorOf: true });
       yield* messageTo(predecessor, "sup9-agent", "agent");
       assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor, "agent");
-      yield* messageTo(predecessor, "sup9-user", "user");
-      assert.isNull((yield* thread(predecessor)).supersededBy, "user");
+      const rejected = yield* messageTo(predecessor, "sup9-user", "user").pipe(Effect.flip);
+      assert.equal(rejected._tag, "OrchestratorCommandRejectedError");
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor);
     }),
   );
 });

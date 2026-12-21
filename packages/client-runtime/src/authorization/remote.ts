@@ -75,6 +75,15 @@ export const appendClientConnectionParams = (
   if (clientMetadata?.appVersion) {
     url.searchParams.set("clientAppVersion", clientMetadata.appVersion);
   }
+  if (clientMetadata?.buildLabel) {
+    url.searchParams.set("clientBuildLabel", clientMetadata.buildLabel);
+  }
+  if (clientMetadata?.buildId) {
+    url.searchParams.set("clientBuildId", clientMetadata.buildId);
+  }
+  if (clientMetadata?.builtAt) {
+    url.searchParams.set("clientBuiltAt", clientMetadata.builtAt);
+  }
   if (clientMetadata?.deviceType) {
     const deviceType =
       clientMetadata.deviceType === "mobile"

@@ -21,7 +21,7 @@ const isMaxiBuild = isIosPersonalTeamBuild || isMaxiAndroidBuild;
 const MAXI_IOS_MARKETING_VERSION = "2.2.7";
 const MAXI_ANDROID_MARKETING_VERSION = "2.2.9";
 const MAXI_IOS_BUILD_NUMBER = "11";
-const MAXI_ANDROID_VERSION_CODE = 30;
+const MAXI_ANDROID_VERSION_CODE = 37;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -56,8 +56,11 @@ function resolveApkBuild() {
   const id = repoEnv.T3CODE_APK_BUILD_ID?.trim() || git(["rev-parse", "HEAD"]);
   if (id === undefined) return {};
   const committedAt = Date.parse(git(["show", "-s", "--format=%cI", id]) ?? "");
+  // The build's own name (such as "i62"), the one `write-ready-apk-manifest --build-label` offers.
+  const label = repoEnv.T3CODE_APK_BUILD_LABEL?.trim();
   return {
     apkBuildId: id,
+    ...(label ? { apkBuildLabel: label } : {}),
     ...(Number.isNaN(committedAt) ? {} : { apkBuiltAt: new Date(committedAt).toISOString() }),
   };
 }

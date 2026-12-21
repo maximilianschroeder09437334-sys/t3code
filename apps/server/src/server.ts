@@ -276,10 +276,12 @@ import * as UsageService from "./usage/UsageService.ts";
 import * as ChatUsage from "./usage/ChatUsage.ts";
 import * as UsageBudgetNotices from "./usage/UsageBudgetNotices.ts";
 import * as UsageBudgetService from "./usage/UsageBudgetService.ts";
+import * as ComputeClaimService from "./computeClaim/ComputeClaimService.ts";
 import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ProviderTurnStartService from "./orchestration-v2/ProviderTurnStartService.ts";
+import * as SteerEnvelopes from "./orchestration-v2/SteerEnvelopes.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -869,6 +871,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderUsageLimitsIngestion.layer,
   UsageLimitHistory.layerRecorder,
   UsageBudgetService.layer,
+  ComputeClaimService.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
   ReplayMarkers.layer,
@@ -998,6 +1001,8 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
   Layer.provideMerge(ThreadViewers.layer),
+  // The same layer the steer path seals with; memoized, so t3_verify_message sees its ids.
+  Layer.provideMerge(SteerEnvelopes.layer),
   Layer.provideMerge(layerResourceDiagnostics),
   Layer.provideMerge(TraceDiagnostics.layer),
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),

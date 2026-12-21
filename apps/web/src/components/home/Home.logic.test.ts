@@ -61,7 +61,7 @@ describe("deriveHomeRows", () => {
     expect(sectionWith(false)).toBe("wrapped");
     expect(sectionWith(true)).toBe("waiting");
     expect(formatHomeCounts({ needs: 0, waiting: 0, done: 1, wrapped: 2, running: 0 })).toBe(
-      "1 done · 2 wrapped up",
+      "1 new · 2 wrapped up",
     );
   });
 
@@ -165,7 +165,7 @@ describe("deriveHomeRows", () => {
 describe("Home display helpers", () => {
   it("hides zero count categories", () => {
     expect(formatHomeCounts({ needs: 0, waiting: 0, done: 14, wrapped: 0, running: 1 })).toBe(
-      "14 done · 1 running",
+      "14 new · 1 running",
     );
     expect(formatHomeCounts({ needs: 0, waiting: 0, done: 0, wrapped: 0, running: 0 })).toBe("");
   });
@@ -211,6 +211,18 @@ describe("Home display helpers", () => {
         }),
         now,
         "UTC",
+      ),
+    ).toBe("replied 8 min ago");
+    expect(
+      formatHomeTimeLabel(
+        makeThreadFixture({
+          latestRun: { completedAt: "2026-11-21T13:52:00.000Z" } as never,
+          updatedAt: "2026-11-21T13:52:00.000Z",
+        }),
+        now,
+        "UTC",
+        undefined,
+        "wrapped",
       ),
     ).toBe("done 8 min ago");
     expect(

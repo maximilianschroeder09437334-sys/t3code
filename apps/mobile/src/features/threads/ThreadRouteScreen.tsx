@@ -2,6 +2,9 @@ import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import { deriveParkedHandoffRecovery } from "@t3tools/client-runtime/state/thread-requests";
 import { Button } from "../../components/ui/Button";
+import { composerRedirectTarget } from "@t3tools/client-runtime/state/thread-supersession";
+import { composerRedirectAtom } from "../../state/acknowledged-thread-messages";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import * as Dialog from "../../components/ui/Dialog";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
@@ -545,6 +548,20 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   }
   const routeThreadShown = selectedThread !== null && selectedThreadKey === routeThreadKey;
   const focused = useIsFocused();
+  const openSuccessor = useOpenLinkedThread();
+  const followRedirect = useEffectEvent(() => {
+    const receipt = appAtomRegistry.get(composerRedirectAtom);
+    if (!receipt || !focused || !navigation.isFocused() || routeThreadKey !== selectedThreadKey)
+      return;
+    const target = composerRedirectTarget(
+      receipt.source,
+      receipt.redirectedToThreadId,
+      routeThreadKey,
+    );
+    if (target) openSuccessor(target);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follow a new outbox receipt only while its sender is in view
+  useEffect(() => appAtomRegistry.subscribe(composerRedirectAtom, () => followRedirect()), []);
   const reopening =
     routeName === "Thread" &&
     !props.inspectorPresentation &&

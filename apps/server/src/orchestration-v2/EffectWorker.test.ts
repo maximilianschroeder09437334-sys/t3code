@@ -38,6 +38,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
+import * as SteerEnvelopes from "./SteerEnvelopes.ts";
 import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
@@ -84,6 +85,7 @@ function makeExecutorLayer(input: {
     ProviderTurnControlService.layer.pipe(
       Layer.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer))),
       Layer.provide(McpAppModelContext.layer.pipe(Layer.provide(layerDatabase))),
+      Layer.provide(SteerEnvelopes.layer),
       Layer.provide(baseRuntime),
     ),
     Layer.succeed(

@@ -10,6 +10,7 @@ const CONFIG_ENV_KEYS = [
   "T3CODE_IOS_PERSONAL_TEAM",
   "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID",
   "T3CODE_APK_BUILD_ID",
+  "T3CODE_APK_BUILD_LABEL",
   "T3CODE_MAXI_ANDROID",
   "T3CODE_MOBILE_UPDATES_ENABLED",
   "T3CODE_MOBILE_VERSION",
@@ -128,7 +129,7 @@ it("pins the Maxi Android build without touching iOS", async () => {
   expect(config.version).toBe("2.2.9");
   expect(config.android).toMatchObject({
     package: "com.maximilian.t3code.mobile",
-    versionCode: 30,
+    versionCode: 37,
   });
   expect(config.ios?.bundleIdentifier).toBe("com.t3tools.t3code");
   expect(config.ios?.buildNumber).toBeUndefined();
@@ -139,9 +140,10 @@ it("lets only the Maxi Android build install its own updates, and tells it which
   const maxi = await loadConfig("production", {
     T3CODE_MAXI_ANDROID: "1",
     T3CODE_APK_BUILD_ID: "abc123",
+    T3CODE_APK_BUILD_LABEL: "i62",
   });
   expect(maxi.android?.permissions).toEqual(["android.permission.REQUEST_INSTALL_PACKAGES"]);
-  expect(maxi.extra).toMatchObject({ apkBuildId: "abc123" });
+  expect(maxi.extra).toMatchObject({ apkBuildId: "abc123", apkBuildLabel: "i62" });
   // Not a commit here, so no time; a real build gets its commit's time, the same on every rebuild.
   expect(maxi.extra?.apkBuiltAt).toBeUndefined();
 

@@ -530,10 +530,12 @@ const GOAL_STATUS: StatusEntry = {
   icon: "circle.dashed",
   color: (theme) => theme.working,
 };
-const DONE_STATUS: StatusEntry = {
-  label: msg({ context: "thread status, turn finished" })`Done`,
-  icon: "checkmark.circle.fill",
-  color: (theme) => theme.done,
+// The agent's turn ended after the user last looked. That says nothing about whether the work
+// is finished (D587), so it reads as a reply to look at, not as done.
+const NEW_REPLY_STATUS: StatusEntry = {
+  label: msg({ context: "thread status, the agent's turn ended and it is unread" })`New reply`,
+  icon: "bubble.left",
+  color: (theme) => theme.foreground,
 };
 
 const preloadedTones = new WeakSet<ThreadRowTone>();
@@ -544,7 +546,7 @@ function preloadRowIcons(theme: Theme, tone: ThreadRowTone) {
   preloadedTones.add(tone);
   const attention = tone.status ?? theme.warningForeground;
   preloadIcons([
-    ...[...Object.values(STATUS_BY_STATUS), GOAL_STATUS, DONE_STATUS].map((entry) => ({
+    ...[...Object.values(STATUS_BY_STATUS), GOAL_STATUS, NEW_REPLY_STATUS].map((entry) => ({
       name: entry.icon,
       size: 13,
       color: tone.status ?? entry.color(theme),
@@ -593,8 +595,8 @@ function threadCardStatus(
     entry:
       status === "working" && thread.goal?.status === "active"
         ? GOAL_STATUS
-        : // A completion read from rows that are still checking in can be old news.
-          (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),
+        : // A new reply read from rows that are still checking in can be old news.
+          (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? NEW_REPLY_STATUS : undefined)),
     /** When the timer after the label started, or null for no timer. */
     timerStartedAt: !busy
       ? null

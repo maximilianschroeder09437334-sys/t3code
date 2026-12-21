@@ -60,7 +60,7 @@ export function homeCountSegments(
           {
             section: "done" as const,
             text:
-              labels.done === undefined ? resolve(msg`${{ done }} done`) : `${done} ${labels.done}`,
+              labels.done === undefined ? resolve(msg`${{ done }} new`) : `${done} ${labels.done}`,
           },
         ]
       : []),
@@ -185,6 +185,7 @@ export function formatHomeTimeLabel(
   now: string,
   timeZone?: string,
   wait?: SidebarThreadWait,
+  section?: HomeSection,
 ): string {
   const nowMs = Date.parse(now);
   const status = resolveSidebarThreadStatus(thread, wait);
@@ -224,7 +225,9 @@ export function formatHomeTimeLabel(
     return `failed ${elapsedLabel(at, nowMs) ?? formatHomeDuration(0)} ago`;
   }
   const completedAt = thread.latestRun?.completedAt ?? thread.updatedAt;
-  return `done ${elapsedLabel(completedAt, nowMs) ?? formatHomeDuration(0)} ago`;
+  const ago = elapsedLabel(completedAt, nowMs) ?? formatHomeDuration(0);
+  // Only a wrapped-up one-off is done; any other ended turn is a reply waiting to be read.
+  return section === "wrapped" ? `done ${ago} ago` : `replied ${ago} ago`;
 }
 
 export function homeComposerProjectRef(

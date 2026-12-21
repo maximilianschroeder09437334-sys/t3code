@@ -104,7 +104,7 @@ describe("homeCardActionsVariant", () => {
     expect(homeCardActionsVariant("finished", thread())).toBe("settle");
     expect(homeCardActionsVariant("wrapped", thread())).toBe("settle");
     expect(homeCardActionsVariant("progress", thread())).toBe("open");
-    expect(homeCardActionsVariant("needs", thread())).toBe("open");
+    expect(homeCardActionsVariant("needs", thread())).toBe("needs");
   });
 });
 
@@ -177,14 +177,36 @@ describe("marking a blocked ask as read", () => {
     } as Partial<EnvironmentThreadShell>);
     expect(homeCardActionsVariant("needs", unread)).toBe("blocked");
     expect(homeCardActionsVariant("needs", read)).toBe("read");
-    expect(homeCardActionsVariant("needs", thread({ homeFirstNextStep: "Maxi: x" }))).toBe("open");
+    expect(homeCardActionsVariant("needs", thread({ homeFirstNextStep: "Maxi: x" }))).toBe("needs");
     const snooze = [{ id: "snooze:1h", title: "In 1 hour" }];
+    expect(homeCardAccessibilityActions("needs", snooze).map((a) => a.name)).toEqual([
+      "settle",
+      "snooze:1h",
+    ]);
     expect(homeCardAccessibilityActions("blocked", snooze).map((a) => a.name)).toEqual([
+      "settle",
       "mark-read",
       "snooze:1h",
     ]);
     expect(homeCardAccessibilityActions("read", snooze)).toEqual([
+      { name: "settle", label: "Settle" },
       { name: "mark-unread", label: "Mark unread" },
+    ]);
+  });
+
+  it("offers Mark as read on an open survey or approval, still without Settle", () => {
+    const survey = { hasPendingUserInput: true, homeAskKey: "request-q:abc" };
+    expect(homeCardActionsVariant("needs", thread(survey))).toBe("ask-unread");
+    expect(
+      homeCardActionsVariant("needs", thread({ ...survey, homeAskReadKey: "request-q:abc" })),
+    ).toBe("ask-read");
+    const snooze = [{ id: "snooze:1h", title: "In 1 hour" }];
+    expect(homeCardAccessibilityActions("ask-unread", snooze).map((a) => a.name)).toEqual([
+      "mark-read",
+      "snooze:1h",
+    ]);
+    expect(homeCardAccessibilityActions("ask-read", snooze).map((a) => a.name)).toEqual([
+      "mark-unread",
     ]);
   });
 });

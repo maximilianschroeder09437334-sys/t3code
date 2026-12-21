@@ -34,6 +34,7 @@ import * as SafeUpdateService from "./SafeUpdateService.ts";
 const ISSUER = ThreadId.make("issuer");
 const A = ThreadId.make("thread-a");
 const B = ThreadId.make("thread-b");
+const C = ThreadId.make("thread-c");
 const PROJECT = ProjectId.make("project");
 const TARGET = "9.9.9";
 const FROM = "9.9.8";
@@ -584,16 +585,27 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       () =>
         Effect.gen(function* () {
           const subagentsOnly = shell(B, { pendingBackgroundTasks: [{}] as never });
-          const h = yield* harness([running(ISSUER), running(A), subagentsOnly]);
+          const asking = shell(C, {
+            activeRunId: RunId.make(`run-${C}`),
+            pendingRuntimeRequest: {} as never,
+          });
+          const h = yield* harness([running(ISSUER), running(A), subagentsOnly, asking]);
           const { service } = yield* h.boot(FROM);
           yield* enqueue(h, service);
           expect(yield* service.step).toEqual(Option.some("collecting_eta"));
           // Both threads got the request as a visible message: A steered mid-turn, B (no active
-          // run, only live subagents) queued so it wakes B instead of being skipped.
+          // run, only live subagents) queued so it wakes B instead of being skipped. C waits on a
+          // person, where a steer would sit behind the whole turn, so it gets nothing yet.
           expect(h.sent.map((m) => [m.threadId, kindOf(m), m.dispatchMode.type])).toEqual([
             [A, "eta_request", "steer_active"],
             [B, "eta_request", "queue_after_active"],
           ]);
+          h.shells.set(C, running(C));
+          yield* service.step;
+          expect(h.sent.filter((m) => m.threadId === C).map((m) => m.dispatchMode.type)).toEqual([
+            "steer_active",
+          ]);
+          yield* service.reportEta({ threadId: C, minutes: 5, savePoint: "after the answer" });
           // The round waits for B's reply too; the first ETA alone does not end it.
           yield* service.reportEta({ threadId: A, minutes: 5, savePoint: "after tests" });
           yield* service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });

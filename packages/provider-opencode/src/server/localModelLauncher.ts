@@ -15,6 +15,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 const ACQUIRE_WAIT_MINUTES = 45;
 // The launcher's documented exit for "no slot, machine busy, or yielding to another job".
 const EXIT_NO_CAPACITY = 2;
+// How often a turn that found no free slot asks again, inside the same wait.
+const DEFAULT_NO_CAPACITY_RETRY_SECONDS = 30;
 const MAX_REASON_LENGTH = 600;
 
 /**
@@ -38,11 +40,16 @@ export interface LocalModelLauncher {
    */
   readonly release: (threadId: string) => Effect.Effect<void>;
   readonly maxRestartsPerTurn: number;
-  /** Present when a health URL is set: whether the server answers it, checked every `interval`. */
+  /**
+   * Whether the server answers its health URL, checked every `interval`. `url` is the configured
+   * one; when it is empty the caller uses `<provider baseURL>/models` from OpenCode's config, and
+   * skips the check if the provider has none. Undefined turns the check off.
+   */
   readonly liveness:
     | {
         readonly interval: Duration.Duration;
-        readonly alive: Effect.Effect<boolean>;
+        readonly url: string | undefined;
+        readonly alive: (url: string) => Effect.Effect<boolean>;
         readonly failedChecksBeforeRestart: number;
       }
     | undefined;
@@ -84,6 +91,8 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   /** Tests replace the HTTP check. */
   readonly checkHealth?: (url: string, timeout: Duration.Duration) => Effect.Effect<boolean>;
+  /** Pause before asking again when every slot is busy. */
+  readonly noCapacityRetrySeconds?: number;
 }) {
   const [executable, ...prefix] = input.command;
   if (executable === undefined || input.providers.length === 0) return undefined;
@@ -205,6 +214,23 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
         ),
       ),
     );
+  // A busy machine (every slot taken, often by this thread's own subagents or a successor's
+  // predecessor) is waited out instead of failing the turn: a failed turn also blocks the queued
+  // subagent results behind it. The caller's timeout and Stop end the wait.
+  const noCapacityRetry = Duration.seconds(
+    input.noCapacityRetrySeconds ?? DEFAULT_NO_CAPACITY_RETRY_SECONDS,
+  );
+  const acquireWhenFree = (lease: Lease): Effect.Effect<OrchestrationV2ProviderFailure | null> =>
+    runAcquire(lease).pipe(
+      Effect.flatMap(Fiber.join),
+      Effect.filterOrElse(
+        (failure) => failure?.code !== "waiting_for_compute",
+        () =>
+          Effect.sleep(noCapacityRetry).pipe(
+            Effect.andThen(Effect.suspend(() => acquireWhenFree(lease))),
+          ),
+      ),
+    );
   const renewEvery = Duration.minutes(input.leaseMinutes / 2);
   const keepRenewing = (lease: Lease) =>
     Effect.suspend(() => {
@@ -240,19 +266,16 @@ export const makeLocalModelLauncher = Effect.fn("LocalModelLauncher.make")(funct
   return {
     serves: (openCodeProviderId: string) => providers.has(openCodeProviderId),
     maxRestartsPerTurn: input.maxRestartsPerTurn,
-    liveness:
-      healthUrl === ""
-        ? undefined
-        : {
-            interval: healthCheckInterval,
-            alive: checkHealth(healthUrl, healthCheckInterval),
-            failedChecksBeforeRestart: input.failedChecksBeforeRestart,
-          },
+    liveness: {
+      interval: healthCheckInterval,
+      url: healthUrl === "" ? undefined : healthUrl,
+      alive: (url) => checkHealth(url, healthCheckInterval),
+      failedChecksBeforeRestart: input.failedChecksBeforeRestart,
+    },
     acquire: ({ signal, ...lease }) =>
       Effect.sync(() => scheduledReleases.delete(lease.threadId)).pipe(
-        Effect.andThen(runAcquire(lease)),
-        Effect.flatMap((fiber) =>
-          Fiber.join(fiber).pipe(
+        Effect.andThen(
+          acquireWhenFree(lease).pipe(
             Effect.timeoutOption(Duration.minutes(ACQUIRE_WAIT_MINUTES)),
             Effect.map(Option.getOrElse(() => stillStarting)),
             Effect.raceFirst(untilAborted(signal)),

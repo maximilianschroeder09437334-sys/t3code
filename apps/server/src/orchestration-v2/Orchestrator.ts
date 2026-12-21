@@ -1,4 +1,5 @@
 import { automaticHandoffDeclaration } from "@t3tools/contracts";
+import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as DispatchHold from "./DispatchHold.ts";
 import * as HandoffAdmission from "./HandoffTransferAdmission.ts";
 import { hasHandoffResponseAuthority } from "../auth/HandoffResponseAuthority.ts";
@@ -119,7 +120,9 @@ import {
   supersededRequestNotice,
   AutomaticTakeover,
   AutoTakeoverSettings,
+  ComposerRoute,
   SendOwnerFence,
+  transferredTo,
   TakeoverReconcilerSettings,
   takeoverRearmSpacingMs,
   ThreadTakeoverProbe,
@@ -236,6 +239,7 @@ import {
   EventSinkV2,
   type HandoffCommitExpectation,
   type ReactorEventStream,
+  ThreadSequenceConflict,
 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -344,6 +348,8 @@ function formatQuestionReplyText(
     question.options.find((option) => option.value === entry)?.label ?? entry;
   return (typeof answer === "string" ? resolve(answer) : answer.map(resolve).join(", ")).trim();
 }
+
+const isThreadSequenceConflict = Schema.is(ThreadSequenceConflict);
 
 export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDispatchError>()(
   "OrchestratorDispatchError",
@@ -553,6 +559,7 @@ type DispatchCommand =
   | RunInterruptCommand;
 
 export interface OrchestratorV2DispatchResult {
+  readonly redirectedToThreadId?: ThreadId;
   readonly sequence: number;
   readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
   /** The command id was already accepted; analytics skip it. */
@@ -958,6 +965,22 @@ function currentOwnerThreadId(
 }
 
 /** Latest first: a child's current task on its owner. */
+/**
+ * Order in which a takeover lays moved children out on the successor (D578): open work first,
+ * then the newest finish first, ties by id. Their rows then read newest-first instead of by id.
+ */
+function takeoverChildOrder(
+  byChild: ReadonlyMap<ThreadId, ReadonlyArray<OrchestrationV2Subagent>>,
+): Array<ThreadId> {
+  const rank = (id: ThreadId) => {
+    const task = [...(byChild.get(id) ?? [])].toSorted(latestTaskFirst)[0];
+    if (task === undefined) return Number.NEGATIVE_INFINITY;
+    if (task.result === null || task.completedAt === null) return Number.POSITIVE_INFINITY;
+    return DateTime.toEpochMillis(task.completedAt);
+  };
+  return [...byChild.keys()].toSorted((a, b) => rank(b) - rank(a) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
 function latestTaskFirst(a: OrchestrationV2Subagent, b: OrchestrationV2Subagent): number {
   const started = (task: OrchestrationV2Subagent) =>
     task.startedAt === null ? 0 : DateTime.toEpochMillis(task.startedAt);
@@ -5492,6 +5515,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         )
       : null;
     if (!movesForward && opens === null) return;
+    // Reading an auto-snoozed thread after its reply snoozes it again; any other snooze is untouched.
+    const resnoozes =
+      movesForward &&
+      thread.snoozedUntil != null &&
+      thread.snoozedAt != null &&
+      DateTime.toEpochMillis(thread.snoozedUntil) === Date.parse(AUTO_SNOOZE_UNTIL)
+        ? yield* projectionStore.getThreadShell(command.threadId).pipe(
+            Effect.map(
+              (shell) =>
+                shell !== null &&
+                shell.pendingRuntimeRequest === null &&
+                shell.status !== "failed" &&
+                shell.latestRunCompletedAt != null &&
+                DateTime.isGreaterThan(shell.latestRunCompletedAt, thread.snoozedAt!) &&
+                DateTime.isGreaterThanOrEqualTo(visitedAt.value, shell.latestRunCompletedAt),
+            ),
+            Effect.mapError(
+              (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+            ),
+          )
+        : false;
+    if (resnoozes) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.snoozed",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt,
+        payload: { ...thread, snoozedAt: occurredAt, updatedAt: occurredAt },
+      });
+    }
     // Viewing a thread changes read state only. Loading its transcript, bumping
     // updatedAt, or copying the thread into the event makes a read receipt scale with it.
     yield* emit(
@@ -9140,6 +9196,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (
+      isUserClientSend(command) &&
+      command.notification === undefined &&
+      command.guestMessageId === undefined &&
+      (projection.thread.supersededBy != null || transferredTo(projection.thread) !== undefined)
+    ) {
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This thread handed off while sending. Send again to reach its successor.",
+      });
+    }
     if (projection.thread.agentExecutionIntent?.restrictedTools !== undefined) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -9658,24 +9726,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
         payload: thread,
-      });
-      projection = applyToProjection(projection, event);
-    }
-    // The user writing to a superseded thread brings it back for good, as unsettle does.
-    if (
-      projection.thread.supersededBy != null &&
-      command.createdBy === "user" &&
-      command.scheduledTaskId === undefined &&
-      command.notification === undefined
-    ) {
-      const event = yield* emit(
-        events,
-        command,
-      )({
-        type: "thread.metadata-updated",
-        threadId: command.threadId,
-        occurredAt: yield* DateTime.now,
-        payload: { ...projection.thread, supersededBy: null },
       });
       projection = applyToProjection(projection, event);
     }
@@ -20268,12 +20318,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       taskId: task.transferredTo!.taskId,
     }));
     // An anchor an earlier takeover made moved with this one and left no record on the predecessor.
-    const continuedBy = (yield* projectionStore.getThread(predecessorThreadId)).continuedBy;
-    const successorId = continuedBy?.threadId;
-    const effectiveAt =
-      continuedBy?.state === "effective" && continuedBy.effectiveAt !== undefined
-        ? DateTime.toEpochMillis(continuedBy.effectiveAt)
-        : null;
+    // The child's ownership (this transfer, this anchor id) identifies it. Not its startedAt: a
+    // moved anchor keeps when the child's work really started (D579), not this commit's time.
+    const successorId = (yield* projectionStore.getThread(predecessorThreadId)).continuedBy
+      ?.threadId;
     if (successorId !== undefined) {
       const { subagents: held } = yield* projectionStore.getThreadRecords(successorId, [
         "subagents",
@@ -20282,10 +20330,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (
           task.childThreadId === null ||
           task.origin !== "app_owned" ||
-          current.has(task.childThreadId) ||
-          // The takeover stamped every anchor it wrote with its own commit time.
-          (effectiveAt !== null &&
-            (task.startedAt === null || DateTime.toEpochMillis(task.startedAt) !== effectiveAt))
+          current.has(task.childThreadId)
         )
           continue;
         const child = yield* projectionStore
@@ -20435,7 +20480,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const providerTurnId = providerTurnForRun(successorRecords, successorRun)?.id ?? null;
     const reboundRunIds: Array<RunId> = [];
     let plansDelivery = false;
-    for (const [index, childThreadId] of childThreadIds.entries()) {
+    for (const [index, childThreadId] of takeoverChildOrder(byChild).entries()) {
       // A follow-up is recorded only once the task before it has a result, so the latest is current.
       const tasks = (byChild.get(childThreadId) ?? []).toSorted(latestTaskFirst);
       const current = tasks[0];
@@ -20548,6 +20593,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               };
       const anchorKey = reusedAnchor?.id ?? takeoverAnchorKey(command.transferId, childThreadId);
       const anchorId = NodeId.make(anchorKey);
+      // The moved row keeps when its work really started; `now` made every finished child read 0s
+      // and look brand new on each successor (D579).
+      const anchorStartedAt = laterRun?.startedAt ?? current.startedAt ?? now;
       let anchor: OrchestrationV2Subagent = {
         ...current,
         ...laterFields,
@@ -20561,7 +20609,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cancelledRunId: undefined,
         transferredTo: undefined,
         resultRunId: resultRun?.id,
-        startedAt: now,
+        startedAt: anchorStartedAt,
         updatedAt: now,
       };
       if (!open && !delivered) {
@@ -20607,7 +20655,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           nativeItemRef: null,
           runtimeRequestId: null,
           checkpointScopeId: null,
-          startedAt: now,
+          startedAt: anchorStartedAt,
           completedAt: anchor.completedAt,
         },
       });
@@ -20627,7 +20675,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ordinal: firstOrdinal + index,
           status: anchor.status,
           title: child.thread.title,
-          startedAt: now,
+          startedAt: anchorStartedAt,
           completedAt: anchor.completedAt,
           updatedAt: now,
           type: "subagent",
@@ -22660,6 +22708,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         storedEvents: [],
       } satisfies OrchestratorV2DispatchResult;
     }
+    const route = command.type === "message.dispatch" ? yield* ComposerRoute : undefined;
+    const expectedThreadSequences =
+      route?.commandId === command.commandId ? route.predecessors : plan.expectedThreadSequences;
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
     const committed = yield* eventSink
       .commitCommand({
@@ -22682,9 +22733,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ],
         effects: plan.effects,
         ...(plan.expectedHandoff === undefined ? {} : { expectedHandoff: plan.expectedHandoff }),
-        ...(plan.expectedThreadSequences === undefined
-          ? {}
-          : { expectedThreadSequences: plan.expectedThreadSequences }),
+        ...(expectedThreadSequences === undefined ? {} : { expectedThreadSequences }),
         ...(plan.cancelUnsettledEffects === undefined
           ? {}
           : { cancelUnsettledEffects: plan.cancelUnsettledEffects }),
@@ -22699,13 +22748,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { rebindDelegatedTaskOnlyRunIds: plan.rebindDelegatedTaskOnlyRunIds }),
       })
       .pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause,
-            }),
+        Effect.mapError((cause) =>
+          route?.commandId === command.commandId && isThreadSequenceConflict(cause.cause)
+            ? new OrchestratorCommandRejectedError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause: "The successor changed while sending. Try again.",
+              })
+            : new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause,
+              }),
         ),
       );
 

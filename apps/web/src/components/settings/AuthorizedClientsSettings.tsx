@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
+import { clientBuildFreshness } from "@t3tools/shared/clientBuildFreshness";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@t3tools/shared/authScopeOptions";
 import { CheckIcon, PlugIcon, PlusIcon, QrCodeIcon } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   type AuthEnvironmentScope,
   type AuthGrantScope,
   type AuthPairingCredentialResult,
+  type SafeUpdateReadyApk,
   type AdvertisedEndpoint,
   type EnvironmentId,
 } from "@t3tools/contracts";
@@ -541,13 +543,54 @@ type ConnectedClientListRowProps = {
   revokingClientSessionId: string | null;
   onRevokeSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
   canRevoke: boolean;
+  /** The Android build this PC offers, for telling which phones are behind. */
+  readyApk?: SafeUpdateReadyApk | null | undefined;
+  serverVersion?: string | null | undefined;
 };
+
+/** The version, the build's own name and whether a newer build waits, as one quiet line. */
+function ClientBuildLine({
+  clientSession,
+  readyApk,
+  serverVersion,
+}: {
+  clientSession: ServerClientSessionRecord;
+  readyApk: SafeUpdateReadyApk | null | undefined;
+  serverVersion: string | null | undefined;
+}) {
+  const gt = useGT();
+  const build = clientSession.build;
+  const text = [build?.appVersion, build?.buildLabel].filter(Boolean).join(" · ");
+  if (text === "") return null;
+  const freshness = clientBuildFreshness({
+    os: clientSession.client.os,
+    build,
+    offer: readyApk,
+    serverVersion: serverVersion ?? undefined,
+  });
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span data-testid="client-build-version">{text}</span>
+      {freshness === "current" ? (
+        <span className="text-3xs text-muted-foreground/80 rounded-md border border-border/50 bg-muted/50 px-1 py-0.5">
+          <T>Up to date</T>
+        </span>
+      ) : freshness === "newer-available" ? (
+        <span className="text-3xs rounded-md border border-warning/40 bg-warning/10 px-1 py-0.5 text-warning">
+          {gt`Newer build available`}
+        </span>
+      ) : null}
+    </p>
+  );
+}
 
 const ConnectedClientListRow = memo(function ConnectedClientListRow({
   clientSession,
   revokingClientSessionId,
   onRevokeSession,
   canRevoke,
+  readyApk,
+  serverVersion,
 }: ConnectedClientListRowProps) {
   const gt = useGT();
   const m = useMessages();
@@ -601,6 +644,11 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
             ) : null}
             <AccessScopeSummary scopes={clientSession.scopes} label={gt`Client scopes`} />
           </p>
+          <ClientBuildLine
+            clientSession={clientSession}
+            readyApk={readyApk}
+            serverVersion={serverVersion}
+          />
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
           {!clientSession.current ? (
@@ -909,6 +957,8 @@ type PairingClientsListProps = {
   onRevokePairingLink: (id: string) => void;
   onRevokeClientSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
   canRevoke: boolean;
+  readyApk?: SafeUpdateReadyApk | null | undefined;
+  serverVersion?: string | null | undefined;
 };
 
 export const PairingClientsList = memo(function PairingClientsList({
@@ -926,6 +976,8 @@ export const PairingClientsList = memo(function PairingClientsList({
   onRevokePairingLink,
   onRevokeClientSession,
   canRevoke,
+  readyApk,
+  serverVersion,
 }: PairingClientsListProps) {
   const broadcasting = useBroadcastModeEnabled();
   const canRevokeRow = canRevoke && !broadcasting;
@@ -954,6 +1006,8 @@ export const PairingClientsList = memo(function PairingClientsList({
           revokingClientSessionId={revokingClientSessionId}
           onRevokeSession={onRevokeClientSession}
           canRevoke={canRevokeRow}
+          readyApk={readyApk}
+          serverVersion={serverVersion}
         />
       ))}
 

@@ -2772,6 +2772,56 @@ describe("linked timeline resources", () => {
     },
   );
 
+  it("folds children a successor carried over long after they ended, even failed ones (D579)", () => {
+    const takeoverAt = "2026-09-08T10:00:00Z";
+    const child = (id: string, status: "completed" | "failed", completedAt: string) => {
+      const entry = event(id, "subagent");
+      return {
+        ...entry,
+        projectedItem: {
+          item: {
+            ...entry.projectedItem.item,
+            status,
+            origin: "app_owned",
+            subagentId: id,
+            prompt: id,
+            childThreadId: null,
+            startedAt: completedAt,
+            completedAt,
+            updatedAt: id.startsWith("takeover:") ? takeoverAt : completedAt,
+          },
+        } as unknown as OrchestrationV2ProjectedTurnItem,
+      };
+    };
+    const entries = [
+      child("takeover:old-fail", "failed", "2026-08-22T09:00:00Z"),
+      child("takeover:old-done", "completed", "2026-08-30T09:00:00Z"),
+      child("takeover:recent-fail", "failed", "2026-09-08T08:00:00Z"),
+      child("fresh-done", "completed", "2026-09-08T10:05:00Z"),
+    ];
+    const shown = (expanded: boolean) =>
+      deriveMessagesTimelineRows({
+        ...common,
+        timelineEntries: entries,
+        expandedRunIds: new Set([runId]),
+        ...(expanded ? { expandedWorkGroupIds: new Set([`agents:${runId}`]) } : {}),
+      }).flatMap((row) =>
+        row.kind === "event"
+          ? (row.subagents?.map((item) => String(item.item.id)) ?? [row.id])
+          : [],
+      );
+    // The old failure is no longer pinned above the fold; the recent one still is.
+    const folded = shown(false);
+    expect(folded).toContain("takeover:recent-fail");
+    expect(folded).not.toContain("takeover:old-fail");
+    expect(folded).not.toContain("takeover:old-done");
+    // Show more brings the old carried rows back: history stays reachable.
+    const open = shown(true);
+    expect(open).toContain("takeover:recent-fail");
+    expect(open).toContain("takeover:old-fail");
+    expect(open).toContain("takeover:old-done");
+  });
+
   it("counts delegate_task children while their delegation rows trail the run", () => {
     const child = (id: string): TimelineEntry => ({
       id,

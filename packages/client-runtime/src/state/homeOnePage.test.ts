@@ -76,18 +76,18 @@ describe("marking a blocked ask as read", () => {
     expect(isHomeAskRead(blocked("t", { homeAskReadKey: null }))).toBe(false);
   });
 
-  it("only offers P2 blocked asks, never questions, approvals, guest requests or P3", () => {
-    expect(isHomeAskMarkable(blocked("t"))).toBe(true);
+  it("offers every keyed ask: questions, approvals, guest requests, P2 and P3", () => {
     for (const overrides of [
+      {},
       { hasPendingUserInput: true },
       { hasPendingApprovals: true },
       { pendingGuestMessageCount: 1 },
       { pendingSubagentRequest: "approval" },
       { runtime: running },
     ]) {
-      const p1 = blocked("t", { ...overrides, homeAskReadKey: "run-1:abc" });
-      expect(isHomeAskMarkable(p1)).toBe(false);
-      expect(isHomeAskRead(p1)).toBe(false);
+      const ask = blocked("t", { ...overrides, homeAskReadKey: "run-1:abc" });
+      expect(isHomeAskMarkable(ask)).toBe(true);
+      expect(isHomeAskRead(ask)).toBe(true);
     }
     // No ask key means the server derived none, so nothing can be read.
     expect(isHomeAskMarkable(blocked("t", { homeAskKey: null }))).toBe(false);
@@ -113,20 +113,17 @@ describe("marking a blocked ask as read", () => {
     expect(countHomeDashboardRows(rows).needs).toBe(2);
   });
 
-  it("Mark all as read touches only the P2 group", () => {
+  it("groups markable asks under every priority", () => {
     const rows = [
-      { thread: blocked("p2-a") },
-      { thread: blocked("p2-b") },
-      { thread: thread("p1", { hasPendingUserInput: true }) },
-      { thread: thread("p3", { homeNeedsYou: true }) },
+      { thread: blocked("p2") },
+      { thread: blocked("p1", { hasPendingUserInput: true }) },
+      { thread: blocked("p3", { runtime: running }) },
     ];
     const groups = groupHomeNeedsByPriority(rows);
-    const p2 = groups.find((group) => group.priority === "p2")!;
-    expect(p2.rows.map((row) => row.thread.id)).toEqual(["p2-a", "p2-b"]);
-    expect(p2.rows.every((row) => isHomeAskMarkable(row.thread))).toBe(true);
-    for (const group of groups.filter((candidate) => candidate.priority !== "p2")) {
-      expect(group.rows.some((row) => isHomeAskMarkable(row.thread))).toBe(false);
-    }
+    expect(groups.map((group) => group.priority)).toEqual(["p1", "p2", "p3"]);
+    expect(groups.every((group) => group.rows.every((row) => isHomeAskMarkable(row.thread)))).toBe(
+      true,
+    );
   });
 });
 
@@ -327,7 +324,7 @@ describe("deriveHomeSinceFeed", () => {
     });
     expect(feed.map((entry) => [entry.kind, entry.title, entry.detail])).toEqual([
       ["failed", "failed", "failed: signing timed out"],
-      ["finished", "finished", "finished"],
+      ["finished", "finished", "replied"],
       ["merged", "fix: drafts", "merged"],
       ["checklist", "item 1", "checklist done"],
     ]);

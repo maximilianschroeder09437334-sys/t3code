@@ -6,6 +6,7 @@ import {
   type ChatAttachment,
   type CommandId,
   type OrchestrationV2Command,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -19,6 +20,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as AttachmentClaims from "./AttachmentClaims.ts";
 import { isProviderSignOutPrompt } from "./CommandPolicy.ts";
 import { ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
+import { ComposerRoute, transferredTo } from "./ThreadTakeover.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -135,6 +137,111 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
   return { ...command, attachments };
 });
 
+type ComposerMessage = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
+
+function isComposerMessage(command: OrchestrationV2Command): command is ComposerMessage {
+  return (
+    command.type === "message.dispatch" &&
+    command.createdBy === "user" &&
+    (command.creationSource === "web" || command.creationSource === "mobile") &&
+    command.scheduledTaskId === undefined &&
+    command.notification === undefined &&
+    command.guestMessageId === undefined &&
+    command.idleCompaction === undefined &&
+    command.delegatedCompletion === undefined &&
+    command.manualContinuationOfRunId === undefined &&
+    command.restartContinuationOfRunId === undefined &&
+    command.hookContinuationOfRunId === undefined &&
+    command.steerFollowUpOfRunId === undefined &&
+    command.usageLimitContinuationOfRunId === undefined &&
+    (command.dispatchMode.type === "start_immediately" ||
+      command.dispatchMode.type === "queue_after_active")
+  );
+}
+
+const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute")(function* (
+  command: ComposerMessage,
+  threads: ThreadManagement.ThreadManagementServiceShape,
+) {
+  const reject = () =>
+    new Orchestrator.OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "Could not verify the current successor. Reopen the current thread and try again.",
+    });
+  const predecessors: { threadId: ThreadId; sequence: number }[] = [];
+  const seen = new Set<ThreadId>();
+  let { thread } = yield* threads.getThreadRecords(command.threadId, []);
+  const recipient = yield* threads.messageReceiptThreadId(command.commandId);
+  if (recipient !== undefined) {
+    // Unsettling clears a forward link. Only replay on a recorded descendant with this message.
+    if (recipient !== command.threadId) {
+      if (!(yield* threads.getMessagesById(recipient, [command.messageId])).has(command.messageId))
+        return yield* reject();
+      let id = recipient;
+      while (id !== command.threadId) {
+        if (seen.has(id)) return yield* reject();
+        seen.add(id);
+        const { thread: delivered } = yield* threads.getThreadRecords(id, []);
+        const parent =
+          delivered.succeeds?.threadId ??
+          delivered.handoffSourceThreadId ??
+          delivered.continues?.threadId;
+        if (parent == null || delivered.projectId !== thread.projectId) return yield* reject();
+        id = parent;
+      }
+    }
+    return { command: { ...command, threadId: recipient }, predecessors, replay: true };
+  }
+  while (true) {
+    if (thread.supersededBy == null && transferredTo(thread) === undefined) break;
+    const threadId = thread.id;
+    seen.add(threadId);
+    const sequence = yield* threads.getThreadEventSequence(threadId);
+    const source = (yield* threads.getThreadRecords(threadId, [])).thread;
+    const transfer = transferredTo(source);
+    const nextId = source.supersededBy?.threadId ?? transfer;
+    if (
+      nextId === undefined ||
+      seen.has(nextId) ||
+      source.deletedAt !== null ||
+      source.archivedAt !== null ||
+      (transfer !== undefined && transfer !== nextId) ||
+      (source.continuedBy?.state === "effective" && source.continuedBy.threadId !== nextId)
+    )
+      return yield* reject();
+    const next = (yield* threads.getThreadRecords(nextId, [])).thread;
+    const takeover = source.continuedBy;
+    const verified =
+      transfer !== undefined
+        ? next.handoffSourceThreadId === source.id
+        : next.succeeds?.threadId === source.id ||
+          (takeover?.state === "effective" &&
+            next.continues?.threadId === source.id &&
+            next.continues.transferId === takeover.transferId);
+    if (
+      !verified ||
+      next.id !== nextId ||
+      next.projectId !== source.projectId ||
+      next.deletedAt !== null ||
+      next.archivedAt !== null
+    )
+      return yield* reject();
+    predecessors.push({ threadId, sequence });
+    thread = next;
+  }
+  if (predecessors.length === 0) return { command, predecessors, replay: false };
+  const { modelSelection: _model, titleSeed: _title, ...message } = command;
+  const redirected: ComposerMessage = {
+    ...message,
+    threadId: thread.id,
+    ...(message.dispatchMode.type === "start_immediately" && message.deliveryIntent === undefined
+      ? { deliveryIntent: "auto" as const }
+      : {}),
+  };
+  return { command: redirected, predecessors, replay: false };
+});
+
 /**
  * `sender.managesProviders` is whether the caller holds `providers:manage`. RPC authorization
  * has already checked every command whose payload shows a provider sign-out; a queued edit
@@ -144,13 +251,17 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   incoming: OrchestrationV2Command,
   sender: { readonly managesProviders: boolean },
 ) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const route = isComposerMessage(incoming)
+    ? yield* resolveComposerRoute(incoming, threads)
+    : undefined;
   const command =
-    incoming.type === "message.dispatch"
+    route?.command ??
+    (incoming.type === "message.dispatch"
       ? yield* withGuestAttachments(incoming)
       : incoming.type === "queued-run.edit" && !sender.managesProviders
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
-        : incoming;
-  const threads = yield* ThreadManagement.ThreadManagementService;
+        : incoming);
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
     const incomingByQuestionId = command.attachmentsByQuestionId;
@@ -257,6 +368,13 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       }
     }
   }
+  const redirected =
+    route !== undefined &&
+    incoming.type === "message.dispatch" &&
+    incoming.threadId !== command.threadId;
+  const acknowledge = (result: Orchestrator.OrchestratorV2DispatchResult) =>
+    redirected ? { ...result, redirectedToThreadId: command.threadId } : result;
+  if (route?.replay) return acknowledge(yield* threads.dispatch(command));
   const claim = yield* AttachmentClaims.claimPendingAttachments({
     threadId: command.threadId,
     attachments: command.attachments ?? [],
@@ -264,7 +382,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   if (claim._tag === "Failure") {
     // A retry can lose access to the upload after the first send committed its own copy.
     if (command.type === "message.dispatch" && (yield* threads.hasReceipt(command.commandId))) {
-      return yield* threads.dispatch(command);
+      return acknowledge(yield* threads.dispatch(command));
     }
     return yield* claim.failure;
   }
@@ -284,6 +402,11 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         : {}),
     })
     .pipe(
+      Effect.provideService(
+        ComposerRoute,
+        redirected ? { commandId: command.commandId, predecessors: route.predecessors } : undefined,
+      ),
+      Effect.map(acknowledge),
       Effect.tap((result) =>
         releaseUnusedClaims(
           claimed.claimedPaths,

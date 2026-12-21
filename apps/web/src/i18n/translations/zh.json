@@ -3946,7 +3946,6 @@
     },
     " 导入"
   ],
-  "2edaf7d9144bd038": "个在你查看后完成",
   "2ee1dc9bd13ec6e7": [
     {
       "i": 1,
@@ -4342,7 +4341,6 @@
     },
     " 上创建链接：设置 → 共享与访问 → 已授权的客户端 → 创建链接，然后在此处粘贴配对码。"
   ],
-  "3289313a9cc92802": "完成",
   "328b1e587f408f21": [
     [
       "count",
@@ -11549,7 +11547,6 @@
   "7fb7c49543b38696": "例如：检查 Sentry issue",
   "7fb7ec3e37bcad13": "无法保存，请重试。",
   "7fb949a3145125c8": "正在配对…",
-  "7fc89bebd8408247": [["done"], " 个已完成"],
   "7fd226b539c077b0": "无障碍数据",
   "7fd44b542a653a6b": "深色",
   "7fd508716da071e1": "压缩空闲会话",
@@ -14305,7 +14302,6 @@
   "9f8126ae246984b2": "智能体会话将重启",
   "9f8126f4ba0d14c7": "未使用",
   "9f8cb9c969a72070": "复制快照",
-  "9f8fdeb58139055f": "已完成，尚未查看",
   "9fa4d45e31fe286c": "允许此环境中的新智能体会话启动和控制本地及远程设备，并自动准备好所需的工具。",
   "9fa58f15744d91b3": "无法获取该文件，请检查连接后重试。",
   "9fab133b45263f32": [
@@ -21669,7 +21665,6 @@
   "f008cbebd1e81691": ["运行 ", ["name"]],
   "f013457581cc40f2": "仍在等待你退出系统并重新登录。",
   "f01602eaa3509e7f": "参数",
-  "f01b66211bbeb26b": "已完成",
   "f028016069ad2196": "无法加载此差异。",
   "f02a7d2cb457ef60": "已复制分支名称",
   "f02a82691ebf5309": ["查看 ", ["name"], " 的源码"],
@@ -22974,5 +22969,82 @@
     ]
   ],
   "fff4e0dabbb7668d": "在分组中新建会话",
-  "fffe0c4762768026": "全部重置"
+  "fffe0c4762768026": "全部重置",
+  "80999e0fd8f4d26a": ["自动稍后提醒 · 已推迟 ", ["time"]],
+  "f49fb5a2621958d0": [
+    "Runs another ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (until",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "500379eb4911edd9": "The running claim finishes, nothing new starts until you switch this off.",
+  "ac5c4907df5df538": "Wakes: no time set",
+  "90a28c38aabfba13": "Stop now",
+  "b54001ddbffde0fa": "No compute (gaming)",
+  "bf3103070140502b": "Find an earlier thread",
+  "68bb651d72ee1cc4": ["已搞定 ", ["when"]],
+  "88cb52f3ab0e4713": "No earlier thread matches",
+  "b3e9d400dba5679d": [["count"], " queued after it: ", ["names"]],
+  "0be713e361923277": "Gaming",
+  "529c1b535d4d01d6": "replied",
+  "56b6dd6ff3969500": "New reply",
+  "5ba6bf71d401acdc": ["Last active ", ["when"]],
+  "fe498407afe06c17": "The running claim finishes, then nothing new starts. Pick how long:",
+  "f0109e2aa7ef87f9": ["Started ", ["when"]],
+  "8e849cd0ae9c2891": [["when"], " (", ["age"], "前)"],
+  "b561a049f778be75": ["Handed off ", ["when"]],
+  "23de04a3bc49bf31": ["Next check ", ["when"]],
+  "6cd82d178109829d": "Snoozed indefinitely",
+  "59f4fc47a5e8f97e": "自动稍后提醒",
+  "8d154763df8137f1": [
+    "Compute claim: ",
+    ["owner"],
+    ", ",
+    ["left"],
+    " left, ",
+    ["count"],
+    " queued"
+  ],
+  "a98b7eb2680a0457": ["The running claim finishes, nothing new starts until ", ["time"], "."],
+  "a64348b8c7b97d6e": "自动",
+  "f789ce6d42075a94": "Compute is free",
+  "182a6763d60fbd98": "The claiming thread and every queued thread get a message. New claims wait at least 30 minutes.",
+  "f0ea66d7bb7437cf": "No compute (gaming)",
+  "0bc3ff4e9c1dbf2b": "new",
+  "ab56caadff9f4d0f": "New reply",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
+  "0fac2cdab4a6e2ee": "自动",
+  "b6ea58668f6f63ae": [["hours"], " h"],
+  "ddc36a5eb3e519a5": "上条消息时间未知",
+  "610d12012ef84333": [["when"], " (刚刚)"],
+  "cd5add917b7e97f3": ["Tomorrow ", ["clock"]],
+  "9a10d7e3a3c8ae3d": ["Today ", ["clock"]],
+  "93bdecf695fd2dc2": "Last active unknown",
+  "8e241a572fc74a9f": "new since you looked",
+  "0fa8e97e69fb59fd": [["done"], " new"],
+  "6c10426e9cde6be6": "Stop after next save point",
+  "7a8443f452092c69": ["Finished ", ["when"]],
+  "415f432b64252a5e": "Nothing queued after it",
+  "41eaf7b50f0c6330": "Compute blocked for gaming",
+  "d3ce3ff2c3b40172": "Compute is free right now.",
+  "a9698de42d495de6": [
+    "Stop sent. New claims start no earlier than",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3630ec83f90a75a7": ["Yesterday ", ["clock"]],
+  "181f8b07ca977417": ["上条消息 ", ["when"]],
+  "74f11ba9d3fa4351": ["Wakes ", ["when"]]
 }

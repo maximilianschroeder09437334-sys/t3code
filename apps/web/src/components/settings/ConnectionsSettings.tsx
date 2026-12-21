@@ -109,6 +109,7 @@ import {
   useEnvironmentSessionState,
 } from "~/state/session";
 import { useEnvironmentQuery } from "~/state/query";
+import { readyApkOffer } from "~/state/readyApk";
 import {
   desktopNetworkAccessStateAtom,
   refreshDesktopNetworkAccessState,
@@ -459,6 +460,13 @@ function ConnectionsSettingsContent({
           environmentId: accessEnvironmentId,
           input: null,
         })
+      : null,
+    m,
+  );
+  // Only an Android phone is judged by it, so ask only when the list is shown.
+  const readyApk = useEnvironmentQuery(
+    showsAccess && canReadAccess && accessEnvironmentId !== null
+      ? readyApkOffer({ environmentId: accessEnvironmentId, input: {} })
       : null,
     m,
   );
@@ -1205,6 +1213,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       onRevokePairingLink={handleRevokeDesktopPairingLink}
       onRevokeClientSession={requestRevokeClientSession}
       canRevoke={canWriteAccess}
+      readyApk={readyApk.data?.apk ?? null}
+      serverVersion={accessEnvironment?.serverConfig?.environment.serverVersion ?? null}
     />
   );
   const renderAuthorizedClients = () => (

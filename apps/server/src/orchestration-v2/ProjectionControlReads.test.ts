@@ -32,6 +32,7 @@ import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
+import * as SteerEnvelopes from "./SteerEnvelopes.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import { makePersistenceLayers, makeProviderSession } from "../../testkit/PersistenceFixtures.ts";
 
@@ -47,6 +48,8 @@ const nodeId = NodeId.make("node:control-reads");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-6" };
+const steerId = "00000000000000a1";
+const sealedSteer = `[T3 MESSAGE id=${steerId} from=user]\nUse the smaller fix.\n[T3 MESSAGE END id=${steerId}]`;
 
 function fixtureEvents(now: DateTime.Utc): ReadonlyArray<OrchestrationV2DomainEvent> {
   const common = { threadId, occurredAt: now };
@@ -414,7 +417,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
         messageId,
       });
       yield* reply.respond({ threadId, providerSessionId, requestId, decision: "accept" });
-      assert.deepEqual(calls, ["interrupt", "Use the smaller fix.", "reply"]);
+      assert.deepEqual(calls, ["interrupt", sealedSteer, "reply"]);
       const wrongSession = ProviderSessionId.make("session:wrong");
       assert.equal(
         (yield* Effect.exit(
@@ -472,13 +475,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
       });
       yield* Fiber.join(confirmed);
       yield* interrupt;
-      assert.deepEqual(calls, [
-        "interrupt",
-        "Use the smaller fix.",
-        "reply",
-        "interrupt",
-        "interrupt",
-      ]);
+      assert.deepEqual(calls, ["interrupt", sealedSteer, "reply", "interrupt", "interrupt"]);
     }).pipe(
       Effect.provide(
         Layer.merge(ProviderTurnControlService.layer, RuntimeRequestService.layer).pipe(
@@ -488,6 +485,10 @@ it.effect("controls and replies read only their exact durable targets", () =>
               layerSessions,
               layerEvents,
               McpAppModelContext.layerEmpty,
+              Layer.succeed(
+                SteerEnvelopes.SteerEnvelopes,
+                SteerEnvelopes.make({ nextId: () => steerId }),
+              ),
             ),
           ),
         ),

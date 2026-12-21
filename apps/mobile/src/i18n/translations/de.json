@@ -860,6 +860,7 @@
   "0fa16fcdb2476ac4": "Versionskontrollstatus wird aktualisiert",
   "0fa184e38ea1281b": "Geräte-Stream fehlgeschlagen.",
   "0fa47bab705b125d": "Gespeichert. Gib einen neuen Wert ein, um ihn zu ersetzen",
+  "0fa8e97e69fb59fd": [["done"], " new"],
   "0fbd3d602ac34d33": "Anbieter",
   "0fc91263aa1e4422": "Die geteilten Inhalte sind nicht mehr verfügbar.",
   "0fcc836b691057f8": [
@@ -1235,6 +1236,7 @@
   ],
   "18040c4f55f3b533": "Version",
   "181a346ebbedf4a6": "Die Liste konnte nicht weitergeschaltet werden. Versuch es erneut.",
+  "181f8b07ca977417": ["Letzte Nachricht ", ["when"]],
   "182f9f0359f6e72d": [["denial"], " Wechsle den Modus dieses Threads, um fortzufahren."],
   "18457433acb0b0d5": [["host"], " erneut versuchen"],
   "18472ab165b6dce3": ["Keine Threads für „", ["query"], "“."],
@@ -1483,6 +1485,7 @@
   "1bc077d73c9484de": "browserzugriff",
   "1bc76534865951ed": "Öffne sie im Datei-Viewer, speichere sie oder füge sie zum Chat hinzu.",
   "1bc98082547bea7b": "Dieser Thread arbeitet gerade. Unterbrich ihn zuerst und versuch es dann erneut.",
+  "1bcad95d250e6021": "Clear earlier thread search",
   "1bd9dfcadea4c554": ["Führt ", ["groups"], " aus"],
   "1beaf4a85c14844b": "Kopplungscode",
   "1c044052eb832c83": ["Melde dich bei ", ["product"], " an, um diese Umgebung zu verbinden."],
@@ -1981,6 +1984,7 @@
   "2376abb5040f2fe6": ["Neuester Stand auf ", ["branch"], " gepullt"],
   "23b9335e655cc1be": "Aus dem Archiv holen",
   "23bf53d6d6f69a61": "Filter hinzufügen",
+  "23de04a3bc49bf31": ["Next check ", ["when"]],
   "23f502eecfad76da": "Autor-Filter schließen",
   "24072b0c95f5549b": [
     {
@@ -3033,6 +3037,7 @@
   "3625049ca3119da9": "Skills",
   "3625dcd6c3fe7c45": "Keine Limits verfügbar",
   "362e364a5e90281f": "spacer",
+  "3630ec83f90a75a7": ["Yesterday ", ["clock"]],
   "3632732db1ce1416": [
     [
       "status",
@@ -4665,6 +4670,7 @@
     ["product"],
     ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
   ],
+  "529c1b535d4d01d6": "replied",
   "52ac6b901825e792": [["title"], " · Archiviert"],
   "52b04d66bd3db5da": "T3 startet auf deinem PC neu, sobald jeder Thread einen Speicherpunkt erreicht hat. Laufende Threads werden gefragt, wie lange sie brauchen, und neue Läufe werden bis zum Ende des Updates zurückgehalten.",
   "52b49895273b823e": "Mikrofonzugriff",
@@ -5091,6 +5097,7 @@
   "5b956d77fb395352": "an einem Speicherpunkt",
   "5b9acf8a434c232e": "Sicher gespeichert und privat gehalten",
   "5ba1a795e4ccbb92": "Der Thread konnte nicht verschoben werden.",
+  "5ba6bf71d401acdc": ["Last active ", ["when"]],
   "5bc4fd28bc869955": "URL konnte nicht rotiert werden",
   "5bc8a1e94c73fec7": [["preview"], ", Tool-Aufruf fehlgeschlagen"],
   "5bd53cc3c8ecec50": "Umgebungen werden geladen",
@@ -5334,6 +5341,7 @@
       }
     ]
   ],
+  "610d12012ef84333": [["when"], " (gerade eben)"],
   "6121a350c9f27859": "Verbinde dich erneut, um zu mergen.",
   "612d4933262f05d8": "Öffnet den Thread. Nach links wischen zum Erledigen.",
   "613383a88d730855": "Mehrere Umgebungen verknüpfen",
@@ -5760,6 +5768,7 @@
   "68a4c492229c25be": "Wrap to two lines",
   "68a6002c522ab033": ["Datei gelesen +", ["count"], " weitere"],
   "68b22e747355ffc4": [["name"], " wird geklont"],
+  "68bb651d72ee1cc4": ["Erledigt ", ["when"]],
   "68bbd009a6d1b2d9": "Gestoppt",
   "68c10cbbb0399ed2": [
     "Diese Umgebung verwendet eine ältere Version von ",
@@ -6079,6 +6088,7 @@
     ]
   ],
   "6cd19936ba9f9f89": "Diktieren wiederholen",
+  "6cd82d178109829d": "Snoozed indefinitely",
   "6cd96f5df77bdddd": "unter dem Tempo",
   "6ce488aca787e6c3": "Verknüpfte Issues geprüft",
   "6d105eb6d0655ea7": [
@@ -6138,6 +6148,7 @@
     ]
   ],
   "6d63f6013a39f986": "Laufende Agentenaktivität",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
   "6d9f3fb9c7f97392": [
     [
       "count",
@@ -6573,6 +6584,7 @@
   ],
   "74af5724665f324b": "Zurückstellen",
   "74e399545dcd6c39": "Nächsten Freitag",
+  "74f11ba9d3fa4351": ["Wakes ", ["when"]],
   "74f297a7ce3240b7": "Die Ausführung konnte nicht abgebrochen werden",
   "74f2a3cac928b01b": "Alle anzeigen",
   "750644884d474a34": "Die t3.json des Repositorys oder den aktuellen Checkout verwenden.",
@@ -6985,6 +6997,7 @@
   ],
   "7a7ce201c35ad042": "Ordner des Threads wird geladen",
   "7a821793d52b4864": ["Labels ", ["count"]],
+  "7a8443f452092c69": ["Finished ", ["when"]],
   "7a852a806bf97a90": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
   "7a871f89631f987e": "Token erstellen",
   "7a9aecbb0df4bf6b": [["item"], " nach ", ["line"], " verschieben"],
@@ -7256,7 +7269,6 @@
   "7fbd7ddab3647afc": [["app"], " Zugriff auf ", ["owner"], " geben"],
   "7fc0162beda1b257": "Markiere diesen Entwurf vor dem Mergen als bereit für Review.",
   "7fc716a043339639": "Diffs der Runden untersuchen",
-  "7fc89bebd8408247": [["done"], " fertig"],
   "7fc8f79fcdf6155a": ["↻ +", ["percent"], " % jetzt"],
   "7fc9b5db11995463": "Nach der Runde",
   "7fcd2323ff2d0db8": "Sie ist möglicherweise unvollständig oder beschädigt. Speichere die ZIP-Datei, um sie in einer anderen App zu öffnen.",
@@ -7794,6 +7806,7 @@
     ]
   ],
   "88cb06f3a469014e": "P1 · Fragt dich",
+  "88cb52f3ab0e4713": "No earlier thread matches",
   "88ce790ab2ad728f": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
   "88e62b27bfc8fb32": "Entwurf",
   "88e63f144acff25e": "Vorlesen beenden",
@@ -8230,6 +8243,7 @@
   ],
   "8e6d1ce8c44ca156": "Unteraufgaben ausklappen",
   "8e800a9dfe7f9487": "Erledigen",
+  "8e849cd0ae9c2891": [["when"], " (vor ", ["age"], ")"],
   "8e87a705b94895b2": "Läuft",
   "8e922e5211799412": ["Aktionen für ", ["title"]],
   "8eb77e1d870796b9": "Limette",
@@ -8596,6 +8610,7 @@
   "9381c8db61c7b0d4": [["program"], " gestoppt"],
   "9387a8d2fa579d7d": "Rechner",
   "93ba9bd4e6aea7c1": "Deine nicht gespeicherten Änderungen gehen verloren.",
+  "93bdecf695fd2dc2": "Last active unknown",
   "93cd1976850fed52": ["Relay hat die Rechneranfrage abgelehnt (", ["reason"], ")."],
   "93d59b8f1587be26": "Dieses Projekt verfolgt keine Repositorys",
   "93e4cb5e21ff0d3c": [["tab"], " nach oben verschieben"],
@@ -9095,6 +9110,7 @@
   ],
   "99f461386ef60b26": "Preparing report…",
   "9a0dec0467a9d35e": ["Verbindung zu ", ["target"], " konnte nicht hergestellt werden."],
+  "9a10d7e3a3c8ae3d": ["Today ", ["clock"]],
   "9a26c77caf8469e4": "Keine aktiven Agenten",
   "9a2772060dcbd67b": [
     [
@@ -9477,7 +9493,6 @@
   "9f8348a59b2613e2": "Einrichtung im Hintergrund",
   "9f88f92f3dc304d1": "wird beobachtet",
   "9f8dd2a1ed8088ef": [["title"], " neu anordnen"],
-  "9f8fdeb58139055f": "Fertig, noch nicht angesehen",
   "9f93cd2411723c4a": "Halte einen Thread gedrückt. Wähle „Mehr“ → „Zu Gruppe hinzufügen“ oder bei gruppierten Threads „Mehr“ → „Gruppe“. Forks und vom Agenten gestartete Threads kommen automatisch dazu. Subagenten bleiben getrennt.",
   "9fa1f2b28f48c18f": "Auto-Merge deaktivieren?",
   "9fb98cdaf4b1fde3": "Video wird geladen",
@@ -10169,6 +10184,7 @@
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % übrig"],
   "ab2bc227a65b87d3": "Wähle eine andere Umgebung oder erstelle eine neue Aufgabe.",
   "ab3942bf93ba68fc": "Wird transkribiert",
+  "ab56caadff9f4d0f": "New reply",
   "ab5a84914ebe86c8": "Dieses Repository hat keine Labels",
   "ab5d0a2a8d3ae7e1": [
     [
@@ -10220,6 +10236,7 @@
   "ac0e7f48d9a9bd7e": "Zurückstellen",
   "ac296deca15da9a3": ["Helles Design ", ["theme"]],
   "ac3738ed4aa2003c": "Aktualisiere den Stack, um vor dem Mergen seine neuesten Revisionen zu laden.",
+  "ac5c4907df5df538": "Wakes: no time set",
   "ac651a03d06afa23": "Der API-Schlüssel konnte nicht aktualisiert werden",
   "ac6e291d0364e865": [
     "Versionen konnten nicht geprüft werden (",
@@ -10784,6 +10801,7 @@
   "b554ce38015db36b": "Die Umgebung hat die Authentifizierungsanfrage abgelehnt.",
   "b55a208cde6310e5": [["host"], " hat nicht rechtzeitig geantwortet"],
   "b55a46e7bc8068f6": [["environment"], " teilt seinen localhost nicht"],
+  "b561a049f778be75": ["Handed off ", ["when"]],
   "b586099637c674fd": [
     [
       "status",
@@ -11298,6 +11316,7 @@
   "bf0454a93bc145ac": "Wähle ein Datum und eine Uhrzeit in der Zukunft.",
   "bf19826f81484328": "Unterhaltung mitsenden",
   "bf2f724f147bb77a": ["Installiere Jujutsu mit ", ["command"], " oder von ", ["url"], "."],
+  "bf3103070140502b": "Find an earlier thread",
   "bf3283f05a785a2d": "Ordner",
   "bf66f2a6e7907771": "Anhänge",
   "bf71c45f4bc0373f": [["title"], " · Erledigt"],
@@ -12039,6 +12058,7 @@
     ["product"],
     " an, um auf diesem Gerät Benachrichtigungen zu erhalten."
   ],
+  "cd5add917b7e97f3": ["Tomorrow ", ["clock"]],
   "cd5b9b44450869c0": "Zeilenumbruch aktivieren",
   "cd67e5a8864abc63": "Entwurf speichern",
   "cd6d6c0e481568bc": "Die Umgebung konnte nicht aktualisiert werden.",
@@ -13139,6 +13159,7 @@
   "dda9fdfd76d93cca": ["Läuft seit ", ["elapsed"], " s"],
   "ddb7e6f8ce99e657": "Nur wer auf diesem Rechner Agenten ausführen kann, kann den Bericht senden oder ablehnen.",
   "ddc0929c7efc970d": "Runde neu starten",
+  "ddc36a5eb3e519a5": "Zeit der letzten Nachricht unbekannt",
   "ddec2a75ea2105f3": "Noch keine Widgets.",
   "de082c52595ec918": "tabs ausblenden",
   "de1ad9640b872c27": "Integriertes Mikrofon",
@@ -14212,8 +14233,8 @@
   "efecdbff3e0124d7": "Komprimiert zuerst",
   "f000b56920d8deae": "Wird gestartet",
   "f00677a25c67c859": "Abgebrochen",
+  "f0109e2aa7ef87f9": ["Started ", ["when"]],
   "f014b8c4f111a8d0": "Labels konnten nicht geändert werden",
-  "f01b66211bbeb26b": "fertig",
   "f046283284b14165": "Öffnet die Umgebungseinstellungen",
   "f060dfc4581205ca": "Bilder",
   "f063a3a6abaf3c2b": "Pull Requests auflisten",

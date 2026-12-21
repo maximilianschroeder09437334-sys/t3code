@@ -1519,6 +1519,7 @@ export function deriveTimelineWorking(input: {
 
 /** How a composer send dispatches: where it runs and whether it waits behind other work. */
 export function planComposerTurn(input: {
+  readonly isPredecessor?: boolean;
   readonly messageText: string;
   readonly sendQueuesBehindSetup: boolean;
   readonly isServerThread: boolean;
@@ -1539,13 +1540,16 @@ export function planComposerTurn(input: {
   readonly freshContext: boolean;
 }) {
   const isFirstMessage =
-    !input.sendQueuesBehindSetup && (!input.isServerThread || input.activeMessageCount === 0);
+    !input.isPredecessor &&
+    !input.sendQueuesBehindSetup &&
+    (!input.isServerThread || input.activeMessageCount === 0);
   const shouldCreateWorktree =
     isFirstMessage && input.sendEnvMode === "worktree" && !input.worktreePath;
   // A stale Claude session compacts before this message so the turn does not re-read the
   // old history. The message queues behind the /compact run, since steering into it is
   // rejected.
   const compactBeforeSend =
+    !input.isPredecessor &&
     !input.freshContext &&
     input.resumeCompactionTokens !== null &&
     !input.keepFullHistory &&

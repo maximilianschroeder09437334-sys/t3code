@@ -2,7 +2,7 @@ import { useThreadRowLayout } from "../threads/thread-row-layout";
 import { useAtomValue } from "@effect/atom-react";
 import { useResolveClassNames } from "uniwind";
 import { countOpenChecklistItems } from "@t3tools/client-runtime/state/checklist-view";
-import { workflowOneLine } from "@t3tools/client-runtime/workflows";
+import { workflowInlinePlain, workflowOneLine } from "@t3tools/client-runtime/workflows";
 import {
   deriveHomeParkedThreads,
   homeChainEntryLabel,
@@ -15,6 +15,7 @@ import {
   homeContextLabel,
   homeOnePageSection,
   homeWaitingOnSubagentTitle,
+  isHomeAskMarkable,
   resolveHomeOpenTarget,
   type HomeOnePageSection,
 } from "@t3tools/client-runtime/state/homeOnePage";
@@ -73,7 +74,9 @@ import { PendingUserInputForm } from "../threads/PendingUserInputForm";
 import type { SavedRemoteConnection } from "../../lib/connection";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
-import { ThreadListPendingRow } from "../threads/thread-list-items";
+import { ThreadListPendingRow, ThreadNextCheck } from "../threads/thread-list-items";
+import { useThreadNextChecks } from "../threads/useThreadNextChecks";
+import { statusShowsNextCheck } from "@t3tools/client-runtime/scheduled-task-next-check";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import {
   ThreadRowMetaLine,
@@ -122,6 +125,7 @@ import {
   deriveHomeOnePageWithPins,
   homeCardAccessibilityActions,
   homeCardActionsVariant,
+  homeCardMarkAction,
 } from "./homeOnePageRows";
 import { HomeCardActions } from "./HomeCardActions";
 import { HomeCardTitle } from "./HomeCardTitle";
@@ -132,18 +136,19 @@ import { HomeStepBar } from "./HomeStepBar";
 import { ThreadSwipeable } from "./thread-swipe-actions";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { T, Var, useGT, useMessages } from "gt-react-native";
+import { formatPredecessorTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
 
 const sectionColor: Record<HomeDashboardSection, string> = {
   needs: "text-warning-foreground",
   waiting: "text-foreground-muted",
-  done: "text-adaptive-emerald-600-400",
+  done: "text-foreground",
   wrapped: "text-foreground-muted",
   running: "text-adaptive-sky-600-400",
 };
 
 const blockColor: Record<HomeOnePageSection, string> = {
   needs: "text-warning-foreground",
-  finished: "text-adaptive-emerald-600-400",
+  finished: "text-foreground",
   progress: "text-adaptive-sky-600-400",
   running: "text-adaptive-sky-600-400",
   wrapped: "text-foreground-muted",
@@ -302,6 +307,7 @@ export function HomeDashboardScreen(props: {
   const selectTab = useSelectWorkspaceTab();
   const hiddenTabs = useHiddenNavigationTabs();
   const checklistSnapshots = useChecklistSnapshots(props.checklistEnvironmentIds);
+  const nextCheckByThreadKey = useThreadNextChecks(props.checklistEnvironmentIds);
   const feedEntries = useMemo(
     () =>
       deriveHomeSinceFeed({
@@ -390,6 +396,9 @@ export function HomeDashboardScreen(props: {
         row.waitingThread ? () => props.onOpenThread(row.waitingThread!) : undefined
       }
       now={now}
+      nextCheckText={
+        nextCheckByThreadKey.get(scopedThreadKey(row.thread.environmentId, row.thread.id)) ?? null
+      }
       actions={props.threadActions}
       reorder={props.pinReorder}
       snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
@@ -600,10 +609,10 @@ export function HomeDashboardScreen(props: {
                   <Text numberOfLines={1} className="min-w-0 shrink text-xs text-foreground-muted">
                     {group.hint}
                   </Text>
-                  {group.priority === "p2" ? (
+                  {group.rows.some((row) => isHomeAskMarkable(row.thread)) ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={gt`Mark all blocked asks as read`}
+                      accessibilityLabel={gt`Mark all as read`}
                       onPress={() =>
                         void props.onMarkAsksRead(
                           group.rows.map((row) => row.thread),
@@ -704,6 +713,8 @@ function HomeDashboardRow(props: {
   readonly onOpenPredecessor: (thread: EnvironmentThreadShell) => void;
   readonly onOpenWaitingThread?: () => void;
   readonly now: string;
+  /** "Next check 11:05 AM" from a scheduled task bound to this thread (D589); shown while idle. */
+  readonly nextCheckText: string | null;
   readonly actions: HomeThreadActions;
   readonly reorder: HomeThreadReorder;
   readonly snoozePresets: Parameters<typeof resolveThreadListSnoozePresets>[0]["presets"];
@@ -736,10 +747,13 @@ function HomeDashboardRow(props: {
   const pr = useThreadPr(thread);
   const acknowledgeWoke = useAcknowledgeThreadWoke(thread, props.wokeAt);
   // Working and waiting rows sit back, as in the Chats list.
-  const recede = shouldFadeThreadRow({
-    status: resolveThreadRowStatusDisplay(thread, props.wokeAt).status,
-    selected: props.selected,
-  });
+  const rowStatus = resolveThreadRowStatusDisplay(thread, props.wokeAt).status;
+  const recede = shouldFadeThreadRow({ status: rowStatus, selected: props.selected });
+  // Idle cards show their next scheduled check (D589) in the meta line; the status keeps its slot.
+  const nextCheckText =
+    props.nextCheckText !== null && props.block !== "needs" && statusShowsNextCheck(rowStatus)
+      ? props.nextCheckText
+      : null;
   const hasSeenDone =
     props.section === "done" &&
     thread.lastVisitedAt != null &&
@@ -863,7 +877,11 @@ function HomeDashboardRow(props: {
                 props.onOpen();
               }}
               // A read ask recedes like the other quiet rows.
-              style={recede || cardVariant === "read" ? { opacity: 0.55 } : undefined}
+              style={
+                recede || homeCardMarkAction(cardVariant) === "unread"
+                  ? { opacity: 0.55 }
+                  : undefined
+              }
               className={cn(
                 "gap-3 rounded-xl border px-3 py-3",
                 props.selected ? "border-transparent bg-thread-selected" : "border-border bg-card",
@@ -941,6 +959,22 @@ function HomeDashboardRow(props: {
                           type="monochrome"
                         />
                       ) : null}
+                      {nextCheckText === null ? null : (
+                        <ThreadNextCheck
+                          text={nextCheckText}
+                          textClassName={
+                            props.selected
+                              ? selectedThreadRowColors.mutedForegroundClassName
+                              : "text-foreground-muted"
+                          }
+                          iconTintClassName={
+                            props.selected
+                              ? selectedThreadRowColors.mutedIconTintClassName
+                              : "accent-icon-muted"
+                          }
+                          iconSize={11}
+                        />
+                      )}
                       <ThreadRowStatusBadge
                         thread={thread}
                         selected={props.selected}
@@ -972,7 +1006,7 @@ function HomeDashboardRow(props: {
                 {props.block === "needs" ? <HomeDashboardRequest thread={thread} /> : null}
                 {props.block === "needs" && thread.homeAskText ? (
                   <Text numberOfLines={2} className="text-sm font-medium text-foreground">
-                    {thread.homeAskText}
+                    {workflowInlinePlain(thread.homeAskText)}
                   </Text>
                 ) : null}
                 {props.section === "waiting" && props.waitingOn ? (
@@ -1036,6 +1070,14 @@ function HomeDashboardRow(props: {
                         >
                           <Text numberOfLines={1} className="text-xs text-foreground-muted">
                             {entry.text}
+                          </Text>
+                          <Text className="text-xs text-foreground-muted">
+                            {formatPredecessorTimeLabel(
+                              previous,
+                              props.now,
+                              undefined,
+                              resolveMessage,
+                            )}
                           </Text>
                         </Pressable>
                       );

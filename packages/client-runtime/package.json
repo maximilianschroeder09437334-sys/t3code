@@ -120,6 +120,10 @@
       "types": "./src/state/homeDashboard.ts",
       "default": "./src/state/homeDashboard.ts"
     },
+    "./state/threadHistoryTime": {
+      "types": "./src/state/threadHistoryTime.ts",
+      "default": "./src/state/threadHistoryTime.ts"
+    },
     "./state/homeOnePage": {
       "types": "./src/state/homeOnePage.ts",
       "default": "./src/state/homeOnePage.ts"
@@ -215,6 +219,10 @@
     "./scheduled-task-templates": {
       "types": "./src/scheduledTaskTemplates.ts",
       "default": "./src/scheduledTaskTemplates.ts"
+    },
+    "./scheduled-task-next-check": {
+      "types": "./src/scheduledTaskNextCheck.ts",
+      "default": "./src/scheduledTaskNextCheck.ts"
     },
     "./scheduled-task-time-zone": {
       "types": "./src/scheduledTaskTimeZone.ts",
@@ -683,6 +691,14 @@
     "./state/thread-undo": {
       "types": "./src/state/threadUndo.ts",
       "default": "./src/state/threadUndo.ts"
+    },
+    "./state/compute-claim": {
+      "types": "./src/state/computeClaim.ts",
+      "default": "./src/state/computeClaim.ts"
+    },
+    "./state/compute-claim-view": {
+      "types": "./src/state/computeClaimView.ts",
+      "default": "./src/state/computeClaimView.ts"
     },
     "./state/checklist": {
       "types": "./src/state/checklist.ts",

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
+import { scopedThreadKey } from "../environment/scoped.ts";
 import {
+  composerRedirectTarget,
   resolveChainPredecessorsByHeadKey,
   resolveLiveSuccessorsByThreadKey,
   resolveThreadPredecessors,
@@ -19,6 +21,24 @@ const shell = (id: string, overrides: Record<string, unknown> = {}) => ({
 });
 const supersededBy = (threadId: string) => ({
   supersededBy: { threadId: ThreadId.make(threadId) },
+});
+
+it("opens only the acknowledged destination while the original scoped thread is still shown", () => {
+  const from = { environmentId, threadId: ThreadId.make("old") };
+  const to = ThreadId.make("current");
+  const key = scopedThreadKey(from);
+  expect(composerRedirectTarget(from, to, key)).toEqual({ environmentId, threadId: to });
+  expect(composerRedirectTarget(from, undefined, key)).toBeNull();
+  expect(composerRedirectTarget(from, from.threadId, key)).toBeNull();
+  expect(composerRedirectTarget(from, to, null)).toBeNull();
+  expect(composerRedirectTarget(from, to, scopedThreadKey({ ...from, threadId: to }))).toBeNull();
+  expect(
+    composerRedirectTarget(
+      from,
+      to,
+      scopedThreadKey({ ...from, environmentId: EnvironmentId.make("remote") }),
+    ),
+  ).toBeNull();
 });
 
 describe("resolveLiveSuccessorsByThreadKey", () => {

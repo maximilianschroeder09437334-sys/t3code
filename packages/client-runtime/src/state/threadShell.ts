@@ -1014,7 +1014,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     const environments = Array.from(enabledEnvironmentIds(get(input.catalogValueAtom)));
     for (const environmentId of environments) {
       for (const thread of get(environmentThreadsAtom(environmentId))) {
-        const parent = thread.lineage.parentThreadId;
+        const parent = displayParentThreadId(thread);
         if (
           parent !== null &&
           (thread.lineage.relationshipToParent === "subagent" || thread.lineage.sideChat === true)

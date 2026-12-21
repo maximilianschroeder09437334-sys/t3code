@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/errors";
 import type {
   AuthBrowserSessionResult,
+  AuthClientBuild,
   AuthClientMetadata,
   AuthConnectDeviceRequest,
   AuthEnvironmentScope,
@@ -144,6 +145,7 @@ export interface ServerClientSessionRecord {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly method: ServerAuthSessionMethod;
   readonly client: AuthClientMetadata;
+  readonly build?: AuthClientBuild;
   readonly issuedAt: string;
   readonly expiresAt: string;
   readonly lastConnectedAt: string | null;

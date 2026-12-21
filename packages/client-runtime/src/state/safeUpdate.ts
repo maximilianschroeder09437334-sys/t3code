@@ -310,6 +310,8 @@ export interface InstalledApkBuild {
   readonly buildId: string;
   /** When the app was built, when known; an offer built before it is never newer. */
   readonly builtAt: string | null;
+  /** The build's own name, such as "i62", when the build embedded one. */
+  readonly buildLabel?: string | undefined;
 }
 
 export type ReadyApkModel =

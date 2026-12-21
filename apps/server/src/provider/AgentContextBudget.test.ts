@@ -23,6 +23,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
@@ -53,6 +54,7 @@ import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReac
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
+import * as SteerEnvelopes from "../orchestration-v2/SteerEnvelopes.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
@@ -323,6 +325,8 @@ const layerPeersAndHandoff = Layer.mergeAll(
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
+  Layer.provide(SteerEnvelopes.layer),
+  Layer.provide(SessionStore.layer),
   Layer.provide(layerPeersAndHandoff),
 );
 
@@ -366,6 +370,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           ["t3_background_wait", { "anthropic/alwaysLoad": true }],
           ["request_secret", { "anthropic/alwaysLoad": true }],
           ["send_to_user", { "anthropic/alwaysLoad": true }],
+          ["t3_verify_message", { "anthropic/alwaysLoad": true }],
         ]);
       }),
   );

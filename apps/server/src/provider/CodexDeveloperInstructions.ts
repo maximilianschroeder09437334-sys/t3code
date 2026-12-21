@@ -32,6 +32,12 @@ const toolInstructions = (tools: T3CodeToolAvailability): string =>
     .filter(Boolean)
     .join("\n\n");
 
+// D590: no Codex setting turns off only request_user_input_async (the model catalog adds it;
+// tools.experimental_request_user_input also drops the blocking survey), so this steers away
+// from it. The adapter's async-question handling stays for a model that still calls it.
+export const CODEX_QUESTION_INSTRUCTIONS =
+  "Questions for the user always use request_user_input, the interactive survey that waits for the answer. Never use request_user_input_async and never ask a question as plain chat text. If request_user_input is unavailable, keep the choice pending, continue the work that does not depend on it, and list the pending choice in your final report. Secrets and sign-ins still use request_secret.";
+
 export interface CodexRuntimeInfo {
   readonly agentFeedback?: AgentFeedbackMode;
   readonly model: string;
@@ -61,6 +67,7 @@ export function buildCodexAdditionalContext(
       kind: "application",
       value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
     },
+    t3_code_questions: { kind: "application", value: CODEX_QUESTION_INSTRUCTIONS },
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
 }

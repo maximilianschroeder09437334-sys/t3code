@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   displayParentThreadId,
   isListedThreadLineage,
+  type CommandId,
   type OrchestrationV2AppThread,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
@@ -294,6 +295,25 @@ export const SendOwnerFence = Context.Reference<SendOwnerFenceValue | undefined>
   "t3/orchestration-v2/SendOwnerFence",
   { defaultValue: () => undefined },
 );
+
+// The destination lock protects the head. Check the earlier hops in the same commit.
+export const ComposerRoute = Context.Reference<
+  | {
+      readonly commandId: CommandId;
+      readonly predecessors: ReadonlyArray<{
+        readonly threadId: ThreadId;
+        readonly sequence: number;
+      }>;
+    }
+  | undefined
+>("t3/orchestration-v2/ComposerRoute", { defaultValue: () => undefined });
+
+export function transferredTo(thread: OrchestrationV2AppThread) {
+  const transfer = thread.handoffTransfer;
+  return transfer?.state === "started" || transfer?.state === "released"
+    ? transfer.successorThreadId
+    : undefined;
+}
 
 export type ThreadTakeoverFailureCode =
   | TakeoverRejection["code"]

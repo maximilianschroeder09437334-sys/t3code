@@ -13,6 +13,7 @@ import {
   canonicalJsonDigest,
   type ChatAttachment,
   CommandId,
+  isCompactionCommandMessage,
   isDelegatedAppThread,
   isListedThreadLineage,
   isOrchestrationV2WorkActive,
@@ -602,6 +603,9 @@ export interface ThreadManagementServiceShape {
   readonly hasReceipt: (commandId: CommandId) => Effect.Effect<boolean>;
   /** Only accepted commands made a message and a run; dispatch replays a rejected one. */
   readonly hasAcceptedReceipt: (commandId: CommandId) => Effect.Effect<boolean>;
+  readonly messageReceiptThreadId: (
+    commandId: CommandId,
+  ) => Effect.Effect<ThreadId | undefined, Orchestrator.OrchestratorDispatchError>;
   readonly waitForThread: (
     input: ThreadManagementWaitInput,
   ) => Effect.Effect<ThreadManagementWaitResult, ThreadManagementError>;
@@ -1235,7 +1239,17 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
-    if (!missingSteeringTarget && dispatchMode.type !== "steer_active" && !holdWhileIdle) {
+    // A live steer, a receipt replay without a target turn and a compaction need no workspace.
+    if (
+      !missingSteeringTarget &&
+      dispatchMode.type !== "steer_active" &&
+      !holdWhileIdle &&
+      !isCompactionCommandMessage({
+        role: "user",
+        text: input.text,
+        attachments: input.attachments,
+      })
+    ) {
       yield* restoreWorktree();
     }
 
@@ -2797,6 +2811,23 @@ const make = Effect.gen(function* () {
     isProviderInstanceEnabledForProject,
     hasReceipt,
     hasAcceptedReceipt,
+    messageReceiptThreadId: Effect.fn("ThreadManagementService.messageReceiptThreadId")(
+      function* (commandId) {
+        const receipt = yield* receipts.getByCommandId(commandId).pipe(
+          Effect.mapError(
+            (cause) =>
+              new Orchestrator.OrchestratorDispatchError({
+                commandId,
+                commandType: "message.dispatch",
+                cause,
+              }),
+          ),
+        );
+        return Option.isSome(receipt) && receipt.value.commandType === "message.dispatch"
+          ? receipt.value.threadId
+          : undefined;
+      },
+    ),
     waitForThread,
     settleAfterRun,
     settleThread,

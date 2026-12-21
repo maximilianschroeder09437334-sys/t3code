@@ -64,6 +64,7 @@ import {
   type RpcScopeAuthorization,
   type ScheduledTaskListResult,
   WorkflowRequestError,
+  type AuthClientBuild,
   AuthSessionId,
   ClientConnectionMethod,
   ClientDeviceType,
@@ -333,6 +334,7 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as ChatUsage from "./usage/ChatUsage.ts";
 import * as UsageBudgetService from "./usage/UsageBudgetService.ts";
+import * as ComputeClaimService from "./computeClaim/ComputeClaimService.ts";
 import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
 import * as UsageResetPlanBoardPost from "./usage/ResetPlanBoardPost.ts";
 import * as UsageService from "./usage/UsageService.ts";
@@ -1475,6 +1477,28 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
     ...(hasOsMajorVersion ? { osMajorVersion, clientOsMajorVersion: osMajorVersion } : {}),
     ...(hasDeviceModel ? { deviceModel, clientDeviceModel: deviceModel } : {}),
     ...(isClientConnectionMethod(connectionMethod) ? { connectionMethod } : {}),
+  };
+}
+
+const MAX_CLIENT_BUILD_FIELD_LENGTH = 64;
+
+/** The build a connecting client reports; kept per session for Settings and agents, not analytics. */
+function readClientBuild(request: HttpServerRequest.HttpServerRequest): AuthClientBuild {
+  const url = requestUrl(request);
+  if (Option.isNone(url)) return {};
+  const read = (name: string) => {
+    const value = url.value.searchParams.get(name)?.trim() ?? "";
+    return value !== "" && value.length <= MAX_CLIENT_BUILD_FIELD_LENGTH ? value : undefined;
+  };
+  const appVersion = read("clientAppVersion");
+  const buildLabel = read("clientBuildLabel");
+  const buildId = read("clientBuildId");
+  const builtAt = read("clientBuiltAt");
+  return {
+    ...(appVersion === undefined ? {} : { appVersion }),
+    ...(buildLabel === undefined ? {} : { buildLabel }),
+    ...(buildId === undefined ? {} : { buildId }),
+    ...(builtAt === undefined ? {} : { builtAt }),
   };
 }
 
@@ -3302,7 +3326,13 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                   Effect.tap((result) =>
                     result.replayed ? Effect.void : recordClientCommandAnalytics(command),
                   ),
-                  Effect.map((result) => ({ sequence: result.sequence })),
+                  Effect.map((result) => ({
+                    sequence: result.sequence,
+                    ...("redirectedToThreadId" in result &&
+                    result.redirectedToThreadId !== undefined
+                      ? { redirectedToThreadId: result.redirectedToThreadId }
+                      : {}),
+                  })),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;
                     const detail = userFacingDispatchErrorMessage(cause);
@@ -3486,6 +3516,7 @@ const layerWsRpc = (
         const userInputDrafts = yield* UserInputDrafts.UserInputDrafts;
         const chatUsage = yield* ChatUsage.ChatUsage;
         const usageBudgets = yield* UsageBudgetService.UsageBudgetService;
+        const computeClaim = yield* ComputeClaimService.ComputeClaimService;
         const usageLimitHistory = yield* UsageLimitHistory.UsageLimitHistory;
         const safeUpdate = yield* Effect.serviceOption(SafeUpdateService.SafeUpdateService);
         const usage = yield* UsageService.UsageService;
@@ -5372,6 +5403,10 @@ const layerWsRpc = (
           [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
           [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
           [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
+          [WS_METHODS.subscribeComputeClaim]: (_input) => computeClaim.snapshots,
+          [WS_METHODS.computeClaimStop]: (input) => computeClaim.stop(input),
+          [WS_METHODS.computeClaimSetGaming]: (input) =>
+            computeClaim.setGaming(input).pipe(Effect.map(() => ({}))),
           [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
           [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
             Stream.callback<DiscoveredLocalServerList>((queue) =>
@@ -5531,7 +5566,7 @@ export const makeWsRoute = <E, R>(
         ),
       );
       return yield* Effect.acquireUseRelease(
-        sessions.markConnected(session.sessionId),
+        sessions.markConnected(session.sessionId, readClientBuild(request)),
         () =>
           Effect.raceFirst(
             framedRpcWebSocketHttpEffect,

@@ -7,13 +7,14 @@ import {
 } from "./models.ts";
 import { isShownUnderParent } from "./threadShell.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
+import { compareThreadsByHistory, relativeAge, sortThreadsByHistory } from "./threadHistoryTime.ts";
 import {
   resolveChainPredecessorsByHeadKey,
   resolveLiveSuccessorsByThreadKey,
 } from "./threadSupersession.ts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
 import { mSource, msg, type M } from "gt-i18n";
-import { isHomeAskRead } from "./homeOnePage.ts";
+import { isHomeAskRead, isHomeFinishedUnseen } from "./homeOnePage.ts";
 
 /** `wrapped`: done, nothing asked of Maxi and nothing pending; only Maxi settles it. */
 export type HomeDashboardSection = "needs" | "waiting" | "done" | "wrapped" | "running";
@@ -247,7 +248,8 @@ export function deriveHomeDashboardRows(input: {
       section: homeWrappedUpSection(thread, sectionFor(thread)),
       projectName: project?.title ?? "Unknown project",
       projectKey,
-      predecessors: [...chain, ...settledByTitle],
+      // D578: newest finish first across the chain and the workstream's settled threads.
+      predecessors: sortThreadsByHistory([...chain, ...settledByTitle]),
       ...(waitingOn ? { waitingOn } : {}),
       ...(waitingThread
         ? {
@@ -289,6 +291,11 @@ export function countHomeDashboardRows(
   for (const row of rows) {
     // An ask marked as read stays listed but quiet, so it does not count as needing you.
     if (row.section === "needs" && row.thread !== undefined && isHomeAskRead(row.thread)) continue;
+    // A reply already read sits under Wrapped up, so it counts there, not as new.
+    if (row.section === "done" && row.thread !== undefined && !isHomeFinishedUnseen(row.thread)) {
+      counts.wrapped += 1;
+      continue;
+    }
     counts[row.section] += 1;
   }
   return counts;
@@ -306,7 +313,7 @@ export function homeCountSegments(
     ...(waiting > 0
       ? [{ section: "waiting" as const, text: resolve(msg`${{ waiting }} waiting`) }]
       : []),
-    ...(done > 0 ? [{ section: "done" as const, text: resolve(msg`${{ done }} done`) }] : []),
+    ...(done > 0 ? [{ section: "done" as const, text: resolve(msg`${{ done }} new`) }] : []),
     ...(wrapped > 0
       ? [{ section: "wrapped" as const, text: resolve(msg`${{ wrapped }} wrapped up`) }]
       : []),
@@ -371,12 +378,10 @@ export function deriveHomeParkedThreads(input: {
   const at = (value: string | null | undefined) => Date.parse(value ?? "") || 0;
   return {
     snoozed: snoozed.sort((a, b) => at(a.snoozedUntil) - at(b.snoozedUntil)),
-    settled: settled.sort((a, b) => at(b.settledAt) - at(a.settledAt)),
+    // D578: newest real finish first; a later settle by triage does not move a thread up.
+    settled: settled.sort(compareThreadsByHistory),
     predecessorsByKey: new Map(
-      [...predecessorsByHead].map(([key, members]) => [
-        key,
-        [...members].sort((a, b) => activity(b) - activity(a)),
-      ]),
+      [...predecessorsByHead].map(([key, members]) => [key, sortThreadsByHistory(members)]),
     ),
   };
 }
@@ -392,14 +397,6 @@ export function homeSettledTotal(input: {
   readonly exhausted: boolean;
 }): number {
   return input.listed + (input.exhausted ? 0 : input.unloaded);
-}
-
-function relativeAge(ms: number): string {
-  const minutes = Math.max(0, Math.floor(ms / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
 }
 
 /** "until 14:30" (or "until Sat 14:30" on another day) for snoozed, "settled 3d ago" for settled. */

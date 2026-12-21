@@ -76,6 +76,7 @@ export * from "./workflow.ts";
 export * from "./worktreeMcp.ts";
 export * from "./resourceTelemetry.ts";
 export * from "./checklist.ts";
+export * from "./computeClaim.ts";
 export * from "./upstreamUpdates.ts";
 export * from "./safeUpdate.ts";
 export * from "./rpc.ts";

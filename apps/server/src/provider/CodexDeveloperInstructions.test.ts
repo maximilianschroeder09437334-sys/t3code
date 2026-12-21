@@ -27,4 +27,13 @@ describe("buildCodexAdditionalContext", () => {
       },
     );
   });
+
+  it("steers questions to the interactive survey with no plain-text fallback (D590)", () => {
+    const value = buildCodexAdditionalContext({ model: "custom-model" }, false).t3_code_questions
+      ?.value;
+    NodeAssert.ok(value?.includes("request_user_input, the interactive survey"));
+    NodeAssert.ok(value?.includes("Never use request_user_input_async"));
+    NodeAssert.ok(value?.includes("keep the choice pending"));
+    NodeAssert.ok(!value?.includes("ask in your reply"));
+  });
 });

@@ -410,7 +410,7 @@ it.effect("pushes one server-derived Needs you entry with the ask and thread tar
       yield* service.publishThread(threadId);
       yield* TestClock.adjust("1 second");
       test.thread.homeNeedsYou = true;
-      test.thread.homeAskText = "Review the new build";
+      test.thread.homeAskText = "Review the **new** [build](https://example.com)";
       test.thread.updatedAt = yield* DateTime.now;
       yield* service.publishThread(threadId);
       test.thread.homeAskText = "Updated wording while still needing Maxi";

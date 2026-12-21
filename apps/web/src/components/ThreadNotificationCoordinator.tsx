@@ -11,6 +11,7 @@ import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-al
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import { workflowInlinePlain } from "@t3tools/client-runtime/workflows";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
@@ -285,7 +286,9 @@ export function startThreadNotifications(
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
         description: reportNeedsYou
-          ? (state.raw.homeAskText ?? m(msg("Needs you")))
+          ? state.raw.homeAskText
+            ? workflowInlinePlain(state.raw.homeAskText)
+            : m(msg("Needs you"))
           : state.explicitPing
             ? `${thread.title}: ${state.raw.agentPing?.message ?? ""}`
             : kind === "completion"
@@ -330,7 +333,9 @@ export function startThreadNotifications(
     try {
       const notification = new Notification(title, {
         body: reportNeedsYou
-          ? (state.raw.homeAskText ?? m(msg("Needs you")))
+          ? state.raw.homeAskText
+            ? workflowInlinePlain(state.raw.homeAskText)
+            : m(msg("Needs you"))
           : state.explicitPing
             ? `${thread.title}: ${state.raw.agentPing?.message ?? ""}`
             : kind === "completion"

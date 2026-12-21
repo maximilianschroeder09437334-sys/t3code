@@ -3055,7 +3055,12 @@ it("focuses the secret input and respects owning-window text selection in a thre
     createPortal(
       <OwnerWindowContext value={popoutWindow}>
         <PortalContainerContext value={popoutWindow.document.body}>
-          <SecretRequestCard environmentId={ENVIRONMENT_ID} item={item} visibility="local" />
+          <SecretRequestCard
+            environmentId={ENVIRONMENT_ID}
+            item={item}
+            visibility="local"
+            threadRef={null}
+          />
         </PortalContainerContext>
       </OwnerWindowContext>,
       popoutWindow.document.body,
@@ -3124,7 +3129,12 @@ it("fills a secret request field that holds only whitespace from a composer past
   };
 
   await using _screen = await render(
-    <SecretRequestCard environmentId={ENVIRONMENT_ID} item={item} visibility="local" />,
+    <SecretRequestCard
+      environmentId={ENVIRONMENT_ID}
+      item={item}
+      visibility="local"
+      threadRef={null}
+    />,
     { router: false },
   );
 

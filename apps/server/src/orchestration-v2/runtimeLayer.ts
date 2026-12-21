@@ -38,6 +38,7 @@ import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ActivityLedger from "../activity/ActivityLedger.ts";
 import * as EventSink from "./EventSink.ts";
+import * as SteerEnvelopes from "./SteerEnvelopes.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -220,6 +221,8 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
 const layerProviderTurnControlServiceProvided = ProviderTurnControlService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      // Memoized by reference: the MCP server's t3_verify_message reads the same registry.
+      SteerEnvelopes.layer,
       layerEventSink,
       IdAllocator.layer,
       McpAppModelContext.layer,

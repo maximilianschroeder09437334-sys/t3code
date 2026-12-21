@@ -868,6 +868,7 @@
   "0fa16fcdb2476ac4": "Actualisation du statut de la gestion de versions",
   "0fa184e38ea1281b": "Le flux de l’appareil a échoué.",
   "0fa47bab705b125d": "Enregistré. Saisissez une nouvelle valeur pour la remplacer",
+  "0fa8e97e69fb59fd": [["done"], " new"],
   "0fbd3d602ac34d33": "Fournisseur",
   "0fc91263aa1e4422": "Le contenu partagé n’est plus disponible.",
   "0fcc836b691057f8": [
@@ -1240,6 +1241,7 @@
   ],
   "18040c4f55f3b533": "Version",
   "181a346ebbedf4a6": "Impossible d’avancer dans la liste. Réessayez.",
+  "181f8b07ca977417": ["Dernier message ", ["when"]],
   "182f9f0359f6e72d": [["denial"], " Changez le mode de ce fil pour continuer."],
   "18457433acb0b0d5": ["Réessayer ", ["host"]],
   "18472ab165b6dce3": ["Aucun fil ne correspond à « ", ["query"], " »."],
@@ -1497,6 +1499,7 @@
   "1bc077d73c9484de": "accès au navigateur",
   "1bc76534865951ed": "Ouvrez-le dans la visionneuse de fichiers, enregistrez-le ou ajoutez-le à la discussion.",
   "1bc98082547bea7b": "Ce fil est en cours. Interrompez-le d’abord, puis réessayez.",
+  "1bcad95d250e6021": "Clear earlier thread search",
   "1bd9dfcadea4c554": ["Exécution de ", ["groups"]],
   "1beaf4a85c14844b": "Code d’appairage",
   "1c044052eb832c83": ["Connectez-vous à ", ["product"], " pour connecter cet environnement."],
@@ -1997,6 +2000,7 @@
   "2376abb5040f2fe6": ["Dernières modifications récupérées sur ", ["branch"]],
   "23b9335e655cc1be": "Désarchiver",
   "23bf53d6d6f69a61": "Ajouter un filtre",
+  "23de04a3bc49bf31": ["Next check ", ["when"]],
   "23f502eecfad76da": "Fermer le filtre d’auteurs",
   "24072b0c95f5549b": [
     "Clonage de ",
@@ -3061,6 +3065,7 @@
   "3625049ca3119da9": "Skills",
   "3625dcd6c3fe7c45": "Aucune limite disponible",
   "362e364a5e90281f": "spacer",
+  "3630ec83f90a75a7": ["Yesterday ", ["clock"]],
   "3632732db1ce1416": [
     [
       "status",
@@ -4671,6 +4676,7 @@
     ["product"],
     ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
   ],
+  "529c1b535d4d01d6": "replied",
   "52ac6b901825e792": [["title"], " · Archivé"],
   "52b04d66bd3db5da": "T3 redémarre sur votre PC une fois que chaque fil a atteint un point de sauvegarde. On demande aux fils en cours combien de temps il leur faut, et les nouvelles exécutions sont retenues jusqu'à la fin de la mise à jour.",
   "52b49895273b823e": "Accès au microphone",
@@ -5097,6 +5103,7 @@
   "5b956d77fb395352": "à un point de sauvegarde",
   "5b9acf8a434c232e": "Enregistré de façon sécurisée et gardé privé",
   "5ba1a795e4ccbb92": "Impossible de déplacer le fil.",
+  "5ba6bf71d401acdc": ["Last active ", ["when"]],
   "5bc4fd28bc869955": "Impossible de renouveler l’URL",
   "5bc8a1e94c73fec7": [["preview"], ", échec de l’appel d’outil"],
   "5bd53cc3c8ecec50": "Chargement des environnements",
@@ -5341,6 +5348,7 @@
       }
     ]
   ],
+  "610d12012ef84333": [["when"], " (à l’instant)"],
   "6121a350c9f27859": "Reconnectez-vous pour fusionner.",
   "612d4933262f05d8": "Ouvre le fil. Balayez vers la gauche pour le clore.",
   "613383a88d730855": "Associer plusieurs environnements",
@@ -5768,6 +5776,7 @@
   "68a4c492229c25be": "Wrap to two lines",
   "68a6002c522ab033": ["Lecture d’un fichier +", ["count"], " autres"],
   "68b22e747355ffc4": ["Clonage de ", ["name"]],
+  "68bb651d72ee1cc4": ["Clos ", ["when"]],
   "68bbd009a6d1b2d9": "Arrêtée",
   "68c10cbbb0399ed2": [
     "Cet environnement exécute une ancienne version de ",
@@ -6090,6 +6099,7 @@
     ]
   ],
   "6cd19936ba9f9f89": "Relancer la dictée",
+  "6cd82d178109829d": "Snoozed indefinitely",
   "6cd96f5df77bdddd": "en dessous du rythme",
   "6ce488aca787e6c3": "Tickets associés vérifiés",
   "6d105eb6d0655ea7": [
@@ -6149,6 +6159,7 @@
     ]
   ],
   "6d63f6013a39f986": "Activité en cours des agents",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
   "6d9f3fb9c7f97392": [
     [
       "count",
@@ -6584,6 +6595,7 @@
   ],
   "74af5724665f324b": "Reporter",
   "74e399545dcd6c39": "Vendredi prochain",
+  "74f11ba9d3fa4351": ["Wakes ", ["when"]],
   "74f297a7ce3240b7": "Impossible d’annuler l’exécution",
   "74f2a3cac928b01b": "Tout afficher",
   "750644884d474a34": "Utilise le t3.json du dépôt, ou le checkout actuel.",
@@ -6996,6 +7008,7 @@
   ],
   "7a7ce201c35ad042": "Chargement du dossier du fil",
   "7a821793d52b4864": ["Libellés ", ["count"]],
+  "7a8443f452092c69": ["Finished ", ["when"]],
   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
   "7a871f89631f987e": "Créer un jeton",
   "7a9aecbb0df4bf6b": ["Déplacer ", ["item"], " vers ", ["line"]],
@@ -7271,7 +7284,6 @@
   "7fbd7ddab3647afc": ["Donner à ", ["app"], " l’accès à ", ["owner"]],
   "7fc0162beda1b257": "Marquez ce brouillon comme prêt pour la revue avant de le fusionner.",
   "7fc716a043339639": "Inspecter les diffs des tours",
-  "7fc89bebd8408247": [["done"], " terminés"],
   "7fc8f79fcdf6155a": ["↻ +", ["percent"], " % maintenant"],
   "7fc9b5db11995463": "Après le tour",
   "7fcd2323ff2d0db8": "Il est peut-être incomplet ou endommagé. Enregistrez le ZIP pour l’ouvrir dans une autre app.",
@@ -7812,6 +7824,7 @@
     ]
   ],
   "88cb06f3a469014e": "P1 · Vous interroge",
+  "88cb52f3ab0e4713": "No earlier thread matches",
   "88ce790ab2ad728f": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
   "88e62b27bfc8fb32": "brouillon",
   "88e63f144acff25e": "Arrêter la lecture",
@@ -8256,6 +8269,7 @@
   ],
   "8e6d1ce8c44ca156": "Développer les sous-tâches",
   "8e800a9dfe7f9487": "Clore",
+  "8e849cd0ae9c2891": [["when"], " (il y a ", ["age"], ")"],
   "8e87a705b94895b2": "En cours",
   "8e922e5211799412": ["Actions pour ", ["title"]],
   "8eb77e1d870796b9": "Citron vert",
@@ -8624,6 +8638,7 @@
   "9381c8db61c7b0d4": [["program"], " arrêté"],
   "9387a8d2fa579d7d": "Machine",
   "93ba9bd4e6aea7c1": "Vos modifications non enregistrées seront perdues.",
+  "93bdecf695fd2dc2": "Last active unknown",
   "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
   "93d59b8f1587be26": "Ce projet ne suit aucun dépôt",
   "93e4cb5e21ff0d3c": ["Monter ", ["tab"]],
@@ -9127,6 +9142,7 @@
   ],
   "99f461386ef60b26": "Preparing report…",
   "9a0dec0467a9d35e": ["Impossible de se connecter à ", ["target"], "."],
+  "9a10d7e3a3c8ae3d": ["Today ", ["clock"]],
   "9a26c77caf8469e4": "Aucun agent actif",
   "9a2772060dcbd67b": [
     [
@@ -9509,7 +9525,6 @@
   "9f8348a59b2613e2": "Configuration en arrière-plan",
   "9f88f92f3dc304d1": "suivi",
   "9f8dd2a1ed8088ef": ["Réordonner ", ["title"]],
-  "9f8fdeb58139055f": "Terminé, pas encore consulté",
   "9f93cd2411723c4a": "Appuyez longuement sur un fil. Choisissez « Plus » → « Ajouter au groupe » ou, s’il est déjà groupé, « Plus » → « Groupe ». Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "9fa1f2b28f48c18f": "Désactiver la fusion automatique ?",
   "9fb98cdaf4b1fde3": "Chargement de la vidéo",
@@ -10202,6 +10217,7 @@
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % restant"],
   "ab2bc227a65b87d3": "Choisissez un autre environnement ou créez une nouvelle tâche.",
   "ab3942bf93ba68fc": "Transcription",
+  "ab56caadff9f4d0f": "New reply",
   "ab5a84914ebe86c8": "Ce dépôt n’a aucun libellé",
   "ab5d0a2a8d3ae7e1": [
     [
@@ -10253,6 +10269,7 @@
   "ac0e7f48d9a9bd7e": "Reporter",
   "ac296deca15da9a3": ["Thème clair ", ["theme"]],
   "ac3738ed4aa2003c": "Actualisez la pile pour charger ses dernières révisions avant de fusionner.",
+  "ac5c4907df5df538": "Wakes: no time set",
   "ac651a03d06afa23": "Impossible de mettre à jour la clé d’API",
   "ac6e291d0364e865": ["Impossible de vérifier les versions (", ["status"], "). Réessayez."],
   "ac73cf5a2fe2e009": [["name"], " n’a presque plus d’espace disque"],
@@ -10808,6 +10825,7 @@
   "b554ce38015db36b": "L’environnement a rejeté la demande d’authentification.",
   "b55a208cde6310e5": [["host"], " n’a pas répondu à temps"],
   "b55a46e7bc8068f6": [["environment"], " ne partage pas son localhost"],
+  "b561a049f778be75": ["Handed off ", ["when"]],
   "b586099637c674fd": [
     [
       "status",
@@ -11312,6 +11330,7 @@
   "bf0454a93bc145ac": "Choisissez une date et une heure dans le futur.",
   "bf19826f81484328": "Inclure la conversation",
   "bf2f724f147bb77a": ["Installez Jujutsu avec ", ["command"], " ou depuis ", ["url"], "."],
+  "bf3103070140502b": "Find an earlier thread",
   "bf3283f05a785a2d": "Dossier",
   "bf66f2a6e7907771": "Pièces jointes",
   "bf71c45f4bc0373f": [["title"], " · Clos"],
@@ -12055,6 +12074,7 @@
     ["product"],
     " pour recevoir des notifications sur cet appareil."
   ],
+  "cd5add917b7e97f3": ["Tomorrow ", ["clock"]],
   "cd5b9b44450869c0": "Activer le retour à la ligne",
   "cd67e5a8864abc63": "Enregistrer le brouillon",
   "cd6d6c0e481568bc": "L’environnement n’a pas pu être mis à jour.",
@@ -13151,6 +13171,7 @@
   "dda9fdfd76d93cca": ["En cours depuis ", ["elapsed"], " s"],
   "ddb7e6f8ce99e657": "Seule une personne autorisée à exécuter des agents sur cette machine peut l'envoyer ou le refuser.",
   "ddc0929c7efc970d": "Redémarrer le tour",
+  "ddc36a5eb3e519a5": "Heure du dernier message inconnue",
   "ddec2a75ea2105f3": "Aucun widget pour l’instant.",
   "de082c52595ec918": "masquer les onglets",
   "de1ad9640b872c27": "Microphone intégré",
@@ -14224,8 +14245,8 @@
   "efecdbff3e0124d7": "Compacte d’abord",
   "f000b56920d8deae": "Démarrage",
   "f00677a25c67c859": "Annulée",
+  "f0109e2aa7ef87f9": ["Started ", ["when"]],
   "f014b8c4f111a8d0": "Impossible de modifier les libellés",
-  "f01b66211bbeb26b": "terminé",
   "f046283284b14165": "Ouvre les paramètres de l’environnement",
   "f060dfc4581205ca": "Images",
   "f063a3a6abaf3c2b": "Lister les pull requests",

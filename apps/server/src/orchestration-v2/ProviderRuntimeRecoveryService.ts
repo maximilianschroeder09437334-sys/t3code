@@ -40,7 +40,7 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
-import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
+import { isBufferedProviderNotification, isUnreadSteer } from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   endOrphanedNativeSubagent,
@@ -846,11 +846,11 @@ export const make = Effect.gen(function* () {
             // The orchestrator queues a steer the provider never reported reading. A context
             // notice steer is never queued, so it is cancelled here with its lost turn.
             !(
-              candidate.type === "user_message" &&
-              contextNoticeOfSteerMessage(candidate.messageId) === undefined &&
-              candidate.status === "pending" &&
-              (candidate.inputIntent === "steer" ||
-                candidate.inputIntent === "promoted_queued_to_steer")
+              isUnreadSteer(candidate) &&
+              !(
+                candidate.type === "user_message" &&
+                contextNoticeOfSteerMessage(candidate.messageId) !== undefined
+              )
             ) &&
             (candidate.status === "pending" ||
               candidate.status === "running" ||

@@ -807,10 +807,11 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     const LOCAL_MODEL = "localqwen/qwen";
     const fakeLauncher = (
       alive?: Ref.Ref<boolean>,
-      opts: { readonly hangRestart?: boolean } = {},
+      opts: { readonly hangRestart?: boolean; readonly healthUrl?: string | undefined } = {},
     ) =>
       Effect.gen(function* () {
         const calls = yield* Queue.unbounded<string>();
+        const checkedUrls: Array<string> = [];
         let acquires = 0;
         // A restart that never finishes until Stop aborts its wait.
         const untilAborted = (signal: AbortSignal) =>
@@ -836,11 +837,13 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
               ? undefined
               : {
                   interval: Duration.seconds(30),
-                  alive: Ref.get(alive),
+                  url: "healthUrl" in opts ? opts.healthUrl : "http://127.0.0.1:1/health",
+                  alive: (url) =>
+                    Effect.sync(() => checkedUrls.push(url)).pipe(Effect.andThen(Ref.get(alive))),
                   failedChecksBeforeRestart: 2,
                 },
         };
-        return { launcher, calls };
+        return { launcher, calls, checkedUrls };
       });
     const refused = {
       type: "session.status",
@@ -974,6 +977,38 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       }),
     );
 
+    it.effect("checks <provider baseURL>/models when no health URL is set", () =>
+      Effect.gen(function* () {
+        const alive = yield* Ref.make(true);
+        const { launcher, checkedUrls } = yield* fakeLauncher(alive, { healthUrl: undefined });
+        const { thread, push, promptIds } = yield* openHarness({
+          suffix: "local-derived-health",
+          model: LOCAL_MODEL,
+          localModelLauncher: launcher,
+          sdk: {
+            provider: {
+              list: async () =>
+                ok({
+                  all: [
+                    {
+                      id: "localqwen",
+                      options: { baseURL: "http://127.0.0.1:8081/v1/" },
+                      models: { qwen: { id: "qwen" } },
+                    },
+                  ],
+                }),
+            },
+          },
+        });
+        const turn = yield* thread.startTurn("hello");
+        yield* push(ev.user(promptIds[0]!), ev.status("busy"));
+        yield* TestClock.adjust("60 seconds");
+        assert.include(checkedUrls, "http://127.0.0.1:8081/v1/models");
+        yield* push(ev.status("idle"));
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      }),
+    );
+
     it.effect("leaves models the launcher does not serve alone", () =>
       Effect.gen(function* () {
         const { launcher, calls } = yield* fakeLauncher();
@@ -993,7 +1028,6 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
 
   it.effect.each([
     { launcher: "ready", mode: "0", output: "OK lease 1a2b3c4d" },
-    { launcher: "busy", mode: "2", output: "NO SLOT: all 1 slots in use: Pipeline (scan)." },
     { launcher: "broken", mode: "1", output: "server.json is missing" },
     { launcher: "stopped", mode: "0", output: "OK lease 5e6f7a8b" },
   ] as const)("starts a local model through its launcher when it is $launcher", (sample) =>
@@ -1065,13 +1099,12 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         return;
       }
       assert.equal(terminal.status, "failed");
-      assert.equal(
-        terminal.failure?.code,
-        sample.launcher === "busy" ? "waiting_for_compute" : "endpoint_unavailable",
-      );
+      assert.equal(terminal.failure?.code, "endpoint_unavailable");
       assert.include(terminal.failure?.message, sample.output);
     }),
   );
+
+  // A busy launcher (exit 2) keeps the turn waiting: localModelLauncher.test.ts covers it under TestClock.
 
   it.effect("keeps the local model lease when the next turn acquires before the release ends", () =>
     Effect.gen(function* () {

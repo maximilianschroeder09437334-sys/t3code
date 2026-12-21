@@ -19,6 +19,8 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import * as SessionStore from "../../../auth/SessionStore.ts";
+import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
@@ -145,6 +147,14 @@ const layerEnvironment = (
     Layer.provideMerge(
       Layer.mergeAll(
         layerSignIn,
+        SessionStore.layer.pipe(
+          Layer.provide(layerSupport),
+          Layer.provide(
+            Layer.succeed(Environment.ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(environmentId),
+            }),
+          ),
+        ),
         Layer.succeed(McpInvocationContext.McpInvocationContext, {
           environmentId,
           requestNamespace: "provider:preferences",
@@ -165,6 +175,41 @@ const layerEnvironment = (
     ),
   );
 };
+
+it.live("t3_environment_read tells an agent which build each phone runs", () =>
+  Effect.gen(function* () {
+    const sessions = yield* SessionStore.SessionStore;
+    const phone = yield* sessions.issue({
+      subject: "client",
+      method: "dpop-access-token",
+      client: { deviceType: "mobile", os: "Android", label: "T3 Code Mobile" },
+    });
+    yield* sessions.markConnected(phone.sessionId, {
+      appVersion: "2.2.9",
+      buildLabel: "i62",
+      buildId: "abc123",
+    });
+    const toolkit = yield* EnvironmentToolkit;
+    const result = yield* toolkit
+      .handle("t3_environment_read", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(result.at(-1)?.result).toMatchObject({
+      clientBuilds: {
+        offer: null,
+        clients: [
+          {
+            sessionId: phone.sessionId,
+            label: "T3 Code Mobile",
+            os: "Android",
+            connected: true,
+            build: { appVersion: "2.2.9", buildLabel: "i62", buildId: "abc123" },
+            freshness: "unknown",
+          },
+        ],
+      },
+    });
+  }).pipe(Effect.provide(layerEnvironment())),
+);
 
 it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
   const ref = SecretRef.make("secret-ref:linear");

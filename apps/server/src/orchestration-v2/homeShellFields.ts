@@ -113,13 +113,14 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
     askText !== null ||
     (request !== null && request.kind !== "auth_refresh") ||
     input.pendingGuestMessageCount > 0;
-  // A pending question, approval or guest ask is never markable, even next to a report's "Maxi:" step;
-  // a null key keeps push alerts and the P1 card live while it is open.
-  const hasOpenRequest =
-    (request !== null && request.kind !== "auth_refresh") ||
-    input.pendingGuestMessageCount > 0 ||
-    Boolean(input.pendingRequestAskText?.trim()) ||
-    Boolean(input.guestRequestAskText?.trim());
+  // Every ask is markable as read. An open request keys on its id and a guest ask on its count, so a
+  // new question or guest message makes the card (and its push) live again.
+  const askScope =
+    request !== null && request.kind !== "auth_refresh"
+      ? `request-${request.id}`
+      : input.pendingGuestMessageCount > 0 || Boolean(input.guestRequestAskText?.trim())
+        ? `guest-${input.pendingGuestMessageCount}`
+        : (input.reportRunId ?? null);
   const waitingOnChild = (input.pendingBackgroundTasks ?? []).some(
     (task) => task.kind === "subagent" && task.awaited === true && task.childThreadId != null,
   );
@@ -158,11 +159,7 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
               : null,
     homeNeedsYou: needsYou,
     homeAskText: askText,
-    // Only a report's "Maxi:" step is markable as read; questions, approvals and the like never are.
-    homeAskKey:
-      reportAsk === null || hasOpenRequest
-        ? null
-        : homeAskKeyOf(input.reportRunId ?? null, reportAsk),
+    homeAskKey: askText === null ? null : homeAskKeyOf(askScope, askText),
     homeDoneText: doneText,
     homeHandedOff: input.handedOff,
     homeDashboardSection: section,

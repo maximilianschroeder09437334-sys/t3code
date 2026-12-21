@@ -5,6 +5,7 @@ import {
   turnItemFoldReplyEntry,
   type TurnFoldReplyEntry,
 } from "@t3tools/client-runtime/turn-fold-replies";
+import { isStaleCarriedSubagent } from "@t3tools/client-runtime/state/threadHistoryTime";
 import {
   worktreeSetupAgentStarted,
   worktreeSetupSettledTurn,
@@ -2119,12 +2120,20 @@ export function deriveMessagesTimelineRows(
     const running: string[] = [];
     const settled: string[] = [];
     const items: Array<OrchestrationV2ProjectedTurnItem["item"]> = [];
+    // Children carried over at a takeover that ended long before it (D579): fold only.
+    const stale: string[] = [];
     for (const entry of group.entries) {
       if (entry.kind !== "event" || entry.projectedItem.item.type !== "subagent") continue;
       const item = entry.projectedItem.item;
       agentIds.push(entry.id);
       items.push(item);
       const isLive = isLiveSubagentTurnItem(item);
+      if (isStaleCarriedSubagent(item)) {
+        if (!collapsedEntryIds.has(entry.id) && !collapsedSupersededEntryIds.has(entry.id)) {
+          stale.push(entry.id);
+        }
+        continue;
+      }
       if (
         item.status === "failed" ||
         item.status === "waiting" ||
@@ -2144,11 +2153,14 @@ export function deriveMessagesTimelineRows(
     const agents = { running: countLiveSubagentTurnItems(items) };
     if (active) workingAgents = { ...agents, groupId, expanded: !collapsed };
     else agentsByRun.set(runId, agents);
-    const count = running.length + settled.length - INLINE_AGENT_LIMIT;
+    const fresh = [...running, ...settled];
+    const inline = Math.min(fresh.length, INLINE_AGENT_LIMIT);
+    const routine = [...fresh, ...stale];
+    const count = routine.length - inline;
     const listId = `agents:${runId}`;
     const expanded = input.expandedWorkGroupIds?.has(listId) ?? false;
     if (collapsed || (count > 0 && !expanded)) {
-      for (const id of [...running, ...settled].slice(collapsed ? 0 : INLINE_AGENT_LIMIT)) {
+      for (const id of routine.slice(collapsed ? 0 : inline)) {
         collapsedEntryIds.add(id);
       }
     }

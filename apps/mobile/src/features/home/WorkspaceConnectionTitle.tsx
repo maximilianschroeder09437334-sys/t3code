@@ -1,6 +1,5 @@
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { Animated, Platform, Pressable, View } from "react-native";
-import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -9,7 +8,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
 import { useDeadlinePassed } from "../../lib/clock";
-import { syncingThreadsEnvironmentIdsAtom } from "../../state/threads";
 import { useWorkspaceState } from "../../state/workspace";
 import {
   workspaceConnectionStatusPresentation,
@@ -35,9 +33,10 @@ const ConnectionStatusContext = createContext<ConnectionStatus | null>(null);
 export function WorkspaceConnectionStatusProvider(props: { readonly children: ReactNode }) {
   const { state } = useWorkspaceState();
   const m = useMessages();
-  // The syncing set is already delayed, so it shows without the delay below.
-  const syncingRows = useAtomValue(syncingThreadsEnvironmentIdsAtom).size > 0;
-  const presentation = workspaceConnectionStatusPresentation(state, m, syncingRows);
+  // Rows that are checking in keep their own sync symbol, but the header does not show
+  // "Syncing threads..." for them: that kept it up 1-6 s past the moment the workspace was
+  // usable on a cold open.
+  const presentation = workspaceConnectionStatusPresentation(state, m);
   const hasStatus = presentation !== null;
   // When the current status run began; a gap in the status restarts the delay.
   const [statusSince, setStatusSince] = useState(() => (hasStatus ? Date.now() : null));

@@ -4034,7 +4034,6 @@
     },
     "에서 가져올 수 없습니다"
   ],
-  "2edaf7d9144bd038": "개가 확인 이후 완료됨",
   "2ee1dc9bd13ec6e7": [
     {
       "i": 1,
@@ -4423,7 +4422,6 @@
     },
     "에서 링크를 만드세요: 설정 → 공유 및 액세스 → 승인된 클라이언트 → 링크 만들기. 그런 다음 여기에 코드를 붙여 넣으세요."
   ],
-  "3289313a9cc92802": "완료",
   "328b1e587f408f21": [
     [
       "count",
@@ -11765,7 +11763,6 @@
   "7fb7c49543b38696": "예: Sentry 이슈 확인",
   "7fb7ec3e37bcad13": "저장하지 못했습니다. 다시 시도하세요.",
   "7fb949a3145125c8": "페어링 중…",
-  "7fc89bebd8408247": [["done"], "개 완료"],
   "7fd226b539c077b0": "접근성 데이터",
   "7fd44b542a653a6b": "다크",
   "7fd508716da071e1": "유휴 스레드 압축",
@@ -14558,7 +14555,6 @@
   "9f8126ae246984b2": "에이전트 세션이 다시 시작됩니다",
   "9f8126f4ba0d14c7": "사용 안 함",
   "9f8cb9c969a72070": "스냅샷 복사",
-  "9f8fdeb58139055f": "완료, 아직 안 봄",
   "9fa4d45e31fe286c": "이 환경의 새 에이전트 세션이 로컬 및 원격 기기를 시작하고 제어하도록 허용하며, 필요한 도구는 자동으로 설정됩니다.",
   "9fa58f15744d91b3": "파일을 가져올 수 없습니다. 연결을 확인하고 다시 시도하세요.",
   "9fab133b45263f32": [
@@ -22048,7 +22044,6 @@
   "f008cbebd1e81691": [["name"], " 실행"],
   "f013457581cc40f2": "로그아웃했다가 다시 로그인하기를 기다리는 중입니다.",
   "f01602eaa3509e7f": "인수",
-  "f01b66211bbeb26b": "완료",
   "f028016069ad2196": "이 변경 사항을 불러올 수 없습니다.",
   "f02a7d2cb457ef60": "브랜치 이름 복사됨",
   "f02a82691ebf5309": [["name"], "의 소스 보기"],
@@ -23384,5 +23379,82 @@
     " 설명"
   ],
   "fff4e0dabbb7668d": "그룹에 새 스레드",
-  "fffe0c4762768026": "모두 재설정"
+  "fffe0c4762768026": "모두 재설정",
+  "80999e0fd8f4d26a": ["자동 다시 알림 · 다시 알림 설정 ", ["time"]],
+  "f49fb5a2621958d0": [
+    "Runs another ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (until",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "500379eb4911edd9": "The running claim finishes, nothing new starts until you switch this off.",
+  "ac5c4907df5df538": "Wakes: no time set",
+  "90a28c38aabfba13": "Stop now",
+  "b54001ddbffde0fa": "No compute (gaming)",
+  "bf3103070140502b": "Find an earlier thread",
+  "68bb651d72ee1cc4": [["when"], "에 정리됨"],
+  "88cb52f3ab0e4713": "No earlier thread matches",
+  "b3e9d400dba5679d": [["count"], " queued after it: ", ["names"]],
+  "0be713e361923277": "Gaming",
+  "529c1b535d4d01d6": "replied",
+  "56b6dd6ff3969500": "New reply",
+  "5ba6bf71d401acdc": ["Last active ", ["when"]],
+  "fe498407afe06c17": "The running claim finishes, then nothing new starts. Pick how long:",
+  "f0109e2aa7ef87f9": ["Started ", ["when"]],
+  "8e849cd0ae9c2891": [["when"], " (", ["age"], " 전)"],
+  "b561a049f778be75": ["Handed off ", ["when"]],
+  "23de04a3bc49bf31": ["Next check ", ["when"]],
+  "6cd82d178109829d": "Snoozed indefinitely",
+  "59f4fc47a5e8f97e": "자동 다시 알림",
+  "8d154763df8137f1": [
+    "Compute claim: ",
+    ["owner"],
+    ", ",
+    ["left"],
+    " left, ",
+    ["count"],
+    " queued"
+  ],
+  "a98b7eb2680a0457": ["The running claim finishes, nothing new starts until ", ["time"], "."],
+  "a64348b8c7b97d6e": "자동",
+  "f789ce6d42075a94": "Compute is free",
+  "182a6763d60fbd98": "The claiming thread and every queued thread get a message. New claims wait at least 30 minutes.",
+  "f0ea66d7bb7437cf": "No compute (gaming)",
+  "0bc3ff4e9c1dbf2b": "new",
+  "ab56caadff9f4d0f": "New reply",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
+  "0fac2cdab4a6e2ee": "자동",
+  "b6ea58668f6f63ae": [["hours"], " h"],
+  "ddc36a5eb3e519a5": "마지막 메시지 시간 알 수 없음",
+  "610d12012ef84333": [["when"], " (방금)"],
+  "cd5add917b7e97f3": ["Tomorrow ", ["clock"]],
+  "9a10d7e3a3c8ae3d": ["Today ", ["clock"]],
+  "93bdecf695fd2dc2": "Last active unknown",
+  "8e241a572fc74a9f": "new since you looked",
+  "0fa8e97e69fb59fd": [["done"], " new"],
+  "6c10426e9cde6be6": "Stop after next save point",
+  "7a8443f452092c69": ["Finished ", ["when"]],
+  "415f432b64252a5e": "Nothing queued after it",
+  "41eaf7b50f0c6330": "Compute blocked for gaming",
+  "d3ce3ff2c3b40172": "Compute is free right now.",
+  "a9698de42d495de6": [
+    "Stop sent. New claims start no earlier than",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3630ec83f90a75a7": ["Yesterday ", ["clock"]],
+  "181f8b07ca977417": ["마지막 메시지 ", ["when"]],
+  "74f11ba9d3fa4351": ["Wakes ", ["when"]]
 }

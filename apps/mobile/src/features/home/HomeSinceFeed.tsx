@@ -19,8 +19,8 @@ const KIND_STYLE: Record<
 > = {
   finished: {
     icon: "checkmark.circle",
-    tint: "accent-adaptive-emerald-600-400",
-    text: "text-adaptive-emerald-600-400",
+    tint: "accent-foreground-muted",
+    text: "text-foreground-muted",
   },
   merged: {
     icon: PullRequestGlyph.merged,

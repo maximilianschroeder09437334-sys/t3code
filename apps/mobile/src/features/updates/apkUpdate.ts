@@ -8,11 +8,18 @@ export const APK_MIME_TYPE = "application/vnd.android.package-archive";
 /** The build id the Maxi Android build embeds (app.config.ts `extra`); other builds have none. */
 export function parseInstalledApkBuild(extra: unknown): InstalledApkBuild | null {
   if (typeof extra !== "object" || extra === null) return null;
-  const { apkBuildId, apkBuiltAt } = extra as { apkBuildId?: unknown; apkBuiltAt?: unknown };
+  const { apkBuildId, apkBuiltAt, apkBuildLabel } = extra as {
+    apkBuildId?: unknown;
+    apkBuiltAt?: unknown;
+    apkBuildLabel?: unknown;
+  };
   if (typeof apkBuildId !== "string" || apkBuildId === "") return null;
   return {
     buildId: apkBuildId,
     builtAt: typeof apkBuiltAt === "string" && apkBuiltAt !== "" ? apkBuiltAt : null,
+    ...(typeof apkBuildLabel === "string" && apkBuildLabel !== ""
+      ? { buildLabel: apkBuildLabel }
+      : {}),
   };
 }
 

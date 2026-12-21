@@ -1,9 +1,15 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import { statusShowsNextCheck } from "@t3tools/client-runtime/scheduled-task-next-check";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import { workflowOneLine } from "@t3tools/client-runtime/workflows";
+import { workflowInlinePlain, workflowOneLine } from "@t3tools/client-runtime/workflows";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
@@ -20,7 +26,9 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  CalendarClockIcon,
   CircleCheckIcon,
+  MessageSquareDotIcon,
   CircleStopIcon,
   Clock3Icon,
   FolderIcon,
@@ -43,6 +51,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { formatPredecessorTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
 import { cn } from "../../lib/utils";
 import { sortScopedProjectsForSidebar, resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { useDelegatedUnderParent, useProjects, useVisibleThreadShells } from "../../state/entities";
@@ -111,13 +120,15 @@ import {
   type HomeSection,
 } from "./Home.logic";
 import ChatView from "../ChatView";
+import { useClientSettings } from "../../hooks/useSettings";
+import { useThreadNextChecks } from "../sidebar/useThreadNextChecks";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { T, Var, useGT, useMessages } from "gt-react";
 
 const sectionColors: Record<HomeSection, string> = {
   needs: "text-warning-foreground",
   waiting: "text-muted-foreground",
-  done: "text-success",
+  done: "text-foreground",
   wrapped: "text-muted-foreground",
   running: "text-info-foreground",
 };
@@ -350,6 +361,13 @@ export function HomeView() {
       ? []
       : selectedPillProjects.map((project) => project.title);
   const checklistEnvironmentIds = [...new Set(environments.map((entry) => entry.environmentId))];
+  const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const nextCheckByThreadKey = useThreadNextChecks({
+    environmentIds: checklistEnvironmentIds,
+    now,
+    timestampFormat,
+    resolve: resolveMessage,
+  });
   const otherRowsCount = rows.filter((row) => rowProjectKey(row) === OTHER_PROJECTS_KEY).length;
   const onePageRows = (section: HomeOnePageSection) =>
     visible.filter((row) => homeOnePageSection(row) === section);
@@ -405,6 +423,11 @@ export function HomeView() {
         itemKey={key}
         row={row}
         now={now}
+        nextCheckText={
+          nextCheckByThreadKey.get(
+            scopedThreadKey(scopeThreadRef(row.thread.environmentId, row.thread.id)),
+          ) ?? null
+        }
         subagentTitle={homeWaitingOnSubagentTitle(row.thread, threadTitles)}
         projectLabel={row.projectName}
         providerIcon={
@@ -532,7 +555,7 @@ export function HomeView() {
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                <HomeCountSummary counts={counts} doneLabel={gt`done since you looked`} />
+                <HomeCountSummary counts={counts} doneLabel={gt`new since you looked`} />
               </p>
             </div>
             <label className="flex h-8 w-full max-w-58 items-center gap-2 rounded-lg border border-border/70 bg-background px-2.5 text-sm text-muted-foreground focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring sm:w-58">
@@ -605,13 +628,16 @@ export function HomeView() {
                   const age = Math.max(
                     ...group.rows.map((row) => homeDurationMinutes(row.thread, now, row.wait)),
                   );
+                  const markableRows = group.rows.filter((row) => isHomeAskMarkable(row.thread));
                   return (
                     <div key={group.priority} data-home-priority={group.priority}>
-                      <div className="mb-1.5 flex min-h-6 items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
+                      <div className="mb-1.5 flex min-h-6 flex-wrap items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
                         <span className="shrink-0 rounded-full border border-warning/32 bg-warning-surface px-2 py-0.5 text-2xs font-semibold text-warning-foreground">
                           {group.label}
                         </span>
-                        <span className="truncate">{group.hint}</span>
+                        <span className="min-w-0 flex-1 basis-0 truncate max-sm:hidden">
+                          {group.hint}
+                        </span>
                         {group.rows.length >= 2 ? (
                           <span className="ml-auto shrink-0 tabular-nums">
                             <T>
@@ -619,12 +645,16 @@ export function HomeView() {
                             </T>
                           </span>
                         ) : null}
-                        {group.priority === "p2" && group.rows.length >= 1 ? (
+                        {markableRows.length >= 1 ? (
                           <Button
                             size="xs"
                             variant="ghost"
-                            className={group.rows.length >= 2 ? "shrink-0" : "ml-auto shrink-0"}
-                            onClick={() => markAsksRead(group.rows)}
+                            className={
+                              group.rows.length >= 2
+                                ? "shrink-0 max-sm:ml-auto"
+                                : "ml-auto shrink-0"
+                            }
+                            onClick={() => markAsksRead(markableRows)}
                           >
                             <T>Mark all as read</T>
                           </Button>
@@ -665,8 +695,8 @@ export function HomeView() {
           ) : null}
           {renderBlock({
             section: "finished",
-            label: gt`Finished, not looked at`,
-            color: "text-success",
+            label: gt`New replies, not looked at`,
+            color: "text-foreground",
           })}
           <HomeSinceFeed
             entries={feedEntries}
@@ -777,6 +807,7 @@ function HomeRowCard({
   itemKey,
   row,
   now,
+  nextCheckText,
   subagentTitle,
   projectLabel,
   providerIcon,
@@ -792,6 +823,8 @@ function HomeRowCard({
   markRead?: ((row: HomeRow) => void) | undefined;
   markUnread?: ((row: HomeRow) => void) | undefined;
   now: string;
+  /** "Next check 11:05 AM" from a scheduled task bound to this thread (D589); shown while idle. */
+  nextCheckText: string | null;
   /** The subagent this thread waits on, when no resolved wait names a target. */
   subagentTitle: string | null;
   projectLabel: string;
@@ -826,17 +859,24 @@ function HomeRowCard({
                   Date.parse(thread.lastVisitedAt) >=
                     Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt))
               ? "text-muted-foreground"
-              : "text-success";
+              : "text-foreground";
   const TimeIcon = waiting
     ? WaitingStatusIcon
     : row.section === "needs"
       ? Clock3Icon
       : stopped || status === "failed"
         ? CircleStopIcon
-        : row.section === "done" || row.section === "wrapped"
+        : row.section === "wrapped"
           ? CircleCheckIcon
-          : LoaderCircleIcon;
+          : row.section === "done"
+            ? MessageSquareDotIcon
+            : LoaderCircleIcon;
   const heldLabel = threadHeldLabel(thread);
+  // Idle cards show their next scheduled check (D589) beside the summary; the time keeps its slot.
+  const shownNextCheck =
+    nextCheckText !== null && row.section !== "needs" && statusShowsNextCheck(status)
+      ? nextCheckText
+      : null;
   const title = thread.title || "New thread";
   const stepProgress = row.section === "running" ? homeStepProgress(thread) : null;
   const contextLabel = stepProgress === null ? null : homeContextLabel(thread);
@@ -860,7 +900,7 @@ function HomeRowCard({
   const time = (
     <span className={cn("flex shrink-0 items-center gap-1.5 text-xs tabular-nums", timeColor)}>
       <TimeIcon className="size-3.5" aria-hidden="true" />
-      {formatHomeTimeLabel(thread, now, undefined, row.wait)}
+      {formatHomeTimeLabel(thread, now, undefined, row.wait, row.section)}
     </span>
   );
 
@@ -903,6 +943,7 @@ function HomeRowCard({
             thread={thread}
             askText={thread.homeAskText}
             onOpen={() => onOpen(thread)}
+            onSettle={onSettle}
             onMarkRead={markRead ? () => markRead(row) : undefined}
             onMarkUnread={markUnread ? () => markUnread(row) : undefined}
             expanded={expanded}
@@ -981,6 +1022,15 @@ function HomeRowCard({
                 {summary}
               </span>
             )}
+            {shownNextCheck === null ? null : (
+              <span
+                data-next-check=""
+                className="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground"
+              >
+                <CalendarClockIcon className="size-3" aria-hidden="true" />
+                {shownNextCheck}
+              </span>
+            )}
             {contextLabel ? (
               <span
                 aria-label={gt`Context ${{ homeContextTokens: formatHomeContextTokens(thread.homeContextTokens ?? 0) }} tokens`}
@@ -1009,21 +1059,31 @@ function HomeRowCard({
         <ul className="mt-2 space-y-0.5 border-t border-border/70 pt-2 text-xs text-muted-foreground">
           {row.predecessors.map((previous) => {
             const entry = homeChainEntryLabel(previous, resolveMessage);
+            const when = formatPredecessorTimeLabel(previous, now, undefined, resolveMessage);
             return (
               <li key={previous.id}>
                 <button
                   type="button"
-                  className="py-0.5 text-left hover:text-foreground"
+                  className="block w-full py-0.5 text-left hover:text-foreground"
                   onClick={() => onOpen(previous)}
                 >
-                  {entry.finishing ? (
-                    <span className="inline-flex items-center gap-1">
-                      <LoaderCircleIcon className="size-3" aria-hidden="true" />
-                      {entry.text}
-                    </span>
-                  ) : (
-                    <>{entry.text}</>
-                  )}
+                  <span className="block truncate">
+                    {entry.finishing ? (
+                      <span className="inline-flex items-center gap-1">
+                        <LoaderCircleIcon className="size-3" aria-hidden="true" />
+                        {entry.text}
+                      </span>
+                    ) : (
+                      <>{entry.text}</>
+                    )}
+                  </span>
+
+                  <span
+                    className="block whitespace-pre-line tabular-nums text-muted-foreground/70"
+                    data-testid="home-chain-time"
+                  >
+                    {when}
+                  </span>
                 </button>
               </li>
             );
@@ -1214,6 +1274,7 @@ function HomeNeedsPanel({
   thread,
   askText,
   onOpen,
+  onSettle,
   onMarkRead,
   onMarkUnread,
   expanded,
@@ -1222,7 +1283,9 @@ function HomeNeedsPanel({
   thread: EnvironmentThreadShell;
   askText?: string | null | undefined;
   onOpen: () => void;
-  /** Set only for a "Blocked on your step" ask that is still unread. */
+  /** Offered on text asks only; live approvals and questions settle by being answered. */
+  onSettle: () => void;
+  /** Set for any keyed ask that is still unread. */
   onMarkRead?: (() => void) | undefined;
   /** Set only for a read ask in the Read row. */
   onMarkUnread?: (() => void) | undefined;
@@ -1381,7 +1444,13 @@ function HomeNeedsPanel({
           >
             <T>Reject</T>
           </Button>
-          <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />
+          <HomeCardActions
+            variant="ask"
+            threadRef={ref}
+            onOpen={onOpen}
+            {...(onMarkRead ? { onMarkRead } : {})}
+            {...(onMarkUnread ? { onMarkUnread } : {})}
+          />
           {detailsToggle}
         </div>
         {rejecting ? (
@@ -1417,7 +1486,13 @@ function HomeNeedsPanel({
       userInput.questions.length === 1 && userInput.questions[0]?.multiSelect !== true;
     const actions = (
       <>
-        <HomeCardActions variant="ask" threadRef={ref} onOpen={onOpen} />
+        <HomeCardActions
+          variant="ask"
+          threadRef={ref}
+          onOpen={onOpen}
+          {...(onMarkRead ? { onMarkRead } : {})}
+          {...(onMarkUnread ? { onMarkUnread } : {})}
+        />
         {detailsToggle}
       </>
     );
@@ -1554,12 +1629,15 @@ function HomeNeedsPanel({
     <div className="mt-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="min-w-0 flex-1 text-base font-semibold leading-6 text-foreground @max-[40rem]:basis-full">
-          {askText ?? thread.pendingSubagentRequest ?? gt`Waiting for your response`}
+          {(askText ? workflowInlinePlain(askText) : null) ??
+            thread.pendingSubagentRequest ??
+            gt`Waiting for your response`}
         </span>
         <HomeCardActions
           variant="ask"
           threadRef={ref}
           onOpen={onOpen}
+          onSettle={onSettle}
           {...(onMarkRead ? { onMarkRead } : {})}
           {...(onMarkUnread ? { onMarkUnread } : {})}
         />
@@ -1594,8 +1672,9 @@ export function HomeSidebarLink({
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold">Home</span>
         <span className="mt-1 block truncate text-xs text-muted-foreground">
-          {counts.needs + counts.done + counts.wrapped + counts.running > 0 ? (
-            <HomeCountSummary counts={{ ...counts, waiting: 0 }} doneLabel={gt`done`} />
+          {/* The card shows only what wants a look; waiting and wrapped-up work stay on Home. */}
+          {counts.needs + counts.done + counts.running > 0 ? (
+            <HomeCountSummary counts={{ ...counts, waiting: 0, wrapped: 0 }} doneLabel={gt`new`} />
           ) : (
             gt`All clear`
           )}

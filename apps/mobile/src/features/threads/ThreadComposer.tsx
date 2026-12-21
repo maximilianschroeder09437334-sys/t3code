@@ -719,7 +719,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     ? survey.actionEnabled && !isSubmissionLocked && pendingPastedTextAttachmentCount === 0
     : canSendAfterDictation && hasContent && !isSubmissionLocked;
   const canTapSend =
-    isRecordingDictation && !survey ? canSendAfterDictation && !voiceInput.sendPending : canSend;
+    isRecordingDictation && !survey
+      ? canSendAfterDictation && pendingNativeImageCount === 0 && !voiceInput.sendPending
+      : canSend;
 
   // A pending sheet presentation or focus restore has no composer left to act on.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount

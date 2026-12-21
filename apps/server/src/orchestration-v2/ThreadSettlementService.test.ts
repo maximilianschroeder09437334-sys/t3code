@@ -8,6 +8,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 
 import type * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
@@ -162,6 +163,25 @@ describe("isAutoSettlementCandidate", () => {
     expect(
       ThreadSettlementService.isSnoozed(shell({ ...snoozed, snoozedUntil: at(-1) }), NOW_MS),
     ).toBe(false);
+  });
+});
+
+describe("auto snooze", () => {
+  it("ends at a run completed after the snooze, and a plain indefinite snooze does not", () => {
+    const auto = shell({
+      snoozedUntil: DateTime.makeUnsafe(AUTO_SNOOZE_UNTIL),
+      snoozedAt: at(-60 * 60 * 1_000),
+      latestRunCompletedAt: at(-2 * 60 * 60 * 1_000),
+    });
+    expect(ThreadSettlementService.isSnoozed(auto, NOW_MS)).toBe(true);
+    const replied = { ...auto, latestRunCompletedAt: at(-30 * 60 * 1_000) };
+    expect(ThreadSettlementService.isSnoozed(replied, NOW_MS)).toBe(false);
+    expect(
+      ThreadSettlementService.isSnoozed(
+        { ...replied, snoozedUntil: DateTime.makeUnsafe("9999-12-31T23:59:59.000Z") },
+        NOW_MS,
+      ),
+    ).toBe(true);
   });
 });
 

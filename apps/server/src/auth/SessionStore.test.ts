@@ -116,6 +116,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
+  it.effect("keeps the build a client reports, also after it disconnects", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const client = yield* sessions.issue(relaySessionInput);
+      const before = (yield* sessions.listActive()).find(
+        (session) => session.sessionId === client.sessionId,
+      );
+      expect(before?.build).toBeUndefined();
+      yield* sessions.markConnected(client.sessionId, {
+        appVersion: "2.2.9",
+        buildLabel: "i62",
+        buildId: "abc123",
+      });
+      const connected = (yield* sessions.listActive()).find(
+        (session) => session.sessionId === client.sessionId,
+      );
+      expect(connected).toMatchObject({
+        connected: true,
+        build: { appVersion: "2.2.9", buildLabel: "i62", buildId: "abc123" },
+      });
+      yield* sessions.markDisconnected(client.sessionId);
+      const later = (yield* sessions.listActive()).find(
+        (session) => session.sessionId === client.sessionId,
+      );
+      expect(later).toMatchObject({ connected: false, build: { buildLabel: "i62" } });
+    }).pipe(Effect.scoped, Effect.provide(layerSessionStore())),
+  );
+
   it.effect("expires a connected session at its credential deadline", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

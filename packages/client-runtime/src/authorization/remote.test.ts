@@ -8,6 +8,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { EnvironmentAuthInvalidError } from "@t3tools/contracts";
 import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import {
+  appendClientConnectionParams,
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
   issueRemoteDpopWebSocketTicket,
@@ -332,4 +333,27 @@ describe("remote environment authorization", () => {
       expect(yield* Fiber.join(fiber)).toMatchObject({ environmentId: "environment-remote" });
     }),
   );
+});
+
+describe("appendClientConnectionParams", () => {
+  it("reports the build a client runs next to its version", () => {
+    const url = new URL("wss://pc.example/ws");
+    appendClientConnectionParams(url, {
+      surface: "mobile",
+      appVersion: "2.2.9",
+      buildLabel: "i62",
+      buildId: "abc123",
+      builtAt: "2026-12-05T10:00:00.000Z",
+    });
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      clientAppVersion: "2.2.9",
+      clientBuildLabel: "i62",
+      clientBuildId: "abc123",
+      clientBuiltAt: "2026-12-05T10:00:00.000Z",
+    });
+
+    const bare = new URL("wss://pc.example/ws");
+    appendClientConnectionParams(bare, { surface: "web", appVersion: "0.9.0" });
+    expect(bare.searchParams.has("clientBuildLabel")).toBe(false);
+  });
 });

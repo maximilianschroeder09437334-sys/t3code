@@ -75,9 +75,9 @@ type HomeAskReadFields = Pick<
   | "homeAskReadKey"
 >;
 
-/** Only a P2 "Blocked on your step" ask can be marked as read; P1 and P3 never can. */
+/** Any Needs-you ask the server keyed can be marked as read: questions, approvals and steps alike. */
 export function isHomeAskMarkable(thread: HomeAskReadFields): boolean {
-  return thread.homeAskKey != null && homeNeedsPriority(thread) === "p2";
+  return thread.homeAskKey != null;
 }
 
 /** The ask was marked read and the thread has not posted a new one since (the key changes then). */
@@ -306,7 +306,7 @@ export function deriveHomeSinceFeed(input: {
         kind: "finished",
         at,
         title: thread.title || resolve(msg("New thread")),
-        detail: resolve(msg("finished")),
+        detail: resolve(msg("replied")),
         thread,
       });
     }

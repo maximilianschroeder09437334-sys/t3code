@@ -5,6 +5,11 @@ import { parseThreadKey, threadKey } from "./entities.ts";
 
 import { homeChainEntryLabel } from "./homeDashboard.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
+import {
+  resolveThreadHistoryTime,
+  sortThreadsByHistory,
+  type ThreadHistoryTime,
+} from "./threadHistoryTime.ts";
 import { resolveThreadPredecessors } from "./threadSupersession.ts";
 
 /** Shown by a predecessors list that has no entries. */
@@ -17,6 +22,9 @@ export interface ThreadPredecessorEntry {
   readonly title: string;
   /** English. Headers translate at render with `homeChainEntryText`. */
   readonly text: string;
+  readonly latestConversationMessageAt: string | null;
+  readonly settledAt: string | null;
+  readonly history: ThreadHistoryTime;
 }
 
 /** The thread header's predecessors list: nearest first, text from the Home chain entry label. */
@@ -24,12 +32,29 @@ export function threadPredecessorEntries(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   active: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
 ): ReadonlyArray<ThreadPredecessorEntry> {
-  return resolveThreadPredecessors(threads, active).map((previous) => ({
+  // D578: newest finish (handoff) first, not walk order.
+  return sortThreadsByHistory(resolveThreadPredecessors(threads, active)).map((previous) => ({
     environmentId: previous.environmentId,
     threadId: previous.id,
     title: previous.title,
     ...homeChainEntryLabel(previous),
+    history: resolveThreadHistoryTime(previous),
+    latestConversationMessageAt: previous.latestConversationMessageAt ?? null,
+    settledAt: previous.settledAt ?? null,
   }));
+}
+
+/** Above this many earlier threads the pickers get a title filter, so an old one is easy to find. */
+export const PREDECESSOR_FILTER_MIN = 8;
+
+/** Case-insensitive title match; an empty query keeps every entry. */
+export function filterPredecessorEntries(
+  entries: ReadonlyArray<ThreadPredecessorEntry>,
+  query: string,
+): ReadonlyArray<ThreadPredecessorEntry> {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return entries;
+  return entries.filter((entry) => entry.title.toLowerCase().includes(needle));
 }
 
 const EMPTY_ENTRIES: ReadonlyArray<ThreadPredecessorEntry> = [];
@@ -45,7 +70,11 @@ function sameEntries(
         entry.environmentId === right[index]?.environmentId &&
         entry.threadId === right[index]?.threadId &&
         entry.finishing === right[index]?.finishing &&
-        entry.text === right[index]?.text,
+        entry.text === right[index]?.text &&
+        entry.latestConversationMessageAt === right[index]?.latestConversationMessageAt &&
+        entry.settledAt === right[index]?.settledAt &&
+        entry.history.kind === right[index]?.history.kind &&
+        entry.history.at === right[index]?.history.at,
     )
   );
 }

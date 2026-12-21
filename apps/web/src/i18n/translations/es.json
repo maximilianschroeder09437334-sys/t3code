@@ -4166,7 +4166,6 @@
       "v": "v"
     }
   ],
-  "2edaf7d9144bd038": "hechos desde que miraste",
   "2ee1dc9bd13ec6e7": [
     {
       "i": 1,
@@ -4572,7 +4571,6 @@
     },
     ": Ajustes → Compartir y acceso → Clientes autorizados → Crear enlace, y pega aquí su código."
   ],
-  "3289313a9cc92802": "Hecho",
   "328b1e587f408f21": [
     [
       "count",
@@ -12360,7 +12358,6 @@
   "7fb7c49543b38696": "p. ej., Revisar incidencias de Sentry",
   "7fb7ec3e37bcad13": "No se pudo guardar. Inténtalo de nuevo.",
   "7fb949a3145125c8": "Emparejando…",
-  "7fc89bebd8408247": [["done"], " hechos"],
   "7fd226b539c077b0": "Datos de accesibilidad",
   "7fd44b542a653a6b": "Oscuro",
   "7fd508716da071e1": "Compactar hilos inactivos",
@@ -15263,7 +15260,6 @@
   "9f8126ae246984b2": "La sesión del agente se reiniciará",
   "9f8126f4ba0d14c7": "Sin usar",
   "9f8cb9c969a72070": "Copiar instantánea",
-  "9f8fdeb58139055f": "Terminado, sin revisar",
   "9fa4d45e31fe286c": "Permite que las sesiones de agente nuevas de este entorno inicien y controlen dispositivos locales y remotos, con las herramientas necesarias configuradas automáticamente.",
   "9fa58f15744d91b3": "No se pudo obtener el archivo. Comprueba la conexión y vuelve a intentarlo.",
   "9fab133b45263f32": [
@@ -23206,7 +23202,6 @@
   "f008cbebd1e81691": ["Ejecutar ", ["name"]],
   "f013457581cc40f2": "Aún esperando a que cierres sesión y vuelvas a iniciarla.",
   "f01602eaa3509e7f": "Argumentos",
-  "f01b66211bbeb26b": "terminado",
   "f028016069ad2196": "No se pudo cargar este diff.",
   "f02a7d2cb457ef60": "Nombre de la rama copiado",
   "f02a82691ebf5309": ["Ver el código fuente de ", ["name"]],
@@ -24605,5 +24600,82 @@
     ]
   ],
   "fff4e0dabbb7668d": "Nuevo hilo en el grupo",
-  "fffe0c4762768026": "Restablecer todo"
+  "fffe0c4762768026": "Restablecer todo",
+  "80999e0fd8f4d26a": ["Posponer automático · pospuesto ", ["time"]],
+  "f49fb5a2621958d0": [
+    "Runs another ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (until",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "500379eb4911edd9": "The running claim finishes, nothing new starts until you switch this off.",
+  "ac5c4907df5df538": "Wakes: no time set",
+  "90a28c38aabfba13": "Stop now",
+  "b54001ddbffde0fa": "No compute (gaming)",
+  "bf3103070140502b": "Find an earlier thread",
+  "68bb651d72ee1cc4": ["Resuelto ", ["when"]],
+  "88cb52f3ab0e4713": "No earlier thread matches",
+  "b3e9d400dba5679d": [["count"], " queued after it: ", ["names"]],
+  "0be713e361923277": "Gaming",
+  "529c1b535d4d01d6": "replied",
+  "56b6dd6ff3969500": "New reply",
+  "5ba6bf71d401acdc": ["Last active ", ["when"]],
+  "fe498407afe06c17": "The running claim finishes, then nothing new starts. Pick how long:",
+  "f0109e2aa7ef87f9": ["Started ", ["when"]],
+  "8e849cd0ae9c2891": [["when"], " (hace ", ["age"], ")"],
+  "b561a049f778be75": ["Handed off ", ["when"]],
+  "23de04a3bc49bf31": ["Next check ", ["when"]],
+  "6cd82d178109829d": "Snoozed indefinitely",
+  "59f4fc47a5e8f97e": "Posponer automático",
+  "8d154763df8137f1": [
+    "Compute claim: ",
+    ["owner"],
+    ", ",
+    ["left"],
+    " left, ",
+    ["count"],
+    " queued"
+  ],
+  "a98b7eb2680a0457": ["The running claim finishes, nothing new starts until ", ["time"], "."],
+  "a64348b8c7b97d6e": "Automático",
+  "f789ce6d42075a94": "Compute is free",
+  "182a6763d60fbd98": "The claiming thread and every queued thread get a message. New claims wait at least 30 minutes.",
+  "f0ea66d7bb7437cf": "No compute (gaming)",
+  "0bc3ff4e9c1dbf2b": "new",
+  "ab56caadff9f4d0f": "New reply",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
+  "0fac2cdab4a6e2ee": "Auto",
+  "b6ea58668f6f63ae": [["hours"], " h"],
+  "ddc36a5eb3e519a5": "Se desconoce la hora del último mensaje",
+  "610d12012ef84333": [["when"], " (ahora mismo)"],
+  "cd5add917b7e97f3": ["Tomorrow ", ["clock"]],
+  "9a10d7e3a3c8ae3d": ["Today ", ["clock"]],
+  "93bdecf695fd2dc2": "Last active unknown",
+  "8e241a572fc74a9f": "new since you looked",
+  "0fa8e97e69fb59fd": [["done"], " new"],
+  "6c10426e9cde6be6": "Stop after next save point",
+  "7a8443f452092c69": ["Finished ", ["when"]],
+  "415f432b64252a5e": "Nothing queued after it",
+  "41eaf7b50f0c6330": "Compute blocked for gaming",
+  "d3ce3ff2c3b40172": "Compute is free right now.",
+  "a9698de42d495de6": [
+    "Stop sent. New claims start no earlier than",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3630ec83f90a75a7": ["Yesterday ", ["clock"]],
+  "181f8b07ca977417": ["Último mensaje ", ["when"]],
+  "74f11ba9d3fa4351": ["Wakes ", ["when"]]
 }

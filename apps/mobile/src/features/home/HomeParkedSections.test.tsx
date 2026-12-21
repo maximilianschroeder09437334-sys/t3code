@@ -163,6 +163,60 @@ it("neither counts nor pages threads it does not hold while searching", () => {
   unmount();
 });
 
+it("labels last activity and wake apart on snoozed rows, also with no wake time (D578)", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const snoozed = [
+    {
+      environmentId: "env-1",
+      id: "snoozed-wake",
+      projectId: "project-1",
+      title: "Wakes later",
+      settledAt: null,
+      snoozedUntil: "2026-12-06T09:00:00.000Z",
+      updatedAt: "2026-12-04T15:00:00.000Z",
+    },
+    {
+      environmentId: "env-1",
+      id: "snoozed-forever",
+      projectId: "project-1",
+      title: "No wake time",
+      settledAt: null,
+      snoozedUntil: null,
+      updatedAt: "2026-12-04T15:00:00.000Z",
+    },
+  ];
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      <HomeParkedSections
+        parked={{ snoozed: snoozed as never, settled: [], predecessorsByKey: new Map() }}
+        threads={snoozed as never}
+        scopes={SCOPES}
+        searching={false}
+        now="2026-12-05T10:00:00.000Z"
+        projectNames={new Map()}
+        onOpen={() => undefined}
+        actions={{} as never}
+        onOpenPullRequests={() => undefined}
+      />,
+    ),
+  );
+  act(() => container.querySelector<HTMLElement>(`[aria-label^="Snoozed"]`)!.click());
+  expect(container.textContent).toMatch(/Last active Yesterday \d+:\d\d\s[AP]M/);
+  expect(container.textContent).toMatch(/Wakes Tomorrow \d+:\d\d\s[AP]M/);
+  expect(container.textContent).toContain("Wakes: no time set");
+  act(() => root.unmount());
+});
+
+it("labels settled rows with their finish date and 12-hour time (D578)", () => {
+  const { container, click, unmount } = mount(1);
+  click("Settled");
+  expect(container.textContent).toMatch(/Finished Tue \d+:\d\d\s[AP]M/);
+  unmount();
+});
+
 it("scopes the shelf to the filter it is given", () => {
   const { unmount } = mount(2);
   expect(harness.shelfInput).toMatchObject({ scopes: SCOPES });

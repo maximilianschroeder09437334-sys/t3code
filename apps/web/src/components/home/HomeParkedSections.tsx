@@ -1,11 +1,15 @@
 import { useState } from "react";
 import {
-  formatHomeParkedTime,
   homeChainEntryLabel,
   HOME_SETTLED_PAGE_SIZE,
   type HomeParkedThreads,
 } from "@t3tools/client-runtime/state/homeDashboard";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  formatSnoozeTimes,
+  formatPredecessorTimeLabel,
+  formatThreadHistoryLabel,
+} from "@t3tools/client-runtime/state/threadHistoryTime";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -33,6 +37,9 @@ function ParkedRow({
 }) {
   const resolveMessage = useMessages();
   const [chainOpen, setChainOpen] = useState(false);
+  // D578: a snoozed row says when it last did anything and, separately, when it wakes.
+  const snoozeTimes =
+    kind === "snoozed" ? formatSnoozeTimes(thread, now, undefined, resolveMessage) : null;
   return (
     <li>
       <div className="flex items-center gap-1">
@@ -53,30 +60,62 @@ function ParkedRow({
         <button
           type="button"
           onClick={() => onOpen(thread)}
-          className="flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted/50"
+          className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted/50 sm:flex-row sm:items-baseline sm:gap-2"
         >
-          <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-          <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">
-            {projectNames.get(`${thread.environmentId}:${thread.projectId}`) ?? ""}
-          </span>
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-            {formatHomeParkedTime(thread, kind, now)}
+          <span className="w-full min-w-0 truncate sm:w-auto sm:flex-1">{thread.title}</span>
+          {/* Phone width: details wrap under the title; from sm up they sit inline. */}
+          <span className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground sm:contents">
+            <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">
+              {projectNames.get(`${thread.environmentId}:${thread.projectId}`) ?? ""}
+            </span>
+            {snoozeTimes !== null ? (
+              <>
+                <span
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                  data-testid="home-parked-last-active"
+                >
+                  {snoozeTimes.lastActive}
+                </span>
+                <span
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                  data-testid="home-parked-wakes"
+                >
+                  {snoozeTimes.wakes}
+                </span>
+              </>
+            ) : (
+              <span
+                className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                data-testid="home-parked-finished"
+              >
+                {formatThreadHistoryLabel(thread, now, undefined, resolveMessage) ?? ""}
+              </span>
+            )}
           </span>
         </button>
       </div>
       {chainOpen ? (
         <ul className="ml-7 space-y-0.5 border-l border-border/70 pl-2 text-xs text-muted-foreground">
-          {predecessors.map((previous) => (
-            <li key={previous.id}>
-              <button
-                type="button"
-                className="py-0.5 text-left hover:text-foreground"
-                onClick={() => onOpen(previous)}
-              >
-                {homeChainEntryLabel(previous, resolveMessage).text}
-              </button>
-            </li>
-          ))}
+          {predecessors.map((previous) => {
+            const when = formatPredecessorTimeLabel(previous, now, undefined, resolveMessage);
+            return (
+              <li key={previous.id}>
+                <button
+                  type="button"
+                  className="block w-full py-0.5 text-left hover:text-foreground"
+                  onClick={() => onOpen(previous)}
+                >
+                  <span className="block truncate">
+                    {homeChainEntryLabel(previous, resolveMessage).text}
+                  </span>
+
+                  <span className="block whitespace-pre-line tabular-nums text-muted-foreground/70">
+                    {when}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </li>

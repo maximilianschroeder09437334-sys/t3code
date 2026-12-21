@@ -135,6 +135,13 @@ export const contextHandoffNudgeText = (tokens: number) =>
 
 export const contextHandoffNudgeMessage = contextHandoffNudgeText(CONTEXT_HANDOFF_NUDGE);
 
+/**
+ * A later turn on a context that already got its handoff notice, e.g. a handed-off thread that
+ * someone wrote to again. It starts with the whole old context, so it is told before it works.
+ */
+export const contextReopenedNudgeText = (tokens: number) =>
+  `This thread already got its handoff notice and is still above ${formatTokens(tokens)} context tokens. Do not compact. If it already handed off, send this message to its successor with t3_thread_send and stop here. Otherwise hand off at the next natural break: ${handOffSteps}`;
+
 export function contextRolloverFollowupId(provider: OrchestrationV2ProviderThread) {
   const notice = contextRolloverNoticeId(provider, CONTEXT_ROLLOVER_LIMIT);
   return notice === undefined ? undefined : TurnItemId.make(`relay-forced-followup:${notice}`);

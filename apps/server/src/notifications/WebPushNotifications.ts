@@ -17,6 +17,7 @@ import {
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { classifyHomeNotification } from "@t3tools/shared/homeNotificationRules";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
+import { markdownInlinePlain } from "@t3tools/shared/markdownInlinePlain";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -517,7 +518,7 @@ const make = Effect.gen(function* () {
             {
               title: homeNeedsYou ? thread.title : (state?.headline ?? thread.title),
               body: homeNeedsYou
-                ? `${thread.title}${homeAsk ? `: ${homeAsk}` : ": Needs you"}`
+                ? `${thread.title}${homeAsk ? `: ${markdownInlinePlain(homeAsk)}` : ": Needs you"}`
                 : homeEvent?.kind === "done"
                   ? `Done: ${homeEvent.text}`
                   : `${state?.threadTitle ?? thread.title}${state?.detail ? `: ${state.detail}` : ""}`,

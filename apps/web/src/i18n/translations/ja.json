@@ -4025,7 +4025,6 @@
     },
     " からインポートできませんでした"
   ],
-  "2edaf7d9144bd038": "件が前回以降に完了",
   "2ee1dc9bd13ec6e7": [
     {
       "i": 1,
@@ -4416,7 +4415,6 @@
     },
     " でリンクを作成し ([設定] → [共有とアクセス] → [承認済みクライアント] → [リンクを作成])、そのコードをここに貼り付けてください。"
   ],
-  "3289313a9cc92802": "完了",
   "328b1e587f408f21": [
     [
       "count",
@@ -11783,7 +11781,6 @@
   "7fb7c49543b38696": "例: Sentry の Issue を確認",
   "7fb7ec3e37bcad13": "保存できませんでした。もう一度お試しください。",
   "7fb949a3145125c8": "ペアリング中…",
-  "7fc89bebd8408247": [["done"], " 件が完了"],
   "7fd226b539c077b0": "アクセシビリティデータ",
   "7fd44b542a653a6b": "ダーク",
   "7fd508716da071e1": "アイドル状態のスレッドを圧縮",
@@ -14585,7 +14582,6 @@
   "9f8126ae246984b2": "エージェントのセッションが再起動されます",
   "9f8126f4ba0d14c7": "未使用",
   "9f8cb9c969a72070": "スナップショットをコピー",
-  "9f8fdeb58139055f": "完了・未確認",
   "9fa4d45e31fe286c": "この環境の新しいエージェントセッションが、ローカルとリモートのデバイスを起動して操作できるようにします。必要なツールは自動的にセットアップされます。",
   "9fa58f15744d91b3": "ファイルを取得できませんでした。接続を確認して、もう一度お試しください。",
   "9fab133b45263f32": [
@@ -22176,7 +22172,6 @@
   "f008cbebd1e81691": [["name"], " を実行"],
   "f013457581cc40f2": "サインアウトしてもう一度サインインするのを待っています。",
   "f01602eaa3509e7f": "引数",
-  "f01b66211bbeb26b": "完了",
   "f028016069ad2196": "この差分を読み込めませんでした。",
   "f02a7d2cb457ef60": "ブランチ名をコピーしました",
   "f02a82691ebf5309": [["name"], " のソースを表示"],
@@ -23531,5 +23526,82 @@
     ]
   ],
   "fff4e0dabbb7668d": "グループに新しいスレッド",
-  "fffe0c4762768026": "すべてリセット"
+  "fffe0c4762768026": "すべてリセット",
+  "80999e0fd8f4d26a": ["自動スヌーズ · スヌーズ ", ["time"]],
+  "f49fb5a2621958d0": [
+    "Runs another ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (until",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "500379eb4911edd9": "The running claim finishes, nothing new starts until you switch this off.",
+  "ac5c4907df5df538": "Wakes: no time set",
+  "90a28c38aabfba13": "Stop now",
+  "b54001ddbffde0fa": "No compute (gaming)",
+  "bf3103070140502b": "Find an earlier thread",
+  "68bb651d72ee1cc4": ["対応済み: ", ["when"]],
+  "88cb52f3ab0e4713": "No earlier thread matches",
+  "b3e9d400dba5679d": [["count"], " queued after it: ", ["names"]],
+  "0be713e361923277": "Gaming",
+  "529c1b535d4d01d6": "replied",
+  "56b6dd6ff3969500": "New reply",
+  "5ba6bf71d401acdc": ["Last active ", ["when"]],
+  "fe498407afe06c17": "The running claim finishes, then nothing new starts. Pick how long:",
+  "f0109e2aa7ef87f9": ["Started ", ["when"]],
+  "8e849cd0ae9c2891": [["when"], " (", ["age"], "前)"],
+  "b561a049f778be75": ["Handed off ", ["when"]],
+  "23de04a3bc49bf31": ["Next check ", ["when"]],
+  "6cd82d178109829d": "Snoozed indefinitely",
+  "59f4fc47a5e8f97e": "自動スヌーズ",
+  "8d154763df8137f1": [
+    "Compute claim: ",
+    ["owner"],
+    ", ",
+    ["left"],
+    " left, ",
+    ["count"],
+    " queued"
+  ],
+  "a98b7eb2680a0457": ["The running claim finishes, nothing new starts until ", ["time"], "."],
+  "a64348b8c7b97d6e": "自動",
+  "f789ce6d42075a94": "Compute is free",
+  "182a6763d60fbd98": "The claiming thread and every queued thread get a message. New claims wait at least 30 minutes.",
+  "f0ea66d7bb7437cf": "No compute (gaming)",
+  "0bc3ff4e9c1dbf2b": "new",
+  "ab56caadff9f4d0f": "New reply",
+  "6d83bc4adc5cebf2": "New replies, not looked at",
+  "0fac2cdab4a6e2ee": "自動",
+  "b6ea58668f6f63ae": [["hours"], " h"],
+  "ddc36a5eb3e519a5": "最終メッセージの日時は不明",
+  "610d12012ef84333": [["when"], " (たった今)"],
+  "cd5add917b7e97f3": ["Tomorrow ", ["clock"]],
+  "9a10d7e3a3c8ae3d": ["Today ", ["clock"]],
+  "93bdecf695fd2dc2": "Last active unknown",
+  "8e241a572fc74a9f": "new since you looked",
+  "0fa8e97e69fb59fd": [["done"], " new"],
+  "6c10426e9cde6be6": "Stop after next save point",
+  "7a8443f452092c69": ["Finished ", ["when"]],
+  "415f432b64252a5e": "Nothing queued after it",
+  "41eaf7b50f0c6330": "Compute blocked for gaming",
+  "d3ce3ff2c3b40172": "Compute is free right now.",
+  "a9698de42d495de6": [
+    "Stop sent. New claims start no earlier than",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3630ec83f90a75a7": ["Yesterday ", ["clock"]],
+  "181f8b07ca977417": ["最終メッセージ ", ["when"]],
+  "74f11ba9d3fa4351": ["Wakes ", ["when"]]
 }

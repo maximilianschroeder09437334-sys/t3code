@@ -702,6 +702,13 @@ describe("planComposerTurn", () => {
 
   it("queues behind a compaction of a stale session, except for /compact itself", () => {
     const stale = { ...base, resumeCompactionTokens: 120_000 };
+    expect(planComposerTurn({ ...stale, isServerThread: true, isPredecessor: true })).toMatchObject(
+      {
+        compactBeforeSend: false,
+        turnDispatchMode: "auto",
+        baseBranchForWorktree: null,
+      },
+    );
     for (const messageText of ["hello", "/compactfoo"]) {
       expect(planComposerTurn({ ...stale, messageText })).toMatchObject({
         compactBeforeSend: true,

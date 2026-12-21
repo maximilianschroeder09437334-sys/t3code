@@ -38,6 +38,10 @@
       "types": "./src/changedFileKind.ts",
       "import": "./src/changedFileKind.ts"
     },
+    "./clientBuildFreshness": {
+      "types": "./src/clientBuildFreshness.ts",
+      "import": "./src/clientBuildFreshness.ts"
+    },
     "./authScopeOptions": {
       "types": "./src/authScopeOptions.ts",
       "import": "./src/authScopeOptions.ts"
@@ -133,6 +137,10 @@
     "./homeNextStep": {
       "types": "./src/homeNextStep.ts",
       "import": "./src/homeNextStep.ts"
+    },
+    "./markdownInlinePlain": {
+      "types": "./src/markdownInlinePlain.ts",
+      "import": "./src/markdownInlinePlain.ts"
     },
     "./homeNotificationRules": {
       "types": "./src/homeNotificationRules.ts",

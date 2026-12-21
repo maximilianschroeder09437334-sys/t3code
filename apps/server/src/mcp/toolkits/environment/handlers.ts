@@ -11,7 +11,10 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as SessionStore from "../../../auth/SessionStore.ts";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
+import { clientBuildsReport } from "../../../safeUpdate/ClientBuilds.ts";
+import { currentReadyApk } from "../../../safeUpdate/SafeUpdateReadyApk.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
@@ -293,6 +296,19 @@ const machine = Effect.gen(function* () {
   };
 });
 
+const clientBuilds = Effect.fn("EnvironmentToolkit.clientBuilds")(function* (
+  serverVersion: string,
+) {
+  const sessions = yield* SessionStore.SessionStore;
+  const offer = yield* currentReadyApk;
+  const report = clientBuildsReport({
+    sessions: yield* sessions.listActive(),
+    offer: Option.getOrNull(offer),
+    serverVersion,
+  });
+  return { offer: report.offer, clients: report.clients };
+}, Effect.mapError(unavailable));
+
 const access = Effect.gen(function* () {
   const context = yield* readCaller();
   const environment = yield* Environment.ServerEnvironment;
@@ -316,6 +332,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         platform: descriptor.platform,
         preferences: preferences(current),
         machine: yield* machine,
+        clientBuilds: yield* clientBuilds(descriptor.serverVersion),
       };
     }),
   ),

@@ -17,7 +17,7 @@ const KIND_STYLE: Record<
   HomeFeedKind,
   { readonly icon: typeof CircleCheckIcon; readonly className: string }
 > = {
-  finished: { icon: CircleCheckIcon, className: "text-success" },
+  finished: { icon: CircleCheckIcon, className: "text-muted-foreground" },
   merged: { icon: PullRequestGlyph.merged, className: "text-success" },
   failed: { icon: CircleXIcon, className: "text-error-foreground" },
   checklist: { icon: ListChecksIcon, className: "text-success" },

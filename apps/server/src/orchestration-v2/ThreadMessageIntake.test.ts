@@ -16,6 +16,7 @@ import {
   ThreadId,
   type OrchestrationV2Command,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -421,5 +422,111 @@ it.effect(
 
       expect(result._tag).not.toBe("AttachmentSendConflictError");
       expect(result.message).toContain("The original reason.");
+    }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect(
+  "routes a composer upload through verified successors exactly once before claiming it",
+  () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const id = ChatAttachmentId.make(createPendingAttachmentId()!);
+      NodeFS.writeFileSync(
+        NodePath.join(config.attachmentsDir, `${id}.png`),
+        new Uint8Array([1, 2, 3]),
+      );
+      const [a, b, c] = [
+        ThreadId.make("old"),
+        ThreadId.make("middle"),
+        ThreadId.make("current"),
+      ] as const;
+      const captured: OrchestrationV2ServerCommand[] = [];
+      let replay = false;
+      let broken = false;
+      let cycle = false;
+      let unavailable: { id: ThreadId; field: "archivedAt" | "deletedAt" } | undefined;
+      const request = {
+        type: "message.dispatch",
+        commandId: CommandId.make("composer-send"),
+        messageId: MessageId.make("composer-message"),
+        threadId: a,
+        createdBy: "user",
+        creationSource: "mobile",
+        text: "question",
+        titleSeed: "old title",
+        attachments: [{ type: "image", id, name: "test.png", mimeType: "image/png", sizeBytes: 3 }],
+        dispatchMode: { type: "queue_after_active" },
+      } as const;
+      const baseRuntime = ProviderReplayHarness.layerWithRegistry(
+        { name: "thread-message-intake-route" },
+        ProviderAdapterRegistry.layerFromAdapters([]),
+        { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+      );
+      const routedThreads = Layer.effect(
+        ThreadManagementService.ThreadManagementService,
+        Effect.map(ThreadManagementService.ThreadManagementService, (threads) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...threads,
+            getThreadRecords: (threadId) =>
+              Effect.succeed({
+                thread: {
+                  id: threadId,
+                  projectId: "project",
+                  archivedAt: null,
+                  deletedAt: null,
+                  ...(unavailable?.id === threadId ? { [unavailable.field]: "gone" } : {}),
+                  supersededBy:
+                    threadId === a
+                      ? { threadId: b }
+                      : threadId === b
+                        ? { threadId: c }
+                        : cycle
+                          ? { threadId: a }
+                          : null,
+                  succeeds: { threadId: threadId === b || broken ? a : b },
+                },
+              } as unknown as OrchestrationV2ThreadProjection),
+            getThreadEventSequence: () => Effect.succeed(1),
+            messageReceiptThreadId: () => Effect.succeed(replay ? b : undefined),
+            getMessagesById: (threadId) =>
+              Effect.succeed(new Map(threadId === b ? [[request.messageId, {} as never]] : [])),
+            dispatch: (command) => {
+              captured.push(command);
+              return Effect.succeed({ sequence: 42, storedEvents: [] });
+            },
+          }),
+        ),
+      ).pipe(Layer.provide(baseRuntime));
+      const context = yield* Layer.build(Layer.merge(baseRuntime, routedThreads));
+      const send = dispatchCommand(request).pipe(Effect.provide(context));
+      expect((yield* send).redirectedToThreadId).toBe(c);
+      expect(captured).toHaveLength(1);
+      expect(captured[0]).toMatchObject({
+        threadId: c,
+        commandId: request.commandId,
+        messageId: request.messageId,
+        text: request.text,
+        dispatchMode: request.dispatchMode,
+      });
+      expect(captured[0]).not.toHaveProperty("titleSeed");
+      const delivered = captured[0];
+      if (delivered?.type !== "message.dispatch") throw new Error("Missing message");
+      expect(delivered.attachments[0]?.id).toContain(c);
+      replay = true;
+      expect((yield* send).redirectedToThreadId).toBe(b);
+      replay = false;
+      broken = true;
+      expect((yield* send.pipe(Effect.flip))._tag).toBe("OrchestratorCommandRejectedError");
+      broken = false;
+      cycle = true;
+      expect((yield* send.pipe(Effect.flip))._tag).toBe("OrchestratorCommandRejectedError");
+      cycle = false;
+      for (const id of [a, b, c]) {
+        for (const field of ["archivedAt", "deletedAt"] as const) {
+          unavailable = { id, field };
+          expect((yield* send.pipe(Effect.flip))._tag).toBe("OrchestratorCommandRejectedError");
+        }
+      }
+      expect(captured).toHaveLength(2);
     }).pipe(Effect.provide(layerIntakeTest)),
 );
