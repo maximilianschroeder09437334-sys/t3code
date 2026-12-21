@@ -177,14 +177,14 @@ export function ComputeClaimIndicator(props: {
           aria-hidden="true"
         />
         {claim !== null ? (
-          <span className="tabular-nums">
+          <span className="tabular-nums max-sm:sr-only">
             {formatClaimTimeLeft(claim.etaAt, nowMs)}
             {queue.length > 0 ? (
               <span className="text-muted-foreground"> +{queue.length}</span>
             ) : null}
           </span>
         ) : gaming.enabled ? (
-          <span>
+          <span className="max-sm:sr-only">
             <T>Gaming</T>
           </span>
         ) : null}
