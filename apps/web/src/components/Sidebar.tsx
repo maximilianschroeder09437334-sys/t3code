@@ -31,8 +31,10 @@ import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-
 import {
   canSnooze,
   effectiveSnoozed,
+  isAutoSnooze,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
+import { formatRelativeTimeLabel } from "../timestampFormat";
 import {
   asLaunchingThread,
   createInboxReturnTracker,
@@ -3881,13 +3883,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             section === "snoozed" &&
                             !outline?.sharedWakeAt &&
                             thread.snoozedUntil != null
-                              ? snoozeWakeLabel(
-                                  thread.snoozedUntil,
-                                  { now: new Date().toISOString() },
-                                  messages,
-                                )
+                              ? isAutoSnooze(thread.snoozedUntil) && thread.snoozedAt != null
+                                ? gt`Auto snooze · snoozed ${{ time: formatRelativeTimeLabel(thread.snoozedAt, undefined, messages) }}`
+                                : snoozeWakeLabel(
+                                    thread.snoozedUntil,
+                                    { now: new Date().toISOString() },
+                                    messages,
+                                  )
                               : null
                           }
+                          snoozeWakeAuto={isAutoSnooze(thread.snoozedUntil)}
                           nextCheckLabelText={nextCheckByThreadKey.get(threadKey) ?? null}
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                           chainPredecessors={chainPredecessorsByHeadKey.get(threadKey)}

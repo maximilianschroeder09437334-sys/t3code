@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Tests exercise local calendar snooze boundaries.
 import * as DateTime from "effect/DateTime";
 import { RunId, RuntimeRequestId } from "@t3tools/contracts";
+import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { ThreadId } from "@t3tools/contracts";
 import { TurnId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -10,6 +11,8 @@ import {
   canSnooze,
   effectiveSnoozed,
   hasUnseenRunFailure,
+  isAutoSnooze,
+  isIndefiniteSnooze,
   resolveSnoozePresets,
   threadWokeAt,
   isThreadWokeUnseen,
@@ -67,6 +70,40 @@ function makeShell(input: {
           },
   };
 }
+
+describe("auto snooze", () => {
+  it("is an indefinite snooze that a completed reply ends", () => {
+    const held = makeShell({
+      snoozedUntil: AUTO_SNOOZE_UNTIL,
+      turnCompletedAt: "2026-04-10T08:00:00.000Z",
+    });
+    expect(isIndefiniteSnooze(AUTO_SNOOZE_UNTIL)).toBe(true);
+    expect(isAutoSnooze(AUTO_SNOOZE_UNTIL)).toBe(true);
+    expect(isAutoSnooze(FUTURE_WAKE)).toBe(false);
+    expect(effectiveSnoozed(held, { now: NOW })).toBe(true);
+    expect(threadWokeAt(held, { now: NOW })).toBeNull();
+
+    const replied = makeShell({
+      snoozedUntil: AUTO_SNOOZE_UNTIL,
+      turnCompletedAt: "2026-04-10T11:00:00.000Z",
+    });
+    expect(effectiveSnoozed(replied, { now: NOW })).toBe(false);
+    expect(threadWokeAt(replied, { now: NOW })).toBe("2026-04-10T11:00:00.000Z");
+  });
+
+  it("leaves a plain indefinite snooze alone when a run completes", () => {
+    const plain = makeShell({
+      snoozedUntil: "9999-12-31T23:59:59.000Z",
+      turnCompletedAt: "2026-04-10T11:00:00.000Z",
+    });
+    expect(effectiveSnoozed(plain, { now: NOW })).toBe(true);
+  });
+
+  it("is the last item of the snooze menu", () => {
+    const ids = resolveSnoozePresets(new Date(NOW)).map((preset) => preset.id);
+    expect(ids.slice(-2)).toEqual(["indefinite", "auto"]);
+  });
+});
 
 describe("effectiveSnoozed", () => {
   it("defers an existing question until the timer, but wakes for a new question", () => {
@@ -247,7 +284,7 @@ describe("resolveSnoozePresets", () => {
     `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`;
   const menu = (now: Date, presets?: ReadonlyArray<SnoozePresetSetting>) =>
     resolveSnoozePresets(now, { formatTime, ...(presets ? { presets } : {}) })
-      .filter((preset) => preset.id !== "indefinite")
+      .filter((preset) => preset.id !== "indefinite" && preset.id !== "auto")
       .map((preset) => `${preset.label} ${preset.whenLabel}`);
 
   it("lists custom presets soonest first and names the day when the label does not", () => {
@@ -271,7 +308,7 @@ describe("resolveSnoozePresets", () => {
         { kind: "at", day: "monday", time: "09:00" },
       ],
     });
-    expect(presets.map((preset) => preset.id)).toEqual(["at:monday:09:00", "indefinite"]);
+    expect(presets.map((preset) => preset.id)).toEqual(["at:monday:09:00", "indefinite", "auto"]);
     expect(new Date(presets[0]!.snoozedUntil)).toEqual(localDate(2026, 4, 20, 9));
   });
 });

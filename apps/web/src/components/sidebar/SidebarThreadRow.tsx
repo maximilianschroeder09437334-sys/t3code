@@ -923,6 +923,8 @@ type SidebarThreadRowProps = {
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
   snoozeWakeLabelText: string | null;
+  /** An auto snooze has no wake time; its label is the age, shown in white like Settled rows. */
+  snoozeWakeAuto?: boolean | undefined;
   /** "Next check 11:05 AM" from a scheduled task bound to this thread (D589); shown while idle. */
   nextCheckLabelText?: string | null | undefined;
   wokeAt: string | null;
@@ -2294,6 +2296,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   {pendingSync ? (
                     <span className="text-xs">
                       <PendingSyncLabel />
+                    </span>
+                  ) : showsSnoozeWakeLabel && props.snoozeWakeAuto === true ? (
+                    <span className="text-xs text-foreground tabular-nums">
+                      {props.snoozeWakeLabelText}
                     </span>
                   ) : showsSnoozeWakeLabel ? (
                     <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">

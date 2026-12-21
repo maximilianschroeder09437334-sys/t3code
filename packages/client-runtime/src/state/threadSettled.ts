@@ -1,6 +1,10 @@
 // oxlint-disable effecttsgo/global-date -- UI snooze presets use local calendar boundaries and Intl labels.
 import * as DateTime from "effect/DateTime";
-import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@t3tools/contracts/settings";
+import {
+  AUTO_SNOOZE_UNTIL,
+  DEFAULT_SNOOZE_PRESETS,
+  type SnoozePresetSetting,
+} from "@t3tools/contracts/settings";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { mFallback, msg, plural, part } from "gt-i18n";
@@ -163,6 +167,7 @@ export function effectiveSnoozed(
   const wakeAtMs = Date.parse(shell.snoozedUntil);
   if (Number.isNaN(wakeAtMs)) return false;
   if (wakeAtMs <= Date.parse(options.now)) return false;
+  if (autoSnoozeRepliedAt(shell) !== null) return false;
   return !threadRaisedHandWhileSnoozed(shell);
 }
 
@@ -173,6 +178,8 @@ export function threadWokeAt(
   if (shell.snoozedUntil == null) return null;
   const wakeAtMs = Date.parse(shell.snoozedUntil);
   if (Number.isNaN(wakeAtMs)) return null;
+  const repliedAt = autoSnoozeRepliedAt(shell);
+  if (repliedAt !== null) return repliedAt;
   // An early hand-raise wake stays authoritative even after the scheduled
   // wake time passes: reporting snoozedUntil then would resurface a Woke
   // indicator the user already cleared by visiting (snoozedUntil is newer
@@ -212,8 +219,21 @@ const WEEKDAY_INDEX = {
 /** A wake so far out it never comes; the thread stays snoozed until woken by hand. */
 const INDEFINITE_SNOOZE_UNTIL = "9999-12-31T23:59:59.000Z";
 
+export function isAutoSnooze(snoozedUntil: string | null | undefined): boolean {
+  return snoozedUntil != null && Date.parse(snoozedUntil) === Date.parse(AUTO_SNOOZE_UNTIL);
+}
+
 export function isIndefiniteSnooze(snoozedUntil: string): boolean {
-  return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
+  return Date.parse(snoozedUntil) >= Date.parse(AUTO_SNOOZE_UNTIL);
+}
+
+/** When a reply (a completed run) ended an auto snooze, or null while it still holds. */
+export function autoSnoozeRepliedAt(shell: ThreadSnoozeShell): string | null {
+  if (!isAutoSnooze(shell.snoozedUntil) || shell.snoozedAt == null) return null;
+  const completedAt = (shell.latestRun ?? shell.latestTurn ?? null)?.completedAt ?? null;
+  return completedAt != null && Date.parse(completedAt) > Date.parse(shell.snoozedAt)
+    ? completedAt
+    : null;
 }
 
 export interface SnoozePreset {
@@ -394,6 +414,12 @@ export function resolveSnoozePresets(
         whenLabel: "",
         snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
       })
+      .concat({
+        id: "auto",
+        label: resolve(msg({ context: "snooze again after each read, until a reply" })`Auto`),
+        whenLabel: "",
+        snoozedUntil: AUTO_SNOOZE_UNTIL,
+      })
   );
 }
 
@@ -428,6 +454,7 @@ export function snoozeWakeLabel(
   options: { readonly now: string },
   resolve: M = mFallback,
 ): string {
+  if (isAutoSnooze(snoozedUntil)) return resolve(msg({ context: "auto snooze row tag" })`Auto`);
   if (isIndefiniteSnooze(snoozedUntil)) return "∞";
   const wakeMs = Date.parse(snoozedUntil);
   const nowMs = Date.parse(options.now);
