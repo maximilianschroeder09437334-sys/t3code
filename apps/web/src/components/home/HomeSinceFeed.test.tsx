@@ -7,7 +7,7 @@ import { HomeSinceFeed } from "./HomeSinceFeed";
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
   const english = (strings: TemplateStringsArray, ...values: ReadonlyArray<never>) =>
-    gt.mFallback(gt.msg(strings, ...values));
+    gt.mSource(gt.msg(strings, ...values));
   return { ...gt, useGT: () => english, T: (props: { children: unknown }) => props.children };
 });
 

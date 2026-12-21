@@ -1,5 +1,5 @@
 import type { ScheduledTask } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 type ArchiveFields = Pick<ScheduledTask, "schedule" | "nextRunAt" | "lastRunAt" | "archived">;
 
@@ -26,7 +26,7 @@ export function isArchivedTask(task: ArchiveFields) {
  */
 export function scheduledTaskArchiveAction(
   task: ArchiveFields & Pick<ScheduledTask, "enabled">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly archived: boolean; readonly label: string } | null {
   if (isManuallyArchivedTask(task)) return { archived: false, label: resolve(msg("Unarchive")) };
   if (isFinishedOnceTask(task)) return null;

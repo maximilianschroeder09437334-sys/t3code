@@ -36,7 +36,7 @@ vi.mock("../threads/CustomSnoozeSheet", () => ({
   },
 }));
 vi.mock("../threads/useThreadListV2RowMenu", () => ({
-  useThreadListV2RowMenu: (input: Record<string, unknown> & { openCustomSnooze: () => void }) => {
+  useThreadListRowMenu: (input: Record<string, unknown> & { openCustomSnooze: () => void }) => {
     harness.menuInput = input;
     harness.openCustomSnooze = input.openCustomSnooze;
     return {

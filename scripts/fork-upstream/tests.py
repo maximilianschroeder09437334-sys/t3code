@@ -25,7 +25,9 @@ def packages(root, script):
         path = Path(manifest)
         if {"node_modules", ".repos"} & set(path.parts):
             continue
-        if script in json.loads(path.read_text(encoding="utf-8")).get("scripts", {}):
+        if script in json.loads(path.read_text(encoding="utf-8")).get("scripts", {}) or (
+            script == "typecheck" and path.with_name("tsconfig.json").is_file()
+        ):
             found.append(path.parent.relative_to(root).as_posix())
     return sorted(set(found))
 

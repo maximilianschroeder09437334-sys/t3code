@@ -48,23 +48,20 @@ vi.mock("@react-navigation/native-stack", async () => {
   }
   return { createNativeStackNavigator: createNavigatorFactory(Navigator) };
 });
-vi.mock("../../Stack", () => ({
-  mobileRouteScreens: () =>
-    Object.fromEntries(
-      [
-        "ThreadQueue",
-        "ThreadAgents",
-        "ThreadBackgroundWork",
-        "ThreadBrowserPreview",
-        "ThreadDevicePreview",
-        "Connections",
-        "GitCommit",
-        "GitBranches",
-        "GitConfirm",
-        "PullRequest",
-      ].map((name) => [name, { screen: Destination }]),
-    ),
-}));
+const screens = Object.fromEntries(
+  [
+    "ThreadQueue",
+    "ThreadAgents",
+    "ThreadBackgroundWork",
+    "ThreadBrowserPreview",
+    "ThreadDevicePreview",
+    "Connections",
+    "GitCommit",
+    "GitBranches",
+    "GitConfirm",
+    "PullRequest",
+  ].map((name) => [name, { screen: Destination }]),
+);
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => ({}) }));
 vi.mock("../../state/entities", () => ({
   useQuietThreadShell: (ref: { environmentId: string; threadId: string } | null) =>
@@ -127,7 +124,7 @@ vi.mock("../../native/useOpenPullRequest", () => ({
 }));
 import { ThreadPullRequestsSheet } from "./ThreadPullRequestsSheet";
 import { useThreadSelection } from "../../state/use-thread-selection";
-import { InlineSidePanelNavigator } from "./InlineSidePanelNavigator";
+import { InlineRouteScreens, InlineSidePanelNavigator } from "./InlineSidePanelNavigator";
 import { ThreadPreviewRoute } from "./thread-preview-route";
 import { ThreadScreenHost, ThreadScreenFallback, ThreadScreenOverlay } from "./ThreadScreenHost";
 
@@ -203,13 +200,15 @@ function press(container: HTMLElement, text: string) {
 }
 function pane(children: ReactNode) {
   return (
-    <InlineSidePanelNavigator
-      identity="remote:parent:surface"
-      environmentId="remote"
-      threadId="parent"
-    >
-      {children}
-    </InlineSidePanelNavigator>
+    <InlineRouteScreens value={screens}>
+      <InlineSidePanelNavigator
+        identity="remote:parent:surface"
+        environmentId="remote"
+        threadId="parent"
+      >
+        {children}
+      </InlineSidePanelNavigator>
+    </InlineRouteScreens>
   );
 }
 

@@ -12,7 +12,7 @@ import {
   resolveLiveSuccessorsByThreadKey,
 } from "./threadSupersession.ts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import { isHomeAskRead } from "./homeOnePage.ts";
 
 /** `wrapped`: done, nothing asked of Maxi and nothing pending; only Maxi settles it. */
@@ -296,7 +296,7 @@ export function countHomeDashboardRows(
 
 export function homeCountSegments(
   counts: HomeDashboardCounts,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<{ readonly section: HomeDashboardSection; readonly text: string }> {
   const { needs, waiting, done, wrapped, running } = counts;
   return [
@@ -442,7 +442,7 @@ export function homeChainToggleLabel(row: Pick<HomeDashboardRow, "predecessors">
 export function homeChainEntryText(
   title: string,
   finishing: boolean,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   return finishing
     ? resolve(msg`${{ title }} · finishing`)
@@ -451,7 +451,7 @@ export function homeChainEntryText(
 
 export function homeChainEntryLabel(
   previous: EnvironmentThreadShell,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): {
   readonly finishing: boolean;
   readonly text: string;

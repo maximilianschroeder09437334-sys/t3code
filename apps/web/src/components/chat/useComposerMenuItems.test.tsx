@@ -6,7 +6,7 @@ vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
   const plain = (strings: TemplateStringsArray, ...values: ReadonlyArray<object>) =>
     String.raw({ raw: strings }, ...values.map((value) => Object.values(value)[0]));
-  return { ...gt, useGT: () => plain, useMessages: () => gt.mFallback };
+  return { ...gt, useGT: () => plain, useMessages: () => gt.mSource };
 });
 
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
@@ -57,6 +57,8 @@ function slashMenuLabels(query: string, threadNotesAvailable: boolean): string[]
       sideChatDisabledReason: null,
       freshSessionAvailable: true,
       threadNotesAvailable,
+      forkAvailable: false,
+      secretAvailable: false,
       compactSlashCommandAvailable: false,
       selectedProvider: ProviderDriverKind.make("codex"),
       selectedProviderSkills: [],

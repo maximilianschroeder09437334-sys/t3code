@@ -10,7 +10,7 @@ import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
-import { useThreadSearchHistory } from "./useThreadSearchHistory";
+import { useRememberThreadSearch } from "./useThreadSearchHistory";
 
 import { useDelegatedUnderParent, useProjects } from "../../state/entities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -105,7 +105,7 @@ export function HomeRouteScreen() {
     else if (workspace) workspace.dispatch({ type: "query", query, tab: "threads" });
     else setLocalSearchQuery(query);
   };
-  const { remember: rememberQuery } = useThreadSearchHistory(setSearchQuery);
+  const rememberQuery = useRememberThreadSearch();
   // Split layouts keep the query; only the stacked layout opens the thread over the list.
   // Android's search field keeps its own open state, which a cleared query would leave open.
   const clearsSearchOnOpen = Platform.OS !== "android" && !layout.usesSplitView;

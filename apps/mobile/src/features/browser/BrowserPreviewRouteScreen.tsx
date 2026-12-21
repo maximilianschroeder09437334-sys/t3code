@@ -20,7 +20,7 @@ import { AppText } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu } from "../../components/ui/Menu";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import { m } from "../../i18n/messages";
+
 import { useAppForeground } from "../../lib/appState";
 
 import {
@@ -241,8 +241,8 @@ function BrowserPreviewScreen({
     const url = resolveBrowserAddressDraft(address);
     if (url === null) {
       Dialog.alert(
-        m(msg("Could not open this address")),
-        m(msg("Enter a web address or a search.")),
+        resolveMessage(msg("Could not open this address")),
+        resolveMessage(msg("Enter a web address or a search.")),
       );
       return false;
     }
@@ -251,7 +251,7 @@ function BrowserPreviewScreen({
   };
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
     setPictureInPicture({ supported: state.supported, active: state.active });
-    if (detail) Dialog.alert(m(msg("Picture in picture is unavailable")), detail);
+    if (detail) Dialog.alert(resolveMessage(msg("Picture in picture is unavailable")), detail);
   };
   const selectTab = (next: string) => {
     setPictureInPicture(NO_PICTURE_IN_PICTURE);

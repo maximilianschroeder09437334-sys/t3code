@@ -1,4 +1,3 @@
-import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -18,7 +17,6 @@ import {
   paceRemainingPercent,
   plannedResetAt,
   remainingPercent,
-  usageLimitDisplayPercent,
   type LimitAccount,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
@@ -208,7 +206,6 @@ function AccountSegment({
   readonly refillPercent: number;
   readonly solid?: boolean;
 }) {
-  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const patternId = useId().replace(/:/g, "");
   const [size, setSize] = useState({ width: 0, height: 0 });
   return (
@@ -230,15 +227,10 @@ function AccountSegment({
               <Path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke={color} strokeWidth={1} opacity={0.22} />
             </Pattern>
           </Defs>
-          <Rect
-            width={`${usageLimitDisplayPercent(remaining, showUsed)}%`}
-            height="100%"
-            fill={color}
-            opacity={solid ? 0.85 : 0.35}
-          />
+          <Rect width={`${remaining}%`} height="100%" fill={color} opacity={solid ? 0.85 : 0.35} />
           {refillPercent > 0 ? (
             <Rect
-              x={`${showUsed ? Math.max(0, 100 - remaining - refillPercent) : 100 - Math.min(100 - remaining, refillPercent)}%`}
+              x={`${100 - Math.min(100 - remaining, refillPercent)}%`}
               width={`${Math.min(100 - remaining, refillPercent)}%`}
               height="100%"
               fill={`url(#${patternId})`}
@@ -271,7 +263,6 @@ function PoolWindowRow({
   readonly description?: string;
   readonly wide: boolean;
 }) {
-  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
@@ -295,9 +286,7 @@ function PoolWindowRow({
     : null;
   const reset = refill ?? (single && resetLabels(single.window, now, m)?.full);
   const timeLeft = single ? paceRemainingPercent(single.window, now) : null;
-  const quotaLabel = showUsed
-    ? gt`${{ used: usageLimitDisplayPercent(pool.remainingPercent, true) }}% used`
-    : gt`${{ remaining: pool.remainingPercent }}% left`;
+  const quotaLabel = gt`${{ remaining: pool.remainingPercent }}% left`;
   const summary = (
     <View className="gap-1.5">
       <View className="flex-row items-center gap-2">
@@ -319,9 +308,7 @@ function PoolWindowRow({
       {description ? <Text className="text-sm text-foreground-muted">{description}</Text> : null}
       {single ? (
         <View className="h-2.5">
-          <PaceGap
-            timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
-          >
+          <PaceGap timeLeft={timeLeft}>
             <View className="absolute inset-0 overflow-hidden rounded-full bg-subtle">
               <AccountSegment
                 remaining={pool.remainingPercent}
@@ -383,7 +370,6 @@ function PoolWindowRow({
           );
         const { account, window } = member;
         const remaining = remainingPercent(window);
-        const used = usageLimitDisplayPercent(remaining, true);
         const timeLeft = paceRemainingPercent(window, now);
         const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
         const resetsIn = resetLabels(window, now, m)?.compact;
@@ -392,24 +378,15 @@ function PoolWindowRow({
             key={account.key}
             accessibilityRole="button"
             accessibilityLabel={
-              showUsed
-                ? timeLeft === null
-                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used`
-                  : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used, ${{ timeLeft }}% of the window left`
-                : timeLeft === null
-                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left`
-                  : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${{ timeLeft }}% of the window left`
+              timeLeft === null
+                ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left`
+                : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${{ timeLeft }}% of the window left`
             }
             accessibilityHint={gt`Show account details`}
             onPress={() => openAccount(account)}
             className={wide ? "h-9 min-w-0 flex-1 rounded-md" : "h-7 min-w-0 flex-1 rounded-md"}
           >
-            <SegmentPaceGap
-              account={account}
-              window={window}
-              now={now}
-              timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
-            >
+            <SegmentPaceGap account={account} window={window} now={now} timeLeft={timeLeft}>
               <View className="absolute inset-0 rounded-md bg-subtle" />
               <View className="absolute inset-0 overflow-hidden rounded-md">
                 <AccountSegment
@@ -435,7 +412,7 @@ function PoolWindowRow({
                     </Text>
                   )}
                   <Text className="text-sm font-t3-bold tabular-nums text-foreground">
-                    {usageLimitDisplayPercent(remainingPercent(window), showUsed)}%
+                    {remainingPercent(window)}%
                   </Text>
                 </View>
                 {inlineReset && (resetsIn || credits) ? (
@@ -487,7 +464,6 @@ function PoolWindowRow({
         if (!window) return null;
         const segmentColor = normalizeProviderAccentColor(account.accentColor) ?? color;
         const remaining = remainingPercent(window);
-        const used = usageLimitDisplayPercent(remaining, true);
         const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
         const reset = resetLabels(window, now, m);
         const resetsIn = reset?.full;
@@ -496,45 +472,25 @@ function PoolWindowRow({
             key={account.key}
             accessibilityRole="button"
             accessibilityLabel={
-              showUsed
-                ? resetsIn && credits
-                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used, ${{ resetsIn }}, ${plural(
-                      { credits },
-                      {
-                        one: part`${{ credits }} reset credit banked`,
-                        other: part`${{ credits }} reset credits banked`,
-                      },
-                    )}`
-                  : resetsIn
-                    ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used, ${{ resetsIn }}`
-                    : credits
-                      ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used, ${plural(
-                          { credits },
-                          {
-                            one: part`${{ credits }} reset credit banked`,
-                            other: part`${{ credits }} reset credits banked`,
-                          },
-                        )}`
-                      : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used`
-                : resetsIn && credits
-                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${{ resetsIn }}, ${plural(
-                      { credits },
-                      {
-                        one: part`${{ credits }} reset credit banked`,
-                        other: part`${{ credits }} reset credits banked`,
-                      },
-                    )}`
-                  : resetsIn
-                    ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${{ resetsIn }}`
-                    : credits
-                      ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${plural(
-                          { credits },
-                          {
-                            one: part`${{ credits }} reset credit banked`,
-                            other: part`${{ credits }} reset credits banked`,
-                          },
-                        )}`
-                      : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left`
+              resetsIn && credits
+                ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${{ resetsIn }}, ${plural(
+                    { credits },
+                    {
+                      one: part`${{ credits }} reset credit banked`,
+                      other: part`${{ credits }} reset credits banked`,
+                    },
+                  )}`
+                : resetsIn
+                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${{ resetsIn }}`
+                  : credits
+                    ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${plural(
+                        { credits },
+                        {
+                          one: part`${{ credits }} reset credit banked`,
+                          other: part`${{ credits }} reset credits banked`,
+                        },
+                      )}`
+                    : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left`
             }
             accessibilityHint={gt`Show account details`}
             onPress={() => openAccount(account)}
@@ -557,7 +513,7 @@ function PoolWindowRow({
               {accountName(account, m)}
             </Text>
             <Text className="text-sm font-t3-medium tabular-nums text-foreground">
-              {usageLimitDisplayPercent(remainingPercent(window), showUsed)}%
+              {remainingPercent(window)}%
             </Text>
             <View className="flex-row items-center gap-1">
               {resetsIn ? (
@@ -624,7 +580,6 @@ export function UsageLimitsSection({
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly wide?: boolean;
 }) {
-  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const presentations = useAtomValueWhileVisible(
     environmentPresentations.presentationsWithProvidersAtom,
     use(NativeWorkspaceTabActivityContext)?.active ?? true,
@@ -669,9 +624,7 @@ export function UsageLimitsSection({
                   <View key={window.id} className="flex-row justify-between gap-3">
                     <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
                     <Text className="text-sm text-foreground-muted">
-                      {showUsed
-                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                        : gt`${{ remaining }}% left`}
+                      {gt`${{ remaining }}% left`}
                       {reset ? ` · ${reset.compact}` : ""}
                     </Text>
                   </View>
@@ -840,7 +793,6 @@ function PlannedPaceRow({
 
 export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
-  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const { accountKey, windowId, windowKind, environmentIds } = route.params;
   const now = useNowMinuteMs();
@@ -903,15 +855,11 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
             <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
               <Text className="text-sm font-t3-medium text-foreground">{window.label}</Text>
               <Text className="text-3xl font-t3-bold tabular-nums text-foreground">
-                {showUsed ? (
-                  <T>
-                    <Var>{usageLimitDisplayPercent(remainingPercent(window), true)}</Var>% used
-                  </T>
-                ) : (
+                {
                   <T>
                     <Var>{remainingPercent(window)}</Var>% left
                   </T>
-                )}
+                }
               </Text>
               {window.resetsAt ? (
                 <Text selectable className="text-sm text-foreground-muted">
@@ -928,15 +876,11 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
               ) : null}
               {evenPace !== null ? (
                 <Text className="text-sm text-foreground-muted">
-                  {showUsed ? (
-                    <T>
-                      Even pace: <Var>{usageLimitDisplayPercent(evenPace, true)}</Var>% used by now
-                    </T>
-                  ) : (
+                  {
                     <T>
                       Even pace: <Var>{evenPace}</Var>% left by now
                     </T>
-                  )}
+                  }
                 </Text>
               ) : null}
               {account.redeem ? (

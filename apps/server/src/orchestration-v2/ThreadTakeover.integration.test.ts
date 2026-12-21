@@ -75,7 +75,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { agentSelectionMatchesRun } from "./AgentModelPolicy.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -83,12 +83,12 @@ import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
-import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartService.testkit.ts";
+import * as ProviderTurnStartServiceTestkit from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import { omitIdleSubagentShells } from "./ShellStream.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
-import { makeTestRoot } from "./testkit/testRoot.ts";
+import { makeTestRoot } from "../../testkit/testRoot.ts";
 
 const testRoot = makeTestRoot("takeover");
 
@@ -108,7 +108,7 @@ const modelSelection = {
 const driver = ProviderDriverKind.make("codex");
 /** A test that starts a real provider turn sets `open`; any other session open dies. */
 const TestSession = Context.Reference<
-  ProviderAdapter.ProviderAdapterV2["Service"]["openSession"] | undefined
+  ProviderAdapter.ProviderAdapter["Service"]["openSession"] | undefined
 >("test/TakeoverSession", { defaultValue: () => undefined });
 const FixtureThreads = Context.Reference<ReadonlyArray<ThreadId> | undefined>(
   "test/TakeoverFixture",
@@ -125,14 +125,14 @@ const providerInstance = {
   orchestrationAdapter: {
     instanceId: modelSelection.instanceId,
     driver,
-    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (input) =>
       Effect.flatMap(
         TestSession,
         (open) => open?.(input) ?? Effect.die("sessions are not used by takeover tests"),
       ),
-  } as ProviderAdapter.ProviderAdapterV2["Service"],
+  } as ProviderAdapter.ProviderAdapter["Service"],
   textGeneration: {} as ProviderInstance["textGeneration"],
 } satisfies ProviderInstance;
 
@@ -276,11 +276,15 @@ const seedThread = (input: {
     const now = yield* DateTime.now;
     if (input.createProject === true) {
       const projects = yield* ProjectService.ProjectService;
+      const workspaceRoot = `${testRoot}/${input.projectId}`;
+      yield* withFileSystem((fs) => fs.makeDirectory(workspaceRoot, { recursive: true })).pipe(
+        Effect.orDie,
+      );
       yield* projects.create({
         commandId: CommandId.make(`seed-project:${input.projectId}`),
         projectId: input.projectId,
         title: "Takeover",
-        workspaceRoot: `${testRoot}/${input.projectId}`,
+        workspaceRoot,
       });
     }
     yield* orchestrator.dispatch({
@@ -1508,9 +1512,12 @@ it.layer(layerForwardTestWithQuestions)("thread takeover guard, forward and reco
           // [N] the effect type is replay-safe: requeued, not cancelled.
           assert.equal((yield* forwardRows(taskId, runId)).current?.status, "pending");
         yield* withoutResultIndex(orchestrator.recoverDelegatedTasks);
+        // The continuation worker delivers the first recovery's wake asynchronously.
+        yield* (yield* TestQuiescence).awaitIdle;
         const afterFirst = yield* sink.latestSequence();
         yield* outbox.reconcileAfterProcessLoss;
         yield* withoutResultIndex(orchestrator.recoverDelegatedTasks);
+        yield* (yield* TestQuiescence).awaitIdle;
         // [F] recorded(S, a) after restart.
         const recorded = yield* recordedTask(s.successor, s.child, runId);
         assert.isTrue(notifiable(recorded), "recorded(S) E after restart");
@@ -2308,9 +2315,9 @@ const makeHeldSession = (outcome: "fail" | "open") =>
   Effect.gen(function* () {
     const entered = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
-    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-    const started: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
-    const providerTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput, now: DateTime.Utc) => ({
+    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+    const started: Array<ProviderAdapter.ProviderAdapterTurnInput> = [];
+    const providerTurn = (turn: ProviderAdapter.ProviderAdapterTurnInput, now: DateTime.Utc) => ({
       id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
       providerThreadId: turn.providerThread.id,
       nodeId: turn.rootNodeId,
@@ -2325,7 +2332,7 @@ const makeHeldSession = (outcome: "fail" | "open") =>
       startedAt: now,
       completedAt: null,
     });
-    const open: ProviderAdapter.ProviderAdapterV2["Service"]["openSession"] = (input) =>
+    const open: ProviderAdapter.ProviderAdapter["Service"]["openSession"] = (input) =>
       Effect.gen(function* () {
         yield* Deferred.succeed(entered, undefined);
         yield* Deferred.await(release);
@@ -2348,7 +2355,7 @@ const makeHeldSession = (outcome: "fail" | "open") =>
             status: "ready",
             cwd: "/workspace/held-session",
             model: modelSelection.model,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             createdAt: now,
             updatedAt: now,
             lastError: null,
@@ -2357,7 +2364,7 @@ const makeHeldSession = (outcome: "fail" | "open") =>
           ensureThread: ({
             threadId,
             existingProviderThread,
-          }: ProviderAdapter.ProviderAdapterV2EnsureThreadInput) =>
+          }: ProviderAdapter.ProviderAdapterEnsureThreadInput) =>
             Effect.succeed({
               ...existingProviderThread!,
               appThreadId: threadId,
@@ -2374,7 +2381,7 @@ const makeHeldSession = (outcome: "fail" | "open") =>
           }: {
             readonly providerThread: OrchestrationV2ProviderThread;
           }) => Effect.succeed(providerThread),
-          startTurn: (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+          startTurn: (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
             Effect.gen(function* () {
               started.push(turn);
               yield* Queue.offer(events, {
@@ -2415,7 +2422,7 @@ const makeHeldSession = (outcome: "fail" | "open") =>
         status: "completed",
         failure: null,
         threadDisposition: "reusable",
-      } as ProviderAdapter.ProviderAdapterV2Event);
+      } as ProviderAdapter.ProviderAdapterEvent);
     });
     return { entered, release, open, finish, started };
   });

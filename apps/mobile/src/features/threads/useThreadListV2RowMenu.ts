@@ -14,15 +14,15 @@ import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { threadCanArchive } from "../home/threadArchive";
-import { getThreadListV2NewBranchMenuTitle } from "./thread-list-v2-row-appearance";
+import { getThreadListNewBranchMenuTitle } from "./thread-list-row-appearance";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import {
-  layoutThreadListV2RowMenuActions as layoutRowMenuGroups,
-  resolveThreadListV2SnoozeGateExpiryMs,
-  resolveThreadListV2SnoozeMenuSelection,
-  resolveThreadListV2SnoozePresets,
-} from "./threadListV2";
-import { resolveThreadListV2SwipeActions } from "@t3tools/client-runtime/state/thread-list";
+  layoutThreadListRowMenuActions as layoutRowMenuGroups,
+  resolveThreadListSnoozeGateExpiryMs,
+  resolveThreadListSnoozeMenuSelection,
+  resolveThreadListSnoozePresets,
+} from "./threadList";
+import { resolveThreadListSwipeActions } from "@t3tools/client-runtime/state/thread-list";
 import type { ThreadMoveDestination } from "./threadOrder";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { msg, useGT, type Msg } from "gt-react-native";
@@ -68,7 +68,7 @@ const localized = (action: UnresolvedMenuAction): MenuAction => ({
 });
 
 /** What the row menu needs: the thread, the environment's capabilities, and the list actions. */
-export interface ThreadListV2RowMenuInput {
+export interface ThreadListRowMenuInput {
   readonly thread: EnvironmentThreadShell;
   readonly variant: "card" | "slim";
   readonly snoozed?: boolean;
@@ -125,7 +125,7 @@ function layoutRowMenu(input: {
   ) as MenuAction[];
 }
 
-export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
+export function useThreadListRowMenu(props: ThreadListRowMenuInput) {
   const gt = useGT();
   const {
     thread,
@@ -186,19 +186,19 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
   // expiry is known without a clock: evaluate at the message's own timestamp.
   // A gate held by runtime status has no expiry, and no clock tick opens it.
   const snoozeGateExpiryMs = props.snoozeSupported
-    ? resolveThreadListV2SnoozeGateExpiryMs(thread, { now: thread.latestUserMessageAt ?? "" })
+    ? resolveThreadListSnoozeGateExpiryMs(thread, { now: thread.latestUserMessageAt ?? "" })
     : null;
   // The window is inclusive, so wake just past it.
   const snoozeGateNowMs = useNowAfter(snoozeGateExpiryMs === null ? null : snoozeGateExpiryMs + 1);
   const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
-  const swipeActions = resolveThreadListV2SwipeActions({
+  const swipeActions = resolveThreadListSwipeActions({
     variant,
     settlementSupported: props.settlementSupported,
     snoozeSupported: props.snoozeSupported,
     snoozable: canSnooze(thread, { now: snoozeGateNow }),
     snoozed: snoozedRow,
   });
-  const snoozePresets = resolveThreadListV2SnoozePresets({
+  const snoozePresets = resolveThreadListSnoozePresets({
     secondary: swipeActions.secondary,
     now: props.snoozePresetMinute || snoozeGateNow,
     presets: props.snoozePresets,
@@ -299,7 +299,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
         ? [
             {
               id: "new-thread-on-branch",
-              title: getThreadListV2NewBranchMenuTitle(thread.branch),
+              title: getThreadListNewBranchMenuTitle(thread.branch),
               image: "square.and.pencil",
             },
           ]
@@ -444,7 +444,7 @@ export function useThreadListV2RowMenu(props: ThreadListV2RowMenuInput) {
         openCustomSnooze();
         return;
       }
-      const snoozeSelection = resolveThreadListV2SnoozeMenuSelection({
+      const snoozeSelection = resolveThreadListSnoozeMenuSelection({
         event: nativeEvent.event,
         displayedPresets: snoozePresets,
         now: new Date(),

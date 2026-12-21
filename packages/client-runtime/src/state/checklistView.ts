@@ -1,5 +1,5 @@
 import type { ChecklistItem, ChecklistStatus } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import {
   buildChecklistTree,
@@ -23,7 +23,7 @@ export const CHECKLIST_VIEW_CONFIG = {
 } as const;
 
 /** The UI name of a status; the stored value of "doing" stays `doing`. */
-export function checklistStatusLabel(status: ChecklistStatus, resolve: M = mFallback): string {
+export function checklistStatusLabel(status: ChecklistStatus, resolve: M = mSource): string {
   switch (status) {
     case "todo":
       return resolve(msg("To do"));

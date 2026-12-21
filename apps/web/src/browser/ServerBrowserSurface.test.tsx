@@ -24,7 +24,7 @@ const harness = vi.hoisted(() => ({
 // Run the real component's effects in Node; no DOM, browser, transport or decoder is started.
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
-  return { ...gt, useGT: () => () => "", useMessages: () => gt.mFallback };
+  return { ...gt, useGT: () => () => "", useMessages: () => gt.mSource };
 });
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),

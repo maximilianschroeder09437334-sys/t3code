@@ -32,7 +32,7 @@ def main():
             print(f"{package}: exit {code} without FAIL lines, read the log")
             any_new = True
             continue
-        pattern = re.compile(r"FAIL\s+(?:\|[\w-]+\|\s+)?(\S+\.test\.\w+)")
+        pattern = re.compile(r"FAIL\s+(?:\|[^|]+\|\s+)?(\S+\.(?:test|story)\.\w+)")
         files = sorted({m.group(1) for line in merged for m in [pattern.search(line)] if m})
         base = set()
         for side, root in (("ours", args.ours), ("theirs", args.theirs)):

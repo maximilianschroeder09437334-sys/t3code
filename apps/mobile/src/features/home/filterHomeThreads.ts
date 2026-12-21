@@ -4,7 +4,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
-import { rankThreadsBySearch } from "../threads/threadListV2";
+import { rankThreadsBySearch } from "../threads/threadList";
 
 /**
  * The threads Home shows for the thread list's environment and project filter and its search box:

@@ -31,6 +31,7 @@ export interface UpdatesHarnessOptions {
   readonly setUpdateChannelError?: DesktopAppSettings.DesktopSettingsWriteError;
   readonly setDisableDifferentialDownload?: Effect.Effect<void>;
   readonly downloadUpdate?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterDownloadUpdateError>;
+  readonly prepareInstall?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError>;
   readonly quitAndInstall?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError>;
   readonly stopBackend?: Effect.Effect<void>;
   readonly startBackend?: Effect.Effect<void>;
@@ -105,6 +106,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     downloadUpdate: Effect.sync(() => {
       downloadCount += 1;
     }).pipe(Effect.andThen(options.downloadUpdate ?? Effect.void)),
+    prepareInstall: options.prepareInstall ?? Effect.void,
     quitAndInstall: () =>
       Effect.sync(() => {
         quitAndInstallCount += 1;
@@ -264,6 +266,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let previousInstallRecord = options.installRecord;
   const isInstallRecord = (path: string) =>
     path.endsWith(DesktopUpdates.DESKTOP_UPDATE_INSTALL_RECORD_FILE);
+  // Each simulated restart gets a fresh temporary home. Keep its mock download records.
+  const markerKey = (path: string) =>
+    path.replace(/^.*[\\/](desktop-update-download-[^\\/]+)$/, "$1");
   const layerFileSystem = FileSystem.layerNoop({
     stat: (path) =>
       path === "/missing/AppRun"
@@ -280,6 +285,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
             }),
           ),
     readFileString: (path) => {
+      const marker = updateMarkerContents.get(markerKey(path));
+      if (marker !== undefined) return Effect.succeed(marker);
       const installRecord = isInstallRecord(path)
         ? (installRecords.get(path) ?? previousInstallRecord)
         : undefined;
@@ -302,19 +309,19 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         if (isInstallRecord(path)) installRecords.set(path, data);
         else {
           if (path.endsWith("/desktop-update-restart")) updateRestartMarkers.add(path);
-          updateMarkerContents.set(path, data);
+          updateMarkerContents.set(markerKey(path), data);
         }
       }),
     rename: (from, to) =>
       Effect.sync(() => {
-        const contents = updateMarkerContents.get(from);
-        if (contents !== undefined) updateMarkerContents.set(to, contents);
-        updateMarkerContents.delete(from);
+        const contents = updateMarkerContents.get(markerKey(from));
+        if (contents !== undefined) updateMarkerContents.set(markerKey(to), contents);
+        updateMarkerContents.delete(markerKey(from));
       }),
     remove: (path) =>
       Effect.sync(() => {
         updateRestartMarkers.delete(path);
-        updateMarkerContents.delete(path);
+        updateMarkerContents.delete(markerKey(path));
         installRecords.delete(path);
         if (isInstallRecord(path)) previousInstallRecord = undefined;
       }),

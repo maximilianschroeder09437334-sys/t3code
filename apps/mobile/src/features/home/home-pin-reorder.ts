@@ -7,7 +7,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
-import { getThreadListV2OrderedSection } from "../threads/threadListV2";
+import { getThreadListOrderedSection } from "../threads/threadList";
 import { computeThreadMoveAvailability, type ThreadMoveAvailability } from "../threads/threadOrder";
 
 /** What Home's Pinned section needs to offer Move up / Move down and to show a move at once. */
@@ -27,18 +27,17 @@ export function useHomePinReorder(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   now: string,
 ): HomePinReorder {
-  const { pinReorderEnvironmentIds, settlementEnvironmentIds, snoozeEnvironmentIds } = useAtomValue(
+  const { pinReorderEnvironmentIds, snoozeEnvironmentIds } = useAtomValue(
     threadListEnvironmentsAtom,
   );
   const pendingOrder = usePendingThreadOrder();
   const queuedThreadKeys = useQueuedThreadKeys();
   return useMemo(() => {
-    const ordered = getThreadListV2OrderedSection({
+    const ordered = getThreadListOrderedSection({
       threads,
       section: "pinned",
       pendingOrder,
       now,
-      settlementEnvironmentIds,
       snoozeEnvironmentIds,
       queuedThreadKeys,
     });
@@ -58,7 +57,6 @@ export function useHomePinReorder(
     pendingOrder,
     pinReorderEnvironmentIds,
     queuedThreadKeys,
-    settlementEnvironmentIds,
     snoozeEnvironmentIds,
     threads,
   ]);

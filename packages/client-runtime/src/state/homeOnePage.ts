@@ -1,7 +1,7 @@
 // Data rules of the one-page Home. Web and mobile only render what these return.
 import type { ChecklistItem, EnvironmentId } from "@t3tools/contracts";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { scopedThreadKey } from "../environment/index.ts";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
@@ -53,7 +53,7 @@ export interface HomeNeedsGroup<T> {
 /** Needs-you rows by priority, P1 first; empty groups are left out and row order is kept. */
 export function groupHomeNeedsByPriority<T extends { readonly thread: EnvironmentThreadShell }>(
   rows: ReadonlyArray<T>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<HomeNeedsGroup<T>> {
   return HOME_NEEDS_PRIORITY_ORDER.map((priority) => ({
     priority,
@@ -246,7 +246,7 @@ export function deriveHomeSinceFeed(input: {
   readonly now: string;
   readonly delegatedUnderParent?: ReadonlySet<string>;
 }): ReadonlyArray<HomeFeedEntry> {
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
   const nowMs = ms(input.now);
   const since = Math.max(ms(input.seenAt), nowMs - HOME_FEED_MAX_AGE_MS);
   const entries: HomeFeedEntry[] = [];

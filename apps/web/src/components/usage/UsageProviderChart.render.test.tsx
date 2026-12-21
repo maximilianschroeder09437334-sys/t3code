@@ -9,16 +9,14 @@ vi.mock("gt-react", async (importOriginal) => {
   return {
     ...gt,
     useGT: () => plain,
-    useMessages: () => gt.mFallback,
+    useMessages: () => gt.mSource,
     useLocale: () => "en",
     T: ({ children }: { children: unknown }) => children,
   };
 });
 
 import { UsageProviderChart } from "./UsageProviderChart";
-import { initializeI18n } from "../../i18n/initializeI18n";
-
-initializeI18n();
+import "../../i18n/initializeI18n";
 
 const daily = [
   {

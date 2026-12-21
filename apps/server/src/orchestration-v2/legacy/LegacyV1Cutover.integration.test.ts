@@ -20,36 +20,26 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
-import * as References from "effect/References";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../../persistence/Migrations.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
-import Migration0042 from "../../persistence/Migrations/042_ProjectionThreadLinkedPullRequest.ts";
-import Migration0043 from "../../persistence/Migrations/043_ProjectionThreadsUnsettledAt.ts";
-import Migration0044 from "../../persistence/Migrations/044_ClearAutomaticProjectModelDefaults.ts";
-import Migration0045 from "../../persistence/Migrations/045_ProjectionProjectsAutoPull.ts";
-import Migration0046 from "../../persistence/Migrations/046_RepairAutomaticSettlementTimestamps.ts";
-import Migration0047 from "../../persistence/Migrations/047_ProjectionProjectIcon.ts";
-import Migration0048 from "../../persistence/Migrations/048_ProjectionThreadBranchPullRequest.ts";
-import Migration0049 from "../../persistence/Migrations/049_ProjectionThreadsActiveOrderKey.ts";
-import { CodexProviderCapabilitiesV2 } from "../Adapters/CodexAdapterV2.ts";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as EventSink from "../EventSink.ts";
 import * as EventStore from "../EventStore.ts";
 import * as LegacyV1ThreadImporter from "./LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "../Orchestrator.ts";
-import * as ProjectionReplay from "../testkit/ProjectionReplay.ts";
+import * as ProjectionReplay from "../../../testkit/ProjectionReplay.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { CodexProviderCapabilities } from "../Adapters/CodexAdapterSupport.ts";
 
 const PROJECT_ID = "project:cutover";
 const ACTIVE_THREAD = "thread:cutover:active";
@@ -82,7 +72,6 @@ const codexModelSelection = {
   model: "gpt-5.4",
 };
 
-/** Slot 41 models site-local migrations sharing production ids; the V2 runner applies only ids above the recorded maximum. */
 const seedV1Database = (fixturePath: string, workspace: string) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -90,48 +79,61 @@ const seedV1Database = (fixturePath: string, workspace: string) =>
       yield* sql`PRAGMA busy_timeout = 5000;`;
       yield* sql`PRAGMA foreign_keys = ON;`;
       yield* sql`PRAGMA journal_mode = WAL;`;
-      yield* runMigrations({ toMigrationInclusive: 40 });
+      yield* runMigrations({ toMigrationInclusive: 49 });
+
+      const projectIconJson = JSON.stringify({ kind: "emoji", emoji: "🦊" });
       yield* sql`
-        INSERT INTO effect_sql_migrations (migration_id, name)
-        VALUES (41, 'ThreadSummaryTimeline')
-      `;
-      yield* sql`
-        CREATE TABLE thread_summary_timeline_entries (
-          entry_id TEXT PRIMARY KEY,
-          thread_id TEXT NOT NULL,
-          payload_json TEXT NOT NULL
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
+          command_id, causation_event_id, correlation_id, actor_kind, payload_json, metadata_json
+        ) VALUES (
+          'v1:project.created', 'project', ${PROJECT_ID}, 0, 'project.created',
+          '2026-01-01T00:00:00.000Z', 'command:project.created', NULL, 'command:project.created',
+          'client', ${JSON.stringify({
+            projectId: PROJECT_ID,
+            title: "Cutover project",
+            workspaceRoot: workspace,
+            defaultModelSelection: null,
+            faviconPath: null,
+            projectIcon: null,
+            scripts: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          })}, '{}'
+        ), (
+          'v1:project.meta-updated', 'project', ${PROJECT_ID}, 1, 'project.meta-updated',
+          '2026-01-10T00:00:00.000Z', 'command:project.meta-updated', NULL, 'command:project.meta-updated',
+          'client', ${JSON.stringify({
+            projectId: PROJECT_ID,
+            defaultThreadEnvMode: "worktree",
+            autoPull: true,
+            faviconPath: "brand/icon.svg",
+            projectIcon: { kind: "emoji", emoji: "🦊" },
+            updatedAt: "2026-01-10T00:00:00.000Z",
+          })}, '{}'
         )
       `;
-      const tailMigrations = [
-        [42, "ProjectionThreadLinkedPullRequest", Migration0042],
-        [43, "ProjectionThreadsUnsettledAt", Migration0043],
-        [44, "ClearAutomaticProjectModelDefaults", Migration0044],
-        [45, "ProjectionProjectsAutoPull", Migration0045],
-        [46, "RepairAutomaticSettlementTimestamps", Migration0046],
-        [47, "ProjectionProjectIcon", Migration0047],
-        [48, "ProjectionThreadBranchPullRequest", Migration0048],
-        [49, "ProjectionThreadsActiveOrderKey", Migration0049],
-      ] as const;
-      for (const [id, name, migration] of tailMigrations) {
-        yield* migration;
-        yield* sql`
-          INSERT INTO effect_sql_migrations (migration_id, name)
-          VALUES (${id}, ${name})
-        `;
-      }
-
       yield* sql`
         INSERT INTO projection_projects (
-          project_id, title, workspace_root, scripts_json, created_at, updated_at, deleted_at
+          project_id, title, workspace_root, default_thread_env_mode, auto_pull,
+          favicon_path, project_icon_json, scripts_json, created_at, updated_at, deleted_at
         ) VALUES (
           ${PROJECT_ID},
           'Cutover project',
           ${workspace},
+          'worktree',
+          1,
+          'brand/icon.svg',
+          ${projectIconJson},
           '[]',
           '2026-01-01T00:00:00.000Z',
           '2026-01-10T00:00:00.000Z',
           NULL
         )
+      `;
+      yield* sql`
+        INSERT INTO projection_state (projector, last_applied_sequence, updated_at)
+        VALUES ('projection.projects', 2, '2026-01-10T00:00:00.000Z')
       `;
 
       const insertThread = (input: {
@@ -449,11 +451,11 @@ const makeCodexAdapter = (capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>) =
   ({
     instanceId,
     driver,
-    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (sessionInput) =>
       Effect.gen(function* () {
-        const events = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         const now = yield* DateTime.now;
         const providerSession: OrchestrationV2ProviderSession = {
           id: sessionInput.providerSessionId,
@@ -462,7 +464,7 @@ const makeCodexAdapter = (capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>) =
           status: "ready",
           cwd: sessionInput.runtimePolicy.cwd ?? process.cwd(),
           model: codexModelSelection.model,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           createdAt: now,
           updatedAt: now,
           lastError: null,
@@ -572,7 +574,7 @@ const makeCodexAdapter = (capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>) =
                   failure: null,
                   threadDisposition: "reusable",
                 },
-              ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>);
+              ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>);
             }),
           steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
@@ -582,7 +584,7 @@ const makeCodexAdapter = (capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>) =
           forkThread: () => unimplemented("forkThread unused in cutover test"),
         };
       }),
-  }) satisfies ProviderAdapter.ProviderAdapterV2["Service"];
+  }) satisfies ProviderAdapter.ProviderAdapter["Service"];
 
 // Await the dispatched run's terminal event on the persisted domain-event stream
 // instead of polling the projection, then drain remaining outbox effects.
@@ -690,19 +692,6 @@ const layerBoot = (input: {
   );
 };
 
-interface CapturedLog {
-  readonly message: unknown;
-  readonly annotations: Readonly<Record<string, unknown>>;
-}
-
-const makeCapturingLogger = (logs: CapturedLog[]) =>
-  Logger.make(({ fiber, message }) => {
-    logs.push({
-      message,
-      annotations: fiber.getRef(References.CurrentLogAnnotations),
-    });
-  });
-
 const sha256File = Effect.fn("LegacyV1Cutover.sha256File")(function* (filePath: string) {
   const fs = yield* FileSystem.FileSystem;
   const digest = yield* Digest.Digest;
@@ -732,6 +721,46 @@ const messageOrdinals = (projection: OrchestrationV2ThreadProjection) =>
     .map((item) => [String(item.messageId), item.ordinal, item.status] as const);
 
 describe("orchestration v2 legacy v1 cutover", () => {
+  it.live("rejects a site-local migration in an official slot without changing the ledger", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 40 });
+      yield* sql`
+        INSERT INTO effect_sql_migrations (migration_id, name)
+        VALUES (41, 'ThreadSummaryTimeline')
+      `;
+      yield* sql`
+        CREATE TABLE thread_summary_timeline_entries (
+          entry_id TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL,
+          payload_json TEXT NOT NULL
+        )
+      `;
+      const before = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+      const error = yield* runMigrations().pipe(Effect.flip);
+      assert.include(error.message, "Unknown official migration history");
+      assert.deepStrictEqual(
+        yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
+        before,
+      );
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(auth_sessions)`;
+      assert.notInclude(
+        columns.map((column) => column.name),
+        "client_surface",
+      );
+      assert.notInclude(
+        columns.map((column) => column.name),
+        "client_app_version",
+      );
+    }).pipe(
+      Effect.provide(
+        NodeSqliteClient.layer({ filename: ":memory:" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
   it.live(
     "migrates an untouched v1 database copy through shell import, lazy transcripts, continuation and restart",
     () =>
@@ -751,7 +780,6 @@ describe("orchestration v2 legacy v1 cutover", () => {
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const longThreadId = ThreadId.make(LONG_THREAD);
 
-        const boot1Logs: CapturedLog[] = [];
         const firstBoot = yield* Effect.scoped(
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
@@ -991,20 +1019,12 @@ describe("orchestration v2 legacy v1 cutover", () => {
                 capturedTurns,
               }),
             ),
-            Effect.provideService(Logger.CurrentLoggers, new Set([makeCapturingLogger(boot1Logs)])),
           ),
         );
 
-        const divergenceLog = boot1Logs.find((log) =>
-          String(log.message).includes("migration history diverges"),
-        );
-        assert.deepStrictEqual(divergenceLog?.annotations.divergent, [
-          "41:ThreadSummaryTimeline (this build: AuthSessionClientConnection)",
-        ]);
-        assert.equal(firstBoot.migration41Name, "ThreadSummaryTimeline");
-
-        assert.notInclude(firstBoot.authSessionColumnNames, "client_surface");
-        assert.notInclude(firstBoot.authSessionColumnNames, "client_app_version");
+        assert.equal(firstBoot.migration41Name, "AuthSessionClientConnection");
+        assert.include(firstBoot.authSessionColumnNames, "client_surface");
+        assert.include(firstBoot.authSessionColumnNames, "client_app_version");
 
         // Full row contents of the legacy recovery tables survive migration
         // and continuation unchanged, not just their counts.
@@ -1030,7 +1050,6 @@ describe("orchestration v2 legacy v1 cutover", () => {
           [SNOOZED_THREAD],
         );
 
-        const boot2Logs: CapturedLog[] = [];
         yield* Effect.scoped(
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
@@ -1124,12 +1143,7 @@ describe("orchestration v2 legacy v1 cutover", () => {
                 capturedTurns,
               }),
             ),
-            Effect.provideService(Logger.CurrentLoggers, new Set([makeCapturingLogger(boot2Logs)])),
           ),
-        );
-
-        assert.isTrue(
-          boot2Logs.some((log) => String(log.message).includes("migration history diverges")),
         );
 
         // The seeded source file is the untouched recovery copy: migration

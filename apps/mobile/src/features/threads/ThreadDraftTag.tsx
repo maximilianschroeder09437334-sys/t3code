@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
-import { selectedThreadRowColors } from "./thread-list-v2-row-appearance";
+import { selectedThreadRowColors } from "./thread-list-row-appearance";
 import { T, useGT } from "gt-react-native";
 
 /** The yellow pen-and-"Draft" tag a thread row shows while its composer holds unsent text. */

@@ -185,7 +185,7 @@ export function HookProjectPanel({
     if (!project || hookStartInFlight.current) return;
     hookStartInFlight.current = true;
     setStartingHook(true);
-    try {
+    const launch = async () => {
       const config = appAtomRegistry.get(environmentServerConfigsAtom).get(project.environmentId);
       if (!config) throw new Error("Reconnect the selected environment and try again.");
       const drafts = useComposerDraftStore.getState();
@@ -258,18 +258,21 @@ export function HookProjectPanel({
           }),
         );
       }
-    } catch (error) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: m(msg("Could not start hook setup")),
-          description: error instanceof Error ? error.message : String(error),
-        }),
-      );
-    } finally {
-      hookStartInFlight.current = false;
-      setStartingHook(false);
-    }
+    };
+    await launch()
+      .catch((error: unknown) => {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("Could not start hook setup")),
+            description: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      })
+      .finally(() => {
+        hookStartInFlight.current = false;
+        setStartingHook(false);
+      });
   };
 
   const act = async (hook: HookDefinition, action: "approve" | "toggle") => {

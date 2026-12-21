@@ -10,7 +10,7 @@ import {
 export const CONTEXT_HANDOFF_NUDGE = 150_000;
 export const CONTEXT_ROLLOVER_LIMIT = 250_000;
 /** Share of the provider's own compaction point a context notice stays below. */
-export const CONTEXT_NOTICE_COMPACTION_MARGIN = 0.1;
+const CONTEXT_NOTICE_COMPACTION_MARGIN = 0.1;
 
 interface MeasuredContext {
   readonly usedTokens: number;

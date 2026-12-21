@@ -124,11 +124,6 @@ const mobilePreferencesState = createMobilePreferencesState(mobilePreferencesRun
 
 export const mobilePreferencesAtom = mobilePreferencesState.preferencesAtom;
 export const saveMobilePreferences = mobilePreferencesState.savePreferences;
-export const usageLimitsShowUsedAtom = Atom.make((get): boolean | null => {
-  const preferences = get(mobilePreferencesAtom);
-  if (!AsyncResult.isSuccess(preferences) || preferences.waiting) return null;
-  return preferences.value.usageLimitsShowUsed === true;
-});
 
 export function resizeImageAttachmentsFromPreferences(
   preferences: MobilePreferences.Preferences | undefined,

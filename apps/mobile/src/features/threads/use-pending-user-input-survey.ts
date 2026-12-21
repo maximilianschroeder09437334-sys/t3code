@@ -191,13 +191,14 @@ export function usePendingUserInputSurvey(input: {
     },
     // A note is plain text, so a long paste stays in the field instead of becoming a file.
     onNativePasteText: async (paste: ComposerTextPaste) => {
-      if (questionDraftKey === null) return;
+      if (questionDraftKey === null) return false;
       setComposerDraftText(
         questionDraftKey,
         paste.value.slice(0, paste.selection.start) +
           paste.text +
           paste.value.slice(paste.selection.end),
       );
+      return true;
     },
     onRemoveDraftImage: (attachmentId: string) => {
       if (questionDraftKey !== null) removeComposerDraftAttachment(questionDraftKey, attachmentId);

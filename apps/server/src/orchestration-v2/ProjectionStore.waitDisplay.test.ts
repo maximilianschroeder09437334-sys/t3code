@@ -26,7 +26,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { loadSubscriberShellSnapshot, omitIdleSubagentShells } from "./ShellStream.ts";
 import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
@@ -201,7 +201,7 @@ const makeHarness = Effect.fnUntraced(function* (prefix: string) {
     status,
     cwd: "/workspace",
     model: modelSelection.model,
-    capabilities: CodexProviderCapabilitiesV2,
+    capabilities: CodexProviderCapabilities,
     createdAt: at,
     updatedAt: at,
     lastError: null,

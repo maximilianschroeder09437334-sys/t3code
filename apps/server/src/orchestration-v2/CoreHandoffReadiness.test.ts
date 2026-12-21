@@ -194,7 +194,7 @@ it.layer(layers)("CoreHandoff readiness", (it) => {
               Layer.mock(SourceControlProviders.SourceControlProviderRegistry)({
                 resolveLink: () => Effect.undefined,
               }),
-              Layer.mock(PullRequestService.PullRequestService)({}),
+              Layer.mock(PullRequestService.PullRequestService)({ pollsChecks: () => false }),
               Layer.mock(TextGeneration.TextGeneration)({}),
               Layer.mock(ProviderRegistry.ProviderRegistry)({}),
               Layer.mock(ProjectSetup.ProjectSetupScriptRunner)({}),

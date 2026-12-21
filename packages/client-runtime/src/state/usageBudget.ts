@@ -1,4 +1,4 @@
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import type {
   UsageBudgetStatus,
   UsageBudgetStatuses,
@@ -71,7 +71,7 @@ export function usageBudgetSummary(
   scope: UsageBudgetScope,
   status: UsageBudgetStatus | null,
   limitPercent: number | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): UsageBudgetSummary {
   const used = status?.usedPercent ?? null;
   const detail =

@@ -24,16 +24,16 @@ import * as Stream from "effect/Stream";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type {
-  ProviderAdapterV2Event,
-  ProviderAdapterV2SteerInput,
-  ProviderAdapterV2TurnInput,
+  ProviderAdapterEvent,
+  ProviderAdapterSteerInput,
+  ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 // Claude aborts a pending AskUserQuestion/approval ("Tool permission request aborted") when a steer
 // reaches the turn, so a delivery that is not the user's own must wait until the request resolves.
@@ -53,14 +53,14 @@ const scenario = (input: {
 }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("pending-request-steer");
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-    const started: ProviderAdapterV2TurnInput[] = [];
+    const events = yield* Queue.unbounded<ProviderAdapterEvent>();
+    const started: ProviderAdapterTurnInput[] = [];
     const turns: OrchestrationV2ProviderTurn[] = [];
-    const steers: ProviderAdapterV2SteerInput[] = [];
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const steers: ProviderAdapterSteerInput[] = [];
+    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
       instanceId,
       driver,
-      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: (open) =>
         Effect.gen(function* () {
@@ -76,7 +76,7 @@ const scenario = (input: {
               status: "ready",
               cwd,
               model: modelSelection.model,
-              capabilities: ClaudeProviderCapabilitiesV2,
+              capabilities: ClaudeProviderCapabilities,
               createdAt: now,
               updatedAt: now,
               lastError: null,

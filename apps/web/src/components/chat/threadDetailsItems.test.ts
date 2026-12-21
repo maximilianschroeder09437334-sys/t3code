@@ -12,22 +12,29 @@ const context = THREAD_DETAILS_ITEMS.find((item) => item.id === "context")!;
 describe("thread details items", () => {
   it.each([
     // A device with no saved choices (a fresh iPad or browser) shows Context like desktop does.
-    { legacy: false, items: {}, usage: false, context: true, gitActions: true, repositories: true },
-    { legacy: true, items: {}, usage: true, context: true, gitActions: true, repositories: true },
     {
-      legacy: true,
-      items: { usage: false, repositories: false },
+      legacy: false,
+      items: {},
       usage: false,
       context: true,
-      gitActions: true,
-      repositories: false,
+      gitActions: false,
+      repositories: true,
+    },
+    { legacy: true, items: {}, usage: true, context: true, gitActions: false, repositories: true },
+    {
+      legacy: true,
+      items: { usage: false },
+      usage: false,
+      context: true,
+      gitActions: false,
+      repositories: true,
     },
     {
       legacy: false,
       items: { usage: true, retired: false },
       usage: true,
       context: true,
-      gitActions: true,
+      gitActions: false,
       repositories: true,
     },
     {
@@ -50,7 +57,7 @@ describe("thread details items", () => {
     expect(visibility.repositories).toBe(row.repositories);
   });
 
-  it.each([{}, { gitActions: false }])(
+  it.each([{}, { gitActions: false }, { gitActions: true, repositories: false }])(
     "keeps Repositories where it was when Git actions changes: %o",
     (items) => {
       const settings = { threadDetailsItems: items, threadDetailsUsageEnabled: false };
@@ -77,6 +84,7 @@ describe("thread details items", () => {
       "context",
       "machineLoad",
       "environment",
+      "workspace",
       "openIn",
       "scripts",
       "branch",
@@ -98,8 +106,8 @@ describe("thread details items", () => {
         "tasks",
       ),
     ).toEqual([]);
-    expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 2)).toEqual([
-      "openIn",
+    expect(moveThreadDetailsBlock(order, "environment", "workspace").slice(0, 2)).toEqual([
+      "workspace",
       "environment",
     ]);
   });

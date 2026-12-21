@@ -223,6 +223,9 @@ export function prepareHookStage(session: HookStageSession) {
 }
 
 async function prepareHookStageLocked(session: HookStageSession) {
+  // Recursive staging setup must not recreate a removed workspace before provider startup.
+  if (!(await NodeFSP.stat(session.workspaceRoot)).isDirectory())
+    throw stagingError("The staging workspace is not a directory.");
   await assertNoSymlinkComponents(session.workspaceRoot, session.stageRoot, !session.resuming);
   if (!session.resuming) {
     await NodeFSP.mkdir(session.originalRoot, { recursive: true });

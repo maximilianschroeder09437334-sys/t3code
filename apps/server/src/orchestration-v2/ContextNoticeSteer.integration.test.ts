@@ -26,8 +26,8 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import {
   CONTEXT_HANDOFF_NUDGE,
   CONTEXT_ROLLOVER_LIMIT,
@@ -46,14 +46,14 @@ import { usageBudgetNoticeId, usageBudgetNoticeMessage } from "../usage/UsageBud
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import {
   ProviderAdapterSteerDeclinedError,
   ProviderAdapterSteerRunError,
-  type ProviderAdapterV2Event,
-  type ProviderAdapterV2SteerInput,
-  type ProviderAdapterV2TurnInput,
+  type ProviderAdapterEvent,
+  type ProviderAdapterSteerInput,
+  type ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -89,7 +89,7 @@ const fakeProvider = (input: ScenarioInput) =>
     const instanceId = ProviderInstanceId.make(input.driverName);
     const modelSelection = { instanceId, model: "test-model" };
     const base =
-      input.driverName === "codex" ? CodexProviderCapabilitiesV2 : ClaudeProviderCapabilitiesV2;
+      input.driverName === "codex" ? CodexProviderCapabilities : ClaudeProviderCapabilities;
     const capabilities =
       input.steer === "unsupported" || input.steer === "stale"
         ? {
@@ -104,14 +104,14 @@ const fakeProvider = (input: ScenarioInput) =>
           ? { ...base, turns: { ...base.turns, supportsActiveSteering: false } }
           : base;
     const cwd = yield* checkpointWorkspace(`context-notice-steer-${input.driverName}`);
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
-    const started: ProviderAdapterV2TurnInput[] = [];
+    const events = yield* Queue.unbounded<ProviderAdapterEvent>();
+    const started: ProviderAdapterTurnInput[] = [];
     const turns: OrchestrationV2ProviderTurn[] = [];
-    const steers: ProviderAdapterV2SteerInput[] = [];
+    const steers: ProviderAdapterSteerInput[] = [];
     const steerStatus = (
-      steer: ProviderAdapterV2SteerInput,
+      steer: ProviderAdapterSteerInput,
       status: "pending" | "completed" | "cancelled",
-    ): ProviderAdapterV2Event => ({
+    ): ProviderAdapterEvent => ({
       type: "steer.updated",
       driver,
       threadId: steer.threadId,
@@ -119,7 +119,7 @@ const fakeProvider = (input: ScenarioInput) =>
       messageId: steer.message.messageId,
       status,
     });
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
       instanceId,
       driver,
       getCapabilities: () => Effect.succeed(capabilities),

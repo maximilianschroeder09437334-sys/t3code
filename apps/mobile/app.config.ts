@@ -21,7 +21,7 @@ const isMaxiBuild = isIosPersonalTeamBuild || isMaxiAndroidBuild;
 const MAXI_IOS_MARKETING_VERSION = "2.2.7";
 const MAXI_ANDROID_MARKETING_VERSION = "2.2.9";
 const MAXI_IOS_BUILD_NUMBER = "11";
-const MAXI_ANDROID_VERSION_CODE = 29;
+const MAXI_ANDROID_VERSION_CODE = 30;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -271,13 +271,16 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
+const microphonePermission =
+  "Allow T3 Code to use your microphone for voice input and video recording.";
+
 const config: ExpoConfig = {
   name: isMaxiBuild ? "T3 Code Maxi" : variant.appName,
   slug: "t3-code",
   platforms: ["ios", "android"],
   scheme: isMaxiBuild ? ["t3code-maxi", variant.scheme] : variant.scheme,
   // fingerprint.config.js and the production workflow match this exact line; keep the override below it.
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.5.0",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2",
   ...(isMaxiBuild
     ? { version: isMaxiAndroidBuild ? MAXI_ANDROID_MARKETING_VERSION : MAXI_IOS_MARKETING_VERSION }
     : {}),
@@ -311,7 +314,7 @@ const config: ExpoConfig = {
             `applinks:${HOSTED_APP_HOST}`,
           ],
           entitlements: {
-            "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
+            "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
           },
         }),
     infoPlist: {
@@ -456,7 +459,7 @@ const config: ExpoConfig = {
     [
       "expo-audio",
       {
-        microphonePermission: "Allow T3 Code to use your microphone for voice input.",
+        microphonePermission,
         recordAudioAndroid: true,
         enableBackgroundPlayback: true,
         enableBackgroundRecording: false,
@@ -466,10 +469,10 @@ const config: ExpoConfig = {
       "expo-camera",
       {
         cameraPermission:
-          "Allow T3 Code to use your camera to scan pairing QR codes and take photos to attach.",
-        microphonePermission: false,
+          "Allow T3 Code to use your camera to scan pairing QR codes and capture photos and videos to attach.",
+        microphonePermission,
         barcodeScannerEnabled: true,
-        recordAudioAndroid: false,
+        recordAudioAndroid: true,
       },
     ],
     [
@@ -477,7 +480,7 @@ const config: ExpoConfig = {
       {
         photosPermission: false,
         // `false` makes this plugin add RECORD_AUDIO to blockedPermissions, breaking Android dictation.
-        microphonePermission: "Allow T3 Code to use your microphone for voice input.",
+        microphonePermission,
       },
     ],
     [
@@ -486,6 +489,17 @@ const config: ExpoConfig = {
         backgroundColor: "#ffffff",
         dark: {
           backgroundColor: "#0a0a0a",
+        },
+        // The welcome animation starts from this exact frame (WelcomeIntro). The legacy
+        // full-screen mode is the only way to fit it to the screen width.
+        ios: {
+          image: "./assets/splash/welcome-light.png",
+          resizeMode: "contain",
+          enableFullScreenImage_legacy: true,
+          dark: {
+            image: "./assets/splash/welcome-dark.png",
+            backgroundColor: "#000000",
+          },
         },
       },
     ],

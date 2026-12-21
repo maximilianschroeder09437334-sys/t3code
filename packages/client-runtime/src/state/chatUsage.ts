@@ -8,7 +8,7 @@ import type {
 import type { UsageBudgetScope } from "@t3tools/shared/usageBudget";
 import { Atom } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import type { createServerEnvironmentAtoms } from "./server.ts";
 
@@ -64,7 +64,7 @@ export function chatUsageInput(window: UsageSummaryInput): ChatUsageInput {
 export function chatUsageRows(
   parts: readonly EnvironmentChatUsage[],
   by: "chat" | "project",
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): readonly ChatUsageRow[] {
   const multiple = parts.length > 1;
   // Projects list every chat, unlike the capped threads, so they sum to the period's cost.
@@ -151,7 +151,7 @@ export function chatUsageRows(
 /** Says how many chats the per-chat list leaves out; the server caps it. */
 export function chatUsageHint(
   parts: readonly EnvironmentChatUsage[],
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   const total = parts.reduce((sum, { usage }) => sum + usage.threadCount, 0);
   const shown = parts.reduce((sum, { usage }) => sum + usage.threads.length, 0);

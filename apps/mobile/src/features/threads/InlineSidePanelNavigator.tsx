@@ -1,6 +1,7 @@
 import {
   NavigationContainer,
   NavigationIndependentTree,
+  type RootNavigator,
   type StaticParamList,
   useNavigation,
 } from "@react-navigation/native";
@@ -8,15 +9,19 @@ import {
   createNativeStackNavigator,
   type NativeStackNavigationProp,
 } from "@react-navigation/native-stack";
-import type { ComponentType, ReactNode } from "react";
+import { createContext, use, type ComponentType, type ElementType, type ReactNode } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 
-import { mobileRouteScreens, type RootStack } from "../../Stack";
 import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
 import { useMobileNavigationTheme } from "../../lib/useMobileNavigationTheme";
 
 type ThreadRef = { readonly environmentId: string; readonly threadId: string };
-type InlineRoutes = StaticParamList<typeof RootStack> & { Root: ThreadRef };
+type InlineRoutes = StaticParamList<RootNavigator> & { Root: ThreadRef };
+
+// The outer stack owns the screens, including the thread header that hosts this navigator.
+export const InlineRouteScreens = createContext<Readonly<
+  Record<string, { screen: ElementType }>
+> | null>(null);
 
 const Stack = createNativeStackNavigator<InlineRoutes>();
 
@@ -28,6 +33,8 @@ export function InlineSidePanelNavigator(props: {
   readonly threadId: string;
 }) {
   const theme = useMobileNavigationTheme();
+  const screens = use(InlineRouteScreens);
+  if (!screens) throw new Error("Missing inline route screens");
   return (
     <NavigationIndependentTree>
       <NavigationContainer theme={theme}>
@@ -42,7 +49,7 @@ export function InlineSidePanelNavigator(props: {
           >
             {() => props.children}
           </Stack.Screen>
-          {Object.entries(mobileRouteScreens()).map(([name, config]) => (
+          {Object.entries(screens).map(([name, config]) => (
             <Stack.Screen
               key={name}
               name={name as keyof InlineRoutes}

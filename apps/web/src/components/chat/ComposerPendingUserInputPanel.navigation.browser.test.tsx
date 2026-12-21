@@ -21,11 +21,13 @@ vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
 import { act, fakeTimers, render } from "../../../test/render";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
-import { serializeEditorDoc } from "../../composer-rich-text-doc";
+import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import { threadContextReference } from "../../lib/composerContextRecords";
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { questionAttachmentDraftId } from "../../questionAttachments";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
+import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { pendingDraftWork } from "./pendingDraftWork";
 import {
   ComposerPromptEditorTiptap,
   type ComposerPromptEditorHandle,
@@ -191,10 +193,11 @@ function QuestionPositionProbe(props: ProbeProps) {
   );
 }
 
-it("stays on an unanswered question when the composer submits", async () => {
+it("stays on an unanswered question or one with pending draft work when the composer submits", async () => {
+  const environmentId = EnvironmentId.make("unanswered-environment");
   await using screen = await render(
     <QuestionPositionProbe
-      environmentId={EnvironmentId.make("unanswered-environment")}
+      environmentId={environmentId}
       projection={questionProjection(threadRef.threadId)}
     />,
   );
@@ -203,6 +206,20 @@ it("stays on an unanswered question when the composer submits", async () => {
   await expect.element(screen.getByRole("status")).toHaveTextContent("Question 1");
 
   await userEvent.click(screen.getByRole("button", { name: "Choose Incremental" }));
+  const questionKey = questionAttachmentDraftId(
+    environmentId,
+    threadRef.threadId,
+    "first",
+    "question-0",
+  );
+  pendingDraftWork.begin(questionKey);
+  try {
+    await userEvent.click(submit);
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Question 1");
+  } finally {
+    pendingDraftWork.end(questionKey);
+  }
+
   await userEvent.click(submit);
   await expect.element(screen.getByRole("status")).toHaveTextContent("Question 2");
 });
@@ -283,6 +300,54 @@ it("keeps every letter in order when an answer is typed faster than the draft re
     expect(requests.activePendingProgress?.customAnswer).toBe(`${typed}${burst} end`),
   );
   expect(serializeEditorDoc(editor.state.doc).value).toBe(`${typed}${burst} end`);
+});
+
+function PanelProbe(props: ProbeProps) {
+  const state = useProbeRequests(props);
+  return (
+    <>
+      <button type="button">Elsewhere</button>
+      <ComposerPendingUserInputPanel
+        hidden={false}
+        onHiddenChange={() => {}}
+        pendingUserInputs={state.pendingUserInputs}
+        cwd={undefined}
+        threadRef={threadRef}
+        respondingRequestIds={[]}
+        answers={state.activePendingDraftAnswers}
+        questionIndex={state.activePendingQuestionIndex}
+        onToggleOption={state.onSelectActivePendingUserInputOption}
+        onAdvance={state.onAdvanceActivePendingUserInput}
+        onDismiss={() => {}}
+      />
+    </>
+  );
+}
+
+it("keeps keyboard focus on the options when an answer moves to the next question", async () => {
+  await using screen = await render(
+    <PanelProbe
+      environmentId={EnvironmentId.make("focus-environment")}
+      projection={questionProjection(threadRef.threadId)}
+    />,
+  );
+  using _timers = fakeTimers();
+  const option = screen.getByRole("button", { name: /Incremental/ });
+  option.element().focus();
+  await userEvent.keyboard("{Enter}");
+  await act(() => vi.advanceTimersByTime(200));
+  await expect.element(screen.getByText("Choose for question 2")).toBeVisible();
+  await expect.element(option).toHaveFocus();
+  await expect
+    .element(screen.getByRole("group", { name: "Choose for question 2" }))
+    .toContainElement(option.element() as HTMLElement);
+
+  const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+  elsewhere.element().focus();
+  await userEvent.keyboard("1");
+  await act(() => vi.advanceTimersByTime(200));
+  await expect.element(screen.getByText("Choose for question 3")).toBeVisible();
+  await expect.element(elsewhere).toHaveFocus();
 });
 
 it("isolates drafts by environment, thread and request and discards only resolved requests", async () => {

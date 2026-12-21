@@ -4,7 +4,7 @@ import type * as Effect from "effect/Effect";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 export const CurrentHandoffProviderStart = Context.Reference<
-  Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error> | undefined
+  Effect.Effect<void, ProviderAdapter.ProviderAdapterError> | undefined
 >("t3/handoff-transfer/before-provider-start", { defaultValue: () => undefined });
 
 export const HandoffProviderSessionWrite = Context.Reference<

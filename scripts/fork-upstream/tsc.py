@@ -1,6 +1,6 @@
 """Typecheck packages; with --ours and --theirs only errors that neither baseline has count.
 
-No package dirs = every workspace package with a typecheck script. Exit 1 on (new) errors."""
+No package dirs = every workspace package with a typecheck script or tsconfig. Exit 1 on (new) errors."""
 
 import argparse
 import collections
@@ -18,7 +18,8 @@ ERROR = re.compile(r"^(.+?)\(\d+,\d+\): error (TS\d+)", re.M)
 
 def check(root, package, log):
     manifest = json.loads(Path(root, package, "package.json").read_text(encoding="utf-8"))
-    projects = re.findall(r"(?:-p|--project)\s+(\S+)", manifest["scripts"]["typecheck"]) or ["."]
+    script = manifest.get("scripts", {}).get("typecheck", "")
+    projects = re.findall(r"(?:-p|--project)\s+(\S+)", script) or ["."]
     output, code = "", 0
     for project in projects:
         result = subprocess.run(

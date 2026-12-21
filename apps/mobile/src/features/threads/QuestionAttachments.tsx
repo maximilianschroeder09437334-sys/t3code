@@ -11,6 +11,8 @@ import { cn } from "../../lib/cn";
 import type { ComposerMediaSource } from "../../lib/composerImages";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useNavigation } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
+
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { useServerConfigs } from "../../state/entities";
@@ -20,7 +22,6 @@ import {
   pickQuestionAttachments,
 } from "../../state/question-attachment-actions";
 import { questionAttachmentDraftKey } from "../../state/question-attachments";
-import { useGT } from "gt-react-native";
 
 export function QuestionAttachments(props: {
   requestId: string;

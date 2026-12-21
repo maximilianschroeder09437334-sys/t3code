@@ -1,4 +1,3 @@
-import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { environmentIdsKey, resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import * as Dialog from "../../components/ui/Dialog";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -19,7 +18,6 @@ import {
   paceRemainingPercent,
   remainingPercent,
   resetCreditCountForWindow,
-  usageLimitDisplayPercent,
   resetCountdown,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
@@ -31,7 +29,7 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
-import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
+import { type MessageResolver } from "../../i18n/messages";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -76,11 +74,10 @@ function WindowRow(props: {
   readonly credits?: number;
 }) {
   const { window, now, marker = null, credits = 0 } = props;
-  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const remaining = remainingPercent(window);
-  const displayed = usageLimitDisplayPercent(remaining, showUsed);
+
   const timeLeft = paceRemainingPercent(window, now);
-  const tick = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
+  const tick = timeLeft;
   const pace = paceOf(window, now);
   const m = useMessages();
   const resetsIn = resetLabels(window, now, m)?.full;
@@ -103,11 +100,11 @@ function WindowRow(props: {
               : "h-full rounded-full bg-foreground"
         }
         style={[
-          { flex: displayed },
+          { flex: remaining },
           remaining > 30 && props.color ? { backgroundColor: props.color } : null,
         ]}
       />
-      <View style={{ flex: 100 - displayed }} />
+      <View style={{ flex: 100 - remaining }} />
     </View>
   );
   return (
@@ -118,15 +115,11 @@ function WindowRow(props: {
           <ResetCreditBadge count={credits} />
         </View>
         <Text className="text-sm font-t3-medium tabular-nums text-foreground">
-          {showUsed ? (
-            <T>
-              <Var>{displayed}</Var>% used
-            </T>
-          ) : (
+          {
             <T>
               <Var>{remaining}</Var>% left
             </T>
-          )}
+          }
         </Text>
       </View>
       <View
@@ -308,20 +301,20 @@ export function ResetCredits(props: {
     const result = await consume({ environmentId, input: choice.input });
     setBusy(false);
     if (result._tag === "Success") {
-      setStatus(result.value.warning ?? resolveNow(OUTCOME_TEXT[result.value.outcome]));
+      setStatus(result.value.warning ?? m(OUTCOME_TEXT[result.value.outcome]));
       return;
     }
-    setStatus(resetCreditFailureText(result, resolveNow));
+    setStatus(resetCreditFailureText(result, m));
   };
 
   const confirm = (choice: ResetCreditChoice) => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     Dialog.alert(
-      resolveNow(msg("Use a reset credit?")),
+      m(msg("Use a reset credit?")),
       gt`${{ confirmDescription: choice.confirmDescription }} Credits remaining after use: ${{ value: Math.max(0, choice.availableCount - 1) }}.`,
       [
-        { text: resolveNow(msg("Cancel")), style: "cancel" },
-        { text: resolveNow(msg("Use credit")), onPress: () => void redeem(choice) },
+        { text: m(msg("Cancel")), style: "cancel" },
+        { text: m(msg("Use credit")), onPress: () => void redeem(choice) },
       ],
     );
   };

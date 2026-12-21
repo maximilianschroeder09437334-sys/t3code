@@ -137,7 +137,8 @@ export const extendSchemaCatalog = Effect.fn("generateMigrationSchemaCatalog.ext
     const prefix = noFts ? "nofts" : "";
     // A fresh install by this checkout, carried forward one migration at a time.
     const fresh = yield* Layer.build(memoryDatabase());
-    for (const [id, , migration] of migrationEntries) {
+    for (const [id, , load] of migrationEntries) {
+      const { default: migration } = yield* Effect.promise(load);
       const migrate = Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(migration);

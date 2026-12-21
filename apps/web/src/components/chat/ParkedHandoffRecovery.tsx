@@ -66,20 +66,18 @@ export function ParkedHandoffRecovery({
               if (environmentUnavailable || inFlight.current) return;
               inFlight.current = true;
               setReturning(true);
-              try {
-                const result = await reverseHandoff(action);
-                if (AsyncResult.isSuccess(result)) {
-                  onReturned(result.value);
-                } else {
-                  toastManager.add({
-                    type: "error",
-                    title: m(msg("Could not return to the original thread")),
-                    description: m(msg("Try again if Return is still available.")),
-                  });
-                }
-              } finally {
+              const result = await reverseHandoff(action).finally(() => {
                 inFlight.current = false;
                 setReturning(false);
+              });
+              if (AsyncResult.isSuccess(result)) {
+                onReturned(result.value);
+              } else {
+                toastManager.add({
+                  type: "error",
+                  title: m(msg("Could not return to the original thread")),
+                  description: m(msg("Try again if Return is still available.")),
+                });
               }
             }}
           >

@@ -25,19 +25,16 @@ import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import type { ThreadListProvider } from "../../state/thread-list-environments";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
-import {
-  getThreadListV2RowAppearance,
-  selectedThreadRowColors,
-} from "./thread-list-v2-row-appearance";
+import { getThreadListRowAppearance, selectedThreadRowColors } from "./thread-list-row-appearance";
 import { ThreadPrBadge } from "./ThreadPrBadge";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import {
-  resolveThreadListV2ProviderStack,
-  resolveThreadListV2RowStatus,
-  resolveThreadListV2Status,
+  resolveThreadListProviderStack,
+  resolveThreadListRowStatus,
+  resolveThreadListStatus,
   threadHasUnseenCompletion,
-  type ThreadListV2Status,
-} from "./threadListV2";
+  type ThreadListStatus,
+} from "./threadList";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 
 export interface StatusLabel {
@@ -47,7 +44,7 @@ export interface StatusLabel {
   readonly className: string;
   readonly iconTintClassName: string;
 }
-export const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLabel>> = {
+export const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListStatus, StatusLabel>> = {
   connecting: {
     label: msg({ context: "connection status" })`Connecting`,
     icon: "wifi.slash",
@@ -139,7 +136,7 @@ const TABULAR_DURATION_STYLE = {
   fontVariant: ["tabular-nums"],
 } as const;
 
-export function ThreadListV2Duration(props: {
+export function ThreadListDuration(props: {
   readonly environmentId: EnvironmentId;
   readonly startedAt: string | null;
   readonly leadingSpace: boolean;
@@ -159,11 +156,11 @@ export function ThreadListV2Duration(props: {
 
 /** What a thread row says about its state: the status label, Woke, and unread completion. */
 export function resolveThreadRowStatusDisplay(
-  thread: Parameters<typeof resolveThreadListV2RowStatus>[0] &
+  thread: Parameters<typeof resolveThreadListRowStatus>[0] &
     Pick<EnvironmentThreadShell, "goal" | "heldRunCount">,
   wokeAt: string | null,
 ) {
-  const status = resolveThreadListV2RowStatus(thread);
+  const status = resolveThreadListRowStatus(thread);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
   const workingLabel = STATUS_LABEL_BY_STATUS[status];
   const heldLabel = threadHeldLabel(thread);
@@ -254,13 +251,13 @@ export function ThreadRowStatusBadge(props: {
       >
         {statusLabel.label === null ? null : resolveMessage(statusLabel.label)}
         {status === "working" || status === "preparing" ? (
-          <ThreadListV2Duration
+          <ThreadListDuration
             environmentId={thread.environmentId}
             startedAt={resolveThreadWorkingStartedAt(thread)}
             leadingSpace={statusLabel.label !== null}
           />
         ) : status === "waiting" ? (
-          <ThreadListV2Duration
+          <ThreadListDuration
             environmentId={thread.environmentId}
             startedAt={thread.latestRun?.completedAt ?? null}
             leadingSpace={statusLabel.label !== null}
@@ -284,7 +281,7 @@ export function useThreadRowProviderDisplay(
         (thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId),
     );
     return {
-      providerStack: resolveThreadListV2ProviderStack(thread, providers),
+      providerStack: resolveThreadListProviderStack(thread, providers),
       providerIconUrl: provider?.iconUrl,
     };
   }, [thread, providers]);
@@ -322,9 +319,9 @@ export function ThreadRowMetaLine(props: {
   const { fontScale } = useWindowDimensions();
   const machineIconSize = useScaledTextRole("label").fontSize * fontScale;
   const theme = useUniwindTheme();
-  const rowAppearance = getThreadListV2RowAppearance(theme, props.pane === "sidebar", selected);
-  const rawStatus = resolveThreadListV2Status(thread);
-  const status = resolveThreadListV2RowStatus(thread);
+  const rowAppearance = getThreadListRowAppearance(theme, props.pane === "sidebar", selected);
+  const rawStatus = resolveThreadListStatus(thread);
+  const status = resolveThreadListRowStatus(thread);
   const { providerStack, providerIconUrl, providerNameLabel } = useThreadRowProviderDisplay(
     thread,
     props.providers,

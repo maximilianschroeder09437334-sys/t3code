@@ -48,7 +48,7 @@ import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
+import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import {
   behindBadge,
   canStartRollbackThread,
@@ -174,9 +174,8 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
     readonly failureTitle: string;
   }) => {
     const modelSelection = scheduledTaskDefaultModel(
-      settings,
+      { settings, providers, managedPolicy: environment?.serverConfig?.managedPolicy },
       launch.project,
-      providerInstanceEntriesFor(providers, settings, launch.project.id),
     );
     if (modelSelection === null) {
       reportFailure(
@@ -186,7 +185,7 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
       return;
     }
     setStarting(true);
-    try {
+    const start = async () => {
       const confirmed = await ensureLocalApi().dialogs.confirm(launch.confirmMessage, {
         initialFocus: "cancel",
       });
@@ -232,11 +231,10 @@ function UpstreamUpdatesRows({ environmentId }: { readonly environmentId: Enviro
       } else if (!isAtomCommandInterrupted(result)) {
         reportFailure(launch.failureTitle, squashAtomCommandFailure(result));
       }
-    } catch (error) {
-      reportFailure(launch.failureTitle, error);
-    } finally {
-      setStarting(false);
-    }
+    };
+    await start()
+      .catch((error: unknown) => reportFailure(launch.failureTitle, error))
+      .finally(() => setStarting(false));
   };
 
   const startUpdateThread = async () => {

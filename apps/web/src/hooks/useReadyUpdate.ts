@@ -33,7 +33,7 @@ export function useReadyUpdate(
   const confirmAndInstall = async () => {
     if (environmentId === null || model.state !== "ready" || installing) return;
     setInstalling(true);
-    try {
+    const queueInstall = async () => {
       const confirmed = await ensureLocalApi().dialogs.confirm(
         m(
           msg`Install ${{ updateVersionLabel: updateVersionLabel(model.version) }}?\n\nT3 restarts once every thread has reached a save point. Running threads are asked how long they need, and new runs are held until the update is done.`,
@@ -50,14 +50,12 @@ export function useReadyUpdate(
             description: m(msg("T3 restarts once threads reach a save point.")),
           }),
         );
-        query.refresh();
-      } else {
-        // The command already toasted the failure; refreshing keeps the row honest.
-        query.refresh();
       }
-    } finally {
+      query.refresh();
+    };
+    await queueInstall().finally(() => {
       setInstalling(false);
-    }
+    });
   };
 
   return { model, installing, install: confirmAndInstall };

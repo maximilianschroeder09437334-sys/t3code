@@ -8,7 +8,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { HomePinReorder } from "./home-pin-reorder";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
-import { useThreadListV2RowMenu } from "../threads/useThreadListV2RowMenu";
+import { useThreadListRowMenu } from "../threads/useThreadListV2RowMenu";
 
 /** The thread actions the Chats list offers; Home rows get the same ones on long press. */
 export interface HomeThreadActions {
@@ -53,7 +53,7 @@ export function useHomeThreadActionMenu(props: HomeThreadActionMenuInput) {
   const environmentId = thread.environmentId;
   const threadKey = scopedThreadKey(environmentId, thread.id);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
-  const { menuActions, handleMenuAction, handleSnooze } = useThreadListV2RowMenu({
+  const { menuActions, handleMenuAction, handleSnooze } = useThreadListRowMenu({
     thread,
     variant: props.variant,
     snoozed: props.snoozed,

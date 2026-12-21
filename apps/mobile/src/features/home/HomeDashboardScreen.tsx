@@ -1,3 +1,4 @@
+import { useThreadRowLayout } from "../threads/thread-row-layout";
 import { useAtomValue } from "@effect/atom-react";
 import { useResolveClassNames } from "uniwind";
 import { countOpenChecklistItems } from "@t3tools/client-runtime/state/checklist-view";
@@ -54,7 +55,7 @@ import {
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
-import { selectedThreadRowColors } from "../threads/thread-list-v2-row-appearance";
+import { selectedThreadRowColors } from "../threads/thread-list-row-appearance";
 import { HomeScrollView, useHomeSidebarSurface } from "./HomeScrollView";
 import { useHomeScrollRestore } from "./home-scroll-restore";
 import { deriveHomeSurfaceLayout } from "./home-surface-layout";
@@ -72,7 +73,7 @@ import { PendingUserInputForm } from "../threads/PendingUserInputForm";
 import type { SavedRemoteConnection } from "../../lib/connection";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
-import { ThreadListV2PendingRow } from "../threads/thread-list-v2-items";
+import { ThreadListPendingRow } from "../threads/thread-list-items";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import {
   ThreadRowMetaLine,
@@ -96,11 +97,11 @@ import {
   type EnvironmentThreadSearchMatch,
 } from "@t3tools/client-runtime/state/thread-search";
 import {
-  resolveThreadListV2SnoozeMenuSelection,
-  resolveThreadListV2WokeAt,
-  resolveThreadListV2SnoozePresets,
-} from "../threads/threadListV2";
-import { olderSettledScopes } from "../threads/useThreadListV2";
+  resolveThreadListSnoozeMenuSelection,
+  resolveThreadListWokeAt,
+  resolveThreadListSnoozePresets,
+} from "../threads/threadList";
+import { olderSettledScopes } from "../threads/useThreadList";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { HomeComposer } from "./HomeComposer";
 import { HomeEmptyStateView } from "./HomeEmptyStateView";
@@ -225,6 +226,7 @@ export function HomeDashboardScreen(props: {
   ) => Promise<boolean>;
 }) {
   const gt = useGT();
+  const rowLayout = useThreadRowLayout();
   const resolveMessage = useMessages();
   const now = useThreadListNow(props.threads);
   // The workspace header above (the T3 Code logo) is Home's title; iOS content starts below its transparent bar.
@@ -402,7 +404,7 @@ export function HomeDashboardScreen(props: {
       hasQueuedMessages={queuedThreadKeys.has(
         scopedThreadKey(row.thread.environmentId, row.thread.id),
       )}
-      wokeAt={resolveThreadListV2WokeAt(row.thread, { now })}
+      wokeAt={resolveThreadListWokeAt(row.thread, { now })}
       searchMatch={props.searchMatchByKey.get(
         threadSearchMatchKey({ environmentId: row.thread.environmentId, threadId: row.thread.id }),
       )}
@@ -493,8 +495,9 @@ export function HomeDashboardScreen(props: {
         </Text>
         <View className="overflow-hidden rounded-xl">
           {props.pendingTasks.map((pendingTask) => (
-            <ThreadListV2PendingRow
+            <ThreadListPendingRow
               key={pendingTask.key}
+              rowLayout={rowLayout}
               projectIconFallbacks={undefined}
               pane={sidebarSurface ? "sidebar" : "screen"}
               pendingTask={pendingTask}
@@ -703,7 +706,7 @@ function HomeDashboardRow(props: {
   readonly now: string;
   readonly actions: HomeThreadActions;
   readonly reorder: HomeThreadReorder;
-  readonly snoozePresets: Parameters<typeof resolveThreadListV2SnoozePresets>[0]["presets"];
+  readonly snoozePresets: Parameters<typeof resolveThreadListSnoozePresets>[0]["presets"];
   /** The environment's name, when several are connected. */
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
@@ -752,7 +755,7 @@ function HomeDashboardRow(props: {
   const title = thread.title || "New thread";
   const contextLabel = homeContextLabel(thread);
   // The Chats list's swipe actions: Settle, and Snooze with its preset menu and Custom….
-  const snoozePresets = resolveThreadListV2SnoozePresets({
+  const snoozePresets = resolveThreadListSnoozePresets({
     secondary: "snooze",
     now: props.now,
     presets: props.snoozePresets,
@@ -774,12 +777,15 @@ function HomeDashboardRow(props: {
       setCustomSnoozeOpen(true);
       return;
     }
-    const selection = resolveThreadListV2SnoozeMenuSelection({
-      event: nativeEvent.event,
-      displayedPresets: snoozePresets,
-      now: new Date(),
-      presets: props.snoozePresets,
-    });
+    const selection = resolveThreadListSnoozeMenuSelection(
+      {
+        event: nativeEvent.event,
+        displayedPresets: snoozePresets,
+        now: new Date(),
+        presets: props.snoozePresets,
+      },
+      resolveMessage,
+    );
     if (selection._tag === "selected") void props.onSnooze(selection.preset.snoozedUntil);
     else if (selection._tag === "expired") {
       Dialog.alert(

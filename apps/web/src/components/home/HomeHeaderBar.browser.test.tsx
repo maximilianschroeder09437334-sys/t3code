@@ -19,7 +19,10 @@ vi.mock("../../state/checklist", () => ({
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
   // The primary server config reports a nightly build, so the Nightly artwork shows.
-  useAtomValue: () => ({ environment: { serverVersion: "0.0.1-nightly.20261206.1" } }),
+  useAtomValue: (_atom: unknown, select?: (config: unknown) => unknown) => {
+    const config = { environment: { serverVersion: "0.0.1-nightly.20261206.1" } };
+    return select ? select(config) : config;
+  },
 }));
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),

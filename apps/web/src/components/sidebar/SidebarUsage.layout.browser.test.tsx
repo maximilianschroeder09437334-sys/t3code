@@ -190,7 +190,7 @@ function ProductionShapedSidebar() {
                       dropVerb={null}
                       dragOverPinned={false}
                       sweepAction={null}
-                      snoozeWakeLabelText={kind === "snoozed" ? "Wakes 3 PM" : null}
+                      snoozedUntil={kind === "snoozed" ? "Wakes 3 PM" : null}
                       wokeAt={null}
                       isActive={false}
                       isRouteThread={false}

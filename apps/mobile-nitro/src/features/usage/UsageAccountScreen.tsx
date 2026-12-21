@@ -14,7 +14,6 @@ import {
   collectLimitPools,
   paceRemainingPercent,
   remainingPercent,
-  usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
@@ -26,7 +25,6 @@ import { Text, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import type { UsageRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
-import { preferencesAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import {
   environmentSession,
@@ -66,9 +64,8 @@ function PillButton(props: {
   const theme = useTheme();
   return (
     <Pressable
-      onPress={() => {
-        if (props.disabled !== true) props.onPress();
-      }}
+      onPress={props.onPress}
+      disabled={props.disabled}
       layout={{
         minHeight: 36,
         justifyContent: "center",
@@ -171,7 +168,6 @@ export function ResetCredits(props: {
 }
 
 export function UsageAccountScreen() {
-  const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
   const theme = useTheme();
   const m = useMessages();
   const { accountKey, windowId, windowKind, environmentIds } = useRoute()
@@ -231,11 +227,7 @@ export function UsageAccountScreen() {
               {window.label}
             </Text>
             <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
-              {showUsed
-                ? m(
-                    msg`${{ used: usageLimitDisplayPercent(remainingPercent(window), true) }}% used`,
-                  )
-                : m(msg`${{ remaining: remainingPercent(window) }}% left`)}
+              {m(msg`${{ remaining: remainingPercent(window) }}% left`)}
             </Text>
             {window.resetsAt ? (
               <Text fontSize={14} color={theme.secondary}>
@@ -251,11 +243,7 @@ export function UsageAccountScreen() {
             ) : null}
             {evenPace === null ? null : (
               <Text fontSize={14} color={theme.secondary}>
-                {showUsed
-                  ? m(
-                      msg`Even pace: ${{ elapsed: usageLimitDisplayPercent(evenPace, true) }}% used by now`,
-                    )
-                  : m(msg`Even pace: ${{ evenPace }}% left by now`)}
+                {m(msg`Even pace: ${{ evenPace }}% left by now`)}
               </Text>
             )}
             {reset && reset.restoresPercent > 0 ? (

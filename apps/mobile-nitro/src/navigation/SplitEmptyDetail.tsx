@@ -5,15 +5,10 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { forgeListAtom } from "../features/forge/forgeList.tsx";
 import { useMessages } from "../i18n/messages.ts";
-import { beginNewChat } from "../state/newChat.ts";
-import { workspaceConnections } from "../state/threadList.ts";
-import { Button } from "../ui/Button.tsx";
-import { isDuoUnfoldedPosture, useIOSChromePosture } from "../ui/chromePosture.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { NavigationBar } from "../ui/NavigationBar.tsx";
 import { useSafeArea } from "../ui/safeArea.ts";
 import { useTheme } from "../ui/theme.ts";
-import { openNewChatWithDraft } from "./rootNavigation.ts";
 import { useOptionalSplitView } from "./splitView.ts";
 
 export type SplitEmptyDetailKind = "chats" | "forge" | "issues" | "settings";
@@ -33,27 +28,12 @@ export function SplitEmptyDetail(props: { readonly kind: SplitEmptyDetailKind })
 
 function ChatsEmptyDetail() {
   const m = useMessages();
-  const environments = useAtomValue(workspaceConnections.environmentsAtom);
-  const posture = useIOSChromePosture();
-  const duoDetailCompose = Platform.OS === "ios" && isDuoUnfoldedPosture(posture);
-  // Matches apps/mobile's WorkspaceEmptyDetail: the unfolded Duo keeps compose in its sidebar;
-  // iPad keeps the empty-state New thread action.
-  const showAction = Platform.OS !== "android" && !duoDetailCompose && environments.length > 0;
   return (
     <EmptyDetailFrame
       headerTitle={m(msg("Threads"))}
       icon="sidebar.left"
       title={m(msg("Select a thread"))}
       detail={m(msg("Choose a thread from the sidebar or start a new thread."))}
-      actionLabel={showAction ? m(msg("New thread")) : undefined}
-      onAction={
-        showAction
-          ? () => {
-              beginNewChat();
-              openNewChatWithDraft();
-            }
-          : undefined
-      }
     />
   );
 }
@@ -111,8 +91,6 @@ function EmptyDetailFrame(props: {
   readonly icon: string;
   readonly title: string;
   readonly detail: string;
-  readonly actionLabel?: string;
-  readonly onAction?: () => void;
 }) {
   const theme = useTheme();
   const split = useOptionalSplitView();
@@ -148,11 +126,6 @@ function EmptyDetailFrame(props: {
         <Text fontSize={16} color={theme.secondary} textAlign="center" numberOfLines={0}>
           {props.detail}
         </Text>
-        {props.actionLabel !== undefined && props.onAction !== undefined ? (
-          <View layout={{ marginTop: 8 }}>
-            <Button label={props.actionLabel} tone="primary" onPress={props.onAction} />
-          </View>
-        ) : null}
       </View>
     </View>
   );

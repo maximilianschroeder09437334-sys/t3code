@@ -97,7 +97,9 @@ export function HostedBrowserWebview(props: {
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
   // Only the first guest is seeded; a seed id that resolves later must not re-acquire a live tab.
   const seedFromRuntimeTabIdRef = useRef(seedFromRuntimeTabId);
-  seedFromRuntimeTabIdRef.current ??= seedFromRuntimeTabId;
+  if (seedFromRuntimeTabIdRef.current === undefined) {
+    seedFromRuntimeTabIdRef.current = seedFromRuntimeTabId;
+  }
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const webviewRef = useRef<ElectronWebview | null>(null);
   const crashRecoveryRef = useRef<WebviewCrashRecoveryState>(INITIAL_WEBVIEW_CRASH_RECOVERY_STATE);

@@ -86,7 +86,7 @@ describe("claudeTaskOutputRoot", () => {
           environment: Record<string, string>,
           platform: NodeJS.Platform,
           cwd: string | null = null,
-        ) => claudeTaskOutputRoot(environment, path, cwd, platform);
+        ) => claudeTaskOutputRoot(environment, path, cwd, platform, process.getuid?.());
         assert.equal(root({ TMPDIR: "/var/folders/x/T/" }, "linux"), `/var/folders/x/T/${user}`);
         assert.equal(root({ TMP: "/tmp/user/1000" }, "linux"), `/tmp/user/1000/${user}`);
         assert.equal(root({}, "linux"), `/tmp/${user}`);

@@ -92,7 +92,8 @@ async function mountRow(
   const screen = await render(
     <DndContext>
       <SortableContext items={[key]}>
-        <ul style={{ width: 320 }}>
+        {/* Leave the popover room to align without hitting the viewport's collision padding. */}
+        <ul style={{ width: 320, marginInlineStart: 24 }}>
           <SortableThreadRow
             sortableId={key}
             sortableDisabled
@@ -107,7 +108,7 @@ async function mountRow(
             dropVerb={null}
             dragOverPinned={false}
             sweepAction={null}
-            snoozeWakeLabelText={null}
+            snoozedUntil={null}
             wokeAt={null}
             isActive={false}
             isRouteThread={false}
