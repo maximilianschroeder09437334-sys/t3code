@@ -18,6 +18,7 @@ import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ComputeClaimIndicator } from "./ComputeClaimIndicator";
 import { HomeChecklist } from "./HomeChecklist";
 import { T, useGT } from "gt-react";
 
@@ -90,6 +91,7 @@ export function HomeHeaderBar(props: { readonly checklist: HomeChecklistProps })
       </span>
       <span className="ml-auto" />
       <div className="relative flex items-center gap-1 [-webkit-app-region:no-drag]">
+        <ComputeClaimIndicator environmentIds={props.checklist.environmentIds} />
         <Popover>
           <PopoverTrigger
             render={

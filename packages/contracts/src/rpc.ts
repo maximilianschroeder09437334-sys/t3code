@@ -1,4 +1,11 @@
 import { ChecklistError, ChecklistSetHiddenInput, ChecklistSnapshot } from "./checklist.ts";
+import {
+  ComputeClaimError,
+  ComputeClaimSetGamingInput,
+  ComputeClaimSnapshot,
+  ComputeClaimStopInput,
+  ComputeClaimStopResult,
+} from "./computeClaim.ts";
 import { UpstreamRollbackPoints, UpstreamUpdateStatus } from "./upstreamUpdates.ts";
 import {
   SafeUpdateInstallError,
@@ -880,6 +887,9 @@ export const WS_METHODS = {
   subscribeDeviceState: "subscribeDeviceState",
   subscribeChecklist: "subscribeChecklist",
   checklistSetHidden: "checklist.setHidden",
+  subscribeComputeClaim: "subscribeComputeClaim",
+  computeClaimStop: "computeClaim.stop",
+  computeClaimSetGaming: "computeClaim.setGaming",
   upstreamUpdatesCheck: "upstreamUpdates.check",
   upstreamUpdatesCached: "upstreamUpdates.cached",
   upstreamUpdatesRollbackPoints: "upstreamUpdates.rollbackPoints",
@@ -2575,6 +2585,25 @@ const WsChecklistSetHiddenRpc = Rpc.make(WS_METHODS.checklistSetHidden, {
   error: Schema.Union([ChecklistError, EnvironmentAuthorizationError]),
 });
 
+const WsSubscribeComputeClaimRpc = Rpc.make(WS_METHODS.subscribeComputeClaim, {
+  payload: Schema.Struct({}),
+  success: ComputeClaimSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsComputeClaimStopRpc = Rpc.make(WS_METHODS.computeClaimStop, {
+  payload: ComputeClaimStopInput,
+  success: ComputeClaimStopResult,
+  error: Schema.Union([ComputeClaimError, EnvironmentAuthorizationError]),
+});
+
+const WsComputeClaimSetGamingRpc = Rpc.make(WS_METHODS.computeClaimSetGaming, {
+  payload: ComputeClaimSetGamingInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([ComputeClaimError, EnvironmentAuthorizationError]),
+});
+
 const WsUpstreamUpdatesCheckRpc = Rpc.make(WS_METHODS.upstreamUpdatesCheck, {
   payload: Schema.Struct({}),
   success: UpstreamUpdateStatus,
@@ -3294,6 +3323,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeDeviceStateRpc,
   WsSubscribeChecklistRpc,
   WsChecklistSetHiddenRpc,
+  WsSubscribeComputeClaimRpc,
+  WsComputeClaimStopRpc,
+  WsComputeClaimSetGamingRpc,
   WsUpstreamUpdatesCheckRpc,
   WsUpstreamUpdatesCachedRpc,
   WsUpstreamUpdatesRollbackPointsRpc,

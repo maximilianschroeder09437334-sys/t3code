@@ -325,6 +325,7 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as ChatUsage from "./usage/ChatUsage.ts";
 import * as UsageBudgetService from "./usage/UsageBudgetService.ts";
+import * as ComputeClaimService from "./computeClaim/ComputeClaimService.ts";
 import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
 import * as UsageResetPlanBoardPost from "./usage/ResetPlanBoardPost.ts";
 import * as UsageService from "./usage/UsageService.ts";
@@ -2206,6 +2207,7 @@ export const layerWsRpc = (
       const usage = yield* UsageService.UsageService;
       const chatUsage = yield* ChatUsage.ChatUsage;
       const usageBudgets = yield* UsageBudgetService.UsageBudgetService;
+      const computeClaim = yield* ComputeClaimService.ComputeClaimService;
       const usageLimitHistory = yield* UsageLimitHistory.UsageLimitHistory;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const safeUpdate = yield* Effect.serviceOption(SafeUpdateService.SafeUpdateService);
@@ -4814,6 +4816,10 @@ export const layerWsRpc = (
             ),
             Effect.map(() => ({})),
           ),
+        [WS_METHODS.subscribeComputeClaim]: (_input) => computeClaim.snapshots,
+        [WS_METHODS.computeClaimStop]: (input) => computeClaim.stop(input),
+        [WS_METHODS.computeClaimSetGaming]: (input) =>
+          computeClaim.setGaming(input).pipe(Effect.map(() => ({}))),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>
