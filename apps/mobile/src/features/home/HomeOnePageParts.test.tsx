@@ -9,6 +9,7 @@ type PressProps = Children & {
   onLongPress?: () => void;
   accessibilityLabel?: string;
   className?: string;
+  style?: { flex?: number };
 };
 
 vi.mock("react-native", () => ({
@@ -17,11 +18,19 @@ vi.mock("react-native", () => ({
       {children}
     </div>
   ),
-  Pressable: ({ children, onPress, onLongPress, accessibilityLabel, className }: PressProps) => (
+  Pressable: ({
+    children,
+    onPress,
+    onLongPress,
+    accessibilityLabel,
+    className,
+    style,
+  }: PressProps) => (
     <div
       role="button"
       aria-label={accessibilityLabel}
       className={className}
+      data-flex={style?.flex}
       onClick={onPress}
       onContextMenu={onLongPress}
     >
@@ -167,7 +176,7 @@ it("card: Open, Settle and Snooze sit in one row, each button sharing the width"
   const buttons = [...group.querySelectorAll("[role=button]")];
   expect(buttons).toHaveLength(3);
   for (const button of buttons) {
-    expect(button.className).toContain("flex-1");
+    expect(button.getAttribute("data-flex")).toBe("1");
     expect(button.className).toContain("h-9");
   }
   expect(buttons.map((button) => button.textContent)).toEqual(["Open", "Settle", "Snooze"]);

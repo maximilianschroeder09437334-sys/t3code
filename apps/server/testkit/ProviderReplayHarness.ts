@@ -48,7 +48,7 @@ import * as EffectWorker from "../src/orchestration-v2/EffectWorker.ts";
 import type * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
-import type * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import type * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartFixtures.ts";
@@ -287,6 +287,43 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
   return layerWithRegistry(scenario, layerRegistry, options);
 }
 
+const STEER_ENVELOPE =
+  /^\[T3 MESSAGE id=([0-9a-f]+) from=[a-z_]+\]\n([\s\S]*)\n\[T3 MESSAGE END id=\1\]$/u;
+
+// Stories and replay fixtures assert the steer text a provider receives. The per-delivery
+// envelope around it carries a random id and is proven in SteerEnvelopes and ContextNoticeSteer.
+const openSteerEnvelopes = <E, R>(
+  registryLayer: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2, E, R>,
+) =>
+  Layer.effect(
+    ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+    Effect.map(ProviderAdapterRegistry.ProviderAdapterRegistryV2, (registry) =>
+      ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+        ...registry,
+        get: (instanceId) =>
+          registry.get(instanceId).pipe(
+            Effect.map((adapter) => ({
+              ...adapter,
+              openSession: (input) =>
+                adapter.openSession(input).pipe(
+                  Effect.map((session) => ({
+                    ...session,
+                    steerTurn: (steer) =>
+                      session.steerTurn({
+                        ...steer,
+                        message: {
+                          ...steer.message,
+                          text: STEER_ENVELOPE.exec(steer.message.text)?.[2] ?? steer.message.text,
+                        },
+                      }),
+                  })),
+                ),
+            })),
+          ),
+      }),
+    ),
+  ).pipe(Layer.provide(registryLayer));
+
 export function layerWithRegistry<Error>(
   scenario: Pick<OrchestratorV2ProviderReplayScenario, "name" | "runtimePolicyOverride">,
   registryLayer: Layer.Layer<
@@ -357,7 +394,7 @@ export function layerWithRegistry<Error>(
   const layerContinuationRequests =
     options.continuationRequests ?? ProviderContinuationRequests.layer;
   const layerLeaves = Layer.mergeAll(
-    registryLayer.pipe(
+    openSteerEnvelopes(registryLayer).pipe(
       Layer.provide(Layer.merge(layerContinuationRequests, layerMcpProviderSessions)),
     ),
     layerContinuationRequests,

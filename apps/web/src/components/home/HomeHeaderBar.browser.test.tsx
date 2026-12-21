@@ -16,6 +16,10 @@ vi.mock("../../state/checklist", () => ({
   useChecklistSnapshots: () => [],
   setChecklistItemHidden: () => Promise.resolve(),
 }));
+vi.mock("../../state/computeClaim", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/computeClaim")>()),
+  useComputeClaimSnapshots: () => [],
+}));
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
   // The primary server config reports a nightly build, so the Nightly artwork shows.
