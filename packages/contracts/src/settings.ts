@@ -1481,6 +1481,9 @@ export const CloudSpeechCredentials = Schema.Struct({
 /** Where the Home checklist reads from unless the setting says otherwise. */
 const DEFAULT_CHECKLIST_FILE = "~/.codex/state/checklist.json";
 
+/** Where the compute claim indicator reads the claim tool's status file unless the setting says otherwise. */
+const DEFAULT_COMPUTE_CLAIM_FILE = "~/.codex/state/compute-status.json";
+
 /** The T3 Code repository the Upstream updates check compares against unless settings say otherwise. */
 export const DEFAULT_UPSTREAM_UPDATE_REMOTE_URL = "https://github.com/pingdotgg/t3code";
 export const DEFAULT_UPSTREAM_UPDATE_BRANCH = "main";
@@ -1750,6 +1753,10 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Board file naming each workstream's current thread; empty means board.json next to the checklist file. */
   boardFile: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Compute claim status file the header indicator reads; "~" is the home folder, empty turns the feature off. */
+  computeClaimFile: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_COMPUTE_CLAIM_FILE)),
+  ),
   /** Repository the Upstream updates check compares this checkout with; any remote name may point at it. */
   upstreamUpdateRemoteUrl: TrimmedString.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_UPSTREAM_UPDATE_REMOTE_URL)),
@@ -2440,6 +2447,7 @@ export const ServerSettingsPatch = Schema.Struct({
   pullRequestMergeMethod: Schema.optionalKey(Schema.NullOr(PullRequestMergeMethod)),
   checklistFile: Schema.optionalKey(TrimmedString),
   boardFile: Schema.optionalKey(TrimmedString),
+  computeClaimFile: Schema.optionalKey(TrimmedString),
   upstreamUpdateRemoteUrl: Schema.optionalKey(TrimmedString),
   upstreamUpdateBranch: Schema.optionalKey(TrimmedString),
   upstreamRollbackTagPattern: Schema.optionalKey(TrimmedString),

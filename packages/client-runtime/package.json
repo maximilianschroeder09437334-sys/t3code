@@ -626,6 +626,14 @@
       "types": "./src/state/threadUndo.ts",
       "default": "./src/state/threadUndo.ts"
     },
+    "./state/compute-claim": {
+      "types": "./src/state/computeClaim.ts",
+      "default": "./src/state/computeClaim.ts"
+    },
+    "./state/compute-claim-view": {
+      "types": "./src/state/computeClaimView.ts",
+      "default": "./src/state/computeClaimView.ts"
+    },
     "./state/checklist": {
       "types": "./src/state/checklist.ts",
       "default": "./src/state/checklist.ts"

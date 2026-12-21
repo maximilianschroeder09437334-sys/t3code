@@ -268,6 +268,7 @@ import * as UsageService from "./usage/UsageService.ts";
 import * as ChatUsage from "./usage/ChatUsage.ts";
 import * as UsageBudgetNotices from "./usage/UsageBudgetNotices.ts";
 import * as UsageBudgetService from "./usage/UsageBudgetService.ts";
+import * as ComputeClaimService from "./computeClaim/ComputeClaimService.ts";
 import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -853,6 +854,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderUsageLimitsIngestion.layer,
   UsageLimitHistory.layerRecorder,
   UsageBudgetService.layer,
+  ComputeClaimService.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
   ReplayMarkers.layer,
