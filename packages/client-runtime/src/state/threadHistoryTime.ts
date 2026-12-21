@@ -52,7 +52,7 @@ export function resolveThreadHistoryTime(thread: ThreadHistoryTimeInput): Thread
 }
 
 /** Finish time for sorting; unfinished threads use their last activity. */
-export function threadHistorySortMs(thread: ThreadHistoryTimeInput): number {
+function threadHistorySortMs(thread: ThreadHistoryTimeInput): number {
   const at = resolveThreadHistoryTime(thread).at;
   const ms = at === null ? Number.NaN : Date.parse(at);
   return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
@@ -268,7 +268,7 @@ export function formatSubagentHistoryTime(
 }
 
 /** How long before a takeover a carried child must have ended to count as old history (D579). */
-export const STALE_CARRIED_SUBAGENT_MS = 6 * 60 * 60 * 1000;
+const STALE_CARRIED_SUBAGENT_MS = 6 * 60 * 60 * 1000;
 
 function timestampMillis(value: unknown): number | null {
   if (typeof value === "string") {
