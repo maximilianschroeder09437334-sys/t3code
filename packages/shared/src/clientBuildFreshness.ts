@@ -11,7 +11,7 @@ function versionParts(version: string): ReadonlyArray<number> | null {
  * Every Android build shares one version code, so the git commit is the identity: an offer is newer
  * when it is another commit and not built before the running app.
  */
-export function apkOfferIsNewer(
+function apkOfferIsNewer(
   offer: Pick<SafeUpdateReadyApk, "buildId" | "builtAt">,
   installed: { readonly buildId: string; readonly builtAt: string | null },
 ): boolean {

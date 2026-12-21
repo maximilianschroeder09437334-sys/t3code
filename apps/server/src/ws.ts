@@ -1378,7 +1378,7 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
 const MAX_CLIENT_BUILD_FIELD_LENGTH = 64;
 
 /** The build a connecting client reports; kept per session for Settings and agents, not analytics. */
-export function readClientBuild(request: HttpServerRequest.HttpServerRequest): AuthClientBuild {
+function readClientBuild(request: HttpServerRequest.HttpServerRequest): AuthClientBuild {
   const url = requestUrl(request);
   if (Option.isNone(url)) return {};
   const read = (name: string) => {

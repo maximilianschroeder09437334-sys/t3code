@@ -3,6 +3,7 @@ import * as WebPushNotifications from "../src/notifications/WebPushNotifications
 import * as UserInputDrafts from "../src/userInputDrafts/UserInputDrafts.ts";
 import * as UsageLimitHistory from "../src/usage/UsageLimitHistory.ts";
 import * as UsageBudgetService from "../src/usage/UsageBudgetService.ts";
+import * as ComputeClaimService from "../src/computeClaim/ComputeClaimService.ts";
 import { UpstreamUpdatesService } from "../src/upstreamUpdates/UpstreamUpdatesService.ts";
 import * as HookRegistry from "../src/hooks/HookRegistry.ts";
 import * as HookAutomation from "../src/hooks/HookAutomation.ts";
@@ -1324,6 +1325,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(HookRegistry.HookRegistry)({}),
         Layer.mock(UpstreamUpdatesService)({}),
         Layer.mock(UsageBudgetService.UsageBudgetService)({}),
+        Layer.mock(ComputeClaimService.ComputeClaimService)({}),
         Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
         Layer.mock(UserInputDrafts.UserInputDrafts)({}),
         Layer.mock(WebPushNotifications.WebPushNotifications)({}),

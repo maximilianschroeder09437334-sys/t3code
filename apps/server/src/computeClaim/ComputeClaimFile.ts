@@ -17,7 +17,7 @@ import {
  * gaming window go into `compute-hold.json` beside it, which the claim tool honours:
  * `{version, gaming: {enabled, until|null}, stop: {mode, requested_at, hold_until}|null}`.
  */
-export const HOLD_FILE_NAME = "compute-hold.json";
+const HOLD_FILE_NAME = "compute-hold.json";
 export const STOP_HOLD_MINUTES = 30;
 
 /** The claim tool's own windows: a claim lapses this long after its ETA, a waiter this long after its last call. */

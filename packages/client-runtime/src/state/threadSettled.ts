@@ -228,7 +228,7 @@ export function isIndefiniteSnooze(snoozedUntil: string): boolean {
 }
 
 /** When a reply (a completed run) ended an auto snooze, or null while it still holds. */
-export function autoSnoozeRepliedAt(shell: ThreadSnoozeShell): string | null {
+function autoSnoozeRepliedAt(shell: ThreadSnoozeShell): string | null {
   if (!isAutoSnooze(shell.snoozedUntil) || shell.snoozedAt == null) return null;
   const completedAt = (shell.latestRun ?? shell.latestTurn ?? null)?.completedAt ?? null;
   return completedAt != null && Date.parse(completedAt) > Date.parse(shell.snoozedAt)
