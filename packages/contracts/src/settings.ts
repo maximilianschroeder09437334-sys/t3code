@@ -133,6 +133,11 @@ const DEFAULT_AGENT_THREAD_AUTO_SETTLE_GRACE_MINUTES: AgentThreadAutoSettleGrace
 
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;
+/**
+ * The wake time that marks an auto snooze: indefinite, ended by a completed run, and snoozed again
+ * by the server on the next visit. Reusing the wake field keeps it off the wire.
+ */
+export const AUTO_SNOOZE_UNTIL = "9999-12-31T23:59:58.000Z";
 export const SnoozePresetDay = Schema.Literals([
   "today",
   "tomorrow",

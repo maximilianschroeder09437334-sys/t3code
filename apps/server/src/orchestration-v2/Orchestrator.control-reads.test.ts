@@ -1,6 +1,7 @@
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
+import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import {
   CommandId,
   MessageId,
@@ -646,6 +647,74 @@ it.effect("mark unread leaves a future snooze untouched", () =>
       ...visited,
       lastVisitedAt: DateTime.subtract(completedAt, { milliseconds: 1 }),
     });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("reading an auto-snoozed thread after its reply snoozes it again", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const name = "auto-snooze-read";
+    const threadId = ThreadId.make(`thread:${name}`);
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`create-${name}`),
+      threadId,
+      projectId: ProjectId.make(`project:${name}`),
+      title: "Auto snooze",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`dispatch-${name}`),
+      threadId,
+      messageId: MessageId.make(`dispatch-${name}`),
+      text: "Reply later",
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    yield* TestClock.adjust("1 second");
+    yield* orchestrator.dispatch({
+      type: "thread.snooze",
+      commandId: CommandId.make(`snooze-${name}`),
+      threadId,
+      snoozedUntil: AUTO_SNOOZE_UNTIL,
+    });
+    const snoozed = yield* projections.getThread(threadId);
+    yield* TestClock.adjust("1 second");
+    const visit = (id: string) =>
+      Effect.gen(function* () {
+        yield* orchestrator.dispatch({
+          type: "thread.visit",
+          commandId: CommandId.make(id),
+          threadId,
+          visitedAt: DateTime.formatIso(yield* DateTime.now),
+        });
+        return yield* projections.getThread(threadId);
+      });
+    // No reply since the snooze: reading changes nothing.
+    assert.deepEqual((yield* visit("visit-before-reply")).snoozedAt, snoozed.snoozedAt);
+
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make(`interrupt-${name}`),
+      threadId,
+      runId: (yield* projections.getThreadProjection(threadId)).runs[0]!.id,
+    });
+    const completedAt = (yield* projections.getThreadProjection(threadId)).runs.at(-1)?.completedAt;
+    assert.ok(completedAt);
+    yield* TestClock.adjust("1 second");
+    const reread = yield* visit("visit-after-reply");
+    assert.isTrue(DateTime.isGreaterThan(reread.snoozedAt!, completedAt));
+    assert.equal(DateTime.toEpochMillis(reread.snoozedUntil!), Date.parse(AUTO_SNOOZE_UNTIL));
   }).pipe(Effect.provide(layerTest)),
 );
 

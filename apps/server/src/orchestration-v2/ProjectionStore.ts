@@ -1,4 +1,5 @@
 import type { ProviderSessionId } from "@t3tools/contracts";
+import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   isIntermediateCheckpointBaseline,
@@ -337,6 +338,13 @@ export function isSnoozed(
   // Same as the client: a waiting guest message wakes the thread, and the snooze stays stored.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   const snoozedAtMs = epochMillis(thread.snoozedAt);
+  if (
+    snoozedAtMs !== null &&
+    snoozedUntilMs === Date.parse(AUTO_SNOOZE_UNTIL) &&
+    (epochMillis(thread.latestRunCompletedAt) ?? 0) > snoozedAtMs
+  ) {
+    return false;
+  }
   if (
     thread.pendingRuntimeRequest !== null &&
     (thread.pendingRuntimeRequest.kind !== "user_input" ||

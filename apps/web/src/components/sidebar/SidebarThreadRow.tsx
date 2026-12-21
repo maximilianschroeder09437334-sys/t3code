@@ -923,6 +923,8 @@ type SidebarThreadRowProps = {
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
   snoozeWakeLabelText: string | null;
+  /** An auto snooze has no wake time; its label is the age, shown in white like Settled rows. */
+  snoozeWakeAuto?: boolean | undefined;
   /** "Next check 11:05 AM" from a scheduled task bound to this thread (D589); shown while idle. */
   nextCheckLabelText?: string | null | undefined;
   wokeAt: string | null;
@@ -1212,7 +1214,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const isWokeStatus = topStatus?.icon === "woke";
   // Waiting from a resolved wait opens what it waits on, so it stays clickable like Woke.
   const isWaitingOnStatus = status === "waiting" && wait?.waiting === true;
-  const showsSnoozeWakeLabel = variantAction === "unsnooze" && props.snoozeWakeLabelText !== null;
+  // An auto snooze has no wake time: its age sits under the title like a next check, since the
+  // long text does not fit the status slot.
+  const autoSnoozeText =
+    variantAction === "unsnooze" && props.snoozeWakeAuto === true
+      ? props.snoozeWakeLabelText
+      : null;
+  const showsSnoozeWakeLabel =
+    variantAction === "unsnooze" && props.snoozeWakeLabelText !== null && autoSnoozeText === null;
   // Slim rows show no status, and in folder rows a wake time takes the status slot.
   const showsWaitingOnButton =
     isWaitingOnStatus && (variant === "card" || (variant !== "slim" && !showsSnoozeWakeLabel));
@@ -1991,7 +2000,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       .map((item) => <Fragment key={item.token.key}>{item.node}</Fragment>);
   };
   const nextCheckNode =
-    nextCheckText === null ? null : (
+    autoSnoozeText !== null ? (
+      <span
+        key="next-check"
+        data-auto-snooze=""
+        className="inline-flex min-w-0 shrink truncate text-foreground text-xs tabular-nums"
+      >
+        {autoSnoozeText}
+      </span>
+    ) : nextCheckText === null ? null : (
       <span
         key="next-check"
         data-next-check=""
@@ -2061,7 +2078,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           // it, so the provider icon stays under the title.
           // A next check keeps it too: the time sits on that line.
           keepLines:
-            props.layout.keepLines.length > 0 || variant === "outline" || nextCheckText !== null
+            props.layout.keepLines.length > 0 || variant === "outline" || nextCheckNode !== null
               ? ["bottom"]
               : [],
           hasContent: (token) => nodeFor(token) !== null,
@@ -2070,7 +2087,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           lines: props.layout,
           titleLine,
           keepLines:
-            nextCheckText !== null && !props.layout.keepLines.includes(nextCheckLine)
+            nextCheckNode !== null && !props.layout.keepLines.includes(nextCheckLine)
               ? [...props.layout.keepLines, nextCheckLine]
               : props.layout.keepLines,
           hasContent: (token) => nodeFor(token) !== null,

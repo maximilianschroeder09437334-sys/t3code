@@ -1,4 +1,5 @@
 import { automaticHandoffDeclaration } from "@t3tools/contracts";
+import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as DispatchHold from "./DispatchHold.ts";
 import * as HandoffAdmission from "./HandoffTransferAdmission.ts";
 import { hasHandoffResponseAuthority } from "../auth/HandoffResponseAuthority.ts";
@@ -5086,6 +5087,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         )
       : null;
     if (!movesForward && opens === null) return;
+    // Reading an auto-snoozed thread after its reply snoozes it again; any other snooze is untouched.
+    const resnoozes =
+      movesForward &&
+      thread.snoozedUntil != null &&
+      thread.snoozedAt != null &&
+      DateTime.toEpochMillis(thread.snoozedUntil) === Date.parse(AUTO_SNOOZE_UNTIL)
+        ? yield* projectionStore.getThreadShell(command.threadId).pipe(
+            Effect.map(
+              (shell) =>
+                shell !== null &&
+                shell.pendingRuntimeRequest === null &&
+                shell.status !== "failed" &&
+                shell.latestRunCompletedAt != null &&
+                DateTime.isGreaterThan(shell.latestRunCompletedAt, thread.snoozedAt!) &&
+                DateTime.isGreaterThanOrEqualTo(visitedAt.value, shell.latestRunCompletedAt),
+            ),
+            Effect.mapError(
+              (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+            ),
+          )
+        : false;
+    if (resnoozes) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.snoozed",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt,
+        payload: { ...thread, snoozedAt: occurredAt, updatedAt: occurredAt },
+      });
+    }
     // Viewing a thread changes read state only. Loading its transcript, bumping
     // updatedAt, or copying the thread into the event makes a read receipt scale with it.
     yield* emit(
