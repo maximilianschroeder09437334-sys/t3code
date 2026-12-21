@@ -3778,6 +3778,7 @@
   "2a84feba2a5a0f50": "Impossible de lancer l’association à T3 Chat :",
   "2a87380f9cfca8b4": "Connecté. Partagez cet ordinateur pour que l’app puisse le joindre.",
   "2a8a3f04d471d165": "restantes",
+  "cb3a3eb580accc97": "Ouvrir dans le navigateur intégré",
   "2a93fc6963cb16d8": "Téléchargement de la mise à jour",
   "2a942f0bc16dcc63": "Source de quotas HTTP",
   "2a97245638df3df5": [
@@ -21513,6 +21514,7 @@
   "dd81334a29f184d5": "Moniteur de l’hôte inactif",
   "dd875ef79956ae6a": "Révoquer les autres",
   "dd89d1ad1667ec1e": ["Connecté depuis ", ["duration"]],
+  "26af43f9d964359c": "Build plus récent disponible",
   "dd955cc248d3f3c2": [
     "La stratégie de ",
     ["organization"],
@@ -23159,6 +23161,7 @@
   "ee904ce2d9eb12e8": "Impossible de charger cette image.",
   "ee9249732796c1e0": "Utiliser dans une autre app (MCP)",
   "ee9a4237b04b3cf5": "Pas de QR code pour ce point de terminaison. Un autre appareil qui scannerait un lien de loopback s’appellerait lui-même ; copiez plutôt l’URL pour l’utiliser sur cette machine.",
+  "a638ea15c994de6e": "À jour",
   "ee9ff58cbf4e181d": "Les paramètres Claude de ce projet désactivent le mode Auto.",
   "eea200a1bede92b3": [["count"], " en attente"],
   "eea985e0ba09609c": [

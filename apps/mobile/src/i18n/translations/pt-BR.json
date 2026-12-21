@@ -1152,7 +1152,6 @@
       }
     ]
   ],
-  "167d7aea3979c807": "Marcar todos os pedidos bloqueados como lidos",
   "16b4c53c12aac779": "Escolher pasta",
   "16bc6f6dc21e6167": "Selecione um ambiente conectado.",
   "16c02d4e869171fd": "Contexto compactado",
@@ -8589,6 +8588,7 @@
   "9387a8d2fa579d7d": "Máquina",
   "93ba9bd4e6aea7c1": "Suas alterações não salvas serão perdidas.",
   "93bdecf695fd2dc2": "Last active unknown",
+  "59f4fc47a5e8f97e": "Soneca automática",
   "93cd1976850fed52": ["O relay rejeitou a solicitação da máquina (", ["reason"], ")."],
   "93d59b8f1587be26": "Este projeto não rastreia nenhum repositório",
   "93e4cb5e21ff0d3c": ["Mover ", ["tab"], " para cima"],
@@ -11395,6 +11395,7 @@
   "c1e039b61ec84041": "As configurações do Claude da sua organização desativam o modo automático.",
   "c1e424b1544bf550": "Detalhes",
   "c1e8586a2cc93954": "Nada no Início agora.",
+  "6f74cd89b8480edb": "Marcar tudo como lido",
   "c1eeb699016d4654": "Dispositivos",
   "c1f15438a2629bc7": "Ativada",
   "c215cdcdd8d10f69": "Continuar após reiniciar",
@@ -11925,6 +11926,8 @@
   "cb6e80b32c4159b4": "Enfileirar",
   "cb9df5ba8a245f8d": ["Conectando a ", ["environment"], "..."],
   "cba52a6b34d8905d": "Indefinidamente",
+  "a64348b8c7b97d6e": "Automático",
+  "0fac2cdab4a6e2ee": "Auto",
   "cbb0ab0547a749c5": "Somente leitura",
   "cbb42841a3261502": [["title"], " ainda está arquivado. Tente novamente mais tarde."],
   "cbd275d81dc7eb35": "O convidado perde o acesso e o link deixa de funcionar.",

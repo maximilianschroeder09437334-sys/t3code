@@ -3748,6 +3748,7 @@
   "2a84feba2a5a0f50": "No se pudo iniciar la vinculación de T3 Chat:",
   "2a87380f9cfca8b4": "Sesión iniciada. Comparte este equipo para que la app pueda acceder a él.",
   "2a8a3f04d471d165": "restantes",
+  "cb3a3eb580accc97": "Abrir en el navegador integrado",
   "2a93fc6963cb16d8": "Descargando actualización",
   "2a942f0bc16dcc63": "Fuente de cuotas HTTP",
   "2a97245638df3df5": [
@@ -21412,6 +21413,7 @@
   "dd81334a29f184d5": "Monitor del host inactivo",
   "dd875ef79956ae6a": "Revocar los demás",
   "dd89d1ad1667ec1e": ["Conectado durante ", ["duration"]],
+  "26af43f9d964359c": "Build más reciente disponible",
   "dd955cc248d3f3c2": [
     "La política de ",
     ["organization"],
@@ -23049,6 +23051,7 @@
   "ee904ce2d9eb12e8": "No se pudo cargar esta imagen.",
   "ee9249732796c1e0": "Usar en otra app (MCP)",
   "ee9a4237b04b3cf5": "No hay QR para este endpoint. Otro dispositivo que escanee un enlace de loopback se conectaría a sí mismo; copia la URL para usarla en esta máquina.",
+  "a638ea15c994de6e": "Actualizado",
   "ee9ff58cbf4e181d": "La configuración de Claude de este proyecto desactiva el modo automático.",
   "eea200a1bede92b3": [["count"], " en espera"],
   "eea985e0ba09609c": [

@@ -1142,7 +1142,6 @@
       }
     ]
   ],
-  "167d7aea3979c807": "Marcar como leídas todas las preguntas bloqueadas",
   "16b4c53c12aac779": "Elegir carpeta",
   "16bc6f6dc21e6167": "Selecciona un entorno conectado.",
   "16c02d4e869171fd": "Contexto compactado",
@@ -8589,6 +8588,7 @@
   "9387a8d2fa579d7d": "Máquina",
   "93ba9bd4e6aea7c1": "Se perderán los cambios sin guardar.",
   "93bdecf695fd2dc2": "Last active unknown",
+  "59f4fc47a5e8f97e": "Posponer automático",
   "93cd1976850fed52": ["El relay rechazó la solicitud del equipo (", ["reason"], ")."],
   "93d59b8f1587be26": "Este proyecto no sigue ningún repositorio",
   "93e4cb5e21ff0d3c": ["Subir ", ["tab"]],
@@ -11409,6 +11409,7 @@
   "c1e039b61ec84041": "La configuración de Claude de tu organización desactiva el modo automático.",
   "c1e424b1544bf550": "Detalles",
   "c1e8586a2cc93954": "Ahora mismo no hay nada en Inicio.",
+  "6f74cd89b8480edb": "Marcar todo como leído",
   "c1eeb699016d4654": "Dispositivos",
   "c1f15438a2629bc7": "Activada",
   "c215cdcdd8d10f69": "Continuar tras reiniciar",
@@ -11933,6 +11934,8 @@
   "cb6e80b32c4159b4": "En cola",
   "cb9df5ba8a245f8d": ["Conectando con ", ["environment"], "..."],
   "cba52a6b34d8905d": "Indefinidamente",
+  "a64348b8c7b97d6e": "Automático",
+  "0fac2cdab4a6e2ee": "Auto",
   "cbb0ab0547a749c5": "Solo lectura",
   "cbb42841a3261502": [["title"], " sigue archivado. Inténtalo más tarde."],
   "cbd275d81dc7eb35": "El invitado pierde el acceso y el enlace deja de funcionar.",

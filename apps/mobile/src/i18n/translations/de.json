@@ -1161,7 +1161,6 @@
       }
     ]
   ],
-  "167d7aea3979c807": "Alle blockierten Anfragen als gelesen markieren",
   "16b4c53c12aac779": "Ordner auswählen",
   "16bc6f6dc21e6167": "Wähle eine verbundene Umgebung.",
   "16c02d4e869171fd": "Kontext komprimiert",
@@ -8611,6 +8610,7 @@
   "9387a8d2fa579d7d": "Rechner",
   "93ba9bd4e6aea7c1": "Deine nicht gespeicherten Änderungen gehen verloren.",
   "93bdecf695fd2dc2": "Last active unknown",
+  "59f4fc47a5e8f97e": "Automatisch schlummern",
   "93cd1976850fed52": ["Relay hat die Rechneranfrage abgelehnt (", ["reason"], ")."],
   "93d59b8f1587be26": "Dieses Projekt verfolgt keine Repositorys",
   "93e4cb5e21ff0d3c": [["tab"], " nach oben verschieben"],
@@ -11429,6 +11429,7 @@
   "c1e039b61ec84041": "Die Claude-Einstellungen deiner Organisation schalten den Auto-Modus ab.",
   "c1e424b1544bf550": "Details",
   "c1e8586a2cc93954": "Gerade ist nichts auf der Startseite.",
+  "6f74cd89b8480edb": "Alle als gelesen markieren",
   "c1eeb699016d4654": "Geräte",
   "c1f15438a2629bc7": "Aktiviert",
   "c215cdcdd8d10f69": "Nach Neustart fortsetzen",
@@ -11960,6 +11961,8 @@
   "cb6e80b32c4159b4": "Einreihen",
   "cb9df5ba8a245f8d": ["Verbindung zu ", ["environment"], " wird hergestellt..."],
   "cba52a6b34d8905d": "Unbegrenzt",
+  "a64348b8c7b97d6e": "Automatisch",
+  "0fac2cdab4a6e2ee": "Auto",
   "cbb0ab0547a749c5": "Nur lesen",
   "cbb42841a3261502": [["title"], " ist noch archiviert. Versuch es später erneut."],
   "cbd275d81dc7eb35": "Der Gast verliert den Zugriff und der Link funktioniert nicht mehr.",

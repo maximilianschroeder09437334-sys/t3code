@@ -3723,6 +3723,7 @@
   "2a84feba2a5a0f50": "Could not start T3 Chat linking:",
   "2a87380f9cfca8b4": "Signed in. Share this computer so the app can reach it.",
   "2a8a3f04d471d165": "left",
+  "cb3a3eb580accc97": "Open in integrated browser",
   "2a93fc6963cb16d8": "Downloading update",
   "2a942f0bc16dcc63": "HTTP quota source",
   "2a97245638df3df5": [
@@ -21161,6 +21162,7 @@
   "dd81334a29f184d5": "Idle host monitor",
   "dd875ef79956ae6a": "Revoke others",
   "dd89d1ad1667ec1e": ["Connected for ", ["duration"]],
+  "26af43f9d964359c": "Newer build available",
   "dd955cc248d3f3c2": [
     ["organization"],
     "'s policy does not allow opening this machine's local servers on other devices."
@@ -22789,6 +22791,7 @@
   "ee904ce2d9eb12e8": "This image could not be loaded.",
   "ee9249732796c1e0": "Use in another app (MCP)",
   "ee9a4237b04b3cf5": "No QR for this endpoint. Another device scanning a loopback link would dial itself; copy the URL for use on this machine instead.",
+  "a638ea15c994de6e": "Up to date",
   "ee9ff58cbf4e181d": "This project's Claude settings turn auto mode off.",
   "eea200a1bede92b3": [["count"], " waiting"],
   "eea985e0ba09609c": [

@@ -3736,6 +3736,7 @@
   "2a84feba2a5a0f50": "Kunde inte starta länkning av T3 Chat:",
   "2a87380f9cfca8b4": "Inloggad. Dela den här datorn så att appen kan nå den.",
   "2a8a3f04d471d165": "kvar",
+  "cb3a3eb580accc97": "Öppna i den integrerade webbläsaren",
   "2a93fc6963cb16d8": "Laddar ned uppdatering",
   "2a942f0bc16dcc63": "HTTP-källa för kvoter",
   "2a97245638df3df5": [
@@ -21278,6 +21279,7 @@
   "dd81334a29f184d5": "Övervakning av inaktiv värd",
   "dd875ef79956ae6a": "Återkalla andra",
   "dd89d1ad1667ec1e": ["Ansluten i ", ["duration"]],
+  "26af43f9d964359c": "Nyare bygge tillgängligt",
   "dd955cc248d3f3c2": [
     ["organization"],
     "s policy tillåter inte att den här datorns lokala servrar öppnas på andra enheter."
@@ -22903,6 +22905,7 @@
   "ee904ce2d9eb12e8": "Bilden kunde inte läsas in.",
   "ee9249732796c1e0": "Använd i en annan app (MCP)",
   "ee9a4237b04b3cf5": "Ingen QR-kod för den här slutpunkten. En annan enhet som skannar en loopback-länk skulle ringa upp sig själv; kopiera URL:en för att använda den på den här datorn i stället.",
+  "a638ea15c994de6e": "Uppdaterad",
   "ee9ff58cbf4e181d": "Projektets Claude-inställningar stänger av autoläget.",
   "eea200a1bede92b3": [["count"], " väntar"],
   "eea985e0ba09609c": [

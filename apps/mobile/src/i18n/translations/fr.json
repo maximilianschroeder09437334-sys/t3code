@@ -1169,7 +1169,6 @@
       }
     ]
   ],
-  "167d7aea3979c807": "Marquer comme lues toutes les demandes bloquées",
   "16b4c53c12aac779": "Choisir un dossier",
   "16bc6f6dc21e6167": "Sélectionnez un environnement connecté.",
   "16c02d4e869171fd": "Contexte compacté",
@@ -8639,6 +8638,7 @@
   "9387a8d2fa579d7d": "Machine",
   "93ba9bd4e6aea7c1": "Vos modifications non enregistrées seront perdues.",
   "93bdecf695fd2dc2": "Last active unknown",
+  "59f4fc47a5e8f97e": "Report automatique",
   "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
   "93d59b8f1587be26": "Ce projet ne suit aucun dépôt",
   "93e4cb5e21ff0d3c": ["Monter ", ["tab"]],
@@ -11444,6 +11444,7 @@
   "c1e039b61ec84041": "Les paramètres Claude de votre organisation désactivent le mode Auto.",
   "c1e424b1544bf550": "Détails",
   "c1e8586a2cc93954": "Rien sur l'accueil pour l'instant.",
+  "6f74cd89b8480edb": "Tout marquer comme lu",
   "c1eeb699016d4654": "Appareils",
   "c1f15438a2629bc7": "Activée",
   "c215cdcdd8d10f69": "Poursuivre après un redémarrage",
@@ -11975,6 +11976,8 @@
   "cb6e80b32c4159b4": "File d’attente",
   "cb9df5ba8a245f8d": ["Connexion à ", ["environment"], "..."],
   "cba52a6b34d8905d": "Indéfiniment",
+  "a64348b8c7b97d6e": "Auto",
+  "0fac2cdab4a6e2ee": "Auto",
   "cbb0ab0547a749c5": "Lecture seule",
   "cbb42841a3261502": [["title"], " est toujours archivé. Réessayez plus tard."],
   "cbd275d81dc7eb35": "L’invité perd l’accès et le lien cesse de fonctionner.",

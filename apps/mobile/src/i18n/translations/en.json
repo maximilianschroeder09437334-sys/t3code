@@ -1131,7 +1131,6 @@
       }
     ]
   ],
-  "167d7aea3979c807": "Mark all blocked asks as read",
   "16b4c53c12aac779": "Choose folder",
   "16bc6f6dc21e6167": "Select a connected environment.",
   "16c02d4e869171fd": "Context compacted",
@@ -8475,6 +8474,7 @@
   "9387a8d2fa579d7d": "Machine",
   "93ba9bd4e6aea7c1": "Your unsaved changes will be lost.",
   "93bdecf695fd2dc2": "Last active unknown",
+  "59f4fc47a5e8f97e": "Auto snooze",
   "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
   "93d59b8f1587be26": "This project tracks no repositories",
   "93e4cb5e21ff0d3c": ["Move ", ["tab"], " up"],
@@ -11234,6 +11234,7 @@
   "c1e039b61ec84041": "Your organization's Claude settings turn auto mode off.",
   "c1e424b1544bf550": "Details",
   "c1e8586a2cc93954": "Nothing on Home right now.",
+  "6f74cd89b8480edb": "Mark all as read",
   "c1eeb699016d4654": "Devices",
   "c1f15438a2629bc7": "Enabled",
   "c215cdcdd8d10f69": "Continue after restart",
@@ -11758,6 +11759,8 @@
   "cb6e80b32c4159b4": "Queue",
   "cb9df5ba8a245f8d": ["Connecting to ", ["environment"], "..."],
   "cba52a6b34d8905d": "Indefinitely",
+  "a64348b8c7b97d6e": "Auto",
+  "0fac2cdab4a6e2ee": "Auto",
   "cbb0ab0547a749c5": "Read only",
   "cbb42841a3261502": [["title"], " is still archived. Try again later."],
   "cbd275d81dc7eb35": "The guest loses access and the link stops working.",

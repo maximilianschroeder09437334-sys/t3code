@@ -3968,6 +3968,7 @@
   "2a84feba2a5a0f50": "Nie udało się rozpocząć powiązania T3 Chat:",
   "2a87380f9cfca8b4": "Zalogowano. Udostępnij ten komputer, aby aplikacja miała do niego dostęp.",
   "2a8a3f04d471d165": "pozostało",
+  "cb3a3eb580accc97": "Otwórz w zintegrowanej przeglądarce",
   "2a93fc6963cb16d8": "Pobieranie aktualizacji",
   "2a942f0bc16dcc63": "Źródło limitów HTTP",
   "2a97245638df3df5": [
@@ -22959,6 +22960,7 @@
   "dd81334a29f184d5": "Monitor bezczynnego hosta",
   "dd875ef79956ae6a": "Unieważnij pozostałe",
   "dd89d1ad1667ec1e": ["Połączono od ", ["duration"]],
+  "26af43f9d964359c": "Dostępna nowsza kompilacja",
   "dd955cc248d3f3c2": [
     "Zasady ",
     ["organization"],
@@ -24666,6 +24668,7 @@
   "ee904ce2d9eb12e8": "Nie udało się wczytać tego obrazu.",
   "ee9249732796c1e0": "Użyj w innej aplikacji (MCP)",
   "ee9a4237b04b3cf5": "Brak kodu QR dla tego punktu końcowego. Inne urządzenie skanujące link pętli zwrotnej wybrałoby samo siebie; zamiast tego skopiuj adres URL do użycia na tym komputerze.",
+  "a638ea15c994de6e": "Aktualne",
   "ee9ff58cbf4e181d": "Ustawienia Claude tego projektu wyłączają tryb automatyczny.",
   "eea200a1bede92b3": [["count"], " oczekuje"],
   "eea985e0ba09609c": [

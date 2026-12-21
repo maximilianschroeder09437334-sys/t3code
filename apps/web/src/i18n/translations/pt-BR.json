@@ -3755,6 +3755,7 @@
   "2a84feba2a5a0f50": "Não foi possível iniciar a vinculação com o T3 Chat:",
   "2a87380f9cfca8b4": "Conectado. Compartilhe este computador para que o app consiga acessá-lo.",
   "2a8a3f04d471d165": "restantes",
+  "cb3a3eb580accc97": "Abrir no navegador integrado",
   "2a93fc6963cb16d8": "Baixando atualização",
   "2a942f0bc16dcc63": "Fonte de cotas HTTP",
   "2a97245638df3df5": [
@@ -21420,6 +21421,7 @@
   "dd81334a29f184d5": "Monitor do host ocioso",
   "dd875ef79956ae6a": "Revogar os outros",
   "dd89d1ad1667ec1e": ["Conectado há ", ["duration"]],
+  "26af43f9d964359c": "Build mais recente disponível",
   "dd955cc248d3f3c2": [
     "A política de ",
     ["organization"],
@@ -23058,6 +23060,7 @@
   "ee904ce2d9eb12e8": "Não foi possível carregar esta imagem.",
   "ee9249732796c1e0": "Usar em outro app (MCP)",
   "ee9a4237b04b3cf5": "Sem QR code para este endpoint. Outro dispositivo que escaneasse um link de loopback chamaria a si mesmo; copie a URL para usar nesta máquina.",
+  "a638ea15c994de6e": "Atualizado",
   "ee9ff58cbf4e181d": "As configurações do Claude deste projeto desativam o modo automático.",
   "eea200a1bede92b3": [["count"], " aguardando"],
   "eea985e0ba09609c": [

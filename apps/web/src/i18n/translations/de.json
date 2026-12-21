@@ -3743,6 +3743,7 @@
   "2a84feba2a5a0f50": "Die Verknüpfung mit T3 Chat konnte nicht gestartet werden:",
   "2a87380f9cfca8b4": "Angemeldet. Gib diesen Computer frei, damit die App ihn erreichen kann.",
   "2a8a3f04d471d165": "übrig",
+  "cb3a3eb580accc97": "Im integrierten Browser öffnen",
   "2a93fc6963cb16d8": "Update wird heruntergeladen",
   "2a942f0bc16dcc63": "HTTP-Kontingentquelle",
   "2a97245638df3df5": [
@@ -21476,6 +21477,7 @@
   "dd81334a29f184d5": "Monitor für inaktiven Host",
   "dd875ef79956ae6a": "Andere widerrufen",
   "dd89d1ad1667ec1e": ["Seit ", ["duration"], " verbunden"],
+  "26af43f9d964359c": "Neuerer Build verfügbar",
   "dd955cc248d3f3c2": [
     "Die Richtlinie von ",
     ["organization"],
@@ -23107,6 +23109,7 @@
   "ee904ce2d9eb12e8": "Dieses Bild konnte nicht geladen werden.",
   "ee9249732796c1e0": "In einer anderen App verwenden (MCP)",
   "ee9a4237b04b3cf5": "Kein QR-Code für diesen Endpunkt. Ein anderes Gerät, das einen Loopback-Link scannt, würde sich selbst anwählen; kopiere stattdessen die URL zur Verwendung auf diesem Rechner.",
+  "a638ea15c994de6e": "Auf dem neuesten Stand",
   "ee9ff58cbf4e181d": "Die Claude-Einstellungen dieses Projekts schalten den Auto-Modus ab.",
   "eea200a1bede92b3": [["count"], " wartend"],
   "eea985e0ba09609c": [
