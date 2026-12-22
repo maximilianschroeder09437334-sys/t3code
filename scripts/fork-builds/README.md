@@ -50,8 +50,10 @@ Set `AGENT_DEVICE` to the agent-device command `device_open` returned for the em
 defaults to `emulator-5554`).
 
 - `d232-ab-wait.sh`: waits until Resolve is gone or the presence gate says GO, then takes the claim.
-- `emulator-release.sh`: the only way to end emulator work (D232, proofs): shuts the emulator, waits until qemu
-  is gone, then releases the claim. Never release the claim by hand while the emulator runs.
+- `emulator-release.sh`: the only way to end emulator work (D232, proofs): ends your agent-device session, shuts
+  the emulator, waits until qemu is gone, then releases the claim. Run it with `AGENT_DEVICE` still set and before
+  `device_close` (which removes that command); a session left open locks the next thread out (`DEVICE_IN_USE`).
+  Never release the claim by hand while the emulator runs.
 - `d232-ab.sh <out> <base-label> <base.apk> <base-vc> <cand-label> <cand.apk> <cand-vc>`: blocks
   base/cand/base/cand, 3 reopens each after 3 min in background, installs with `-r -d` (keeps data and
   pairing). `BLOCKS="b4:<label>"` resumes. Uses `d232-overhead.sh` and `d232-timing.sh`.
