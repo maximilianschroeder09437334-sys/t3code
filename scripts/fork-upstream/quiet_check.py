@@ -31,7 +31,81 @@ def fullscreen_app():
     state = ctypes.c_int()
     if ctypes.WinDLL("shell32").SHQueryUserNotificationState(ctypes.byref(state)):
         return False
-    return state.value in (2, 3, 4)  # busy fullscreen, Direct3D fullscreen, presentation
+    if state.value == 2:  # busy: also set by our own black monitor cover, so look at the windows
+        return covering_window(IGNORED_COVERS)
+    return state.value in (3, 4)  # Direct3D fullscreen, presentation
+
+
+# The Ulanzi deck tool puts a black cover over idle monitors (BUILT.md "Ulanzi Maxi Deck").
+IGNORED_COVERS = ("controls.exe",)
+SHELL_CLASSES = ("Progman", "WorkerW")
+
+
+class MonitorInfo(ctypes.Structure):
+    _fields_ = [
+        ("size", wintypes.DWORD),
+        ("monitor", wintypes.RECT),
+        ("work", wintypes.RECT),
+        ("flags", wintypes.DWORD),
+    ]
+
+
+def process_name(pid):
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    name, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+    kernel32.QueryFullProcessImageNameW(
+        wintypes.HANDLE(handle), 0, name, ctypes.byref(size)
+    )
+    kernel32.CloseHandle(wintypes.HANDLE(handle))
+    return Path(name.value).name.lower()
+
+
+def covering_window(ignored):
+    """True if a visible window of an app not in `ignored` covers a whole monitor."""
+    user32, dwmapi = ctypes.WinDLL("user32"), ctypes.WinDLL("dwmapi")
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    found = []
+
+    def check(hwnd, _):
+        window = wintypes.HWND(hwnd)
+        cloaked = wintypes.DWORD()
+        dwmapi.DwmGetWindowAttribute(window, 14, ctypes.byref(cloaked), 4)  # DWMWA_CLOAKED
+        if cloaked.value or not user32.IsWindowVisible(window) or user32.IsIconic(window):
+            return True
+        rect, info = wintypes.RECT(), MonitorInfo(ctypes.sizeof(MonitorInfo))
+        user32.GetWindowRect(window, ctypes.byref(rect))
+        monitor = wintypes.HANDLE(user32.MonitorFromWindow(window, 2))
+        user32.GetMonitorInfoW(monitor, ctypes.byref(info))
+        area = info.monitor
+        if (
+            rect.left > area.left
+            or rect.top > area.top
+            or rect.right < area.right
+            or rect.bottom < area.bottom
+        ):
+            return True
+        # A maximized window has a title-bar style and hangs over the monitor by its frame.
+        has_caption = user32.GetWindowLongW(window, -16) & 0xC00000 == 0xC00000
+        if has_caption and rect.left < area.left:
+            return True
+        name = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(window, name, 64)
+        if name.value in SHELL_CLASSES:
+            return True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        if process_name(pid.value) not in ignored:
+            found.append(pid.value)
+        return True
+
+    user32.EnumWindows(
+        ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(check), 0
+    )
+    return bool(found)
 
 
 def idle_minutes():
