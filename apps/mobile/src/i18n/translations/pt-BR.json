@@ -911,17 +911,6 @@
     },
     ". Abra uma camada para revisá-la ou mesclar a pilha até essa camada."
   ],
-  "10dd7f02db88e9bd": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante, ",
-    ["timeLeft"],
-    "% da janela restante"
-  ],
   "10de548c96c85de5": "Tecla Return",
   "10f33cd033e597a3": [["environment"], " ainda não tem projetos."],
   "10f5f1cd2604f6b7": "Teste",
@@ -3573,13 +3562,6 @@
   ],
   "3ee11581d8862b41": "Escolher dias",
   "3ef2f40a87c9dfca": "Threads arquivadas",
-  "3ef5c308620f2dd2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "% restante"
-  ],
   "3ef8f53ea80006dd": [["accounts"], ". Abra o ChatGPT com a conta que você conectou."],
   "3efe9c9d7cf33520": [
     [
@@ -4388,25 +4370,6 @@
   "4daec1de835dc173": "anexos",
   "4db0f99622091c2c": "Não foi possível carregar este widget. Verifique se o ambiente dele está conectado.",
   "4db44b94b0c2ae1c": "O stream do dispositivo retornou uma resposta inválida. Tentando novamente…",
-  "4dc2eff55b627972": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante, ",
-    ["resetsIn"],
-    ", ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " crédito de redefinição guardado"],
-        "other": [["credits"], " créditos de redefinição guardados"]
-      }
-    ]
-  ],
   "4dd0ee6dfdf759be": "Trocar modelo",
   "4dd1e2dd1d52ded5": "Atualizar as preferências do ambiente",
   "4dea9f4f2a3499b3": "pull requests",
@@ -7193,6 +7156,13 @@
   "7f7d9cafe0ef59ce": "Tornar uma conversa normal",
   "7f82a2bdd249e4f9": "Usar padrões",
   "7f885e0e9626b3d2": "Nenhum limite informado.",
+  "abf353ad9fc0ef97": "Desconhecido",
+  "bc7b0c1a4c6e8e4a": [
+    "Não foi possível atualizar os limites. Últimos valores conhecidos: ",
+    ["time"],
+    "."
+  ],
+  "c4e4ada73f5fd0f0": "Último valor conhecido. Não foi possível atualizar agora; tentando novamente.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -8655,6 +8625,64 @@
   "94b99087ba8d4d56": "Cada repositório começa a partir do seu próprio branch padrão",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
   "94cdb67e3a37baf6": "Mostrar detalhes da conta",
+  "62bab8455e56480a": ["Segmento ", ["index"], ", ", ["account"], ", ", ["quota"]],
+  "52d3decdb764b808": [
+    "Segmento ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["timeLeft"],
+    "% da janela restante"
+  ],
+  "cf7a10f7267d07c5": [
+    "Segmento ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " crédito de redefinição guardado"],
+        "other": [["credits"], " créditos de redefinição guardados"]
+      }
+    ]
+  ],
+  "5c3bcffc0a421d64": [
+    "Segmento ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"]
+  ],
+  "0614b89992e77993": [
+    "Segmento ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " crédito de redefinição guardado"],
+        "other": [["credits"], " créditos de redefinição guardados"]
+      }
+    ]
+  ],
   "94cfaf9b5d917194": "Responsável…",
   "94d9357656f20c22": ["Aguardando você · ", ["tasks"]],
   "94e2249f07c5618b": "Detalhes da configuração do worktree",
@@ -10152,15 +10180,6 @@
   "ab1555e69ea98628": "Nova thread no branch",
   "ab1791be94df42b5": "Inspecionar a conectividade do relay gerenciado.",
   "ab1925265e8f195c": "Minutos",
-  "ab1e5c251a7e98be": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante"
-  ],
   "ab2bc227a65b87d3": "Escolha outro ambiente ou crie uma nova tarefa.",
   "ab3942bf93ba68fc": "Transcrevendo",
   "ab56caadff9f4d0f": "New reply",
@@ -10550,16 +10569,6 @@
   "b2411fafaa51b406": ["O app ", ["server"], " saiu da página e foi interrompido"],
   "b24786c2d168ef2b": "Abre a thread. Deslize para a esquerda para concluir e adiar.",
   "b25290fa1f1f2e5f": "Por frente de trabalho",
-  "b25a746a5575150c": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante, ",
-    ["resetsIn"]
-  ],
   "b25c8e5689b78802": "Áudio",
   "b27e46db0aa49b8b": "Responder",
   "b294aebc1b02efaa": "Integrado",
@@ -11431,23 +11440,6 @@
       "i": 1,
       "v": "v"
     }
-  ],
-  "c305b8ae86a6c84e": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante, ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " crédito de redefinição guardado"],
-        "other": [["credits"], " créditos de redefinição guardados"]
-      }
-    ]
   ],
   "c308e920ea5b5be3": "Mostrar pré-visualização",
   "c3190af064a382a4": "Parado pelo usuário",
@@ -12472,7 +12464,6 @@
       }
     ]
   ],
-  "d476966d0432c477": ["Redefinição ", ["time"]],
   "d485924edc843cf7": "Não foi possível começar sem projeto",
   "d4865d642a47cb99": "Replace saved API key",
   "d499607681259951": "Reconecte para carregar as issues.",
@@ -13729,10 +13720,10 @@
   "e83195b8efce45d6": "O chat paralelo não está mais disponível.",
   "e8390228d598643b": "Ler em voz alta",
   "e85a1e835fbf0a56": "Sem limite semanal para comparar",
-  "8823f71d8b52e0a1": "No budget set",
-  "7981a3843d9eb1c7": [["cost"], " API estimate"],
-  "cf7a8df79e884e15": [["left"], " of ", ["limit"], " weekly left (estimate)"],
-  "378d0c815615e1e4": [["left"], " of ", ["limit"], " weekly left"],
+  "8823f71d8b52e0a1": "Nenhum orçamento definido",
+  "7981a3843d9eb1c7": [["cost"], " (estimativa da API)"],
+  "cf7a8df79e884e15": [["left"], " de ", ["limit"], " semanal restante (estimativa)"],
+  "378d0c815615e1e4": [["left"], " de ", ["limit"], " semanal restante"],
   "e86433b0366d0b28": "Detalhes",
   "e86e515f1ecc08b7": "Esta sessão do ambiente foi revogada. Pareie este dispositivo novamente para restaurar o acesso.",
   "e881e0167d419c25": [["title"], " (selecionado)"],

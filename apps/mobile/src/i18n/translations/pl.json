@@ -923,17 +923,6 @@
     },
     ". Otwórz warstwę, aby ją przejrzeć, albo scal stos przez tę warstwę."
   ],
-  "10dd7f02db88e9bd": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", pozostało ",
-    ["remaining"],
-    "%, pozostało ",
-    ["timeLeft"],
-    "% okna"
-  ],
   "10de548c96c85de5": "Klawisz Enter",
   "10f33cd033e597a3": [["environment"], " has no projects yet."],
   "10f5f1cd2604f6b7": "Test",
@@ -3711,13 +3700,6 @@
   ],
   "3ee11581d8862b41": "Wybierz dni",
   "3ef2f40a87c9dfca": "Zarchiwizowane wątki",
-  "3ef5c308620f2dd2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "% pozostało"
-  ],
   "3ef8f53ea80006dd": [["accounts"], ". Open ChatGPT with the account you connected."],
   "3efe9c9d7cf33520": [
     [
@@ -4589,27 +4571,6 @@
   "4daec1de835dc173": "załączniki",
   "4db0f99622091c2c": "Nie udało się wczytać tego widżetu. Sprawdź, czy jego środowisko jest połączone.",
   "4db44b94b0c2ae1c": "Strumień urządzenia zwrócił nieprawidłową odpowiedź. Ponawianie…",
-  "4dc2eff55b627972": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", pozostało ",
-    ["remaining"],
-    "%, ",
-    ["resetsIn"],
-    ", ",
-    [
-      "credits",
-      "plural",
-      {
-        "few": ["zgromadzono ", ["credits"], " kredyty resetu"],
-        "many": ["zgromadzono ", ["credits"], " kredytów resetu"],
-        "one": ["zgromadzono ", ["credits"], " kredyt resetu"],
-        "other": ["zgromadzono ", ["credits"], " kredytów resetu"]
-      }
-    ]
-  ],
   "4dd0ee6dfdf759be": "Przełącz model",
   "4dd1e2dd1d52ded5": "Zaktualizuj preferencje środowiska",
   "4dea9f4f2a3499b3": "pull requesty",
@@ -7615,6 +7576,9 @@
   "7f7d9cafe0ef59ce": "Zmień w zwykły wątek",
   "7f82a2bdd249e4f9": "Użyj domyślnych",
   "7f885e0e9626b3d2": "Brak zgłoszonych limitów.",
+  "abf353ad9fc0ef97": "Nieznane",
+  "bc7b0c1a4c6e8e4a": ["Nie udało się odświeżyć limitów. Ostatnie znane wartości: ", ["time"], "."],
+  "c4e4ada73f5fd0f0": "Ostatnia znana wartość. Nie udało się teraz odświeżyć; ponawianie.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -9237,6 +9201,68 @@
   "94b99087ba8d4d56": "Każde repozytorium zaczyna od własnej domyślnej gałęzi",
   "94bf1f38fc8b649e": [["host"], " nie potwierdził wiadomości w ciągu 60 sekund."],
   "94cdb67e3a37baf6": "Pokaż szczegóły konta",
+  "62bab8455e56480a": ["Segment ", ["index"], ", ", ["account"], ", ", ["quota"]],
+  "52d3decdb764b808": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", pozostało ",
+    ["timeLeft"],
+    "% okna"
+  ],
+  "cf7a10f7267d07c5": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "few": ["zgromadzono ", ["credits"], " kredyty resetu"],
+        "many": ["zgromadzono ", ["credits"], " kredytów resetu"],
+        "one": ["zgromadzono ", ["credits"], " kredyt resetu"],
+        "other": ["zgromadzono ", ["credits"], " kredytów resetu"]
+      }
+    ]
+  ],
+  "5c3bcffc0a421d64": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"]
+  ],
+  "0614b89992e77993": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "few": ["zgromadzono ", ["credits"], " kredyty resetu"],
+        "many": ["zgromadzono ", ["credits"], " kredytów resetu"],
+        "one": ["zgromadzono ", ["credits"], " kredyt resetu"],
+        "other": ["zgromadzono ", ["credits"], " kredytów resetu"]
+      }
+    ]
+  ],
   "94cfaf9b5d917194": "Przydzielony…",
   "94d9357656f20c22": ["Czeka na ciebie · ", ["tasks"]],
   "94e2249f07c5618b": "Szczegóły konfiguracji worktree",
@@ -10847,15 +10873,6 @@
   "ab1555e69ea98628": "Nowy wątek na gałęzi",
   "ab1791be94df42b5": "Sprawdzanie łączności zarządzanego relay.",
   "ab1925265e8f195c": "Minuty",
-  "ab1e5c251a7e98be": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", pozostało ",
-    ["remaining"],
-    "%"
-  ],
   "ab2bc227a65b87d3": "Wybierz inne środowisko albo utwórz nowe zadanie.",
   "ab3942bf93ba68fc": "Transkrybowanie",
   "ab56caadff9f4d0f": "New reply",
@@ -11300,16 +11317,6 @@
   "b2411fafaa51b406": ["The ", ["server"], " app left its page and was stopped"],
   "b24786c2d168ef2b": "Otwiera wątek. Przesuń w lewo, aby dokończyć lub uśpić.",
   "b25290fa1f1f2e5f": "Według nurtu pracy",
-  "b25a746a5575150c": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", pozostało ",
-    ["remaining"],
-    "%, ",
-    ["resetsIn"]
-  ],
   "b25c8e5689b78802": "Audio",
   "b27e46db0aa49b8b": "Odpowiedz",
   "b294aebc1b02efaa": "Wbudowane",
@@ -12219,25 +12226,6 @@
       "i": 1,
       "v": "v"
     }
-  ],
-  "c305b8ae86a6c84e": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", pozostało ",
-    ["remaining"],
-    "%, ",
-    [
-      "credits",
-      "plural",
-      {
-        "few": ["zgromadzono ", ["credits"], " kredyty resetu"],
-        "many": ["zgromadzono ", ["credits"], " kredytów resetu"],
-        "one": ["zgromadzono ", ["credits"], " kredyt resetu"],
-        "other": ["zgromadzono ", ["credits"], " kredytów resetu"]
-      }
-    ]
   ],
   "c308e920ea5b5be3": "Pokaż podgląd",
   "c3190af064a382a4": "Zatrzymane przez użytkownika",
@@ -13375,7 +13363,6 @@
       }
     ]
   ],
-  "d476966d0432c477": ["Reset ", ["time"]],
   "d485924edc843cf7": "Nie udało się uruchomić bez projektu",
   "d4865d642a47cb99": "Replace saved API key",
   "d499607681259951": "Połącz ponownie, aby wczytać zgłoszenia.",
@@ -14791,10 +14778,10 @@
   "e83195b8efce45d6": "Czat boczny nie jest już dostępny.",
   "e8390228d598643b": "Czytaj na głos",
   "e85a1e835fbf0a56": "Brak limitu tygodniowego do porównania",
-  "8823f71d8b52e0a1": "No budget set",
-  "7981a3843d9eb1c7": [["cost"], " API estimate"],
-  "cf7a8df79e884e15": [["left"], " of ", ["limit"], " weekly left (estimate)"],
-  "378d0c815615e1e4": [["left"], " of ", ["limit"], " weekly left"],
+  "8823f71d8b52e0a1": "Nie ustawiono budżetu",
+  "7981a3843d9eb1c7": [["cost"], " (szacunek API)"],
+  "cf7a8df79e884e15": ["pozostało ", ["left"], " z ", ["limit"], " tygodniowo (szacunek)"],
+  "378d0c815615e1e4": ["pozostało ", ["left"], " z ", ["limit"], " tygodniowo"],
   "e86433b0366d0b28": "Szczegóły",
   "e86e515f1ecc08b7": "Ta sesja środowiska została odwołana. Sparuj to urządzenie ponownie, aby przywrócić dostęp.",
   "e881e0167d419c25": [["title"], " (zaznaczony)"],

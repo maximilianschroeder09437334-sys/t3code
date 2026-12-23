@@ -890,17 +890,6 @@
     },
     ". Open a layer to review it or merge the stack through that layer."
   ],
-  "10dd7f02db88e9bd": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% left, ",
-    ["timeLeft"],
-    "% of the window left"
-  ],
   "10de548c96c85de5": "Return key",
   "10f33cd033e597a3": [["environment"], " has no projects yet."],
   "10f5f1cd2604f6b7": "Test",
@@ -3521,13 +3510,6 @@
   ],
   "3ee11581d8862b41": "Choose days",
   "3ef2f40a87c9dfca": "Archived threads",
-  "3ef5c308620f2dd2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "% left"
-  ],
   "3ef8f53ea80006dd": [["accounts"], ". Open ChatGPT with the account you connected."],
   "3efe9c9d7cf33520": [
     [
@@ -4330,25 +4312,6 @@
   "4daec1de835dc173": "attachments",
   "4db0f99622091c2c": "This widget couldn't load. Check that its environment is connected.",
   "4db44b94b0c2ae1c": "Device stream returned an invalid answer. Retrying…",
-  "4dc2eff55b627972": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% left, ",
-    ["resetsIn"],
-    ", ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " reset credit banked"],
-        "other": [["credits"], " reset credits banked"]
-      }
-    ]
-  ],
   "4dd0ee6dfdf759be": "Switch model",
   "4dd1e2dd1d52ded5": "Update environment preferences",
   "4dea9f4f2a3499b3": "pull requests",
@@ -7099,6 +7062,13 @@
   "7f7d9cafe0ef59ce": "Make it a normal thread",
   "7f82a2bdd249e4f9": "Use defaults",
   "7f885e0e9626b3d2": "No limits reported.",
+  "abf353ad9fc0ef97": "Unknown",
+  "bc7b0c1a4c6e8e4a": [
+    "Could not refresh limits. Showing the last known values from ",
+    ["time"],
+    "."
+  ],
+  "c4e4ada73f5fd0f0": "Last known. Could not refresh just now; retrying.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -8542,6 +8512,64 @@
   "94b99087ba8d4d56": "Each repository starts from its own default branch",
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "94cdb67e3a37baf6": "Show account details",
+  "62bab8455e56480a": ["Segment ", ["index"], ", ", ["account"], ", ", ["quota"]],
+  "52d3decdb764b808": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["timeLeft"],
+    "% of the window left"
+  ],
+  "cf7a10f7267d07c5": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " reset credit banked"],
+        "other": [["credits"], " reset credits banked"]
+      }
+    ]
+  ],
+  "5c3bcffc0a421d64": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"]
+  ],
+  "0614b89992e77993": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " reset credit banked"],
+        "other": [["credits"], " reset credits banked"]
+      }
+    ]
+  ],
   "94cfaf9b5d917194": "Assignee…",
   "94d9357656f20c22": ["Waiting on you · ", ["tasks"]],
   "94e2249f07c5618b": "Worktree setup details",
@@ -10031,7 +10059,6 @@
   "ab1555e69ea98628": "New thread on branch",
   "ab1791be94df42b5": "Inspect managed relay connectivity.",
   "ab1925265e8f195c": "Minutes",
-  "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], "% left"],
   "ab2bc227a65b87d3": "Choose another environment or create a new task.",
   "ab3942bf93ba68fc": "Transcribing",
   "ab56caadff9f4d0f": "New reply",
@@ -10413,16 +10440,6 @@
   "b2411fafaa51b406": ["The ", ["server"], " app left its page and was stopped"],
   "b24786c2d168ef2b": "Opens the thread. Swipe left for settle and snooze actions.",
   "b25290fa1f1f2e5f": "By workstream",
-  "b25a746a5575150c": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% left, ",
-    ["resetsIn"]
-  ],
   "b25c8e5689b78802": "Audio",
   "b27e46db0aa49b8b": "Reply",
   "b294aebc1b02efaa": "Built-in",
@@ -11270,23 +11287,6 @@
       "i": 1,
       "v": "v"
     }
-  ],
-  "c305b8ae86a6c84e": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% left, ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " reset credit banked"],
-        "other": [["credits"], " reset credits banked"]
-      }
-    ]
   ],
   "c308e920ea5b5be3": "Show preview",
   "c3190af064a382a4": "Stopped by user",
@@ -12305,7 +12305,6 @@
       }
     ]
   ],
-  "d476966d0432c477": ["Reset ", ["time"]],
   "d485924edc843cf7": "Could not start without a project",
   "d4865d642a47cb99": "Replace saved API key",
   "d499607681259951": "Reconnect to load issues.",
