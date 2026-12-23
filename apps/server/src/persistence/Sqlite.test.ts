@@ -144,6 +144,55 @@ it.effect.each([80, 82, 100])(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+// Runs `before` ahead of the first statement that `isNext` picks, as another process could.
+const interleave = <E>(
+  client: SqlClient.SqlClient,
+  isNext: (statement: string) => boolean,
+  before: Effect.Effect<unknown, E, SqlClient.SqlClient>,
+): SqlClient.SqlClient => {
+  let done = false;
+  return new Proxy(client, {
+    apply: (target, self, args) => {
+      const statement: Effect.Effect<unknown> = Reflect.apply(target, self, args);
+      if (done || !isNext(String(args[0]))) return statement;
+      done = true;
+      return before.pipe(
+        Effect.provideService(SqlClient.SqlClient, client),
+        Effect.orDie,
+        Effect.andThen(statement),
+      );
+    },
+  });
+};
+
+it.effect("reads fork bookkeeping another process creates meanwhile as pending work", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: BUILD_MIGRATION_HEAD });
+    let statements = 0;
+    let interleaved = true;
+    for (let position = 1; interleaved; position++) {
+      statements = 0;
+      interleaved = false;
+      const client = interleave(
+        sql,
+        () => ++statements === position,
+        Effect.suspend(() => {
+          interleaved = true;
+          return ensureCustomMigrationTables();
+        }),
+      );
+      assert.isTrue(
+        yield* hasPendingMigrations().pipe(Effect.provideService(SqlClient.SqlClient, client)),
+        `bookkeeping created before statement ${position}`,
+      );
+      yield* sql`DROP TABLE IF EXISTS t3_custom_migrations`;
+      yield* sql`DROP TABLE IF EXISTS t3_custom_migration_legacy_ledger`;
+    }
+    assert.isAbove(statements, 3);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 const ownT3Home = Effect.fn(function* () {
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   // An empty home, so no boot service installed on this machine is read.
@@ -218,6 +267,45 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
         allForkMigrationIds,
       );
     }).pipe(Effect.provide(layerT3Home)),
+  );
+
+  it.effect("does not open a database a newer build upgrades past this one meanwhile", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      yield* migrateTo();
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id = ${BUILD_MIGRATION_HEAD}`;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      yield* ownT3Home();
+
+      let upgraded = false;
+      const upgrade = Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const [, name] = migrationManifest.at(-1)!;
+        yield* sql`INSERT INTO effect_sql_migrations (migration_id, name)
+          VALUES (${BUILD_MIGRATION_HEAD}, ${name}), (${BUILD_MIGRATION_HEAD + 1}, 'FutureLayout')`;
+        upgraded = true;
+      });
+      const upgradedDuringSetup = Layer.succeed(SqlitePersistence.SqliteClientLayer, (config) =>
+        Layer.effect(
+          SqlClient.SqlClient,
+          Effect.map(SqlClient.SqlClient, (client) =>
+            interleave(
+              client,
+              (statement) => statement.includes("PRAGMA checkpoint_fullfsync"),
+              upgrade,
+            ),
+          ),
+        ).pipe(Layer.provide(NodeSqliteClient.layer(config))),
+      );
+      const failure = yield* Effect.void.pipe(
+        Effect.provide(SqlitePersistence.layerCliConfig.pipe(Layer.provide(upgradedDuringSetup))),
+        Effect.flip,
+      );
+      assert.isTrue(upgraded);
+      assert.instanceOf(failure, SqlitePersistence.ServerOwnsDatabaseError);
+    }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 
   it.effect("rejects a newer schema before changing the journal mode or clearing statistics", () =>

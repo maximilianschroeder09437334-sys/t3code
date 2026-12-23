@@ -475,26 +475,24 @@ const readCustomLedger = Effect.fn("customMigrationLedger.read")(function* () {
       return yield* badState(`The custom migration table ${table} has an unexpected shape.`);
     }
   }
+  // One query: another process can create both tables between two reads.
+  const tables = yield* sql<{
+    readonly name: string;
+    readonly sql: string;
+  }>`SELECT name, sql FROM sqlite_master WHERE type='table'
+    AND name IN ('t3_custom_migrations', 't3_custom_migration_legacy_ledger')`;
   for (const [table, definition] of Object.entries(bookkeepingDefinitions)) {
-    const rows = yield* sql<{
-      readonly sql: string;
-    }>`SELECT sql FROM sqlite_master WHERE name=${table} AND type='table'`;
-    if (
-      rows.length &&
-      rows[0]!.sql.replace(/\s+/g, " ").trim() !== definition.replace(/\s+/g, " ").trim()
-    ) {
+    const found = tables.find(({ name }) => name === table);
+    if (found && found.sql.replace(/\s+/g, " ").trim() !== definition.replace(/\s+/g, " ").trim()) {
       return yield* badState(
         `Unexpected bookkeeping constraints in ${table}. Nothing was changed.`,
       );
     }
   }
-  if (
-    (yield* hasTable("t3_custom_migrations")) !==
-    (yield* hasTable("t3_custom_migration_legacy_ledger"))
-  ) {
+  if (tables.length === 1) {
     return yield* badState("Incomplete custom bookkeeping tables. Nothing was changed.");
   }
-  const recorded = (yield* hasTable("t3_custom_migrations"))
+  const recorded = tables.length
     ? yield* sql<{
         readonly migration_id: number;
         readonly name: string;
@@ -502,7 +500,7 @@ const readCustomLedger = Effect.fn("customMigrationLedger.read")(function* () {
         readonly created_at: string;
       }>`SELECT migration_id, name, origin, created_at FROM t3_custom_migrations ORDER BY migration_id`
     : [];
-  const archived = (yield* hasTable("t3_custom_migration_legacy_ledger"))
+  const archived = tables.length
     ? yield* sql<{
         readonly migration_id: number;
         readonly name: string;
