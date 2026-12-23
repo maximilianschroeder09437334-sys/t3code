@@ -141,10 +141,16 @@ function returnUnsentAnswersToThreadDraft(
 
 // Resolution can come from anywhere: another device, an interrupt, the turn
 // ending, or a reload over drafts for requests that resolved meanwhile.
-onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
+onThreadRequestsResolved((event) => {
+  const { environmentId, threadId, pendingRequestIds, unansweredRequestIds } = event;
   returnUnsentAnswersToThreadDraft(environmentId, threadId, unansweredRequestIds);
   pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds, unansweredRequestIds);
-  userInputDraftSync.requestsResolved(environmentId, threadId, pendingRequestIds);
+  userInputDraftSync.requestsResolved(
+    environmentId,
+    threadId,
+    pendingRequestIds,
+    event.resolvedRequestIds,
+  );
 });
 
 /**

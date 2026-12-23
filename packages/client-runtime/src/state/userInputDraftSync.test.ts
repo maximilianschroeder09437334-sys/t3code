@@ -1,11 +1,13 @@
 import {
   EnvironmentId,
+  RuntimeRequestId,
   ThreadId,
   type UserInputDraftAnswer,
   type UserInputDraftsSnapshot,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { makeThreadRequestsResolvedAnnouncer, onThreadRequestsResolved } from "./threadRequests.ts";
 import {
   createUserInputDraftSync,
   USER_INPUT_ECHO_TIMEOUT_MS,
@@ -214,8 +216,8 @@ describe("resolved requests", () => {
   it("clears server drafts of a request that is no longer pending, once", () => {
     const { sync, cleared, local } = setup();
     sync.receive(environmentId, snapshot("phone", { customAnswer: "old" }));
-    sync.requestsResolved(environmentId, threadId, ["request-2"]);
-    sync.requestsResolved(environmentId, threadId, ["request-2"]);
+    sync.requestsResolved(environmentId, threadId, ["request-2"], ["request-1"]);
+    sync.requestsResolved(environmentId, threadId, ["request-2"], ["request-1"]);
     expect(cleared).toEqual(["request-1"]);
     local.clear();
     sync.receive(environmentId, snapshot("phone", { customAnswer: "again" }));
@@ -225,15 +227,74 @@ describe("resolved requests", () => {
   it("leaves the drafts of requests that are still pending", () => {
     const { sync, cleared } = setup();
     sync.receive(environmentId, snapshot("phone", { customAnswer: "keep" }));
-    sync.requestsResolved(environmentId, threadId, ["request-1"]);
+    sync.requestsResolved(environmentId, threadId, ["request-1"], []);
     expect(cleared).toEqual([]);
   });
 
   it("drops an unsent edit for a request that resolved meanwhile", () => {
     const { sync, pushed, advance } = setup();
     sync.localEdit(target, { customAnswer: "late" }, "note");
-    sync.requestsResolved(environmentId, threadId, []);
+    sync.requestsResolved(environmentId, threadId, [], ["request-1"]);
     advance(USER_INPUT_NOTE_DEBOUNCE_MS);
     expect(pushed).toEqual([]);
+  });
+
+  it("keeps the draft of a request the thread has not announced", () => {
+    const { sync, cleared, local, pushed, advance } = setup();
+    sync.requestsResolved(environmentId, threadId, [], []);
+    sync.receive(environmentId, snapshot("phone", { customAnswer: "typed there" }));
+    expect(local.get("note")).toEqual({ customAnswer: "typed there" });
+    sync.localEdit(target, { customAnswer: "typed here" }, "note");
+    sync.requestsResolved(environmentId, threadId, [], []);
+    advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    expect(pushed).toEqual([{ questionId: "note", answer: { customAnswer: "typed here" } }]);
+    expect(cleared).toEqual([]);
+  });
+
+  it("applies the drafts of a request that is pending again", () => {
+    const { sync, local } = setup();
+    sync.requestsResolved(environmentId, threadId, [], ["request-1"]);
+    sync.requestsResolved(environmentId, threadId, ["request-1"], []);
+    sync.receive(environmentId, snapshot("phone", { customAnswer: "again" }));
+    expect(local.get("note")).toEqual({ customAnswer: "again" });
+  });
+});
+
+describe("drafts of a survey that arrives while the thread is open", () => {
+  const survey = (status: "pending" | "resolved") => ({
+    id: RuntimeRequestId.make("request-1"),
+    status,
+  });
+
+  function setupAnnounced() {
+    const client = setup();
+    const unsubscribe = onThreadRequestsResolved((event) =>
+      client.sync.requestsResolved(
+        event.environmentId,
+        event.threadId,
+        event.pendingRequestIds,
+        event.resolvedRequestIds,
+      ),
+    );
+    return {
+      ...client,
+      announce: makeThreadRequestsResolvedAnnouncer(environmentId, threadId),
+      [Symbol.dispose]: unsubscribe,
+    };
+  }
+
+  it("applies another device's answer whichever of the two lands first", () => {
+    for (const surveyFirst of [true, false]) {
+      using client = setupAnnounced();
+      client.announce([]);
+      if (surveyFirst) client.announce([survey("pending")]);
+      client.sync.receive(environmentId, snapshot("phone", { customAnswer: "typed there" }));
+      if (!surveyFirst) client.announce([survey("pending")]);
+      expect(client.local.get("note")).toEqual({ customAnswer: "typed there" });
+      expect(client.cleared).toEqual([]);
+
+      client.announce([survey("resolved")]);
+      expect(client.cleared).toEqual(["request-1"]);
+    }
   });
 });

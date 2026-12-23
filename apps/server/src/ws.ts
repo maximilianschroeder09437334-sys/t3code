@@ -4657,7 +4657,10 @@ const layerWsRpc = (
           [WS_METHODS.userInputDraftsSet]: (input) =>
             userInputDrafts.set(input).pipe(Effect.as({})),
           [WS_METHODS.userInputDraftsClear]: (input) =>
-            userInputDrafts.clear(input).pipe(Effect.as({})),
+            UserInputDrafts.clearFromClient(threadManagement, input).pipe(
+              Effect.provideService(UserInputDrafts.UserInputDrafts, userInputDrafts),
+              Effect.as({}),
+            ),
           [WS_METHODS.upstreamUpdatesCheck]: (_input) => upstreamUpdates.check(),
           [WS_METHODS.upstreamUpdatesCached]: (_input) => upstreamUpdates.cached,
           [WS_METHODS.upstreamUpdatesRollbackPoints]: (_input) => upstreamUpdates.rollbackPoints(),

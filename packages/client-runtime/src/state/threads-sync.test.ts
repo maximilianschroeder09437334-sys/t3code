@@ -2599,6 +2599,7 @@ describe("EnvironmentThreads", () => {
         environmentId: TARGET.environmentId,
         threadId: THREAD_ID,
         pendingRequestIds: [],
+        resolvedRequestIds: [PENDING_QUESTION.id],
         unansweredRequestIds: [],
       });
       expect(yield* Queue.size(announced)).toBe(0);

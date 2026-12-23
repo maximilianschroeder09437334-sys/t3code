@@ -212,9 +212,45 @@ describe("announcing resolved thread requests", () => {
     ]);
 
     expect(recorder.events).toEqual([
-      { environmentId, threadId, pendingRequestIds: [first], unansweredRequestIds: [] },
-      { environmentId, threadId, pendingRequestIds: [second], unansweredRequestIds: [first] },
-      { environmentId, threadId, pendingRequestIds: [], unansweredRequestIds: [first] },
+      {
+        environmentId,
+        threadId,
+        pendingRequestIds: [first],
+        resolvedRequestIds: [],
+        unansweredRequestIds: [],
+      },
+      {
+        environmentId,
+        threadId,
+        pendingRequestIds: [second],
+        resolvedRequestIds: [first],
+        unansweredRequestIds: [first],
+      },
+      {
+        environmentId,
+        threadId,
+        pendingRequestIds: [],
+        resolvedRequestIds: [first, second],
+        unansweredRequestIds: [first],
+      },
+    ]);
+  });
+
+  it("counts an announced request that is gone as resolved until it is pending again", () => {
+    using recorder = record();
+    const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+    announce([{ id: first, status: "pending" }]);
+    announce([]);
+    announce([{ id: first, status: "pending" }]);
+    expect(
+      recorder.events.map(({ pendingRequestIds, resolvedRequestIds }) => ({
+        pendingRequestIds,
+        resolvedRequestIds,
+      })),
+    ).toEqual([
+      { pendingRequestIds: [first], resolvedRequestIds: [] },
+      { pendingRequestIds: [], resolvedRequestIds: [first] },
+      { pendingRequestIds: [first], resolvedRequestIds: [] },
     ]);
   });
 });

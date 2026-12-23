@@ -519,6 +519,11 @@ export interface ThreadRequestsResolved {
   readonly threadId: ThreadId;
   /** Every request the thread still waits on; drafts for any other request are stale. */
   readonly pendingRequestIds: ReadonlyArray<RuntimeRequestId>;
+  /**
+   * Requests seen to be over. New requests are not announced, so an id in neither list may be a
+   * request that is still waiting.
+   */
+  readonly resolvedRequestIds: ReadonlyArray<RuntimeRequestId>;
   /** Requests that closed without an answer (cancelled or expired), so typed drafts were never sent. */
   readonly unansweredRequestIds: ReadonlyArray<RuntimeRequestId>;
 }
@@ -552,14 +557,16 @@ function notifyThreadRequestsResolved(event: ThreadRequestsResolved): void {
 
 /**
  * Tracks one thread's announced pending requests. Feed it the runtime requests
- * of each authoritative projection; it notifies on the first one and whenever an
- * announced request is no longer pending. New requests alone stay quiet.
+ * of each authoritative projection; it notifies on the first one, whenever an
+ * announced request is no longer pending, and when a resolved one is pending
+ * again. New requests alone stay quiet.
  */
 export function makeThreadRequestsResolvedAnnouncer(
   environmentId: EnvironmentId,
   threadId: ThreadId,
 ) {
   let announced: ReadonlySet<RuntimeRequestId> | null = null;
+  let resolved: ReadonlySet<RuntimeRequestId> = new Set();
   let lastRuntimeRequests: ReadonlyArray<
     Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
   > | null = null;
@@ -574,9 +581,18 @@ export function makeThreadRequestsResolvedAnnouncer(
       request.status === "pending" ? [request.id] : [],
     );
     const pending = new Set(pendingRequestIds);
-    const resolvedSome = announced === null || [...announced].some((id) => !pending.has(id));
+    const gone = [...(announced ?? [])].filter((id) => !pending.has(id));
+    const notify =
+      announced === null || gone.length > 0 || pendingRequestIds.some((id) => resolved.has(id));
     announced = pending;
-    if (!resolvedSome) return;
+    if (!notify) return;
+    resolved = new Set(
+      [
+        ...resolved,
+        ...gone,
+        ...runtimeRequests.flatMap((request) => (request.status === "pending" ? [] : [request.id])),
+      ].filter((id) => !pending.has(id)),
+    );
     const unansweredRequestIds = runtimeRequests.flatMap((request) =>
       request.status === "cancelled" || request.status === "expired" ? [request.id] : [],
     );
@@ -584,6 +600,7 @@ export function makeThreadRequestsResolvedAnnouncer(
       environmentId,
       threadId,
       pendingRequestIds,
+      resolvedRequestIds: [...resolved],
       unansweredRequestIds,
     });
   };
