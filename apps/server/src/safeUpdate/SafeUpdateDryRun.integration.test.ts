@@ -585,7 +585,7 @@ const throughGo = Effect.fn("dryRun.throughGo")(function* (
     expect.arrayContaining([ISSUER, A]),
   );
 
-  // Both threads reach their save point: quiesce, hold new runs, hand over.
+  // Both threads reach their save point.
   for (const threadId of [ISSUER, A])
     w.shells.set(
       threadId,
@@ -595,9 +595,8 @@ const throughGo = Effect.fn("dryRun.throughGo")(function* (
         latestRunCompletedAt: DateTime.makeUnsafe(now),
       }),
     );
-  expect(yield* old.service.step).toEqual(Option.some("handed_to_watchdog"));
 
-  // The real watchdog (Scheduled Task) arms: rollback verified, fake preflight passed.
+  // The real watchdog (Scheduled Task) arms while threads work: rollback verified, fake preflight passed.
   const armed = yield* waitFor(
     () => {
       const s = w.status(id);
@@ -613,9 +612,16 @@ const throughGo = Effect.fn("dryRun.throughGo")(function* (
   expect(NodeFS.readFileSync(w.files(id).preflight, "utf8")).toContain(`${TARGET} ${w.targetSha}`);
 
   beforeGo(id);
-  // Go.
-  expect(yield* old.service.step).toEqual(Option.some("handed_to_watchdog"));
-  expect(NodeFS.existsSync(w.files(id).go)).toBe(true);
+  // Quiesce, hold new runs, hand over, go.
+  yield* old.service.step.pipe(
+    Effect.repeat({
+      // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- the server waits for real seconds of quiet; this polls for its go.
+      schedule: Schedule.spaced("1 second"),
+      until: () => NodeFS.existsSync(w.files(id).go),
+    }),
+    Effect.timeout("60 seconds"),
+  );
+  expect(yield* old.hold.isHeld).toBe(true);
   return id;
 });
 
