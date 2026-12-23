@@ -25,8 +25,10 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
+import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import * as Intent from "./SafeUpdateIntent.ts";
 import * as SafeUpdateService from "./SafeUpdateService.ts";
@@ -167,6 +169,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
         threads: Array.from(shells.values()),
         archivedThreads: [],
       })),
+    getThreadRecords: () => Effect.succeed({ runs: [] } as never),
     getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
     dispatch: (command) =>
       Effect.sync(() => {
@@ -215,6 +218,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
           host,
           config,
           Layer.succeed(DispatchHold.DispatchHold, hold),
+          EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
           Layer.succeed(SafeUpdateConfig.SafeUpdateConfig, {
             ...limits,
             watchdogScript: Option.some(watchdogScript),

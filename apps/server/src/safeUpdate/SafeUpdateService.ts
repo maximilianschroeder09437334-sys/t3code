@@ -31,6 +31,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import packageJson from "../../package.json" with { type: "json" };
 import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
+import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { SAFE_UPDATE_MESSAGE_ID_PREFIX } from "../orchestration-v2/SteerEnvelopes.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -186,6 +187,8 @@ const millisOf = (text: string) =>
 const ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS = 240;
 /** A lock older than this was left by a watchdog that died; keepalive.ps1 uses the same hour. */
 const STALE_LOCK_MINUTES = 60;
+/** A continuation is among a thread's newest runs; long threads hold thousands. */
+const RECENT_RUNS = 50;
 /** Also names the save point directory; the watchdog checks the same pattern. */
 const PLAIN_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
 
@@ -199,6 +202,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const hold = yield* DispatchHold.DispatchHold;
+  const outbox = yield* EffectOutbox.EffectOutboxV2;
   const limits = yield* SafeUpdateConfig.SafeUpdateConfig;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
@@ -985,11 +989,39 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (shell === undefined) return observation.complete;
     return (
       shell.latestRunStopRequested === true ||
-      shell.status === "cancelled" ||
+      // A started run without a stop request was cancelled by the restart itself.
+      (shell.status === "cancelled" && shell.latestRunStartedAt === null) ||
       shell.settledOverride === "settled" ||
       shell.archivedAt !== null
     );
   };
+
+  /**
+   * Restart recovery continues a turn the restart cut; the version before the update may already
+   * have queued that. It keeps a delegated task and stopped background work attached, so it goes
+   * first: `due` means it still decides, `none` that it left this paused thread alone.
+   */
+  const recoveryContinuation = Effect.fn("SafeUpdateService.recoveryContinuation")(function* (
+    intent: Intent.SafeUpdateIntent,
+    threadId: ThreadId,
+  ) {
+    // Asked before the runs are read: once it is settled, the run it made is there.
+    if (yield* outbox.hasUnsettledRestartContinuation(threadId)) return "due" as const;
+    const pausedAt = toMillis(intent.watchdog?.handedAt ?? intent.watchdog?.launchedAt) ?? 0;
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+      latestRunLimit: RECENT_RUNS,
+    });
+    const continuations = runs.filter(
+      (run) =>
+        run.restartContinuationOfRunId !== undefined &&
+        DateTime.toEpochMillis(run.requestedAt) >= pausedAt,
+    );
+    if (continuations.length === 0) return "none" as const;
+    if (continuations.some((run) => run.startedAt !== null)) return "started" as const;
+    return continuations.every((run) => run.completedAt !== null)
+      ? ("ended" as const)
+      : ("waiting" as const);
+  });
 
   const resume = Effect.fn("SafeUpdateService.resume")(function* (
     paused: Intent.SafeUpdateIntent,
@@ -1007,12 +1039,12 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       ),
     };
     const outcome = intent.outcome?.result ?? "unknown";
-    const continueThread = (thread: Intent.InvolvedThread, kind: string) =>
+    const continueThread = (thread: Intent.InvolvedThread, kind: string, recovered = false) =>
       send(
         intent,
         thread.threadId,
         kind,
-        Intent.continuationText(intent, thread.threadId),
+        Intent.continuationText(intent, thread.threadId, recovered),
         thread.threadId === intent.issuingThreadId
           ? outcome === "installed"
             ? "completed"
@@ -1022,7 +1054,24 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     const next: Array<Intent.InvolvedThread> = [];
     for (const thread of intent.threads) {
       if (thread.phase === "paused") {
-        yield* continueThread(thread, "continue");
+        const recovery = yield* recoveryContinuation(intent, thread.threadId).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("safe update: cannot read a paused thread's runs", {
+              threadId: thread.threadId,
+              cause,
+            }).pipe(Effect.as("none" as const)),
+          ),
+        );
+        const hearsResult = thread.threadId === intent.issuingThreadId;
+        if (recovery === "due" || (recovery === "waiting" && !hearsResult)) {
+          next.push(thread);
+          continue;
+        }
+        if (recovery !== "none" && !hearsResult) {
+          next.push({ ...thread, phase: recovery === "started" ? "picked_up" : "not_picked_up" });
+          continue;
+        }
+        yield* continueThread(thread, "continue", recovery !== "none");
         next.push({
           ...thread,
           phase: "continued",
@@ -1049,7 +1098,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       }
     }
     let resumed: Intent.SafeUpdateIntent = { ...intent, threads: next };
-    if (next.some((thread) => thread.phase === "continued")) return yield* persist(resumed, now);
+    if (next.some((thread) => thread.phase === "paused" || thread.phase === "continued"))
+      return yield* persist(resumed, now);
     const missing = next.filter((thread) => thread.phase === "not_picked_up");
     if (missing.length > 0 && intent.issuingThreadId !== undefined)
       yield* send(

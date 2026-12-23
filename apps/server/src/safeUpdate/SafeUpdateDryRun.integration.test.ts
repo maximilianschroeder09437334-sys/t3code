@@ -32,8 +32,10 @@ import * as Schedule from "effect/Schedule";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
+import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import type * as Intent from "./SafeUpdateIntent.ts";
 import * as SafeUpdateService from "./SafeUpdateService.ts";
@@ -303,6 +305,7 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
         threads: Array.from(shells.values()),
         archivedThreads: [],
       })),
+    getThreadRecords: () => Effect.succeed({ runs: [] } as never),
     getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
     dispatch: (command) =>
       Effect.sync(() => {
@@ -351,6 +354,7 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
             host,
             config,
             Layer.succeed(DispatchHold.DispatchHold, hold),
+            EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
             Layer.succeed(SafeUpdateConfig.SafeUpdateConfig, limits),
           ),
         ),

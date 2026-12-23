@@ -570,8 +570,13 @@ const resultLine = (intent: SafeUpdateIntent) => {
   }
 };
 
-export const continuationText = (intent: SafeUpdateIntent, threadId: ThreadId) => {
-  const base = `${resultLine(intent)} Continue from your save point; re-check anything that was in flight.`;
+export const continuationText = (
+  intent: SafeUpdateIntent,
+  threadId: ThreadId,
+  /** Restart recovery already asked the thread to continue; this message only brings the result. */
+  recovered = false,
+) => {
+  const base = `${resultLine(intent)}${recovered ? "" : " Continue from your save point; re-check anything that was in flight."}`;
   if (threadId !== intent.issuingThreadId) return base;
   const others = intent.threads.filter((thread) => thread.threadId !== threadId);
   const resumed =
