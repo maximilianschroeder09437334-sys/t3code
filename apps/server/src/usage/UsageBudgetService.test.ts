@@ -175,6 +175,7 @@ it.layer(layerFor({ "thread:a": { limitPercent: 10 }, "project:p1": { limitPerce
         assert.isUndefined(thread?.limitPercent);
         assert.isUndefined(thread?.level);
         assert.strictEqual(thread?.usedPercent, 10);
+        assert.strictEqual(thread?.costUsd, 125);
       }),
     );
   },

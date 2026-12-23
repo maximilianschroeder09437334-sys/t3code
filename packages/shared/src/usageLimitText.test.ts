@@ -70,6 +70,17 @@ describe("missing limit states", () => {
     );
   });
 
+  it("names the balance left at the reading a figure was calibrated from", () => {
+    const { estimate } = estimates({ basis: "public", usdPerWindow: 115 });
+    expect(
+      rateBasisText(
+        { basis: "calibrated", usdPerWindow: 700, usedPercent: 40.4 },
+        "weekly",
+        estimate,
+      ),
+    ).toBe("$700.00 API fills it, calibrated with 60% left at the last check.");
+  });
+
   it("explains why the live reading did not calibrate", () => {
     const { estimate } = estimates({ basis: "public", usdPerWindow: 115 });
     const text = (blocked: NonNullable<LimitRate["blocked"]>) =>

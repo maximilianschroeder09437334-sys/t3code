@@ -939,7 +939,7 @@ export function limitsNotice(limits: ServerProviderUsageLimits): string | null {
   return limits.windows.length === 0 ? "No limits reported." : null;
 }
 
-export function remainingPercent(window: ServerProviderUsageWindow): number {
+export function remainingPercent(window: Pick<ServerProviderUsageWindow, "usedPercent">): number {
   return Math.round(100 - Math.max(0, Math.min(100, window.usedPercent)));
 }
 

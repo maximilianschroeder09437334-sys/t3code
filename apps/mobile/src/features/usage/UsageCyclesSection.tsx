@@ -116,13 +116,13 @@ export function UsageCyclesSection(props: {
                         {period(cycle)}
                       </Text>
                       <Text className="text-base tabular-nums text-foreground">
-                        {Math.round(cycle.usedPercent)}%
+                        {gt`${{ remaining: cycle.lowestLeftPercent }}% left`}
                       </Text>
                     </View>
                     <View className="h-1.5 overflow-hidden rounded-full bg-border-subtle">
                       <View
                         className="h-full rounded-full bg-foreground"
-                        style={{ width: `${Math.min(100, cycle.usedPercent)}%` }}
+                        style={{ width: `${cycle.lowestLeftPercent}%` }}
                       />
                     </View>
                     <Text className="text-sm text-foreground-muted" numberOfLines={1}>

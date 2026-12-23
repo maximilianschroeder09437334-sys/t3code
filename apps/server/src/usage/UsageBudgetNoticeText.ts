@@ -1,5 +1,6 @@
 import { TurnItemId, type UsageBudgetStatus } from "@t3tools/contracts";
 import { budgetStatus, formatBudgetPercent } from "@t3tools/shared/usageBudget";
+import { formatUsd } from "@t3tools/shared/usageFormat";
 
 const NOTICE_ID_PREFIX = "usage-budget:";
 
@@ -21,7 +22,7 @@ export function usageBudgetNoticeMessage(input: {
   const estimate = input.estimate === undefined ? "" : `; ${input.estimate} estimate`;
   const over = input.threshold >= 100;
   return [
-    `Usage budget: this chain has used ${formatBudgetPercent(input.usedPercent)} of its ${formatBudgetPercent(input.limitPercent)} weekly budget (${threads} incl. subagents${estimate}).`,
+    `Usage budget: this chain has ${budgetLeftText(input.usedPercent, input.limitPercent)} weekly budget left (${threads} incl. subagents${estimate}).`,
     "Check what spent it. A one-time planning/review burst is fine; otherwise slow down: cheaper models (Sonnet/Haiku instead of Fable/Opus), lower effort, fewer review rounds, smaller packets. Budgets warn; nothing is blocked.",
     ...(over
       ? ["You are over budget: finish the current step economically and report to the human."]
@@ -29,15 +30,23 @@ export function usageBudgetNoticeMessage(input: {
   ].join(" ");
 }
 
-/** One line for an agent reading its chain's budget: used share, budget and how much of it is spent. */
+/** Whole percent of the budget left, 0 once it is spent. */
+export const budgetLeftPercent = (usedPercent: number, limitPercent: number) =>
+  Math.max(0, 100 - Math.round(budgetStatus(usedPercent, limitPercent).ratio * 100));
+
+/** "1.8% of its 4.0%": what is left of the budget, both in percent of the weekly limit. */
+const budgetLeftText = (usedPercent: number, limitPercent: number) =>
+  `${formatBudgetPercent(Math.max(0, limitPercent - usedPercent))} of its ${formatBudgetPercent(limitPercent)}`;
+
+/** One line for an agent reading its chain's budget: what is left of it, or the cost without one. */
 export function usageBudgetSummary(status: UsageBudgetStatus) {
   const threads = status.threadCount === 1 ? "1 thread" : `${status.threadCount} threads`;
   const estimate = status.estimate === undefined ? "" : `, ${status.estimate} estimate`;
   if (status.usedPercent === null)
     return `No usage could be priced for this chain yet (${threads}).`;
-  const used = formatBudgetPercent(status.usedPercent);
   if (status.limitPercent === undefined)
-    return `No budget set. This chain has used ${used} of the weekly limit (${threads} incl. subagents${estimate}).`;
-  const ratio = Math.round(budgetStatus(status.usedPercent, status.limitPercent).ratio * 100);
-  return `This chain has used ${used} of its ${formatBudgetPercent(status.limitPercent)} weekly budget, ${ratio}% of it (${threads} incl. subagents${estimate}). Budgets warn; nothing is blocked.`;
+    return status.costUsd === undefined
+      ? `No budget set (${threads} incl. subagents).`
+      : `No budget set. This chain's work cost ${formatUsd(status.costUsd)} at API prices (${threads} incl. subagents).`;
+  return `This chain has ${budgetLeftText(status.usedPercent, status.limitPercent)} weekly budget left, ${budgetLeftPercent(status.usedPercent, status.limitPercent)}% of it (${threads} incl. subagents${estimate}). Budgets warn; nothing is blocked.`;
 }

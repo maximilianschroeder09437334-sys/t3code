@@ -41,14 +41,14 @@ describe("usageLimitHistoryGroups", () => {
       ]),
     ];
     const titles = (groups: ReturnType<typeof usageLimitHistoryGroups>) =>
-      groups.map((group) => [group.title, group.entries.map((e) => e.usedPercent)]);
+      groups.map((group) => [group.title, group.entries.map((e) => e.leftPercent)]);
     expect(titles(usageLimitHistoryGroups(parts))).toEqual([
-      ["me@example.com · 5h", [10]],
-      ["me@example.com · Weekly", [30, 5]],
+      ["me@example.com · 5h", [90]],
+      ["me@example.com · Weekly", [70, 95]],
     ]);
     // Without a running 5-hour limit the 5-hour window is left out.
     expect(titles(usageLimitHistoryGroups(parts, false))).toEqual([
-      ["me@example.com · Weekly", [30, 5]],
+      ["me@example.com · Weekly", [70, 95]],
     ]);
   });
 
@@ -77,10 +77,10 @@ describe("usageCycleGroups", () => {
       Date.parse("2026-12-06T00:00:00.000Z"),
     );
     expect(
-      groups.map((group) => [group.kind, group.cycles.map((cycle) => cycle.usedPercent)]),
+      groups.map((group) => [group.kind, group.cycles.map((cycle) => cycle.lowestLeftPercent)]),
     ).toEqual([
-      ["session", [10]],
-      ["weekly", [1, 30]],
+      ["session", [90]],
+      ["weekly", [99, 70]],
     ]);
     expect(groups.every((group) => group.ownsProviderTotals)).toBe(true);
   });

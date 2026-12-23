@@ -64,6 +64,8 @@ export const UsageBudgetStatus = Schema.Struct({
   provider: Schema.optional(TrimmedNonEmptyString),
   /** How that provider's weekly limit was sized: calibrated against its own reading as the Usage page does, or the public plan figure. Absent on older servers. */
   estimate: Schema.optional(Schema.Literals(["calibrated", "plan"])),
+  /** API-priced cost of all the counted work: the whole chain, or the project since its weekly window opened. Absent on older servers. */
+  costUsd: Schema.optional(Schema.Number),
   byProvider: Schema.Array(UsageBudgetProviderShare),
   /** When the weekly window the project figure counts ends, if the provider reported it. */
   windowResetAt: Schema.optional(Schema.String),

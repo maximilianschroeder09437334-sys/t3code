@@ -10,6 +10,7 @@ import {
   type ProviderLimitEstimate,
 } from "./usageEstimate.ts";
 import { formatUsd } from "./usageFormat.ts";
+import { remainingPercent } from "./usageLimits.ts";
 
 /** The part of a client's limit estimates that the text and share helpers read. */
 export interface LimitEstimateView {
@@ -91,7 +92,7 @@ export function rateBasisText(
     .join("");
   switch (rate.basis) {
     case "calibrated":
-      return `${usd}, calibrated from ${Math.round(rate.usedPercent ?? 0)}% used at the last check.`;
+      return `${usd}, calibrated with ${remainingPercent({ usedPercent: rate.usedPercent ?? 0 })}% left at the last check.`;
     case "remembered":
       return `${unreported}${usd}, calibrated in an earlier window.${notes}`;
     case "public":

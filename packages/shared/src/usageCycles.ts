@@ -6,6 +6,7 @@
  */
 import type { UsageLimitHistoryEntry, UsageProviderKind } from "@t3tools/contracts";
 
+import { remainingPercent } from "./usageLimits.ts";
 import type { DailyTotals } from "./usageMerge.ts";
 
 /** Provider reset times drift by seconds between polls; a bigger forward move is a new window. */
@@ -28,8 +29,8 @@ export interface UsageCycle {
   readonly endMs: number;
   /** Still running: its reset has not passed. */
   readonly current: boolean;
-  /** The highest used percentage recorded in the cycle. */
-  readonly usedPercent: number;
+  /** The lowest balance recorded in the cycle, in percent of the window. */
+  readonly lowestLeftPercent: number;
   readonly plan: string | undefined;
   /** The plan before this cycle, when it differs from the plan during it. */
   readonly previousPlan: string | undefined;
@@ -117,7 +118,7 @@ export function deriveUsageCycles(
       startMs,
       endMs,
       current,
-      usedPercent: Math.max(...run.map((entry) => entry.usedPercent)),
+      lowestLeftPercent: Math.min(...run.map(remainingPercent)),
       plan,
       previousPlan: planChanged ? previousPlan : undefined,
       planChanged,
