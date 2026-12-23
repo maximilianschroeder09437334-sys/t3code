@@ -340,6 +340,10 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const breakIntent = inServer(Intent.paths()).pipe(
     Effect.flatMap((files) => fs.writeFileString(files.intent, "{ not json")),
   );
+  /** The update is over for T3: its record is archived, while its watchdog may still be busy. */
+  const dropIntent = inServer(Intent.paths()).pipe(
+    Effect.flatMap((files) => fs.remove(files.intent)),
+  );
   const breakStatus = (id: string) =>
     inServer(Intent.paths(id)).pipe(
       Effect.flatMap((files) => fs.writeFileString(files.status, "{ not json")),
@@ -381,6 +385,10 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const dropFolder = (id: string) =>
     inServer(Intent.paths(id)).pipe(
       Effect.flatMap((files) => fs.remove(files.dir, { recursive: true })),
+    );
+  const copyFolder = (from: string, to: string) =>
+    inServer(Effect.all([Intent.paths(from), Intent.paths(to)])).pipe(
+      Effect.flatMap(([source, target]) => fs.copy(source.dir, target.dir)),
     );
   const pending = inServer(Intent.readPending()).pipe(Effect.map(Option.getOrThrow));
   const archived = (id: string) =>
@@ -448,12 +456,14 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     dropRelease,
     ageLock,
     breakIntent,
+    dropIntent,
     breakStatus,
     takeClaim,
     claimFile,
     lookAtClaim,
     race,
     dropFolder,
+    copyFolder,
     pending,
     archived,
     exists,
@@ -516,6 +526,12 @@ const restartUnconfirmed = Effect.fn("test.restartUnconfirmed")(function* (h: Ha
   yield* h.writeStatus(intentId, launched);
   return { intentId, launched, second: yield* h.boot(TARGET) };
 });
+
+/** How the old server leaves the record once it stopped waiting for its watchdog. */
+const gaveUp = (intent: Record<string, unknown>) => {
+  intent.phase = "resuming";
+  intent.outcome = { result: "failed", detail: "It did not close T3 Code.", logPath: "" };
+};
 
 /** Whether T3, started again in this version, refuses commands. */
 const refuses = (h: Harness, version: string) =>
@@ -1481,6 +1497,97 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* TestClock.adjust(Duration.hours(1));
         expect(yield* refuses(h, TARGET)).toBe(false);
         expect((yield* h.takeClaim(intentId)).by).toBe("server");
+      }),
+    );
+
+    it.effect("refuses while the lock names an update still being judged, without its record", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched } = yield* restartUnconfirmed(h);
+        // The old server gave up on a stalled watchdog, which then installed after all.
+        yield* h.editIntent(gaveUp);
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        expect(yield* refuses(h, FROM)).toBe(false);
+        yield* h.dropIntent;
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        expect(yield* refuses(h, TARGET)).toBe(true); // restarted again inside the window
+        expect(yield* refuses(h, FROM)).toBe(false);
+
+        // Anything that does not name such an update opens T3 at once, as without an update.
+        yield* h.writeStatus(intentId, { ...launched, phase: "installing" });
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        for (const outcome of ["installed", "rolled_back", "failed"] as const) {
+          yield* h.writeStatus(intentId, { ...launched, outcome });
+          expect(yield* refuses(h, TARGET)).toBe(false);
+        }
+        yield* h.breakStatus(intentId);
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        yield* h.writeStatus(intentId, launched);
+        yield* h.breakLock;
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        yield* h.unlock;
+        expect(yield* refuses(h, TARGET)).toBe(false);
+
+        // The bound and the claim are those of an update with a record.
+        yield* h.lock(intentId);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS - 1));
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+        yield* h.writeStatus(intentId, {
+          ...launched,
+          updatedAt: DateTime.formatIso(yield* DateTime.now),
+        });
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        yield* TestClock.adjust(Duration.hours(1));
+        yield* h.ageLock; // left by a watchdog that died
+        expect(yield* refuses(h, TARGET)).toBe(false);
+      }),
+    );
+
+    it.effect("continues the threads of an update it gave up on once, after the verdict", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* h.editIntent(gaveUp);
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        for (let round = 0; round < 3; round++) {
+          expect(yield* second.service.step).toEqual(Option.some("resuming"));
+          yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
+        }
+        expect(h.sent.filter((m) => kindOf(m) === "continue")).toEqual([]);
+        expect((yield* h.pending).threads.map((thread) => thread.phase)).toEqual([
+          "paused",
+          "paused",
+        ]);
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
+        yield* whileClockRuns(second.service.awaitVerdict);
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        h.pickUp(ISSUER);
+        h.pickUp(A);
+        expect(yield* second.service.step).toEqual(Option.some("failed"));
+        expect(
+          h.sent.filter((m) => kindOf(m) === "continue").map((message) => message.threadId),
+        ).toEqual([ISSUER, A]);
+      }),
+    );
+
+    it.effect("stays closed for the judged update when another one's watchdog ends", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched, second } = yield* restartUnconfirmed(h);
+        // The record already belongs to the next update, whose watchdog stopped.
+        yield* h.editIntent((intent) => {
+          intent.id = "update-next";
+        });
+        yield* h.copyFolder(intentId, "update-next");
+        yield* h.writeStatus("update-next", { phase: "done", outcome: "failed" });
+        yield* h.writeStatus(intentId, launched);
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* second.service.step;
+        yield* Effect.flip(second.service.admitCommand);
+        expect(h.sent.filter((m) => kindOf(m) === "continue")).toEqual([]);
       }),
     );
 

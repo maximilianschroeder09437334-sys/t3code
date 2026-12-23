@@ -228,6 +228,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   /** How often `rollbackExcluded` looked and how often it failed to claim. */
   const looks = yield* Ref.make(0);
   const failedClaims = yield* Ref.make(0);
+  /** The update this server refuses commands for, if anything named it. */
+  const refusingFor = yield* Ref.make<string | undefined>(undefined);
   const journalLock = yield* Semaphore.make(1);
   const driving = yield* Ref.make(false);
   const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
@@ -286,8 +288,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   /**
    * Whether the watchdog can no longer replace this server and its database with the older ones.
    * Only its result or this server's claim say so; the bound and the lock only say when to claim.
-   * A rolled-back T3 is safe: it starts after its database was restored. No `intent` means it could
-   * not be read, which leads to a rollback; `id` is the update, if anything names it.
+   * No `intent`: it cannot be read or no longer shows that the update is being judged.
    */
   const rollbackExcluded = Effect.fn("SafeUpdateService.rollbackExcluded")(function* (
     intent: Intent.SafeUpdateIntent | undefined,
@@ -1232,6 +1233,18 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         }
         let intent = pending.value;
         const now = DateTime.toEpochMillis(yield* DateTime.now);
+        // Until commands are accepted only the judged update's own wait goes on. Messages would be
+        // refused, and this record, which a rollback keeps, would still say that they were sent.
+        if (!(yield* accepting)) {
+          const judged = yield* Ref.get(refusingFor);
+          if (
+            intent.phase !== "handed_to_watchdog" ||
+            (judged !== undefined && judged !== intent.id)
+          ) {
+            yield* publishStatus(intent, now);
+            return Option.some(intent.phase);
+          }
+        }
         const observation = yield* observe;
         if (!Intent.isTerminal(intent.phase) && intent.ownerBoot !== boot)
           intent = yield* adopt(intent, now);
@@ -1506,12 +1519,28 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     while (!(yield* rollbackExcluded(intent, id))) yield* Effect.sleep(Duration.seconds(1));
     yield* hold.accept;
   });
+  /** The watchdog decides, not the record: the old server may have given up on it too early. */
+  const judgesThisVersion = (id: string) =>
+    provide(Intent.readStatus(id)).pipe(
+      Effect.map(
+        Option.exists(
+          (status) =>
+            status.id === id &&
+            status.outcome === "pending" &&
+            status.phase === "health_check" &&
+            status.targetVersion === runningVersion,
+        ),
+      ),
+    );
   const holdForVerdict: SafeUpdateService["Service"]["holdForVerdict"] = Effect.gen(function* () {
     const pending = yield* provide(Intent.readPending()).pipe(Effect.option);
-    if (Option.isSome(pending) && Option.isNone(pending.value)) return false;
-    const intent = Option.getOrUndefined(Option.flatten(pending));
-    const id = intent?.id ?? Option.getOrUndefined(yield* provide(Intent.readLockedId()));
+    const lockedId = Option.getOrUndefined(yield* provide(Intent.readLockedId()));
+    const judged = lockedId !== undefined && (yield* judgesThisVersion(lockedId));
+    if (!judged && Option.isSome(pending) && Option.isNone(pending.value)) return false;
+    const intent = judged ? undefined : Option.getOrUndefined(Option.flatten(pending));
+    const id = intent?.id ?? lockedId;
     if (yield* rollbackExcluded(intent, id)) return false;
+    yield* Ref.set(refusingFor, id);
     yield* Effect.logInfo("safe update: refusing commands until the watchdog confirms the update");
     yield* hold.refuse;
     yield* Effect.forkIn(acceptAfterVerdict(intent, id), scope);
