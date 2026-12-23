@@ -93,6 +93,7 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import { makeTestRoot } from "../../testkit/testRoot.ts";
 
 const testRoot = makeTestRoot("takeover");
@@ -4795,6 +4796,151 @@ it.layer(layerAutoTest)("a superseded predecessor keeps what it must", (it) => {
       assert.equal(rejected._tag, "OrchestratorCommandRejectedError");
       assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor);
     }),
+  );
+});
+
+const layerComposerReplies = layerServerConfig.pipe(
+  Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+  Layer.provideMerge(ServerSettings.layerTest()),
+);
+
+it.layer(layerAutoTest)("composer replies across versions and access levels", (it) => {
+  type Mode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+  const setup = (name: string) =>
+    Effect.gen(function* () {
+      const { predecessor, successor } = yield* setupAuto(name, {
+        child: false,
+        successorOf: true,
+      });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = MessageId.make(`${name}-reply`);
+      const send = (
+        sender: { readonly followsRedirects?: boolean },
+        fields: { readonly composerRuntimeMode?: Mode; readonly expectsSuccessor?: boolean } = {},
+      ) =>
+        ThreadMessageIntake.dispatchCommand(
+          {
+            type: "message.dispatch",
+            commandId: CommandId.make(`${name}-send`),
+            messageId,
+            threadId: predecessor,
+            createdBy: "user",
+            creationSource: "mobile",
+            text: "One reply",
+            dispatchMode: { type: "queue_after_active" },
+            attachments: [],
+            ...fields,
+          },
+          { managesProviders: true, ...sender },
+        );
+      const received = (threadId: ThreadId) =>
+        Effect.map(
+          orchestrator.getMessagesById(threadId, [messageId]),
+          (messages) => messages.size,
+        );
+      return { predecessor, successor, send, received, orchestrator };
+    });
+
+  it.effect("a client that cannot follow a redirect brings the old thread back, once", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("legacy-send");
+      const result = yield* s.send({ followsRedirects: false });
+      assert.isUndefined(result.redirectedToThreadId);
+      assert.isNull((yield* thread(s.predecessor)).supersededBy);
+      assert.equal(yield* s.received(s.predecessor), 1);
+      assert.equal(yield* s.received(s.successor), 0);
+      const replay = yield* s.send({ followsRedirects: false });
+      assert.isTrue(replay.replayed);
+      assert.equal(yield* s.received(s.predecessor), 1);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a T3 handoff in progress still refuses such a client", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("legacy-transfer");
+      const sql = yield* SqlClient.SqlClient;
+      for (const state of ["released", "started"]) {
+        yield* sql`
+          UPDATE orchestration_v2_projection_threads
+          SET payload_json = json_set(payload_json, '$.handoffTransfer', json(${JSON.stringify({
+            requestId: "request",
+            generation: "generation",
+            sourceThreadId: s.predecessor,
+            successorThreadId: s.successor,
+            runId: "run",
+            state,
+          })}))
+          WHERE thread_id = ${s.predecessor}
+        `;
+        yield* s.send({ followsRedirects: false }).pipe(Effect.flip);
+      }
+      assert.equal(yield* s.received(s.predecessor), 0);
+      assert.equal(yield* s.received(s.successor), 0);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("refuses a reply whose chosen access is below the successor's", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("access-above");
+      const before = (yield* s.orchestrator.getThreadProjection(s.successor)).runs.length;
+      const refused = yield* s
+        .send(
+          { followsRedirects: true },
+          { composerRuntimeMode: "approval-required", expectsSuccessor: true },
+        )
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "OrchestratorCommandRejectedError");
+      assert.match(userFacingDispatchErrorMessage(refused) ?? "", /more access than you chose/);
+      assert.equal(yield* s.received(s.predecessor), 0);
+      assert.equal(yield* s.received(s.successor), 0);
+      assert.lengthOf((yield* s.orchestrator.getThreadProjection(s.successor)).runs, before);
+      assert.equal((yield* thread(s.predecessor)).supersededBy?.threadId, s.successor);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect.each([
+    { name: "access-equal", composer: "full-access", successor: "full-access" },
+    { name: "access-below", composer: "auto", successor: "approval-required" },
+  ] as const)("sends to a successor that is no more permissive ($name)", (options) =>
+    Effect.gen(function* () {
+      const s = yield* setup(options.name);
+      if (options.successor !== "full-access") {
+        yield* endChildRun(s.successor);
+        yield* s.orchestrator.dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: CommandId.make(`${options.name}-mode`),
+          threadId: s.successor,
+          runtimeMode: options.successor,
+        });
+      }
+      const result = yield* s.send(
+        { followsRedirects: true },
+        { composerRuntimeMode: options.composer, expectsSuccessor: true },
+      );
+      assert.equal(result.redirectedToThreadId, s.successor);
+      assert.equal(yield* s.received(s.successor), 1);
+      assert.equal((yield* thread(s.successor)).runtimeMode, options.successor);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("refuses a reply sent without settings once its successor is gone", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("no-successor");
+      yield* s.orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("no-successor-unsettle"),
+        reason: "user",
+        threadId: s.predecessor,
+      });
+      const refused = yield* s
+        .send({}, { composerRuntimeMode: "approval-required", expectsSuccessor: true })
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "OrchestratorCommandRejectedError");
+      assert.equal(yield* s.received(s.predecessor), 0);
+      // An ordinary reply there keeps working.
+      yield* s.send({}, { composerRuntimeMode: "approval-required" });
+      assert.equal(yield* s.received(s.predecessor), 1);
+    }).pipe(Effect.provide(layerComposerReplies)),
   );
 });
 

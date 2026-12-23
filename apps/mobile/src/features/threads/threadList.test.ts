@@ -49,6 +49,8 @@ import {
   getThreadListOrderedSection,
   layoutThreadListRowMenuActions,
   resolveThreadListRowStatus,
+  resolveThreadListSnoozePresets,
+  resolveThreadListSnoozePresetsByEnvironment,
   resolveThreadListStatus,
   resolveThreadListWokeAt,
   threadListRowsAreEqual,
@@ -156,6 +158,44 @@ describe("layoutThreadListRowMenuActions", () => {
       destructive: actions("delete"),
     });
     expect(minimal.map((action) => action.id)).toEqual(["settle", "delete"]);
+  });
+});
+
+describe("Auto in the snooze menus", () => {
+  const now = "2026-06-02T12:00:00.000Z";
+  const presets = [{ kind: "after" as const, minutes: 60 }];
+
+  it("shows only when the row's server supports it", () => {
+    const ids = (autoSnooze: boolean) =>
+      resolveThreadListSnoozePresets({ secondary: "snooze", now, presets, autoSnooze }).map(
+        (preset) => preset.id,
+      );
+    expect(ids(true)).toEqual(["after:60", "indefinite", "auto"]);
+    expect(ids(false)).toEqual(["after:60", "indefinite"]);
+  });
+
+  it("follows each server even when both share one settings list", () => {
+    const older = EnvironmentId.make("older");
+    const current = EnvironmentId.make("current");
+    const byEnvironment = resolveThreadListSnoozePresetsByEnvironment(
+      new Map([
+        [older, presets],
+        [current, presets],
+      ]),
+      new Set([current]),
+      now,
+      mSource,
+      "en",
+    );
+    expect(byEnvironment.get(older)?.map((preset) => preset.id)).toEqual([
+      "after:60",
+      "indefinite",
+    ]);
+    expect(byEnvironment.get(current)?.map((preset) => preset.id)).toEqual([
+      "after:60",
+      "indefinite",
+      "auto",
+    ]);
   });
 });
 

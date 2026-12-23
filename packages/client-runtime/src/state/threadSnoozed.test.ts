@@ -99,9 +99,14 @@ describe("auto snooze", () => {
     expect(effectiveSnoozed(plain, { now: NOW })).toBe(true);
   });
 
-  it("is the last item of the snooze menu", () => {
-    const ids = resolveSnoozePresets(new Date(NOW)).map((preset) => preset.id);
-    expect(ids.slice(-2)).toEqual(["indefinite", "auto"]);
+  it("is the last item of the snooze menu, only when the server supports it", () => {
+    const lastIds = (autoSnooze?: boolean) =>
+      resolveSnoozePresets(new Date(NOW), autoSnooze === undefined ? {} : { autoSnooze })
+        .map((preset) => preset.id)
+        .slice(-2);
+    expect(lastIds(true)).toEqual(["indefinite", "auto"]);
+    expect(lastIds(false)).toEqual(["at:monday:09:00", "indefinite"]);
+    expect(lastIds()).toEqual(["at:monday:09:00", "indefinite"]);
   });
 });
 
@@ -284,7 +289,7 @@ describe("resolveSnoozePresets", () => {
     `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`;
   const menu = (now: Date, presets?: ReadonlyArray<SnoozePresetSetting>) =>
     resolveSnoozePresets(now, { formatTime, ...(presets ? { presets } : {}) })
-      .filter((preset) => preset.id !== "indefinite" && preset.id !== "auto")
+      .filter((preset) => preset.id !== "indefinite")
       .map((preset) => `${preset.label} ${preset.whenLabel}`);
 
   it("lists custom presets soonest first and names the day when the label does not", () => {
@@ -308,7 +313,7 @@ describe("resolveSnoozePresets", () => {
         { kind: "at", day: "monday", time: "09:00" },
       ],
     });
-    expect(presets.map((preset) => preset.id)).toEqual(["at:monday:09:00", "indefinite", "auto"]);
+    expect(presets.map((preset) => preset.id)).toEqual(["at:monday:09:00", "indefinite"]);
     expect(new Date(presets[0]!.snoozedUntil)).toEqual(localDate(2026, 4, 20, 9));
   });
 

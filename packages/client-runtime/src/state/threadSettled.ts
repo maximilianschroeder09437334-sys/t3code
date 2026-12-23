@@ -242,6 +242,8 @@ export interface SnoozePreset {
 }
 
 export interface SnoozePresetOptions {
+  /** The thread's server advertises `threadAutoSnooze`; without it the menu leaves Auto out. */
+  readonly autoSnooze?: boolean;
   readonly presets?: ReadonlyArray<SnoozePresetSetting>;
   readonly formatTime?: (date: Date) => string;
   readonly locale?: string | undefined;
@@ -435,12 +437,16 @@ export function resolveSnoozePresets(
         whenLabel: "",
         snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
       })
-      .concat({
-        id: "auto",
-        label: resolve(msg({ context: "snooze again after each read, until a reply" })`Auto`),
-        whenLabel: "",
-        snoozedUntil: AUTO_SNOOZE_UNTIL,
-      })
+      .concat(
+        options.autoSnooze === true
+          ? {
+              id: "auto",
+              label: resolve(msg({ context: "snooze again after each read, until a reply" })`Auto`),
+              whenLabel: "",
+              snoozedUntil: AUTO_SNOOZE_UNTIL,
+            }
+          : [],
+      )
   );
 }
 

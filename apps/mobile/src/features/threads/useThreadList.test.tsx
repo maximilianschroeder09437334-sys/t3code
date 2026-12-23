@@ -321,6 +321,7 @@ it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts bec
     const envs = useAtomValue(environmentsAtom);
     const { presetsByEnvironment: snoozePresets } = useThreadListSnoozePresets(
       envs.snoozePresetsByEnvironmentId,
+      envs.autoSnoozeEnvironmentIds,
       now,
     );
     const providerResolver = useThreadRowProviderInstanceResolver(envs.providersByEnvironmentId);

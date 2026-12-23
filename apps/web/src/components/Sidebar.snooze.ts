@@ -57,8 +57,11 @@ function snoozeOptions(timestampFormat: TimestampFormat, environmentId: Environm
   const presets = appAtomRegistry.get(
     serverEnvironment.settingsValueAtom(environmentId),
   )?.snoozePresets;
+  const capabilities = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))
+    ?.environment.capabilities;
   return {
     ...(presets ? { presets } : {}),
+    autoSnooze: capabilities?.threadAutoSnooze === true,
     formatTime: (date: Date) => formatShortTimestamp(date.toISOString(), timestampFormat, locale),
     locale,
   };

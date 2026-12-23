@@ -86,15 +86,14 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   const lastSent = new Map<string, number>();
   let sendSequence = 0;
   const focused = new Set<string>();
-  // Requests each thread still waits on, as announced by thread sync; absent until announced.
-  const pendingRequests = new Map<string, ReadonlySet<string>>();
+  // Requests thread sync has seen end, by thread. An unknown request may be one it has not
+  // announced yet, so its drafts stay.
+  const resolvedRequests = new Map<string, Set<string>>();
   // Clears asked for and not yet reflected in a snapshot, so one resolved request clears once.
   const clearing = new Set<string>();
 
-  const isResolved = (environmentId: string, threadId: string, requestId: string) => {
-    const pending = pendingRequests.get(threadKey(environmentId, threadId));
-    return pending !== undefined && !pending.has(requestId);
-  };
+  const isResolved = (environmentId: string, threadId: string, requestId: string) =>
+    resolvedRequests.get(threadKey(environmentId, threadId))?.has(requestId) === true;
 
   const isBusy = (key: string) =>
     writes.has(key) || (inFlight.get(key) ?? 0) > 0 || awaitingEcho.has(key) || focused.has(key);
@@ -254,18 +253,23 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       reconcile(environmentId);
     },
 
-    /** The thread's pending requests changed: drafts for any other request are done with. */
+    /** Some of the thread's requests ended: their drafts are done with. */
     requestsResolved(
       environmentId: EnvironmentId,
       threadId: ThreadId,
       pendingRequestIds: ReadonlyArray<string>,
+      resolvedRequestIds: ReadonlyArray<string>,
     ): void {
-      pendingRequests.set(threadKey(environmentId, threadId), new Set(pendingRequestIds));
+      const key = threadKey(environmentId, threadId);
+      const resolved = resolvedRequests.get(key) ?? new Set<string>();
+      for (const requestId of resolvedRequestIds) resolved.add(requestId);
+      for (const requestId of pendingRequestIds) resolved.delete(requestId);
+      resolvedRequests.set(key, resolved);
       for (const [key, write] of writes) {
         if (
           write.target.environmentId === environmentId &&
           write.target.threadId === threadId &&
-          !pendingRequestIds.includes(write.target.requestId)
+          resolved.has(write.target.requestId)
         ) {
           write.cancel?.();
           writes.delete(key);
@@ -275,7 +279,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
         if (
           echo.target.environmentId === environmentId &&
           echo.target.threadId === threadId &&
-          !pendingRequestIds.includes(echo.target.requestId)
+          resolved.has(echo.target.requestId)
         ) {
           releaseEcho(key);
         }

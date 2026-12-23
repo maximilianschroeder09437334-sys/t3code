@@ -108,31 +108,42 @@ export function resolveThreadListSnoozePresets(
     readonly secondary: "snooze" | null;
     readonly now: string;
     readonly presets: ReadonlyArray<SnoozePresetSetting> | undefined;
+    /** The thread's server advertises `threadAutoSnooze`. */
+    readonly autoSnooze: boolean;
   },
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<SnoozePreset> {
   return input.secondary === "snooze"
-    ? resolveSnoozePresets(new Date(input.now), presetOptions(input.presets), resolve)
+    ? resolveSnoozePresets(
+        new Date(input.now),
+        { ...presetOptions(input.presets), autoSnooze: input.autoSnooze },
+        resolve,
+      )
     : [];
 }
 
 export function resolveThreadListSnoozePresetsByEnvironment(
   presetsByEnvironment: ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePresetSetting> | undefined>,
+  autoSnoozeEnvironmentIds: ReadonlySet<EnvironmentId>,
   now: string,
   resolve: MessageResolver,
   // Keep the memo keyed to the catalog even if its resolver retains its identity.
   _locale: string,
 ): ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePreset>> {
-  const bySettings = new Map<
+  type PresetsBySettings = Map<
     ReadonlyArray<SnoozePresetSetting> | undefined,
     ReadonlyArray<SnoozePreset>
-  >();
+  >;
+  const withAuto: PresetsBySettings = new Map();
+  const withoutAuto: PresetsBySettings = new Map();
   const date = new Date(now);
   return new Map(
     Array.from(presetsByEnvironment, ([environmentId, settings]) => {
+      const autoSnooze = autoSnoozeEnvironmentIds.has(environmentId);
+      const bySettings = autoSnooze ? withAuto : withoutAuto;
       let presets = bySettings.get(settings);
       if (!presets) {
-        presets = resolveSnoozePresets(date, presetOptions(settings), resolve);
+        presets = resolveSnoozePresets(date, { ...presetOptions(settings), autoSnooze }, resolve);
         bySettings.set(settings, presets);
       }
       return [environmentId, presets];

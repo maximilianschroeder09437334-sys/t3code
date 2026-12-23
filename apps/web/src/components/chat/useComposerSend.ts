@@ -1132,7 +1132,11 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
     const plainProjectBaseBranch = readWorktreeBaseBranch(activeProject);
-    const isPredecessor = activeThread.supersededBy != null;
+    // Only then does the successor take the message; an older server runs it on this thread.
+    const isPredecessor =
+      activeThread.supersededBy != null &&
+      readEnvironmentPresentation(environmentId)?.serverConfig?.environment.capabilities
+        .composerRedirect === true;
     const {
       missingWorktreeBaseBranch,
       baseBranchForWorktree,
@@ -1761,6 +1765,7 @@ export function useComposerSend(input: ComposerSendInput) {
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(isPredecessor ? { expectsSuccessor: true } : {}),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
         },

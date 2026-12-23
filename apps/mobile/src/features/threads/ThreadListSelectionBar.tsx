@@ -70,6 +70,7 @@ export interface ThreadListSelectionEnvironments {
   readonly snoozeEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly pinningEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly titleRegenerationEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly autoSnoozeEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly snoozePresetsByEnvironmentId: ReadonlyMap<
     EnvironmentId,
     ReadonlyArray<SnoozePresetSetting> | undefined
@@ -199,7 +200,12 @@ export function useThreadListSelection(input: {
       ? EMPTY_PRESETS
       : (input.resolvedSnoozePresets.get(snoozeEnvironmentId) ??
         resolveThreadListSnoozePresets(
-          { secondary: "snooze", now: input.now, presets: snoozePresetSettings },
+          {
+            secondary: "snooze",
+            now: input.now,
+            presets: snoozePresetSettings,
+            autoSnooze: input.listEnvironments.autoSnoozeEnvironmentIds.has(snoozeEnvironmentId),
+          },
           m,
         ));
 

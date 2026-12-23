@@ -92,7 +92,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { SurveyActions } from "./SurveyActions";
-import type { ThreadComposerSurvey } from "./threadComposerSurvey";
+import { runSurveyAction, type ThreadComposerSurvey } from "./threadComposerSurvey";
 import { showsComposerExtraControls } from "./surveyComposerControls";
 import { ComposerAddSecretSheet } from "./ComposerAddSecretSheet";
 import { useSecurePastedKeys } from "./useSecurePastedKeys";
@@ -769,11 +769,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   };
   const handleSend = async (followUp?: ActiveTurnComposerAction) => {
     if (survey) {
-      // The note is already in the answer draft; sending moves the survey on instead of sending a message.
-      if (canSend) {
-        await inputRef.current?.flushPendingInput();
-        survey.onAction();
-      }
+      // The text is the open question's note; sending moves the survey on instead of sending a message.
+      if (!canSend || nativePasteSubmit.deferSend(followUp)) return;
+      await runSurveyAction({
+        survey,
+        flush: async () => (await inputRef.current?.flushPendingInput()) ?? false,
+        isBlocked: () => !ownsActiveDraft() || nativePasteSubmit.deferSend(followUp),
+      });
       return;
     }
     if (isSubmissionLocked || sendBlockedReason !== null) return;

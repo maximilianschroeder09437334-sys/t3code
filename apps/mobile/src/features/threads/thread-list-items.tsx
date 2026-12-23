@@ -1457,6 +1457,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
   readonly snoozePresets: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly autoSnoozeSupported: boolean;
   readonly pinningSupported: boolean;
   readonly autoSettleOptOutSupported: boolean;
   readonly titleRegenerationSupported: boolean;
@@ -1755,6 +1756,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             secondary: swipeActions.secondary,
             now: props.snoozePresetMinute ?? snoozeGateNow,
             presets: props.snoozePresets,
+            autoSnooze: props.autoSnoozeSupported,
           },
           m,
         );

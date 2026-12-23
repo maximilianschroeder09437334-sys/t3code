@@ -25,6 +25,10 @@ vi.mock("../../state/use-composer-drafts", async () => {
   const { useSyncExternalStore } = await import("react");
   return {
     setComposerDraftText: store.write,
+    getComposerDraftSnapshot: (key: string) => ({
+      text: store.texts.get(key) ?? "",
+      attachments: [],
+    }),
     removeComposerDraftAttachment: () => {},
     useComposerDraft: (key: string | null) => ({
       text: useSyncExternalStore(store.subscribe, () =>
@@ -44,34 +48,44 @@ import { usePendingUserInputSurvey } from "./use-pending-user-input-survey";
 const environmentId = "env-1" as EnvironmentId;
 const threadId = "thread-1" as ThreadId;
 
-function survey(requestId: string) {
+const question = (id: string) => ({
+  id,
+  header: "Name",
+  question: "Your name?",
+  multiSelect: false,
+  options: [],
+});
+
+function survey(requestId: string, questionIds: ReadonlyArray<string>) {
   return {
     requestId: requestId as RuntimeRequestId,
     responseCapability: "message",
     dismissible: true,
-    questions: [
-      { id: "q1", header: "Name", question: "Your name?", multiSelect: false, options: [] },
-    ],
+    questions: questionIds.map(question),
   } as unknown as PendingUserInput;
 }
 
-function mount() {
+function mount(questionIds: ReadonlyArray<string> = ["q1"], saved: Record<string, string> = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   store.texts.clear();
   const onChangeCustomAnswer = vi.fn();
+  const onSubmit = vi.fn(async () => undefined);
+  const drafts = Object.fromEntries(
+    Object.entries(saved).map(([id, customAnswer]) => [id, { customAnswer }]),
+  );
   let latest!: ReturnType<typeof usePendingUserInputSurvey>;
   function Probe(props: { readonly requestId: string }) {
     const result = usePendingUserInputSurvey({
       environmentId,
       threadId,
-      pendingUserInput: survey(props.requestId),
-      drafts: {},
-      answers: null,
+      pendingUserInput: survey(props.requestId, questionIds),
+      drafts,
+      answers: questionIds.every((id) => id in saved) ? saved : null,
       canOperateThread: true,
       respondingUserInputId: null,
       maxUploadBytes: undefined,
       onChangeCustomAnswer,
-      onSubmit: async () => undefined,
+      onSubmit,
     });
     useEffect(() => {
       latest = result;
@@ -81,7 +95,7 @@ function mount() {
   const root = createRoot(document.createElement("div"));
   const render = (requestId: string) => act(() => root.render(<Probe requestId={requestId} />));
   render("request-1");
-  return { render, onChangeCustomAnswer, survey: () => latest };
+  return { render, onChangeCustomAnswer, onSubmit, survey: () => latest };
 }
 
 it("writes typing into the open question's draft, not the thread's message draft", () => {
@@ -116,4 +130,51 @@ it("shows a survey hint while open and none once the survey is hidden", () => {
 
   expect(current().surveyOpen).toBe(false);
   expect(current().placeholder).toBeNull();
+});
+
+it("submits the text the editor handed over with the tap", () => {
+  const { survey: current, onChangeCustomAnswer, onSubmit } = mount(["q1"], { q1: "Ada" });
+  // The tap keeps the survey of the render it happened in.
+  const tapped = current();
+
+  act(() => {
+    tapped.onChangeDraftText("Ada Lovelace");
+    tapped.composerSurvey!.onAction();
+    expect(onChangeCustomAnswer).toHaveBeenLastCalledWith("request-1", "q1", "Ada Lovelace");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("judges Next by the text the editor handed over with the tap", () => {
+  const { survey: current } = mount(["q1", "q2"], { q1: "Ada" });
+  const emptied = current();
+  act(() => {
+    emptied.onChangeDraftText("");
+    emptied.composerSurvey!.onAction();
+  });
+  expect(current().progress.questionIndex).toBe(0);
+
+  const edited = current();
+  act(() => {
+    edited.onChangeDraftText("Grace");
+    edited.composerSurvey!.onAction();
+  });
+  expect(current().progress.questionIndex).toBe(1);
+});
+
+it("ignores a tap that finishes after the survey moved to another question", () => {
+  const { survey: current, onChangeCustomAnswer } = mount(["q1", "q2", "q3"], {
+    q1: "Ada",
+    q2: "Grace",
+  });
+  const first = current();
+  act(() => first.composerSurvey!.onAction());
+  act(() => current().composerSurvey!.onAction());
+  expect(current().progress.questionIndex).toBe(2);
+  onChangeCustomAnswer.mockClear();
+
+  act(() => first.composerSurvey!.onAction());
+
+  expect(current().progress.questionIndex).toBe(2);
+  expect(onChangeCustomAnswer).not.toHaveBeenCalled();
 });

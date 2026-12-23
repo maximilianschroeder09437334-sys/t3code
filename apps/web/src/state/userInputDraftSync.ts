@@ -50,8 +50,13 @@ const userInputDraftAtoms = userInputDraftClient.atoms;
 export const userInputDraftSync = userInputDraftClient.sync;
 
 // Resolution can come from any device; each client clears what it sees resolve.
-onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds }) =>
-  userInputDraftSync.requestsResolved(environmentId, threadId, pendingRequestIds),
+onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, resolvedRequestIds }) =>
+  userInputDraftSync.requestsResolved(
+    environmentId,
+    threadId,
+    pendingRequestIds,
+    resolvedRequestIds,
+  ),
 );
 
 /** Keeps this tab's drafts level with the environment while a question composer is mounted. */

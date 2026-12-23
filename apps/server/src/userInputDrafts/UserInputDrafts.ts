@@ -126,6 +126,33 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(UserInputDrafts, make);
 
+export type PendingRequestReader = Pick<Orchestrator.OrchestratorV2["Service"], "getThreadRecords">;
+
+/**
+ * A client's clear. Clients up to .64 also ask for requests they have not heard of yet, so a
+ * request that still waits, or cannot be read, keeps its draft.
+ */
+export const clearFromClient = Effect.fn("UserInputDrafts.clearFromClient")(function* (
+  threads: PendingRequestReader,
+  input: UserInputDraftClearInput,
+) {
+  const drafts = yield* UserInputDrafts;
+  const keep = yield* threads
+    .getThreadRecords(input.threadId, ["runtimeRequests"], { runtimeRequestStatuses: ["pending"] })
+    .pipe(
+      Effect.map(({ runtimeRequests }) =>
+        runtimeRequests.some((request) => request.id === input.requestId),
+      ),
+      Effect.catch((cause) =>
+        Effect.as(
+          Effect.logDebug("keeping a survey draft, its request is unreadable", { cause }),
+          true,
+        ),
+      ),
+    );
+  if (!keep) yield* drafts.clear(input);
+});
+
 /**
  * The server clears a request's draft once the request stops pending (answered, declined, or
  * cancelled when its turn ends), so it does not wait on a client to clear it.

@@ -37,6 +37,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { useSettingsScope } from "./SettingsScopeContext";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -151,6 +152,7 @@ export function SnoozePresetsRow() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
+  const { environment } = useSettingsScope();
   const updateSettings = useUpdateScopedSettings();
   const saved = settings.snoozePresets;
   const nowMinute = useNowMinute();
@@ -233,6 +235,7 @@ export function SnoozePresetsRow() {
         presets={presets}
         keys={keys}
         timestampFormat={settings.timestampFormat}
+        autoSnooze={environment?.serverConfig?.environment.capabilities.threadAutoSnooze === true}
         onChange={replaceAt}
         onRemove={(index) =>
           save(
@@ -251,6 +254,7 @@ function SnoozePresetList(props: {
   presets: ReadonlyArray<SnoozePresetSetting>;
   keys: ReadonlyArray<number>;
   timestampFormat: Parameters<typeof formatShortTimestamp>[1];
+  autoSnooze: boolean;
   onChange: (index: number, preset: SnoozePresetSetting) => void;
   onRemove: (index: number) => void;
   onAdd: () => void;
@@ -279,7 +283,11 @@ function SnoozePresetList(props: {
     return { tone: "menu", label: resolved.label, when: resolved.whenLabel } as const;
   });
 
-  const menuPresets = resolveSnoozePresets(now, { presets: props.presets, formatTime, locale }, m);
+  const menuPresets = resolveSnoozePresets(
+    now,
+    { presets: props.presets, formatTime, locale, autoSnooze: props.autoSnooze },
+    m,
+  );
   const repeatedLabels = new Set(
     menuPresets
       .map((preset) => preset.label)

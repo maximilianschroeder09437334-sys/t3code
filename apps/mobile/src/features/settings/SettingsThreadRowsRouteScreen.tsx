@@ -421,6 +421,7 @@ export function SettingsThreadRowsRouteScreen() {
                   settlementSupported={false}
                   snoozeSupported={false}
                   snoozePresets={undefined}
+                  autoSnoozeSupported={false}
                   pinningSupported={false}
                   autoSettleOptOutSupported={false}
                   titleRegenerationSupported={false}

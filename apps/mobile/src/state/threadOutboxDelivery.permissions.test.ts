@@ -62,7 +62,7 @@ const state = vi.hoisted(() => ({
   config: {
     shellThreadFamilies: false,
     providers: [{ instanceId: "codex", driver: "codex", models: [] }],
-    environment: { capabilities: {} },
+    environment: { capabilities: {} as { composerRedirect?: boolean } },
   },
 }));
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
@@ -176,7 +176,7 @@ vi.mock("./use-composer-drafts", async () => {
     setFreshSessionPending: vi.fn(),
     undoComposerDraftMerge: vi.fn(),
     updateComposerDraftSettings: vi.fn(),
-    waitForComposerDraftsLoaded: vi.fn(),
+    waitForComposerDraftsLoaded: vi.fn(async () => {}),
   };
 });
 
@@ -552,6 +552,10 @@ describe("delivery from a predecessor", () => {
   const successor = ThreadId.make("successor");
   beforeEach(() => {
     setOperateGrant("secondary", true);
+    state.config.environment.capabilities = { composerRedirect: true };
+    state.cleanups.push(() => {
+      state.config.environment.capabilities = {};
+    });
     appAtomRegistry.set(state.threadShells, [
       { ...state.thread, supersededBy: { threadId: successor } },
     ]);
@@ -579,8 +583,52 @@ describe("delivery from a predecessor", () => {
       commandId: "command",
       threadId: "thread",
       dispatchMode: "queue",
+      runtimeMode: "approval-required",
+      expectsSuccessor: true,
     });
     expect(remaining()).toEqual([]);
+  });
+
+  it("syncs the chosen settings first when the server does not redirect", async () => {
+    state.config.environment.capabilities = {};
+    const order: string[] = [];
+    state.runtime.mockImplementationOnce(async () => {
+      order.push("runtime");
+      return AsyncResult.success({});
+    });
+    state.interaction.mockImplementationOnce(async () => {
+      order.push("interaction");
+      return AsyncResult.success({});
+    });
+    state.start.mockImplementation(async ({ input }) => {
+      order.push(input.message.text);
+      return AsyncResult.success({ sequence: 31 });
+    });
+    await state.manager.enqueue(
+      message({
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+        compactBeforeSend: true,
+        dispatchMode: "queue",
+      }),
+    );
+    await runDrain();
+    expect(order).toEqual(["runtime", "interaction", "/compact", "Keep this queued"]);
+    expect(state.runtime.mock.calls[0]?.[0].input).toMatchObject({
+      threadId: "thread",
+      runtimeMode: "approval-required",
+    });
+    expect(state.start.mock.lastCall?.[0].input).not.toHaveProperty("expectsSuccessor");
+    expect(remaining()).toEqual([]);
+  });
+
+  it("does not send with the old thread's access while an older server refuses the settings", async () => {
+    state.config.environment.capabilities = {};
+    state.runtime.mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Refused"))));
+    await state.manager.enqueue(message({ runtimeMode: "approval-required" }));
+    await runDrain();
+    expect(state.start).not.toHaveBeenCalled();
+    expect(state.draftText).toContain("Keep this queued");
   });
 
   it("keeps the redirect through a storage failure without resending the turn", async () => {

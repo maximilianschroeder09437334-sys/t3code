@@ -192,6 +192,30 @@ it.effect("the server clears a draft once its request stops pending", () =>
   }),
 );
 
+it.effect("a client's clear keeps the draft of a request that still waits", () =>
+  Effect.gen(function* () {
+    const drafts = yield* UserInputDrafts.UserInputDrafts;
+    const threads = (pending: ReadonlyArray<string>) =>
+      ({
+        getThreadRecords: () =>
+          Effect.succeed({ runtimeRequests: pending.map((id) => ({ id, status: "pending" })) }),
+      }) as unknown as UserInputDrafts.PendingRequestReader;
+    const unreadable = {
+      getThreadRecords: () => Effect.fail("unreadable"),
+    } as unknown as UserInputDrafts.PendingRequestReader;
+    const clear = { threadId, requestId: "request-1" };
+    const remaining = Effect.map(readSnapshot, (live) => live.map((draft) => draft.requestId));
+    yield* drafts.set(write());
+    // A client from before this rule asks for it as soon as another device types.
+    yield* UserInputDrafts.clearFromClient(threads(["request-1"]), clear);
+    assert.deepStrictEqual(yield* remaining, ["request-1"]);
+    yield* UserInputDrafts.clearFromClient(unreadable, clear);
+    assert.deepStrictEqual(yield* remaining, ["request-1"]);
+    yield* UserInputDrafts.clearFromClient(threads(["request-2"]), clear);
+    assert.deepStrictEqual(yield* remaining, []);
+  }).pipe(Effect.provide(UserInputDrafts.layer)),
+);
+
 it("pruning keeps the newest drafts once over the cap", () => {
   const base = Date.parse("2026-12-05T00:00:00.000Z");
   const drafts: UserInputDraft[] = Array.from(

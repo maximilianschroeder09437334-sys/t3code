@@ -18,6 +18,7 @@ const environments = {
   pinningEnvironmentIds: new Set(["env-1"]),
   autoSettleOptOutEnvironmentIds: new Set<string>(),
   notificationControlEnvironmentIds: new Set(["env-1"]),
+  autoSnoozeEnvironmentIds: new Set(["env-1"]),
   titleRegenerationEnvironmentIds: new Set<string>(),
 };
 
@@ -88,6 +89,7 @@ it("opens the shared row menu on long press with the environment's capabilities"
     pinningSupported: true,
     autoSettleOptOutSupported: false,
     notificationControlsSupported: true,
+    autoSnoozeSupported: true,
     titleRegenerationSupported: false,
     // Home has no manual order.
     reorderSupported: false,

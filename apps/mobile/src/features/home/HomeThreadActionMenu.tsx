@@ -59,6 +59,7 @@ export function useHomeThreadActionMenu(props: HomeThreadActionMenuInput) {
     snoozed: props.snoozed,
     snoozePresetMinute: props.now,
     snoozePresets: environments.snoozePresetsByEnvironmentId.get(environmentId),
+    autoSnoozeSupported: environments.autoSnoozeEnvironmentIds.has(environmentId),
     settlementSupported: environments.settlementEnvironmentIds.has(environmentId),
     snoozeSupported: environments.snoozeEnvironmentIds.has(environmentId),
     pinningSupported: environments.pinningEnvironmentIds.has(environmentId),

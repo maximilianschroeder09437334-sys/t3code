@@ -42,14 +42,22 @@ function useKeySet(newlineSeparatedKeys: string): ReadonlySet<string> {
 
 export function useThreadListSnoozePresets(
   settings: ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePresetSetting> | undefined>,
+  autoSnoozeEnvironmentIds: ReadonlySet<EnvironmentId>,
   now: string,
 ) {
   const resolve = useMessages();
   const locale = useLocale();
   const minute = threadListMinute(now);
   const presetsByEnvironment = useMemo(
-    () => resolveThreadListSnoozePresetsByEnvironment(settings, minute, resolve, locale),
-    [settings, minute, resolve, locale],
+    () =>
+      resolveThreadListSnoozePresetsByEnvironment(
+        settings,
+        autoSnoozeEnvironmentIds,
+        minute,
+        resolve,
+        locale,
+      ),
+    [settings, autoSnoozeEnvironmentIds, minute, resolve, locale],
   );
   return { locale, presetsByEnvironment };
 }
