@@ -524,9 +524,13 @@ it.effect(
       for (const id of [a, b, c]) {
         for (const field of ["archivedAt", "deletedAt"] as const) {
           unavailable = { id, field };
-          expect((yield* send.pipe(Effect.flip))._tag).toBe("OrchestratorCommandRejectedError");
+          // A thread archived after it handed on still leads to the live end.
+          if (field === "archivedAt" && id !== c)
+            expect((yield* send).redirectedToThreadId).toBe(c);
+          else
+            expect((yield* send.pipe(Effect.flip))._tag).toBe("OrchestratorCommandRejectedError");
         }
       }
-      expect(captured).toHaveLength(2);
+      expect(captured).toHaveLength(4);
     }).pipe(Effect.provide(layerIntakeTest)),
 );

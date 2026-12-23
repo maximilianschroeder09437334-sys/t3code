@@ -6,6 +6,7 @@ import {
   isListedThreadLineage,
   type CommandId,
   type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
   type OrchestratorMcpThreadTakeoverResult,
@@ -306,8 +307,15 @@ export const ComposerRoute = Context.Reference<
         readonly threadId: ThreadId;
         readonly sequence: number;
       }>;
+      /** Set when the message moves off a predecessor: that thread's own events, for the same commit. */
+      readonly predecessorEvents?: ReadonlyArray<OrchestrationV2DomainEvent>;
     }
-  | { readonly commandId: CommandId; readonly reopens: true; readonly predecessors?: undefined }
+  | {
+      readonly commandId: CommandId;
+      readonly reopens: true;
+      readonly predecessors?: undefined;
+      readonly predecessorEvents?: undefined;
+    }
   | undefined
 >("t3/orchestration-v2/ComposerRoute", { defaultValue: () => undefined });
 

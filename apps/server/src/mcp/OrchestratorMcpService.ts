@@ -1836,7 +1836,8 @@ const make = Effect.gen(function* () {
       parentThreadId === null
     )
       return undefined;
-    const taskId = thread.forkedFrom.nodeId;
+    // A takeover gives the new owner its own task for the child, which the handoff then rebinds.
+    const taskId = thread.ownership?.anchorTaskId ?? thread.forkedFrom.nodeId;
     const task = (yield* loadTasks(parentThreadId, [taskId])).find((row) => row.id === taskId);
     const successor = task?.childThreadId ?? null;
     if (
