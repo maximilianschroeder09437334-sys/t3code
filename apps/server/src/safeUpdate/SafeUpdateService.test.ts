@@ -539,6 +539,7 @@ const restartUnconfirmed = Effect.fn("test.restartUnconfirmed")(function* (h: Ha
   const launched = {
     phase: "health_check",
     updatedAt: DateTime.formatIso(yield* DateTime.now),
+    ackWithinSeconds: limits.ackTimeoutSeconds as number,
   } as const;
   yield* h.writeStatus(intentId, launched);
   return { intentId, launched, second: yield* h.boot(TARGET) };
@@ -1507,6 +1508,8 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* Effect.flip(second.service.admitCommand);
         expect(yield* h.lookAtClaim(intentId)).toBe("free");
         // The watchdog's wait and what it needs after that are over: nobody else will decide.
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(yield* refuses(h, TARGET)).toBe(false);
         yield* whileClockRuns(second.service.awaitVerdict);
         yield* second.service.admitCommand;
         expect((yield* h.takeClaim(intentId)).by).toBe("server");
@@ -1525,6 +1528,16 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* service.holdForVerdict).toBe(true);
         yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS + 100));
         expect(yield* service.holdForVerdict).toBe(true);
+        expect(yield* h.lookAtClaim(intentId)).toBe("free");
+        // A status without a usable wait says nothing about it.
+        for (const ackWithinSeconds of [undefined, 0, -1]) {
+          const { ackWithinSeconds: _, ...rest } = launched;
+          yield* h.writeStatus(
+            intentId,
+            ackWithinSeconds === undefined ? rest : { ...rest, ackWithinSeconds },
+          );
+          expect(yield* service.holdForVerdict).toBe(true);
+        }
         expect(yield* h.lookAtClaim(intentId)).toBe("free");
         // A status that says a shorter wait ends it sooner.
         yield* h.writeStatus(intentId, launched);
@@ -1625,9 +1638,11 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* refuses(h, TARGET)).toBe(true); // restarted again inside the window
         expect(yield* refuses(h, FROM)).toBe(false);
 
+        // A rollback says `installing` too, and somebody may open the new version meanwhile.
+        yield* h.writeStatus(intentId, { phase: "installing" });
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        expect(yield* refuses(h, FROM)).toBe(false);
         // Anything that does not name such an update opens T3 at once, as without an update.
-        yield* h.writeStatus(intentId, { ...launched, phase: "installing" });
-        expect(yield* refuses(h, TARGET)).toBe(false);
         for (const outcome of ["installed", "rolled_back", "failed"] as const) {
           yield* h.writeStatus(intentId, { ...launched, outcome });
           expect(yield* refuses(h, TARGET)).toBe(false);
@@ -1926,6 +1941,58 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* Effect.flip(second.service.admitCommand);
         yield* whileClockRuns(second.service.awaitVerdict);
         yield* second.service.admitCommand;
+      }),
+    );
+
+    it.effect("claims the decision when only the lock cannot be read", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId } = yield* restartUnconfirmed(h);
+        yield* h.editIntent(gaveUp);
+        yield* h.breakLock;
+        const { service } = yield* h.boot(TARGET);
+        expect(yield* service.holdForVerdict).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS - 1));
+        yield* Effect.flip(service.admitCommand);
+        expect(yield* h.lookAtClaim(intentId)).toBe("free");
+        yield* whileClockRuns(service.awaitVerdict);
+        yield* service.admitCommand;
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+      }),
+    );
+
+    it.effect("finds its update once the lock can be read again", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched } = yield* restartUnconfirmed(h);
+        yield* h.dropIntent;
+        yield* h.breakLock;
+        const { service } = yield* h.boot(TARGET);
+        expect(yield* service.holdForVerdict).toBe(true);
+        const { service: other } = yield* h.boot(TARGET);
+        expect(yield* other.holdForVerdict).toBe(true);
+        yield* h.lock(intentId);
+        yield* TestClock.withLive(Effect.sleep(Duration.millis(200)));
+        // The end of the wait then needs the claim ...
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS - 1));
+        yield* Effect.flip(service.admitCommand);
+        expect(yield* h.lookAtClaim(intentId)).toBe("free");
+        yield* whileClockRuns(service.awaitVerdict);
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+        yield* whileClockRuns(other.awaitVerdict);
+
+        // ... and a result opens T3 at once, with the lock still there.
+        yield* h.breakLock;
+        const { service: next } = yield* h.boot(TARGET);
+        expect(yield* next.holdForVerdict).toBe(true);
+        yield* h.lock(intentId);
+        yield* h.writeStatus(intentId, { ...launched, phase: "done", outcome: "installed" });
+        const before = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* whileClockRuns(next.awaitVerdict);
+        yield* next.admitCommand;
+        expect(DateTime.toEpochMillis(yield* DateTime.now) - before).toBeLessThan(
+          ROLLBACK_WINDOW_SECONDS * 1000,
+        );
       }),
     );
 

@@ -332,13 +332,15 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         // Written right before the new version is started, so it is the earlier, exact start.
         if (status.value.phase === "health_check") {
           windowFrom = Math.min(windowFrom, millisOf(status.value.updatedAt) ?? windowFrom);
+          // Without a usable wait the longest one stays assumed.
           const ackWithin = status.value.ackWithinSeconds ?? 0;
-          yield* Ref.update(reportedWindow, (seconds) =>
-            Math.max(
-              seconds ?? 0,
-              Math.max(limits.ackTimeoutSeconds, ackWithin) + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS,
-            ),
-          );
+          if (ackWithin > 0)
+            yield* Ref.update(reportedWindow, (seconds) =>
+              Math.max(
+                seconds ?? 0,
+                Math.max(limits.ackTimeoutSeconds, ackWithin) + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS,
+              ),
+            );
         }
       }
     }
@@ -1544,9 +1546,16 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   // It does not read the intent again: an open file makes a save of it fail on Windows.
   const acceptAfterVerdict = Effect.fn("SafeUpdateService.acceptAfterVerdict")(function* (
     intent: Intent.SafeUpdateIntent | undefined,
-    id: string | undefined,
+    namedId: string | undefined,
   ) {
+    let id = namedId;
     for (let look = 1; ; look++) {
+      // The lock could not be read at the start. Only with its name can T3 see the watchdog's result
+      // or claim the decision.
+      if (id === undefined) {
+        id = Option.getOrUndefined(yield* provide(Intent.readLockedId()));
+        if (id !== undefined) yield* Ref.set(refusingFor, id);
+      }
       const reason = yield* whyRefusing(intent, id);
       if (reason === null) return yield* hold.accept;
       // About once a minute, so that the log shows what a T3 that stays closed is waiting for.
@@ -1557,7 +1566,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   });
   /**
    * The watchdog decides, not the record: the old server may have given up on it too early.
-   * Undefined when its status cannot be read, which says nothing.
+   * Undefined when its status cannot be read, which says nothing. It also says `installing` while it
+   * rolls back: a new version that somebody opens then runs on a database that is being replaced.
    */
   const judgesThisVersion = (id: string) =>
     provide(Intent.readStatus(id)).pipe(
@@ -1565,7 +1575,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         Option.isNone(status) || status.value.id !== id
           ? undefined
           : status.value.outcome === "pending" &&
-            status.value.phase === "health_check" &&
+            (status.value.phase === "health_check" || status.value.phase === "installing") &&
             status.value.targetVersion === runningVersion,
       ),
     );
@@ -1581,7 +1591,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       judges === undefined &&
       !(record !== undefined && record.id === namedId && record.targetVersion !== runningVersion) &&
       (yield* readLock(DateTime.toEpochMillis(yield* DateTime.now))).fresh;
-    const judged = (lockedId !== undefined && judges === true) || unseen;
+    const judged = judges === true || unseen;
     if (!judged && Option.isSome(pending) && Option.isNone(pending.value)) return false;
     const intent = judged ? undefined : record;
     const id = intent?.id ?? namedId;
