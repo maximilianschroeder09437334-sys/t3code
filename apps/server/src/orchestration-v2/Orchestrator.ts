@@ -176,6 +176,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -4535,6 +4536,55 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  /** The thread's successor chain up to its live end, skipping archived or deleted successors. */
+  const successorChain = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const chain: Array<ThreadId> = [threadId];
+    const gone = (thread: OrchestrationV2AppThread) =>
+      thread.archivedAt !== null || thread.deletedAt !== null;
+    const nextOf = (thread: OrchestrationV2AppThread) =>
+      thread.supersededBy?.threadId ?? transferredTo(thread);
+    let cursor: OrchestrationV2AppThread = yield* projectionStore.getThread(threadId);
+    let live: OrchestrationV2AppThread | null = gone(cursor) ? null : cursor;
+    let nextId = nextOf(cursor);
+    while (nextId !== undefined && !chain.includes(nextId)) {
+      const next = yield* projectionStore.getThread(nextId).pipe(Effect.orElseSucceed(() => null));
+      if (next === null) break;
+      chain.push(next.id);
+      cursor = next;
+      if (!gone(next)) live = next;
+      nextId = nextOf(cursor);
+    }
+    return { chain, live };
+  });
+
+  // An accepted steer that its thread handed off before reading stays marked unread, which a
+  // restart finds again. One place moves it (moveSteersToSuccessor); the others only ask for it.
+  const steersToMove = yield* Queue.unbounded<ThreadId>();
+  // The provider never took these, so they need not wait for their run to end. A restart ends it.
+  const undeliveredSteers = new Set<MessageId>();
+  // Threads whose move failed; the next ended run or reconciler pass tries again.
+  const failedSteerMoves = new Set<ThreadId>();
+  const movedSteerCommandId = (threadId: ThreadId, messageId: MessageId) =>
+    CommandId.make(`superseded-steer:${threadId}:${messageId}`);
+  /** The live successor a person's accepted message belongs to; null while its own thread keeps it. */
+  const steerSuccessor = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    message: Pick<
+      OrchestrationV2ConversationMessage,
+      "createdBy" | "creationSource" | "scheduledTaskId" | "notification" | "context"
+    >,
+  ) {
+    // Guests only see the thread they were invited to.
+    if (
+      !isUserClientSend(message) ||
+      message.notification !== undefined ||
+      message.context?.guest !== undefined
+    )
+      return null;
+    const { chain, live } = yield* successorChain(threadId);
+    return live === null || live.id === threadId ? null : { chain, live };
+  });
+
   const requeueUnreadSteers = Effect.fn("Orchestrator.requeueUnreadSteers")(function* (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId>,
@@ -4633,6 +4683,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           },
         ]);
+        continue;
+      }
+      // This thread's lock is held here, and the move takes the successor's owner's lock first.
+      if (item.type === "user_message" && (yield* steerSuccessor(threadId, message)) !== null) {
+        yield* Queue.offer(steersToMove, threadId);
         continue;
       }
       // The message's first steer effect recorded which runs were queued before it was sent; a
@@ -9196,10 +9251,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    const route = yield* ComposerRoute;
+    // An accepted steer is no new send: a follow-up decides below, and a moved one found this thread.
     if (
       isUserClientSend(command) &&
       command.notification === undefined &&
       command.guestMessageId === undefined &&
+      command.steerFollowUpOfRunId === undefined &&
+      !(route?.commandId === command.commandId && route.predecessorEvents !== undefined) &&
       (projection.thread.supersededBy != null || transferredTo(projection.thread) !== undefined)
     ) {
       return yield* new OrchestratorCommandRejectedError({
@@ -9219,15 +9278,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let stoppedFollowUp = false;
     if (command.steerFollowUpOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
+      const accepted = projection.messages.find(
+        (message) => message.id === command.messageId && message.runId === source?.id,
+      );
       stoppedFollowUp =
         source !== undefined && (yield* stopReachedRun(command, command.threadId, source.id));
+      const moved = isUserClientSend(command)
+        ? yield* commandReceipts
+            .getByCommandId(movedSteerCommandId(command.threadId, command.messageId))
+            .pipe(
+              mapDispatchError(command),
+              Effect.map(Option.exists((receipt) => receipt.status === "accepted")),
+            )
+        : false;
+      // The command no longer says that a guest wrote it; the accepted message does.
+      const successor =
+        accepted === undefined
+          ? null
+          : yield* steerSuccessor(command.threadId, accepted).pipe(mapDispatchError(command));
       if (
+        moved ||
         source === undefined ||
         command.dispatchMode.type !== "queue_after_active" ||
-        !projection.messages.some(
-          (message) => message.id === command.messageId && message.runId === source.id,
-        ) ||
-        projection.thread.archivedAt !== null ||
+        accepted === undefined ||
+        (projection.thread.archivedAt !== null && successor === null) ||
         projection.thread.deletedAt !== null ||
         (stoppedFollowUp && !launchNotice)
       ) {
@@ -9239,6 +9313,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           occurredAt: yield* DateTime.now,
           payload: projection.thread,
+        });
+        return;
+      }
+      // The thread handed off, so its successor runs the message. Marking it unread again (a
+      // provider without receipts had it completed at once) keeps it visible until it has moved.
+      if (successor !== null) {
+        const item = yield* projectionStore
+          .getTurnItem({
+            threadId: command.threadId,
+            itemId: idAllocator.derive.userTurnItem({ messageId: command.messageId }),
+          })
+          .pipe(mapDispatchError(command));
+        if (item?.type !== "user_message")
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `Steer ${command.messageId} has no recorded message to move.`,
+          });
+        const now = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId: source.id,
+          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+          providerInstanceId: source.providerInstanceId,
+          occurredAt: now,
+          payload: { ...item, status: "pending", completedAt: null, updatedAt: now },
         });
         return;
       }
@@ -22547,6 +22651,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
+    const composerRoute = command.type === "message.dispatch" ? yield* ComposerRoute : undefined;
+    const route = composerRoute?.commandId === command.commandId ? composerRoute : undefined;
+
     const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop).pipe(
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
@@ -22611,7 +22718,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
           // The steer was already accepted. Its pending message drives recovery until
           // a follow-up commits, so a failed plan must not consume its command ID.
-          if (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) {
+          if (
+            command.type === "message.dispatch" &&
+            (command.steerFollowUpOfRunId !== undefined || route?.predecessorEvents !== undefined)
+          ) {
             return yield* cause;
           }
           // A parking observation can fail before its durable proof is readable.
@@ -22708,9 +22818,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         storedEvents: [],
       } satisfies OrchestratorV2DispatchResult;
     }
-    const route = command.type === "message.dispatch" ? yield* ComposerRoute : undefined;
-    const expectedThreadSequences =
-      route?.commandId === command.commandId ? route.predecessors : plan.expectedThreadSequences;
+    const expectedThreadSequences = route?.predecessors ?? plan.expectedThreadSequences;
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
     const committed = yield* eventSink
       .commitCommand({
@@ -22718,11 +22826,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: commandThreadId(command),
         commandType: command.type,
         acceptedAt,
-        events:
-          cancelledTask === undefined
-            ? plan.events
+        events: [
+          ...plan.events,
+          ...(route?.predecessorEvents ?? []),
+          ...(cancelledTask === undefined
+            ? []
             : [
-                ...plan.events,
                 yield* makeSystemEvent({
                   type: "subagent.updated",
                   threadId: cancelledTask.threadId,
@@ -22730,7 +22839,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   occurredAt: cancelledTask.updatedAt,
                   payload: cancelledTask,
                 }).pipe(mapDispatchError(command)),
-              ],
+              ]),
+        ],
         effects: plan.effects,
         ...(plan.expectedHandoff === undefined ? {} : { expectedHandoff: plan.expectedHandoff }),
         ...(expectedThreadSequences === undefined ? {} : { expectedThreadSequences }),
@@ -22749,7 +22859,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       })
       .pipe(
         Effect.mapError((cause) =>
-          route?.commandId === command.commandId && isThreadSequenceConflict(cause.cause)
+          route !== undefined && isThreadSequenceConflict(cause.cause)
             ? new OrchestratorCommandRejectedError({
                 commandId: command.commandId,
                 commandType: command.type,
@@ -22842,6 +22952,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (command.type === "thread.takeover.forward")
       yield* mapDispatchError(command)(offerDelegatedCompletionDeliveries(command.threadId));
 
+    if (
+      command.type === "message.dispatch" &&
+      command.steerFollowUpOfRunId !== undefined &&
+      committed.storedEvents.some(
+        ({ event }) =>
+          event.type === "turn-item.updated" &&
+          event.payload.type === "user_message" &&
+          event.payload.messageId === command.messageId &&
+          event.payload.status === "pending",
+      )
+    ) {
+      undeliveredSteers.add(command.messageId);
+      yield* Queue.offer(steersToMove, command.threadId);
+    }
     if (
       (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) ||
       (command.type === "thread.handoff.update" &&
@@ -24505,6 +24629,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const settings = yield* TakeoverReconcilerSettings;
     const jitter = settings.jitterMs > 0 ? yield* Random.nextIntBetween(0, settings.jitterMs) : 0;
     yield* Effect.sleep(settings.tickMs + jitter);
+    yield* Queue.offerAll(steersToMove, failedSteerMoves);
     yield* reconcileTakeoverObligations().pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("The takeover reconciler pass failed", { cause }),
@@ -24621,24 +24746,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // A refused receipt replays forever, so each attempt gets its own command id.
   let supersededAttempt = 0;
   const supersededAttemptId = Effect.map(nowMillis, (millis) => `${millis}:${++supersededAttempt}`);
-  /** The thread's successor chain up to its live end, skipping archived or deleted successors. */
-  const successorChain = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const chain: Array<ThreadId> = [threadId];
-    const gone = (thread: OrchestrationV2AppThread) =>
-      thread.archivedAt !== null || thread.deletedAt !== null;
-    let cursor: OrchestrationV2AppThread = yield* projectionStore.getThread(threadId);
-    let live: OrchestrationV2AppThread | null = gone(cursor) ? null : cursor;
-    while (cursor.supersededBy != null && !chain.includes(cursor.supersededBy.threadId)) {
-      const next = yield* projectionStore
-        .getThread(cursor.supersededBy.threadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (next === null) break;
-      chain.push(next.id);
-      cursor = next;
-      if (!gone(next)) live = next;
-    }
-    return { chain, live };
-  });
   /**
    * Delivers a message moved off a superseded thread to the live end of its successor chain, once
    * per message id: a retry finds the earlier copy anywhere on the chain. Returns its thread.
@@ -24801,13 +24908,225 @@ ${message.text}`,
     }
     return false;
   });
+  /**
+   * Sends one unread steer of a handed-off thread to the live end of its chain. The successor's
+   * message and this thread's handled copy are one commit, so any number of tries deliver it once.
+   */
+  const moveSteerToSuccessor = Effect.fn("Orchestrator.moveSteerToSuccessor")(function* (
+    threadId: ThreadId,
+    messageId: MessageId,
+  ) {
+    const readMessage = projectionStore
+      .getMessagesById(threadId, [messageId])
+      .pipe(Effect.map((messages) => messages.get(messageId)));
+    const message = yield* readMessage;
+    if (message === undefined) return "kept" as const;
+    const target = yield* steerSuccessor(threadId, message);
+    if (target === null) {
+      // Its successors are gone, so this thread is the current one again and runs it.
+      yield* threadDispatch.withLock(threadId, requeueUnreadSteers(threadId));
+      return "kept" as const;
+    }
+    const { chain, live: successor } = target;
+    const command = {
+      type: "message.dispatch",
+      commandId: movedSteerCommandId(threadId, messageId),
+      threadId: successor.id,
+      messageId: MessageId.make(`message:superseded-steer:${threadId}:${messageId}`),
+      text: message.text,
+      ...(message.context === undefined ? {} : { context: message.context }),
+      attachments: message.attachments,
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: message.createdBy,
+      creationSource: message.creationSource,
+    } as const;
+    const changed = new OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The successor changed while moving a message to it.",
+    });
+    yield* ensureLaunchWorktree(command);
+    const move = Effect.gen(function* () {
+      // The chain is read after its sequences, and the commit fails if one of them moved on.
+      const predecessors = yield* Effect.forEach(
+        chain.filter((id) => id !== successor.id),
+        (id) =>
+          eventSink
+            .latestSequence({ threadId: id })
+            .pipe(Effect.map((sequence) => ({ threadId: id, sequence }))),
+      );
+      const current = yield* successorChain(threadId);
+      if (current.live?.id !== successor.id || current.chain.length !== chain.length)
+        return yield* changed;
+      const runId = (yield* readMessage)?.runId ?? null;
+      if (runId === null) return "kept" as const;
+      const { runs, turnItems } = yield* projectionStore.getThreadRecords(
+        threadId,
+        ["runs", "turnItems"],
+        {
+          runIds: [runId],
+          turnItemRunIds: [runId],
+          turnItemTypes: ["user_message"],
+          turnItemStatuses: ["pending"],
+        },
+      );
+      const run = runs.find((candidate) => candidate.id === runId);
+      const item = turnItems.find(
+        (candidate) =>
+          candidate.type === "user_message" &&
+          candidate.messageId === messageId &&
+          isUnreadSteer(candidate),
+      );
+      // requeueUnreadSteers discards a steer that Stop reached.
+      if (
+        run === undefined ||
+        item === undefined ||
+        (yield* projectionStore.hasRunInterruptRequest(threadId, runId))
+      )
+        return "kept" as const;
+      if (
+        !undeliveredSteers.has(messageId) &&
+        (isActiveRun(run) || (yield* awaitsCheckpointCapture(run)))
+      )
+        return "waiting" as const;
+      const now = yield* DateTime.now;
+      const shared = {
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+      } as const;
+      const predecessorEvents = [
+        yield* makeSystemEvent({
+          ...shared,
+          payload: { ...item, status: "cancelled", completedAt: now, updatedAt: now },
+        }),
+        yield* makeSystemEvent({
+          ...shared,
+          payload: {
+            id: idAllocator.derive.runSignalTurnItem({
+              runId,
+              signal: `moved-steer:${messageId}`,
+            }),
+            threadId,
+            runId,
+            nodeId: item.nodeId,
+            providerThreadId: item.providerThreadId ?? null,
+            providerTurnId: item.providerTurnId ?? null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: item.ordinal,
+            type: "system_notice",
+            status: "completed",
+            title: "Message moved to the successor",
+            message: `This thread handed off before the agent read your message. It was sent to "${successor.title}" instead.`,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        }),
+      ];
+      yield* dispatchWithReceiptEffect(command).pipe(
+        Effect.provideService(ComposerRoute, {
+          commandId: command.commandId,
+          predecessors,
+          predecessorEvents,
+        }),
+      );
+      return "moved" as const;
+    });
+    // Owner, then predecessor, then successor: the order of a takeover and of a send to an owned thread.
+    const moveOnPair = threadDispatch.withLock(successor.id, move);
+    const moveLocked = threadDispatch.withLock(threadId, moveOnPair);
+    const outcome = yield* messageIntake
+      .withLock(
+        successor.id,
+        withCurrentOwnerLock(successor.id, (ownerThreadId) =>
+          ownerThreadId === threadId ? moveOnPair : moveLocked,
+        ).pipe(
+          Effect.flatMap((locked) =>
+            locked._tag === "locked"
+              ? Effect.succeed(locked.value)
+              : locked._tag === "no_owner"
+                ? moveLocked
+                : Effect.fail(changed),
+          ),
+        ),
+      )
+      .pipe(
+        Effect.retry({
+          times: 3,
+          while: (cause) => cause._tag === "OrchestratorCommandRejectedError",
+        }),
+      );
+    if (outcome !== "waiting") undeliveredSteers.delete(messageId);
+    if (outcome === "moved")
+      yield* Effect.logInfo("Superseded steer moved to the successor", {
+        threadId,
+        successorThreadId: successor.id,
+        messageId,
+      });
+    return outcome;
+  });
+  /** Moves a handed-off thread's unread steers, in order. Returns whether one is still to move. */
+  const moveSteersToSuccessor = Effect.fn("Orchestrator.moveSteersToSuccessor")(function* (
+    threadId: ThreadId,
+  ) {
+    const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
+      turnItemTypes: ["user_message"],
+      turnItemStatuses: ["pending"],
+    });
+    const messageIds = turnItems
+      .toSorted((left, right) => left.ordinal - right.ordinal)
+      .flatMap((item) =>
+        item.type === "user_message" &&
+        isUnreadSteer(item) &&
+        contextNoticeOfSteerMessage(item.messageId) === undefined
+          ? [item.messageId]
+          : [],
+      );
+    let left = false;
+    let moved = false;
+    failedSteerMoves.delete(threadId);
+    for (const messageId of messageIds) {
+      const outcome = yield* moveSteerToSuccessor(threadId, messageId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Superseded steer not moved", { threadId, messageId, cause }).pipe(
+            Effect.as("failed" as const),
+          ),
+        ),
+      );
+      if (outcome === "moved") moved = true;
+      if (outcome === "waiting") left = true;
+      if (outcome === "failed") {
+        // Later ones stay behind it.
+        failedSteerMoves.add(threadId);
+        left = true;
+        break;
+      }
+    }
+    // A parent waits for its child's unread steer, and no run of the child ends after the move.
+    if (moved) yield* parentUpdates.run(threadId, updateDelegatedParentTask(threadId));
+    return left;
+  });
   const settleSuperseded = Effect.fn("Orchestrator.settleSuperseded")(function* (
     threadId: ThreadId,
   ) {
     // Every ended run lands here, so the cheap thread read filters before the records read.
     const thread = yield* projectionStore.getThread(threadId);
-    if (thread.supersededBy == null || thread.archivedAt !== null || thread.deletedAt !== null)
+    if (
+      // Brought back after a failed move, a thread still has to run the steer itself.
+      (thread.supersededBy == null &&
+        transferredTo(thread) === undefined &&
+        !failedSteerMoves.has(threadId)) ||
+      thread.deletedAt !== null
+    )
       return;
+    // Archived or settled threads too: a person's message still has to reach someone.
+    const steersLeft = yield* moveSteersToSuccessor(threadId);
+    if (thread.supersededBy == null || thread.archivedAt !== null) return;
     // A settled thread only passes on notices held for it after it settled.
     const settled = thread.settledOverride === "settled";
     const projection = yield* projectionStore.getThreadRecords(
@@ -24890,6 +25209,8 @@ ${message.text}`,
         supersededSettleRecheck.add(threadId);
       return;
     }
+    if (steersLeft)
+      return yield* Effect.logDebug("Superseded thread waits on an unread steer", { threadId });
     // Not gated by `agentThreadAutoSettleMode`: a handoff always settles. Settling would unpin,
     // though, and the user's per-thread auto-settle opt-out holds here too.
     if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return;
@@ -24945,12 +25266,17 @@ ${message.text}`,
       Stream.filter(
         (stored) =>
           stored.event.type === "thread.metadata-updated" &&
-          stored.event.payload.supersededBy != null &&
-          stored.event.payload.settledOverride !== "settled",
+          ((stored.event.payload.supersededBy != null &&
+            stored.event.payload.settledOverride !== "settled") ||
+            transferredTo(stored.event.payload) !== undefined),
       ),
       Stream.runForEach((stored) => startSupersededSettle(stored.event.threadId)),
       Effect.forkScoped,
     );
+  yield* Stream.fromQueue(steersToMove).pipe(
+    Stream.runForEach(startSupersededSettle),
+    Effect.forkScoped,
+  );
   // A notice held for a superseded thread moves on to its successor.
   yield* eventSink
     .stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.created" })
@@ -24979,6 +25305,9 @@ ${message.text}`,
           for (const successorThreadId of waiting ?? [])
             yield* startAutoTakeover(successorThreadId);
           yield* startSupersededSettle(threadId);
+          // A successor often refuses a message only until its turn ends.
+          for (const waitingThreadId of failedSteerMoves)
+            yield* startSupersededSettle(waitingThreadId);
         }),
       ),
       Effect.forkScoped,

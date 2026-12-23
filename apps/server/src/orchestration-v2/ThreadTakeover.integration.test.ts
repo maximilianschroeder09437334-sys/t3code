@@ -2319,7 +2319,10 @@ const takeResult = (successor: ThreadId, child: ThreadId) =>
  * A provider session for C whose open waits for `release` (after signalling `entered`), then fails
  * or opens. An opened session starts turns and reports them running; `finish` ends the last one.
  */
-const makeHeldSession = (outcome: "fail" | "open") =>
+const makeHeldSession = (
+  outcome: "fail" | "open",
+  options: { readonly declinesSteers?: true; readonly reportsSteerAcceptance?: true } = {},
+) =>
   Effect.gen(function* () {
     const entered = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
@@ -2398,7 +2401,20 @@ const makeHeldSession = (outcome: "fail" | "open") =>
                 providerTurn: providerTurn(turn, yield* DateTime.now),
               });
             }),
-          steerTurn: () => Effect.die("unused"),
+          ...(options.reportsSteerAcceptance === true ? { reportsSteerAcceptance: true } : {}),
+          steerTurn: (steer: {
+            readonly providerThread: OrchestrationV2ProviderThread;
+            readonly providerTurnId: ProviderTurnId;
+          }) =>
+            options.declinesSteers === true
+              ? Effect.fail(
+                  new ProviderAdapter.ProviderAdapterSteerDeclinedError({
+                    driver,
+                    providerThreadId: steer.providerThread.id,
+                    providerTurnId: steer.providerTurnId,
+                  }),
+                )
+              : Effect.die("unused"),
           interruptTurn: () => Effect.die("unused"),
           respondToRuntimeRequest: () => Effect.die("unused"),
           readThreadSnapshot: () => Effect.die("unused"),
@@ -4875,6 +4891,446 @@ it.layer(layerAutoTest)("a superseded predecessor keeps what it must", (it) => {
   );
 });
 
+/** A person's steer on P's latest run that the provider has not read, as intake records one. */
+const unreadSteerOn = (threadId: ThreadId, name: string, extra: object = {}) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+    const messageId = MessageId.make(`${name}-steer`);
+    const shared = {
+      createdBy: "user",
+      creationSource: "web",
+      threadId,
+      runId: run.id,
+      nodeId: run.rootNodeId,
+      text: `Correction for ${name}`,
+      attachments: [],
+      updatedAt: now,
+      ...extra,
+    } as const;
+    const target = { threadId, runId: run.id, nodeId: run.rootNodeId!, occurredAt: now };
+    yield* sink.write({
+      events: [
+        {
+          ...target,
+          id: EventId.make(`${name}:steer-message`),
+          type: "message.updated",
+          payload: { ...shared, id: messageId, role: "user", streaming: false, createdAt: now },
+        },
+        {
+          ...target,
+          id: EventId.make(`${name}:steer-item`),
+          type: "turn-item.updated",
+          payload: {
+            ...shared,
+            id: TurnItemId.make(`turn-item:message:${messageId}`),
+            providerThreadId: run.providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "pending",
+            title: null,
+            startedAt: now,
+            completedAt: null,
+            type: "user_message",
+            messageId,
+            inputIntent: "steer",
+          },
+        },
+      ] as never,
+    });
+    return messageId;
+  });
+
+/** P's copy of a steer, the runs either thread gave its text, and the notices P shows about it. */
+const steerOutcome = (predecessor: ThreadId, successor: ThreadId, messageId: MessageId) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const p = yield* orchestrator.getThreadProjection(predecessor);
+    const s = yield* orchestrator.getThreadProjection(successor);
+    const text = p.messages.find((message) => message.id === messageId)!.text;
+    const copies = s.messages.filter((message) => message.text === text);
+    return {
+      copies,
+      runs: s.runs.filter((run) => copies.some((copy) => copy.id === run.userMessageId)),
+      ownRuns: p.runs.filter((run) => run.userMessageId === messageId),
+      item: p.turnItems.find(
+        (item) => item.type === "user_message" && item.messageId === messageId,
+      )!,
+      notices: p.turnItems.flatMap((item) => (item.type === "system_notice" ? [item.message] : [])),
+    };
+  });
+
+const assertMovedOnce = (predecessor: ThreadId, successor: ThreadId, messageId: MessageId) =>
+  Effect.gen(function* () {
+    const { copies, runs, ownRuns, item, notices } = yield* steerOutcome(
+      predecessor,
+      successor,
+      messageId,
+    );
+    assert.lengthOf(copies, 1, "the successor holds one copy");
+    assert.equal(copies[0]!.createdBy, "user");
+    assert.equal(copies[0]!.creationSource, "web");
+    assert.lengthOf(runs, 1, "the successor runs it once");
+    assert.lengthOf(ownRuns, 0, "the predecessor never runs it");
+    assert.equal(item.status, "cancelled", "the predecessor's copy is handled");
+    assert.lengthOf(
+      notices.filter((notice) => notice.includes(`Thread ${successor}`)),
+      1,
+      "the predecessor says where it went",
+    );
+  });
+
+/** Started before an action: completes once P's copy of the steer is marked handled. */
+const steerHandled = (threadId: ThreadId, messageId: MessageId) =>
+  awaitStoredEvent(
+    (event) =>
+      event.type === "turn-item.updated" &&
+      event.threadId === threadId &&
+      event.payload.type === "user_message" &&
+      event.payload.messageId === messageId &&
+      event.payload.status === "cancelled",
+  );
+
+const stopRequestOn = (threadId: ThreadId, name: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${name}:stop`),
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`${name}:stop`),
+            threadId,
+            runId: run.id,
+            nodeId: run.rootNodeId,
+            providerThreadId: run.providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: "completed",
+            title: null,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "run_interrupt_request",
+            message: "Stop",
+          },
+        },
+      ] as never,
+    });
+  });
+
+it.layer(layerAutoTest)("an accepted steer follows its thread's handoff", (it) => {
+  /** P runs a real turn that took a steer, then S succeeds P before the provider answers it. */
+  const setupDeclinedSteer = (name: string, reportsSteerAcceptance?: true) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+      const projectId = ProjectId.make(`${name}-project`);
+      const predecessor = ThreadId.make(`${name}-p`);
+      const successor = ThreadId.make(`${name}-s`);
+      yield* seedThread({ threadId: predecessor, projectId, createProject: true });
+      yield* endChildRun(predecessor);
+      const send = (part: string, dispatchMode: unknown) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${name}-${part}`),
+          threadId: predecessor,
+          messageId: MessageId.make(`${name}-${part}`),
+          text: `The ${part} of ${name}`,
+          attachments: [],
+          modelSelection,
+          dispatchMode,
+        } as never);
+      yield* send("start", { type: "start_immediately" });
+      const run = (yield* orchestrator.getThreadProjection(predecessor)).runs.find(
+        (candidate) => candidate.userMessageId === `${name}-start`,
+      )!;
+      const session = yield* makeHeldSession("open", {
+        declinesSteers: true,
+        ...(reportsSteerAcceptance === undefined ? {} : { reportsSteerAcceptance }),
+      });
+      yield* Deferred.succeed(session.release, undefined);
+      const running = yield* awaitStoredEvent(
+        (event) =>
+          event.type === "provider-turn.updated" &&
+          event.threadId === predecessor &&
+          event.payload.status === "running",
+      );
+      yield* executor
+        .execute(
+          {
+            id: `effect:${name}:provider-turn.start`,
+            threadId: predecessor,
+            request: { type: "provider-turn.start", runId: run.id },
+          } as never,
+          { willRetry: false },
+        )
+        .pipe(Effect.provideService(TestSession, session.open));
+      assert.isTrue(Option.isSome(yield* running), "P's turn runs");
+      yield* send("steer", { type: "steer_active", targetRunId: run.id });
+      const messageId = MessageId.make(`${name}-steer`);
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const steer = (yield* outbox.firstSteers(predecessor, [messageId])).get(messageId);
+      assert.isDefined(steer, "the steer was accepted for delivery");
+      yield* seedThread({
+        threadId: successor,
+        projectId,
+        launchedBy: predecessor,
+        succeeds: predecessor,
+      });
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor);
+      /** Delivers the steer as the effect worker does; `attempt` mimics its retries. */
+      const deliver = executor.execute(steer!, { willRetry: false });
+      return { predecessor, successor, messageId, session, deliver };
+    });
+
+  it.effect.each([undefined, true] as const)(
+    "a steer the provider declines runs once on the successor (reports acceptance: %s)",
+    (reportsSteerAcceptance) =>
+      Effect.gen(function* () {
+        const { predecessor, successor, messageId, deliver } = yield* setupDeclinedSteer(
+          `mv1-${reportsSteerAcceptance === true ? "ack" : "plain"}`,
+          reportsSteerAcceptance,
+        );
+        const handled = yield* steerHandled(predecessor, messageId);
+        const delivered = yield* deliver.pipe(Effect.exit);
+        assert.isTrue(Exit.isSuccess(delivered), `the delivery is taken over: ${delivered}`);
+        assert.isTrue(Option.isSome(yield* handled), "moved without waiting for P's run to end");
+        yield* assertMovedOnce(predecessor, successor, messageId);
+        // The worker can run a settled effect again after a crash, and P's run still ends.
+        yield* deliver.pipe(Effect.exit);
+        const settled = yield* awaitStoredEvent(
+          (event) => event.type === "thread.settled" && event.threadId === predecessor,
+        );
+        yield* endChildRun(predecessor);
+        assert.isTrue(Option.isSome(yield* settled));
+        yield* assertMovedOnce(predecessor, successor, messageId);
+        // P is no longer superseded, so only the recorded move can stop a late replay here.
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* orchestrator.dispatch({
+          type: "thread.unsettle",
+          commandId: CommandId.make(`${predecessor}-unsettle`),
+          reason: "user",
+          threadId: predecessor,
+        });
+        assert.isNull((yield* thread(predecessor)).supersededBy);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`command:steer-follow-up:${predecessor}-replay`),
+          threadId: predecessor,
+          messageId,
+          steerFollowUpOfRunId: (yield* orchestrator.getThreadProjection(
+            predecessor,
+          )).messages.find((message) => message.id === messageId)!.runId!,
+          text: "replayed",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        } as never);
+        yield* assertMovedOnce(predecessor, successor, messageId);
+      }),
+  );
+
+  it.effect("a declined steer leaves an archived predecessor too", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor, messageId, deliver } = yield* setupDeclinedSteer("mv8");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("mv8-archive"),
+        threadId: predecessor,
+      } as never);
+      const handled = yield* steerHandled(predecessor, messageId);
+      const delivered = yield* deliver.pipe(Effect.exit);
+      assert.isTrue(Exit.isSuccess(delivered), `the delivery is taken over: ${delivered}`);
+      assert.isTrue(Option.isSome(yield* handled));
+      yield* assertMovedOnce(predecessor, successor, messageId);
+    }),
+  );
+
+  it.effect("a predecessor brought back after a refused move runs the steer itself", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("mv9-p");
+      const { successor } = yield* setupAuto("mv9", { child: false, successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = yield* unreadSteerOn(predecessor, "mv9");
+      yield* mergeBackInto(successor, "mv9", "pending");
+      const refused = yield* autoLogged("Superseded steer not moved");
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* refused);
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("mv9-unsettle"),
+        reason: "user",
+        threadId: predecessor,
+      });
+      assert.isNull((yield* thread(predecessor)).supersededBy);
+      const queued = yield* awaitStoredEvent(
+        (event) =>
+          event.type === "run.created" &&
+          event.threadId === predecessor &&
+          event.payload.userMessageId === messageId,
+      );
+      yield* endChildRun(successor);
+      assert.isTrue(Option.isSome(yield* queued));
+      const outcome = yield* steerOutcome(predecessor, successor, messageId);
+      assert.lengthOf(outcome.ownRuns, 1);
+      assert.lengthOf(outcome.copies, 0);
+    }),
+  );
+
+  it.effect("a steer unread when the turn ended runs once on the successor", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("mv2-p");
+      const { successor } = yield* setupAuto("mv2", { child: false, successorOf: true });
+      const messageId = yield* unreadSteerOn(predecessor, "mv2");
+      const handled = yield* steerHandled(predecessor, messageId);
+      const settled = yield* awaitStoredEvent(
+        (event) => event.type === "thread.settled" && event.threadId === predecessor,
+      );
+      yield* endChildRun(predecessor);
+      assert.isTrue(Option.isSome(yield* handled), "moved to the successor");
+      yield* assertMovedOnce(predecessor, successor, messageId);
+      assert.isTrue(Option.isSome(yield* settled), "P settles once nothing is left on it");
+      // Recovery finds nothing more to do, also after the user brings P back.
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("mv2-unsettle"),
+        reason: "user",
+        threadId: predecessor,
+      });
+      yield* orchestrator.recoverDelegatedTasks;
+      yield* assertMovedOnce(predecessor, successor, messageId);
+    }),
+  );
+
+  it.effect("a chain P -> S1 -> S2 moves the steer to S2", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("mv3-p");
+      const { successor } = yield* setupAuto("mv3", { child: false, successorOf: true });
+      const last = ThreadId.make("mv3-s2");
+      yield* seedThread({
+        threadId: last,
+        projectId: ProjectId.make("mv3-project"),
+        launchedBy: successor,
+        succeeds: successor,
+      });
+      const messageId = yield* unreadSteerOn(predecessor, "mv3");
+      const handled = yield* steerHandled(predecessor, messageId);
+      yield* endChildRun(predecessor);
+      assert.isTrue(Option.isSome(yield* handled));
+      yield* assertMovedOnce(predecessor, last, messageId);
+      assert.lengthOf((yield* steerOutcome(predecessor, successor, messageId)).copies, 0);
+    }),
+  );
+
+  it.effect("Stop on the predecessor still discards an unread steer", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("mv4-p");
+      const { successor } = yield* setupAuto("mv4", { child: false, successorOf: true });
+      const messageId = yield* unreadSteerOn(predecessor, "mv4");
+      yield* stopRequestOn(predecessor, "mv4");
+      const handled = yield* steerHandled(predecessor, messageId);
+      const settled = yield* awaitStoredEvent(
+        (event) => event.type === "thread.settled" && event.threadId === predecessor,
+      );
+      yield* endChildRun(predecessor, "failed");
+      assert.isTrue(Option.isSome(yield* handled));
+      assert.isTrue(Option.isSome(yield* settled));
+      const outcome = yield* steerOutcome(predecessor, successor, messageId);
+      assert.lengthOf(outcome.copies, 0, "the successor never gets it");
+      assert.lengthOf(outcome.ownRuns, 0);
+      assert.isTrue(outcome.notices.some((notice) => notice.includes("before Stop")));
+    }),
+  );
+
+  it.effect("a refused move leaves the steer unread until the successor takes it", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("mv5-p");
+      const { successor } = yield* setupAuto("mv5", { child: false, successorOf: true });
+      const messageId = yield* unreadSteerOn(predecessor, "mv5");
+      yield* mergeBackInto(successor, "mv5", "pending");
+      const refused = yield* autoLogged("Superseded steer not moved");
+      yield* endChildRun(predecessor);
+      assert.isTrue(yield* refused);
+      const held = yield* steerOutcome(predecessor, successor, messageId);
+      assert.equal(held.item.status, "pending", "still visible as unread");
+      assert.lengthOf(held.copies, 0);
+      assert.isNull((yield* thread(predecessor)).settledAt, "P does not settle over it");
+      yield* mergeBackInto(successor, "mv5", "consumed");
+      const handled = yield* steerHandled(predecessor, messageId);
+      yield* endChildRun(successor);
+      assert.isTrue(Option.isSome(yield* handled), "retried when the successor's run ended");
+      yield* assertMovedOnce(predecessor, successor, messageId);
+    }),
+  );
+
+  it.effect("a guest's steer stays on the thread the guest can see", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("mv7-p");
+      const { successor } = yield* setupAuto("mv7", { child: false, successorOf: true });
+      const messageId = yield* unreadSteerOn(predecessor, "mv7", {
+        context: {
+          version: 1,
+          records: [],
+          guest: { guestMessageId: "mv7-guest", name: "Guest", text: "Correction for mv7" },
+        },
+      });
+      const queued = yield* awaitStoredEvent(
+        (event) =>
+          event.type === "run.created" &&
+          event.threadId === predecessor &&
+          event.payload.userMessageId === messageId,
+      );
+      yield* endChildRun(predecessor);
+      assert.isTrue(Option.isSome(yield* queued));
+      assert.lengthOf((yield* steerOutcome(predecessor, successor, messageId)).copies, 0);
+    }),
+  );
+
+  it.effect("a steer stays on its thread when the successor is gone", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("mv6-p");
+      const { successor } = yield* setupAuto("mv6", { child: false, successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("mv6-archive"),
+        threadId: successor,
+      } as never);
+      const messageId = yield* unreadSteerOn(predecessor, "mv6");
+      const queued = yield* awaitStoredEvent(
+        (event) =>
+          event.type === "run.created" &&
+          event.threadId === predecessor &&
+          event.payload.userMessageId === messageId,
+      );
+      yield* endChildRun(predecessor);
+      assert.isTrue(Option.isSome(yield* queued), "P is the current thread again");
+      const outcome = yield* steerOutcome(predecessor, successor, messageId);
+      assert.lengthOf(outcome.ownRuns, 1);
+      assert.lengthOf(outcome.copies, 0);
+    }),
+  );
+});
+
 /** Auto takeover off, so the predecessor keeps its children. */
 const layerSupersedeNoAuto = makeLayerTest(SqlitePersistence.layerMemory).pipe(
   Layer.provideMerge(Logger.layer([autoLogger], { mergeWithExisting: false })),
@@ -5030,6 +5486,69 @@ it.layer(NodeServices.layer)("automatic takeover after a restart", (it) => {
         );
         yield* orchestrator.recoverDelegatedTasks;
         assert.isTrue(Option.isSome(yield* settled), "startup recovery settled it");
+      }).pipe(Effect.provide(Layer.fresh(layerAutoFile(dbPath, autoTakeoverOff))));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([false, true])(
+    "startup recovery moves an unread steer to the successor once (settled: %s)",
+    (settledBefore) =>
+      Effect.gen(function* () {
+        const dbPath = yield* databaseFile;
+        const name = `restart-steer-${settledBefore}`;
+        const predecessor = ThreadId.make(`${name}-p`);
+        const successor = ThreadId.make(`${name}-s`);
+        // Process 1 dies between the run's end and its reaction: modelled by a refusing successor.
+        const messageId = yield* Effect.gen(function* () {
+          yield* setupAuto(name, { child: false, successorOf: true });
+          if (settledBefore) {
+            const settled = yield* awaitStoredEvent(
+              (event) => event.type === "thread.settled" && event.threadId === predecessor,
+            );
+            yield* endChildRun(predecessor);
+            assert.isTrue(Option.isSome(yield* settled));
+            return yield* unreadSteerOn(predecessor, name);
+          }
+          const steer = yield* unreadSteerOn(predecessor, name);
+          yield* mergeBackInto(successor, name, "pending");
+          const checked = yield* supersededChecked(predecessor);
+          yield* endChildRun(predecessor);
+          assert.isTrue(yield* checked);
+          yield* mergeBackInto(successor, name, "consumed");
+          return steer;
+        }).pipe(Effect.provide(Layer.fresh(layerAutoFile(dbPath, autoTakeoverOff))));
+        // Processes 2 and 3: the first recovery moves it, the second finds nothing left.
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const handled = yield* steerHandled(predecessor, messageId);
+          yield* orchestrator.recoverDelegatedTasks;
+          assert.isTrue(Option.isSome(yield* handled), "startup recovery moved it");
+          yield* assertMovedOnce(predecessor, successor, messageId);
+        }).pipe(Effect.provide(Layer.fresh(layerAutoFile(dbPath, autoTakeoverOff))));
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          yield* orchestrator.recoverDelegatedTasks;
+          yield* assertMovedOnce(predecessor, successor, messageId);
+        }).pipe(Effect.provide(Layer.fresh(layerAutoFile(dbPath, autoTakeoverOff))));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("the live reconciler retries a refused move without another ended run", () =>
+    Effect.gen(function* () {
+      const dbPath = yield* databaseFile;
+      yield* Effect.gen(function* () {
+        const predecessor = ThreadId.make("tick-steer-p");
+        const { successor } = yield* setupAuto("tick-steer", { child: false, successorOf: true });
+        const messageId = yield* unreadSteerOn(predecessor, "tick-steer");
+        yield* mergeBackInto(successor, "tick-steer", "pending");
+        const checked = yield* supersededChecked(predecessor);
+        yield* endChildRun(predecessor);
+        assert.isTrue(yield* checked);
+        yield* mergeBackInto(successor, "tick-steer", "consumed");
+        const handled = yield* steerHandled(predecessor, messageId);
+        yield* reconcilerTick;
+        assert.isTrue(Option.isSome(yield* handled));
+        yield* assertMovedOnce(predecessor, successor, messageId);
       }).pipe(Effect.provide(Layer.fresh(layerAutoFile(dbPath, autoTakeoverOff))));
     }).pipe(Effect.scoped),
   );
