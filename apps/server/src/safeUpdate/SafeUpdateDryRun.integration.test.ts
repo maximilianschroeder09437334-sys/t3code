@@ -45,7 +45,11 @@ const KEEP = process.env.SAFE_UPDATE_DRY_RUN_KEEP === "1";
 const ENABLED =
   HostProcess.Platform.defaultValue() === "win32" && WATCHDOG !== "" && NodeFS.existsSync(WATCHDOG);
 const TARGET = packageJson.version; // the real server below reports this version
-const FROM = "0.0.1";
+/**
+ * The old T3 Code is a plain copy of node.exe, so its version is Node's: the watchdog reads the version
+ * from the exe and asks the old server for the same one, before the update and after a rollback.
+ */
+const FROM = process.versions.node;
 const ISSUER = ThreadId.make("dry-run-issuer");
 const A = ThreadId.make("dry-run-thread-a");
 const SERVER_DIR = NodePath.resolve(import.meta.dirname, "../..");
@@ -77,6 +81,28 @@ const APP_CS = String.raw`
 using System; using System.Threading; using System.Reflection;
 [assembly: AssemblyFileVersion("@V@")]
 public static class FakeApp@T@ { public static void Main() { Thread.Sleep(TimeSpan.FromMinutes(20)); } }`;
+
+/**
+ * The old version's server, run by the installed exe: names itself next to the database and answers
+ * with its version. Arguments: server-runtime.json, version.
+ */
+const OLD_SERVER_MJS = `import { renameSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+const [runtimeFile, serverVersion] = process.argv.slice(2);
+const server = createServer((request, response) => {
+  const known = request.url === "/.well-known/t3/environment";
+  response.writeHead(known ? 200 : 404, { "content-type": "application/json" });
+  response.end(JSON.stringify(known ? { environmentId: "dry-run-old", serverVersion } : {}));
+});
+server.listen(0, "127.0.0.1", () => {
+  const { port } = server.address();
+  const origin = "http://127.0.0.1:" + port;
+  const startedAt = new Date().toISOString();
+  const record = { version: 1, pid: process.pid, port, origin, startedAt, serverVersion };
+  writeFileSync(runtimeFile + ".tmp", JSON.stringify(record));
+  renameSync(runtimeFile + ".tmp", runtimeFile);
+});
+`;
 
 /** Passes and names the payload the fake target setup installs (@EXE@/@APP@/@SERVER@ hashes). */
 const PREFLIGHT_PS1 = `param($Installer, $Sha256, $TargetVersion, $DatabaseFile, $WorkDir, $ReceiptFile)
@@ -231,28 +257,28 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     return NodePath.join(dirs.fakes, `${name}.exe`);
   };
   const tag = (value: string) => value.replace(/[^A-Za-z0-9]/g, "_");
-  const app = (version: string) =>
-    build(`app-${version}`, APP_CS.replace("@V@", version).replace("@T@", tag(version)));
-  const setup = (version: string, suffix: "" | "-fail") =>
+  const setup = (version: string, payload: string, suffix: "" | "-fail") =>
     build(
       `setup-${version}${suffix}`,
       SETUP_CS.replaceAll("@V@", version)
         .replace("@T@", tag(version + suffix))
         .replaceAll("@KIND@", suffix)
         .replace("@HISTORY@", history)
-        .replace("@PAYLOAD@", NodePath.join(dirs.fakes, `app-${version}.exe`))
+        .replace("@PAYLOAD@", () => payload)
         .replaceAll("@DIR@", dirs.install),
     );
-  const fromApp = app(FROM);
-  const targetApp = app(TARGET);
-  const fromSetup = setup(FROM, "");
-  const targetSetup = setup(TARGET, kind === "fail" ? "-fail" : "");
+  const targetApp = build(
+    `app-${TARGET}`,
+    APP_CS.replace("@V@", TARGET).replace("@T@", tag(TARGET)),
+  );
+  const fromSetup = setup(FROM, process.execPath, "");
+  const targetSetup = setup(TARGET, targetApp, kind === "fail" ? "-fail" : "");
   powershell(compile.join("; "));
 
   NodeFS.copyFileSync(fromSetup, NodePath.join(dirs.store, `${FROM}.exe`));
   NodeFS.writeFileSync(NodePath.join(dirs.store, `${FROM}.exe.sha256`), sha256(fromSetup));
   const installedExe = NodePath.join(dirs.install, "T3 Code (Fake).exe");
-  NodeFS.copyFileSync(fromApp, installedExe);
+  NodeFS.copyFileSync(process.execPath, installedExe);
   NodeFS.mkdirSync(NodePath.join(dirs.install, "resources"));
   for (const name of ["app", "server"])
     NodeFS.writeFileSync(
@@ -269,9 +295,16 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
   const db = NodePath.join(dirs.base, "userdata", "statev2.sqlite");
   NodeFS.mkdirSync(NodePath.dirname(db), { recursive: true });
   NodeFS.writeFileSync(db, ""); // an empty SQLite database; the real server migrates it
-  // The old desktop app and its backend (the same exe with the server entry, as Electron runs it).
+  const servers: Array<NodeChildProcess.ChildProcess> = [];
+  const runtimeFile = NodePath.join(NodePath.dirname(db), "server-runtime.json");
+  const oldServerScript = NodePath.join(dirs.fakes, "apps", "server", "dist", "bin.mjs");
+  NodeFS.mkdirSync(NodePath.dirname(oldServerScript), { recursive: true });
+  NodeFS.writeFileSync(oldServerScript, OLD_SERVER_MJS);
+  /** The old desktop app and its server are the same exe, as Electron runs them. */
   const launch = (args: ReadonlyArray<string>) => {
     const child = NodeChildProcess.spawn(installedExe, args, {
+      cwd: dirs.user,
+      env: { SystemRoot: process.env.SystemRoot, USERPROFILE: dirs.user, TEMP: tmp, TMP: tmp },
       windowsHide: true,
       stdio: "ignore",
       detached: true,
@@ -279,8 +312,19 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     child.unref();
     return child;
   };
-  const oldApp = launch([]);
-  const oldBackend = launch(["apps/server/dist/bin.mjs"]);
+  /** The server of the old version; after a rollback the relaunched fake app starts none itself. */
+  const startOldServer = Effect.fn("dryRun.startOldServer")(function* () {
+    const child = launch([oldServerScript, runtimeFile, FROM]);
+    servers.push(child);
+    yield* waitFor(
+      () => readJson<{ pid: number }>(runtimeFile)?.pid === child.pid,
+      60,
+      "the old server's runtime record",
+    );
+    return child;
+  });
+  const oldApp = launch(["-e", "setInterval(() => {}, 60_000)"]);
+  const oldBackend = yield* startOldServer();
   /** Freezes or thaws the real watchdog (its PowerShell process) of one update. */
   const watchdogProcess = (id: string, action: "Suspend" | "Resume") => {
     const script = [
@@ -441,7 +485,6 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     powershell(
       `[Diagnostics.FileVersionInfo]::GetVersionInfo('${installedExe}').FileVersion`,
     ).trim();
-  const servers: Array<NodeChildProcess.ChildProcess> = [];
   const taskIds: Array<string> = [];
 
   yield* Effect.addFinalizer(() =>
@@ -540,6 +583,7 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     closeClaim: (id: string) =>
       readJson<{ by: string }>(NodePath.join(files(id).dir, "close.claim")),
     taskIds,
+    startOldServer,
     startRealServer,
     serverLog: () => NodeFS.readFileSync(NodePath.join(tmp, "real-server.log"), "utf8"),
   };
@@ -680,6 +724,15 @@ it.live.skipIf(!ENABLED)(
       const old = yield* w.boot(FROM);
       const id = yield* throughGo(w, old);
 
+      // The rollback relaunches the old app and then wants proof that its server works again.
+      yield* waitFor(
+        () =>
+          NodeFS.existsSync(w.files(id).log) &&
+          NodeFS.readFileSync(w.files(id).log, "utf8").includes("relaunch "),
+        300,
+        "the relaunch after the rollback",
+      );
+      yield* w.startOldServer();
       const done = yield* waitFor(
         () => (w.status(id)?.phase === "done" ? w.status(id) : undefined),
         300,
