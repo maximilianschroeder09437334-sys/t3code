@@ -10,13 +10,15 @@ import {
   WS_METHODS,
   WsRpcGroup,
   type ServerConfig as ServerConfigSnapshot,
+  type ServerProviderResetCredits,
   type ServerProviderUsageWindow,
   type UsageSummary,
 } from "@t3tools/contracts";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
-  remainingPercent,
+  windowLeft,
+  withoutExpiredResetCredits,
 } from "@t3tools/shared/usageLimits";
 import { collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
 import { CacheSavings } from "@t3tools/shared/usageMerge";
@@ -59,12 +61,24 @@ const CalendarDay = UsageDay.check(
   ),
 );
 
-const reportWindow = (window: ServerProviderUsageWindow) => ({
-  ...window,
-  remainingPercent: remainingPercent(window),
-});
+// Only what is left, and null for what is not known: a limit that has reset since it was read, or
+// credits the last check could not confirm.
+const reportWindow =
+  (now: number) =>
+  ({ usedPercent, ...window }: ServerProviderUsageWindow) => ({
+    ...window,
+    remainingPercent: windowLeft({ ...window, usedPercent }, now),
+  });
 
-function limitsReport(snapshot: ServerConfigSnapshot, readAt: string) {
+function reportResetCredits(reported: ServerProviderResetCredits, now: number) {
+  const credits = withoutExpiredResetCredits(reported, now);
+  return {
+    availableCount: reported.stale ? null : (credits?.availableCount ?? 0),
+    nextExpiresAt: credits?.nextExpiresAt,
+  };
+}
+
+function limitsReport(snapshot: ServerConfigSnapshot, now: number) {
   const presentations = new Map([
     [
       snapshot.environment.environmentId,
@@ -75,7 +89,7 @@ function limitsReport(snapshot: ServerConfigSnapshot, readAt: string) {
     ],
   ]);
   return {
-    readAt,
+    readAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
     cached: true,
     accounts: collectLimitAccounts(presentations).map((account) => ({
       id: account.key,
@@ -86,14 +100,10 @@ function limitsReport(snapshot: ServerConfigSnapshot, readAt: string) {
       sourceLabel: account.sourceLabel,
       limits: {
         checkedAt: account.limits.checkedAt,
-        windows: account.limits.windows.map(reportWindow),
+        failedAt: account.limits.failedAt,
+        windows: account.limits.windows.map(reportWindow(now)),
         ...(account.limits.resetCredits
-          ? {
-              resetCredits: {
-                availableCount: account.limits.resetCredits.availableCount,
-                nextExpiresAt: account.limits.resetCredits.nextExpiresAt,
-              },
-            }
+          ? { resetCredits: reportResetCredits(account.limits.resetCredits, now) }
           : {}),
       },
     })),
@@ -103,7 +113,7 @@ function limitsReport(snapshot: ServerConfigSnapshot, readAt: string) {
       checkedAt: source.checkedAt,
       accounts: source.quotaAccounts?.map((account) => ({
         ...account,
-        windows: account.windows.map(reportWindow),
+        windows: account.windows.map(reportWindow(now)),
       })),
     })),
     notices: collectLimitNotices(presentations),
@@ -238,7 +248,7 @@ const runUsage = Effect.fn("cli.usage")(
                   return yield* new UsageCommandError({
                     message: "The server did not return a limits snapshot.",
                   });
-                return limitsReport(snapshot, DateTime.formatIso(yield* DateTime.now));
+                return limitsReport(snapshot, DateTime.toEpochMillis(yield* DateTime.now));
               }
               const summary = yield* client[WS_METHODS.serverGetUsageSummary]({
                 sinceDay,

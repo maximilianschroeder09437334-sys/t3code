@@ -30,7 +30,7 @@ import {
   lastKnownNotice,
 } from "@t3tools/shared/usageLimitsCopy";
 import { formatDateMinute } from "@t3tools/shared/usageFormat";
-import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react-native";
+import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react-native";
 import { type ReactNode, use, useId, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useNowMinuteMs } from "../../lib/clock";
@@ -42,6 +42,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
@@ -599,7 +600,7 @@ export function UsageLimitsSection({
   const pools = collectLimitPools(accounts, now);
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
-  const locale = useLocale();
+  const locale = useFormattingLocale();
   const notices = collectLimitNotices(selected, m, (at) =>
     formatDateMinute(at, undefined, true, locale),
   );
@@ -822,7 +823,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const [revealed, setRevealed] = useState(false);
   const gt = useGT();
   const m = useMessages();
-  const locale = useLocale();
+  const locale = useFormattingLocale();
   const remaining = window ? windowLeft(window, now) : null;
   const lastKnown =
     account && window

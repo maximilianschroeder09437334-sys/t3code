@@ -13,16 +13,22 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   paceRemainingPercent,
-  remainingPercent,
   type ResetCreditChoice,
+  windowLeft,
 } from "@t3tools/shared/usageLimits";
-import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { formatDateMinute } from "@t3tools/shared/usageFormat";
+import {
+  formatLimitLeft,
+  lastKnownNotice,
+  resetCreditChoices,
+  resetCreditsNote,
+} from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { m as mNow, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import type { UsageRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -97,6 +103,7 @@ export function ResetCredits(props: {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const note = resetCreditsNote(props.credits, m);
 
   const redeem = async (choice: ResetCreditChoice) => {
     if (!readEnvironmentScope(props.environmentId, AuthProvidersManageScope)) return;
@@ -153,6 +160,11 @@ export function ResetCredits(props: {
           ) : null}
         </View>
       ))}
+      {note ? (
+        <Text fontSize={12} color={theme.tertiary} numberOfLines={0}>
+          {note}
+        </Text>
+      ) : null}
       {canManage ? null : (
         <Text fontSize={12} color={theme.tertiary}>
           {m(msg("This connection cannot manage provider accounts."))}
@@ -185,6 +197,14 @@ export function UsageAccountScreen() {
     .find((candidate) => candidate.driver === account?.driver)
     ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
   const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
+  const locale = useFormattingLocale();
+  const remaining = window ? windowLeft(window, now) : null;
+  const lastKnown =
+    account && window
+      ? lastKnownNotice([{ ...account.limits, windows: [window] }], m, (at) =>
+          formatDateMinute(at, undefined, true, locale),
+        )
+      : null;
   const evenPace = window ? paceRemainingPercent(window, now) : null;
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
 
@@ -227,9 +247,14 @@ export function UsageAccountScreen() {
               {window.label}
             </Text>
             <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
-              {m(msg`${{ remaining: remainingPercent(window) }}% left`)}
+              {formatLimitLeft(remaining, m)}
             </Text>
-            {window.resetsAt ? (
+            {lastKnown ? (
+              <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+                {lastKnown}
+              </Text>
+            ) : null}
+            {window.resetsAt && remaining !== null ? (
               <Text fontSize={14} color={theme.secondary}>
                 {m(
                   msg`Resets ${{

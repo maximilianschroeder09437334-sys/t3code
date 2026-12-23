@@ -9,15 +9,19 @@ import {
   collectLimitPools,
   displayLimitWindows,
   paceRemainingPercent,
-  remainingPercent,
   type LimitAccount,
   type LimitPool,
   type LimitPoolWindow,
+  usableResetCredits,
+  windowLeft,
 } from "@t3tools/shared/usageLimits";
+import { formatDateMinute } from "@t3tools/shared/usageFormat";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
+  formatLimitLeft,
+  formatLimitPercent,
 } from "@t3tools/shared/usageLimitsCopy";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -26,7 +30,7 @@ import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { type MessageResolver, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import type { UsageRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -156,9 +160,10 @@ function PaceTick(props: { readonly timeLeft: number | null }) {
   );
 }
 
-function CreditCount(props: { readonly account: LimitAccount }) {
+function CreditCount(props: { readonly account: LimitAccount; readonly now: number }) {
   const theme = useTheme();
-  const credits = props.account.limits.resetCredits?.availableCount ?? 0;
+  const credits =
+    usableResetCredits(props.account.limits.resetCredits, props.now)?.availableCount ?? 0;
   if (!credits) return null;
   return (
     <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -207,7 +212,7 @@ function PoolWindowRow(props: {
             </Text>
           ) : null)}
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-          {m(msg`${{ remaining: pool.remainingPercent }}% left`)}
+          {formatLimitLeft(pool.remainingPercent, m)}
         </Text>
         {single ? <Icon name="chevron.right" size={12} color={theme.tertiary} /> : null}
       </View>
@@ -222,12 +227,12 @@ function PoolWindowRow(props: {
             return <View key={member.account.key} layout={{ flex: 1, height: 28 }} />;
           }
           const { account, window } = member;
-          const remaining = remainingPercent(window);
+          const left = windowLeft(window, now);
+          const remaining = left ?? 0;
 
           const color = normalizeProviderAccentColor(account.accentColor) ?? props.color;
-          const refillPercent = window.resetsAt
-            ? Math.min(100 - remaining, member.refillPercent)
-            : 0;
+          const refillPercent =
+            window.resetsAt && left !== null ? Math.min(100 - remaining, member.refillPercent) : 0;
           const timeLeft = paceRemainingPercent(window, now);
           const fill = (
             <>
@@ -354,7 +359,7 @@ function PoolWindowRow(props: {
                 {accountName(account, m)}
               </Text>
               <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-                {`${remainingPercent(window)}%`}
+                {formatLimitPercent(windowLeft(window, now), m)}
               </Text>
               {reset ? (
                 <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -364,7 +369,7 @@ function PoolWindowRow(props: {
                   </Text>
                 </View>
               ) : null}
-              <CreditCount account={account} />
+              <CreditCount account={account} now={now} />
             </Pressable>
           );
         })}
@@ -403,7 +408,7 @@ const LimitPoolCard = memo(function LimitPoolCard(props: {
         ) : null}
       </View>
       {single?.email ? <AccountChip email={single.email} /> : null}
-      {single ? <CreditCount account={single} /> : null}
+      {single ? <CreditCount account={single} now={now} /> : null}
     </View>
   );
   const rows = displayLimitWindows(pool).map((window) => ({
@@ -457,7 +462,6 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
               {account.label}
             </Text>
             {account.windows.map((window) => {
-              const remaining = remainingPercent(window);
               const reset = resetLabels(window, now, m);
               return (
                 <View
@@ -468,7 +472,7 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
                     {window.label}
                   </Text>
                   <Text fontSize={14} color={theme.secondary}>
-                    {`${m(msg`${{ remaining }}% left`)}${reset ? ` · ${reset.compact}` : ""}`}
+                    {`${formatLimitLeft(windowLeft(window, now), m)}${reset ? ` · ${reset.compact}` : ""}`}
                   </Text>
                 </View>
               );
@@ -581,6 +585,7 @@ export function useUsageLimitBlocks(props: {
   const presentations = useAtomValue(
     enabled ? environmentPresentations.presentationsWithProvidersAtom : EMPTY_PRESENTATIONS_ATOM,
   );
+  const locale = useFormattingLocale();
   const environmentIds = useMemo(
     () => (selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]),
     [selectedEnvironmentIds],
@@ -590,7 +595,9 @@ export function useUsageLimitBlocks(props: {
     const selected = selectPresentations(presentations, selectedEnvironmentIds);
     const pools = collectLimitPools(collectLimitAccounts(selected), now);
     const quotaSources = collectHttpQuotaSources(selected);
-    const notices = collectLimitNotices(selected, m);
+    const notices = collectLimitNotices(selected, m, (at) =>
+      formatDateMinute(at, undefined, true, locale),
+    );
     const externalLinks = collectExternalUsageLinks(selected, m);
     const blocks: { readonly key: string; readonly node: ReactNode; readonly signature: string }[] =
       [];
@@ -659,6 +666,7 @@ export function useUsageLimitBlocks(props: {
     selectedEnvironmentIds,
     now,
     m,
+    locale,
     failedLabels,
     theme.secondary,
     environmentIds,

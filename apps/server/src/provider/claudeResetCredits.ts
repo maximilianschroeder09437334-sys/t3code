@@ -4,6 +4,7 @@ import type {
   ServerProviderResetCredits,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { withoutExpiredResetCredits } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -234,25 +235,6 @@ export const fetchClaudeResetCredits = Effect.fn("fetchClaudeResetCredits")(func
 
 export const readClaudeResetCredits = (configDir: string, version: string) =>
   fetchClaudeResetCredits(configDir, version).pipe(Effect.orElseSucceed(() => undefined));
-
-/** Drops credits whose expiry has passed, so a remembered value never offers a dead credit. */
-export function withoutExpiredResetCredits(
-  credits: ServerProviderResetCredits,
-  nowMs: number,
-): ServerProviderResetCredits | undefined {
-  const live = (expiresAt: string | undefined) =>
-    expiresAt === undefined || Date.parse(expiresAt) > nowMs;
-  if (!credits.options) return live(credits.nextExpiresAt) ? credits : undefined;
-  const options = credits.options.filter((option) => live(option.expiresAt));
-  const next = options.find((option) => option.creditId === credits.nextCreditId) ?? options[0];
-  if (!next) return undefined;
-  return {
-    availableCount: options.reduce((sum, option) => sum + option.availableCount, 0),
-    ...(next.expiresAt ? { nextExpiresAt: next.expiresAt } : {}),
-    nextCreditId: next.creditId,
-    options,
-  };
-}
 
 /**
  * Remembers the last credits Claude reported. When Claude cannot be asked, the remembered credits

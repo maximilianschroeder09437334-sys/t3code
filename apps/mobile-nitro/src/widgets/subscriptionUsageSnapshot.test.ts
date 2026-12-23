@@ -73,6 +73,61 @@ describe("subscriptionUsageSnapshot", () => {
     expect(JSON.stringify(snapshot)).not.toContain("alice@example.com");
   });
 
+  const codexSnapshot = (usageLimits: object) => {
+    const env = presentation({ driver: "codex", checkedAt: "", remainingUsedPercent: 0 });
+    Object.assign(env.serverConfig.providers[0]!, { usageLimits });
+    return buildSubscriptionUsageSnapshot(new Map([["env-1", env]]) as never, "t3nitro://usage");
+  };
+
+  it("counts by the oldest number, so a limit that reset since it was read ends the snapshot", () => {
+    const checkedAt = "2026-12-01T10:00:00.000Z";
+    const session = {
+      id: "primary",
+      kind: "session",
+      label: "Session",
+      usedPercent: 40,
+      resetsAt: "2026-12-01T12:00:00.000Z",
+    };
+    const weekly = {
+      id: "secondary",
+      kind: "weekly",
+      label: "Weekly",
+      usedPercent: 81,
+      observedAt: "2026-12-01T09:50:00.000Z",
+      resetsAt: "2026-12-01T09:55:00.000Z",
+    };
+    const snapshot = codexSnapshot({ checkedAt, windows: [session, weekly] });
+    expect(snapshot.checkedAt).toBe(Date.parse(weekly.observedAt));
+    expect(snapshot.providers[0]?.expiresAt).toBe(Date.parse(weekly.resetsAt));
+
+    const live = codexSnapshot({
+      checkedAt,
+      windows: [session, { ...weekly, resetsAt: "2026-12-04T10:00:00.000Z" }],
+    });
+    expect(live.providers[0]?.expiresAt).toBe(Date.parse(weekly.observedAt) + 15 * 60_000);
+  });
+
+  it("leaves out a limit that had already reset when it was read", () => {
+    const checkedAt = "2026-12-01T10:00:00.000Z";
+    const ended = {
+      id: "primary",
+      kind: "session",
+      label: "Session",
+      usedPercent: 40,
+      resetsAt: "2026-12-01T09:59:00.000Z",
+    };
+    const weekly = { id: "secondary", kind: "weekly", label: "Weekly", usedPercent: 81 };
+    expect(codexSnapshot({ checkedAt, windows: [ended, weekly] }).providers[0]).toMatchObject({
+      expiresAt: Date.parse(checkedAt) + 15 * 60_000,
+      totalWindows: 1,
+      windows: [{ kind: "weekly", remaining: 19 }],
+    });
+    expect(codexSnapshot({ checkedAt, windows: [ended] }).providers[0]).toMatchObject({
+      detail: "Open T3 to refresh",
+      windows: [],
+    });
+  });
+
   it("throttles refreshes per environment by WIDGET_REFRESH_INTERVAL", async () => {
     const refresh = vi.fn(async (_id: string) => undefined);
     const run = createWidgetRefresher(refresh);

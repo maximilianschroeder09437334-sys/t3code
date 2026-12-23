@@ -96,6 +96,23 @@ describe("offline sidebar usage fixture", () => {
     expect(html).toContain("75% stale");
     expect(html).toContain("60% stale");
   });
+  it("shows a limit that has reset since it was read as unknown, each marked by its own read time", () => {
+    const passed = {
+      ...weekly,
+      observedAt: "2026-09-03T11:00:00.000Z",
+      resetsAt: "2026-09-03T11:30:00.000Z",
+    };
+    setWindows([passed, session], "connected", {
+      availableCount: 2,
+      nextExpiresAt: "2026-09-03T11:50:00.000Z",
+    });
+    const html = renderToStaticMarkup(createElement(SidebarUsage));
+    expect(html).not.toContain("75%");
+    expect(html).toContain("Unknown stale");
+    expect(html).toContain("60%");
+    expect(html).not.toContain("60% stale");
+    expect(html).not.toContain("reset credits banked");
+  });
   it("hides the 5-hour bar when no 5-hour limit is running", () => {
     setWindows([weekly, { ...session, resetsAt: "2026-09-03T11:00:00.000Z" }]);
     const html = renderToStaticMarkup(createElement(SidebarUsage));

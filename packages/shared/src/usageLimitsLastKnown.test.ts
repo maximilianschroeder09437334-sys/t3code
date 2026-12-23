@@ -23,6 +23,7 @@ import {
   suggestedResetCredits,
   usableResetCredits,
   windowLeft,
+  withoutExpiredResetCredits,
 } from "./usageLimits.ts";
 import {
   collectLimitNotices,
@@ -234,5 +235,42 @@ describe("a reading older than a failed check", () => {
     expect(notices).toEqual([
       `Claude 1: Could not refresh limits. Showing the last known values from <${minutes(-20)}>.`,
     ]);
+  });
+});
+
+describe("withoutExpiredResetCredits", () => {
+  const credits = {
+    availableCount: 2,
+    nextCreditId: "weekly_a",
+    nextExpiresAt: "2026-09-23T00:00:00.000Z",
+    options: [
+      {
+        creditId: "weekly_a",
+        label: "Weekly reset",
+        description: "Refills your weekly limit.",
+        availableCount: 1,
+        expiresAt: "2026-09-23T00:00:00.000Z",
+      },
+      {
+        creditId: "fable_a",
+        label: "Fable reset",
+        description: "Refills your Fable allowance.",
+        availableCount: 1,
+        expiresAt: "2027-03-09T07:59:00.000Z",
+      },
+    ],
+  };
+
+  it("keeps live credits and drops the ones that expired", () => {
+    expect(withoutExpiredResetCredits(credits, Date.parse("2026-09-22T12:00:00Z"))).toEqual(
+      credits,
+    );
+    expect(withoutExpiredResetCredits(credits, Date.parse("2026-09-24T00:00:00Z"))).toEqual({
+      availableCount: 1,
+      nextCreditId: "fable_a",
+      nextExpiresAt: "2027-03-09T07:59:00.000Z",
+      options: [credits.options[1]],
+    });
+    expect(withoutExpiredResetCredits(credits, Date.parse("2028-01-01T00:00:00Z"))).toBeUndefined();
   });
 });

@@ -10,16 +10,17 @@ import {
   collectProviderUsageLimits,
   paceOf,
   paceRemainingPercent,
-  remainingPercent,
+  windowLeft,
 } from "@t3tools/shared/usageLimits";
-import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { formatDateMinute } from "@t3tools/shared/usageFormat";
+import { formatLimitLeft, lastKnownNotice, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
 import { useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
-import { useMessages } from "../../i18n/messages.ts";
+import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { OpenLink } from "../../ui/OpenLink.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -145,7 +146,11 @@ function AccountLimits(props: {
     ? account.displayName?.trim() ||
       (String(account.instanceId) !== String(account.driver) ? account.instanceId : driverLabel)
     : account.label;
+  const locale = useFormattingLocale();
   const notice = limitsNotice(account.limits, m);
+  const lastKnown = lastKnownNotice([account.limits], m, (at) =>
+    formatDateMinute(at, undefined, true, locale),
+  );
   const resetCreditInput =
     account.resetCreditInput ??
     (account.instanceId ? { instanceId: account.instanceId } : undefined);
@@ -180,6 +185,11 @@ function AccountLimits(props: {
           <WindowRow key={window.id} window={window} color={color} now={now} />
         ))
       )}
+      {lastKnown ? (
+        <Text fontSize={12} color={theme.tertiary} numberOfLines={0}>
+          {lastKnown}
+        </Text>
+      ) : null}
       {account.limits.externalUsage ? (
         <OpenLink url={account.limits.externalUsage.url} label={m(msg("Manage usage"))} />
       ) : null}
@@ -220,7 +230,8 @@ function WindowRow(props: {
   const { window, now } = props;
   const theme = useTheme();
   const m = useMessages();
-  const remaining = remainingPercent(window);
+  const left = windowLeft(window, now);
+  const remaining = left ?? 0;
 
   const timeLeft = paceRemainingPercent(window, now);
   const tick = paceTickFraction(timeLeft);
@@ -235,7 +246,7 @@ function WindowRow(props: {
           {window.label}
         </Text>
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-          {m(msg`${{ remaining }}% left`)}
+          {formatLimitLeft(left, m)}
         </Text>
       </View>
       <View layout={{ height: 12, justifyContent: "center" }}>

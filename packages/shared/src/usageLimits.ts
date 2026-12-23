@@ -47,6 +47,12 @@ export function windowReadAt(
   return window.observedAt ?? limits.checkedAt;
 }
 
+/** When the oldest of these numbers was read, in milliseconds; NaN if a time cannot be read. */
+export function oldestReadAt(limits: ServerProviderUsageLimits): number {
+  if (limits.windows.length === 0) return Date.parse(limits.checkedAt);
+  return Math.min(...limits.windows.map((window) => Date.parse(windowReadAt(limits, window))));
+}
+
 /** Whether a check failed after this window was read, so its number is only the last known one. */
 export function isLastKnownWindow(
   limits: Pick<ServerProviderUsageLimits, "checkedAt" | "failedAt">,

@@ -2,10 +2,12 @@ import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/prov
 import {
   collectLimitAccounts,
   collectLimitPools,
+  oldestReadAt,
   remainingPercent,
   type LimitAccount,
   type LimitPoolWindow,
   type LimitPresentations,
+  windowReadAt,
 } from "@t3tools/shared/usageLimits";
 import { type M, mSource, msg, plural, part } from "gt-react-native";
 
@@ -67,6 +69,8 @@ export interface SubscriptionUsageSnapshot {
     totalWindows: number;
   }>;
 }
+
+type KnownWindow = LimitPoolWindow & { readonly remainingPercent: number };
 
 // Snapshots expire after 15 minutes; suspended refresh requires a separate authenticated transport.
 const SNAPSHOT_MAX_AGE = 15 * 60_000;
@@ -136,17 +140,17 @@ function widgetAccounts(window: LimitPoolWindow, resolve: MessageResolver): Widg
     // expo-widgets cannot convert an explicit undefined into a Kotlin value.
     const account = { name, ...(color && { color }) };
     if (column.window === null) return account;
-    const checkedAt = Date.parse(column.account.limits.checkedAt);
+    const readAt = Date.parse(windowReadAt(column.account.limits, column.window));
     const resetsAt = column.window.resetsAt ? Date.parse(column.window.resetsAt) : NaN;
     // A reset at or before the observation already happened.
-    const reset = resetsAt > checkedAt;
+    const reset = resetsAt > readAt;
     return {
       ...account,
       remaining: remainingPercent(column.window),
       refill: reset ? column.refillPercent : 0,
       ...(reset && {
         resetsAt,
-        reset: clockLabel(resetsAt, checkedAt),
+        reset: clockLabel(resetsAt, readAt),
       }),
       ...(column.window.windowDurationMins && {
         durationMs: column.window.windowDurationMins * 60_000,
@@ -155,9 +159,13 @@ function widgetAccounts(window: LimitPoolWindow, resolve: MessageResolver): Widg
   });
 }
 
-// A reset at or before its account's observation already happened, so it cannot expire the snapshot.
-const isUpcoming = (reset: LimitPoolWindow["resets"][number]) =>
-  reset.at > Date.parse(reset.member.account.limits.checkedAt);
+// A limit that had already reset when it was read is unknown, and the widget shows only numbers.
+// A reset after the reading ends the snapshot instead.
+const isKnown = (window: LimitPoolWindow): window is KnownWindow =>
+  window.remainingPercent !== null &&
+  window.resets.every(
+    ({ at, member }) => at > Date.parse(windowReadAt(member.account.limits, member.window)),
+  );
 
 const resetTime = (at: number) =>
   new Date(at).toLocaleString(undefined, {
@@ -221,7 +229,7 @@ function subscriptionUsageProps(
   const pools = collectLimitPools(accounts, now);
   const checked = accounts
     .filter((account) => account.driver === "codex" || account.driver === "claudeAgent")
-    .map((account) => Date.parse(account.limits.checkedAt));
+    .map((account) => oldestReadAt(account.limits));
   return {
     checkedAt: checked.length > 0 && checked.every(Number.isFinite) ? Math.min(...checked) : 0,
     providers: (["codex", "claudeAgent"] as const)
@@ -243,17 +251,14 @@ function subscriptionUsageProps(
             expiresAt: 0,
             totalWindows: 0,
           };
-        const checkedAt = Math.min(...pool.accounts.map((a) => Date.parse(a.limits.checkedAt)));
+        const windows = pool.windows.filter(isKnown);
+        const readAt = Math.min(...pool.accounts.map((a) => oldestReadAt(a.limits)));
         const expiresAt = Math.min(
-          checkedAt + SNAPSHOT_MAX_AGE,
-          ...pool.windows.flatMap((window) =>
-            window.resets.filter(isUpcoming).map((reset) => reset.at),
-          ),
+          readAt + SNAPSHOT_MAX_AGE,
+          ...windows.flatMap((window) => window.resets.map((reset) => reset.at)),
         );
-        const fresh = Number.isFinite(expiresAt) && expiresAt > now;
-        const sortedWindows = [...pool.windows].sort(
-          (a, b) => a.remainingPercent - b.remainingPercent,
-        );
+        const fresh = windows.length > 0 && Number.isFinite(expiresAt) && expiresAt > now;
+        const sortedWindows = [...windows].sort((a, b) => a.remainingPercent - b.remainingPercent);
         const selectedWindows = [
           ...new Set([
             sortedWindows.find((window) => window.kind === "session"),
@@ -281,16 +286,14 @@ function subscriptionUsageProps(
                 )
               : resolve(msg("Subscription remaining")),
           expiresAt: fresh ? expiresAt : 0,
-          totalWindows: fresh ? pool.windows.length : 0,
+          totalWindows: fresh ? windows.length : 0,
           windows: fresh
             ? selectedWindows.map((window) => ({
                 kind: window.kind,
                 label: window.label,
                 remaining: Math.round(window.remainingPercent),
                 reset: window.resets[0]
-                  ? isUpcoming(window.resets[0])
-                    ? resolve(msg`Next reset ${{ time: resetTime(window.resets[0].at) }}`)
-                    : resolve(msg`Reset ${{ time: resetTime(window.resets[0].at) }}`)
+                  ? resolve(msg`Next reset ${{ time: resetTime(window.resets[0].at) }}`)
                   : resolve(msg("Reset time unavailable")),
                 accounts: widgetAccounts(window, resolve),
               }))
