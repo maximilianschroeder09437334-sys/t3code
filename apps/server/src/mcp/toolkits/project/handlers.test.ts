@@ -10,6 +10,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  type UsageBudgetStatus,
   type ModelSelection,
   type OrchestrationV2ThreadShell,
   type RuntimeMode,
@@ -31,6 +32,7 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
+import * as UsageBudgetService from "../../../usage/UsageBudgetService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -68,6 +70,7 @@ const clientLaunchHarness = (input: {
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
+  readonly budget?: UsageBudgetStatus;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
@@ -271,6 +274,10 @@ const clientLaunchHarness = (input: {
     layerWrappedProjects,
     layerWrappedManagedFolders,
     layerWrappedImport,
+    Layer.succeed(UsageBudgetService.UsageBudgetService, {
+      status: () =>
+        Effect.succeed({ budgets: [], ...(input.budget ? { thread: input.budget } : {}) }),
+    }),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "client:session-1",
@@ -1120,6 +1127,61 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
       const result = yield* call("t3_project_read", { projectId });
 
       expect(result.at(-1)?.result).toMatchObject({ id: projectId, autoPull: true });
+    }),
+  ),
+);
+
+it.effect("the usage budget tool hands an agent what is left, never what is used", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const budget: UsageBudgetStatus = {
+        key: "thread:thread:bot",
+        scope: "thread",
+        id: "thread:bot",
+        limitPercent: 20,
+        usedPercent: 15,
+        level: "ok",
+        provider: "claude",
+        costUsd: 3.5,
+        byProvider: [
+          { provider: "claude", usedPercent: 15 },
+          { provider: "codex", usedPercent: 25 },
+        ],
+        threadCount: 2,
+      };
+      const read = Effect.fn("readBudget")(function* (status: UsageBudgetStatus) {
+        const { call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched: [],
+          budget: status,
+          callerThread: liveThreadShell(ThreadId.make("thread:bot"), {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            activeRunId: RunId.make("run:bot"),
+          }),
+        });
+        const result = (yield* call("t3_usage_budget", {})).at(-1)?.result;
+        return (result as { readonly status: unknown }).status;
+      });
+      const { usedPercent: _used, byProvider: _byProvider, ...shared } = budget;
+
+      expect(yield* read(budget)).toEqual({
+        ...shared,
+        budgetLeftPercent: 25,
+        budgetLeftWeeklyPercent: 5,
+        byProvider: [
+          { provider: "claude", budgetLeftPercent: 25, budgetLeftWeeklyPercent: 5 },
+          { provider: "codex", budgetLeftPercent: 0, budgetLeftWeeklyPercent: 0 },
+        ],
+      });
+
+      // Without a budget nothing is left of one, so no percentage goes out.
+      const { limitPercent: _limit, level: _level, ...unbudgeted } = budget;
+      const { limitPercent: _sharedLimit, level: _sharedLevel, ...rest } = shared;
+      expect(yield* read(unbudgeted)).toEqual({
+        ...rest,
+        byProvider: [{ provider: "claude" }, { provider: "codex" }],
+      });
     }),
   ),
 );

@@ -1,7 +1,7 @@
 import { agentModelPolicy } from "../../../orchestration-v2/AgentModelPolicy.ts";
 import * as HookAutomation from "../../../hooks/HookAutomation.ts";
 import * as UsageBudgetService from "../../../usage/UsageBudgetService.ts";
-import { usageBudgetSummary } from "../../../usage/UsageBudgetNoticeText.ts";
+import { usageBudgetSummary, usageBudgetToolStatus } from "../../../usage/UsageBudgetNoticeText.ts";
 import {
   CommandId,
   type EnvironmentId,
@@ -1217,7 +1217,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         .status({ threadId: caller.id })
         .pipe(Effect.mapError(unavailable));
       if (thread === undefined) return yield* unavailable();
-      return { summary: usageBudgetSummary(thread), status: thread };
+      return { summary: usageBudgetSummary(thread), status: usageBudgetToolStatus(thread) };
     }),
   ),
   t3_hook_work: McpToolAccess.writesThreadScoped((input) =>
