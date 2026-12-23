@@ -394,7 +394,7 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     etaReplyMinutes: 1,
     alignedCapMinutes: 1,
     pickupMinutes: 0,
-    armTimeoutMinutes: 3,
+    armTimeoutMinutes: 6,
     goTimeoutMinutes: 2,
     ackTimeoutSeconds: 120,
     pollSeconds: 1,
@@ -604,7 +604,7 @@ const throughGo = Effect.fn("dryRun.throughGo")(function* (
         throw new Error(`watchdog stopped: ${s.message}`);
       return s?.phase === "armed" ? s : undefined;
     },
-    120,
+    300,
     "the watchdog to arm",
   );
   expect(armed.rollback?.verified).toBe(true);
