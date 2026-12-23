@@ -28,7 +28,6 @@ import type {
   ModelInfo as ClaudeModelInfo,
   Options as ClaudeQueryOptions,
   SlashCommand as ClaudeSlashCommand,
-  SDKControlGetUsageResponse,
   SDKUserMessage,
   SettingSource,
   SpawnOptions as ClaudeSpawnOptions,
@@ -62,6 +61,7 @@ import type { ProviderWorkspaceSnapshot } from "@t3tools/provider-core/server/dr
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import {
   type ClaudeScopedLimitNames,
+  type ClaudeUsageResponse,
   claudeUsageResponseToLimits,
   recordClaudeUsageResponse,
 } from "./claudeUsageLimits.ts";
@@ -311,6 +311,8 @@ function nonEmptyProbeString(value: unknown): string | undefined {
 
 export type ClaudeCapabilitiesProbe = {
   readonly email: string | undefined;
+  /** The name Claude Code reports for the signed-in workspace. */
+  readonly organization?: string | undefined;
   readonly workspaceId?: string | undefined;
   readonly subscriptionType: string | undefined;
   readonly tokenSource: string | undefined;
@@ -320,7 +322,7 @@ export type ClaudeCapabilitiesProbe = {
   readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
   readonly models?: ReadonlyArray<ClaudeModelInfo>;
   /** Undefined means get_usage failed; absent windows on success mean no subscription windows, as with API keys. */
-  readonly usage?: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
+  readonly usage?: ClaudeUsageResponse;
   readonly usageCheckedAt?: string;
   /** Each settings source's `maxEffortLevel` caps; Claude Code clamps every higher effort. */
   readonly effortCapSources?: ReadonlyArray<ClaudeEffortCapSource>;
@@ -674,6 +676,7 @@ const probeClaudeOnce = (
         const account = init.account as
           | {
               readonly email?: string;
+              readonly organization?: string;
               readonly subscriptionType?: string;
               readonly tokenSource?: string;
               readonly apiKeySource?: string;
@@ -682,6 +685,7 @@ const probeClaudeOnce = (
           | undefined;
         return {
           email: account?.email,
+          organization: account?.organization,
           subscriptionType: account?.subscriptionType,
           tokenSource: account?.tokenSource,
           apiKeySource: account?.apiKeySource,
@@ -708,24 +712,40 @@ const probeClaudeOnce = (
   );
 };
 
+/** Whether two reads name different accounts. A name only one of them gives says nothing. */
+function isOtherClaudeAccount(
+  left: Pick<ClaudeCapabilitiesProbe, "email" | "organization">,
+  right: Pick<ClaudeCapabilitiesProbe, "email" | "organization">,
+) {
+  const differs = (a: string | undefined, b: string | undefined) => {
+    const [first, second] = [a?.trim().toLowerCase(), b?.trim().toLowerCase()];
+    return Boolean(first && second && first !== second);
+  };
+  return differs(left.email, right.email) || differs(left.organization, right.organization);
+}
+
 /**
  * A `claude setup-token` token runs models but cannot read plan limits, so those are asked for
- * again with the stored sign-in. Only the limits come from that second answer.
+ * again with the stored sign-in. Only the limits and their time come from that second answer, and
+ * only while it is not known to be another account.
  */
 const probeClaudeCapabilities = (...args: Parameters<typeof probeClaudeOnce>) => {
   const [claudeSettings, environment = process.env, cwd] = args;
   return probeClaudeOnce(...args).pipe(
-    Effect.flatMap((capabilities) => {
+    Effect.flatMap((capabilities: ClaudeCapabilitiesProbe) => {
+      const ownUsage = capabilities.usage;
       const { CLAUDE_CODE_OAUTH_TOKEN: token, ...signInEnvironment } = environment;
-      if (!token?.trim() || capabilities.usage?.rate_limits_available !== false) {
+      if (!token?.trim() || ownUsage?.rate_limits_available !== false) {
         return Effect.succeed(capabilities);
       }
       return probeClaudeOnce(claudeSettings, signInEnvironment, cwd, "usageOnly").pipe(
-        Effect.map(({ usage }) =>
-          usage?.rate_limits_available && usage.rate_limits
-            ? { ...capabilities, usage }
-            : capabilities,
-        ),
+        Effect.map((signIn): ClaudeCapabilitiesProbe => {
+          const { usage, usageCheckedAt } = signIn;
+          if (!usage?.rate_limits_available || !usage.rate_limits) return capabilities;
+          return isOtherClaudeAccount(capabilities, signIn)
+            ? { ...capabilities, usage: { ...ownUsage, signInIsOtherAccount: true } }
+            : { ...capabilities, usage, ...(usageCheckedAt ? { usageCheckedAt } : {}) };
+        }),
         Effect.orElseSucceed(() => capabilities),
       );
     }),

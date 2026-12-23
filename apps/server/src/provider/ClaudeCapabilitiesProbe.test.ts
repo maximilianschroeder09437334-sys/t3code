@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- fs.rm retries in real time under the test clock
+import * as NodeFS from "node:fs";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ClaudeSettings,
@@ -39,6 +42,20 @@ function makeMachineSnapshot(slashCommands: ServerProvider["slashCommands"] = []
     skills: [],
   };
 }
+
+/** Windows refuses to delete a directory until the stopped CLI that ran in it has exited. */
+const makeTempDirectory = Effect.acquireRelease(
+  Effect.flatMap(FileSystem.FileSystem, (fileSystem) => fileSystem.makeTempDirectory()),
+  (directory) =>
+    Effect.promise(() =>
+      NodeFS.promises.rm(directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 50,
+      }),
+    ),
+);
 
 const writeFakeClaudeCli = Effect.fn("ClaudeCapabilitiesProbe.test.writeFakeClaudeCli")(function* (
   workspace: string,
@@ -137,8 +154,7 @@ it("drops strict MCP mode, and only that, next to an administrator's managed-mcp
 
 it.effect("reads plan limits from the stored sign-in when a long-lived token cannot", () =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const home = yield* fileSystem.makeTempDirectoryScoped();
+    const home = yield* makeTempDirectory;
     const binaryPath = yield* writeFakeClaudeCli(
       home,
       "claude-usage",
@@ -171,8 +187,7 @@ const readUsageWithToken = Effect.fn(function* (
     "tokenAccount" | "signInAccount" | "signInAskedAtPath"
   >,
 ) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const home = yield* fileSystem.makeTempDirectoryScoped();
+  const home = yield* makeTempDirectory;
   const binaryPath = yield* writeFakeClaudeCli(
     home,
     "claude-accounts",
@@ -217,7 +232,7 @@ it.live("takes the stored sign-in's limits and their time for the same or an unk
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const signInAskedAtPath = path.join(yield* fileSystem.makeTempDirectoryScoped(), "asked-at");
+    const signInAskedAtPath = path.join(yield* makeTempDirectory, "asked-at");
     const signInAccount = { email: "a@example.test", organization: "Team A" };
     const same = yield* readUsageWithToken({
       tokenAccount: { email: " A@Example.test ", organization: "Team A" },
@@ -237,8 +252,7 @@ it.live("takes the stored sign-in's limits and their time for the same or an unk
 
 it.effect("keeps the machine's slash commands while a workspace probe fails", () =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const workspace = yield* makeTempDirectory;
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
       "claude-timeout",
@@ -261,8 +275,7 @@ it.effect("keeps the machine's slash commands while a workspace probe fails", ()
 it.effect("keeps slash commands whose argument hint Claude Code sends as an array", () =>
   Effect.gen(function* () {
     // Claude Code 2.1.80 sends a plugin's unquoted `argument-hint: [setup|restore|status]` this way.
-    const fileSystem = yield* FileSystem.FileSystem;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const workspace = yield* makeTempDirectory;
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
       "claude-array-hint",
@@ -297,7 +310,7 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const workspace = yield* makeTempDirectory;
     const capturePath = path.join(workspace, "capture.json");
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
@@ -339,7 +352,7 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
 
 it.effect("keeps the launch --settings endpoint when Claude Code cannot report its settings", () =>
   Effect.gen(function* () {
-    const workspace = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const workspace = yield* makeTempDirectory;
     const launchArgs = `--settings '${JSON.stringify({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:1" } })}'`;
     const probeWith = Effect.fn("ClaudeCapabilitiesProbe.test.probeWith")(function* (
       name: string,
