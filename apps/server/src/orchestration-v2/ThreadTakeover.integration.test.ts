@@ -5293,7 +5293,7 @@ it.layer(layerAutoTest)("an accepted steer follows its thread's handoff", (it) =
       }),
   );
 
-  it.effect("a declined steer waits while the successor has more access than its thread", () =>
+  it.effect("a declined steer the successor's access refuses ends with one notice", () =>
     Effect.gen(function* () {
       const { predecessor, successor, messageId, deliver } = yield* setupDeclinedSteer("mv-access");
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -5304,18 +5304,38 @@ it.layer(layerAutoTest)("an accepted steer follows its thread's handoff", (it) =
           threadId,
           runtimeMode: "approval-required",
         });
+      const assertRefusedOnce = Effect.gen(function* () {
+        const { copies, runs, ownRuns, item, notices } = yield* steerOutcome(
+          predecessor,
+          successor,
+          messageId,
+        );
+        assert.lengthOf(copies, 0, "it never runs with more access");
+        assert.lengthOf([...runs, ...ownRuns], 0);
+        assert.equal(item.status, "cancelled", "it is no longer waiting");
+        const text = "The steer of mv-access";
+        const told = (list: ReadonlyArray<string>) => list.filter((line) => line.includes(text));
+        assert.lengthOf(told(notices), 1, "the old thread says so once");
+        const shown = (yield* orchestrator.getThreadProjection(successor)).turnItems.flatMap(
+          (entry) => (entry.type === "system_notice" ? [entry.message] : []),
+        );
+        assert.lengthOf(told(shown), 1, "the thread the person works in says so once");
+      });
       yield* restrict(predecessor);
-      const refused = yield* autoLogged("Superseded steer not moved");
-      yield* deliver.pipe(Effect.exit);
-      assert.isTrue(yield* refused, "the move is refused");
-      const waiting = yield* steerOutcome(predecessor, successor, messageId);
-      assert.lengthOf(waiting.copies, 0, "it never runs with more access");
-      assert.equal(waiting.item.status, "pending", "it stays unread where it was sent");
-      yield* restrict(successor);
       const handled = yield* steerHandled(predecessor, messageId);
+      yield* deliver.pipe(Effect.exit);
+      assert.isTrue(Option.isSome(yield* handled), "refused for good");
+      yield* assertRefusedOnce;
+      const settled = yield* awaitStoredEvent(
+        (event) => event.type === "thread.settled" && event.threadId === predecessor,
+      );
       yield* endChildRun(predecessor);
-      assert.isTrue(Option.isSome(yield* handled), "it moves once the access allows it");
-      yield* assertMovedOnce(predecessor, successor, messageId);
+      assert.isTrue(Option.isSome(yield* settled), "the old thread settles");
+      // Neither a repeated delivery, nor lower access, nor a restart sends or tells it again.
+      yield* deliver.pipe(Effect.exit);
+      yield* restrict(successor);
+      yield* orchestrator.recoverDelegatedTasks;
+      yield* assertRefusedOnce;
     }),
   );
 

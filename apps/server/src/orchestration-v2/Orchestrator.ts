@@ -24936,6 +24936,71 @@ ${message.text}`,
     return false;
   });
   /**
+   * Tells the person that a newer thread with more access did not get their message, quoting it: on
+   * the old thread, and under the newer thread's latest run, where they work once the old one settles.
+   */
+  const refusedMoveNotices = Effect.fn("Orchestrator.refusedMoveNotices")(function* (input: {
+    readonly key: string;
+    readonly source: OrchestrationV2AppThread;
+    readonly sourceRunId: RunId;
+    readonly successor: OrchestrationV2AppThread;
+    readonly text: string;
+  }) {
+    const { key, source, sourceRunId, successor, text } = input;
+    const { runs } = yield* projectionStore.getThreadRecords(successor.id, ["runs"], {
+      runStatuses: ["running"],
+      includeLatestRun: true,
+    });
+    const latestRun = runs.reduce<OrchestrationV2Run | undefined>(
+      (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+      undefined,
+    );
+    const now = yield* DateTime.now;
+    const notice = (threadId: ThreadId, runId: RunId, message: string) =>
+      makeSystemEvent({
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: {
+          id: idAllocator.derive.runSignalTurnItem({ runId, signal: `refused-move:${key}` }),
+          threadId,
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          // EventSink allocates the real position, after the run's existing items.
+          ordinal: 0,
+          type: "system_notice",
+          level: "warning",
+          status: "completed",
+          title: "Message not sent to the newer thread",
+          message,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        },
+      });
+    return [
+      yield* notice(
+        source.id,
+        sourceRunId,
+        `The newer thread "${successor.title}" has more access than this one, so your message was not sent there. Open the newer thread, check its permission mode and send it there: "${text}"`,
+      ),
+      ...(latestRun === undefined
+        ? []
+        : [
+            yield* notice(
+              successor.id,
+              latestRun.id,
+              `Your message in the older thread "${source.title}" was not sent here, because this thread has more access. Check the permission mode and send it here if you still want it: "${text}"`,
+            ),
+          ]),
+    ];
+  });
+  /**
    * Sends one unread steer of a handed-off thread to the live end of its chain. The successor's
    * message and this thread's handled copy are one commit, so any number of tries deliver it once.
    */
@@ -24966,8 +25031,6 @@ ${message.text}`,
       dispatchMode: { type: "queue_after_active" },
       createdBy: message.createdBy,
       creationSource: message.creationSource,
-      // A successor with more access refuses, and the message stays unread here for a later try.
-      composerRuntimeMode: (yield* projectionStore.getThread(threadId)).runtimeMode,
     } as const;
     const changed = new OrchestratorCommandRejectedError({
       commandId: command.commandId,
@@ -25027,11 +25090,41 @@ ${message.text}`,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
       } as const;
+      const handled = yield* makeSystemEvent({
+        ...shared,
+        payload: { ...item, status: "cancelled", completedAt: now, updatedAt: now },
+      });
+      const source = yield* projectionStore.getThread(threadId);
+      const live = yield* projectionStore.getThread(successor.id);
+      // The message must not run with more access than its sender chose, and waiting for a mode
+      // change would leave it unread for good. So the person is told once and decides.
+      if (isRuntimeModeAbove(live.runtimeMode, source.runtimeMode)) {
+        yield* eventSink
+          .commitCommand({
+            commandId: command.commandId,
+            threadId,
+            commandType: command.type,
+            acceptedAt: now,
+            events: [
+              handled,
+              ...(yield* refusedMoveNotices({
+                key: messageId,
+                source,
+                sourceRunId: runId,
+                successor: live,
+                text: message.text,
+              })),
+            ],
+            effects: [],
+            expectedThreadSequences: predecessors,
+          })
+          .pipe(
+            Effect.mapError((cause) => (isThreadSequenceConflict(cause.cause) ? changed : cause)),
+          );
+        return "refused" as const;
+      }
       const predecessorEvents = [
-        yield* makeSystemEvent({
-          ...shared,
-          payload: { ...item, status: "cancelled", completedAt: now, updatedAt: now },
-        }),
+        handled,
         yield* makeSystemEvent({
           ...shared,
           payload: {
@@ -25057,7 +25150,10 @@ ${message.text}`,
           },
         }),
       ];
-      yield* dispatchWithReceiptEffect(command).pipe(
+      yield* dispatchWithReceiptEffect({
+        ...command,
+        composerRuntimeMode: source.runtimeMode,
+      }).pipe(
         Effect.provideService(ComposerRoute, {
           commandId: command.commandId,
           predecessors,
@@ -25091,12 +25187,17 @@ ${message.text}`,
         }),
       );
     if (outcome !== "waiting") undeliveredSteers.delete(messageId);
-    if (outcome === "moved")
-      yield* Effect.logInfo("Superseded steer moved to the successor", {
-        threadId,
-        successorThreadId: successor.id,
-        messageId,
-      });
+    if (outcome === "moved" || outcome === "refused")
+      yield* Effect.logInfo(
+        outcome === "moved"
+          ? "Superseded steer moved to the successor"
+          : "Superseded steer refused: the successor has more access",
+        {
+          threadId,
+          successorThreadId: successor.id,
+          messageId,
+        },
+      );
     return outcome;
   });
   /** Moves a handed-off thread's unread steers, in order. Returns whether one is still to move. */
@@ -25117,7 +25218,7 @@ ${message.text}`,
           : [],
       );
     let left = false;
-    let moved = false;
+    let handled = false;
     failedSteerMoves.delete(threadId);
     for (const messageId of messageIds) {
       const outcome = yield* moveSteerToSuccessor(threadId, messageId).pipe(
@@ -25127,7 +25228,7 @@ ${message.text}`,
           ),
         ),
       );
-      if (outcome === "moved") moved = true;
+      if (outcome === "moved" || outcome === "refused") handled = true;
       if (outcome === "waiting") left = true;
       if (outcome === "failed") {
         // Later ones stay behind it.
@@ -25137,7 +25238,7 @@ ${message.text}`,
       }
     }
     // A parent waits for its child's unread steer, and no run of the child ends after the move.
-    if (moved) yield* parentUpdates.run(threadId, updateDelegatedParentTask(threadId));
+    if (handled) yield* parentUpdates.run(threadId, updateDelegatedParentTask(threadId));
     return left;
   });
   const settleSuperseded = Effect.fn("Orchestrator.settleSuperseded")(function* (
