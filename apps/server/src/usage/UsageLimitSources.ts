@@ -12,6 +12,7 @@ import {
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
+import { lastKnownUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import { hubRoutes, windowLimitsModel } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -114,7 +115,11 @@ function keepLastGoodReadings(
         );
         if (!last || last.usageLimits.unavailable) return account;
         // Only the reading is lent; an unread model list stays unknown.
-        return { ...last, models: account.models };
+        return {
+          ...last,
+          models: account.models,
+          usageLimits: lastKnownUsageLimits(last.usageLimits, account.usageLimits.checkedAt),
+        };
       }),
     };
   });

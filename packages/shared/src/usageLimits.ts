@@ -39,6 +39,25 @@ export function planUsageWindows(
     : windows;
 }
 
+/** When this window was read; a window a sparse update kept is older than its snapshot. */
+export function windowReadAt(
+  limits: Pick<ServerProviderUsageLimits, "checkedAt">,
+  window: Pick<ServerProviderUsageWindow, "observedAt">,
+): string {
+  return window.observedAt ?? limits.checkedAt;
+}
+
+/** Whether a check failed after this window was read, so its number is only the last known one. */
+export function isLastKnownWindow(
+  limits: Pick<ServerProviderUsageLimits, "checkedAt" | "failedAt">,
+  window: Pick<ServerProviderUsageWindow, "observedAt">,
+): boolean {
+  return (
+    limits.failedAt !== undefined &&
+    Date.parse(windowReadAt(limits, window)) <= Date.parse(limits.failedAt)
+  );
+}
+
 const SCOPED_WINDOW_PREFIX = "seven_day_";
 const scopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 

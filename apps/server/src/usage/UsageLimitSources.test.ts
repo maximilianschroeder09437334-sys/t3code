@@ -695,6 +695,85 @@ it.effect(
   },
 );
 
+it.effect("marks a reading it keeps for a refused account as last known", () => {
+  let refused = false;
+  const client = HttpClient.make((request) =>
+    Effect.sync(() =>
+      HttpClientResponse.fromWeb(
+        request,
+        Response.json(
+          new URL(request.url).pathname.endsWith("/auth-files")
+            ? {
+                files: [
+                  {
+                    id: "first.json",
+                    auth_index: "a",
+                    provider: "codex",
+                    email: "first@example.com",
+                    id_token: { chatgpt_account_id: "account-a" },
+                  },
+                ],
+              }
+            : refused
+              ? { status_code: 401, body: "{}" }
+              : {
+                  status_code: 200,
+                  body: JSON.stringify({
+                    plan_type: "pro",
+                    rate_limit: {
+                      secondary_window: {
+                        used_percent: 35,
+                        reset_at: 4070908800,
+                        limit_window_seconds: 604800,
+                      },
+                    },
+                  }),
+                },
+        ),
+      ),
+    ),
+  );
+  const usageLimitSources = {
+    [UsageLimitSourceId.make("hub")]: {
+      kind: "cliproxy" as const,
+      url: "http://hub.test:8317",
+      managementKey: "management-secret",
+      enabled: true,
+    },
+  };
+  return Effect.gen(function* () {
+    yield* TestClock.setTime(NOW);
+    yield* Effect.gen(function* () {
+      const sources = yield* UsageLimitSources.make;
+      const emissions = yield* Queue.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>();
+      yield* sources.streamChanges.pipe(
+        Stream.filter((snapshot) => snapshot.length > 0),
+        Stream.runForEach((snapshot) => Queue.offer(emissions, snapshot)),
+        Effect.forkScoped,
+      );
+      // The startup read has to be over before the hub starts refusing.
+      const good = (yield* Queue.take(emissions))[0]?.accounts[0]?.usageLimits;
+      expect(good?.windows[0]?.usedPercent).toBe(35);
+      expect(good?.failedAt).toBeUndefined();
+
+      refused = true;
+      yield* TestClock.adjust("1 minute");
+      yield* sources.refresh;
+      const kept = (yield* sources.current)[0]?.accounts[0]?.usageLimits;
+      expect(kept).toMatchObject({
+        checkedAt: good?.checkedAt,
+        windows: good?.windows,
+        failedAt: DateTime.formatIso(DateTime.makeUnsafe(NOW + 60_000)),
+      });
+
+      refused = false;
+      yield* TestClock.adjust("1 minute");
+      yield* sources.refresh;
+      expect((yield* sources.current)[0]?.accounts[0]?.usageLimits.failedAt).toBeUndefined();
+    }).pipe(Effect.provide(layerUsageTestEnv({ usageLimitSources }, client)));
+  });
+});
+
 it.effect(
   "subscribes to settings changes before the initial getSettings read so edits in flight are not missed",
   () => {
