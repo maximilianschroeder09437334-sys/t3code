@@ -146,6 +146,8 @@ export const WatchdogStatus = Schema.Struct({
   targetVersion: Schema.String,
   message: Schema.String,
   updatedAt: Schema.String,
+  /** With `health_check`: how long the watchdog waits for the ack, more than planned for a big database. */
+  ackWithinSeconds: Schema.optionalKey(Schema.Number),
   rollback: Schema.optionalKey(
     Schema.Struct({
       installerPath: Schema.String,

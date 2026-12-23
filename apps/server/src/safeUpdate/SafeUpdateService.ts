@@ -183,9 +183,9 @@ const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
 /** A time another process wrote; undefined when it is not one. */
 const millisOf = (text: string) =>
   Option.getOrUndefined(Option.map(DateTime.make(text), DateTime.toEpochMillis));
-// An estimate: past `ackTimeoutSeconds` the watchdog can need about 150 s to prove that T3 stays up
-// and 75 s to close it for a rollback, plus the launch. Slow calls, a sleeping PC or a changed clock
-// make it later, so this only says when the server starts to claim the decision, never that it may
+// An estimate: past its wait for the ack (`ackWithinSeconds`, else `ackTimeoutSeconds`) the watchdog
+// can need about 150 s to prove that T3 stays up and 75 s to close it for a rollback. A sleeping PC
+// makes it later, so this only says when the server starts to claim the decision, never that it may
 // accept. Earlier would take a rollback away from a watchdog that still needs it.
 const ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS = 240;
 /** A lock older than this was left by a watchdog that died; keepalive.ps1 uses the same hour. */
@@ -224,7 +224,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const runningVersion = options?.runningVersion ?? packageJson.version;
   const boot = NodeCrypto.randomUUID();
   const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
-  const rollbackWindowSeconds = limits.ackTimeoutSeconds + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS;
+  /** Only ever grows: a status that cannot be read for a moment must not end the watchdog's turn. */
+  const rollbackWindow = yield* Ref.make(
+    limits.ackTimeoutSeconds + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS,
+  );
   /** How often `whyRefusing` looked and how often it failed to claim. */
   const looks = yield* Ref.make(0);
   const failedClaims = yield* Ref.make(0);
@@ -308,10 +311,16 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         if (status.value.outcome !== "pending") return null;
         if (intent === undefined && status.value.targetVersion !== runningVersion) return null;
         // Written right before the new version is started, so it is the earlier, exact start.
-        if (status.value.phase === "health_check")
+        if (status.value.phase === "health_check") {
           windowFrom = Math.min(windowFrom, millisOf(status.value.updatedAt) ?? windowFrom);
+          const ackWithin = status.value.ackWithinSeconds ?? 0;
+          yield* Ref.update(rollbackWindow, (seconds) =>
+            Math.max(seconds, ackWithin + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS),
+          );
+        }
       }
     }
+    const rollbackWindowSeconds = yield* Ref.get(rollbackWindow);
     const paths = yield* files();
     // Written before T3 is closed and removed when the watchdog ends.
     const locked = yield* fs.exists(paths.lock).pipe(Effect.orElseSucceed(() => true));

@@ -1484,6 +1484,24 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
+    it.effect("leaves a watchdog that waits longer for a big database its turn", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched, second } = yield* restartUnconfirmed(h);
+        const ackWithinSeconds = 1200;
+        yield* h.writeStatus(intentId, { ...launched, ackWithinSeconds });
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS + 60));
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        // Not even when the status cannot be read for a moment.
+        yield* h.breakStatus(intentId);
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        // The watchdog's wait and what it needs after that are over: nobody else will decide.
+        yield* TestClock.adjust(Duration.seconds(ackWithinSeconds + 240 - ROLLBACK_WINDOW_SECONDS));
+        expect(yield* second.service.holdForVerdict).toBe(false);
+      }),
+    );
+
     it.effect("refuses commands exactly while the watchdog can roll back", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER)]);
