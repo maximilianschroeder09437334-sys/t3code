@@ -24,6 +24,14 @@ function forkTarballPatches(patchedDependencies) {
 
 module.exports = {
   hooks: {
+    // Each @cursor/sdk-<platform> package offers its private `rg` as a command. Windows installs
+    // also get the Linux package, pnpm links that one into node_modules/.bin, and Windows answers
+    // it with a "Select an app to open 'rg'" window. The SDK finds `rg` by path, so link none.
+    // Applies on every platform: the lockfile records which packages have commands.
+    readPackage(pkg) {
+      if (pkg.name?.startsWith("@cursor/sdk-")) delete pkg.bin;
+      return pkg;
+    },
     updateConfig(config) {
       const forkPatches = forkTarballPatches(config.patchedDependencies);
       if (forkPatches.length > 0) {
