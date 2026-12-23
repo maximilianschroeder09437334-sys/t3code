@@ -13,6 +13,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  type UserInputAttachments,
   ChatAttachmentId,
   type ModelSelection,
   NodeId,
@@ -4295,6 +4296,169 @@ it.layer(layerAutoTest)("a superseded predecessor's open requests move to its su
       assert.equal(second.notices.length, 1);
       assert.deepEqual(second.request.resolvedAt, first.request.resolvedAt);
     }),
+  );
+
+  /** A phone that still shows P's question answers it; `device` is one tap, retried under its id. */
+  const answerOn = (
+    threadId: ThreadId,
+    requestId: string,
+    device: string,
+    answer: string,
+    files: UserInputAttachments[string] = [],
+  ) =>
+    ThreadMessageIntake.dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make(`${requestId}-${device}`),
+        threadId,
+        requestId: RuntimeRequestId.make(requestId),
+        answers: { target: answer },
+        ...(files.length === 0 ? {} : { attachmentsByQuestionId: { target: [...files] } }),
+        createdBy: "user",
+        creationSource: "mobile",
+      },
+      { managesProviders: true, followsRedirects: false },
+    );
+  /** The person's answers to P's questions that `threadId` received, and the runs they got. */
+  const answersOn = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { messages, runs } = yield* orchestrator.getThreadProjection(threadId);
+      const answers = messages.filter((message) =>
+        message.id.startsWith("message:superseded-answer:"),
+      );
+      return {
+        answers,
+        runs: runs.filter((run) => answers.some((message) => message.id === run.userMessageId)),
+      };
+    });
+
+  it.effect("an answer from a phone that missed the handoff reaches the successor once", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans1-p");
+      const { successor } = yield* setupAuto("ans1", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "ans1-question", "user_input");
+      assert.isTrue(yield* moved);
+      yield* endChildRun(successor);
+      const sent = yield* answerOn(predecessor, "ans1-question", "phone", "Staging").pipe(
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isSuccess(sent), `the phone's answer is taken: ${sent}`);
+      yield* answerOn(predecessor, "ans1-question", "phone", "Staging");
+      const { answers, runs } = yield* answersOn(successor);
+      assert.lengthOf(answers, 1);
+      assert.lengthOf(runs, 1, "the successor reads it in one turn");
+      assert.equal(answers[0]!.createdBy, "user");
+      assert.include(answers[0]!.text, "Deploy to staging or production?\nStaging");
+      const second = yield* answerOn(predecessor, "ans1-question", "tablet", "Production").pipe(
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(second), "a second device is told it was answered");
+      assert.lengthOf((yield* answersOn(successor)).answers, 1);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a late answer brings its file along, once", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans4-p");
+      const { successor } = yield* setupAuto("ans4", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "ans4-question", "user_input");
+      assert.isTrue(yield* moved);
+      yield* endChildRun(successor);
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const id = ChatAttachmentId.make(createPendingAttachmentId()!);
+      yield* fs.writeFile(`${config.attachmentsDir}/${id}.png`, new Uint8Array([1, 2, 3]));
+      const before = (yield* fs.readDirectory(config.attachmentsDir)).length;
+      const answer = answerOn(predecessor, "ans4-question", "phone", "Staging", [
+        { type: "image", id, name: "test.png", mimeType: "image/png", sizeBytes: 3 },
+      ]);
+      yield* answer;
+      yield* answer;
+      const { answers } = yield* answersOn(successor);
+      assert.lengthOf(answers, 1);
+      const file = answers[0]!.attachments[0]!;
+      assert.isTrue(yield* fs.exists(`${config.attachmentsDir}/${file.id}.png`));
+      assert.notInclude(
+        answers[0]!.text,
+        "test.png",
+        "the file is attached, not named in the text",
+      );
+      assert.lengthOf(yield* fs.readDirectory(config.attachmentsDir), before + 1, "no spare copy");
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a question answered before the handoff still refuses a second answer", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans5-p");
+      yield* setupAuto("ans5", { child: false, launched: false });
+      yield* openRequestOn(predecessor, "ans5-question", "user_input");
+      yield* answerOn(predecessor, "ans5-question", "phone", "Staging");
+      const successor = ThreadId.make("ans5-s2");
+      yield* seedThread({
+        threadId: successor,
+        projectId: ProjectId.make("ans5-project"),
+        launchedBy: predecessor,
+        succeeds: predecessor,
+      });
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor);
+      const second = yield* answerOn(predecessor, "ans5-question", "tablet", "Production").pipe(
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(second));
+      assert.lengthOf((yield* answersOn(successor)).answers, 0);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a late answer follows a second handoff to the live thread", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans2-p");
+      const { successor } = yield* setupAuto("ans2", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "ans2-question", "user_input");
+      assert.isTrue(yield* moved);
+      const last = ThreadId.make("ans2-s2");
+      yield* seedThread({
+        threadId: last,
+        projectId: ProjectId.make("ans2-project"),
+        launchedBy: successor,
+        succeeds: successor,
+      });
+      yield* answerOn(predecessor, "ans2-question", "phone", "Staging");
+      assert.lengthOf((yield* answersOn(last)).answers, 1);
+      assert.lengthOf((yield* answersOn(successor)).answers, 0);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a late answer is refused, not lost, when the successor has more access", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans3-p");
+      const { successor } = yield* setupAuto("ans3", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "ans3-question", "user_input");
+      assert.isTrue(yield* moved);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.runtime-mode.set",
+        commandId: CommandId.make("ans3-restrict"),
+        threadId: predecessor,
+        runtimeMode: "approval-required",
+      });
+      const refused = yield* answerOn(predecessor, "ans3-question", "phone", "Staging").pipe(
+        Effect.flip,
+      );
+      assert.match(userFacingDispatchErrorMessage(refused) ?? "", /more access than you chose/);
+      yield* answerOn(predecessor, "ans3-question", "phone", "Staging").pipe(Effect.flip);
+      assert.lengthOf((yield* answersOn(successor)).answers, 0, "it never runs with more access");
+      for (const threadId of [predecessor, successor]) {
+        const told = (yield* orchestrator.getThreadProjection(threadId)).turnItems.filter(
+          (item) => item.type === "system_notice" && item.message.includes("Staging"),
+        );
+        assert.lengthOf(told, 1, `${threadId} quotes the answer once`);
+      }
+    }).pipe(Effect.provide(layerComposerReplies)),
   );
 
   it.effect("an approval is declined once with the reason and shown with its command", () =>
