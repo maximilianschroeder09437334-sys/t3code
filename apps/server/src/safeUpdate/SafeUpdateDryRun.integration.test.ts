@@ -116,6 +116,27 @@ const readJson = <T>(file: string): T | undefined => {
     return undefined;
   }
 };
+/**
+ * The Scheduled Task does not inherit this process's environment, so the launcher itself is told to
+ * write its toast to a file and to post no alert on the real board.
+ */
+const muteLauncher = (launcher: string, toastFile: string) => {
+  let script = NodeFS.readFileSync(launcher, "utf8");
+  for (const [from, to] of [
+    [
+      "$ErrorActionPreference = 'Stop'",
+      `$ErrorActionPreference = 'Stop'\n$env:T3_UPDATE_TOAST_XML_FILE = '${toastFile.replace(/'/g, "''")}'`,
+    ],
+    [
+      "& $WatchdogScript -PlanFile $PlanFile",
+      "& $WatchdogScript -PlanFile $PlanFile -BoardScript ''",
+    ],
+  ] as const) {
+    if (script.split(from).length !== 2) throw new Error(`launcher changed, not muted: ${from}`);
+    script = script.replace(from, () => to);
+  }
+  NodeFS.writeFileSync(launcher, script);
+};
 const freePort = () =>
   new Promise<number>((resolve, reject) => {
     const server = NodeNet.createServer();
@@ -337,7 +358,15 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
   // Never fall back to the live install dir: every update here names the temp install.
   const host = Layer.succeed(
     SafeUpdateService.SafeUpdateHost,
-    SafeUpdateService.SafeUpdateHost.of({ ...realHost, defaultInstallDir: Option.none() }),
+    SafeUpdateService.SafeUpdateHost.of({
+      ...realHost,
+      defaultInstallDir: Option.none(),
+      launchWatchdog: (input) =>
+        Effect.suspend(() => {
+          muteLauncher(input.scriptFile, NodePath.join(tmp, "toast.xml"));
+          return realHost.launchWatchdog(input);
+        }),
+    }),
   );
   const config = ServerConfig.layerTest(SERVER_DIR, dirs.base);
   // Built here so its database stays open for as long as the test runs.
