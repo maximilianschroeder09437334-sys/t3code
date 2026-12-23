@@ -125,7 +125,9 @@ export function resetCreditsNote(
   credits: ServerProviderResetCredits,
   resolve: M = mSource,
 ): string | null {
-  return credits.stale ? resolve(msg("Last known. Could not refresh just now; retrying.")) : null;
+  return credits.stale
+    ? resolve(msg("Could not refresh just now. This is the last known number; T3 will try again."))
+    : null;
 }
 
 /** @public */

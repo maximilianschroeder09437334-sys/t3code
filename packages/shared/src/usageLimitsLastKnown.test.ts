@@ -194,7 +194,7 @@ describe("reset credits that cannot be used now", () => {
     expect(choices({ availableCount: 2, nextExpiresAt: minutes(-1) })).toEqual([0]);
     expect(choices(liveCredit)).toEqual([1]);
     expect(resetCreditsNote(liveCredit)).toBeNull();
-    expect(resetCreditsNote(stale)).toContain("Last known");
+    expect(resetCreditsNote(stale)).toContain("last known number");
   });
 });
 

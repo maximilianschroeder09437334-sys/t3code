@@ -11588,7 +11588,7 @@
   "783fe8721ae775b4": ["Verbindung fehlgeschlagen. Grund: ", ["error"]],
   "78506b3d25672be9": "Anbieterstatus nicht verfügbar. Öffne Einstellungen -> Versionskontrolle & Issues und suche erneut.",
   "7853bd9e23f25bb6": "Gesamt",
-  "bda7edc3e4895601": "Was ein volles Zeitfenster fasst, als Kosten zu API-Preisen. Modelle zählen nach ihrem API-Preis.",
+  "46bddafc2bf63b44": "Eine Schätzung, was es zu API-Preisen kosten würde, dein volles Limit zwischen zwei Zurücksetzungen zu nutzen. Du bezahlst das nicht.",
   "785d723afe13e35d": "Nach Updates suchen",
   "7862e9408c2e2094": "Das Relay hat die Verbindungsanfrage der Umgebung abgelehnt.",
   "7863022caf672849": [
@@ -17748,7 +17748,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Zuletzt bekannt. Aktualisierung gerade nicht möglich; neuer Versuch läuft.",
+  "0b20e5b915eba75e": "Aktualisierung gerade nicht möglich. Dies ist der letzte bekannte Wert; T3 versucht es erneut.",
   "b7d70c86cfb1f2b3": ["Dunklen Modus von ", ["label"], " verwenden"],
   "b7d923328bbaa631": ["Ansicht zum Panel hinzufügen (", ["shortcut"], ")"],
   "b7dfcbdfda54b4e4": "Klicken, um die E-Mail anzuzeigen",
@@ -21109,7 +21109,7 @@
   "d9bbb9ad8b910a4f": "Deine nächste Nachricht startet den Agenten neu. Diese Unterhaltung bleibt erhalten.",
   "d9c5d3ae6fcaebdd": "Es wurde kein Grund aufgezeichnet. Die Details stehen im Update-Protokoll.",
   "07d565ccc97bb7ce": ["Update abgebrochen, weiterhin auf ", ["version"], ": nichts verloren"],
-  "8d83b4cec355fa0f": "T3 lief mit der vorherigen Version weiter.",
+  "2702d60af0d6c61f": "T3 lief die ganze Zeit weiter. Es wurde nichts installiert.",
   "d9d03bb9f1e156ab": [["label"], " Konto"],
   "d9d8a9c7240fe119": ["Hinweise aktiviert für ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " von ", ["total"], " warten auf Aktion"],

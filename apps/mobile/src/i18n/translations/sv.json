@@ -7103,7 +7103,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Senast känt. Det gick inte att uppdatera just nu; försöker igen.",
+  "0b20e5b915eba75e": "Det gick inte att uppdatera just nu. Det här är det senast kända värdet; T3 försöker igen.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -12731,6 +12731,7 @@
   "d9bd02973d2041d5": ["Återställdes ", ["date"], "."],
   "d9c09b63603efb6d": ["Basgren: ", ["branch"]],
   "d9c5d3ae6fcaebdd": "Ingen orsak registrerades. Detaljerna finns i uppdateringsloggen.",
+  "2702d60af0d6c61f": "T3 var igång hela tiden. Inget installerades.",
   "d9c969ed5c516772": "Annan trådbunden",
   "d9d985895fec59a3": "Dina Claude-inställningar stänger av autoläget.",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

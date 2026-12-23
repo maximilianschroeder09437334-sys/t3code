@@ -78,7 +78,9 @@ export function UpdateFailedNotice() {
             ? detail === undefined || detail === ""
               ? gt`No reason was recorded. The update log has the details.`
               : detail
-            : gt`T3 kept running the previous version.`
+            : failed.notice === "cancelled"
+              ? gt`T3 kept running the whole time. Nothing was installed.`
+              : gt`T3 kept running the previous version.`
         }
         tone={failed.notice === "cancelled" ? "warning" : "danger"}
         action={{

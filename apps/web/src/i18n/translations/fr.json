@@ -11633,7 +11633,7 @@
   "783fe8721ae775b4": ["Échec de la connexion. Raison : ", ["error"]],
   "78506b3d25672be9": "Statut du fournisseur indisponible. Ouvrez Paramètres -> Gestion de versions et tickets et relancez l’analyse.",
   "7853bd9e23f25bb6": "Total",
-  "bda7edc3e4895601": "Ce qu'une fenêtre complète contient, en coût au tarif de l'API. Les modèles comptent selon leur tarif d'API.",
+  "46bddafc2bf63b44": "Une estimation de ce que coûterait, au tarif de l'API, l'utilisation de toute votre limite entre deux réinitialisations. Vous ne payez pas ce montant.",
   "785d723afe13e35d": "Rechercher des mises à jour",
   "7862e9408c2e2094": "Le relais a rejeté la demande de connexion à l’environnement.",
   "7863022caf672849": [
@@ -17802,7 +17802,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Dernière valeur connue. Actualisation impossible pour l’instant ; nouvelle tentative en cours.",
+  "0b20e5b915eba75e": "Actualisation impossible pour l’instant. Voici la dernière valeur connue ; T3 réessaiera.",
   "b7d70c86cfb1f2b3": ["Utiliser ", ["label"], " en mode sombre"],
   "b7d923328bbaa631": ["Ajouter une surface au panneau (", ["shortcut"], ")"],
   "b7dfcbdfda54b4e4": "Cliquez pour afficher l’adresse e-mail",
@@ -21145,7 +21145,7 @@
   "d9bbb9ad8b910a4f": "Votre prochain message redémarre l’agent. Cette conversation est conservée.",
   "d9c5d3ae6fcaebdd": "Aucune raison n'a été enregistrée. Le journal de mise à jour contient les détails.",
   "07d565ccc97bb7ce": ["Mise à jour annulée, toujours sur ", ["version"], " : rien n'est perdu"],
-  "8d83b4cec355fa0f": "T3 a continué avec la version précédente.",
+  "2702d60af0d6c61f": "T3 a continué de fonctionner tout du long. Rien n'a été installé.",
   "d9d03bb9f1e156ab": ["Compte ", ["label"]],
   "d9d8a9c7240fe119": ["Alertes activées pour : ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " sur ", ["total"], " en attente d’action"],

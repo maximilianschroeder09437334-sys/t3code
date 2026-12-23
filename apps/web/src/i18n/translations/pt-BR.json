@@ -11559,7 +11559,7 @@
   "783fe8721ae775b4": ["Falha na conexão. Motivo: ", ["error"]],
   "78506b3d25672be9": "Status do provedor indisponível. Abra Configurações -> Controle de versão e issues e verifique novamente.",
   "7853bd9e23f25bb6": "Total",
-  "bda7edc3e4895601": "O que cabe em uma janela completa, em custo a preços de API. Os modelos contam pelo preço de API.",
+  "46bddafc2bf63b44": "Uma estimativa de quanto custaria, a preços de API, usar todo o seu limite entre as redefinições. Você não paga esse valor.",
   "785d723afe13e35d": "Verificar atualizações",
   "7862e9408c2e2094": "O relay rejeitou a solicitação de conexão do ambiente.",
   "7863022caf672849": [
@@ -17718,7 +17718,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Último valor conhecido. Não foi possível atualizar agora; tentando novamente.",
+  "0b20e5b915eba75e": "Não foi possível atualizar agora. Este é o último valor conhecido; o T3 tentará novamente.",
   "b7d70c86cfb1f2b3": ["Usar o modo escuro de ", ["label"]],
   "b7d923328bbaa631": ["Adicionar superfície ao painel (", ["shortcut"], ")"],
   "b7dfcbdfda54b4e4": "Clique para revelar o e-mail",
@@ -21060,7 +21060,7 @@
   "d9bbb9ad8b910a4f": "Sua próxima mensagem reinicia o agente. Esta conversa é mantida.",
   "d9c5d3ae6fcaebdd": "Nenhum motivo foi registrado. Os detalhes estão no log de atualização.",
   "07d565ccc97bb7ce": ["Atualização cancelada, ainda em ", ["version"], ": nada foi perdido"],
-  "8d83b4cec355fa0f": "O T3 continuou na versão anterior.",
+  "2702d60af0d6c61f": "O T3 continuou funcionando o tempo todo. Nada foi instalado.",
   "d9d03bb9f1e156ab": ["Conta do ", ["label"]],
   "d9d8a9c7240fe119": ["Alertas ativados para ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " de ", ["total"], " aguardando ação"],

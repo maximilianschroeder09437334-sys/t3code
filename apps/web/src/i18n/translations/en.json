@@ -11442,7 +11442,7 @@
   "783fe8721ae775b4": ["Connection failed. Reason: ", ["error"]],
   "78506b3d25672be9": "Provider status unavailable. Open Settings -> Source control & issues and rescan.",
   "7853bd9e23f25bb6": "Total",
-  "bda7edc3e4895601": "What a full window holds, in API-priced cost. Models count by their API price.",
+  "46bddafc2bf63b44": "An estimate of what using your full limit between resets would cost at API prices. You do not pay this.",
   "785d723afe13e35d": "Check for updates",
   "7862e9408c2e2094": "Relay rejected the environment connection request.",
   "7863022caf672849": [
@@ -17509,7 +17509,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Last known. Could not refresh just now; retrying.",
+  "0b20e5b915eba75e": "Could not refresh just now. This is the last known number; T3 will try again.",
   "b7d70c86cfb1f2b3": ["Use ", ["label"], " dark mode"],
   "b7d923328bbaa631": ["Add panel surface (", ["shortcut"], ")"],
   "b7dfcbdfda54b4e4": "Click to reveal email",
@@ -20806,7 +20806,7 @@
   "d9bbb9ad8b910a4f": "Your next message restarts the agent. This conversation is kept.",
   "d9c5d3ae6fcaebdd": "No reason was recorded. The update log has the details.",
   "07d565ccc97bb7ce": ["Update cancelled, still on ", ["version"], ": nothing lost"],
-  "8d83b4cec355fa0f": "T3 kept running the previous version.",
+  "2702d60af0d6c61f": "T3 kept running the whole time. Nothing was installed.",
   "d9d03bb9f1e156ab": [["label"], " account"],
   "d9d8a9c7240fe119": ["Alerts enabled for ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " of ", ["total"], " awaiting action"],

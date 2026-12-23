@@ -81,7 +81,7 @@ export function UpdateInstalledToast() {
           ? {
               type: "warning",
               title: gt`Update cancelled, still on ${{ version: runningVersion }}: nothing lost`,
-              description: gt`T3 kept running the previous version.`,
+              description: gt`T3 kept running the whole time. Nothing was installed.`,
             }
           : {
               type: "error",

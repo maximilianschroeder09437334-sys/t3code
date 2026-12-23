@@ -11487,7 +11487,7 @@
   "783fe8721ae775b4": ["Anslutningen misslyckades. Orsak: ", ["error"]],
   "78506b3d25672be9": "Leverantörsstatus är inte tillgänglig. Öppna Inställningar -> Versionshantering och ärenden och sök igen.",
   "7853bd9e23f25bb6": "Totalt",
-  "bda7edc3e4895601": "Vad ett helt fönster rymmer, som kostnad enligt API-priser. Modeller räknas efter sitt API-pris.",
+  "46bddafc2bf63b44": "En uppskattning av vad det skulle kosta enligt API-priser att använda hela din gräns mellan återställningarna. Du betalar inte detta.",
   "785d723afe13e35d": "Sök efter uppdateringar",
   "7862e9408c2e2094": "Reläet avvisade miljöns anslutningsbegäran.",
   "7863022caf672849": [
@@ -17589,7 +17589,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Senast känt. Det gick inte att uppdatera just nu; försöker igen.",
+  "0b20e5b915eba75e": "Det gick inte att uppdatera just nu. Det här är det senast kända värdet; T3 försöker igen.",
   "b7d70c86cfb1f2b3": ["Använd ", ["label"], " i mörkt läge"],
   "b7d923328bbaa631": ["Lägg till panelyta (", ["shortcut"], ")"],
   "b7dfcbdfda54b4e4": "Klicka för att visa e-postadressen",
@@ -20918,7 +20918,7 @@
     ["version"],
     ": inget gick förlorat"
   ],
-  "8d83b4cec355fa0f": "T3 fortsatte med föregående version.",
+  "2702d60af0d6c61f": "T3 var igång hela tiden. Inget installerades.",
   "d9d03bb9f1e156ab": [["label"], "-konto"],
   "d9d8a9c7240fe119": ["Aviseringar aktiverade för ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " av ", ["total"], " väntar på åtgärd"],

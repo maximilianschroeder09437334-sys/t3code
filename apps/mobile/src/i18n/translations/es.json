@@ -7165,7 +7165,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Último dato conocido. No se pudo actualizar ahora; reintentando.",
+  "0b20e5b915eba75e": "No se pudo actualizar ahora. Este es el último dato conocido; T3 volverá a intentarlo.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -12837,6 +12837,7 @@
   "d9bd02973d2041d5": ["Se restableció ", ["date"], "."],
   "d9c09b63603efb6d": ["Rama base: ", ["branch"]],
   "d9c5d3ae6fcaebdd": "No se registró ningún motivo. Los detalles están en el registro de actualización.",
+  "2702d60af0d6c61f": "T3 siguió funcionando todo el tiempo. No se instaló nada.",
   "d9c969ed5c516772": "Otros con cable",
   "d9d985895fec59a3": "Tu configuración de Claude desactiva el modo automático.",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

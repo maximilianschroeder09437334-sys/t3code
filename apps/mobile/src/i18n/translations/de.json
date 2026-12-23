@@ -7203,7 +7203,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Zuletzt bekannt. Aktualisierung gerade nicht möglich; neuer Versuch läuft.",
+  "0b20e5b915eba75e": "Aktualisierung gerade nicht möglich. Dies ist der letzte bekannte Wert; T3 versucht es erneut.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -12880,6 +12880,7 @@
   "d9bd02973d2041d5": ["Wurde am ", ["date"], " zurückgesetzt."],
   "d9c09b63603efb6d": ["Basis-Branch: ", ["branch"]],
   "d9c5d3ae6fcaebdd": "Es wurde kein Grund aufgezeichnet. Die Details stehen im Update-Protokoll.",
+  "2702d60af0d6c61f": "T3 lief die ganze Zeit weiter. Es wurde nichts installiert.",
   "d9c969ed5c516772": "Sonstige kabelgebundene",
   "d9d985895fec59a3": "Deine Claude-Einstellungen schalten den Auto-Modus ab.",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

@@ -7162,7 +7162,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Último valor conhecido. Não foi possível atualizar agora; tentando novamente.",
+  "0b20e5b915eba75e": "Não foi possível atualizar agora. Este é o último valor conhecido; o T3 tentará novamente.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -12824,6 +12824,7 @@
   "d9bd02973d2041d5": ["Redefinido em ", ["date"], "."],
   "d9c09b63603efb6d": ["Branch base: ", ["branch"]],
   "d9c5d3ae6fcaebdd": "Nenhum motivo foi registrado. Os detalhes estão no log de atualização.",
+  "2702d60af0d6c61f": "O T3 continuou funcionando o tempo todo. Nada foi instalado.",
   "d9c969ed5c516772": "Outros com fio",
   "d9d985895fec59a3": "Suas configurações do Claude desativam o modo automático.",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

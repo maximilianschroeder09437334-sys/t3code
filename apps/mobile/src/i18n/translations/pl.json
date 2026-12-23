@@ -7578,7 +7578,7 @@
   "7f885e0e9626b3d2": "Brak zgłoszonych limitów.",
   "abf353ad9fc0ef97": "Nieznane",
   "bc7b0c1a4c6e8e4a": ["Nie udało się odświeżyć limitów. Ostatnie znane wartości: ", ["time"], "."],
-  "c4e4ada73f5fd0f0": "Ostatnia znana wartość. Nie udało się teraz odświeżyć; ponawianie.",
+  "0b20e5b915eba75e": "Nie udało się teraz odświeżyć. To ostatnia znana wartość; T3 spróbuje ponownie.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -13754,6 +13754,7 @@
   "d9bd02973d2041d5": ["Resetuj ", ["date"], "."],
   "d9c09b63603efb6d": ["Gałąź bazowa: ", ["branch"]],
   "d9c5d3ae6fcaebdd": "Nie zapisano przyczyny. Szczegóły są w dzienniku aktualizacji.",
+  "2702d60af0d6c61f": "T3 działał przez cały czas. Nic nie zostało zainstalowane.",
   "d9c969ed5c516772": "Inne przewodowe",
   "d9d985895fec59a3": "Twoje ustawienia Claude wyłączają tryb automatyczny.",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

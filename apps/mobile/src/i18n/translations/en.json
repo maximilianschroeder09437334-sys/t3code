@@ -7068,7 +7068,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Last known. Could not refresh just now; retrying.",
+  "0b20e5b915eba75e": "Could not refresh just now. This is the last known number; T3 will try again.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -12658,6 +12658,7 @@
   "d9bd02973d2041d5": ["Reset ", ["date"], "."],
   "d9c09b63603efb6d": ["Base branch: ", ["branch"]],
   "d9c5d3ae6fcaebdd": "No reason was recorded. The update log has the details.",
+  "2702d60af0d6c61f": "T3 kept running the whole time. Nothing was installed.",
   "d9c969ed5c516772": "Other wired",
   "d9d985895fec59a3": "Your Claude settings turn auto mode off.",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

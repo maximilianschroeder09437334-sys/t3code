@@ -7218,7 +7218,7 @@
     ["time"],
     "."
   ],
-  "c4e4ada73f5fd0f0": "Dernière valeur connue. Actualisation impossible pour l’instant ; nouvelle tentative en cours.",
+  "0b20e5b915eba75e": "Actualisation impossible pour l’instant. Voici la dernière valeur connue ; T3 réessaiera.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -12888,6 +12888,7 @@
   "d9bd02973d2041d5": ["Réinitialisé le ", ["date"], "."],
   "d9c09b63603efb6d": ["Branche de base : ", ["branch"]],
   "d9c5d3ae6fcaebdd": "Aucune raison n'a été enregistrée. Le journal de mise à jour contient les détails.",
+  "2702d60af0d6c61f": "T3 a continué de fonctionner tout du long. Rien n'a été installé.",
   "d9c969ed5c516772": "Autre filaire",
   "d9d985895fec59a3": "Vos paramètres Claude désactivent le mode Auto.",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

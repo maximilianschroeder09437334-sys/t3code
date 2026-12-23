@@ -22,7 +22,7 @@ export function EstimateDetailsSection(props: {
   return (
     <SettingsSection
       title={gt`How limits are estimated`}
-      footer="What a full window holds, in API-priced cost. Calibration compares the live limit reading with the cost T3 sees, so use outside these environments, such as the Claude or ChatGPT apps, makes calibrated figures read low."
+      footer="An estimate of what using your full limit between resets would cost at API prices. You do not pay this. Calibration compares the live limit reading with the cost T3 sees, so use outside these environments, such as the Claude or ChatGPT apps, makes calibrated figures read low."
     >
       {[...estimates.byProvider.values()].map((estimate, index) => {
         const providerLabel = PROVIDER_LABEL[estimate.provider];

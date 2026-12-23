@@ -1188,7 +1188,10 @@ function LimitEstimateDetails({ estimates }: { readonly estimates: LimitEstimate
       <PopoverPopup side="bottom" align="start" width="md">
         <div className="flex max-h-[min(70vh,32rem)] flex-col gap-4 overflow-y-auto text-xs text-muted-foreground">
           <p>
-            <T>What a full window holds, in API-priced cost. Models count by their API price.</T>
+            <T>
+              An estimate of what using your full limit between resets would cost at API prices. You
+              do not pay this.
+            </T>
           </p>
           {[...estimates.byProvider.values()].map((estimate) => (
             <div key={estimate.provider} className="flex flex-col gap-1.5">
