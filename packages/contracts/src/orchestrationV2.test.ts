@@ -18,6 +18,7 @@ import {
   AgentExecutionIntent,
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
+  OrchestrationV2Command,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
@@ -886,5 +887,26 @@ describe("thread stream text-delta contract", () => {
       threadId: ThreadId.make("thread-1"),
       acceptTextDeltas: true,
     });
+  });
+});
+
+describe("message.dispatch across versions", () => {
+  const decode = Schema.decodeUnknownSync(OrchestrationV2Command);
+  const command = {
+    type: "message.dispatch",
+    commandId: "command",
+    threadId: "thread",
+    messageId: "message",
+    createdBy: "user",
+    creationSource: "mobile",
+    text: "reply",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+  };
+
+  it("carries the composer's mode, and a server that predates a field ignores it", () => {
+    const fields = { composerRuntimeMode: "approval-required", expectsSuccessor: true };
+    expect(decode({ ...command, ...fields })).toMatchObject(fields);
+    expect(decode({ ...command, addedLater: true })).toEqual(command);
   });
 });

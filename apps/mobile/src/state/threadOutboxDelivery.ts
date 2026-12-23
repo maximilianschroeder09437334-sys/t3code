@@ -900,7 +900,10 @@ export function createThreadOutboxDelivery(): {
     );
     if (!serverConfig) return yield* retryDelivery;
     const settings = resolveQueuedThreadSettings(queuedMessage, thread, serverConfig.providers);
-    const isPredecessor = thread.supersededBy != null;
+    // Only then does the successor take the message; an older server runs it on this thread.
+    const isPredecessor =
+      thread.supersededBy != null &&
+      serverConfig.environment.capabilities.composerRedirect === true;
     if (
       !isPredecessor &&
       isModelSelectionUnavailable(serverConfig, settings.modelSelection, thread.projectId)
@@ -1084,6 +1087,7 @@ export function createThreadOutboxDelivery(): {
         createdAt: queuedMessage.createdAt,
         dispatchMode: queuedMessage.dispatchMode ?? "start",
         ...(queuedMessage.freshContext ? { freshContext: true } : {}),
+        ...(isPredecessor ? { expectsSuccessor: true } : {}),
         resendAfterSocketLoss: false,
       },
     });

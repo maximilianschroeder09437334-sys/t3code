@@ -296,7 +296,9 @@ export const SendOwnerFence = Context.Reference<SendOwnerFenceValue | undefined>
   { defaultValue: () => undefined },
 );
 
-// The destination lock protects the head. Check the earlier hops in the same commit.
+// How a composer message reaches `dispatchMessage`: over earlier hops, or to a client that cannot
+// follow a redirect, for which it brings the handed-off thread back. The destination lock
+// protects the head; the earlier hops are checked in the same commit.
 export const ComposerRoute = Context.Reference<
   | {
       readonly commandId: CommandId;
@@ -305,6 +307,7 @@ export const ComposerRoute = Context.Reference<
         readonly sequence: number;
       }>;
     }
+  | { readonly commandId: CommandId; readonly reopens: true; readonly predecessors?: undefined }
   | undefined
 >("t3/orchestration-v2/ComposerRoute", { defaultValue: () => undefined });
 

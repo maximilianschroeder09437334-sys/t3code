@@ -5284,3 +5284,11 @@ it.effect(
       }
     }).pipe(Effect.provide(Layer.fresh(ReplayTestLayer)), Effect.scoped),
 );
+
+it("follows redirects only for a client that announces it", () => {
+  const follows = (capabilities: string) =>
+    Ws.clientFollowsRedirects(new URL(`ws://host.test/ws?clientCapabilities=${capabilities}`));
+  assert.isTrue(follows("settingsSecretReferences,httpUsageLimitSources,composerRedirect"));
+  assert.isFalse(follows("settingsSecretReferences,httpUsageLimitSources"));
+  assert.isFalse(Ws.clientFollowsRedirects(new URL("ws://host.test/ws")));
+});

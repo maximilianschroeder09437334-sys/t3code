@@ -87,6 +87,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly projectionRequests?: ThreadId[];
   readonly projectionInputs?: OrchestrationV2GetThreadProjectionInput[];
   readonly advertiseThreadStop?: boolean;
+  readonly advertiseComposerRedirect?: boolean;
 }) {
   const client = {
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
@@ -136,6 +137,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
         capabilities: {
           repositoryIdentity: true,
           ...(input.advertiseThreadStop === true ? { threadStop: true } : {}),
+          ...(input.advertiseComposerRedirect === true ? { composerRedirect: true } : {}),
         },
       },
     } as never),
@@ -336,10 +338,53 @@ describe("V2 environment commands", () => {
           type: "message.dispatch",
           titleSeed: mode,
           dispatchMode: { type: expectedType },
+          composerRuntimeMode: "full-access",
           ...(mode === "queue" || mode === "start" ? {} : { deliveryIntent: mode }),
         });
       }
       expect(projectionRequests).toEqual([]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("sends a reply meant for a successor only to a server that redirects it", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({
+        commands,
+        projects: [],
+        advertiseComposerRedirect: true,
+      });
+      const send = (dispatchMode: "start" | "queue") =>
+        startThreadTurn({
+          commandId: CommandId.make(`successor-${dispatchMode}`),
+          threadId: v2ThreadId,
+          message: {
+            messageId: MessageId.make(`successor-${dispatchMode}`),
+            role: "user",
+            text: "reply",
+            attachments: [],
+          },
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          dispatchMode,
+          expectsSuccessor: true,
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      yield* send("start");
+      yield* send("queue");
+      expect(commands).toMatchObject([
+        { expectsSuccessor: true, composerRuntimeMode: "approval-required" },
+        { expectsSuccessor: true, composerRuntimeMode: "approval-required" },
+      ]);
+
+      // The connection came back to an older server between queueing and delivery.
+      const older = yield* makeSupervisor({ commands, projects: [] });
+      yield* SubscriptionRef.set(supervisor.session, yield* SubscriptionRef.get(older.session));
+      for (const mode of ["start", "queue"] as const) {
+        const error = yield* send(mode).pipe(Effect.flip);
+        // The outbox retries this one, and its next attempt syncs the chosen settings first.
+        expect(error._tag).toBe("EnvironmentRpcUnavailableError");
+      }
+      expect(commands).toHaveLength(2);
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

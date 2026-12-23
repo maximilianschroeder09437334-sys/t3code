@@ -9196,17 +9196,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    const composerRoute = yield* ComposerRoute;
+    const route = composerRoute?.commandId === command.commandId ? composerRoute : undefined;
+    const reopens = route !== undefined && "reopens" in route;
     if (
       isUserClientSend(command) &&
       command.notification === undefined &&
-      command.guestMessageId === undefined &&
-      (projection.thread.supersededBy != null || transferredTo(projection.thread) !== undefined)
+      command.guestMessageId === undefined
     ) {
-      return yield* new OrchestratorCommandRejectedError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "This thread handed off while sending. Send again to reach its successor.",
-      });
+      const refusal =
+        transferredTo(projection.thread) !== undefined ||
+        (projection.thread.supersededBy != null && !reopens)
+          ? "This thread handed off while sending. Send again to reach its successor."
+          : route?.predecessors !== undefined &&
+              isRuntimeModeAbove(projection.thread.runtimeMode, command.composerRuntimeMode)
+            ? "Not sent: the newer thread has more access than you chose. Open the newer thread, check its permission mode and send your message there."
+            : undefined;
+      if (refusal !== undefined) {
+        return yield* new OrchestratorCommandRejectedError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: refusal,
+        });
+      }
     }
     if (projection.thread.agentExecutionIntent?.restrictedTools !== undefined) {
       return yield* new OrchestratorDispatchError({
@@ -9726,6 +9738,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
         payload: thread,
+      });
+      projection = applyToProjection(projection, event);
+    }
+    // For a client that cannot follow a redirect, writing here brings the thread back for good.
+    if (reopens && projection.thread.supersededBy != null && isUserClientSend(command)) {
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...projection.thread, supersededBy: null },
       });
       projection = applyToProjection(projection, event);
     }
@@ -22710,7 +22735,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const route = command.type === "message.dispatch" ? yield* ComposerRoute : undefined;
     const expectedThreadSequences =
-      route?.commandId === command.commandId ? route.predecessors : plan.expectedThreadSequences;
+      (route?.commandId === command.commandId ? route.predecessors : undefined) ??
+      plan.expectedThreadSequences;
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
     const committed = yield* eventSink
       .commitCommand({

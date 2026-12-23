@@ -247,6 +247,11 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly freshContext?: boolean;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
+  /**
+   * The thread has a successor and the caller left the composer's settings unsynced, relying on
+   * the server's `composerRedirect`. Fails unsent on a connection whose server lacks it.
+   */
+  readonly expectsSuccessor?: boolean;
 }
 
 export interface InterruptThreadTurnInput extends ThreadCommandInput {
@@ -417,12 +422,28 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
 });
 export { resendAfterSocketLoss };
 
+/** A reconnect can reach an older server, which would run the message with the old thread's access. */
+const dispatchToSuccessor = Effect.fnUntraced(function* (command: OrchestrationV2Command) {
+  const session = yield* currentSession();
+  const { environment } = yield* session.initialConfig;
+  if (environment.capabilities.composerRedirect !== true) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    return yield* new EnvironmentRpcUnavailableError({
+      environmentId: supervisor.target.environmentId,
+      ...translatableMessage(msg`${{ host: supervisor.target.label }} is not connected.`),
+    });
+  }
+  (yield* CommandDispatchObserver)?.(session);
+  return yield* requestInSession(session, ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
+});
+
 const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(function* (
   command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
   resend: boolean,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  const attempt = dispatch(command).pipe(
+  const send = command.expectsSuccessor === true ? dispatchToSuccessor(command) : dispatch(command);
+  const attempt = send.pipe(
     Effect.timeoutOrElse({
       duration: MESSAGE_DISPATCH_TIMEOUT,
       orElse: () =>
@@ -989,6 +1010,10 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     return yield* resend ? resendAfterSocketLoss(launch) : launch;
   }
 
+  const composerFields = {
+    composerRuntimeMode: input.runtimeMode,
+    ...(input.expectsSuccessor ? { expectsSuccessor: true } : {}),
+  };
   const requestedMode = input.dispatchMode ?? "auto";
   if (requestedMode === "start") {
     return yield* dispatchMessage(
@@ -1019,6 +1044,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
           ? {}
           : { sourcePlanRef: input.sourceProposedPlan }),
         ...(input.freshContext ? { freshContext: true } : {}),
+        ...composerFields,
         dispatchMode: { type: "start_immediately" },
       },
       resend,
@@ -1050,6 +1076,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         : { sourcePlanRef: input.sourceProposedPlan }),
       ...(input.freshContext ? { freshContext: true } : {}),
       ...(requestedMode !== "queue" ? { deliveryIntent: requestedMode } : {}),
+      ...composerFields,
       dispatchMode,
     },
     resend,

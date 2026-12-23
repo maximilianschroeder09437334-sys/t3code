@@ -93,6 +93,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
+  COMPOSER_REDIRECT_CAPABILITY,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -1426,6 +1427,16 @@ function readSettingsClient(url: URL) {
     secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY),
     httpUsageLimitSources: capabilities.includes(HTTP_USAGE_LIMIT_SOURCES_CAPABILITY),
   };
+}
+
+/** Whether the client reads `redirectedToThreadId`; one that does not gets its reply where it sent it. */
+export function clientFollowsRedirects(url: URL): boolean {
+  return (
+    url.searchParams
+      .get(CLIENT_CAPABILITIES_QUERY_PARAM)
+      ?.split(",")
+      .includes(COMPOSER_REDIRECT_CAPABILITY) === true
+  );
 }
 
 function shouldUseBoundedThreadSnapshot(input: {
@@ -3245,6 +3256,7 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
 export const layerOrchestrationDispatchWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
+  readonly followsRedirects: boolean;
 }) =>
   OrchestrationDispatchWsRpcGroup.toLayer(
     Effect.gen(function* () {
@@ -3311,6 +3323,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                         {
                           managesProviders:
                             currentSession.scopes.includes(AuthProvidersManageScope),
+                          followsRedirects: options.followsRedirects,
                         },
                       )
                   ).pipe(
@@ -3433,6 +3446,7 @@ const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  followsRedirects: boolean,
   /** A direct connection can upload files above the usual limit. */
   directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
 ) =>
@@ -3448,6 +3462,7 @@ const layerWsRpc = (
     layerOrchestrationDispatchWsRpc({
       currentSession,
       clientAnalyticsProps,
+      followsRedirects,
     }),
     layerVcsStatusAndWorkspaceWsRpc,
     layerTerminalWsRpc,
@@ -5456,6 +5471,7 @@ export interface WsConnectionContext {
   readonly session: EnvironmentAuth.AuthenticatedSession;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
   readonly settingsClient: ServerSettings.SettingsClient;
+  readonly followsRedirects: boolean;
   readonly directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"] | undefined;
   readonly middleware: Layer.Layer<RpcScopeAuthorization | RpcInstrumentation.RpcInstrumentation>;
 }
@@ -5534,6 +5550,7 @@ export const makeWsRoute = <E, R>(
         session,
         clientAnalyticsProps,
         settingsClient: readSettingsClient(url.value),
+        followsRedirects: clientFollowsRedirects(url.value),
         directFileAttachments: isDirectRouteRequest(request)
           ? {
               maxUploadBytes: PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
@@ -5621,6 +5638,7 @@ export const layer = Layer.unwrap(
                   serverBrowser,
                   reportProfiles,
                   connection.settingsClient,
+                  connection.followsRedirects,
                   connection.directFileAttachments,
                 ),
               ),

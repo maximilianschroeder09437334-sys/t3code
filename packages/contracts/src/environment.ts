@@ -23,6 +23,8 @@ export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
 export const SETTINGS_SECRET_REFERENCES_CAPABILITY = "settingsSecretReferences";
 /** Usage limit sources may be of kind "http", not only "cliproxy". */
 export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
+/** Reads `redirectedToThreadId`; for other clients a reply brings a handed-off thread back. */
+export const COMPOSER_REDIRECT_CAPABILITY = "composerRedirect";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
   "darwin",
@@ -143,6 +145,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadSnooze: Schema.optionalKey(Schema.Boolean),
   /** Snoozes again after each read until a reply; older servers never do, so hide Auto there. */
   threadAutoSnooze: Schema.optionalKey(Schema.Boolean),
+  /** Sends a reply from a handed-off thread to its successor; older servers run it on the old one. */
+  composerRedirect: Schema.optionalKey(Schema.Boolean),
   /** Serves `orchestration.forceStopThread`; hide Force stop where it is absent. */
   threadForceStop: Schema.optionalKey(Schema.Boolean),
   /** Sends `hostPressureUpdated` to config subscribers that ask for it. */

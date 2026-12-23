@@ -4281,6 +4281,10 @@ export const OrchestrationV2Command = Schema.Union([
     deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
     /** On a thread with no active run, queue held until its next run instead of starting one. */
     holdWhileIdle: Schema.optional(Schema.Boolean),
+    /** The mode the composer showed; a successor that grants more refuses the message. */
+    composerRuntimeMode: Schema.optional(RuntimeMode),
+    /** The client left the composer's settings unsynced, so only a successor may take this. */
+    expectsSuccessor: Schema.optional(Schema.Boolean),
     explicitQueue: Schema.optional(Schema.Literal(true)),
     delegatedCompletion: Schema.optional(
       Schema.Struct({

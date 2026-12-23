@@ -162,6 +162,7 @@ function isComposerMessage(command: OrchestrationV2Command): command is Composer
 const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute")(function* (
   command: ComposerMessage,
   threads: ThreadManagement.ThreadManagementServiceShape,
+  followsRedirects: boolean,
 ) {
   const reject = () =>
     new Orchestrator.OrchestratorCommandRejectedError({
@@ -193,7 +194,7 @@ const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute
     }
     return { command: { ...command, threadId: recipient }, predecessors, replay: true };
   }
-  while (true) {
+  while (followsRedirects) {
     if (thread.supersededBy == null && transferredTo(thread) === undefined) break;
     const threadId = thread.id;
     seen.add(threadId);
@@ -230,7 +231,10 @@ const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute
     predecessors.push({ threadId, sequence });
     thread = next;
   }
-  if (predecessors.length === 0) return { command, predecessors, replay: false };
+  if (predecessors.length === 0) {
+    if (command.expectsSuccessor) return yield* reject();
+    return { command, predecessors, replay: false };
+  }
   const { modelSelection: _model, titleSeed: _title, ...message } = command;
   const redirected: ComposerMessage = {
     ...message,
@@ -245,15 +249,17 @@ const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute
 /**
  * `sender.managesProviders` is whether the caller holds `providers:manage`. RPC authorization
  * has already checked every command whose payload shows a provider sign-out; a queued edit
- * that keeps its attachments is the one case decided here.
+ * that keeps its attachments is the one case decided here. `sender.followsRedirects: false` is
+ * a client that would not notice its reply went to another thread.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
   incoming: OrchestrationV2Command,
-  sender: { readonly managesProviders: boolean },
+  sender: { readonly managesProviders: boolean; readonly followsRedirects?: boolean },
 ) {
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const reopens = sender.followsRedirects === false;
   const route = isComposerMessage(incoming)
-    ? yield* resolveComposerRoute(incoming, threads)
+    ? yield* resolveComposerRoute(incoming, threads, !reopens)
     : undefined;
   const command =
     route?.command ??
@@ -404,7 +410,11 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     .pipe(
       Effect.provideService(
         ComposerRoute,
-        redirected ? { commandId: command.commandId, predecessors: route.predecessors } : undefined,
+        redirected
+          ? { commandId: command.commandId, predecessors: route.predecessors }
+          : reopens
+            ? { commandId: command.commandId, reopens }
+            : undefined,
       ),
       Effect.map(acknowledge),
       Effect.tap((result) =>
