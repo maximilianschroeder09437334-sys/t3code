@@ -319,17 +319,23 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
       Effect.orElseSucceed(() => undefined),
     );
-    const watchdogsTurn =
+    const watchdogCanLive =
       locked &&
       (lockedAt === undefined || now < lockedAt + STALE_LOCK_MINUTES * MINUTE) &&
+      look <= STALE_LOCK_MINUTES * 60; // when the clock was set back
+    const watchdogsTurn =
+      watchdogCanLive &&
       now < windowFrom + rollbackWindowSeconds * 1000 &&
-      look <= rollbackWindowSeconds; // when the clock was set back
+      look <= rollbackWindowSeconds;
     if (id === undefined) return watchdogsTurn ? "watchdog's turn" : null;
     const claim = yield* provide(
       Intent.rollbackClaim(id, watchdogsTurn ? undefined : iso(now)),
     ).pipe(Effect.result);
     if (claim._tag === "Success" && claim.success === "decided") return null;
     if (claim._tag === "Success" && claim.success === "held") return "claim held";
+    // Unlike a held one, a claim that may never be opened must not keep T3 closed for good.
+    if (claim._tag === "Success" && claim.success === "denied" && watchdogCanLive)
+      return "claim held";
     if (watchdogsTurn) return "watchdog's turn";
     // Neither made nor held: a full disk, no permission. Then the watchdog can hardly create the
     // same file either, which it must before a rollback. T3 still opens after the whole window once

@@ -360,6 +360,18 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     );
   const claimFile = (id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.map((files) => files.rollbackClaim));
+  /** A claim that exists but that T3 may not open for writing. */
+  const denyClaim = (id: string) =>
+    claimFile(id).pipe(
+      Effect.flatMap((file) =>
+        fs
+          .writeFileString(file, "{}")
+          .pipe(
+            Effect.andThen(fs.chmod(file, 0o444)),
+            Effect.andThen(Effect.addFinalizer(() => Effect.ignore(fs.chmod(file, 0o666)))),
+          ),
+      ),
+    );
   const lookAtClaim = (id: string) => inServer(Intent.rollbackClaim(id));
   /** Both sides try to claim one new update at once; the watchdog starts `late` file reads later. */
   const race = (
@@ -462,6 +474,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     breakStatus,
     takeClaim,
     claimFile,
+    denyClaim,
     lookAtClaim,
     race,
     dropFolder,
@@ -1734,6 +1747,40 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* second.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
         expect(yield* whileClockRuns(Queue.take(reasons))).toBe("claim held");
       }),
+    );
+
+    it.effect.skipIf(!WINDOWS)(
+      "takes a claim it may not open for held, but only while that watchdog can live",
+      () =>
+        Effect.gen(function* () {
+          const h = yield* harness([running(ISSUER)]);
+          const { intentId } = yield* restartUnconfirmed(h);
+          yield* h.denyClaim(intentId);
+          yield* TestClock.adjust(Duration.minutes(5));
+          const { reasons, layer } = yield* loggedReasons;
+          const second = yield* h.boot(TARGET, { ackTimeoutSeconds: 1 });
+          expect(yield* second.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+          // 300 tries; a claim that cannot be written ends the wait after 241.
+          expect(
+            yield* whileClockRuns(
+              Effect.raceFirst(
+                Queue.takeN(reasons, 5),
+                Effect.as(second.service.awaitVerdict, "accepted"),
+              ),
+            ),
+          ).toEqual(Array(5).fill("claim held"));
+          yield* Effect.flip(second.service.admitCommand);
+          yield* h.unlock; // that watchdog ended
+          yield* whileClockRuns(second.service.awaitVerdict);
+
+          yield* h.lock(intentId);
+          yield* TestClock.adjust(Duration.hours(1));
+          yield* h.ageLock; // or it died
+          const third = yield* h.boot(TARGET, { ackTimeoutSeconds: 1 });
+          expect(yield* third.service.holdForVerdict).toBe(true);
+          yield* whileClockRuns(third.service.awaitVerdict);
+          yield* third.service.admitCommand;
+        }),
     );
 
     it.effect("waits for the verdict when it does not know that the watchdog was released", () =>

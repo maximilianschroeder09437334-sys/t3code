@@ -460,8 +460,8 @@ const encodeRollbackClaim = Schema.encodeEffect(
 /**
  * Whoever creates this file first decides: a watchdog that finds it never rolls back. One that made
  * it keeps it open and shares it for reading only, so it is `held` (EBUSY) while that watchdog
- * lives, else `decided`: no rollback any more. `claimAt` claims a free one. No writer lease, because
- * it must also work while the journal is locked.
+ * lives, else `decided`: no rollback any more; `denied` (EPERM, EACCES) can be either. `claimAt`
+ * claims a free one. No writer lease, because it must also work while the journal is locked.
  */
 export const rollbackClaim = Effect.fn("SafeUpdateIntent.rollbackClaim")(function* (
   intentId: string,
@@ -474,9 +474,11 @@ export const rollbackClaim = Effect.fn("SafeUpdateIntent.rollbackClaim")(functio
     Effect.catch((error) =>
       error.reason._tag === "Busy"
         ? Effect.succeed("held" as const)
-        : error.reason._tag === "NotFound"
-          ? Effect.succeed("free" as const)
-          : Effect.fail(error),
+        : error.reason._tag === "PermissionDenied"
+          ? Effect.succeed("denied" as const)
+          : error.reason._tag === "NotFound"
+            ? Effect.succeed("free" as const)
+            : Effect.fail(error),
     ),
   );
   if (found !== "free" || claimAt === undefined) return found;
