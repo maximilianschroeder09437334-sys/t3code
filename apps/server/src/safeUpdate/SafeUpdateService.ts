@@ -225,9 +225,11 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const boot = NodeCrypto.randomUUID();
   const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
   const rollbackWindowSeconds = limits.ackTimeoutSeconds + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS;
-  /** How often `rollbackExcluded` looked and how often it failed to claim. */
+  /** How often `whyRefusing` looked and how often it failed to claim. */
   const looks = yield* Ref.make(0);
   const failedClaims = yield* Ref.make(0);
+  /** The update this server refuses commands for, if anything named it. */
+  const refusingFor = yield* Ref.make<string | undefined>(undefined);
   const journalLock = yield* Semaphore.make(1);
   const driving = yield* Ref.make(false);
   const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
@@ -284,12 +286,11 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     provide(Intent.withWriter((lease) => Intent.save({ ...intent, updatedAt: iso(now) }, lease)));
 
   /**
-   * Whether the watchdog can no longer replace this server and its database with the older ones.
+   * Why the watchdog may still replace this server and its database with the older ones, else null.
    * Only its result or this server's claim say so; the bound and the lock only say when to claim.
-   * A rolled-back T3 is safe: it starts after its database was restored. No `intent` means it could
-   * not be read, which leads to a rollback; `id` is the update, if anything names it.
+   * No `intent`: it cannot be read or no longer shows that the update is being judged.
    */
-  const rollbackExcluded = Effect.fn("SafeUpdateService.rollbackExcluded")(function* (
+  const whyRefusing = Effect.fn("SafeUpdateService.whyRefusing")(function* (
     intent: Intent.SafeUpdateIntent | undefined,
     id: string | undefined,
   ) {
@@ -297,15 +298,15 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       intent !== undefined &&
       (intent.targetVersion !== runningVersion || intent.phase !== "handed_to_watchdog")
     )
-      return true;
+      return null;
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const look = yield* Ref.updateAndGet(looks, (count) => count + 1);
     let windowFrom = startedAt;
     if (id !== undefined) {
       const status = yield* provide(Intent.readStatus(id));
       if (Option.isSome(status) && status.value.id === id) {
-        if (status.value.outcome !== "pending") return true;
-        if (intent === undefined && status.value.targetVersion !== runningVersion) return true;
+        if (status.value.outcome !== "pending") return null;
+        if (intent === undefined && status.value.targetVersion !== runningVersion) return null;
         // Written right before the new version is started, so it is the earlier, exact start.
         if (status.value.phase === "health_check")
           windowFrom = Math.min(windowFrom, millisOf(status.value.updatedAt) ?? windowFrom);
@@ -318,17 +319,24 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
       Effect.orElseSucceed(() => undefined),
     );
-    const watchdogsTurn =
+    const watchdogCanLive =
       locked &&
       (lockedAt === undefined || now < lockedAt + STALE_LOCK_MINUTES * MINUTE) &&
+      look <= STALE_LOCK_MINUTES * 60; // when the clock was set back
+    const watchdogsTurn =
+      watchdogCanLive &&
       now < windowFrom + rollbackWindowSeconds * 1000 &&
-      look <= rollbackWindowSeconds; // when the clock was set back
-    if (id === undefined) return !watchdogsTurn;
+      look <= rollbackWindowSeconds;
+    if (id === undefined) return watchdogsTurn ? "watchdog's turn" : null;
     const claim = yield* provide(
       Intent.rollbackClaim(id, watchdogsTurn ? undefined : iso(now)),
     ).pipe(Effect.result);
-    if (claim._tag === "Success") return claim.success === "decided";
-    if (watchdogsTurn) return false;
+    if (claim._tag === "Success" && claim.success === "decided") return null;
+    if (claim._tag === "Success" && claim.success === "held") return "claim held";
+    // Unlike a held one, a claim that may never be opened must not keep T3 closed for good.
+    if (claim._tag === "Success" && claim.success === "denied" && watchdogCanLive)
+      return "claim held";
+    if (watchdogsTurn) return "watchdog's turn";
     // Neither made nor held: a full disk, no permission. Then the watchdog can hardly create the
     // same file either, which it must before a rollback. T3 still opens after the whole window once
     // more, counted in tries, because those stop while the PC sleeps, as the watchdog does.
@@ -336,9 +344,11 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (failed === 1)
       yield* Effect.logWarning("safe update: cannot claim the decision over a rollback, retrying", {
         intentId: id,
-        cause: claim.failure,
+        cause: claim._tag === "Failure" ? claim.failure : claim.success,
       });
-    return failed >= (locked ? rollbackWindowSeconds : CLAIM_TRIES_WITHOUT_LOCK);
+    return failed >= (locked ? rollbackWindowSeconds : CLAIM_TRIES_WITHOUT_LOCK)
+      ? null
+      : "claim failing";
   });
   const accepting = Effect.isSuccess(hold.admit);
 
@@ -1232,6 +1242,18 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         }
         let intent = pending.value;
         const now = DateTime.toEpochMillis(yield* DateTime.now);
+        // Until commands are accepted only the judged update's own wait goes on. Messages would be
+        // refused, and this record, which a rollback keeps, would still say that they were sent.
+        if (!(yield* accepting)) {
+          const judged = yield* Ref.get(refusingFor);
+          if (
+            intent.phase !== "handed_to_watchdog" ||
+            (judged !== undefined && judged !== intent.id)
+          ) {
+            yield* publishStatus(intent, now);
+            return Option.some(intent.phase);
+          }
+        }
         const observation = yield* observe;
         if (!Intent.isTerminal(intent.phase) && intent.ownerBoot !== boot)
           intent = yield* adopt(intent, now);
@@ -1503,16 +1525,42 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     intent: Intent.SafeUpdateIntent | undefined,
     id: string | undefined,
   ) {
-    while (!(yield* rollbackExcluded(intent, id))) yield* Effect.sleep(Duration.seconds(1));
-    yield* hold.accept;
+    for (let look = 1; ; look++) {
+      const reason = yield* whyRefusing(intent, id);
+      if (reason === null) return yield* hold.accept;
+      // About once a minute, so that the log shows what a T3 that stays closed is waiting for.
+      if (look % 60 === 0)
+        yield* Effect.logInfo("safe update: still refusing commands", { intentId: id, reason });
+      yield* Effect.sleep(Duration.seconds(1));
+    }
   });
+  /** The watchdog decides, not the record: the old server may have given up on it too early. */
+  const judgesThisVersion = (id: string) =>
+    provide(Intent.readStatus(id)).pipe(
+      Effect.map(
+        Option.exists(
+          (status) =>
+            status.id === id &&
+            status.outcome === "pending" &&
+            status.phase === "health_check" &&
+            status.targetVersion === runningVersion,
+        ),
+      ),
+    );
   const holdForVerdict: SafeUpdateService["Service"]["holdForVerdict"] = Effect.gen(function* () {
     const pending = yield* provide(Intent.readPending()).pipe(Effect.option);
-    if (Option.isSome(pending) && Option.isNone(pending.value)) return false;
-    const intent = Option.getOrUndefined(Option.flatten(pending));
-    const id = intent?.id ?? Option.getOrUndefined(yield* provide(Intent.readLockedId()));
-    if (yield* rollbackExcluded(intent, id)) return false;
-    yield* Effect.logInfo("safe update: refusing commands until the watchdog confirms the update");
+    const lockedId = Option.getOrUndefined(yield* provide(Intent.readLockedId()));
+    const judged = lockedId !== undefined && (yield* judgesThisVersion(lockedId));
+    if (!judged && Option.isSome(pending) && Option.isNone(pending.value)) return false;
+    const intent = judged ? undefined : Option.getOrUndefined(Option.flatten(pending));
+    const id = intent?.id ?? lockedId;
+    const reason = yield* whyRefusing(intent, id);
+    if (reason === null) return false;
+    yield* Ref.set(refusingFor, id);
+    yield* Effect.logInfo("safe update: refusing commands until the watchdog confirms the update", {
+      intentId: id,
+      reason,
+    });
     yield* hold.refuse;
     yield* Effect.forkIn(acceptAfterVerdict(intent, id), scope);
     return true;

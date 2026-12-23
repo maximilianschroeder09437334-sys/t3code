@@ -1030,6 +1030,8 @@ it.effect("refuses calls that write the database while writes are not admitted, 
       WS_METHODS.serverProbe,
       WS_METHODS.threadNotesDelete,
       WS_METHODS.webPushUnsubscribe,
+      WS_METHODS.webPushRegisterAndroid,
+      WS_METHODS.webPushUnregisterAndroid,
       WS_METHODS.attachmentsDelete,
     ] as const;
     const group = WsRpcGroup.omit(
@@ -1049,6 +1051,10 @@ it.effect("refuses calls that write the database while writes are not admitted, 
             handle("note").pipe(Effect.as({ ...input, deleted: true })),
           ),
           group.toLayerHandler(WS_METHODS.webPushUnsubscribe, () => handle("push")),
+          group.toLayerHandler(WS_METHODS.webPushRegisterAndroid, () =>
+            handle("android").pipe(Effect.as({ id: "device-1" })),
+          ),
+          group.toLayerHandler(WS_METHODS.webPushUnregisterAndroid, () => handle("android-off")),
           group.toLayerHandler(WS_METHODS.attachmentsDelete, () => handle("attachment")),
           RpcAuthorization.layer(
             [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
@@ -1063,10 +1069,21 @@ it.effect("refuses calls that write the database while writes are not admitted, 
       requestId: "note-1",
     });
     const unsubscribe = client[WS_METHODS.webPushUnsubscribe]({ id: "device-1" });
+    const register = client[WS_METHODS.webPushRegisterAndroid]({
+      deviceId: "device-1",
+      userId: "user-1",
+      token: "token-1",
+    });
+    const unregister = client[WS_METHODS.webPushUnregisterAndroid]({ deviceId: "device-1" });
 
     expect(yield* client[WS_METHODS.serverProbe]({})).toEqual({});
     // A scope that writes, and a call that writes with a reading scope.
-    for (const error of [yield* Effect.flip(deleteNote), yield* Effect.flip(unsubscribe)]) {
+    for (const error of [
+      yield* Effect.flip(deleteNote),
+      yield* Effect.flip(unsubscribe),
+      yield* Effect.flip(register),
+      yield* Effect.flip(unregister),
+    ]) {
       expect(error).toMatchObject({
         _tag: "EnvironmentAuthorizationError",
         message: new UpdateUnconfirmedError({}).message,
@@ -1079,6 +1096,8 @@ it.effect("refuses calls that write the database while writes are not admitted, 
     unconfirmed.update.confirmed = true;
     yield* deleteNote;
     yield* unsubscribe;
-    expect(handled).toEqual(["attachment", "note", "push"]);
+    yield* register;
+    yield* unregister;
+    expect(handled).toEqual(["attachment", "note", "push", "android", "android-off"]);
   }).pipe(Effect.scoped),
 );

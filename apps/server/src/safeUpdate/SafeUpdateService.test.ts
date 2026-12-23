@@ -22,8 +22,10 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -340,6 +342,10 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const breakIntent = inServer(Intent.paths()).pipe(
     Effect.flatMap((files) => fs.writeFileString(files.intent, "{ not json")),
   );
+  /** The update is over for T3: its record is archived, while its watchdog may still be busy. */
+  const dropIntent = inServer(Intent.paths()).pipe(
+    Effect.flatMap((files) => fs.remove(files.intent)),
+  );
   const breakStatus = (id: string) =>
     inServer(Intent.paths(id)).pipe(
       Effect.flatMap((files) => fs.writeFileString(files.status, "{ not json")),
@@ -354,6 +360,18 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     );
   const claimFile = (id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.map((files) => files.rollbackClaim));
+  /** A claim that exists but that T3 may not open for writing. */
+  const denyClaim = (id: string) =>
+    claimFile(id).pipe(
+      Effect.flatMap((file) =>
+        fs
+          .writeFileString(file, "{}")
+          .pipe(
+            Effect.andThen(fs.chmod(file, 0o444)),
+            Effect.andThen(Effect.addFinalizer(() => Effect.ignore(fs.chmod(file, 0o666)))),
+          ),
+      ),
+    );
   const lookAtClaim = (id: string) => inServer(Intent.rollbackClaim(id));
   /** Both sides try to claim one new update at once; the watchdog starts `late` file reads later. */
   const race = (
@@ -381,6 +399,10 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const dropFolder = (id: string) =>
     inServer(Intent.paths(id)).pipe(
       Effect.flatMap((files) => fs.remove(files.dir, { recursive: true })),
+    );
+  const copyFolder = (from: string, to: string) =>
+    inServer(Effect.all([Intent.paths(from), Intent.paths(to)])).pipe(
+      Effect.flatMap(([source, target]) => fs.copy(source.dir, target.dir)),
     );
   const pending = inServer(Intent.readPending()).pipe(Effect.map(Option.getOrThrow));
   const archived = (id: string) =>
@@ -448,12 +470,15 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     dropRelease,
     ageLock,
     breakIntent,
+    dropIntent,
     breakStatus,
     takeClaim,
     claimFile,
+    denyClaim,
     lookAtClaim,
     race,
     dropFolder,
+    copyFolder,
     pending,
     archived,
     exists,
@@ -517,9 +542,26 @@ const restartUnconfirmed = Effect.fn("test.restartUnconfirmed")(function* (h: Ha
   return { intentId, launched, second: yield* h.boot(TARGET) };
 });
 
+/** How the old server leaves the record once it stopped waiting for its watchdog. */
+const gaveUp = (intent: Record<string, unknown>) => {
+  intent.phase = "resuming";
+  intent.outcome = { result: "failed", detail: "It did not close T3 Code.", logPath: "" };
+};
+
 /** Whether T3, started again in this version, refuses commands. */
 const refuses = (h: Harness, version: string) =>
   h.boot(version).pipe(Effect.flatMap(({ service }) => service.holdForVerdict));
+
+/** Why T3 says in its log that it is still refusing, one entry per line. */
+const loggedReasons = Effect.gen(function* () {
+  const reasons = yield* Queue.unbounded<unknown>();
+  const logger = Logger.make(({ message }) => {
+    const [text, details] = Array.isArray(message) ? message : [message];
+    if (text === "safe update: still refusing commands")
+      Queue.offerUnsafe(reasons, (details as { readonly reason: string }).reason);
+  });
+  return { reasons, layer: Logger.layer([logger], { mergeWithExisting: false }) };
+});
 
 const parseIntent = (text: string) => JSON.parse(text) as Intent.SafeUpdateIntent;
 
@@ -1484,6 +1526,97 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
+    it.effect("refuses while the lock names an update still being judged, without its record", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched } = yield* restartUnconfirmed(h);
+        // The old server gave up on a stalled watchdog, which then installed after all.
+        yield* h.editIntent(gaveUp);
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        expect(yield* refuses(h, FROM)).toBe(false);
+        yield* h.dropIntent;
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        expect(yield* refuses(h, TARGET)).toBe(true); // restarted again inside the window
+        expect(yield* refuses(h, FROM)).toBe(false);
+
+        // Anything that does not name such an update opens T3 at once, as without an update.
+        yield* h.writeStatus(intentId, { ...launched, phase: "installing" });
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        for (const outcome of ["installed", "rolled_back", "failed"] as const) {
+          yield* h.writeStatus(intentId, { ...launched, outcome });
+          expect(yield* refuses(h, TARGET)).toBe(false);
+        }
+        yield* h.breakStatus(intentId);
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        yield* h.writeStatus(intentId, launched);
+        yield* h.breakLock;
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        yield* h.unlock;
+        expect(yield* refuses(h, TARGET)).toBe(false);
+
+        // The bound and the claim are those of an update with a record.
+        yield* h.lock(intentId);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS - 1));
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+        yield* h.writeStatus(intentId, {
+          ...launched,
+          updatedAt: DateTime.formatIso(yield* DateTime.now),
+        });
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        yield* TestClock.adjust(Duration.hours(1));
+        yield* h.ageLock; // left by a watchdog that died
+        expect(yield* refuses(h, TARGET)).toBe(false);
+      }),
+    );
+
+    it.effect("continues the threads of an update it gave up on once, after the verdict", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* h.editIntent(gaveUp);
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        for (let round = 0; round < 3; round++) {
+          expect(yield* second.service.step).toEqual(Option.some("resuming"));
+          yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
+        }
+        expect(h.sent.filter((m) => kindOf(m) === "continue")).toEqual([]);
+        expect((yield* h.pending).threads.map((thread) => thread.phase)).toEqual([
+          "paused",
+          "paused",
+        ]);
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
+        yield* whileClockRuns(second.service.awaitVerdict);
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        h.pickUp(ISSUER);
+        h.pickUp(A);
+        expect(yield* second.service.step).toEqual(Option.some("failed"));
+        expect(
+          h.sent.filter((m) => kindOf(m) === "continue").map((message) => message.threadId),
+        ).toEqual([ISSUER, A]);
+      }),
+    );
+
+    it.effect("stays closed for the judged update when another one's watchdog ends", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched, second } = yield* restartUnconfirmed(h);
+        // The record already belongs to the next update, whose watchdog stopped.
+        yield* h.editIntent((intent) => {
+          intent.id = "update-next";
+        });
+        yield* h.copyFolder(intentId, "update-next");
+        yield* h.writeStatus("update-next", { phase: "done", outcome: "failed" });
+        yield* h.writeStatus(intentId, launched);
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* second.service.step;
+        yield* Effect.flip(second.service.admitCommand);
+        expect(h.sent.filter((m) => kindOf(m) === "continue")).toEqual([]);
+      }),
+    );
+
     it.effect("claims the decision before it accepts, and a second restart keeps it", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER)]);
@@ -1579,6 +1712,75 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* whileClockRuns(third.service.awaitVerdict);
         yield* third.service.admitCommand;
       }),
+    );
+
+    it.effect("logs once a minute why it still refuses", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId } = yield* restartUnconfirmed(h);
+        const { reasons, layer } = yield* loggedReasons;
+        const patient = yield* h.boot(TARGET, { ackTimeoutSeconds: 1_000_000 });
+        const from = DateTime.toEpochMillis(yield* DateTime.now);
+        expect(yield* patient.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+        expect(yield* whileClockRuns(Queue.take(reasons))).toBe("watchdog's turn");
+        const waited = DateTime.toEpochMillis(yield* DateTime.now) - from;
+        expect(waited).toBeGreaterThanOrEqual(59_000);
+
+        // The claim cannot be written: T3 opens after 241 tries, one a second.
+        const failing = yield* loggedReasons;
+        const { service } = yield* h.boot(TARGET, { ackTimeoutSeconds: 1 });
+        yield* h.dropFolder(intentId);
+        yield* TestClock.adjust(Duration.minutes(5));
+        expect(yield* service.holdForVerdict.pipe(Effect.provide(failing.layer))).toBe(true);
+        yield* whileClockRuns(service.awaitVerdict);
+        expect(yield* Queue.clear(failing.reasons)).toEqual(Array(3).fill("claim failing"));
+      }),
+    );
+
+    it.effect.skipIf(!WINDOWS)("logs that a live watchdog holds the claim", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        const watchdog = yield* pausedWatchdog;
+        expect(yield* watchdog.claim(yield* h.claimFile(intentId))).toBe(true);
+        const { reasons, layer } = yield* loggedReasons;
+        expect(yield* second.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+        expect(yield* whileClockRuns(Queue.take(reasons))).toBe("claim held");
+      }),
+    );
+
+    it.effect.skipIf(!WINDOWS)(
+      "takes a claim it may not open for held, but only while that watchdog can live",
+      () =>
+        Effect.gen(function* () {
+          const h = yield* harness([running(ISSUER)]);
+          const { intentId } = yield* restartUnconfirmed(h);
+          yield* h.denyClaim(intentId);
+          yield* TestClock.adjust(Duration.minutes(5));
+          const { reasons, layer } = yield* loggedReasons;
+          const second = yield* h.boot(TARGET, { ackTimeoutSeconds: 1 });
+          expect(yield* second.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+          // 300 tries; a claim that cannot be written ends the wait after 241.
+          expect(
+            yield* whileClockRuns(
+              Effect.raceFirst(
+                Queue.takeN(reasons, 5),
+                Effect.as(second.service.awaitVerdict, "accepted"),
+              ),
+            ),
+          ).toEqual(Array(5).fill("claim held"));
+          yield* Effect.flip(second.service.admitCommand);
+          yield* h.unlock; // that watchdog ended
+          yield* whileClockRuns(second.service.awaitVerdict);
+
+          yield* h.lock(intentId);
+          yield* TestClock.adjust(Duration.hours(1));
+          yield* h.ageLock; // or it died
+          const third = yield* h.boot(TARGET, { ackTimeoutSeconds: 1 });
+          expect(yield* third.service.holdForVerdict).toBe(true);
+          yield* whileClockRuns(third.service.awaitVerdict);
+          yield* third.service.admitCommand;
+        }),
     );
 
     it.effect("waits for the verdict when it does not know that the watchdog was released", () =>

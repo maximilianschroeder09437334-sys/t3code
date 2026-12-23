@@ -12,7 +12,7 @@ export class UpdateUnconfirmedError extends Schema.TaggedError<UpdateUnconfirmed
   {},
 ) {
   override get message(): string {
-    return "T3 Code was just updated and is still being checked, so nothing was sent or changed. Try again in about half a minute.";
+    return "T3 Code was just updated and is still being checked, so nothing was sent or changed. Try again later.";
   }
 }
 
@@ -30,7 +30,7 @@ export const unconfirmedUpdateIn = (error: unknown): UpdateUnconfirmedError | un
  * text the message goes back to the draft. Installed phone apps have that rule built in.
  */
 export const UPDATE_UNCONFIRMED_PHONE_MESSAGE =
-  "T3 Code was just updated and is still being checked. Try again in about half a minute; until then it is not connected.";
+  "T3 Code was just updated and is still being checked. Try again later; until then it is not connected.";
 
 /**
  * Holds new run starts environment-wide, e.g. while T3 Code reaches a safe point for an update.
