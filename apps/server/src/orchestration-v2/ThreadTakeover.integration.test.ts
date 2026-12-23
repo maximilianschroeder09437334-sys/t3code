@@ -5721,6 +5721,39 @@ it.layer(layerMcpTest)("delegated child handoff over MCP", (it) => {
     }),
   );
 
+  it.effect("a new owner's message to the old child's id reaches the task's current child", () =>
+    Effect.gen(function* () {
+      // A owns C; A -> B moves C to B, whose task for it gets a new id; C hands off to D.
+      const s = yield* setup("r2-send-owner");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok, "A -> B");
+      const onB = (yield* orchestrator.getThreadProjection(s.successor)).subagents.find(
+        (task) => task.childThreadId === s.child,
+      )!;
+      assert.notEqual(onB.id, s.taskId);
+      const current = (yield* handOff(s.successor, onB.id, s.child, "r2-send-owner-a"))
+        .childThreadId!;
+      assert.notEqual(current, s.child);
+      const sent = yield* service.sendToThread(parentScope(s.successor), {
+        environmentId: "local",
+        threadId: s.child,
+        message: "Use the new schema.",
+        freshContext: true,
+        clientRequestId: "r2-send-owner-b",
+      } as never);
+      const received = (threadId: ThreadId) =>
+        Effect.map(
+          orchestrator.getThreadProjection(threadId),
+          ({ messages }) =>
+            messages.filter((message) => message.text === "Use the new schema.").length,
+        );
+      assert.equal(sent.threadId, current);
+      assert.equal(yield* received(current), 1);
+      assert.equal(yield* received(s.child), 0);
+    }),
+  );
+
   it.effect("R2-2a: a wait started before the handoff answers with the successor's result", () =>
     Effect.gen(function* () {
       const s = yield* setup("r2-wait-before");
