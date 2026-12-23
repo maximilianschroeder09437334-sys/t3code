@@ -172,6 +172,7 @@ const layerQuiescence = Layer.unwrap(
 const makeLayerTest = <ROut, E, R>(
   persistence: Layer.Layer<ROut, E, R>,
   autoTakeover: AutoTakeover = autoTakeoverOff,
+  settings: Parameters<typeof ServerSettings.layerTest>[0] = {},
 ) =>
   Layer.mergeAll(
     RuntimeLayer.layer,
@@ -221,7 +222,7 @@ const makeLayerTest = <ROut, E, R>(
       ),
     ),
     Layer.provide(layerServerConfig),
-    Layer.provide(ServerSettings.layerTest()),
+    Layer.provide(ServerSettings.layerTest(settings)),
     Layer.provide(ModelManifest.layerTest),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -5272,6 +5273,89 @@ it.layer(layerMcpTest)("t3_thread_send from a moved child", (it) => {
       assert.equal(sent.redirected?.toThreadId, c);
       assert.deepEqual(yield* messagesFromD(c), ["Report raced"]);
       assert.deepEqual(yield* messagesFromD(b), []);
+    }),
+  );
+});
+
+it.layer(
+  makeLayerTest(SqlitePersistence.layerMemory, autoTakeoverOff, {
+    holdAgentNoticesForIdleThreads: true,
+    providerInstances: { [modelSelection.instanceId]: { driver, enabled: true } },
+  }),
+)("agent notices to an idle thread", (it) => {
+  const setupNotices = (name: string) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const management = yield* ThreadManagement.ThreadManagementService;
+      const projectId = ProjectId.make(`${name}-project`);
+      const sender = ThreadId.make(`${name}-sender`);
+      const target = ThreadId.make(`${name}-target`);
+      yield* seedThread({ threadId: sender, projectId, createProject: true });
+      yield* seedThread({ threadId: target, projectId });
+      const send = (key: string, text: string, urgentReason?: string) =>
+        management.sendToThread({
+          projectId,
+          threadId: target,
+          commandId: CommandId.make(`${name}-command-${key}`),
+          messageId: MessageId.make(`${name}-message-${key}`),
+          text,
+          attachments: [],
+          mode: "auto",
+          senderThreadId: sender,
+          createdBy: "agent",
+          creationSource: "mcp",
+          ...(urgentReason === undefined ? {} : { urgentReason }),
+        });
+      /** The target's runs after its seeded one: which message, its status, whether it is held. */
+      const sentRuns = Effect.map(orchestrator.getThreadProjection(target), ({ runs }) =>
+        runs
+          .filter((run) => run.ordinal > 1)
+          .toSorted((left, right) => left.ordinal - right.ordinal)
+          .map((run) => [
+            run.userMessageId.replace(`${name}-message-`, ""),
+            run.status === "queued" || run.status === "cancelled" ? run.status : "started",
+            run.status === "queued" && run.queueHeld === true,
+          ]),
+      );
+      return { target, send, sentRuns };
+    });
+
+  it.effect("wait held, and an urgent retry starts the held copy", () =>
+    Effect.gen(function* () {
+      const { target, send, sentRuns } = yield* setupNotices("notice-retry");
+      yield* endChildRun(target);
+      yield* send("a", "FYI: the branch moved.");
+      assert.deepEqual(yield* sentRuns, [["a", "queued", true]]);
+      yield* send("a", "FYI: the branch moved.", "blocking question");
+      assert.deepEqual(yield* sentRuns, [["a", "started", false]]);
+    }),
+  );
+
+  it.effect("an urgent resend in other words replaces the held copy", () =>
+    Effect.gen(function* () {
+      const { target, send, sentRuns } = yield* setupNotices("notice-reworded");
+      yield* endChildRun(target);
+      yield* send("a", "FYI: the branch moved.");
+      yield* send("b", "Stop: the branch moved under you.", "blocking question");
+      assert.deepEqual(yield* sentRuns, [
+        ["a", "cancelled", false],
+        ["b", "started", false],
+      ]);
+      // The held copy does not run once the urgent one is done.
+      yield* endChildRun(target);
+      yield* (yield* TestQuiescence).awaitIdle;
+      assert.deepEqual(yield* sentRuns, [
+        ["a", "cancelled", false],
+        ["b", "started", false],
+      ]);
+    }),
+  );
+
+  it.effect("are not held while the target works", () =>
+    Effect.gen(function* () {
+      const { send, sentRuns } = yield* setupNotices("notice-active");
+      yield* send("a", "FYI: the branch moved.");
+      assert.deepEqual(yield* sentRuns, [["a", "queued", false]]);
     }),
   );
 });

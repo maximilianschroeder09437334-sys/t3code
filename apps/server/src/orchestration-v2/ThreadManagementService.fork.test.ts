@@ -197,7 +197,22 @@ it.effect(
         Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
         Layer.provide(
           Layer.mock(Orchestrator.OrchestratorV2)({
-            getThreadRecords: (threadId) => Effect.succeed(records(threadId) as never),
+            // Applies the run filter as the store does, so a send sees only the runs it asks for.
+            getThreadRecords: (threadId, _fields, filter) =>
+              Effect.sync(() => {
+                const all = records(threadId);
+                const statuses = filter?.runStatuses;
+                if (statuses === undefined) return all as never;
+                const executed = all.runs.findLast((run) => run.status !== "queued");
+                return {
+                  ...all,
+                  runs: all.runs.filter(
+                    (run) =>
+                      (statuses as ReadonlyArray<string>).includes(run.status) ||
+                      (filter?.includeLatestExecutedRun === true && run === executed),
+                  ),
+                } as never;
+              }),
             dispatch: (command) =>
               Effect.sync(() => {
                 if (command.type === "message.dispatch") commands.push(command);

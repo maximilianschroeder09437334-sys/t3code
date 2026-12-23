@@ -1155,7 +1155,14 @@ const make = Effect.gen(function* () {
       mode === "queue" && input.urgentReason === undefined && input.expectedRunId === undefined
         ? { ...(yield* getProjectThreadRecords(input, [])), runs: [], providerTurns: [] }
         : yield* getProjectThreadRecords(input, ["runs", "providerTurns"], {
-            runStatuses: ["running"],
+            // An agent's notice is held behind the last run while none is active, and an urgent
+            // one looks for its held copy; a person's send only needs the running turn.
+            ...(input.createdBy === "user"
+              ? { runStatuses: ["running"] }
+              : {
+                  runStatuses: [...ACTIVE_RUN_STATUSES, "queued"],
+                  includeLatestExecutedRun: true,
+                }),
             runningProviderTurnsOnly: true,
           });
     if (target.thread.archivedAt !== null) {
