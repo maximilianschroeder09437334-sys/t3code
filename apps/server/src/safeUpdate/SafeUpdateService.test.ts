@@ -50,6 +50,8 @@ const MINUTE = 60_000;
 const limits = SafeUpdateConfig.defaults;
 /** From the launch of the new T3 until its watchdog can no longer start a rollback. */
 const ROLLBACK_WINDOW_SECONDS = limits.ackTimeoutSeconds + 240;
+/** While the watchdog's status could never be read: the longest it may wait, plus the same. */
+const UNKNOWN_WINDOW_SECONDS = 1200 + 240;
 
 /** Windows PowerShell and its file sharing exist only there. */
 const WINDOWS = HostProcess.Platform.defaultValue() === "win32";
@@ -1492,13 +1494,79 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* h.writeStatus(intentId, { ...launched, ackWithinSeconds });
         expect(yield* second.service.holdForVerdict).toBe(true);
         yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS + 60));
-        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* Effect.flip(second.service.admitCommand);
         // Not even when the status cannot be read for a moment.
         yield* h.breakStatus(intentId);
-        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(60));
+        yield* Effect.flip(second.service.admitCommand);
+        yield* h.writeStatus(intentId, { ...launched, ackWithinSeconds });
+        yield* TestClock.adjust(
+          Duration.seconds(ackWithinSeconds + 240 - ROLLBACK_WINDOW_SECONDS - 121),
+        );
+        expect(yield* refuses(h, TARGET)).toBe(true); // a restart one second before the end
+        yield* Effect.flip(second.service.admitCommand);
+        expect(yield* h.lookAtClaim(intentId)).toBe("free");
         // The watchdog's wait and what it needs after that are over: nobody else will decide.
-        yield* TestClock.adjust(Duration.seconds(ackWithinSeconds + 240 - ROLLBACK_WINDOW_SECONDS));
-        expect(yield* second.service.holdForVerdict).toBe(false);
+        yield* whileClockRuns(second.service.awaitVerdict);
+        yield* second.service.admitCommand;
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+      }),
+    );
+
+    it.effect("assumes the longest wait until it has read how long the watchdog waits", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched } = yield* restartUnconfirmed(h);
+        yield* h.breakStatus(intentId);
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        // Launched 400 s ago, so the watchdog of a big database decides 800 s from now.
+        yield* TestClock.adjust(Duration.seconds(400));
+        const { service } = yield* h.boot(TARGET);
+        expect(yield* service.holdForVerdict).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS + 100));
+        expect(yield* service.holdForVerdict).toBe(true);
+        expect(yield* h.lookAtClaim(intentId)).toBe("free");
+        // A status that says a shorter wait ends it sooner.
+        yield* h.writeStatus(intentId, launched);
+        expect(yield* service.holdForVerdict).toBe(false);
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+      }),
+    );
+
+    it.effect("refuses while a live watchdog's update can be seen in no file", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched } = yield* restartUnconfirmed(h);
+        yield* h.breakStatus(intentId);
+        yield* h.editIntent(gaveUp);
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        expect(yield* refuses(h, FROM)).toBe(false); // the record names another version
+        yield* h.dropIntent;
+        const { service } = yield* h.boot(TARGET);
+        expect(yield* service.holdForVerdict).toBe(true);
+        yield* Effect.flip(service.admitCommand);
+
+        // The status is readable again: its wait counts, and only a claim ends it.
+        yield* h.writeStatus(intentId, { ...launched, ackWithinSeconds: 1200 });
+        yield* TestClock.adjust(Duration.seconds(UNKNOWN_WINDOW_SECONDS - 1));
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        yield* Effect.flip(service.admitCommand);
+        expect(yield* h.lookAtClaim(intentId)).toBe("free");
+        yield* whileClockRuns(service.awaitVerdict);
+        yield* service.admitCommand;
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+
+        // A result opens T3 at once, and so does a lock that a dead watchdog left behind.
+        yield* h.breakStatus(intentId);
+        const { service: next } = yield* h.boot(TARGET);
+        expect(yield* next.holdForVerdict).toBe(true);
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
+        yield* whileClockRuns(next.awaitVerdict);
+        yield* next.admitCommand;
+        yield* h.breakStatus(intentId);
+        yield* TestClock.adjust(Duration.hours(1));
+        yield* h.ageLock;
+        expect(yield* refuses(h, TARGET)).toBe(false);
       }),
     );
 
@@ -1564,11 +1632,9 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
           yield* h.writeStatus(intentId, { ...launched, outcome });
           expect(yield* refuses(h, TARGET)).toBe(false);
         }
-        yield* h.breakStatus(intentId);
-        expect(yield* refuses(h, TARGET)).toBe(false);
         yield* h.writeStatus(intentId, launched);
-        yield* h.breakLock;
-        expect(yield* refuses(h, TARGET)).toBe(false);
+        yield* h.breakLock; // it is there, so a watchdog is busy with some update
+        expect(yield* refuses(h, TARGET)).toBe(true);
         yield* h.unlock;
         expect(yield* refuses(h, TARGET)).toBe(false);
 
@@ -1716,7 +1782,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         const { intentId } = yield* restartUnconfirmed(h);
         const second = yield* h.boot(TARGET, { ackTimeoutSeconds: 1 });
         yield* h.dropFolder(intentId);
-        yield* TestClock.adjust(Duration.minutes(5)); // past the bound of 241 s
+        yield* TestClock.adjust(Duration.seconds(UNKNOWN_WINDOW_SECONDS));
         const from = DateTime.toEpochMillis(yield* DateTime.now);
         expect(yield* second.service.holdForVerdict).toBe(true);
         yield* whileClockRuns(second.service.awaitVerdict);
@@ -1748,7 +1814,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         const failing = yield* loggedReasons;
         const { service } = yield* h.boot(TARGET, { ackTimeoutSeconds: 1 });
         yield* h.dropFolder(intentId);
-        yield* TestClock.adjust(Duration.minutes(5));
+        yield* TestClock.adjust(Duration.seconds(UNKNOWN_WINDOW_SECONDS));
         expect(yield* service.holdForVerdict.pipe(Effect.provide(failing.layer))).toBe(true);
         yield* whileClockRuns(service.awaitVerdict);
         expect(yield* Queue.clear(failing.reasons)).toEqual(Array(3).fill("claim failing"));
@@ -1856,7 +1922,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* h.breakIntent;
         yield* h.breakLock;
         expect(yield* second.service.holdForVerdict).toBe(true);
-        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS - 1));
+        yield* TestClock.adjust(Duration.seconds(UNKNOWN_WINDOW_SECONDS - 1));
         yield* Effect.flip(second.service.admitCommand);
         yield* whileClockRuns(second.service.awaitVerdict);
         yield* second.service.admitCommand;

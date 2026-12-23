@@ -188,6 +188,8 @@ const millisOf = (text: string) =>
 // makes it later, so this only says when the server starts to claim the decision, never that it may
 // accept. Earlier would take a rollback away from a watchdog that still needs it.
 const ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS = 240;
+/** The watchdog's `-AckLimitSeconds`: assumed until its status says how long it really waits. */
+const LONGEST_ACK_TIMEOUT_SECONDS = 1200;
 /** A lock older than this was left by a watchdog that died; keepalive.ps1 uses the same hour. */
 const STALE_LOCK_MINUTES = 60;
 /** The lock is the last thing the watchdog deletes; without it these only bridge a short failure. */
@@ -224,10 +226,14 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const runningVersion = options?.runningVersion ?? packageJson.version;
   const boot = NodeCrypto.randomUUID();
   const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
-  /** Only ever grows: a status that cannot be read for a moment must not end the watchdog's turn. */
-  const rollbackWindow = yield* Ref.make(
-    limits.ackTimeoutSeconds + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS,
-  );
+  const longestWindow =
+    Math.max(limits.ackTimeoutSeconds, LONGEST_ACK_TIMEOUT_SECONDS) +
+    ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS;
+  /**
+   * From the watchdog's status, undefined until it could be read once. After that it only grows: a
+   * status that cannot be read for a moment must not end the watchdog's turn.
+   */
+  const reportedWindow = yield* Ref.make<number | undefined>(undefined);
   /** How often `whyRefusing` looked and how often it failed to claim. */
   const looks = yield* Ref.make(0);
   const failedClaims = yield* Ref.make(0);
@@ -288,6 +294,19 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const persist = (intent: Intent.SafeUpdateIntent, now: number) =>
     provide(Intent.withWriter((lease) => Intent.save({ ...intent, updatedAt: iso(now) }, lease)));
 
+  /** Written before T3 is closed and removed when the watchdog ends; an old one is a leftover. */
+  const readLock = Effect.fn("SafeUpdateService.readLock")(function* (now: number) {
+    const { lock } = yield* files();
+    const locked = yield* fs.exists(lock).pipe(Effect.orElseSucceed(() => true));
+    const lockedAt = yield* fs.stat(lock).pipe(
+      Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const fresh =
+      locked && (lockedAt === undefined || now < lockedAt + STALE_LOCK_MINUTES * MINUTE);
+    return { locked, fresh };
+  });
+
   /**
    * Why the watchdog may still replace this server and its database with the older ones, else null.
    * Only its result or this server's claim say so; the bound and the lock only say when to claim.
@@ -314,24 +333,18 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         if (status.value.phase === "health_check") {
           windowFrom = Math.min(windowFrom, millisOf(status.value.updatedAt) ?? windowFrom);
           const ackWithin = status.value.ackWithinSeconds ?? 0;
-          yield* Ref.update(rollbackWindow, (seconds) =>
-            Math.max(seconds, ackWithin + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS),
+          yield* Ref.update(reportedWindow, (seconds) =>
+            Math.max(
+              seconds ?? 0,
+              Math.max(limits.ackTimeoutSeconds, ackWithin) + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS,
+            ),
           );
         }
       }
     }
-    const rollbackWindowSeconds = yield* Ref.get(rollbackWindow);
-    const paths = yield* files();
-    // Written before T3 is closed and removed when the watchdog ends.
-    const locked = yield* fs.exists(paths.lock).pipe(Effect.orElseSucceed(() => true));
-    const lockedAt = yield* fs.stat(paths.lock).pipe(
-      Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
-      Effect.orElseSucceed(() => undefined),
-    );
-    const watchdogCanLive =
-      locked &&
-      (lockedAt === undefined || now < lockedAt + STALE_LOCK_MINUTES * MINUTE) &&
-      look <= STALE_LOCK_MINUTES * 60; // when the clock was set back
+    const rollbackWindowSeconds = (yield* Ref.get(reportedWindow)) ?? longestWindow;
+    const { locked, fresh } = yield* readLock(now);
+    const watchdogCanLive = fresh && look <= STALE_LOCK_MINUTES * 60; // when the clock was set back
     const watchdogsTurn =
       watchdogCanLive &&
       now < windowFrom + rollbackWindowSeconds * 1000 &&
@@ -347,7 +360,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       return "claim held";
     if (watchdogsTurn) return "watchdog's turn";
     // Neither made nor held: a full disk, no permission. Then the watchdog can hardly create the
-    // same file either, which it must before a rollback. T3 still opens after the whole window once
+    // same file either, which it must before a rollback. T3 still opens after the planned window once
     // more, counted in tries, because those stop while the PC sleeps, as the watchdog does.
     const failed = yield* Ref.updateAndGet(failedClaims, (count) => count + 1);
     if (failed === 1)
@@ -355,9 +368,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         intentId: id,
         cause: claim._tag === "Failure" ? claim.failure : claim.success,
       });
-    return failed >= (locked ? rollbackWindowSeconds : CLAIM_TRIES_WITHOUT_LOCK)
-      ? null
-      : "claim failing";
+    const tries = limits.ackTimeoutSeconds + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS;
+    return failed >= (locked ? tries : CLAIM_TRIES_WITHOUT_LOCK) ? null : "claim failing";
   });
   const accepting = Effect.isSuccess(hold.admit);
 
@@ -1543,26 +1555,36 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       yield* Effect.sleep(Duration.seconds(1));
     }
   });
-  /** The watchdog decides, not the record: the old server may have given up on it too early. */
+  /**
+   * The watchdog decides, not the record: the old server may have given up on it too early.
+   * Undefined when its status cannot be read, which says nothing.
+   */
   const judgesThisVersion = (id: string) =>
     provide(Intent.readStatus(id)).pipe(
-      Effect.map(
-        Option.exists(
-          (status) =>
-            status.id === id &&
-            status.outcome === "pending" &&
-            status.phase === "health_check" &&
-            status.targetVersion === runningVersion,
-        ),
+      Effect.map((status) =>
+        Option.isNone(status) || status.value.id !== id
+          ? undefined
+          : status.value.outcome === "pending" &&
+            status.value.phase === "health_check" &&
+            status.value.targetVersion === runningVersion,
       ),
     );
   const holdForVerdict: SafeUpdateService["Service"]["holdForVerdict"] = Effect.gen(function* () {
     const pending = yield* provide(Intent.readPending()).pipe(Effect.option);
+    const record = Option.getOrUndefined(Option.flatten(pending));
     const lockedId = Option.getOrUndefined(yield* provide(Intent.readLockedId()));
-    const judged = lockedId !== undefined && (yield* judgesThisVersion(lockedId));
+    const namedId = lockedId ?? record?.id;
+    const judges = namedId === undefined ? undefined : yield* judgesThisVersion(namedId);
+    // A live watchdog whose update cannot be seen may be judging this version, unless its record
+    // names another one. Opening without a claim would let its rollback erase what T3 accepts now.
+    const unseen =
+      judges === undefined &&
+      !(record !== undefined && record.id === namedId && record.targetVersion !== runningVersion) &&
+      (yield* readLock(DateTime.toEpochMillis(yield* DateTime.now))).fresh;
+    const judged = (lockedId !== undefined && judges === true) || unseen;
     if (!judged && Option.isSome(pending) && Option.isNone(pending.value)) return false;
-    const intent = judged ? undefined : Option.getOrUndefined(Option.flatten(pending));
-    const id = intent?.id ?? lockedId;
+    const intent = judged ? undefined : record;
+    const id = intent?.id ?? namedId;
     const reason = yield* whyRefusing(intent, id);
     if (reason === null) return false;
     yield* Ref.set(refusingFor, id);
