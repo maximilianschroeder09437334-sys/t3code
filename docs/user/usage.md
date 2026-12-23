@@ -23,7 +23,7 @@ t3 usage tokens
 t3 usage cost --since 2026-09-01 --until 2026-09-26
 ```
 
-`limits` reads cached quotas, counts duplicate accounts once, and reports remaining percentages, reset times, and when each account was checked. HTTP quotas appear under `quotaSources`. Check `notices` for failed readings. The command never refreshes providers or spends reset credits.
+`limits` reads cached quotas, counts duplicate accounts once, and reports remaining percentages, reset times, and when each account was checked. A `null` value means unknown: for `remainingPercent` the window has reset since the last reading, and for the `availableCount` of reset credits the last check could not confirm them. `failedAt` marks an account whose last check failed, so its numbers are the last known ones. HTTP quotas appear under `quotaSources`. Check `notices` for failed readings. The command never refreshes providers or spends reset credits.
 
 `tokens` and `cost` report daily totals by model. Each date defaults to today in UTC. Both dates are inclusive. Token totals count reasoning tokens once. Costs estimate what the same usage would cost at API rates. In `cost`, check `cacheSavingsStatus` before using `cacheSavingsUsd`. Check `unpricedRecords` for records with no known price and `accessRequests` for providers awaiting usage access in the app.
 
@@ -41,16 +41,17 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
 }
 ```
 
-## Estimate share of subscription limits
+## Estimate what subscription limits hold
 
-**Usage → Usage** shows Claude Code and Codex history as an estimated share of each provider's
-weekly and 5-hour limits instead of dollars or tokens, with the same periods, model breakdown and
-totals. Switch between **Weekly** and **5-hour** above the chart; each provider row and model shows
-the other window too. Press `u` on the Usage page to open it. Other providers have no estimate and
-do not appear in this view.
+**Usage → Usage** shows what your Claude Code and Codex work would cost at API prices, with the same
+periods, model breakdown and totals as the Cost view. Press `u` on the Usage page to open it. Other
+providers do not appear in this view.
 
-Providers publish limits only as percentages, so each share is API-priced cost divided by the cost
-that fills a whole window. That figure comes from the first of these that is available:
+T3 also estimates how much API-priced work a full weekly or 5-hour window holds. Budgets use that
+figure to show what is left.
+
+Providers publish limits only as percentages, so the cost that fills a whole window has to be
+estimated. It comes from the first of these that is available:
 
 1. **Calibrated:** this account's open window, comparing its live used percentage with the cost
    Usage sees from the window's start up to that reading. It needs at least 5% of a weekly or 10%
@@ -71,8 +72,7 @@ that fills a whole window. That figure comes from the first of these that is ava
 A window reads **No limit** only when a current, successful check of a plan known to drop that
 window, such as ChatGPT Pro's 5-hour window, lists no such window, and never when the selected
 environments use more than one account. Otherwise a missing window reads
-as an estimate or **Unknown**. Each provider's usage by type and speed is a share of that
-provider's own limit, so shares of different providers are never added together.
+as an estimate or **Unknown**.
 
 Select the info icon under the headline to see which source each window uses and to set your plan.
 The plan is detected from the account's sign-in when possible. A Claude sign-in that only says Max,
@@ -86,6 +86,8 @@ estimates, not provider figures.
 **Usage → Limits** pools subscription quotas per provider across connected environments and hubs (deduplicating the same account signed in on multiple machines).
 
 - **In chat**: Run `/usage-limits` in the composer to view the current model's snapshot without running the agent, or enable **Settings → Appearance → Thread details → Usage limits** (web/desktop). Drag the grip at an item's left edge to move it on the thread details card.
+- **Unknown and last known limits**: A limit reads **Unknown** once its reset time has passed, until the next successful check. A pooled limit reads **Unknown** as soon as one of its accounts is unknown. After a failed check, the last good values stay visible with the time they were read.
+- **Claude tokens**: A `claude setup-token` token cannot read its own limits, so T3 asks the stored Claude sign-in. If that sign-in is known to be another account or workspace, the token's limits stay unknown.
 - **Reset credits**: Click an account segment/row to inspect plan details and redeem banked Codex/Claude reset credits via **Use reset** (Claude resets unavailable on macOS Keychain logins).
 - **Provider notes**:
   - **OpenCode**: OpenCode 2 servers with usage reporting show Go allowances and Console budgets for the connected workspace. Local servers can also report Go usage from a Go API key (`OPENCODE_API_KEY`).
