@@ -20851,6 +20851,8 @@
   "d9bb5198dee0cfb9": "Hide whitespace changes",
   "d9bbb9ad8b910a4f": "Your next message restarts the agent. This conversation is kept.",
   "d9c5d3ae6fcaebdd": "No reason was recorded. The update log has the details.",
+  "07d565ccc97bb7ce": ["Update cancelled, still on ", ["version"], ": nothing lost"],
+  "8d83b4cec355fa0f": "T3 kept running the previous version.",
   "d9d03bb9f1e156ab": [["label"], " account"],
   "d9d8a9c7240fe119": ["Alerts enabled for ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " of ", ["total"], " awaiting action"],

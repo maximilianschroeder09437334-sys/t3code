@@ -146,7 +146,7 @@ export class SafeUpdateService extends Context.Service<
     readonly admitCommand: Effect.Effect<void, DispatchHold.UpdateUnconfirmedError>;
     /** What clients show of the running update: the current value first, then each change. */
     readonly statusChanges: Stream.Stream<SafeUpdateStatus | null>;
-    /** Why the last update was rolled back or failed; null before one did. */
+    /** Why the last update was cancelled, rolled back or failed; null once the next one starts. */
     readonly failureChanges: Stream.Stream<SafeUpdateFailure | null>;
   }
 >()("t3/safeUpdate/SafeUpdateService") {}
@@ -232,10 +232,33 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const driving = yield* Ref.make(false);
   const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
   const failureRef = yield* SubscriptionRef.make<SafeUpdateFailure | null>(null);
+  /** Null while the update is undecided or its version runs without a complaint. */
+  const failureOf = (intent: Intent.SafeUpdateIntent): SafeUpdateFailure | null => {
+    const { outcome, targetVersion } = intent;
+    if (intent.phase === "cancelled")
+      return { targetVersion, detail: intent.endReason ?? "", cancelled: true };
+    if (outcome === undefined || outcome.result === "installed") return null;
+    if (outcome.result === "unknown" && runningVersion === targetVersion) return null;
+    // Without a restart after the watchdog's release, T3 was never closed for an install.
+    const cancelled = outcome.result === "failed" && intent.watchdog?.verdictWaitFrom === undefined;
+    return { targetVersion, detail: outcome.detail, ...(cancelled ? { cancelled } : {}) };
+  };
   const publishStatus = Effect.fn("SafeUpdateService.publishStatus")(function* (
     intent: Intent.SafeUpdateIntent | null,
     now: number,
   ) {
+    // Before the status, so that clients have the reason when they see the update end. It outlives
+    // the update: the notice's Details button opens it after T3 is back.
+    if (intent !== null) {
+      const failure = failureOf(intent);
+      const previous = yield* SubscriptionRef.get(failureRef);
+      if (
+        previous?.targetVersion !== failure?.targetVersion ||
+        previous?.detail !== failure?.detail ||
+        previous?.cancelled !== failure?.cancelled
+      )
+        yield* SubscriptionRef.set(failureRef, failure);
+    }
     const next =
       intent === null || Intent.isTerminal(intent.phase)
         ? null
@@ -249,18 +272,6 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           });
     const current = yield* SubscriptionRef.get(statusRef);
     if (!sameStatus(current, next)) yield* SubscriptionRef.set(statusRef, next);
-    // The reason outlives the update: the notice's Details button opens it after T3 is back.
-    const outcome = intent?.outcome;
-    if (
-      intent !== null &&
-      outcome !== undefined &&
-      (outcome.result === "rolled_back" || outcome.result === "failed")
-    ) {
-      const failure = { targetVersion: intent.targetVersion, detail: outcome.detail };
-      const previous = yield* SubscriptionRef.get(failureRef);
-      if (previous?.targetVersion !== failure.targetVersion || previous.detail !== failure.detail)
-        yield* SubscriptionRef.set(failureRef, failure);
-    }
   });
   const services = yield* Effect.context<
     ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
@@ -563,7 +574,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now < armDeadline) return yield* persist(intent, now);
     return yield* cancel(
       intent,
-      `the watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min, so no runs were held.`,
+      `The watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min, so no runs were held.`,
       now,
     );
   });
@@ -600,7 +611,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now >= (toMillis(intent.postponedUntil) ?? now))
       return yield* cancel(
         intent,
-        `threads were still not at a safe point ${limits.postponeWindowMinutes} min after the save point: ${busyList(intent, observation) || "thread state unreadable"}. Nothing was installed.`,
+        `Threads were still not at a safe point ${limits.postponeWindowMinutes} min after the save point: ${busyList(intent, observation) || "thread state unreadable"}. Nothing was installed.`,
         now,
       );
     const blocking = new Set((intent.waiting ?? []).map((thread) => thread.threadId));

@@ -13971,6 +13971,7 @@
     },
     ". T3 restarts once every thread has reached a save point."
   ],
+  "07d565ccc97bb7ce": ["Update cancelled, still on ", ["version"], ": nothing lost"],
   "efecdbff3e0124d7": "Compacts first",
   "f000b56920d8deae": "Starting",
   "f00677a25c67c859": "Cancelled",

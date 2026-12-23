@@ -19,6 +19,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -1792,6 +1793,82 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* second.service.step).toEqual(Option.some("cancelled"));
         expect(h.sent.find((m) => kindOf(m) === "alert-cancelled")?.threadId).toBe(ISSUER);
         expect((yield* h.archived(intentId)).endReason).toContain("restarted before");
+      }),
+    );
+  });
+
+  describe("why an update did not install, for clients", () => {
+    const failureOf = (service: SafeUpdateService.SafeUpdateService["Service"]) =>
+      service.failureChanges.pipe(Stream.take(1), Stream.runHead, Effect.map(Option.getOrThrow));
+
+    it.effect("reports a cancelled update as cancelled, with its reason and before it ends", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { service } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        yield* service.step;
+        // What a client gets, up to the end of the update.
+        const seen = yield* Stream.zipLatest(service.statusChanges, service.failureChanges).pipe(
+          Stream.takeUntil(([status]) => status === null),
+          Stream.runCollect,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* Effect.yieldNow;
+        yield* h.writeStatus(intentId, {
+          phase: "done",
+          outcome: "failed",
+          message: "The copied T3 did not answer within 120 s.",
+        });
+        expect(yield* service.step).toEqual(Option.some("cancelled"));
+        const cancelled = {
+          targetVersion: TARGET,
+          detail: "The update watchdog stopped: The copied T3 did not answer within 120 s.",
+          cancelled: true,
+        };
+        expect(yield* failureOf(service)).toEqual(cancelled);
+        expect((yield* Fiber.join(seen)).at(-1)).toEqual([null, cancelled]);
+
+        // The next update starts without the old reason.
+        yield* enqueue(h, service);
+        yield* service.step;
+        expect(yield* failureOf(service)).toBeNull();
+      }),
+    );
+
+    it.effect("reports an update that ended after the pause as cancelled if T3 never closed", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const server = yield* h.boot(FROM);
+        yield* handOver(h, server);
+        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes));
+        yield* h.editIntent((intent) => {
+          intent.holdUntil = "1970-01-01T00:00:00.000Z";
+        });
+        h.shells.set(ISSUER, running(ISSUER));
+        expect(yield* server.service.step).toEqual(Option.some("resuming"));
+        const failure = yield* failureOf(server.service);
+        expect(failure).toMatchObject({ targetVersion: TARGET, cancelled: true });
+        expect(failure?.detail).toContain("nothing was installed");
+      }),
+    );
+
+    it.effect("reports a rollback, and an old version without a verdict, as not cancelled", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { second } = yield* restartWith(h, { phase: "done", outcome: "rolled_back" });
+        const failure = yield* failureOf(second.service);
+        expect(failure?.targetVersion).toBe(TARGET);
+        expect(failure).not.toHaveProperty("cancelled");
+
+        const silent = yield* harness([running(ISSUER)]);
+        yield* restartUnconfirmed(silent);
+        const old = yield* silent.boot(FROM);
+        yield* old.service.step;
+        yield* TestClock.adjust(Duration.minutes(limits.verdictWaitMinutes));
+        expect(yield* old.service.step).toEqual(Option.some("resuming"));
+        const unknown = yield* failureOf(old.service);
+        expect(unknown?.detail).toContain("did not report a result");
+        expect(unknown).not.toHaveProperty("cancelled");
       }),
     );
   });

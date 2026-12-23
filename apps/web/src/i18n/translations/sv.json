@@ -20959,6 +20959,12 @@
   "d9bb5198dee0cfb9": "Dölj ändringar av blanksteg",
   "d9bbb9ad8b910a4f": "Ditt nästa meddelande startar om agenten. Den här konversationen behålls.",
   "d9c5d3ae6fcaebdd": "Ingen orsak registrerades. Detaljerna finns i uppdateringsloggen.",
+  "07d565ccc97bb7ce": [
+    "Uppdateringen avbröts, fortfarande på ",
+    ["version"],
+    ": inget gick förlorat"
+  ],
+  "8d83b4cec355fa0f": "T3 fortsatte med föregående version.",
   "d9d03bb9f1e156ab": [["label"], "-konto"],
   "d9d8a9c7240fe119": ["Aviseringar aktiverade för ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " av ", ["total"], " väntar på åtgärd"],

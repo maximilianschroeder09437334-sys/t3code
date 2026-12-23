@@ -62,22 +62,32 @@ export function UpdateInstalledToast() {
   const serverVersion = serverConfig?.environment.serverVersion ?? null;
   const updateInFlight = serverConfig?.safeUpdate !== undefined;
   const inFlightTarget = serverConfig?.safeUpdate?.targetVersion ?? null;
+  const failure = serverConfig?.safeUpdateFailure;
   const watchedTargetRef = useRef<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an update this browser watched that ends on the old version is a rollback: say so once
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server's report on an update this browser watched: say so once
   useEffect(() => {
     if (serverVersion === null) return;
-    const failed = decideUpdateFailedNotice({
-      inFlightTarget: watchedTargetRef.current,
-      updateInFlight,
+    const { notice, runningVersion, watch } = decideUpdateFailedNotice({
+      watched: watchedTargetRef.current,
+      inFlightTarget,
       serverVersion,
+      failure,
     });
-    watchedTargetRef.current = updateInFlight ? inFlightTarget : null;
-    if (!failed.show) return;
+    watchedTargetRef.current = watch;
+    if (notice === null) return;
     toastManager.add(
       stackedThreadToast({
-        type: "error",
-        title: gt`Update failed, rolled back to ${{ version: failed.rolledBackTo }}: nothing lost`,
-        description: gt`T3 kept running the previous version. Details are in the update log.`,
+        ...(notice === "cancelled"
+          ? {
+              type: "warning",
+              title: gt`Update cancelled, still on ${{ version: runningVersion }}: nothing lost`,
+              description: gt`T3 kept running the previous version.`,
+            }
+          : {
+              type: "error",
+              title: gt`Update failed, rolled back to ${{ version: runningVersion }}: nothing lost`,
+              description: gt`T3 kept running the previous version. Details are in the update log.`,
+            }),
         timeout: UPDATE_INSTALLED_TOAST_MS * 2,
         data: {
           expandableContent: <UpdateFailureDetails />,
@@ -85,7 +95,7 @@ export function UpdateInstalledToast() {
         },
       }),
     );
-  }, [serverVersion, updateInFlight, inFlightTarget, gt]);
+  }, [serverVersion, inFlightTarget, failure, gt]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the imperative toast and the stored last-seen version in step with the server version
   useEffect(() => {
     if (environmentId === null || serverVersion === null) return;

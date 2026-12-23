@@ -129,16 +129,46 @@ describe("safeUpdateBannerModel", () => {
     expect(safeUpdateClockLabel(back)).toMatch(/^\d{2}:\d{2}$/);
   });
 
-  it("calls an update that ended on the old version a rollback, once it is no longer in flight", () => {
-    const decide = (
-      inFlightTarget: string | null,
-      updateInFlight: boolean,
-      serverVersion: string,
-    ) => decideUpdateFailedNotice({ inFlightTarget, updateInFlight, serverVersion });
-    expect(decide("0.1.9-n.39", false, "0.1.9-n.38")).toEqual({ show: true, rolledBackTo: ".38" });
-    expect(decide("0.1.9-n.39", false, "0.1.9-n.39").show).toBe(false);
-    expect(decide("0.1.9-n.39", true, "0.1.9-n.38").show).toBe(false);
-    expect(decide(null, false, "0.1.9-n.38").show).toBe(false);
+  describe("the notice that a watched update did not install", () => {
+    const [OLD, NEW] = ["0.1.9-n.38", "0.1.9-n.39"];
+    const decide = (input: Partial<Parameters<typeof decideUpdateFailedNotice>[0]>) =>
+      decideUpdateFailedNotice({
+        watched: NEW,
+        inFlightTarget: null,
+        serverVersion: OLD,
+        failure: undefined,
+        ...input,
+      });
+    const failure = { targetVersion: NEW, detail: "Why." };
+
+    it("tells a cancelled update from a rollback, once", () => {
+      expect(decide({ failure: { ...failure, cancelled: true } })).toEqual({
+        notice: "cancelled",
+        runningVersion: ".38",
+        watch: null,
+      });
+      expect(decide({ failure })).toEqual({
+        notice: "rolled_back",
+        runningVersion: ".38",
+        watch: null,
+      });
+      expect(decide({ watched: null, failure }).notice).toBeNull();
+    });
+
+    it("waits for the server's report instead of taking the old version for a rollback", () => {
+      // A reconnect shows no update until the server's first event.
+      expect(decide({})).toMatchObject({ notice: null, watch: NEW });
+      expect(decide({ failure: { ...failure, targetVersion: "0.1.9-n.37" } })).toMatchObject({
+        notice: null,
+        watch: NEW,
+      });
+      expect(decide({ inFlightTarget: NEW, failure })).toMatchObject({ notice: null, watch: NEW });
+    });
+
+    it("stops waiting once the new version runs, and starts with the next update", () => {
+      expect(decide({ serverVersion: NEW })).toMatchObject({ notice: null, watch: null });
+      expect(decide({ watched: null, inFlightTarget: NEW }).watch).toBe(NEW);
+    });
   });
 
   it("drops the banner when a connection is lost before the server closes", () => {

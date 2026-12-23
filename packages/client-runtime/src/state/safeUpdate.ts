@@ -1,4 +1,5 @@
 import type {
+  SafeUpdateFailure,
   SafeUpdateReadyApk,
   SafeUpdateReadyBuild,
   SafeUpdateStatus,
@@ -246,21 +247,29 @@ export function decideUpdateInstalledToast(input: {
 }
 
 /**
- * Whether an update this device watched came back as a rollback: the in-flight update's target is
- * no longer in flight and the server still runs another version. `inFlightTarget` is the target
- * version last seen in flight (null when none was); the caller clears it once decided.
+ * How an update this device watched ended when its version did not stay. Only the server's report
+ * decides: the old version alone also means a cancelled update, or a reconnect while one runs.
+ * `watched` is the last `watch`: the target this device still waits to hear about.
  */
 export function decideUpdateFailedNotice(input: {
+  readonly watched: string | null;
+  /** Null when no update is in flight. */
   readonly inFlightTarget: string | null;
-  readonly updateInFlight: boolean;
   readonly serverVersion: string;
-}): { readonly show: boolean; readonly rolledBackTo: string } {
+  readonly failure: SafeUpdateFailure | undefined;
+}): {
+  readonly notice: "cancelled" | "rolled_back" | null;
+  readonly runningVersion: string;
+  readonly watch: string | null;
+} {
+  const { watched, inFlightTarget, serverVersion, failure } = input;
+  const installed = watched === serverVersion;
+  const reported =
+    inFlightTarget === null && watched !== null && !installed && failure?.targetVersion === watched;
   return {
-    show:
-      !input.updateInFlight &&
-      input.inFlightTarget !== null &&
-      input.inFlightTarget !== input.serverVersion,
-    rolledBackTo: updateVersionLabel(input.serverVersion),
+    notice: !reported ? null : failure.cancelled === true ? "cancelled" : "rolled_back",
+    runningVersion: updateVersionLabel(serverVersion),
+    watch: inFlightTarget ?? (reported || installed ? null : watched),
   };
 }
 

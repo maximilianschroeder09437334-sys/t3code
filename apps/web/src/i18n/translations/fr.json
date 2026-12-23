@@ -21190,6 +21190,8 @@
   "d9bb5198dee0cfb9": "Masquer les modifications d’espaces",
   "d9bbb9ad8b910a4f": "Votre prochain message redémarre l’agent. Cette conversation est conservée.",
   "d9c5d3ae6fcaebdd": "Aucune raison n'a été enregistrée. Le journal de mise à jour contient les détails.",
+  "07d565ccc97bb7ce": ["Mise à jour annulée, toujours sur ", ["version"], " : rien n'est perdu"],
+  "8d83b4cec355fa0f": "T3 a continué avec la version précédente.",
   "d9d03bb9f1e156ab": ["Compte ", ["label"]],
   "d9d8a9c7240fe119": ["Alertes activées pour : ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " sur ", ["total"], " en attente d’action"],

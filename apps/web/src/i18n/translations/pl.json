@@ -22591,6 +22591,8 @@
   "d9bb5198dee0cfb9": "Ukryj zmiany białych znaków",
   "d9bbb9ad8b910a4f": "Twoja następna wiadomość zrestartuje agenta. Ta rozmowa zostanie zachowana.",
   "d9c5d3ae6fcaebdd": "Nie zapisano przyczyny. Szczegóły są w dzienniku aktualizacji.",
+  "07d565ccc97bb7ce": ["Aktualizacja anulowana, nadal ", ["version"], ": nic nie przepadło"],
+  "8d83b4cec355fa0f": "T3 nadal działał w poprzedniej wersji.",
   "d9d03bb9f1e156ab": ["Konto ", ["label"]],
   "d9d8a9c7240fe119": ["Alerty włączone dla: ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " z ", ["total"], " oczekuje na działania"],
