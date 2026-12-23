@@ -1205,21 +1205,26 @@ export function formatResetMarkerLabel(atMs: number, timeZone?: string): string 
   return `Reset ${weekday} ${time}`;
 }
 
+type CreditWindow = Pick<ServerProviderUsageWindow, "id" | "kind" | "label">;
+
+/** A weekly limit of one model. Older servers have no stable id for it and label it "Weekly · Fable". */
+function isModelWeeklyWindow(window: CreditWindow): boolean {
+  return (
+    window.kind === "weekly" &&
+    (window.id.startsWith(SCOPED_WINDOW_PREFIX) || window.label.includes("·"))
+  );
+}
+
 /**
  * Whether a banked reset credit with this label refills this usage window: a Weekly credit the weekly
  * bar, a Fable credit the Fable bar, a 5-hour credit the session bar and a Full credit both of those.
  */
-function resetCreditRefillsWindow(
-  creditLabel: string,
-  window: Pick<ServerProviderUsageWindow, "kind" | "label">,
-): boolean {
-  const weekly = window.kind === "weekly";
-  // Provider labels: scoped weekly bars are "Weekly · <model>" (e.g. "Weekly · Fable"); a renamed label falls back to the weekly bar.
-  const scoped = weekly && window.label.includes("·");
-  const fable = scoped && /fable/i.test(window.label);
-  const weeklyBar = weekly && !scoped;
+function resetCreditRefillsWindow(creditLabel: string, window: CreditWindow): boolean {
+  const weeklyBar = window.kind === "weekly" && !isModelWeeklyWindow(window);
   const label = creditLabel.toLowerCase();
-  if (label.includes("fable")) return fable;
+  if (label.includes("fable")) {
+    return isModelWeeklyWindow(window) && /fable/i.test(`${window.id} ${window.label}`);
+  }
   if (label.includes("5-hour")) return window.kind === "session";
   if (label.includes("full")) return window.kind === "session" || weeklyBar;
   return weeklyBar;
@@ -1683,11 +1688,11 @@ export function resetCreditSummaryLines(
  */
 export function resetCreditCountForWindow(
   credits: ServerProviderResetCredits | undefined,
-  window: Pick<ServerProviderUsageWindow, "kind" | "label">,
+  window: CreditWindow,
 ): number {
   if (!credits) return 0;
   if (!credits.options) {
-    return window.kind === "weekly" && !window.label.includes("·") ? credits.availableCount : 0;
+    return window.kind === "weekly" && !isModelWeeklyWindow(window) ? credits.availableCount : 0;
   }
   return credits.options.reduce(
     (total, option) =>

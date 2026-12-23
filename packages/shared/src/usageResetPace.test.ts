@@ -43,6 +43,13 @@ const fable: ServerProviderUsageWindow = {
   label: "Weekly · Fable",
   usedPercent: 30,
 };
+// What the Claude provider sends today: a plain model label with a stable id.
+const providerWeekly: ServerProviderUsageWindow = { ...weekly, id: "seven_day" };
+const providerFable: ServerProviderUsageWindow = {
+  ...fable,
+  id: "seven_day_fable",
+  label: "Fable",
+};
 const credits = {
   availableCount: 2,
   options: [
@@ -93,7 +100,10 @@ describe("pace to the reset", () => {
   });
 });
 
-describe("reset marker per limit", () => {
+describe.each([
+  ["provider", providerWeekly, providerFable],
+  ["older server", weekly, fable],
+])("reset marker per limit (%s windows)", (_source, weekly, fable) => {
   const plan = resetPlanAt(weekly, now + 10 * HOUR, "w");
 
   it("marks only the limit the credit resets", () => {
