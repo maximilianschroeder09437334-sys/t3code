@@ -101,12 +101,17 @@ vi.mock("react-native", () => ({
   },
 }));
 
-import { loadPreferences, savePreferencesPatch } from "../persistence/imperative";
+type Persistence = typeof import("../persistence/imperative");
+let loadPreferences: Persistence["loadPreferences"];
+let savePreferencesPatch: Persistence["savePreferencesPatch"];
 
 describe("mobile connection storage", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     mocks.clear();
     vi.clearAllMocks();
+    // The store keeps what it loaded in memory, so every test starts the app anew.
+    vi.resetModules();
+    ({ loadPreferences, savePreferencesPatch } = await import("../persistence/imperative"));
   });
 
   it("persists tab order locally and retains it when another preference changes", async () => {
