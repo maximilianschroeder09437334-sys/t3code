@@ -14199,9 +14199,9 @@
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
   "68eb8b2832ad3c32": [
     ["usd"],
-    ", berechnet bei ",
+    ", berechnet mit ",
     ["remaining"],
-    " % Restguthaben bei der letzten Prüfung."
+    " % übrig bei der letzten Prüfung."
   ],
   "ef8f35e57f70b21c": [
     "Die ZIP-Datei wird heruntergeladen, damit ihre Dateien aufgelistet werden können. ",

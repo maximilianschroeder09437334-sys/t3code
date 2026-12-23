@@ -1050,7 +1050,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           }${
             Intent.rollbackProven(intent, status)
               ? `Threads did not stay at a safe point: ${busyList(intent, observation) || "thread state unreadable"}.`
-              : `The watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min.`
+              : `T3 could not confirm within ${limits.armTimeoutMinutes} min that it can go back to the old version.`
           }`,
         },
         now,

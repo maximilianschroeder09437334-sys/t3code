@@ -1264,7 +1264,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* TestClock.adjust(Duration.minutes(limits.armTimeoutMinutes));
         expect(yield* server.service.step).toEqual(Option.some("resuming"));
         expect(yield* server.hold.isHeld).toBe(false);
-        expect((yield* h.pending).outcome?.detail).toContain("verified rollback");
+        expect((yield* h.pending).outcome?.detail).toContain("can go back to the old version");
       }),
     );
 
