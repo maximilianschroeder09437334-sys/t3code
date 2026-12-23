@@ -178,12 +178,30 @@ const UserPingTool = Tool.make("t3_user_ping", {
   success: Schema.Struct({ recorded: Schema.Boolean }),
   dependencies: [...shared.dependencies, HookAutomation.HookAutomation],
 }).annotate(Tool.Destructive, true);
+const budgetLeftFields = {
+  budgetLeftPercent: Schema.optional(
+    Schema.Number.annotate({ description: "Percent of the budget still left." }),
+  ),
+  budgetLeftWeeklyPercent: Schema.optional(
+    Schema.Number.annotate({
+      description: "What the budget still has left, in percent of the weekly limit.",
+    }),
+  ),
+};
+/** The budget as agents read it: what is left, never what is used. */
+const UsageBudgetToolStatus = UsageBudgetStatus.mapFields(
+  ({ usedPercent: _usedPercent, byProvider: _byProvider, ...fields }) => ({
+    ...fields,
+    ...budgetLeftFields,
+    byProvider: Schema.Array(Schema.Struct({ provider: Schema.String, ...budgetLeftFields })),
+  }),
+);
 const UsageBudgetTool = Tool.make("t3_usage_budget", {
   ...shared,
   description:
     "Read this thread chain's usage budget: what the chain (predecessors, successors and their subagents) has left of it, or its cost without a budget. Check it before choosing models and effort for big packets; slow down when little is left. Budgets warn; nothing is blocked.",
   parameters: Tool.EmptyParams,
-  success: Schema.Struct({ summary: Schema.String, status: UsageBudgetStatus }),
+  success: Schema.Struct({ summary: Schema.String, status: UsageBudgetToolStatus }),
   dependencies: [...shared.dependencies, UsageBudgetService.UsageBudgetService],
 })
   .annotate(Tool.Readonly, true)

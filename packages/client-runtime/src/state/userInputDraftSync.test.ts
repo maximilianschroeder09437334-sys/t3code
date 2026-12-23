@@ -24,23 +24,36 @@ const target: UserInputDraftTarget = {
   questionId: "note",
 };
 const ME = "this-device";
+/** When the other device's answers in `snapshot` were written, and what this device's clock reads. */
+const REMOTE_AT = "2026-12-05T10:00:00.000Z";
+const DEVICE_NOW = Date.parse("2026-12-05T11:00:00.000Z");
 
 function setup() {
   const local = new Map<string, UserInputDraftAnswer>();
   const pushed: Array<{ questionId: string; answer: UserInputDraftAnswer }> = [];
   const cleared: string[] = [];
+  const pushedTo: string[] = [];
   const timers = new Map<number, { run: () => void; at: number }>();
   let now = 0;
   let nextTimer = 0;
-  const finishers: Array<() => void> = [];
+  const finishers: Array<{ finish: () => void; fail: () => void }> = [];
+  const settle = async (end: "finish" | "fail") => {
+    finishers.splice(0).forEach((finisher) => finisher[end]());
+    for (let tick = 0; tick < 6; tick++) await Promise.resolve();
+  };
   const sync = createUserInputDraftSync({
     sourceId: ME,
     readLocal: (t) => local.get(t.questionId),
     writeLocal: (t, answer) => void local.set(t.questionId, answer),
     push: (t, answer) => {
       pushed.push({ questionId: t.questionId, answer });
-      return new Promise<void>((resolve) => finishers.push(resolve));
+      pushedTo.push(t.requestId);
+      return new Promise<void>((resolve, reject) =>
+        finishers.push({ finish: resolve, fail: () => reject(new Error("offline")) }),
+      );
     },
+    now: () => DEVICE_NOW + now,
+    toHostTime: (_environmentId, clientMs) => clientMs,
     clear: async (_environmentId, _threadId, requestId) => void cleared.push(requestId),
     schedule: (run, ms) => {
       const id = nextTimer++;
@@ -53,6 +66,7 @@ function setup() {
     sync,
     local,
     pushed,
+    pushedTo,
     cleared,
     advance(ms: number) {
       now += ms;
@@ -64,10 +78,9 @@ function setup() {
       }
     },
     /** The server acknowledges every write sent so far. */
-    async acknowledge() {
-      finishers.splice(0).forEach((finish) => finish());
-      for (let tick = 0; tick < 6; tick++) await Promise.resolve();
-    },
+    acknowledge: () => settle("finish"),
+    /** Every write sent so far fails, as without a connection. */
+    disconnect: () => settle("fail"),
   };
 }
 
@@ -76,13 +89,14 @@ const snapshot = (
   answer: UserInputDraftAnswer,
   questionId = "note",
   requestId = "request-1",
+  updatedAt = REMOTE_AT,
 ): UserInputDraftsSnapshot => ({
   drafts: [
     {
       threadId,
       requestId,
-      updatedAt: "2026-12-05T10:00:00.000Z",
-      questions: { [questionId]: { answer, sourceId, updatedAt: "2026-12-05T10:00:00.000Z" } },
+      updatedAt,
+      questions: { [questionId]: { answer, sourceId, updatedAt } },
     },
   ],
 });
@@ -209,6 +223,92 @@ describe("applying remote drafts", () => {
     expect(local.has("note")).toBe(false);
     sync.setEnabled(environmentId, true);
     expect(local.get("note")).toEqual({ customAnswer: "early" });
+  });
+});
+
+describe("writes that fail without a connection", () => {
+  const typed = { customAnswer: "typed offline" };
+  const older = { customAnswer: "from the PC" };
+
+  async function editOffline() {
+    const client = setup();
+    client.sync.receive(environmentId, snapshot("pc", older));
+    client.local.set("note", typed);
+    client.sync.localEdit(target, typed, "note");
+    client.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    await client.disconnect();
+    return client;
+  }
+
+  it("keeps the newer text while offline and sends it after the reconnect", async () => {
+    const { sync, local, pushed, advance, acknowledge } = await editOffline();
+    advance(USER_INPUT_ECHO_TIMEOUT_MS);
+    expect(local.get("note")).toEqual(typed);
+
+    sync.receive(environmentId, snapshot("pc", older));
+    expect(local.get("note")).toEqual(typed);
+    expect(pushed.map((write) => write.answer)).toEqual([typed, typed]);
+
+    await acknowledge();
+    sync.receive(environmentId, snapshot(ME, typed));
+    sync.receive(environmentId, snapshot("pc", { customAnswer: "a later PC edit" }));
+    expect(local.get("note")).toEqual({ customAnswer: "a later PC edit" });
+  });
+
+  it("takes the other device's text when that was written later", async () => {
+    const { sync, local, pushed } = await editOffline();
+    const later = { customAnswer: "typed on the PC afterwards" };
+    sync.receive(
+      environmentId,
+      snapshot("pc", later, "note", "request-1", "2026-12-05T11:01:00.000Z"),
+    );
+    expect(local.get("note")).toEqual(later);
+    expect(pushed).toHaveLength(1);
+  });
+
+  it("keeps the local text when the clocks are too close to tell which is newer", async () => {
+    const { sync, local, pushed } = await editOffline();
+    sync.receive(
+      environmentId,
+      snapshot("pc", { customAnswer: "?" }, "note", "request-1", "2026-12-05T11:00:01.000Z"),
+    );
+    expect(local.get("note")).toEqual(typed);
+    expect(pushed).toHaveLength(2);
+  });
+
+  it("keeps trying when the resend fails too", async () => {
+    const { sync, local, pushed, disconnect } = await editOffline();
+    sync.receive(environmentId, snapshot("pc", older));
+    await disconnect();
+    sync.receive(environmentId, snapshot("pc", older));
+    expect(local.get("note")).toEqual(typed);
+    expect(pushed).toHaveLength(3);
+  });
+
+  it("sends the text to the waiting copy when the survey became one meanwhile", async () => {
+    const { sync, local, pushedTo } = await editOffline();
+    sync.requestsResolved(environmentId, threadId, ["request-1:waiting"], ["request-1"]);
+    sync.receive(environmentId, snapshot("pc", older, "note", "request-1:waiting", REMOTE_AT));
+    expect(local.get("note")).toEqual(typed);
+    expect(pushedTo).toEqual(["request-1", "request-1:waiting"]);
+  });
+
+  it("resends a write that fails after the reconnect was already heard", async () => {
+    const { sync, local, pushed, advance, disconnect } = setup();
+    local.set("note", typed);
+    sync.localEdit(target, typed, "note");
+    advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    sync.receive(environmentId, snapshot("pc", older));
+    await disconnect();
+    expect(local.get("note")).toEqual(typed);
+    expect(pushed).toHaveLength(2);
+  });
+
+  it("forgets the unsent text of a survey that closed", async () => {
+    const { sync, pushed } = await editOffline();
+    sync.requestsResolved(environmentId, threadId, [], ["request-1"]);
+    sync.receive(environmentId, { drafts: [] });
+    expect(pushed).toHaveLength(1);
   });
 });
 

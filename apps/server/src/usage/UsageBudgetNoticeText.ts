@@ -35,6 +35,29 @@ export const budgetLeftPercent = (usedPercent: number, limitPercent: number) =>
   Math.max(0, 100 - Math.round(budgetStatus(usedPercent, limitPercent).ratio * 100));
 
 /** "1.8% of its 4.0%": what is left of the budget, both in percent of the weekly limit. */
+/**
+ * A budget status as agents read it: only what is left of the budget, as a share of the budget and
+ * of the weekly limit. Without a budget there is nothing left to report, so no percentage goes out.
+ */
+export function usageBudgetToolStatus(status: UsageBudgetStatus) {
+  const { usedPercent, byProvider, ...rest } = status;
+  const left = (used: number | null) =>
+    used === null || status.limitPercent === undefined
+      ? {}
+      : {
+          budgetLeftPercent: budgetLeftPercent(used, status.limitPercent),
+          budgetLeftWeeklyPercent: Math.round(Math.max(0, status.limitPercent - used) * 100) / 100,
+        };
+  return {
+    ...rest,
+    ...left(usedPercent),
+    byProvider: byProvider.map((share) => ({
+      provider: share.provider,
+      ...left(share.usedPercent),
+    })),
+  };
+}
+
 const budgetLeftText = (usedPercent: number, limitPercent: number) =>
   `${formatBudgetPercent(Math.max(0, limitPercent - usedPercent))} of its ${formatBudgetPercent(limitPercent)}`;
 
