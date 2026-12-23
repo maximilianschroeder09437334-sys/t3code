@@ -110,6 +110,7 @@ import {
   WAITING_SURVEY_ID_SUFFIX,
   WORKSPACE_MISSING_ERROR_CODE,
   managedRuntimeModeCeilingMessage,
+  questionMovedToSuccessor,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import {
@@ -118,7 +119,6 @@ import {
   successorPredecessorId,
   takeoverReclaim,
   movedRequestAnswer,
-  questionMovedToSuccessor,
   supersededRequestNotice,
   AutomaticTakeover,
   AutoTakeoverSettings,

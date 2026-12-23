@@ -280,6 +280,25 @@ describe("announcing resolved thread requests", () => {
     expect(recorder.events.map((event) => event.unansweredRequestIds)).toEqual([[], [waiting]]);
   });
 
+  it("hands the note back when a handoff closes the survey, but not after a real answer", () => {
+    using recorder = record();
+    const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+    announce([
+      { id: first, status: "pending" },
+      { id: second, status: "pending" },
+    ]);
+    announce([
+      {
+        id: first,
+        status: "resolved",
+        answers: { color: 'Moved to successor "Next" (thread thread-2); answer there.' },
+      },
+      { id: second, status: "resolved", answers: { color: "Teal" } },
+    ]);
+
+    expect(recorder.events.map((event) => event.unansweredRequestIds)).toEqual([[], [first]]);
+  });
+
   it("counts an announced request that is gone as resolved until it is pending again", () => {
     using recorder = record();
     const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);

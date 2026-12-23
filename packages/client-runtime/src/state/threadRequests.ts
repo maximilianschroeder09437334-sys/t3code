@@ -13,7 +13,7 @@ import type {
   ProviderRequestKind,
   RuntimeRequestId,
 } from "@t3tools/contracts";
-import { WAITING_SURVEY_ID_SUFFIX } from "@t3tools/contracts";
+import { questionMovedToSuccessor, WAITING_SURVEY_ID_SUFFIX } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { surveyRootRequestId } from "./pendingUserInput.ts";
@@ -473,7 +473,7 @@ export function pruneResolvedUserInputDrafts<T>(
     : Object.fromEntries(retained);
 }
 
-/** Custom answers typed for `unansweredRequestIds`, which a Stop or expiry closed unsent. */
+/** Custom answers typed for `unansweredRequestIds`, which a Stop, expiry or handoff closed unsent. */
 export function unsentCustomAnswers(
   draftsByRequestKey: Record<string, Record<string, PendingUserInputDraftAnswer>>,
   environmentId: string,
@@ -573,7 +573,7 @@ export function makeThreadRequestsResolvedAnnouncer(
   > | null = null;
   return (
     runtimeRequests: ReadonlyArray<
-      Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
+      Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status" | "answers">
     >,
   ) => {
     if (announced !== null && runtimeRequests === lastRuntimeRequests) return;
@@ -595,10 +595,13 @@ export function makeThreadRequestsResolvedAnnouncer(
       ].filter((id) => !pending.has(id)),
     );
     // A normal message cancels a live survey and reopens it as its waiting copy, which keeps the
-    // drafts: they are only unsent once the copy itself closes unanswered.
+    // drafts: they are only unsent once the copy itself closes unanswered. A handoff closes a
+    // survey with an answer of its own, so what was typed is unsent there too.
     const requestIds = new Set<string>(runtimeRequests.map((request) => request.id));
     const unansweredRequestIds = runtimeRequests.flatMap((request) =>
-      (request.status === "cancelled" || request.status === "expired") &&
+      (request.status === "cancelled" ||
+        request.status === "expired" ||
+        questionMovedToSuccessor(request)) &&
       !requestIds.has(`${request.id}${WAITING_SURVEY_ID_SUFFIX}`)
         ? [request.id]
         : [],

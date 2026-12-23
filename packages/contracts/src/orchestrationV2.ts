@@ -1798,6 +1798,17 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
+/** How the answer starts that a handoff closes its thread's open questions with. */
+export const MOVED_REQUEST_ANSWER = "Moved to successor ";
+/** Whether a handoff closed this question, so nobody has answered it yet on this thread. */
+export const questionMovedToSuccessor = (
+  request: Pick<OrchestrationV2RuntimeRequest, "status" | "answers">,
+) =>
+  request.status === "resolved" &&
+  Object.values(request.answers ?? {}).some(
+    (answer) => typeof answer === "string" && answer.startsWith(MOVED_REQUEST_ANSWER),
+  );
+
 /** Live questions a running provider turn waits on. A message steered into that turn never reaches them. */
 export function liveQuestionRequestIds(projection: {
   readonly runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
