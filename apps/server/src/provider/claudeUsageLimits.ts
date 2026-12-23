@@ -190,7 +190,7 @@ export function claudeUsageResponseToLimits(input: {
         ...(response.signInIsOtherAccount
           ? {
               message:
-                "Limits unknown. This token cannot read them, and the stored Claude sign-in is another account.",
+                "Limits unknown. This token cannot read them, and the saved Claude sign-in belongs to another account.",
             }
           : {}),
       }),

@@ -1111,7 +1111,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* service.step).toEqual(Option.some("cancelled"));
         expect(yield* hold.isHeld).toBe(false);
         expect(h.sent.find((m) => kindOf(m) === "alert-cancelled")?.text).toContain(
-          "verified rollback",
+          "can go back to the old version",
         );
         expect((yield* h.archived(intentId)).phase).toBe("cancelled");
       }),

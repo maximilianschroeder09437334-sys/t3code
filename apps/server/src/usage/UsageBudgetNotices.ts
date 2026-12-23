@@ -137,7 +137,7 @@ export const make = Effect.gen(function* () {
           `Usage budget: ${head.title} ${formatBudgetPercent(Math.max(0, chain.limitPercent - chain.usedPercent))} of ${formatBudgetPercent(chain.limitPercent)} left`,
           PING_TITLE_MAX,
         ),
-        message: `This thread chain has ${budgetLeftPercent(chain.usedPercent, chain.limitPercent)}% of its weekly usage budget left. Nothing is blocked; the thread was told to slow down.`,
+        message: `This thread shares a weekly usage budget with the older threads it continues. The budget has ${budgetLeftPercent(chain.usedPercent, chain.limitPercent)}% left. Nothing is blocked. The thread was told to slow down.`,
       })
       .pipe(
         Effect.catchTags({

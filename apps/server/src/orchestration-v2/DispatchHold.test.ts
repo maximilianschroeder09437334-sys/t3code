@@ -7,7 +7,9 @@ it("ends the phone's refusal like a lost connection, which installed phone apps 
   expect(UPDATE_UNCONFIRMED_PHONE_MESSAGE).toMatch(/\bis not connected\.$/i);
 });
 
-it("promises no time, because the check can take minutes or much longer", () => {
-  for (const text of [new UpdateUnconfirmedError({}).message, UPDATE_UNCONFIRMED_PHONE_MESSAGE])
-    expect(text).not.toMatch(/second|minute|hour/i);
+it("says the check usually takes a few minutes, and promises nothing shorter or exact", () => {
+  for (const text of [new UpdateUnconfirmedError({}).message, UPDATE_UNCONFIRMED_PHONE_MESSAGE]) {
+    expect(text).toContain("a few minutes");
+    expect(text).not.toMatch(/second|hour|\d+ minute/i);
+  }
 });

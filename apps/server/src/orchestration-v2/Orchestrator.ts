@@ -9283,7 +9283,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !acceptedEarlier &&
         (transferredTo(projection.thread) !== undefined ||
           (projection.thread.supersededBy != null && !reopens))
-          ? "This thread handed off while sending. Send again to reach its successor."
+          ? "This thread handed off to a newer one while you were sending. Send again to reach the newer thread."
           : route?.predecessors !== undefined &&
               isRuntimeModeAbove(projection.thread.runtimeMode, command.composerRuntimeMode)
             ? SUCCESSOR_HAS_MORE_ACCESS
@@ -25380,7 +25380,7 @@ ${message.text}`,
             ordinal: item.ordinal,
             type: "system_notice",
             status: "completed",
-            title: "Message moved to the successor",
+            title: "Message sent to the newer thread",
             message: `This thread handed off before the agent read your message. It was sent to "${successor.title}" instead.`,
             startedAt: now,
             completedAt: now,

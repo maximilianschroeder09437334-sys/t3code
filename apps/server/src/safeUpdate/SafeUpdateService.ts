@@ -584,7 +584,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now < armDeadline) return yield* persist(intent, now);
     return yield* cancel(
       intent,
-      `The watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min, so no runs were held.`,
+      `T3 could not confirm within ${limits.armTimeoutMinutes} min that it can go back to the old version, so it did not start the update. No threads were paused.`,
       now,
     );
   });
@@ -621,7 +621,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now >= (toMillis(intent.postponedUntil) ?? now))
       return yield* cancel(
         intent,
-        `Threads were still not at a safe point ${limits.postponeWindowMinutes} min after the save point: ${busyList(intent, observation) || "thread state unreadable"}. Nothing was installed.`,
+        `These threads were still working ${limits.postponeWindowMinutes} min after T3 asked them to pause: ${busyList(intent, observation) || "thread state unreadable"}. Nothing was installed.`,
         now,
       );
     const blocking = new Set((intent.waiting ?? []).map((thread) => thread.threadId));
