@@ -216,6 +216,19 @@ export const movesToSuccessor = (
   request.kind !== "dynamic_tool_call" &&
   request.kind !== "auth_refresh";
 
+const MOVED_REQUEST_ANSWER = "Moved to successor ";
+/** What closes the predecessor's copy of a request that its successor took over. */
+export const movedRequestAnswer = (successor: Pick<OrchestrationV2AppThread, "id" | "title">) =>
+  `${MOVED_REQUEST_ANSWER}"${successor.title}" (thread ${successor.id}); answer there.`;
+/** Whether a handoff closed this question, so nobody has answered it yet on this thread. */
+export const questionMovedToSuccessor = (
+  request: Pick<OrchestrationV2RuntimeRequest, "status" | "answers">,
+) =>
+  request.status === "resolved" &&
+  Object.values(request.answers ?? {}).some(
+    (answer) => typeof answer === "string" && answer.startsWith(MOVED_REQUEST_ANSWER),
+  );
+
 /** The successor's copy of a request its predecessor had open, with enough detail to act on. */
 export const supersededRequestNotice = (input: {
   readonly predecessor: Pick<OrchestrationV2AppThread, "id" | "title">;

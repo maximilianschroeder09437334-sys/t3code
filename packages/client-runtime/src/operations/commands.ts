@@ -1012,6 +1012,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
 
   const composerFields = {
     composerRuntimeMode: input.runtimeMode,
+    composerInteractionMode: input.interactionMode,
     ...(input.expectsSuccessor ? { expectsSuccessor: true } : {}),
   };
   const requestedMode = input.dispatchMode ?? "auto";

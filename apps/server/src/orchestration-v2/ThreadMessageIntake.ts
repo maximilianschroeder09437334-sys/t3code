@@ -289,7 +289,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       // An answer by message carries its files as message attachments, not paths in its text.
       const { runtimeRequests } = yield* threads
         .getThreadRecords(command.threadId, ["runtimeRequests"], {
-          runtimeRequestStatuses: ["pending"],
+          runtimeRequestStatuses: ["pending", "resolved"],
         })
         .pipe(
           Effect.mapError(
@@ -300,9 +300,10 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
               }),
           ),
         );
+      const request = runtimeRequests.find((candidate) => candidate.id === command.requestId);
+      // A question closed by a handoff or replaced by its waiting copy also gets its answer that way.
       const answersByMessage =
-        runtimeRequests.find((request) => request.id === command.requestId)?.responseCapability
-          .type === "message";
+        request?.responseCapability.type === "message" || request?.status === "resolved";
       const answers = answersByMessage
         ? (command.answers ?? {})
         : yield* appendUserInputAttachmentPaths({
@@ -333,15 +334,22 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
               ? [event.payload]
               : [],
           );
-          return answeredItems.length > 0
-            ? releaseUnusedClaims(
-                claimedPaths,
-                answeredItems.flatMap((item) =>
+          // An answer that arrived after a handoff holds its files in the successor's message.
+          const movedAnswers = result.storedEvents.flatMap(({ event }) =>
+            event.type === "message.updated" &&
+            event.payload.id.startsWith("message:superseded-answer:")
+              ? [event.payload]
+              : [],
+          );
+          return answeredItems.length > 0 || movedAnswers.length > 0
+            ? releaseUnusedClaims(claimedPaths, [
+                ...answeredItems.flatMap((item) =>
                   item.questionAnswer === undefined
                     ? []
                     : Object.values(item.questionAnswer.attachmentsByQuestionId).flat(),
                 ),
-              )
+                ...movedAnswers.flatMap((message) => message.attachments),
+              ])
             : Effect.void;
         }),
         Effect.tapError((error) =>

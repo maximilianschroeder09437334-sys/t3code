@@ -365,15 +365,23 @@ describe("V2 environment commands", () => {
             attachments: [],
           },
           runtimeMode: "approval-required",
-          interactionMode: "default",
+          interactionMode: "plan",
           dispatchMode,
           expectsSuccessor: true,
         }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
       yield* send("start");
       yield* send("queue");
       expect(commands).toMatchObject([
-        { expectsSuccessor: true, composerRuntimeMode: "approval-required" },
-        { expectsSuccessor: true, composerRuntimeMode: "approval-required" },
+        {
+          expectsSuccessor: true,
+          composerRuntimeMode: "approval-required",
+          composerInteractionMode: "plan",
+        },
+        {
+          expectsSuccessor: true,
+          composerRuntimeMode: "approval-required",
+          composerInteractionMode: "plan",
+        },
       ]);
 
       // The connection came back to an older server between queueing and delivery.

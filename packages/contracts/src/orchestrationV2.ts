@@ -4283,6 +4283,8 @@ export const OrchestrationV2Command = Schema.Union([
     holdWhileIdle: Schema.optional(Schema.Boolean),
     /** The mode the composer showed; a successor that grants more refuses the message. */
     composerRuntimeMode: Schema.optional(RuntimeMode),
+    /** The mode the composer showed; a successor that takes a Plan message switches to Plan. */
+    composerInteractionMode: Schema.optional(ProviderInteractionMode),
     /** The client left the composer's settings unsynced, so only a successor may take this. */
     expectsSuccessor: Schema.optional(Schema.Boolean),
     explicitQueue: Schema.optional(Schema.Literal(true)),

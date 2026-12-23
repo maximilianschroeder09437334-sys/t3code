@@ -117,6 +117,8 @@ import {
   movesToSuccessor,
   successorPredecessorId,
   takeoverReclaim,
+  movedRequestAnswer,
+  questionMovedToSuccessor,
   supersededRequestNotice,
   AutomaticTakeover,
   AutoTakeoverSettings,
@@ -351,6 +353,9 @@ function formatQuestionReplyText(
 }
 
 const isThreadSequenceConflict = Schema.is(ThreadSequenceConflict);
+
+const SUCCESSOR_HAS_MORE_ACCESS =
+  "Not sent: the newer thread has more access than you chose. Open the newer thread, check its permission mode and send your message there.";
 
 export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDispatchError>()(
   "OrchestratorDispatchError",
@@ -1110,6 +1115,16 @@ const decodeUserInputAnswers = Schema.decodeUnknownEffect(
     ]),
   ),
 );
+
+const plainUserInputAnswers = (answers: unknown) =>
+  Effect.map(decodeUserInputAnswers(answers), (decoded) =>
+    Object.fromEntries(
+      Object.entries(decoded).map(([questionId, answer]) => [
+        questionId,
+        typeof answer === "object" && "answers" in answer ? answer.answers : answer,
+      ]),
+    ),
+  );
 
 function pendingThreadTitleGenerationEffect(
   commandId: CommandId,
@@ -9271,7 +9286,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? "This thread handed off while sending. Send again to reach its successor."
           : route?.predecessors !== undefined &&
               isRuntimeModeAbove(projection.thread.runtimeMode, command.composerRuntimeMode)
-            ? "Not sent: the newer thread has more access than you chose. Open the newer thread, check its permission mode and send your message there."
+            ? SUCCESSOR_HAS_MORE_ACCESS
             : undefined;
       if (refusal !== undefined) {
         return yield* new OrchestratorCommandRejectedError({
@@ -9860,6 +9875,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
+    // The client could not set the successor's mode first, so its Plan arrives with the message. A
+    // successor already in Plan stays there: the stricter mode wins, as with access.
+    const plansOnSuccessor =
+      route?.predecessors !== undefined && command.composerInteractionMode === "plan";
+    if (plansOnSuccessor && projection.thread.interactionMode !== "plan") {
+      const now = yield* DateTime.now;
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.interaction-mode-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...projection.thread, interactionMode: "plan", updatedAt: now },
+      });
+      projection = applyToProjection(projection, event);
+    }
     // Background wakes, delegated completions, scheduled-task runs and held notices continue
     // work the user already snoozed, so only a message someone actually sent ends the snooze.
     const automaticWake =
@@ -9985,6 +10018,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         dispatchMode = { type: "start_immediately" };
       }
+    }
+    // A running turn keeps the modes it started with, so only a turn in Plan may take a Plan message.
+    if (plansOnSuccessor && dispatchMode.type === "steer_active") {
+      const { targetRunId } = dispatchMode;
+      const target = projection.runs.find((run) => run.id === targetRunId);
+      if (turnStartedModes(projection.attempts, target).interactionMode !== "plan")
+        dispatchMode = { type: "queue_after_active" };
     }
     // Stop leaves the run reading as running until its provider stops. A plain
     // send in that window queues behind the stopped queue instead of steering
@@ -14989,13 +15029,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       let answers = command.answers;
       if (runtimeRequest.kind === "user_input" && answers !== undefined) {
-        const decoded = yield* decodeUserInputAnswers(answers).pipe(mapDispatchError(command));
-        answers = Object.fromEntries(
-          Object.entries(decoded).map(([questionId, answer]) => [
-            questionId,
-            typeof answer === "object" && "answers" in answer ? answer.answers : answer,
-          ]),
-        );
+        answers = yield* plainUserInputAnswers(answers).pipe(mapDispatchError(command));
       }
 
       const approvalTurnItem = context.item;
@@ -21427,7 +21461,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               command: deletion,
               projection,
               attachmentIds: yield* projectionStore
-                .getThreadAttachmentIds(deletion.threadId)
+                .getThreadAttachmentIds(deletion.threadId, {
+                  deletedWith: [command.threadId, ...cascadeIds],
+                })
                 .pipe(mapDispatchError(command)),
               now,
               idAllocator,
@@ -23241,7 +23277,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     // Answering a message-mode question can also start a follow-up.
     return yield* command.type === "runtime-request.respond"
-      ? withSubagentParentLock(command.threadId, dispatch)
+      ? withSubagentParentLock(command.threadId, dispatch).pipe(
+          Effect.catch((refusal) => deliverAnswerAfterHandoff(command, refusal)),
+        )
       : dispatch;
   });
 
@@ -24838,7 +24876,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
         );
         if (successor === null) continue;
-        const reason = `Moved to successor "${successor.title}" (thread ${successor.id}); answer there.`;
+        const reason = movedRequestAnswer(successor);
         const feedback =
           request.responseCapability.type === "live" &&
           request.responseCapability.supportsFeedback === true;
@@ -24935,6 +24973,271 @@ ${message.text}`,
     }
     return false;
   });
+  const handoffNotice = Effect.fnUntraced(function* (input: {
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+    readonly signal: string;
+    readonly level?: "warning";
+    readonly title: string;
+    readonly message: string;
+  }) {
+    const { threadId, runId, signal, ...content } = input;
+    const now = yield* DateTime.now;
+    return yield* makeSystemEvent({
+      type: "turn-item.updated",
+      threadId,
+      runId,
+      occurredAt: now,
+      payload: {
+        id: idAllocator.derive.runSignalTurnItem({ runId, signal }),
+        threadId,
+        runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        // EventSink allocates the real position, after the run's existing items.
+        ordinal: 0,
+        type: "system_notice",
+        ...content,
+        status: "completed",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      },
+    });
+  });
+  /**
+   * Tells the person that a newer thread with more access did not get their message, quoting it: on
+   * the old thread, and under the newer thread's latest run, where they work once the old one settles.
+   */
+  const refusedMoveNotices = Effect.fn("Orchestrator.refusedMoveNotices")(function* (input: {
+    readonly key: string;
+    readonly source: OrchestrationV2AppThread;
+    readonly sourceRunId: RunId | null;
+    readonly successor: OrchestrationV2AppThread;
+    readonly text: string;
+  }) {
+    const { key, source, sourceRunId, successor, text } = input;
+    const { runs } = yield* projectionStore.getThreadRecords(successor.id, ["runs"], {
+      runStatuses: ["running"],
+      includeLatestRun: true,
+    });
+    const latestRun = runs.reduce<OrchestrationV2Run | undefined>(
+      (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+      undefined,
+    );
+    const notice = (threadId: ThreadId, runId: RunId, message: string) =>
+      handoffNotice({
+        threadId,
+        runId,
+        signal: `refused-move:${key}`,
+        level: "warning",
+        title: "Message not sent to the newer thread",
+        message,
+      });
+    return [
+      ...(sourceRunId === null
+        ? []
+        : [
+            yield* notice(
+              source.id,
+              sourceRunId,
+              `The newer thread "${successor.title}" has more access than this one, so your message was not sent there. Open the newer thread, check its permission mode and send it there: "${text}"`,
+            ),
+          ]),
+      ...(latestRun === undefined
+        ? []
+        : [
+            yield* notice(
+              successor.id,
+              latestRun.id,
+              `Your message in the older thread "${source.title}" was not sent here, because this thread has more access. Check the permission mode and send it here if you still want it: "${text}"`,
+            ),
+          ]),
+    ];
+  });
+  /**
+   * Runs `move` with both threads locked, again if the chain changed under it. Owner, then
+   * predecessor, then successor: the order of a takeover and of a send to an owned thread.
+   */
+  const withHandoffLocks = <A, E extends { readonly _tag: string }, R>(
+    threadId: ThreadId,
+    successorId: ThreadId,
+    move: Effect.Effect<A, E, R>,
+    changed: OrchestratorCommandRejectedError,
+  ) => {
+    const moveOnPair = threadDispatch.withLock(successorId, move);
+    const moveLocked =
+      threadId === successorId ? moveOnPair : threadDispatch.withLock(threadId, moveOnPair);
+    return messageIntake
+      .withLock(
+        successorId,
+        withCurrentOwnerLock(successorId, (ownerThreadId) =>
+          ownerThreadId === threadId ? moveOnPair : moveLocked,
+        ).pipe(
+          Effect.flatMap((locked): Effect.Effect<A, E | OrchestratorCommandRejectedError, R> =>
+            locked._tag === "locked"
+              ? Effect.succeed(locked.value)
+              : locked._tag === "no_owner"
+                ? moveLocked
+                : Effect.fail(changed),
+          ),
+        ),
+      )
+      .pipe(
+        Effect.retry({
+          times: 3,
+          while: (cause) => cause._tag === "OrchestratorCommandRejectedError",
+        }),
+      );
+  };
+  /**
+   * A client that missed the handoff can still answer the question it closed. The answer goes to the
+   * live thread as the person's message, once per question; anything else keeps its `refusal`.
+   */
+  const deliverAnswerAfterHandoff = Effect.fn("Orchestrator.deliverAnswerAfterHandoff")(function* (
+    command: Extract<DispatchCommand, { readonly type: "runtime-request.respond" }>,
+    refusal: OrchestratorV2Error,
+  ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
+    const { threadId } = command;
+    // The handoff's own close names no responder, and an agent reads the refusal itself.
+    if (command.createdBy !== "user" || command.answers === undefined) return yield* refusal;
+    const contexts = yield* Effect.forEach(
+      [command.requestId, RuntimeRequestId.make(`${command.requestId}${WAITING_SURVEY_ID_SUFFIX}`)],
+      (id) => projectionStore.getRuntimeResponseContext(threadId, id),
+    ).pipe(mapDispatchError(command));
+    const question = contexts.find(
+      ({ request }) => request !== undefined && questionMovedToSuccessor(request),
+    );
+    if (question?.request === undefined || question.item?.type !== "user_input_request")
+      return yield* refusal;
+    const answers = yield* plainUserInputAnswers(command.answers).pipe(mapDispatchError(command));
+    const replies = question.item.questions.flatMap((entry) => {
+      const answer = answers[entry.id];
+      if (isMessageQuestionAnswer(answer))
+        return [`${entry.question}\n${formatQuestionReplyText(entry, answer)}`];
+      if (command.attachmentsByQuestionId?.[entry.id]?.length) return [entry.question];
+      return Array.isArray(answer) ? [`${entry.question}\nNone selected`] : [];
+    });
+    if (replies.length === 0) return yield* refusal;
+    const key = `superseded-answer:${threadId}:${question.request.id}`;
+    const messageId = MessageId.make(`message:${key}`);
+    const runId = question.node?.runId ?? null;
+    const message = {
+      type: "message.dispatch",
+      commandId: CommandId.make(`superseded-answer:${command.commandId}`),
+      threadId,
+      messageId,
+      text: [SURVEY_LATE_ANSWER_PREFIX, ...replies].join("\n\n"),
+      attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
+      dispatchMode: { type: "start_immediately" },
+      deliveryIntent: "auto",
+      createdBy: "user",
+      creationSource: command.creationSource ?? "web",
+    } as const;
+    const receipt = yield* commandReceipts
+      .getByCommandId(message.commandId)
+      .pipe(mapDispatchError(command));
+    // The same tap again: it already arrived, even if the chain has changed since.
+    if (Option.isSome(receipt))
+      return yield* replayCommandReceipt(
+        { ...message, threadId: receipt.value.threadId, attachments: [...message.attachments] },
+        receipt.value,
+      );
+    const { chain, live } = yield* successorChain(threadId).pipe(mapDispatchError(command));
+    if (live === null) return yield* refusal;
+    const changed = new OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The successor changed while sending. Try again.",
+    });
+    yield* ensureLaunchWorktree({
+      ...message,
+      threadId: live.id,
+      attachments: [...message.attachments],
+    });
+    const deliver = Effect.gen(function* () {
+      // As for a moved steer: the chain is read after its sequences, which the commit checks.
+      const predecessors = yield* Effect.forEach(
+        chain.filter((id) => id !== live.id),
+        (id) =>
+          eventSink
+            .latestSequence({ threadId: id })
+            .pipe(Effect.map((sequence) => ({ threadId: id, sequence }))),
+      ).pipe(mapDispatchError(command));
+      const current = yield* successorChain(threadId).pipe(mapDispatchError(command));
+      if (current.live?.id !== live.id || current.chain.length !== chain.length)
+        return yield* changed;
+      for (const id of chain) {
+        const held = yield* projectionStore
+          .getMessagesById(id, [messageId])
+          .pipe(mapDispatchError(command));
+        // Another device answered first.
+        if (held.has(messageId)) return null;
+      }
+      const source = yield* projectionStore.getThread(threadId).pipe(mapDispatchError(command));
+      const successor = current.live;
+      if (isRuntimeModeAbove(successor.runtimeMode, source.runtimeMode)) {
+        yield* eventSink
+          .commitCommand({
+            commandId: CommandId.make(`superseded-answer-refused:${command.commandId}`),
+            threadId,
+            commandType: command.type,
+            acceptedAt: yield* DateTime.now,
+            events: yield* refusedMoveNotices({
+              key: command.commandId,
+              source,
+              sourceRunId: runId,
+              successor,
+              text: replies.join("\n\n"),
+            }).pipe(mapDispatchError(command)),
+            effects: [],
+          })
+          .pipe(mapDispatchError(command));
+        return "refused" as const;
+      }
+      return yield* dispatchWithReceiptEffect({
+        ...message,
+        threadId: successor.id,
+        attachments: [...message.attachments],
+        composerRuntimeMode: source.runtimeMode,
+        composerInteractionMode: source.interactionMode,
+      }).pipe(
+        Effect.provideService(ComposerRoute, {
+          commandId: message.commandId,
+          predecessors,
+          predecessorEvents:
+            runId === null || successor.id === threadId
+              ? []
+              : [
+                  yield* handoffNotice({
+                    threadId,
+                    runId,
+                    signal: `moved-answer:${question.request!.id}`,
+                    title: "Answer sent to the newer thread",
+                    message: `This thread handed off before your answer arrived. It was sent to "${successor.title}" instead.`,
+                  }).pipe(mapDispatchError(command)),
+                ],
+        }),
+      );
+    });
+    const outcome = yield* withHandoffLocks(threadId, live.id, deliver, changed);
+    if (outcome === null) return yield* refusal;
+    if (outcome === "refused")
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: SUCCESSOR_HAS_MORE_ACCESS,
+      });
+    yield* Effect.logInfo("Late answer sent to the successor", {
+      threadId,
+      successorThreadId: live.id,
+      requestId: question.request.id,
+    });
+    return outcome;
+  });
   /**
    * Sends one unread steer of a handed-off thread to the live end of its chain. The successor's
    * message and this thread's handled copy are one commit, so any number of tries deliver it once.
@@ -24966,8 +25269,6 @@ ${message.text}`,
       dispatchMode: { type: "queue_after_active" },
       createdBy: message.createdBy,
       creationSource: message.creationSource,
-      // A successor with more access refuses, and the message stays unread here for a later try.
-      composerRuntimeMode: (yield* projectionStore.getThread(threadId)).runtimeMode,
     } as const;
     const changed = new OrchestratorCommandRejectedError({
       commandId: command.commandId,
@@ -25027,11 +25328,41 @@ ${message.text}`,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
       } as const;
+      const handled = yield* makeSystemEvent({
+        ...shared,
+        payload: { ...item, status: "cancelled", completedAt: now, updatedAt: now },
+      });
+      const source = yield* projectionStore.getThread(threadId);
+      const live = yield* projectionStore.getThread(successor.id);
+      // The message must not run with more access than its sender chose, and waiting for a mode
+      // change would leave it unread for good. So the person is told once and decides.
+      if (isRuntimeModeAbove(live.runtimeMode, source.runtimeMode)) {
+        yield* eventSink
+          .commitCommand({
+            commandId: command.commandId,
+            threadId,
+            commandType: command.type,
+            acceptedAt: now,
+            events: [
+              handled,
+              ...(yield* refusedMoveNotices({
+                key: messageId,
+                source,
+                sourceRunId: runId,
+                successor: live,
+                text: message.text,
+              })),
+            ],
+            effects: [],
+            expectedThreadSequences: predecessors,
+          })
+          .pipe(
+            Effect.mapError((cause) => (isThreadSequenceConflict(cause.cause) ? changed : cause)),
+          );
+        return "refused" as const;
+      }
       const predecessorEvents = [
-        yield* makeSystemEvent({
-          ...shared,
-          payload: { ...item, status: "cancelled", completedAt: now, updatedAt: now },
-        }),
+        handled,
         yield* makeSystemEvent({
           ...shared,
           payload: {
@@ -25057,7 +25388,11 @@ ${message.text}`,
           },
         }),
       ];
-      yield* dispatchWithReceiptEffect(command).pipe(
+      yield* dispatchWithReceiptEffect({
+        ...command,
+        composerRuntimeMode: source.runtimeMode,
+        composerInteractionMode: source.interactionMode,
+      }).pipe(
         Effect.provideService(ComposerRoute, {
           commandId: command.commandId,
           predecessors,
@@ -25066,37 +25401,19 @@ ${message.text}`,
       );
       return "moved" as const;
     });
-    // Owner, then predecessor, then successor: the order of a takeover and of a send to an owned thread.
-    const moveOnPair = threadDispatch.withLock(successor.id, move);
-    const moveLocked = threadDispatch.withLock(threadId, moveOnPair);
-    const outcome = yield* messageIntake
-      .withLock(
-        successor.id,
-        withCurrentOwnerLock(successor.id, (ownerThreadId) =>
-          ownerThreadId === threadId ? moveOnPair : moveLocked,
-        ).pipe(
-          Effect.flatMap((locked) =>
-            locked._tag === "locked"
-              ? Effect.succeed(locked.value)
-              : locked._tag === "no_owner"
-                ? moveLocked
-                : Effect.fail(changed),
-          ),
-        ),
-      )
-      .pipe(
-        Effect.retry({
-          times: 3,
-          while: (cause) => cause._tag === "OrchestratorCommandRejectedError",
-        }),
-      );
+    const outcome = yield* withHandoffLocks(threadId, successor.id, move, changed);
     if (outcome !== "waiting") undeliveredSteers.delete(messageId);
-    if (outcome === "moved")
-      yield* Effect.logInfo("Superseded steer moved to the successor", {
-        threadId,
-        successorThreadId: successor.id,
-        messageId,
-      });
+    if (outcome === "moved" || outcome === "refused")
+      yield* Effect.logInfo(
+        outcome === "moved"
+          ? "Superseded steer moved to the successor"
+          : "Superseded steer refused: the successor has more access",
+        {
+          threadId,
+          successorThreadId: successor.id,
+          messageId,
+        },
+      );
     return outcome;
   });
   /** Moves a handed-off thread's unread steers, in order. Returns whether one is still to move. */
@@ -25117,7 +25434,7 @@ ${message.text}`,
           : [],
       );
     let left = false;
-    let moved = false;
+    let handled = false;
     failedSteerMoves.delete(threadId);
     for (const messageId of messageIds) {
       const outcome = yield* moveSteerToSuccessor(threadId, messageId).pipe(
@@ -25127,7 +25444,7 @@ ${message.text}`,
           ),
         ),
       );
-      if (outcome === "moved") moved = true;
+      if (outcome === "moved" || outcome === "refused") handled = true;
       if (outcome === "waiting") left = true;
       if (outcome === "failed") {
         // Later ones stay behind it.
@@ -25137,7 +25454,7 @@ ${message.text}`,
       }
     }
     // A parent waits for its child's unread steer, and no run of the child ends after the move.
-    if (moved) yield* parentUpdates.run(threadId, updateDelegatedParentTask(threadId));
+    if (handled) yield* parentUpdates.run(threadId, updateDelegatedParentTask(threadId));
     return left;
   });
   const settleSuperseded = Effect.fn("Orchestrator.settleSuperseded")(function* (

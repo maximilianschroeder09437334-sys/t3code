@@ -13,6 +13,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  type UserInputAttachments,
   ChatAttachmentId,
   type ModelSelection,
   NodeId,
@@ -4297,6 +4298,169 @@ it.layer(layerAutoTest)("a superseded predecessor's open requests move to its su
     }),
   );
 
+  /** A phone that still shows P's question answers it; `device` is one tap, retried under its id. */
+  const answerOn = (
+    threadId: ThreadId,
+    requestId: string,
+    device: string,
+    answer: string,
+    files: UserInputAttachments[string] = [],
+  ) =>
+    ThreadMessageIntake.dispatchCommand(
+      {
+        type: "runtime-request.respond",
+        commandId: CommandId.make(`${requestId}-${device}`),
+        threadId,
+        requestId: RuntimeRequestId.make(requestId),
+        answers: { target: answer },
+        ...(files.length === 0 ? {} : { attachmentsByQuestionId: { target: [...files] } }),
+        createdBy: "user",
+        creationSource: "mobile",
+      },
+      { managesProviders: true, followsRedirects: false },
+    );
+  /** The person's answers to P's questions that `threadId` received, and the runs they got. */
+  const answersOn = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { messages, runs } = yield* orchestrator.getThreadProjection(threadId);
+      const answers = messages.filter((message) =>
+        message.id.startsWith("message:superseded-answer:"),
+      );
+      return {
+        answers,
+        runs: runs.filter((run) => answers.some((message) => message.id === run.userMessageId)),
+      };
+    });
+
+  it.effect("an answer from a phone that missed the handoff reaches the successor once", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans1-p");
+      const { successor } = yield* setupAuto("ans1", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "ans1-question", "user_input");
+      assert.isTrue(yield* moved);
+      yield* endChildRun(successor);
+      const sent = yield* answerOn(predecessor, "ans1-question", "phone", "Staging").pipe(
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isSuccess(sent), `the phone's answer is taken: ${sent}`);
+      yield* answerOn(predecessor, "ans1-question", "phone", "Staging");
+      const { answers, runs } = yield* answersOn(successor);
+      assert.lengthOf(answers, 1);
+      assert.lengthOf(runs, 1, "the successor reads it in one turn");
+      assert.equal(answers[0]!.createdBy, "user");
+      assert.include(answers[0]!.text, "Deploy to staging or production?\nStaging");
+      const second = yield* answerOn(predecessor, "ans1-question", "tablet", "Production").pipe(
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(second), "a second device is told it was answered");
+      assert.lengthOf((yield* answersOn(successor)).answers, 1);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a late answer brings its file along, once", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans4-p");
+      const { successor } = yield* setupAuto("ans4", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "ans4-question", "user_input");
+      assert.isTrue(yield* moved);
+      yield* endChildRun(successor);
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const id = ChatAttachmentId.make(createPendingAttachmentId()!);
+      yield* fs.writeFile(`${config.attachmentsDir}/${id}.png`, new Uint8Array([1, 2, 3]));
+      const before = (yield* fs.readDirectory(config.attachmentsDir)).length;
+      const answer = answerOn(predecessor, "ans4-question", "phone", "Staging", [
+        { type: "image", id, name: "test.png", mimeType: "image/png", sizeBytes: 3 },
+      ]);
+      yield* answer;
+      yield* answer;
+      const { answers } = yield* answersOn(successor);
+      assert.lengthOf(answers, 1);
+      const file = answers[0]!.attachments[0]!;
+      assert.isTrue(yield* fs.exists(`${config.attachmentsDir}/${file.id}.png`));
+      assert.notInclude(
+        answers[0]!.text,
+        "test.png",
+        "the file is attached, not named in the text",
+      );
+      assert.lengthOf(yield* fs.readDirectory(config.attachmentsDir), before + 1, "no spare copy");
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a question answered before the handoff still refuses a second answer", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans5-p");
+      yield* setupAuto("ans5", { child: false, launched: false });
+      yield* openRequestOn(predecessor, "ans5-question", "user_input");
+      yield* answerOn(predecessor, "ans5-question", "phone", "Staging");
+      const successor = ThreadId.make("ans5-s2");
+      yield* seedThread({
+        threadId: successor,
+        projectId: ProjectId.make("ans5-project"),
+        launchedBy: predecessor,
+        succeeds: predecessor,
+      });
+      assert.equal((yield* thread(predecessor)).supersededBy?.threadId, successor);
+      const second = yield* answerOn(predecessor, "ans5-question", "tablet", "Production").pipe(
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(second));
+      assert.lengthOf((yield* answersOn(successor)).answers, 0);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a late answer follows a second handoff to the live thread", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans2-p");
+      const { successor } = yield* setupAuto("ans2", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "ans2-question", "user_input");
+      assert.isTrue(yield* moved);
+      const last = ThreadId.make("ans2-s2");
+      yield* seedThread({
+        threadId: last,
+        projectId: ProjectId.make("ans2-project"),
+        launchedBy: successor,
+        succeeds: successor,
+      });
+      yield* answerOn(predecessor, "ans2-question", "phone", "Staging");
+      assert.lengthOf((yield* answersOn(last)).answers, 1);
+      assert.lengthOf((yield* answersOn(successor)).answers, 0);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a late answer is refused, not lost, when the successor has more access", () =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make("ans3-p");
+      const { successor } = yield* setupAuto("ans3", { child: false, successorOf: true });
+      const moved = yield* autoLogged("Superseded request moved to the successor");
+      yield* openRequestOn(predecessor, "ans3-question", "user_input");
+      assert.isTrue(yield* moved);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.runtime-mode.set",
+        commandId: CommandId.make("ans3-restrict"),
+        threadId: predecessor,
+        runtimeMode: "approval-required",
+      });
+      const refused = yield* answerOn(predecessor, "ans3-question", "phone", "Staging").pipe(
+        Effect.flip,
+      );
+      assert.match(userFacingDispatchErrorMessage(refused) ?? "", /more access than you chose/);
+      yield* answerOn(predecessor, "ans3-question", "phone", "Staging").pipe(Effect.flip);
+      assert.lengthOf((yield* answersOn(successor)).answers, 0, "it never runs with more access");
+      for (const threadId of [predecessor, successor]) {
+        const told = (yield* orchestrator.getThreadProjection(threadId)).turnItems.filter(
+          (item) => item.type === "system_notice" && item.message.includes("Staging"),
+        );
+        assert.lengthOf(told, 1, `${threadId} quotes the answer once`);
+      }
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
   it.effect("an approval is declined once with the reason and shown with its command", () =>
     Effect.gen(function* () {
       const predecessor = ThreadId.make("req2-p");
@@ -4909,7 +5073,12 @@ it.layer(layerAutoTest)("composer replies across versions and access levels", (i
       const messageId = MessageId.make(`${name}-reply`);
       const send = (
         sender: { readonly followsRedirects?: boolean },
-        fields: { readonly composerRuntimeMode?: Mode; readonly expectsSuccessor?: boolean } = {},
+        fields: {
+          readonly composerRuntimeMode?: Mode;
+          readonly composerInteractionMode?: "default" | "plan";
+          readonly expectsSuccessor?: boolean;
+          readonly dispatchMode?: { readonly type: "start_immediately" };
+        } = {},
       ) =>
         ThreadMessageIntake.dispatchCommand(
           {
@@ -5013,6 +5182,68 @@ it.layer(layerAutoTest)("composer replies across versions and access levels", (i
       assert.equal(result.redirectedToThreadId, s.successor);
       assert.equal(yield* s.received(s.successor), 1);
       assert.equal((yield* thread(s.successor)).runtimeMode, options.successor);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  const setInteractionMode = (threadId: ThreadId, interactionMode: "default" | "plan") =>
+    Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+      orchestrator.dispatch({
+        type: "thread.interaction-mode.set",
+        commandId: CommandId.make(`${threadId}-${interactionMode}`),
+        threadId,
+        interactionMode,
+      }),
+    );
+
+  it.effect.each([
+    { name: "plan-idle", running: false },
+    { name: "plan-running", running: true },
+  ])("a reply sent in Plan is only planned by the successor ($name)", ({ name, running }) =>
+    Effect.gen(function* () {
+      const s = yield* setup(name);
+      if (!running) yield* endChildRun(s.successor);
+      const result = yield* s.send(
+        { followsRedirects: true },
+        {
+          composerRuntimeMode: "full-access",
+          composerInteractionMode: "plan",
+          expectsSuccessor: true,
+          dispatchMode: { type: "start_immediately" },
+        },
+      );
+      assert.equal(result.redirectedToThreadId, s.successor);
+      assert.equal((yield* thread(s.successor)).interactionMode, "plan");
+      const { runs, messages } = yield* s.orchestrator.getThreadProjection(s.successor);
+      const reply = messages.find((message) => message.text === "One reply")!;
+      const run = runs.find((candidate) => candidate.userMessageId === reply.id);
+      assert.isDefined(run, "it gets its own turn instead of joining one that may change files");
+      if (running) assert.equal(run!.status, "queued");
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a reply without Plan leaves a successor in Plan there", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("plan-stays");
+      yield* setInteractionMode(s.successor, "plan");
+      yield* s.send(
+        { followsRedirects: true },
+        { composerInteractionMode: "default", expectsSuccessor: true },
+      );
+      assert.equal(yield* s.received(s.successor), 1);
+      assert.equal((yield* thread(s.successor)).interactionMode, "plan");
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a client that cannot follow a redirect plans on the old thread", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("plan-legacy");
+      // Such a phone sets the thread's mode before it sends.
+      yield* setInteractionMode(s.predecessor, "plan");
+      yield* s.send({ followsRedirects: false });
+      assert.equal(yield* s.received(s.predecessor), 1);
+      assert.equal(yield* s.received(s.successor), 0);
+      assert.equal((yield* thread(s.predecessor)).interactionMode, "plan");
+      assert.equal((yield* thread(s.successor)).interactionMode, "default");
     }).pipe(Effect.provide(layerComposerReplies)),
   );
 
@@ -5293,7 +5524,7 @@ it.layer(layerAutoTest)("an accepted steer follows its thread's handoff", (it) =
       }),
   );
 
-  it.effect("a declined steer waits while the successor has more access than its thread", () =>
+  it.effect("a declined steer the successor's access refuses ends with one notice", () =>
     Effect.gen(function* () {
       const { predecessor, successor, messageId, deliver } = yield* setupDeclinedSteer("mv-access");
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -5304,18 +5535,56 @@ it.layer(layerAutoTest)("an accepted steer follows its thread's handoff", (it) =
           threadId,
           runtimeMode: "approval-required",
         });
+      const assertRefusedOnce = Effect.gen(function* () {
+        const { copies, runs, ownRuns, item, notices } = yield* steerOutcome(
+          predecessor,
+          successor,
+          messageId,
+        );
+        assert.lengthOf(copies, 0, "it never runs with more access");
+        assert.lengthOf([...runs, ...ownRuns], 0);
+        assert.equal(item.status, "cancelled", "it is no longer waiting");
+        const text = "The steer of mv-access";
+        const told = (list: ReadonlyArray<string>) => list.filter((line) => line.includes(text));
+        assert.lengthOf(told(notices), 1, "the old thread says so once");
+        const shown = (yield* orchestrator.getThreadProjection(successor)).turnItems.flatMap(
+          (entry) => (entry.type === "system_notice" ? [entry.message] : []),
+        );
+        assert.lengthOf(told(shown), 1, "the thread the person works in says so once");
+      });
       yield* restrict(predecessor);
-      const refused = yield* autoLogged("Superseded steer not moved");
-      yield* deliver.pipe(Effect.exit);
-      assert.isTrue(yield* refused, "the move is refused");
-      const waiting = yield* steerOutcome(predecessor, successor, messageId);
-      assert.lengthOf(waiting.copies, 0, "it never runs with more access");
-      assert.equal(waiting.item.status, "pending", "it stays unread where it was sent");
-      yield* restrict(successor);
       const handled = yield* steerHandled(predecessor, messageId);
+      yield* deliver.pipe(Effect.exit);
+      assert.isTrue(Option.isSome(yield* handled), "refused for good");
+      yield* assertRefusedOnce;
+      const settled = yield* awaitStoredEvent(
+        (event) => event.type === "thread.settled" && event.threadId === predecessor,
+      );
       yield* endChildRun(predecessor);
-      assert.isTrue(Option.isSome(yield* handled), "it moves once the access allows it");
+      assert.isTrue(Option.isSome(yield* settled), "the old thread settles");
+      // Neither a repeated delivery, nor lower access, nor a restart sends or tells it again.
+      yield* deliver.pipe(Effect.exit);
+      yield* restrict(successor);
+      yield* orchestrator.recoverDelegatedTasks;
+      yield* assertRefusedOnce;
+    }),
+  );
+
+  it.effect("a declined steer from a thread in Plan is only planned by the successor", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor, messageId, deliver } = yield* setupDeclinedSteer("mv-plan");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.interaction-mode.set",
+        commandId: CommandId.make("mv-plan-mode"),
+        threadId: predecessor,
+        interactionMode: "plan",
+      });
+      const handled = yield* steerHandled(predecessor, messageId);
+      yield* deliver.pipe(Effect.exit);
+      assert.isTrue(Option.isSome(yield* handled));
       yield* assertMovedOnce(predecessor, successor, messageId);
+      assert.equal((yield* thread(successor)).interactionMode, "plan");
     }),
   );
 
@@ -5410,6 +5679,103 @@ it.layer(layerAutoTest)("an accepted steer follows its thread's handoff", (it) =
       assert.isTrue(Option.isSome(yield* handled));
       yield* assertMovedOnce(predecessor, last, messageId);
       assert.lengthOf((yield* steerOutcome(predecessor, successor, messageId)).copies, 0);
+    }),
+  );
+
+  /** A steer with the file `<name>.txt` moved from P to S, and P's own file nobody else holds. */
+  const setupMovedFile = (name: string) =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make(`${name}-p`);
+      const { successor } = yield* setupAuto(name, { child: false, successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sql = yield* SqlClient.SqlClient;
+      const attached = (id: string) => ({
+        attachments: [
+          { type: "file", id, name: `${id}.txt`, mimeType: "text/plain", sizeBytes: 1 },
+        ],
+      });
+      const messageId = yield* unreadSteerOn(predecessor, name, attached(name));
+      const handled = yield* steerHandled(predecessor, messageId);
+      yield* endChildRun(predecessor);
+      assert.isTrue(Option.isSome(yield* handled));
+      yield* assertMovedOnce(predecessor, successor, messageId);
+      yield* unreadSteerOn(predecessor, `${name}-own`, attached(`${name}-own`));
+      const copy = (yield* orchestrator.getThreadProjection(successor)).messages.find((message) =>
+        message.id.startsWith("message:superseded-"),
+      )!;
+      assert.equal(copy.attachments[0]?.id, name, "the moved message has its file");
+      const remove = (threadId: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`${threadId}-delete`),
+          threadId,
+        } as never);
+      /** Files the cleanup of `threadId`'s deletion removes. */
+      const cleaned = (threadId: ThreadId) =>
+        Effect.map(
+          sql<{ readonly id: string }>`
+            SELECT file.value AS id FROM orchestration_v2_effect_outbox AS effect,
+              json_each(effect.payload_json, '$.attachmentIds') AS file
+            WHERE effect.effect_type = 'attachment.cleanup' AND effect.thread_id = ${threadId}
+            ORDER BY id`,
+          (rows) => rows.map((row) => row.id),
+        );
+      return { predecessor, successor, copy, sql, remove, cleaned };
+    });
+
+  it.effect("deleting the old thread keeps a moved message's file until its last thread goes", () =>
+    Effect.gen(function* () {
+      const s = yield* setupMovedFile("mvf1");
+      yield* s.remove(s.predecessor);
+      assert.deepEqual(yield* s.cleaned(s.predecessor), ["mvf1-own"], "only the unused file goes");
+      yield* s.remove(s.successor);
+      assert.deepEqual(yield* s.cleaned(s.successor), ["mvf1"]);
+    }),
+  );
+
+  it.effect("deleting the successor first keeps the file the old thread still shows", () =>
+    Effect.gen(function* () {
+      const s = yield* setupMovedFile("mvf2");
+      yield* s.remove(s.successor);
+      assert.deepEqual(yield* s.cleaned(s.successor), []);
+      yield* s.remove(s.predecessor);
+      assert.deepEqual(yield* s.cleaned(s.predecessor), ["mvf2", "mvf2-own"]);
+    }),
+  );
+
+  it.effect("deleting both threads together frees their shared file", () =>
+    Effect.gen(function* () {
+      const s = yield* setupMovedFile("mvf3");
+      yield* s.sql`
+        UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json,
+          '$.lineage.parentThreadId', ${s.predecessor},
+          '$.lineage.rootThreadId', ${s.predecessor},
+          '$.lineage.relationshipToParent', 'subagent')
+        WHERE thread_id = ${s.successor}`;
+      yield* s.remove(s.predecessor);
+      assert.isNotNull((yield* thread(s.successor)).deletedAt, "deleted along");
+      assert.include(
+        [...(yield* s.cleaned(s.predecessor)), ...(yield* s.cleaned(s.successor))],
+        "mvf3",
+      );
+    }),
+  );
+
+  it.effect("a file dropped from the moved message stays with the old thread", () =>
+    Effect.gen(function* () {
+      const s = yield* setupMovedFile("mvf4");
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      yield* s.sql`
+        UPDATE orchestration_v2_projection_messages
+        SET payload_json = json_set(payload_json, '$.attachments', json('[]'))
+        WHERE message_id = ${s.copy.id}`;
+      // What the cleanup of an edited queued message must not remove.
+      const referenced = () =>
+        store.getThreadAttachmentIds(s.successor, { includeShownByLiveFork: true });
+      assert.include(yield* referenced(), "mvf4");
+      yield* s.remove(s.predecessor);
+      assert.notInclude(yield* referenced(), "mvf4");
     }),
   );
 
