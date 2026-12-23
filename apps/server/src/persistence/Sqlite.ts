@@ -10,9 +10,9 @@ import * as SqlError from "effect/sql/SqlError";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import {
-  BUILD_MIGRATION_HEAD,
   checkMigrations,
   checkDatabaseFile,
+  hasPendingMigrations,
   isDatabaseBusy,
   runMigrations,
 } from "./Migrations.ts";
@@ -81,7 +81,7 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
       const sql = yield* SqlClient.SqlClient;
       // CLI and server write from separate processes; wait rather than fail with SQLITE_BUSY.
       yield* sql`PRAGMA busy_timeout = 5000;`;
-      const { latest } = yield* checkMigrations();
+      yield* checkMigrations();
       yield* sql`PRAGMA foreign_keys = ON;`;
       // Existing databases need doctor's offline VACUUM to add pointer maps for this mode.
       const tables = yield* sql<{
@@ -96,7 +96,8 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
       yield* sql`PRAGMA checkpoint_fullfsync = ON;`;
       // PASSIVE checkpoints retain peak WAL size until the last connection closes.
       yield* sql.unsafe(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES};`);
-      if (latest < BUILD_MIGRATION_HEAD) {
+      // The fork's migrations run after the last official one, so a stopped start can leave only them.
+      if (yield* hasPendingMigrations()) {
         // Index builds sort the entire history. Let SQLite spill to disk on the writer worker.
         yield* sql`PRAGMA temp_store = FILE;`;
         yield* migrate;

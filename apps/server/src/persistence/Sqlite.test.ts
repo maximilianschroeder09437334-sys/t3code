@@ -12,7 +12,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
-import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
+import { ensureCustomMigrationTables } from "./customMigrationLedger.ts";
+import {
+  BUILD_MIGRATION_HEAD,
+  hasPendingMigrations,
+  migrationManifest,
+  runMigrations,
+} from "./Migrations.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
 
 const makeRecordingSqliteClientLayer = () => {
@@ -79,6 +85,65 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+// A start that stopped after the last official migration, before the given fork migration finished.
+const stopBeforeForkMigration = Effect.fn(function* (dbPath: string, id: number) {
+  yield* Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`PRAGMA journal_mode = WAL;`;
+    yield* runMigrations({ toMigrationInclusive: BUILD_MIGRATION_HEAD });
+    yield* ensureCustomMigrationTables();
+    yield* sql.unsafe(
+      `CREATE TRIGGER stop_here BEFORE INSERT ON t3_custom_migrations WHEN NEW.migration_id = ${id} BEGIN SELECT RAISE(ABORT, 'stopped'); END`,
+    );
+    yield* Effect.flip(runMigrations());
+    yield* sql`DROP TRIGGER stop_here`;
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+});
+
+const forkMigrationIds = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly id: number }>`
+    SELECT migration_id AS id FROM t3_custom_migrations ORDER BY migration_id
+  `;
+  return rows.map(({ id }) => id);
+});
+
+const allForkMigrationIds = [80, 82, 83, 84, 97, 98, 99, 100];
+
+it.effect.each([80, 82, 100])(
+  "finishes fork migrations from %s on after a start that stopped at the official head",
+  (stoppedAt) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-fork-" });
+      const dbPath = path.join(tempDir, "state.sqlite");
+      yield* stopBeforeForkMigration(dbPath, stoppedAt);
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.deepStrictEqual(
+          yield* sql`SELECT MAX(migration_id) AS id FROM effect_sql_migrations`,
+          [{ id: BUILD_MIGRATION_HEAD }],
+        );
+        assert.deepStrictEqual(
+          yield* forkMigrationIds,
+          allForkMigrationIds.filter((id) => id < stoppedAt),
+        );
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.deepStrictEqual(yield* forkMigrationIds, allForkMigrationIds);
+        assert.isFalse(yield* hasPendingMigrations());
+        assert.deepStrictEqual(yield* sql`SELECT id FROM hook_resource_leases`, []);
+      }).pipe(
+        Effect.provide(
+          SqlitePersistence.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer)),
+        ),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 const ownT3Home = Effect.fn(function* () {
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   // An empty home, so no boot service installed on this machine is read.
@@ -129,6 +194,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
         assert.instanceOf(opened.failure, SqlitePersistence.ServerOwnsDatabaseError);
       }
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
+  );
+
+  it.effect("finishes fork migrations only once no running server owns the T3 home", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* stopBeforeForkMigration(dbPath, 82);
+      const before = yield* fs.readFile(dbPath);
+
+      yield* Effect.gen(function* () {
+        yield* ownT3Home();
+        const failure = yield* Effect.void.pipe(
+          Effect.provide(SqlitePersistence.layerCliConfig),
+          Effect.flip,
+        );
+        assert.instanceOf(failure, SqlitePersistence.ServerOwnsDatabaseError);
+        assert.deepEqual(yield* fs.readFile(dbPath), before);
+      }).pipe(Effect.scoped);
+
+      assert.deepStrictEqual(
+        yield* forkMigrationIds.pipe(Effect.provide(SqlitePersistence.layerCliConfig)),
+        allForkMigrationIds,
+      );
+    }).pipe(Effect.provide(layerT3Home)),
   );
 
   it.effect("rejects a newer schema before changing the journal mode or clearing statistics", () =>
@@ -187,10 +276,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
 
   it.effect("opens a current T3 home while a running server owns it", () =>
     Effect.gen(function* () {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
       yield* migrateTo();
+      // The first open switches the fixture to WAL, as the server's own start does.
+      yield* Effect.void.pipe(Effect.provide(SqlitePersistence.layerCliConfig));
       yield* ownT3Home();
+      const before = yield* fs.readFile(dbPath);
 
       yield* Effect.void.pipe(Effect.provide(SqlitePersistence.layerCliConfig));
+
+      assert.deepEqual(yield* fs.readFile(dbPath), before);
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 });
