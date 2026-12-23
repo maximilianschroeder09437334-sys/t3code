@@ -19570,6 +19570,12 @@
     "La dernière version valide continue de s’exécuter."
   ],
   "cae675e4fe1f0bae": ["réinitialisation dans ", ["duration"]],
+  "68eb8b2832ad3c32": [
+    ["usd"],
+    ", calculé avec ",
+    ["remaining"],
+    " % restants lors de la dernière vérification."
+  ],
   "cae9a2562d292fb2": "Supprimé lorsque vous vous déconnectez de T3 Connect ou changez de compte.",
   "caf3f25b645c4205": "Objectif atteint",
   "cafb1572aed1f86a": "Mettre le message en file d’attente",

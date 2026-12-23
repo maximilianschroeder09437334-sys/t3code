@@ -4,6 +4,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
+import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import type { LimitEstimates } from "./useLimitEstimates";
@@ -22,7 +23,7 @@ export function EstimateDetailsSection(props: {
   return (
     <SettingsSection
       title={gt`How limits are estimated`}
-      footer="An estimate of what using your full limit between resets would cost at API prices. You do not pay this. Calibration compares the live limit reading with the cost T3 sees, so use outside these environments, such as the Claude or ChatGPT apps, makes calibrated figures read low."
+      footer={gt`An estimate of what using your full limit between resets would cost at API prices. You do not pay this. T3 works it out from the use it sees. If you also use Claude or ChatGPT outside T3, such as in their apps, the real figure is higher.`}
     >
       {[...estimates.byProvider.values()].map((estimate, index) => {
         const providerLabel = PROVIDER_LABEL[estimate.provider];
@@ -70,12 +71,12 @@ export function EstimateDetailsSection(props: {
             </View>
             <Text className="text-sm text-foreground-muted">
               <T>
-                Weekly: <Var>{rateBasisText(estimate.rates.weekly, "weekly", estimate)}</Var>
+                Weekly: <Var>{rateBasisText(estimate.rates.weekly, "weekly", estimate, m)}</Var>
               </T>
             </Text>
             {props.showFiveHour ? (
               <Text className="text-sm text-foreground-muted">
-                5-hour: {rateBasisText(estimate.rates.session, "session", estimate)}
+                5-hour: {rateBasisText(estimate.rates.session, "session", estimate, m)}
               </Text>
             ) : null}
           </View>

@@ -444,6 +444,7 @@
   "08c7ad8e62cb1049": [["names"], " reaccionó con el emoji de pulgar abajo"],
   "08cbda46f4044edb": "Sin vincular",
   "08dc595244427f63": "Cómo se estiman los límites",
+  "e9e090a78e2236ad": "Una estimación de lo que costaría, a precios de API, usar tu límite completo entre restablecimientos. No pagas este importe. T3 lo calcula a partir del uso que ve. Si también usas Claude o ChatGPT fuera de T3, por ejemplo en sus apps, la cifra real es mayor.",
   "08dda9f2f412fd4b": ["Se restablece ", ["date"], "."],
   "08e0788fad7846e5": "No hay chats laterales en este hilo",
   "08e6731c7e71f01a": "No puedes editar esta issue.",
@@ -14148,6 +14149,12 @@
   "ef739f0494c3851b": ["Abrir el hilo ", ["title"]],
   "ef8901e73886377b": ["Se cerró la app ", ["server"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "68eb8b2832ad3c32": [
+    ["usd"],
+    ", calculado con un ",
+    ["remaining"],
+    " % restante en la última comprobación."
+  ],
   "ef8f35e57f70b21c": [
     "Descargando el ZIP para listar sus archivos. ",
     ["timeLeft"],

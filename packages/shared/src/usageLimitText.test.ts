@@ -1,3 +1,4 @@
+import "./testing/i18n.ts";
 import { SUBSCRIPTION_PLANS, type LimitRate, type ProviderLimitEstimate } from "./usageEstimate.ts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -51,7 +52,7 @@ describe("missing limit states", () => {
         "weekly",
         estimate,
       ),
-    ).toBe("$700.00 API fills it, calibrated with 60% left at the last check.");
+    ).toBe("$700.00 API fills it, worked out with 60% left at the last check.");
   });
 
   it("explains why the live reading did not calibrate", () => {

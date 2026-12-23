@@ -451,6 +451,7 @@
   "08c7ad8e62cb1049": [["names"], " reagerade med tummen ner-emoji"],
   "08cbda46f4044edb": "Inte kopplad",
   "08dc595244427f63": "Så uppskattas gränserna",
+  "e9e090a78e2236ad": "En uppskattning av vad det skulle kosta enligt API-priser att använda hela din gräns mellan återställningarna. Du betalar inte detta. T3 räknar ut det utifrån den användning det ser. Om du också använder Claude eller ChatGPT utanför T3, till exempel i deras appar, är den verkliga siffran högre.",
   "08dda9f2f412fd4b": ["Återställs ", ["date"], "."],
   "08e0788fad7846e5": "Inga sidochattar för tråden",
   "08e6731c7e71f01a": "Du kan inte redigera det här ärendet.",
@@ -14015,6 +14016,12 @@
   "ef739f0494c3851b": ["Öppna tråden ", ["title"]],
   "ef8901e73886377b": ["Appen ", ["server"], " stängdes"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "68eb8b2832ad3c32": [
+    ["usd"],
+    ", uträknat med ",
+    ["remaining"],
+    " % kvar vid den senaste kontrollen."
+  ],
   "ef8f35e57f70b21c": [
     "Laddar ned ZIP-filen så att dess filer kan listas. ",
     ["timeLeft"],

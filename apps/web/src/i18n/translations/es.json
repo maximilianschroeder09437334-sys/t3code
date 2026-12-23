@@ -19493,6 +19493,12 @@
     "Sigue en ejecución la última versión que sí cargó."
   ],
   "cae675e4fe1f0bae": ["se restablece en ", ["duration"]],
+  "68eb8b2832ad3c32": [
+    ["usd"],
+    ", calculado con un ",
+    ["remaining"],
+    " % restante en la última comprobación."
+  ],
   "cae9a2562d292fb2": "Se elimina cuando cierras sesión en T3 Connect o cambias de cuenta.",
   "caf3f25b645c4205": "Objetivo completado",
   "cafb1572aed1f86a": "Poner mensaje en cola",

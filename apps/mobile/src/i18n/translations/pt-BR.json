@@ -454,6 +454,7 @@
   "08c7ad8e62cb1049": [["names"], " reagiu com o emoji de polegar para baixo"],
   "08cbda46f4044edb": "Não vinculado",
   "08dc595244427f63": "Como os limites são estimados",
+  "e9e090a78e2236ad": "Uma estimativa de quanto custaria, a preços de API, usar todo o seu limite entre as redefinições. Você não paga esse valor. O T3 calcula isso com base no uso que ele vê. Se você também usa o Claude ou o ChatGPT fora do T3, como nos apps deles, o valor real é maior.",
   "08dda9f2f412fd4b": ["Redefine ", ["date"], "."],
   "08e0788fad7846e5": "Nenhum chat lateral nesta thread",
   "08e6731c7e71f01a": "Você não pode editar esta issue.",
@@ -14129,6 +14130,12 @@
   "ef739f0494c3851b": ["Abrir a thread ", ["title"]],
   "ef8901e73886377b": ["O app ", ["server"], " foi fechado"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "68eb8b2832ad3c32": [
+    ["usd"],
+    ", calculado com ",
+    ["remaining"],
+    "% restantes na última verificação."
+  ],
   "ef8f35e57f70b21c": [
     "Baixando o ZIP para listar os arquivos dele. ",
     ["timeLeft"],

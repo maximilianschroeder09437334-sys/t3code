@@ -113,6 +113,7 @@ import {
   type LimitEstimatesHandle,
 } from "./usageLimitEstimates";
 import { rateBasisText } from "@t3tools/shared/usageLimitText";
+import { m } from "../../i18n/messages";
 import {
   breakdownHourLabel,
   costTypeSegments,
@@ -1235,12 +1236,12 @@ function LimitEstimateDetails({ estimates }: { readonly estimates: LimitEstimate
               </div>
               <p>
                 <T>
-                  Weekly: <Var>{rateBasisText(estimate.rates.weekly, "weekly", estimate)}</Var>
+                  Weekly: <Var>{rateBasisText(estimate.rates.weekly, "weekly", estimate, m)}</Var>
                 </T>
               </p>
               <p>
                 <T>
-                  5-hour: <Var>{rateBasisText(estimate.rates.session, "session", estimate)}</Var>
+                  5-hour: <Var>{rateBasisText(estimate.rates.session, "session", estimate, m)}</Var>
                 </T>
               </p>
             </div>

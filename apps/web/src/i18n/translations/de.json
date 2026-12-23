@@ -19541,6 +19541,12 @@
     "Die letzte funktionierende Version läuft weiter."
   ],
   "cae675e4fe1f0bae": ["wird in ", ["duration"], " zurückgesetzt"],
+  "68eb8b2832ad3c32": [
+    ["usd"],
+    ", berechnet bei ",
+    ["remaining"],
+    " % Restguthaben bei der letzten Prüfung."
+  ],
   "cae9a2562d292fb2": "Wird entfernt, wenn du dich von T3 Connect abmeldest oder das Konto wechselst.",
   "caf3f25b645c4205": "Ziel erreicht",
   "cafb1572aed1f86a": "Nachricht einreihen",

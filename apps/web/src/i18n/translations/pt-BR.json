@@ -19487,6 +19487,12 @@
     "A última versão que carregou continua em execução."
   ],
   "cae675e4fe1f0bae": ["renova em ", ["duration"]],
+  "68eb8b2832ad3c32": [
+    ["usd"],
+    ", calculado com ",
+    ["remaining"],
+    "% restantes na última verificação."
+  ],
   "cae9a2562d292fb2": "Removido quando você sai do T3 Connect ou troca de conta.",
   "caf3f25b645c4205": "Objetivo concluído",
   "cafb1572aed1f86a": "Enfileirar mensagem",

@@ -450,6 +450,7 @@
   "08c7ad8e62cb1049": [["names"], " hat mit „Daumen runter“ reagiert"],
   "08cbda46f4044edb": "Nicht zugeordnet",
   "08dc595244427f63": "Wie Limits geschätzt werden",
+  "e9e090a78e2236ad": "Eine Schätzung, was es zu API-Preisen kosten würde, dein volles Limit zwischen zwei Zurücksetzungen zu nutzen. Du bezahlst das nicht. T3 berechnet es aus der Nutzung, die es sieht. Wenn du Claude oder ChatGPT auch außerhalb von T3 nutzt, etwa in deren Apps, ist der tatsächliche Wert höher.",
   "08dda9f2f412fd4b": ["Wird am ", ["date"], " zurückgesetzt."],
   "08e0788fad7846e5": "Keine Nebenchats für diesen Thread",
   "08e6731c7e71f01a": "Du kannst dieses Issue nicht bearbeiten.",
@@ -14196,6 +14197,12 @@
   "ef739f0494c3851b": ["Thread ", ["title"], " öffnen"],
   "ef8901e73886377b": ["Die ", ["server"], "-App wurde geschlossen"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "68eb8b2832ad3c32": [
+    ["usd"],
+    ", berechnet bei ",
+    ["remaining"],
+    " % Restguthaben bei der letzten Prüfung."
+  ],
   "ef8f35e57f70b21c": [
     "Die ZIP-Datei wird heruntergeladen, damit ihre Dateien aufgelistet werden können. ",
     ["timeLeft"],

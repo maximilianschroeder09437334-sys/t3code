@@ -1,3 +1,6 @@
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
+
 import {
   LIMIT_MEASURE_LABEL,
   type CalibrationBlock,
@@ -24,6 +27,7 @@ export function rateBasisText(
   rate: LimitRate,
   measure: LimitMeasure,
   estimate: ProviderLimitEstimate,
+  resolve: M = mSource,
 ): string {
   const window = LIMIT_MEASURE_LABEL[measure];
   if (rate.basis === "noLimit") return `No ${window} limit on this account.`;
@@ -39,8 +43,10 @@ export function rateBasisText(
     .map((note) => ` ${note}`)
     .join("");
   switch (rate.basis) {
-    case "calibrated":
-      return `${usd}, calibrated with ${remainingPercent({ usedPercent: rate.usedPercent ?? 0 })}% left at the last check.`;
+    case "calibrated": {
+      const remaining = remainingPercent({ usedPercent: rate.usedPercent ?? 0 });
+      return resolve(msg`${{ usd }}, worked out with ${{ remaining }}% left at the last check.`);
+    }
     case "remembered":
       return `${unreported}${usd}, calibrated in an earlier window.${notes}`;
     case "public":

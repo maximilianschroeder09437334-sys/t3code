@@ -447,6 +447,7 @@
   "08c7ad8e62cb1049": [["names"], " reacted with thumbs down emoji"],
   "08cbda46f4044edb": "Not bound",
   "08dc595244427f63": "How limits are estimated",
+  "e9e090a78e2236ad": "An estimate of what using your full limit between resets would cost at API prices. You do not pay this. T3 works it out from the use it sees. If you also use Claude or ChatGPT outside T3, such as in their apps, the real figure is higher.",
   "08dda9f2f412fd4b": ["Resets ", ["date"], "."],
   "08e0788fad7846e5": "No side chats for this thread",
   "08e6731c7e71f01a": "You can't edit this issue.",
@@ -13933,6 +13934,7 @@
   "ef739f0494c3851b": ["Open thread ", ["title"]],
   "ef8901e73886377b": ["The ", ["server"], " app was closed"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "68eb8b2832ad3c32": [["usd"], ", worked out with ", ["remaining"], "% left at the last check."],
   "ef8f35e57f70b21c": [
     "Downloading the ZIP so its files can be listed. ",
     ["timeLeft"],

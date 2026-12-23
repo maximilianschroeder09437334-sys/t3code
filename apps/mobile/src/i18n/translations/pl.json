@@ -465,6 +465,7 @@
   "08c7ad8e62cb1049": [["names"], " zareagował emoji kciuka w dół"],
   "08cbda46f4044edb": "Niepowiązane",
   "08dc595244427f63": "Jak szacowane są limity",
+  "e9e090a78e2236ad": "Szacunek, ile kosztowałoby według cen API wykorzystanie pełnego limitu między resetami. Nie płacisz tej kwoty. T3 oblicza ją na podstawie użycia, które widzi. Jeśli korzystasz z Claude lub ChatGPT także poza T3, na przykład w ich aplikacjach, rzeczywista kwota jest wyższa.",
   "08dda9f2f412fd4b": ["Resetuje ", ["date"], "."],
   "08e0788fad7846e5": "Brak czatów bocznych w tym wątku",
   "08e6731c7e71f01a": "Nie możesz edytować tego zgłoszenia.",
@@ -15200,6 +15201,12 @@
   "ef739f0494c3851b": ["Otwórz wątek ", ["title"]],
   "ef8901e73886377b": ["The ", ["server"], " app was closed"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "68eb8b2832ad3c32": [
+    ["usd"],
+    ", obliczone przy ",
+    ["remaining"],
+    "% pozostałych podczas ostatniego sprawdzenia."
+  ],
   "ef8f35e57f70b21c": [
     "Pobieranie ZIP-a, aby można było wyświetlić listę jego plików. ",
     ["timeLeft"],
