@@ -247,6 +247,16 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
         );
       }),
     );
+  /** The watchdog writes the lock before it closes T3 and deletes it when it ends. */
+  const lock = (id: string) =>
+    inServer(Intent.paths()).pipe(
+      Effect.flatMap((files) => fs.writeFileString(files.lock, JSON.stringify({ id, at: "x" }))),
+    );
+  const unlock = inServer(Intent.paths()).pipe(Effect.flatMap((files) => fs.remove(files.lock)));
+  const breakStatus = (id: string) =>
+    inServer(Intent.paths(id)).pipe(
+      Effect.flatMap((files) => fs.writeFileString(files.status, "{ not json")),
+    );
   const pending = inServer(Intent.readPending()).pipe(Effect.map(Option.getOrThrow));
   const archived = (id: string) =>
     inServer(
@@ -301,6 +311,9 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     installerPath,
     sha256,
     writeStatus,
+    lock,
+    unlock,
+    breakStatus,
     pending,
     archived,
     exists,
@@ -347,6 +360,17 @@ const restartWith = Effect.fn("test.restartWith")(function* (
   yield* h.writeStatus(intentId, verdict);
   expect(yield* second.service.step).toEqual(Option.some("resuming"));
   return { intentId, second };
+});
+
+/** The new version runs, and the watchdog has not reported whether it stays. */
+const restartUnconfirmed = Effect.fn("test.restartUnconfirmed")(function* (h: Harness) {
+  const first = yield* h.boot(FROM);
+  const intentId = yield* handOver(h, first);
+  yield* h.writeStatus(intentId, {});
+  expect(yield* first.service.step).toEqual(Option.some("handed_to_watchdog"));
+  yield* h.lock(intentId);
+  yield* h.writeStatus(intentId, { phase: "health_check" });
+  return { intentId, second: yield* h.boot(TARGET) };
 });
 
 const parseIntent = (text: string) => JSON.parse(text) as Intent.SafeUpdateIntent;
@@ -1249,6 +1273,23 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         const final = yield* h.archived(intentId);
         expect(final.pickup?.pickedUp).toEqual([ISSUER, A]);
         expect(final.pickup?.missing).toEqual([]);
+      }),
+    );
+
+    it.effect("starts no work on an unreadable verdict while the watchdog can roll back", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* h.breakStatus(intentId);
+        expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+        // Past the four minutes that used to end the wait; the watchdog waits for eight.
+        yield* TestClock.adjust(Duration.minutes(limits.verdictWaitMinutes + 1));
+        expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(h.sent.filter((m) => kindOf(m) === "continue")).toEqual([]);
+        expect(h.resumedQueues()).toBe(0);
+        yield* TestClock.adjust(Duration.seconds(limits.ackTimeoutSeconds));
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        expect((yield* h.pending).outcome?.result).toBe("unknown");
       }),
     );
 

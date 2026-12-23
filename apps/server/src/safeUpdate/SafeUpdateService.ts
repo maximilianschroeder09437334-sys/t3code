@@ -132,6 +132,15 @@ export class SafeUpdateService extends Context.Service<
     readonly step: Effect.Effect<Option.Option<Intent.UpdatePhase>, Intent.SafeUpdateError>;
     /** Resumes driving an update left by an earlier server, after startup. */
     readonly consumePending: Effect.Effect<void>;
+    /**
+     * Refuses every command while the watchdog can still roll this update back; true when it does.
+     * Called once at startup, before commands are admitted and work starts.
+     */
+    readonly holdForVerdict: Effect.Effect<boolean>;
+    /** Waits until this update can no longer be rolled back; done at once without one. */
+    readonly awaitVerdict: Effect.Effect<void>;
+    /** Fails while `holdForVerdict` refuses commands. */
+    readonly admitCommand: Effect.Effect<void, DispatchHold.UpdateUnconfirmedError>;
     /** What clients show of the running update: the current value first, then each change. */
     readonly statusChanges: Stream.Stream<SafeUpdateStatus | null>;
     /** Why the last update was rolled back or failed; null before one did. */
@@ -168,6 +177,15 @@ const toMillis = (value: DateTime.DateTime | string | null | undefined) =>
     ? undefined
     : DateTime.toEpochMillis(typeof value === "string" ? DateTime.makeUnsafe(value) : value);
 const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
+/** A time another process wrote; undefined when it is not one. */
+const millisOf = (text: string) =>
+  Option.getOrUndefined(Option.map(DateTime.make(text), DateTime.toEpochMillis));
+// Past `ackTimeoutSeconds` the watchdog needs at most 30 s of T3 staying up, 60 s to start T3 and
+// store the installer, and 75 s to close T3 for a rollback: 165 s, and 75 s of reserve. It restores
+// the database only once T3 is closed, so a server still running after this keeps what it accepts.
+const ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS = 240;
+/** A lock older than this was left by a watchdog that died; keepalive.ps1 uses the same hour. */
+const STALE_LOCK_MINUTES = 60;
 /** Also names the save point directory; the watchdog checks the same pattern. */
 const PLAIN_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
 
@@ -187,6 +205,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const scope = yield* Scope.Scope;
   const runningVersion = options?.runningVersion ?? packageJson.version;
   const boot = NodeCrypto.randomUUID();
+  const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
+  const rollbackWindowMs = (limits.ackTimeoutSeconds + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS) * 1000;
   const journalLock = yield* Semaphore.make(1);
   const driving = yield* Ref.make(false);
   const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
@@ -230,6 +250,43 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const files = (id?: string) => provide(Intent.paths(id));
   const persist = (intent: Intent.SafeUpdateIntent, now: number) =>
     provide(Intent.withWriter((lease) => Intent.save({ ...intent, updatedAt: iso(now) }, lease)));
+
+  /**
+   * Whether the watchdog can still replace this server and its database with the older ones. Only
+   * the new version is in danger: a rolled-back T3 starts after its database was restored. The
+   * answer comes from the files alone, so a second restart inside the window reaches the same one.
+   */
+  const rollbackPossible = Effect.fn("SafeUpdateService.rollbackPossible")(function* (now: number) {
+    const paths = yield* files();
+    if (!(yield* fs.exists(paths.intent).pipe(Effect.orElseSucceed(() => true)))) return false;
+    // None: the intent exists and cannot be read. Nobody acknowledges then, so a rollback is due.
+    const read = yield* provide(Intent.readPending()).pipe(Effect.option);
+    if (Option.isSome(read) && Option.isNone(read.value)) return false;
+    const intent = Option.getOrUndefined(Option.flatten(read));
+    if (
+      intent !== undefined &&
+      (intent.targetVersion !== runningVersion || intent.phase !== "handed_to_watchdog")
+    )
+      return false;
+    // Written before T3 is closed and removed when the watchdog ends: without it nobody rolls back.
+    if (!(yield* fs.exists(paths.lock).pipe(Effect.orElseSucceed(() => true)))) return false;
+    const lockedAt = yield* fs.stat(paths.lock).pipe(
+      Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (lockedAt !== undefined && now >= lockedAt + STALE_LOCK_MINUTES * MINUTE) return false;
+    let windowFrom = startedAt;
+    if (intent !== undefined) {
+      const status = yield* provide(Intent.readStatus(intent.id));
+      if (Option.isSome(status) && status.value.id === intent.id) {
+        if (status.value.outcome !== "pending") return false;
+        // Written right before the new version is started, so it is the earlier, exact start.
+        if (status.value.phase === "health_check")
+          windowFrom = Math.min(windowFrom, millisOf(status.value.updatedAt) ?? windowFrom);
+      }
+    }
+    return now < windowFrom + rollbackWindowMs;
+  });
 
   const sha256 = (file: string) =>
     fs.stream(file).pipe(
@@ -550,6 +607,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     outcome: { readonly result: Intent.UpdateOutcome; readonly detail: string },
     now: number,
   ) {
+    yield* hold.accept;
     yield* releaseHold(intent);
     return yield* persist(
       {
@@ -825,7 +883,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       }
       if (
         final ||
-        now >= (toMillis(watchdog.verdictWaitFrom) ?? now) + limits.verdictWaitMinutes * MINUTE
+        (now >= (toMillis(watchdog.verdictWaitFrom) ?? now) + limits.verdictWaitMinutes * MINUTE &&
+          !(yield* rollbackPossible(now)))
       )
         return yield* startResuming(next, Intent.resolveOutcome(next, status, runningVersion), now);
       return next;
@@ -1289,6 +1348,26 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     ),
   );
 
+  // Looks at the files itself instead of waiting for `step`, so an update that cannot be driven
+  // (an unreadable intent, a locked journal) still opens T3. The timeout holds when the clock moves.
+  const acceptAfterVerdict = Effect.gen(function* () {
+    while (yield* rollbackPossible(DateTime.toEpochMillis(yield* DateTime.now)))
+      yield* Effect.sleep(Duration.seconds(1));
+  }).pipe(
+    Effect.timeoutOption(Duration.millis(rollbackWindowMs)),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("safe update: waiting for the verdict failed", { cause }),
+    ),
+    Effect.andThen(hold.accept),
+  );
+  const holdForVerdict: SafeUpdateService["Service"]["holdForVerdict"] = Effect.gen(function* () {
+    if (!(yield* rollbackPossible(DateTime.toEpochMillis(yield* DateTime.now)))) return false;
+    yield* Effect.logInfo("safe update: refusing commands until the watchdog confirms the update");
+    yield* hold.refuse;
+    yield* Effect.forkIn(acceptAfterVerdict, scope);
+    return true;
+  });
+
   const readyBuild = Option.match(limits.readyUpdateDir, {
     onNone: () => Effect.succeed(Option.none<ReadyBuild.ReadyBuild>()),
     onSome: (dir) =>
@@ -1321,6 +1400,9 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     reportEta,
     step,
     consumePending,
+    holdForVerdict,
+    awaitVerdict: hold.awaitAccepting,
+    admitCommand: hold.admit,
     statusChanges: SubscriptionRef.changes(statusRef),
     failureChanges: SubscriptionRef.changes(failureRef),
   });

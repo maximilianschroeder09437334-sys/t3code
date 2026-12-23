@@ -1173,6 +1173,10 @@ const layerMakeServer = Layer.unwrap(
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);
+    // Clients reach the server through these before background work starts, which an unconfirmed
+    // update holds back.
+    const connections = yield* Deferred.make<void>();
+    const awaitConnections = Deferred.await(connections);
     const runtimeStateParked = yield* Deferred.make<void>();
     const tailscaleParked = yield* Deferred.make<void>();
     const tailscaleServePublished = yield* Deferred.make<boolean>();
@@ -1207,7 +1211,7 @@ const layerMakeServer = Layer.unwrap(
     const layerRuntimeState = Layer.effectDiscard(
       Effect.gen(function* () {
         yield* Deferred.succeed(runtimeStateParked, undefined).pipe(Effect.orDie);
-        yield* awaitActivation;
+        yield* awaitConnections;
         const server = yield* HttpServer.HttpServer;
         const address = server.address;
         if (typeof address === "string" || !("port" in address)) {
@@ -1249,7 +1253,7 @@ const layerMakeServer = Layer.unwrap(
       ? Layer.effectDiscard(
           Effect.gen(function* () {
             yield* Deferred.succeed(tailscaleParked, undefined).pipe(Effect.orDie);
-            yield* awaitActivation;
+            yield* awaitConnections;
             yield* Effect.gen(function* () {
               const server = yield* HttpServer.HttpServer;
               const address = server.address;
@@ -1484,14 +1488,19 @@ const layerMakeServer = Layer.unwrap(
               }
             }
           }),
-        );
+        ).pipe(Effect.provideService(ServerActivation.ServerActivation, awaitConnections));
         yield* Deferred.succeed(cloudLinkParked, undefined).pipe(Effect.orDie);
       }),
     );
 
     const layerRuntimeServices = ServerRuntimeStartup.layerWithOptions({
+      openConnections: Deferred.succeed(connections, undefined).pipe(Effect.asVoid),
       activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
-      abort: (error) => Deferred.die(activation, error).pipe(Effect.asVoid),
+      abort: (error) =>
+        Deferred.die(connections, error).pipe(
+          Effect.andThen(Deferred.die(activation, error)),
+          Effect.asVoid,
+        ),
       awaitTailscaleServePublished: Deferred.await(tailscaleServePublished),
       awaitAuxiliaryParked: Effect.all(
         [
