@@ -9860,6 +9860,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
+    // The client could not set the successor's mode first, so its Plan arrives with the message. A
+    // successor already in Plan stays there: the stricter mode wins, as with access.
+    const plansOnSuccessor =
+      route?.predecessors !== undefined && command.composerInteractionMode === "plan";
+    if (plansOnSuccessor && projection.thread.interactionMode !== "plan") {
+      const now = yield* DateTime.now;
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.interaction-mode-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...projection.thread, interactionMode: "plan", updatedAt: now },
+      });
+      projection = applyToProjection(projection, event);
+    }
     // Background wakes, delegated completions, scheduled-task runs and held notices continue
     // work the user already snoozed, so only a message someone actually sent ends the snooze.
     const automaticWake =
@@ -9985,6 +10003,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         dispatchMode = { type: "start_immediately" };
       }
+    }
+    // A running turn keeps the modes it started with, so only a turn in Plan may take a Plan message.
+    if (plansOnSuccessor && dispatchMode.type === "steer_active") {
+      const { targetRunId } = dispatchMode;
+      const target = projection.runs.find((run) => run.id === targetRunId);
+      if (turnStartedModes(projection.attempts, target).interactionMode !== "plan")
+        dispatchMode = { type: "queue_after_active" };
     }
     // Stop leaves the run reading as running until its provider stops. A plain
     // send in that window queues behind the stopped queue instead of steering
@@ -25153,6 +25178,7 @@ ${message.text}`,
       yield* dispatchWithReceiptEffect({
         ...command,
         composerRuntimeMode: source.runtimeMode,
+        composerInteractionMode: source.interactionMode,
       }).pipe(
         Effect.provideService(ComposerRoute, {
           commandId: command.commandId,

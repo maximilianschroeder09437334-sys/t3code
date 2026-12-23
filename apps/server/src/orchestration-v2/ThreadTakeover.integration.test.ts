@@ -4909,7 +4909,12 @@ it.layer(layerAutoTest)("composer replies across versions and access levels", (i
       const messageId = MessageId.make(`${name}-reply`);
       const send = (
         sender: { readonly followsRedirects?: boolean },
-        fields: { readonly composerRuntimeMode?: Mode; readonly expectsSuccessor?: boolean } = {},
+        fields: {
+          readonly composerRuntimeMode?: Mode;
+          readonly composerInteractionMode?: "default" | "plan";
+          readonly expectsSuccessor?: boolean;
+          readonly dispatchMode?: { readonly type: "start_immediately" };
+        } = {},
       ) =>
         ThreadMessageIntake.dispatchCommand(
           {
@@ -5013,6 +5018,68 @@ it.layer(layerAutoTest)("composer replies across versions and access levels", (i
       assert.equal(result.redirectedToThreadId, s.successor);
       assert.equal(yield* s.received(s.successor), 1);
       assert.equal((yield* thread(s.successor)).runtimeMode, options.successor);
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  const setInteractionMode = (threadId: ThreadId, interactionMode: "default" | "plan") =>
+    Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+      orchestrator.dispatch({
+        type: "thread.interaction-mode.set",
+        commandId: CommandId.make(`${threadId}-${interactionMode}`),
+        threadId,
+        interactionMode,
+      }),
+    );
+
+  it.effect.each([
+    { name: "plan-idle", running: false },
+    { name: "plan-running", running: true },
+  ])("a reply sent in Plan is only planned by the successor ($name)", ({ name, running }) =>
+    Effect.gen(function* () {
+      const s = yield* setup(name);
+      if (!running) yield* endChildRun(s.successor);
+      const result = yield* s.send(
+        { followsRedirects: true },
+        {
+          composerRuntimeMode: "full-access",
+          composerInteractionMode: "plan",
+          expectsSuccessor: true,
+          dispatchMode: { type: "start_immediately" },
+        },
+      );
+      assert.equal(result.redirectedToThreadId, s.successor);
+      assert.equal((yield* thread(s.successor)).interactionMode, "plan");
+      const { runs, messages } = yield* s.orchestrator.getThreadProjection(s.successor);
+      const reply = messages.find((message) => message.text === "One reply")!;
+      const run = runs.find((candidate) => candidate.userMessageId === reply.id);
+      assert.isDefined(run, "it gets its own turn instead of joining one that may change files");
+      if (running) assert.equal(run!.status, "queued");
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a reply without Plan leaves a successor in Plan there", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("plan-stays");
+      yield* setInteractionMode(s.successor, "plan");
+      yield* s.send(
+        { followsRedirects: true },
+        { composerInteractionMode: "default", expectsSuccessor: true },
+      );
+      assert.equal(yield* s.received(s.successor), 1);
+      assert.equal((yield* thread(s.successor)).interactionMode, "plan");
+    }).pipe(Effect.provide(layerComposerReplies)),
+  );
+
+  it.effect("a client that cannot follow a redirect plans on the old thread", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("plan-legacy");
+      // Such a phone sets the thread's mode before it sends.
+      yield* setInteractionMode(s.predecessor, "plan");
+      yield* s.send({ followsRedirects: false });
+      assert.equal(yield* s.received(s.predecessor), 1);
+      assert.equal(yield* s.received(s.successor), 0);
+      assert.equal((yield* thread(s.predecessor)).interactionMode, "plan");
+      assert.equal((yield* thread(s.successor)).interactionMode, "default");
     }).pipe(Effect.provide(layerComposerReplies)),
   );
 
@@ -5336,6 +5403,24 @@ it.layer(layerAutoTest)("an accepted steer follows its thread's handoff", (it) =
       yield* restrict(successor);
       yield* orchestrator.recoverDelegatedTasks;
       yield* assertRefusedOnce;
+    }),
+  );
+
+  it.effect("a declined steer from a thread in Plan is only planned by the successor", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor, messageId, deliver } = yield* setupDeclinedSteer("mv-plan");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.interaction-mode.set",
+        commandId: CommandId.make("mv-plan-mode"),
+        threadId: predecessor,
+        interactionMode: "plan",
+      });
+      const handled = yield* steerHandled(predecessor, messageId);
+      yield* deliver.pipe(Effect.exit);
+      assert.isTrue(Option.isSome(yield* handled));
+      yield* assertMovedOnce(predecessor, successor, messageId);
+      assert.equal((yield* thread(successor)).interactionMode, "plan");
     }),
   );
 

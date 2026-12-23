@@ -905,7 +905,11 @@ describe("message.dispatch across versions", () => {
   };
 
   it("carries the composer's mode, and a server that predates a field ignores it", () => {
-    const fields = { composerRuntimeMode: "approval-required", expectsSuccessor: true };
+    const fields = {
+      composerRuntimeMode: "approval-required",
+      composerInteractionMode: "plan",
+      expectsSuccessor: true,
+    };
     expect(decode({ ...command, ...fields })).toMatchObject(fields);
     expect(decode({ ...command, addedLater: true })).toEqual(command);
   });
