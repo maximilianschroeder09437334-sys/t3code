@@ -341,6 +341,22 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
           }) as never,
       ),
     getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
+    // A thread in the middle of a turn gets its notice steered into that turn.
+    sendToThread: (input) =>
+      Effect.sync(() => {
+        sent.push({
+          type: "message.dispatch",
+          commandId: input.commandId,
+          threadId: input.threadId,
+          messageId: input.messageId,
+          text: input.text,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+        });
+        return {} as never;
+      }),
     dispatch: (command) =>
       Effect.sync(() => {
         if (command.type === "message.dispatch") sent.push(command);
@@ -482,8 +498,11 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
       T3CODE_SAFE_UPDATE_VERDICT_WAIT_MINUTES: "3",
     });
     const log = NodeFS.openSync(NodePath.join(tmp, "real-server.log"), "a");
+    // The watchdog only trusts a server that runs from the install, as Electron's does.
+    const serverExe = NodePath.join(dirs.install, "T3 Code Server (Fake).exe");
+    NodeFS.copyFileSync(process.execPath, serverExe);
     const child = NodeChildProcess.spawn(
-      process.execPath,
+      serverExe,
       [
         "src/bin.ts",
         "start",
