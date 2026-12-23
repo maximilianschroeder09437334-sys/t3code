@@ -21,6 +21,49 @@ function makeConfig(
   } as unknown as ServerConfig;
 }
 
+it("lists the servers that support Auto snooze and keeps the set until it changes", () => {
+  const older = EnvironmentId.make("older");
+  const current = EnvironmentId.make("current");
+  const config = makeConfig([{ instanceId: "codex", driver: "codex" }]);
+  const withAuto = {
+    ...config,
+    environment: { ...config.environment, capabilities: { threadAutoSnooze: true } },
+  } as ServerConfig;
+  const configs = Atom.make<ReadonlyMap<EnvironmentId, ServerConfig>>(
+    new Map([
+      [older, config],
+      [current, withAuto],
+    ]),
+  );
+  const environments = createThreadListEnvironmentsAtom(
+    configs,
+    Atom.make<ReadonlyArray<EnvironmentId>>([older, current]),
+  );
+  const registry = AtomRegistry.make();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  registry.mount(environments);
+  const before = registry.get(environments);
+  expect([...before.autoSnoozeEnvironmentIds]).toEqual([current]);
+
+  registry.set(
+    configs,
+    new Map([
+      [older, config],
+      [current, { ...withAuto }],
+    ]),
+  );
+  expect(registry.get(environments)).toBe(before);
+
+  registry.set(
+    configs,
+    new Map([
+      [older, withAuto],
+      [current, withAuto],
+    ]),
+  );
+  expect([...registry.get(environments).autoSnoozeEnvironmentIds]).toEqual([older, current]);
+});
+
 describe("thread list reorder availability", () => {
   it.each(["active", "pinned"] as const)(
     "updates %s moves on disconnect and reconnect without changing cached config",

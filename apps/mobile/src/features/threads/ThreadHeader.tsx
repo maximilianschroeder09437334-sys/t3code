@@ -121,7 +121,12 @@ export function ThreadHeader(props: {
     });
     if (snoozeKey) {
       const date = new Date(now);
-      const choices = threadTitleSnoozes(date, serverConfig.settings.snoozePresets, resolveMessage);
+      const choices = threadTitleSnoozes(
+        date,
+        serverConfig.settings.snoozePresets,
+        resolveMessage,
+        serverConfig.environment.capabilities.threadAutoSnooze === true,
+      );
       titleMenu.push({
         id: `${snoozeKey}:${date.toDateString()}`,
         title: gt`Snooze until`,

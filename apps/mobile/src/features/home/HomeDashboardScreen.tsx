@@ -259,6 +259,7 @@ export function HomeDashboardScreen(props: {
   const [readNeedsOpen, setReadNeedsOpen] = useState(false);
   const {
     snoozePresetsByEnvironmentId,
+    autoSnoozeEnvironmentIds,
     settlementEnvironmentIds,
     machineByEnvironmentId,
     providersByEnvironmentId,
@@ -402,6 +403,7 @@ export function HomeDashboardScreen(props: {
       actions={props.threadActions}
       reorder={props.pinReorder}
       snoozePresets={snoozePresetsByEnvironmentId.get(row.thread.environmentId)}
+      autoSnoozeSupported={autoSnoozeEnvironmentIds.has(row.thread.environmentId)}
       environmentLabel={
         showEnvironmentLabel
           ? (props.savedConnectionsById[row.thread.environmentId]?.environmentLabel ?? null)
@@ -718,6 +720,7 @@ function HomeDashboardRow(props: {
   readonly actions: HomeThreadActions;
   readonly reorder: HomeThreadReorder;
   readonly snoozePresets: Parameters<typeof resolveThreadListSnoozePresets>[0]["presets"];
+  readonly autoSnoozeSupported: boolean;
   /** The environment's name, when several are connected. */
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
@@ -773,6 +776,7 @@ function HomeDashboardRow(props: {
     secondary: "snooze",
     now: props.now,
     presets: props.snoozePresets,
+    autoSnooze: props.autoSnoozeSupported,
   });
   const snoozeActions: MenuAction[] = [
     ...snoozePresets.map((preset) => ({

@@ -147,8 +147,13 @@ export function threadTitleActions(thread: EnvironmentThreadShell, now: string) 
   } as const;
 }
 
-export function threadTitleSnoozes(now: Date, presets: readonly SnoozePresetSetting[], resolve: M) {
-  const shown = resolveSnoozePresets(now, { presets }, resolve);
+export function threadTitleSnoozes(
+  now: Date,
+  presets: readonly SnoozePresetSetting[],
+  resolve: M,
+  autoSnooze = false,
+) {
+  const shown = resolveSnoozePresets(now, { presets, autoSnooze }, resolve);
   return shown.map(({ id, label, whenLabel }) => ({
     id,
     title: label,

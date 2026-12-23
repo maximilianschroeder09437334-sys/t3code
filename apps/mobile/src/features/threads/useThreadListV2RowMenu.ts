@@ -74,6 +74,7 @@ export interface ThreadListRowMenuInput {
   readonly snoozed?: boolean;
   readonly snoozePresetMinute: string;
   readonly snoozePresets: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly autoSnoozeSupported: boolean;
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
   readonly pinningSupported: boolean;
@@ -202,6 +203,7 @@ export function useThreadListRowMenu(props: ThreadListRowMenuInput) {
     secondary: swipeActions.secondary,
     now: props.snoozePresetMinute || snoozeGateNow,
     presets: props.snoozePresets,
+    autoSnooze: props.autoSnoozeSupported,
   });
   const snoozePresetActions = useMemo<MenuAction[]>(
     () => [
