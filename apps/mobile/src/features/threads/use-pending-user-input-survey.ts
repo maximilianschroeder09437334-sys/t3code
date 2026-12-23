@@ -1,4 +1,6 @@
 import {
+  resolvePendingUserInputAnswer,
+  setPendingUserInputCustomAnswer,
   surveyRootRequestId,
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
@@ -15,6 +17,7 @@ import {
 } from "../../state/question-attachment-actions";
 import { questionAttachmentDraftKey } from "../../state/question-attachments";
 import {
+  getComposerDraftSnapshot,
   removeComposerDraftAttachment,
   setComposerDraftText,
   useComposerDraft,
@@ -87,14 +90,6 @@ export function usePendingUserInputSurvey(input: {
   const moveTo = (questionIndex: number) => {
     if (ui !== null) setUiState({ ...ui, questionIndex });
   };
-  const advance = () => {
-    if (!canRespond || responding) return;
-    if (progress.isLastQuestion) {
-      if (progress.isComplete && input.canOperateThread) void input.onSubmit();
-      return;
-    }
-    if (progress.canAdvance) moveTo(progress.questionIndex + 1);
-  };
   const previous = () => moveTo(Math.max(0, progress.questionIndex - 1));
 
   // The composer's text and the question's note are one value, kept level from either side.
@@ -102,9 +97,10 @@ export function usePendingUserInputSurvey(input: {
   const draftText = useComposerDraft(allowsNote ? questionDraftKey : null).text;
   const customAnswer = question ? (input.drafts[question.id]?.customAnswer ?? "") : "";
   const synced = useRef<{ readonly key: string; readonly text: string } | null>(null);
-  const writeCustomAnswer = useEffectEvent((text: string) => {
+  const writeCustomAnswer = (text: string) => {
     if (requestId !== null && question) input.onChangeCustomAnswer(requestId, question.id, text);
-  });
+  };
+  const syncCustomAnswer = useEffectEvent(writeCustomAnswer);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the composer draft and the survey's answer draft level, which live in separate stores
   useEffect(() => {
     if (!allowsNote || questionDraftKey === null) {
@@ -116,8 +112,44 @@ export function usePendingUserInputSurvey(input: {
     synced.current = { key: questionDraftKey, text: result.synced };
     if (result.writeDraftText !== undefined)
       setComposerDraftText(questionDraftKey, result.writeDraftText);
-    if (result.writeCustomAnswer !== undefined) writeCustomAnswer(result.writeCustomAnswer);
+    if (result.writeCustomAnswer !== undefined) syncCustomAnswer(result.writeCustomAnswer);
   }, [allowsNote, questionDraftKey, draftText, customAnswer]);
+
+  /**
+   * The open question's answer with text typed since the last render, which the effect above has
+   * not copied yet. Null once the survey has moved on from the question this render shows.
+   */
+  const takeOverDraftText = (): { readonly draft?: PendingUserInputDraftAnswer } | null => {
+    const last = synced.current;
+    if ((last?.key ?? null) !== (allowsNote ? questionDraftKey : null)) return null;
+    if (question === null) return {};
+    const draft = input.drafts[question.id];
+    if (last === null) return { draft };
+    const text = getComposerDraftSnapshot(last.key).text;
+    // Unmoved text may be older than the answer: picking an option can replace a note.
+    if (text === last.text) return { draft };
+    synced.current = { key: last.key, text };
+    writeCustomAnswer(text);
+    return {
+      draft: {
+        ...setPendingUserInputCustomAnswer(question, draft, text),
+        attachmentCount: draft?.attachmentCount ?? 0,
+        attachmentsBlocked: draft?.attachmentsBlocked ?? false,
+      },
+    };
+  };
+  const advance = () => {
+    if (!canRespond || responding) return;
+    const current = takeOverDraftText();
+    if (current === null) return;
+    if (progress.isLastQuestion) {
+      // Submitting reads the answers again and sends nothing if the new text left one missing.
+      if (progress.isComplete && input.canOperateThread) void input.onSubmit();
+      return;
+    }
+    if (question !== null && resolvePendingUserInputAnswer(question, current.draft) !== null)
+      moveTo(progress.questionIndex + 1);
+  };
 
   const scope = useRef({ active: true });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends picker and paste callbacks started for this survey when the screen goes away

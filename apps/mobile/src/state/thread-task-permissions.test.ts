@@ -800,6 +800,38 @@ describe("mobile task permissions", () => {
     },
   );
 
+  it("submits the answer as it is at that moment, not as it was last drawn", async () => {
+    state.grantedEnvironments.add("secondary");
+    appAtomRegistry.set(composerDraftsAtom, {});
+    const requestId = RuntimeRequestId.make("edited-while-submitting");
+    state.pendingRequests = {
+      approvals: [],
+      userInputs: [
+        {
+          requestId,
+          createdAt: "2026-09-05T00:00:00.000Z",
+          responseCapability: "live",
+          dismissible: false,
+          questions: [state.question],
+        },
+      ],
+    };
+    const edit = (text: string) =>
+      useSelectedThreadRequests().onChangeUserInputCustomAnswer(requestId, state.question.id, text);
+    edit("Rust");
+    const drawn = useSelectedThreadRequests();
+    edit("");
+    await drawn.onSubmitUserInput();
+    expect(state.answer).not.toHaveBeenCalled();
+
+    edit("Rust, please");
+    await drawn.onSubmitUserInput();
+    expect(state.answer).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "secondary",
+      input: { threadId: "thread", requestId, answers: { language: "Rust, please" } },
+    });
+  });
+
   it("keeps answer drafts editable after revocation while blocking their submission", async () => {
     state.pendingRequests = {
       approvals: [],

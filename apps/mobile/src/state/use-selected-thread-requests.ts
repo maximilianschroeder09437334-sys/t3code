@@ -360,7 +360,6 @@ export function useThreadUserInput(
       !selectedThreadShell ||
       !activePendingUserInput ||
       activePendingUserInput.responseCapability === "not_resumable" ||
-      !activePendingUserInputAnswers ||
       !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope)
     ) {
       return;
@@ -411,6 +410,32 @@ export function useThreadUserInput(
         })),
       );
     }
+    // The tap can carry text this render has not shown yet, so the answers come from the store.
+    const answerDrafts = seedUserInputDraftAnswers(
+      activePendingUserInput.questions,
+      appAtomRegistry.get(userInputDraftsByRequestKeyAtom)[
+        userInputDraftKey(
+          selectedThreadShell.environmentId,
+          selectedThreadShell.id,
+          activePendingUserInput.requestId,
+        )
+      ] ?? {},
+    );
+    const answers = buildPendingUserInputAnswers(
+      activePendingUserInput.questions,
+      Object.fromEntries(
+        activePendingUserInput.questions.map((question) => [
+          question.id,
+          {
+            ...answerDrafts[question.id],
+            attachmentCount: attachmentsByQuestionId.get(question.id)?.length ?? 0,
+            attachmentsBlocked:
+              activePendingUserInputDrafts[question.id]?.attachmentsBlocked ?? false,
+          },
+        ]),
+      ),
+    );
+    if (answers === null) return;
     const threadKey = scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id);
     const pick = appAtomRegistry.get(composerDraftsAtom)[threadKey]?.modelSelection;
     userInputResponsesInFlight.current.add(responseKey);
@@ -420,7 +445,7 @@ export function useThreadUserInput(
       input: {
         threadId: selectedThreadShell.id,
         requestId: activePendingUserInput.requestId,
-        answers: activePendingUserInputAnswers,
+        answers,
         ...questionAnswerModel(activePendingUserInput, selectedThreadShell.modelSelection, pick),
         ...(attachmentsByQuestionId.size > 0
           ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
