@@ -13,6 +13,7 @@ import type {
   ProviderRequestKind,
   RuntimeRequestId,
 } from "@t3tools/contracts";
+import { WAITING_SURVEY_ID_SUFFIX } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { surveyRootRequestId } from "./pendingUserInput.ts";
@@ -593,8 +594,14 @@ export function makeThreadRequestsResolvedAnnouncer(
         ...runtimeRequests.flatMap((request) => (request.status === "pending" ? [] : [request.id])),
       ].filter((id) => !pending.has(id)),
     );
+    // A normal message cancels a live survey and reopens it as its waiting copy, which keeps the
+    // drafts: they are only unsent once the copy itself closes unanswered.
+    const requestIds = new Set<string>(runtimeRequests.map((request) => request.id));
     const unansweredRequestIds = runtimeRequests.flatMap((request) =>
-      request.status === "cancelled" || request.status === "expired" ? [request.id] : [],
+      (request.status === "cancelled" || request.status === "expired") &&
+      !requestIds.has(`${request.id}${WAITING_SURVEY_ID_SUFFIX}`)
+        ? [request.id]
+        : [],
     );
     notifyThreadRequestsResolved({
       environmentId,

@@ -236,6 +236,50 @@ describe("announcing resolved thread requests", () => {
     ]);
   });
 
+  it("leaves a note in the survey a normal message replaced, however often the thread loads", () => {
+    using recorder = record();
+    const waiting = RuntimeRequestId.make("first:waiting");
+    const drafts = {
+      [userInputDraftKey(environmentId, threadId, first)]: { color: { customAnswer: "Teal" } },
+    };
+    let composer = "my own text";
+    for (let load = 0; load < 3; load += 1) {
+      makeThreadRequestsResolvedAnnouncer(
+        environmentId,
+        threadId,
+      )([
+        { id: first, status: "cancelled" },
+        { id: waiting, status: "pending" },
+      ]);
+      composer = appendUnsentAnswers(
+        composer,
+        unsentCustomAnswers(
+          drafts,
+          environmentId,
+          threadId,
+          recorder.events.at(-1)!.unansweredRequestIds,
+        ),
+      );
+    }
+    expect(composer).toBe("my own text");
+  });
+
+  it("hands the note back once the survey's waiting copy closes unanswered", () => {
+    using recorder = record();
+    const waiting = RuntimeRequestId.make("first:waiting");
+    const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+    announce([
+      { id: first, status: "cancelled" },
+      { id: waiting, status: "pending" },
+    ]);
+    announce([
+      { id: first, status: "cancelled" },
+      { id: waiting, status: "cancelled" },
+    ]);
+
+    expect(recorder.events.map((event) => event.unansweredRequestIds)).toEqual([[], [waiting]]);
+  });
+
   it("counts an announced request that is gone as resolved until it is pending again", () => {
     using recorder = record();
     const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
