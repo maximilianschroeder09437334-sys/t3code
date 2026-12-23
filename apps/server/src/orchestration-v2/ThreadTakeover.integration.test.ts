@@ -4570,6 +4570,12 @@ const messageTo = (threadId: ThreadId, name: string, createdBy: "user" | "agent"
     } as never);
   });
 
+/** What the composer's intake needs beside the orchestrator. */
+const layerComposer = layerServerConfig.pipe(
+  Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+  Layer.provideMerge(ServerSettings.layerTest()),
+);
+
 it.layer(layerAutoTest)("a superseded predecessor keeps what it must", (it) => {
   it.effect("replays a queued composer reply on the original successor even after unsettle", () =>
     Effect.gen(function* () {
@@ -4635,14 +4641,84 @@ it.layer(layerAutoTest)("a superseded predecessor keeps what it must", (it) => {
       assert.equal(queued[0]?.status, "queued");
       assert.equal(target.thread.modelSelection.model, modelSelection.model);
       assert.notEqual(target.thread.title, "old title");
-    }).pipe(
-      Effect.provide(
-        layerServerConfig.pipe(
-          Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-          Layer.provideMerge(ServerSettings.layerTest()),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(layerComposer)),
+  );
+
+  /** P -> S1 (archived), and what the composer of P sends. */
+  const setupArchivedMiddle = (name: string) =>
+    Effect.gen(function* () {
+      const { predecessor, successor } = yield* setupAuto(name, {
+        child: false,
+        successorOf: true,
+      });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const archive = orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make(`${name}-archive`),
+        threadId: successor,
+      } as never);
+      const messageId = MessageId.make(`${name}-reply`);
+      const send = ThreadMessageIntake.dispatchCommand(
+        {
+          type: "message.dispatch",
+          commandId: CommandId.make(`${name}-send`),
+          messageId,
+          threadId: predecessor,
+          createdBy: "user",
+          creationSource: "web",
+          text: "One reply",
+          dispatchMode: { type: "queue_after_active" },
+          attachments: [],
+        },
+        { managesProviders: true },
+      );
+      const received = (threadId: ThreadId) =>
+        Effect.map(
+          orchestrator.getMessagesById(threadId, [messageId]),
+          (messages) => messages.size,
+        );
+      return { predecessor, successor, archive, send, received };
+    });
+
+  it.effect("a composer reply crosses an archived middle thread to the live end, once", () =>
+    Effect.gen(function* () {
+      const name = "composer-archived";
+      const s = yield* setupArchivedMiddle(name);
+      const last = ThreadId.make(`${name}-s2`);
+      yield* seedThread({
+        threadId: last,
+        projectId: ProjectId.make(`${name}-project`),
+        launchedBy: s.successor,
+        succeeds: s.successor,
+      });
+      yield* s.archive;
+      const result = yield* s.send;
+      assert.equal(result.redirectedToThreadId, last);
+      assert.equal(yield* s.received(last), 1);
+      yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make(`${name}-unsettle`),
+        reason: "user",
+        threadId: s.predecessor,
+      });
+      const replay = yield* s.send;
+      assert.isTrue(replay.replayed);
+      assert.equal(replay.redirectedToThreadId, last);
+      assert.equal(yield* s.received(last), 1);
+      assert.equal(yield* s.received(s.successor), 0);
+      assert.equal(yield* s.received(s.predecessor), 0);
+    }).pipe(Effect.provide(layerComposer)),
+  );
+
+  it.effect("a composer reply is refused when the chain ends on an archived thread", () =>
+    Effect.gen(function* () {
+      const s = yield* setupArchivedMiddle("composer-archived-end");
+      yield* s.archive;
+      const refused = yield* s.send.pipe(Effect.flip);
+      assert.equal(refused._tag, "OrchestratorCommandRejectedError");
+      assert.equal(yield* s.received(s.successor), 0);
+      assert.equal(yield* s.received(s.predecessor), 0);
+    }).pipe(Effect.provide(layerComposer)),
   );
 
   it.effect("a stale whole-row write neither drops nor revives the fold", () =>

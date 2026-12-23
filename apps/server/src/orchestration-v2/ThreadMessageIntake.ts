@@ -205,7 +205,6 @@ const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute
       nextId === undefined ||
       seen.has(nextId) ||
       source.deletedAt !== null ||
-      source.archivedAt !== null ||
       (transfer !== undefined && transfer !== nextId) ||
       (source.continuedBy?.state === "effective" && source.continuedBy.threadId !== nextId)
     )
@@ -223,14 +222,15 @@ const resolveComposerRoute = Effect.fn("ThreadMessageIntake.resolveComposerRoute
       !verified ||
       next.id !== nextId ||
       next.projectId !== source.projectId ||
-      next.deletedAt !== null ||
-      next.archivedAt !== null
+      next.deletedAt !== null
     )
       return yield* reject();
     predecessors.push({ threadId, sequence });
     thread = next;
   }
   if (predecessors.length === 0) return { command, predecessors, replay: false };
+  // A thread archived after it handed on still leads to the live end; an archived end does not.
+  if (thread.archivedAt !== null) return yield* reject();
   const { modelSelection: _model, titleSeed: _title, ...message } = command;
   const redirected: ComposerMessage = {
     ...message,
