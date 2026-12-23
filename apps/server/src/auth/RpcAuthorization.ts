@@ -425,11 +425,6 @@ const requiredScopesForRpcCall = (
 };
 
 /**
- * `onAuthorized` runs once after an authorized request succeeds; for a stream
- * RPC, that is when the stream completes. Every RPC passes through here, so it
- * is the one place to observe requests without wrapping each handler.
- */
-/**
  * An update that is rolled back restores the older database. Calls with these scopes write it or
  * start agent work, so they are refused until an update is confirmed, new calls included.
  */
@@ -484,6 +479,11 @@ const writesDatabase = (method: string) =>
   (DATABASE_WRITE_SCOPES.has(requiredScopeForRpcMethod(method)) &&
     !NOT_DATABASE_WRITES.has(method));
 
+/**
+ * `onAuthorized` runs once after an authorized request succeeds; for a stream
+ * RPC, that is when the stream completes. Every RPC passes through here, so it
+ * is the one place to observe requests without wrapping each handler.
+ */
 export const layer = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   onAuthorized?: (method: string, payload: unknown) => Effect.Effect<void>,
