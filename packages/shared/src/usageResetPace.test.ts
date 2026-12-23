@@ -140,10 +140,10 @@ describe.each([
 describe("credit count per limit", () => {
   it("counts the same credits for the Usage page and the compact views", () => {
     // Both views call this one function: a Weekly credit and a Fable credit split across two bars.
-    expect(resetCreditCountForWindow(credits, weekly)).toBe(1);
-    expect(resetCreditCountForWindow(credits, fable)).toBe(1);
-    expect(resetCreditCountForWindow({ availableCount: 2 }, weekly)).toBe(2);
-    expect(resetCreditCountForWindow({ availableCount: 2 }, fable)).toBe(0);
+    expect(resetCreditCountForWindow(credits, weekly, now)).toBe(1);
+    expect(resetCreditCountForWindow(credits, fable, now)).toBe(1);
+    expect(resetCreditCountForWindow({ availableCount: 2 }, weekly, now)).toBe(2);
+    expect(resetCreditCountForWindow({ availableCount: 2 }, fable, now)).toBe(0);
   });
 });
 

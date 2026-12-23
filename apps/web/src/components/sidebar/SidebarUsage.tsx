@@ -4,18 +4,19 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
-import { part, plural, useGT } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { TicketIcon } from "lucide-react";
 import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  isStaleReading,
   type LimitPoolWindow,
   paceRemainingPercent,
   poolWindowResetCredits,
   showsPoolWindow,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import { formatDuration, formatLimitPercent } from "@t3tools/shared/usageLimitsCopy";
 import { environmentPresentations } from "../../state/presentation";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
@@ -51,8 +52,9 @@ function UsageRow({
   readonly classes: (typeof TONES)[keyof typeof TONES];
 }) {
   const gt = useGT();
+  const m = useMessages();
   const reset = window.resets[0]?.at;
-  const credits = poolWindowResetCredits(window);
+  const credits = poolWindowResetCredits(window, now);
   const single = window.members.length === 1 ? window.members[0]! : null;
   const pace = single ? paceRemainingPercent(single.window, now) : null;
   // The same plan and credits the Usage page reads, so the marker and count match there.
@@ -92,14 +94,15 @@ function UsageRow({
         </span>
         <span className="ml-auto shrink-0 tabular-nums">
           {reset === undefined ? "" : `${formatDuration(reset - now)} / `}
-          {Math.round(window.remainingPercent)}%{stale ? " stale" : ""}
+          {formatLimitPercent(window.remainingPercent, m)}
+          {stale ? " stale" : ""}
         </span>
       </div>
       <div className="relative h-1.5">
         <div className={`absolute inset-0 overflow-hidden rounded-full ${classes.track}`}>
           <div
             className={`h-full rounded-full ${classes.fill}`}
-            style={{ width: `${Math.max(0, Math.min(100, window.remainingPercent))}%` }}
+            style={{ width: `${window.remainingPercent ?? 0}%` }}
           />
           {pace === null ? null : (
             <div
@@ -152,17 +155,14 @@ export function SidebarUsage({ tone = "sidebar" }: { readonly tone?: keyof typeo
         className={`pointer-events-auto flex flex-col gap-2 ${classes.link}`}
       >
         {rows.map(({ driver, window }) => {
-          const stale = window.members.some(({ account }) => {
-            const checked = Date.parse(account.limits.checkedAt);
-            return (
-              !Number.isFinite(checked) ||
-              now - checked > 10 * 60_000 ||
+          const stale = window.members.some(
+            ({ account, window: member }) =>
+              isStaleReading(account.limits, member, now) ||
               !account.environments.some(
                 ({ environmentId }) =>
                   presentations.get(environmentId)?.connection.phase === "connected",
-              )
-            );
-          });
+              ),
+          );
           return (
             <UsageRow
               key={`${driver}:${window.kind}:${window.id}`}

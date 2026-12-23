@@ -19,7 +19,9 @@ import {
   resetPlanAt,
   resetPlanPatch,
   resetPlanTargetWindow,
+  usableResetCredits,
 } from "@t3tools/shared/usageLimits";
+import { resetCreditsNote } from "@t3tools/shared/usageLimitsCopy";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -28,7 +30,7 @@ import { PickerDialog } from "../../components/ui/PickerDialog";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var } from "gt-react-native";
 
 const HOUR = 3_600_000;
 
@@ -120,13 +122,16 @@ function ResetPlannerBody(props: {
   readonly now: number;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { account, environmentId, windows, now } = props;
   const { plan, supported, canWrite, busy, failed, save } = useResetPlan(
     environmentId,
     account.key,
   );
   const credits = account.limits.resetCredits;
-  const options = credits?.options?.filter((option) => option.availableCount > 0) ?? [];
+  // A saved plan keeps its marker; only a confirmed, unexpired credit can be planned with.
+  const usable = usableResetCredits(credits, now);
+  const options = usable?.options?.filter((option) => option.availableCount > 0) ?? [];
   const [pickedCreditId, setPickedCreditId] = useState<string | null>(null);
   const [custom, setCustom] = useState<Date | null>(null);
   const [picker, setPicker] = useState<"date" | "time" | null>(null);
@@ -135,12 +140,14 @@ function ResetPlannerBody(props: {
   const creditId =
     pickedCreditId ?? (options.length > 1 ? undefined : (options[0]?.creditId ?? undefined));
   // A Weekly reset plans the weekly bar and a Fable reset the Fable bar.
-  const target = resetPlanTargetWindow(credits, creditId, windows);
+  const target = usable ? resetPlanTargetWindow(usable, creditId, windows) : null;
   const planWindow = resetPlanTargetWindow(credits, plan?.creditId, windows);
   const plannedAt = planWindow ? plannedResetAt(planWindow, plan, now, credits) : null;
   const pace =
     planWindow && plannedAt !== null ? plannedResetPace(planWindow, plannedAt, now) : null;
-  const expiresAt = resetCreditExpiryMs(credits, creditId);
+  const note = resetCreditsNote(credits, m);
+  if (!usable && !note && plannedAt === null) return null;
+  const expiresAt = resetCreditExpiryMs(usable, creditId);
   const midway = target ? midwayResetAt(target, expiresAt, now) : null;
   const needsCredit = options.length > 1 && creditId === undefined;
   const canPlanAt = (atMs: number) =>
@@ -200,35 +207,40 @@ function ResetPlannerBody(props: {
           ))}
         </View>
       ) : null}
-      <View className="flex-row flex-wrap gap-2">
-        {RESET_PLAN_PRESET_HOURS.map((hours) => (
-          <Pill
-            key={hours}
-            label={gt`in ${{ hours }} h`}
-            disabled={disabled || needsCredit || !canPlanAt(now + hours * HOUR)}
-            onPress={() => planFor(Date.now() + hours * HOUR)}
-          />
-        ))}
-      </View>
-      <View className="flex-row flex-wrap items-center gap-2">
-        <Pill
-          label={custom ? formatResetStamp(custom.getTime()).slice(0, -6) : gt`Pick date`}
-          disabled={disabled || needsCredit || target === null}
-          onPress={() => setPicker("date")}
-        />
-        <Pill
-          label={custom ? formatResetStamp(custom.getTime()).slice(-5) : gt`Pick time`}
-          disabled={disabled || needsCredit || target === null}
-          onPress={() => setPicker("time")}
-        />
-        {custom ? (
-          <Pill
-            label={gt`Confirm`}
-            disabled={disabled || needsCredit || !canPlanAt(customMs)}
-            onPress={() => planFor(customMs)}
-          />
-        ) : null}
-      </View>
+      {note ? <Text className="text-xs text-foreground-tertiary">{note}</Text> : null}
+      {usable ? (
+        <>
+          <View className="flex-row flex-wrap gap-2">
+            {RESET_PLAN_PRESET_HOURS.map((hours) => (
+              <Pill
+                key={hours}
+                label={gt`in ${{ hours }} h`}
+                disabled={disabled || needsCredit || !canPlanAt(now + hours * HOUR)}
+                onPress={() => planFor(Date.now() + hours * HOUR)}
+              />
+            ))}
+          </View>
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Pill
+              label={custom ? formatResetStamp(custom.getTime()).slice(0, -6) : gt`Pick date`}
+              disabled={disabled || needsCredit || target === null}
+              onPress={() => setPicker("date")}
+            />
+            <Pill
+              label={custom ? formatResetStamp(custom.getTime()).slice(-5) : gt`Pick time`}
+              disabled={disabled || needsCredit || target === null}
+              onPress={() => setPicker("time")}
+            />
+            {custom ? (
+              <Pill
+                label={gt`Confirm`}
+                disabled={disabled || needsCredit || !canPlanAt(customMs)}
+                onPress={() => planFor(customMs)}
+              />
+            ) : null}
+          </View>
+        </>
+      ) : null}
       {picker !== null ? (
         <PickerDialog
           mode={picker}

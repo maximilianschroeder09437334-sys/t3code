@@ -16,12 +16,20 @@ import {
   type ResetCreditChoice,
   paceOf,
   paceRemainingPercent,
-  remainingPercent,
   resetCreditCountForWindow,
   resetCountdown,
+  windowLeft,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
-import { msg, T, useGT, useMessages, Var } from "gt-react-native";
+import { formatDateMinute } from "@t3tools/shared/usageFormat";
+import {
+  formatDuration,
+  formatLimitLeft,
+  lastKnownNotice,
+  limitsNotice,
+  resetCreditChoices,
+  resetCreditsNote,
+} from "@t3tools/shared/usageLimitsCopy";
+import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { type ReactNode, use, useContext, useRef, useState } from "react";
 import { Atom } from "effect/reactivity";
 import { Pressable, View } from "react-native";
@@ -74,7 +82,8 @@ function WindowRow(props: {
   readonly credits?: number;
 }) {
   const { window, now, marker = null, credits = 0 } = props;
-  const remaining = remainingPercent(window);
+  const left = windowLeft(window, now);
+  const remaining = left ?? 0;
 
   const timeLeft = paceRemainingPercent(window, now);
   const tick = timeLeft;
@@ -115,11 +124,7 @@ function WindowRow(props: {
           <ResetCreditBadge count={credits} />
         </View>
         <Text className="text-sm font-t3-medium tabular-nums text-foreground">
-          {
-            <T>
-              <Var>{remaining}</Var>% left
-            </T>
-          }
+          {formatLimitLeft(left, m)}
         </Text>
       </View>
       <View
@@ -210,8 +215,12 @@ export function AccountLimits(props: {
   const providerColor = useBarColor(props.driver);
   const color = normalizeProviderAccentColor(props.accentColor) ?? providerColor;
   const m = useMessages();
+  const locale = useLocale();
   if (!limits) return null;
   const notice = limitsNotice(limits, m);
+  const lastKnown = lastKnownNotice([limits], m, (at) =>
+    formatDateMinute(at, undefined, true, locale),
+  );
   const externalUsage = limits.externalUsage;
   const padding = dense ? "px-4 py-3" : "p-4";
   return (
@@ -248,9 +257,10 @@ export function AccountLimits(props: {
                 color={color}
                 now={now}
                 marker={resetMarkerFor(window, props.plan, limits.resetCredits, now)}
-                credits={resetCreditCountForWindow(limits.resetCredits, window)}
+                credits={resetCreditCountForWindow(limits.resetCredits, window, now)}
               />
             ))}
+          {lastKnown ? <Text className="text-xs text-foreground-tertiary">{lastKnown}</Text> : null}
         </View>
       )}
       {externalUsage ? (
@@ -292,6 +302,7 @@ export function ResetCredits(props: {
   const [status, setStatus] = useState<string | null>(null);
   const gt = useGT();
   const m = useMessages();
+  const note = resetCreditsNote(credits, m);
   if (dense && credits.availableCount === 0 && status === null) return null;
 
   const redeem = async (choice: ResetCreditChoice) => {
@@ -349,6 +360,7 @@ export function ResetCredits(props: {
           ) : null}
         </View>
       ))}
+      {note ? <Text className="text-xs text-foreground-tertiary">{note}</Text> : null}
       {!canManageProviders ? (
         <Text className="text-xs text-foreground-tertiary">
           <T>This connection cannot manage provider accounts.</T>
