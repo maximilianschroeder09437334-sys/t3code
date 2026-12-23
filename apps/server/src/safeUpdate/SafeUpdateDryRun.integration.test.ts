@@ -591,8 +591,9 @@ const world = Effect.fn("dryRun.world")(function* (
       T3CODE_SAFE_UPDATE_POLL_SECONDS: "1",
       T3CODE_SAFE_UPDATE_PICKUP_MINUTES: "1",
       T3CODE_SAFE_UPDATE_VERDICT_WAIT_MINUTES: "3",
-      // "claimed": this server may take the decision 60 s (240 - 180) after the relaunch, not 12 min.
-      ...(kind === "claimed" ? { T3CODE_SAFE_UPDATE_ACK_TIMEOUT_SECONDS: "-180" } : {}),
+      // "claimed": as long as this rehearsal's watchdog waits, so this server may take the decision
+      // 6 min (120 + 240 s) after the relaunch, not 12.
+      ...(kind === "claimed" ? { T3CODE_SAFE_UPDATE_ACK_TIMEOUT_SECONDS: "120" } : {}),
     });
     const log = NodeFS.openSync(NodePath.join(tmp, "real-server.log"), "a");
     // The watchdog only trusts a server that runs from the install, as Electron's does.
@@ -954,7 +955,7 @@ it.live.skipIf(!ENABLED)(
       expect(w.status(id)?.outcome).toBe("pending");
 
       // Nobody gives a verdict: the server claims the decision and takes work again.
-      yield* waitFor(() => w.rollbackClaim(id)?.by === "server", 180, "the server's claim");
+      yield* waitFor(() => w.rollbackClaim(id)?.by === "server", 420, "the server's claim");
       yield* w.register().pipe(
         Effect.repeat({
           // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- the server is a real process; this polls for its first accepted write.
