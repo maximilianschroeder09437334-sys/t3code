@@ -730,7 +730,6 @@
   ],
   "0cfebee8b40cdf6e": "Wątek zarchiwizowany",
   "0d005f86cce397b6": "Ten dostawca obecnie nie zgłasza limitów.",
-  "0d0ebe731397aaf5": "Wyjście",
   "0d152217ba893473": "Zatrzymane przez dostawcę",
   "0d15945149507ad6": [
     [
@@ -1197,7 +1196,6 @@
   "170a65c89426fe11": "Nie udało się uruchomić wątku",
   "171d2bd28d10fcc1": "Widok o tej nazwie już istnieje.",
   "172369da3b8a662e": "Jeszcze niepowiązany",
-  "172930773e70932b": [["value"], " · według typu"],
   "172bd168010e1783": "Żaden model mowy nie pasuje.",
   "172c38e93cdcebc6": "Odrzucanie...",
   "17336eec4f1d8c6d": [
@@ -2396,7 +2394,6 @@
   "2a544238ca9f270c": "Pokaż skrypt",
   "2a61b633ec5035a5": "No agents yet",
   "2a69e5a7c987613a": "Korzystanie z komputera",
-  "2a6c91b20ba8fa6d": ["Wykorzystano ", ["used"], " limitu tygodniowego (szacunek)"],
   "2a81ada236077479": "Przenieść ten wątek na inny komputer?",
   "2a84feba2a5a0f50": "Nie udało się rozpocząć łączenia T3 Chat:",
   "2a91e070e09c10f2": "Commit, gałęzie, repozytoria",
@@ -3286,7 +3283,6 @@
   "386f23619f62ca3a": "Wybierz mniej wierszy, aby zmieścić się w limicie kontekstu.",
   "3871b65032981a52": "Oszczędności cache",
   "387a1caf905f3f0f": "Uruchamianie",
-  "387b086a24a2314d": [["value"], " · według szybkości"],
   "387cb3e45d5d8a0c": "Zobacz recenzentów u dostawcy",
   "38913777e08a3d12": "Może być starsze niż uruchomienia, które ten serwer nadal wyświetla.",
   "3891abbe6d922b98": "Usuń powiązanie z wątkiem",
@@ -5938,7 +5934,6 @@
     ]
   ],
   "67a361bd7daa857e": "gałąź",
-  "67a91b78aa2d823e": ["Wykorzystano ", ["used"], " limitu tygodniowego"],
   "67addbaea3b64653": ["Usunąć checkout „", ["label"], "”?"],
   "67b15904fced4288": [
     [
@@ -6666,7 +6661,6 @@
   "70fa821e7d835c51": "Kredyty resetu",
   "710b4429b8e77959": "Jesteś offline",
   "712008dc3d24f18f": "Ten wątek nie ma jeszcze worktree repozytoriów.",
-  "713e62905a105d79": "Szybki",
   "7143e444132a8d5a": [
     [
       "status",
@@ -7200,7 +7194,6 @@
   "78f24f0bffc911e5": [["organization"], " ogranicza wątki do trybu Nadzorowany."],
   "78f92f77b25e0470": "Nie udało się wczytać PDF",
   "790f22fda326432d": "Link działa raz i wygasa po 24 godzinach.",
-  "790f7b937dde295a": ["limitu ", ["value"], " ", ["value2"], " · szacunek"],
   "792ceb7d959184e5": "Zmień nazwę",
   "79439ef13d052933": "Kolejka wstrzymana",
   "794853f6ca41f68e": "Krok nie powiódł się",
@@ -7979,7 +7972,6 @@
   "84ec642b2291157b": "Zaktualizuj projekt",
   "84efc629c189806a": [["project"], ", potrzebuje Ciebie"],
   "84f1da06fe6a969e": "Open VSX zwróciło nieczytelną odpowiedź wyszukiwania.",
-  "84f46bbfb6d142e3": "Pole wejściowe",
   "84f4cf2931251360": "Wyślij feedback, aby odrzucić to żądanie",
   "84f52e0e6608a31c": ["Następne wysłanie zachowuje wszystkie ", ["tokens"], " tokenów historii"],
   "84faa07c741d3c96": ["Czekam na ", ["count"], " z ", ["total"], " wątków"],
@@ -10696,7 +10688,6 @@
       "v": "v"
     }
   ],
-  "a8329fced97b4854": "Użycie według typu",
   "a8522353343a1b62": "Zapomnij podłączone środowisko",
   "a856c8aadc52ce1a": "Brak zadań w tym projekcie.",
   "a87c05459518cd4a": "Wiadomość z tego urządzenia nadal czeka na wysłanie. Najpierw ją wyślij lub odrzuć.",
@@ -11144,7 +11135,6 @@
   "af67486ef9577b7b": "To zadanie wcześniej uruchamiało się częściej niż raz na minutę. Zapisanie wymaga interwału co najmniej 1 minuty.",
   "af6e26f55b8534f4": ["Upewnij się, że T3 Code działa na ", ["host"], "."],
   "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
-  "af73671842fc8949": [["used"], " z ", ["limit"], " tygodniowo (szacunek)"],
   "af8f2a96e9672196": [["error"], " Zapisz ZIP, aby otworzyć go w innej aplikacji."],
   "afb937fdab286709": [["label"], " w ", ["elapsed"]],
   "afbadb4e8f9cf280": "Dokończ logowanie w OpenRouter, a potem wróć tutaj.",
@@ -11421,7 +11411,6 @@
     ", który jest już zalogowany na tym serwerze."
   ],
   "b44af9ec1c794684": "Nie udało się odczytać limitów.",
-  "b451c62a2d45932a": "Ultra szybki",
   "b457763e63509c34": ["Wybierz, kiedy uśpić ", ["title"]],
   "b45e82f739d3d83f": "Konfiguracja worktree",
   "b45e9badadee2740": [
@@ -12103,7 +12092,6 @@
       }
     ]
   ],
-  "c0584acb69bf38dc": [["used"], " z ", ["limit"], " tygodniowo"],
   "c06519791743846f": "Ładowanie repozytoriów…",
   "c06689520944338f": "Przejrzyj pliki",
   "c067130b3f0daf9d": ["Zapomnij ", ["title"]],
@@ -13242,7 +13230,6 @@
   "d1b6ae22b856c2b1": "harmonogram",
   "d1bc613329880d96": ["Gałąź, ", ["summary"]],
   "d1c32e217a2344a5": "Skanowanie transkrypcji dostawców…",
-  "d1d1a52cef61e4ec": "Standardowe",
   "d1d4186f433d5161": "Nie udało się przywrócić uśpienia",
   "d1df54e97a50d299": [["scope"], ": Dozwolone"],
   "d1e6755c9ba29266": [
@@ -13440,7 +13427,6 @@
       }
     ]
   ],
-  "d5ae2c67950f7dcb": "Brak użycia Claude Code i Codex",
   "d5b0e09ba936e07b": "Działające",
   "d5bd9f385954e282": [
     [
@@ -14805,6 +14791,10 @@
   "e83195b8efce45d6": "Czat boczny nie jest już dostępny.",
   "e8390228d598643b": "Czytaj na głos",
   "e85a1e835fbf0a56": "Brak limitu tygodniowego do porównania",
+  "8823f71d8b52e0a1": "No budget set",
+  "7981a3843d9eb1c7": [["cost"], " API estimate"],
+  "cf7a8df79e884e15": [["left"], " of ", ["limit"], " weekly left (estimate)"],
+  "378d0c815615e1e4": [["left"], " of ", ["limit"], " weekly left"],
   "e86433b0366d0b28": "Szczegóły",
   "e86e515f1ecc08b7": "Ta sesja środowiska została odwołana. Sparuj to urządzenie ponownie, aby przywrócić dostęp.",
   "e881e0167d419c25": [["title"], " (zaznaczony)"],

@@ -164,6 +164,7 @@ it.layer(layerFor({ "thread:a": { limitPercent: 10 }, "project:p1": { limitPerce
         assert.strictEqual(project?.level, "ok");
         assert.strictEqual(project?.windowResetAt, "2026-12-09T12:00:00.000Z");
         assert.strictEqual(project?.threadCount, 5);
+        assert.strictEqual(project?.costUsd, 187.5 + 999);
       }),
     );
 
@@ -175,7 +176,8 @@ it.layer(layerFor({ "thread:a": { limitPercent: 10 }, "project:p1": { limitPerce
         assert.isUndefined(thread?.limitPercent);
         assert.isUndefined(thread?.level);
         assert.strictEqual(thread?.usedPercent, 10);
-        assert.strictEqual(thread?.costUsd, 125);
+        // The cost is all the work, so it also holds the $999 of Codex the share leaves out.
+        assert.strictEqual(thread?.costUsd, 1124);
       }),
     );
   },

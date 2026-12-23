@@ -214,7 +214,6 @@
   "02157f2744ed96c4": "OpenRouter didn’t accept this sign-in. Sign in again.",
   "02158996aa76f7f1": "Searching…",
   "0215dca0f25dada7": "Preview supports version 4 notebooks with up to 500 cells.",
-  "0216942f72a480f0": "Usage by speed",
   "02256f26e92f2669": "Certificate hostname mismatch",
   "0227b7751f2891ac": [
     [
@@ -1676,7 +1675,6 @@
   "129078f5268de503": "Relay online",
   "129b6aa6fe8ea964": "This TIFF has too much or truncated metadata.",
   "129d1cbe6990b980": ["Split Terminal Vertically (max ", ["max"], " per group)"],
-  "129e3d310b7f47c6": "Estimated from API-priced cost divided by what a full window holds. Models count by their API price.",
   "12af31d8b5db6957": "Repository not cloned",
   "12ba7656499a5d7b": ["Rename ", ["name"]],
   "12c17fc60b42a941": ["Connect ", ["environment"], " and try again."],
@@ -2158,26 +2156,6 @@
   ],
   "182883a609f139c2": "Continue with ChatGPT",
   "1837a3e6015a5ac4": "Manage capture",
-  "183a90ddd3bfba0c": [
-    [
-      "cadence",
-      "select",
-      {
-        "hourly": "Hourly",
-        "other": "Daily"
-      }
-    ],
-    " share of ",
-    [
-      "measure",
-      "select",
-      {
-        "other": "5-hour",
-        "weekly": "weekly"
-      }
-    ],
-    " limit"
-  ],
   "184c28e16922152d": "This is T3 Code. Your agent’s response is ready to read aloud.",
   "1855d5d0f7f62b9e": "Each run starts a new thread with the workspace and model below.",
   "1856db128592c098": ["Browser element, ", ["label"]],
@@ -2364,7 +2342,6 @@
   "1a63f2163cf122a4": "setup",
   "1a6b9a352e22522d": "Wake group",
   "1a7617a039b685ae": ["Close terminal \"", ["label"], "\"?"],
-  "1a83621f958e4d2f": [" · ", ["limitShare"], " of the ", ["value"], " limit · estimate"],
   "1a8f76b3aee18b3c": "Checking current installation",
   "1a91e028fcc66d25": "Try another network, or add a direct route such as a Tailscale address.",
   "1ab7dd271817a331": "Reset delete confirmation to default",
@@ -2707,20 +2684,6 @@
   "1e01c8fef070fabc": ["Permanently delete native ACP session \"", ["session"], "\"?"],
   "1e04834c2ea257b5": "One or more color themes in that extension could not be imported safely.",
   "1e088960607c3f2d": "The prompt was stashed, but browser storage rejected its images. They will be missing if you reload.",
-  "1e0a913a0f12ccf1": [
-    "of the ",
-    ["provider"],
-    " ",
-    [
-      "measure",
-      "select",
-      {
-        "other": "5-hour",
-        "weekly": "weekly"
-      }
-    ],
-    " limit · estimate"
-  ],
   "1e152e52e1854268": "This environment does not support this setting. Update T3 Code on it.",
   "1e18736c5a0b0c8f": ["on ", ["environment"]],
   "1e1898a41b16669f": "Selected by T3 Code.",
@@ -3716,7 +3679,6 @@
   ],
   "2a61b633ec5035a5": "No agents yet",
   "2a69e5a7c987613a": "Computer use",
-  "2a6c91b20ba8fa6d": ["Used ", ["used"], " of weekly (estimate)"],
   "2a6e1b1f209c3888": "This file is empty.",
   "2a75a0477e58f02c": ["Projects: ", ["projects"]],
   "2a76ba4c4696a120": "Music",
@@ -9454,7 +9416,6 @@
   "657a770e2786ada1": "All",
   "657c5f528413deee": "Keep agent credits",
   "658e08b27c9e0eeb": "Last run",
-  "658edac1674e4d9e": "Limit window",
   "658f0fb266dfb29d": "Could not open the parent thread",
   "6594b013f63d2a3a": "Viewed",
   "6595ad358d877e28": "Filter environments",
@@ -9679,7 +9640,6 @@
     }
   ],
   "67a503b54c93e830": "Messages loading",
-  "67a91b78aa2d823e": ["Used ", ["used"], " of weekly"],
   "67a9703a0adc15f2": ["You said ", ["choice"]],
   "67aa733858141cde": "Preparing managed setup.",
   "67addbaea3b64653": ["Remove checkout \"", ["label"], "\"?"],
@@ -10895,7 +10855,6 @@
   "72d9ee76f49fdc3f": "Hide routes",
   "72dba8a6224b38cf": "Run failed",
   "72dea87608e4858d": ["Update to ", ["version"]],
-  "72e9658f41c00064": "Weekly",
   "72ed38b42795f9db": [["used"], " of ", ["limit"], " tunnels in use"],
   "72f8e14b1246d224": "Reply to this response",
   "72ff7998c0bc5796": "Checking out files",
@@ -11485,6 +11444,7 @@
   "783fe8721ae775b4": ["Connection failed. Reason: ", ["error"]],
   "78506b3d25672be9": "Provider status unavailable. Open Settings -> Source control & issues and rescan.",
   "7853bd9e23f25bb6": "Total",
+  "bda7edc3e4895601": "What a full window holds, in API-priced cost. Models count by their API price.",
   "785d723afe13e35d": "Check for updates",
   "7862e9408c2e2094": "Relay rejected the environment connection request.",
   "7863022caf672849": [
@@ -12672,7 +12632,6 @@
   "851798a4c85015c2": "Checking",
   "851cfdd5c0526192": "Reset pull request templates to default",
   "851e344cd1d660bb": "Disable line wrap",
-  "851e5333a30d0965": ["Daily estimated share of ", ["shareLabel"], " by provider"],
   "852caba091be79ab": "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "853f8ef3cf7eddc8": "Input",
   "85474a0da7454f91": "Use your desktop's shortcut settings file. A custom --config or NIRI_CONFIG can change its location.",
@@ -13923,7 +13882,6 @@
   "933e1fd1e99baa07": "Failed to copy connection diagnostics to the clipboard.",
   "933f40af3b5876b3": "Usage: Limits",
   "934e34d29c3f289b": ["Stop forwarding localhost:", ["port"]],
-  "93512f610e0ccbb8": "5-hour",
   "93518930036bf744": "Thread forked",
   "9361a5a94ab1a281": [
     [
@@ -14917,7 +14875,6 @@
   "9df5ffc1581d2291": "Something else…",
   "9df697d5f989cd8f": "This project",
   "9df82bb0a795d054": "Could not update this branch",
-  "9dfc51bf39fa490e": "· estimate",
   "9dfc8e8321893f3b": "Return to the original draft and send or clear its current prompt before restoring.",
   "9e04b82c3fc2dbe5": [
     [
@@ -15976,7 +15933,6 @@
   ],
   "a828c1aab4c856c6": "The phrase you say to fix a mistake, like “scratch that”.",
   "a831be5f6efeab8e": " · Running",
-  "a8329fced97b4854": "Usage by type",
   "a836a4f621b15434": "Apple Speech (unavailable)",
   "a8407ad2baaf4575": "Link",
   "a844a27ea5562bea": "Coalescing runs the latest payload once when the window from the first delivery closes. Empty keys run normally.",
@@ -16701,7 +16657,6 @@
   "af663e8520bb5888": "Background Activity",
   "af6bc7ae73374c91": "Loading work history",
   "af6e26f55b8534f4": ["Make sure T3 Code is running on ", ["host"], "."],
-  "af73671842fc8949": [["used"], " of ", ["limit"], " weekly (estimate)"],
   "af78759c2937cec5": "No subagents in this thread yet.",
   "af7899e312a4e8a6": "Add a comment…",
   "af795bee65c3f591": ["Renew link to ", ["target"]],
@@ -17196,7 +17151,6 @@
     ]
   ],
   "b3ef59c48894e675": ["What can ", ["app"], " do?"],
-  "b3f11f03195b5d6b": "Weekly",
   "b3f6e86612461e0c": [
     ["first"],
     " and ",
@@ -18310,7 +18264,6 @@
     ]
   ],
   "c04fb5fe630921bd": "Only UTF-8 text and images can be opened inside an archive.",
-  "c0584acb69bf38dc": [["used"], " of ", ["limit"], " weekly"],
   "c058cbab7f260701": "Close Terminal",
   "c058d58b64c5d669": "Use suggestion",
   "c05ccb338ab7c6a5": "Remove worktrees with no commits beyond the default branch.",
@@ -20386,7 +20339,6 @@
     ]
   ],
   "d5ae1220fef464ca": "Use lowercase letters, digits, - and _, starting with a letter.",
-  "d5ae2c67950f7dcb": "No Claude Code or Codex usage",
   "d5ae5c08f9db2c83": ["Open from a computer to edit on ", ["environment"]],
   "d5b3aa8dfac0544b": "Add a letter, number, or function key to your shortcut.",
   "d5b4e63a37c269b0": "Failed to copy browser URL",
@@ -21679,7 +21631,6 @@
   "e3548407052e9e12": "Add a CLIProxyAPI hub",
   "e3738ef0423ddfe7": "Reset to default",
   "e37677a15b1dc4dc": "Dev artwork",
-  "e38c393e465869cb": ["Hourly estimated share of ", ["shareLabel"], " by provider"],
   "e38cfe6e90541f57": "Path to the Codex binary used by this instance.",
   "e395a22746810e5d": "This OpenRouter sign-in expired. Sign in again.",
   "e39a57514be028e9": "Review",
@@ -22078,6 +22029,10 @@
   "e85493d05b79d015": "No hooks for all projects in this environment yet.",
   "e855a298a345f695": "Waiting for the server to report installation and authentication details.",
   "e85a1e835fbf0a56": "No weekly limit to measure against",
+  "8823f71d8b52e0a1": "No budget set",
+  "7981a3843d9eb1c7": [["cost"], " API estimate"],
+  "cf7a8df79e884e15": [["left"], " of ", ["limit"], " weekly left (estimate)"],
+  "378d0c815615e1e4": [["left"], " of ", ["limit"], " weekly left"],
   "e860119a20aefc33": "Custom model prices",
   "e86e515f1ecc08b7": "This environment session was revoked. Pair this device again to restore access.",
   "e87047c865c6386e": "Allows scoped background probes while any subscribed client remains connected.",

@@ -4,7 +4,6 @@ import {
   ESTIMATE_PROVIDERS,
   rememberCalibrations,
   type EstimateProvider,
-  type LimitMeasure,
   type ProviderLimitEstimate,
 } from "@t3tools/shared/usageEstimate";
 import {
@@ -20,7 +19,6 @@ import {
 
 import { environmentPresentations } from "../../state/presentation";
 import { useUsage } from "../../state/usage";
-import type { ShareRates } from "./UsageProviderChart";
 import {
   calibrationRememberKey,
   calibrationWindows,
@@ -35,11 +33,7 @@ import {
 } from "@t3tools/shared/usageLimitCalibration";
 
 export interface LimitEstimates {
-  readonly measure: LimitMeasure;
   readonly byProvider: ReadonlyMap<EstimateProvider, ProviderLimitEstimate>;
-  /** Dollars per 100% of the measured window, for providers with a figure for it. */
-  readonly rates: ShareRates;
-  readonly onMeasureChange: (measure: LimitMeasure) => void;
   readonly onPlanChange: (provider: EstimateProvider, planId: string | undefined) => void;
 }
 
@@ -71,9 +65,7 @@ function LimitEstimatesValue({
   refreshing,
   selectedEnvironmentIds,
   hiddenProviders,
-  measure,
   planSettings,
-  onMeasureChange,
   onPlanChange,
   children,
 }: {
@@ -84,9 +76,7 @@ function LimitEstimatesValue({
   readonly refreshing: boolean;
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
-  readonly measure: LimitMeasure;
   readonly planSettings: { readonly [P in EstimateProvider]?: string | undefined };
-  readonly onMeasureChange: (measure: LimitMeasure) => void;
   readonly onPlanChange: (provider: EstimateProvider, planId: string | undefined) => void;
   readonly children: ReactNode;
 }) {
@@ -159,15 +149,8 @@ function LimitEstimatesValue({
   }, [rememberKey]);
 
   const byProvider = new Map(estimates.map((estimate) => [estimate.provider, estimate]));
-  const rates = new Map<UsageProviderKind, number>();
-  for (const estimate of estimates) {
-    const usd = estimate.rates[measure].usdPerWindow;
-    if (usd !== null && usd > 0) rates.set(estimate.provider, usd);
-  }
   return (
-    <LimitEstimatesContext value={{ measure, byProvider, rates, onMeasureChange, onPlanChange }}>
-      {children}
-    </LimitEstimatesContext>
+    <LimitEstimatesContext value={{ byProvider, onPlanChange }}>{children}</LimitEstimatesContext>
   );
 }
 

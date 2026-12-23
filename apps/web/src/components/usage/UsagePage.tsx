@@ -12,7 +12,7 @@ import {
   type UsageSummaryInput,
 } from "@t3tools/contracts";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
-import { T, useGT, useLocale, useMessages, Var, plural, part, select } from "gt-react";
+import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -47,10 +47,7 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/ser
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
-import {
-  mergeAnsweredUsage,
-  type EnvironmentUsageStatus,
-} from "@t3tools/client-runtime/state/usage-selection";
+import { type EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
 import { useUsage } from "../../state/usage";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -104,12 +101,10 @@ import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageModelTable } from "./UsageModelTable";
 import { UsageShareBar } from "./UsageShareBar";
 import {
-  LIMIT_MEASURE_LABEL,
-  formatLimitShare,
   plansFor,
   plansMissingOnServer,
+  usageTabScope,
   type EstimateProvider,
-  type LimitMeasure,
 } from "@t3tools/shared/usageEstimate";
 import {
   LimitEstimatesScope,
@@ -117,18 +112,10 @@ import {
   type LimitEstimates,
   type LimitEstimatesHandle,
 } from "./usageLimitEstimates";
-import {
-  MEASURE_HEADING,
-  missingShareLabel,
-  modelShareColumns,
-  rateBasisText,
-  shareRowDetail,
-  shareOf,
-} from "@t3tools/shared/usageLimitText";
+import { rateBasisText } from "@t3tools/shared/usageLimitText";
 import {
   breakdownHourLabel,
   costTypeSegments,
-  limitShareSegments,
   modelShare,
   sortModelsByTokens,
   speedCostSegments,
@@ -245,18 +232,20 @@ export function UsagePage() {
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
   const showingShare = metric === "share";
-  const chartMetric = metric === "limits" ? "cost" : metric;
   // Refreshes the Usage view's calibration windows together with the page's own refresh.
   const limitEstimatesRef = useRef<LimitEstimatesHandle>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
-  const fiveHourActive = useFiveHourLimitActive();
   const refreshingRef = useRef(false);
   const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
+  const { metric: chartMetric, hiddenProviders: hiddenUsageProviders } = usageTabScope(
+    metric,
+    hiddenProviders,
+  );
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
   const {
@@ -266,7 +255,7 @@ export function UsagePage() {
     shown,
     isPartial,
     refresh,
-  } = useUsage(window, selectedEnvironmentIds, hiddenProviders);
+  } = useUsage(window, selectedEnvironmentIds, hiddenUsageProviders);
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
@@ -610,9 +599,7 @@ export function UsagePage() {
         enabled={showingShare}
         selectedEnvironmentIds={selectedEnvironmentIds}
         hiddenProviders={hiddenProviders}
-        measure={fiveHourActive ? (preferences.limitMeasure ?? "weekly") : "weekly"}
         planSettings={preferences.estimatePlans ?? {}}
-        onMeasureChange={(limitMeasure) => updatePreferences({ limitMeasure })}
         onPlanChange={(provider, planId) => {
           updatePreferences({
             estimatePlans: { ...preferences.estimatePlans, [provider]: planId },
@@ -673,7 +660,7 @@ export function UsagePage() {
                   showingKept={showingKept}
                   metric={chartMetric}
                   selectedEnvironments={selectedEnvironments}
-                  hiddenProviders={hiddenProviders}
+                  hiddenProviders={hiddenUsageProviders}
                   refreshingUsage={refreshingUsage}
                   showChatGptSharing={showChatGptSharing}
                   onSelectModel={selectUsageModel}
@@ -761,20 +748,9 @@ function UsageOverview({
   );
   const estimates = useLimitEstimates();
   const fiveHourActive = useFiveHourLimitActive();
-  // Phones show one share column, so it is the selected window's.
-  const shareColumns = modelShareColumns(estimates?.measure ?? "weekly");
-  // Only Claude Code and Codex have estimates; the Usage view leaves other providers out.
-  const shownProviders =
-    estimates === null
-      ? activeProviders
-      : activeProviders.filter((provider) =>
-          estimates.byProvider.has(provider as EstimateProvider),
-        );
   const chartLoadingProviders = new Set(
-    shownProviders.filter((provider) => loadingProviders.has(provider)),
+    activeProviders.filter((provider) => loadingProviders.has(provider)),
   );
-  const share = (provider: UsageProviderKind, costUsd: number, measure?: LimitMeasure) =>
-    estimates === null ? null : shareOf(estimates, provider, costUsd, measure);
   const sourceMessages = usageSourceMessages(
     selectedEnvironments.flatMap(
       (environment) =>
@@ -790,41 +766,14 @@ function UsageOverview({
   const breakdownModels =
     breakdown === "model" && metric === "tokens"
       ? sortModelsByTokens(merged.models)
-      : estimates === null
-        ? merged.models
-        : merged.models.filter((model) => shownProviders.includes(model.provider));
+      : merged.models;
   const modelValue = (model: MergedUsage["models"][number]) =>
-    metric === "tokens"
-      ? model.totalTokens
-      : estimates !== null
-        ? (share(model.provider, model.costUsd) ?? 0)
-        : model.costUsd;
+    metric === "tokens" ? model.totalTokens : model.costUsd;
   const breakdownPeak = breakdownModels.reduce(
     (peak, model) => Math.max(peak, modelValue(model)),
     0,
   );
-  const rankedProviders = rankProvidersByMetric(shownProviders, merged.providers, metric);
-  const topShare = rankedProviders
-    .map((provider) => ({
-      provider,
-      share: share(
-        provider,
-        merged.providers.find((entry) => entry.provider === provider)?.costUsd ?? 0,
-      ),
-    }))
-    .toSorted((left, right) => (right.share ?? -1) - (left.share ?? -1))[0];
-  const typeParts =
-    estimates === null
-      ? []
-      : shownProviders.flatMap((provider) => {
-          const usdPerWindow = estimates.rates.get(provider);
-          if (usdPerWindow === undefined) return [];
-          const usage = mergeAnsweredUsage(
-            selectedEnvironments,
-            (bucket) => bucket.provider === provider,
-          );
-          return [{ provider, usage, usdPerWindow }];
-        });
+  const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
@@ -842,56 +791,42 @@ function UsageOverview({
                 figureClass(loadingPartial),
               )}
             >
-              {estimates !== null
-                ? formatLimitShare(topShare?.share ?? null)
-                : metric === "cost"
-                  ? formatUsd(merged.costUsd, locale)
-                  : formatTokens(merged.totalTokens, locale)}
+              {metric === "cost"
+                ? formatUsd(merged.costUsd, locale)
+                : formatTokens(merged.totalTokens, locale)}
             </p>
-            {estimates !== null ? (
-              <p className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                <span>
-                  {topShare === undefined
-                    ? gt`No Claude Code or Codex usage`
-                    : gt`of the ${{ provider: PROVIDER_PRESENTATION[topShare.provider].label }} ${select(
-                        { measure: estimates.measure },
-                        { weekly: "weekly", other: "5-hour" },
-                      )} limit · estimate`}
+
+            <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+              <span>
+                <span className={figureClass(loadingPartial)}>
+                  {gt`${plural(
+                    { count: merged.sessions },
+                    {
+                      one: part`${{ formatted: formatCount(merged.sessions, locale) }} session`,
+                      other: part`${{ formatted: formatCount(merged.sessions, locale) }} sessions`,
+                    },
+                  )}`}
                 </span>
-                <LimitEstimateDetails estimates={estimates} />
-              </p>
-            ) : (
-              <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <span>
-                  <span className={figureClass(loadingPartial)}>
-                    {gt`${plural(
-                      { count: merged.sessions },
-                      {
-                        one: part`${{ formatted: formatCount(merged.sessions, locale) }} session`,
-                        other: part`${{ formatted: formatCount(merged.sessions, locale) }} sessions`,
-                      },
-                    )}`}
-                  </span>
-                  {metric === "cost" && ` · ${gt`API estimate`}`}
-                </span>
-                {metric === "cost" && merged.costQuality.unpricedShare > 0 && (
-                  <Popover>
-                    <PopoverTrigger
-                      openOnHover
-                      render={<InlineButton tone="muted" />}
-                      aria-label={gt`Unpriced usage details`}
-                    >
-                      <InfoIcon className="size-3" aria-hidden />
-                    </PopoverTrigger>
-                    <PopoverPopup side="top" tooltipStyle>
-                      <T>
-                        API estimate excludes <Var>{unpricedShare}</Var> unpriced records.
-                      </T>
-                    </PopoverPopup>
-                  </Popover>
-                )}
-              </p>
-            )}
+                {metric === "cost" && ` · ${gt`API estimate`}`}
+              </span>
+              {metric === "cost" && merged.costQuality.unpricedShare > 0 && (
+                <Popover>
+                  <PopoverTrigger
+                    openOnHover
+                    render={<InlineButton tone="muted" />}
+                    aria-label={gt`Unpriced usage details`}
+                  >
+                    <InfoIcon className="size-3" aria-hidden />
+                  </PopoverTrigger>
+                  <PopoverPopup side="top" tooltipStyle>
+                    <T>
+                      API estimate excludes <Var>{unpricedShare}</Var> unpriced records.
+                    </T>
+                  </PopoverPopup>
+                </Popover>
+              )}
+              {estimates === null ? null : <LimitEstimateDetails estimates={estimates} />}
+            </p>
           </div>
 
           {showChatGptSharing ? (
@@ -907,7 +842,6 @@ function UsageOverview({
             const totals = merged.providers.find((entry) => entry.provider === provider);
             const providerShare =
               metric === "tokens" ? (totals?.tokenShare ?? 0) : (totals?.costShare ?? 0);
-            const limitShareOfProvider = share(provider, totals?.costUsd ?? 0);
             const providerSessions = totals?.sessions ?? 0;
             const formatted = formatCount(providerSessions, locale);
             const sessionLabel = gt`${plural(
@@ -949,13 +883,9 @@ function UsageOverview({
                   >
                     {awaitingData
                       ? "-"
-                      : estimates !== null
-                        ? limitShareOfProvider === null
-                          ? missingShareLabel(estimates, provider)
-                          : formatLimitShare(limitShareOfProvider)
-                        : metric === "cost"
-                          ? formatUsd(totals?.costUsd ?? 0, locale)
-                          : formatTokens(totals?.totalTokens ?? 0, locale)}
+                      : metric === "cost"
+                        ? formatUsd(totals?.costUsd ?? 0, locale)
+                        : formatTokens(totals?.totalTokens ?? 0, locale)}
                   </dd>
                 </dl>
                 <p
@@ -965,17 +895,15 @@ function UsageOverview({
                     awaitingData && "invisible",
                   )}
                 >
-                  {estimates !== null
-                    ? shareRowDetail(estimates, provider, totals?.costUsd ?? 0)
-                    : metric === "cost"
-                      ? gt`${{ share: formatPercent(providerShare, undefined, locale) }} of cost · ${{ tokens: formatTokens(totals?.totalTokens ?? 0, locale) }} ${plural(
-                          { n: Math.round(totals?.totalTokens ?? 0) },
-                          {
-                            one: "token",
-                            other: "tokens",
-                          },
-                        )}`
-                      : gt`${{ share: formatPercent(providerShare, undefined, locale) }} of tokens · ${{ cost: formatUsd(totals?.costUsd ?? 0, locale) }}`}
+                  {metric === "cost"
+                    ? gt`${{ share: formatPercent(providerShare, undefined, locale) }} of cost · ${{ tokens: formatTokens(totals?.totalTokens ?? 0, locale) }} ${plural(
+                        { n: Math.round(totals?.totalTokens ?? 0) },
+                        {
+                          one: "token",
+                          other: "tokens",
+                        },
+                      )}`
+                    : gt`${{ share: formatPercent(providerShare, undefined, locale) }} of tokens · ${{ cost: formatUsd(totals?.costUsd ?? 0, locale) }}`}
                 </p>
               </div>
             );
@@ -983,62 +911,23 @@ function UsageOverview({
         </div>
 
         <div className="flex min-w-0 flex-col gap-3">
-          {estimates === null ? (
-            <h2 className="text-sm font-medium text-foreground">
-              {shownHourly
-                ? metric === "tokens"
-                  ? gt`Hourly processed tokens`
-                  : gt`Hourly cost`
-                : metric === "tokens"
-                  ? gt`Daily processed tokens`
-                  : gt`Daily cost`}
-            </h2>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <h2 className="text-sm font-medium text-foreground">
-                {gt`${select(
-                  { cadence: shownHourly ? "hourly" : "daily" },
-                  { hourly: "Hourly", other: "Daily" },
-                )} share of ${select(
-                  { measure: estimates.measure },
-                  { weekly: "weekly", other: "5-hour" },
-                )} limit`}{" "}
-                <span className="font-normal text-muted-foreground">
-                  <T>· estimate</T>
-                </span>
-              </h2>
-              <ToggleGroup
-                aria-label={gt`Limit window`}
-                variant="segmented"
-                value={[estimates.measure]}
-                onValueChange={(next) => {
-                  const value = next[0];
-                  if (value === "weekly" || value === "session") estimates.onMeasureChange(value);
-                }}
-              >
-                <Toggle value="weekly">
-                  <T>Weekly</T>
-                </Toggle>
-                {fiveHourActive ? (
-                  <Toggle value="session">
-                    <T>5-hour</T>
-                  </Toggle>
-                ) : null}
-              </ToggleGroup>
-            </div>
-          )}
+          <h2 className="text-sm font-medium text-foreground">
+            {shownHourly
+              ? metric === "tokens"
+                ? gt`Hourly processed tokens`
+                : gt`Hourly cost`
+              : metric === "tokens"
+                ? gt`Daily processed tokens`
+                : gt`Daily cost`}
+          </h2>
           <UsageProviderChart
-            providers={shownProviders}
+            providers={activeProviders}
             loadingProviders={chartLoadingProviders}
             days={days}
             daily={merged.daily}
             hours={hours}
             hourly={merged.hourly}
             metric={metric}
-            shareRates={estimates?.rates}
-            shareLabel={
-              estimates === null ? undefined : `${LIMIT_MEASURE_LABEL[estimates.measure]} limit`
-            }
             referenceTime={shownWindow.untilTime}
             resolution={shownHourly ? "hour" : "day"}
             timeZone={shownWindow.timeZone}
@@ -1084,41 +973,7 @@ function UsageOverview({
         <section
           className={cn("grid gap-x-12 gap-y-8 xl:grid-cols-2", figureClass(loadingPartial))}
         >
-          {estimates !== null ? (
-            // Each provider has its own pool, so its shares never add to another provider's.
-            typeParts.map((part) => {
-              const pool = (
-                <span className="text-xs text-muted-foreground">
-                  of {PROVIDER_PRESENTATION[part.provider].label}{" "}
-                  {LIMIT_MEASURE_LABEL[estimates.measure]} limit
-                </span>
-              );
-              return (
-                <Fragment key={part.provider}>
-                  <UsageShareBar
-                    label={gt`Usage by type`}
-                    aside={pool}
-                    segments={limitShareSegments(
-                      costTypeSegments(part.usage.categoryCost),
-                      part.usdPerWindow,
-                    )}
-                    format={formatLimitShare}
-                  />
-                  {part.usage.speedCost.fast + part.usage.speedCost.ultrafast > 0 ? (
-                    <UsageShareBar
-                      label={gt`Usage by speed`}
-                      aside={pool}
-                      segments={limitShareSegments(
-                        speedCostSegments(part.usage.speedCost),
-                        part.usdPerWindow,
-                      )}
-                      format={formatLimitShare}
-                    />
-                  ) : null}
-                </Fragment>
-              );
-            })
-          ) : metric === "tokens" ? (
+          {metric === "tokens" ? (
             <UsageShareBar
               label={gt`Tokens by type`}
               segments={tokenTypeSegments(merged)}
@@ -1173,17 +1028,10 @@ function UsageOverview({
 
         {breakdown === "model" ? (
           <UsageModelTable
-            headings={
-              estimates === null
-                ? {
-                    primary: gt`Cost`,
-                    secondary: gt({ context: "column heading, percentage share" })`Share`,
-                  }
-                : {
-                    primary: MEASURE_HEADING[shareColumns.primary],
-                    secondary: MEASURE_HEADING[shareColumns.secondary],
-                  }
-            }
+            headings={{
+              primary: gt`Cost`,
+              secondary: gt({ context: "column heading, percentage share" })`Share`,
+            }}
             rows={breakdownModels.map((model) => {
               const value = modelValue(model);
               const rowShare = modelShare(model, metric === "tokens" ? "tokens" : "cost");
@@ -1198,21 +1046,10 @@ function UsageOverview({
                   <span className="text-muted-foreground">
                     <T>Unpriced</T>
                   </span>
-                ) : estimates !== null ? (
-                  formatLimitShare(share(model.provider, model.costUsd, shareColumns.primary))
                 ) : (
                   formatUsd(model.costUsd, locale)
                 ),
-                secondary:
-                  estimates !== null
-                    ? unpriced
-                      ? ""
-                      : formatLimitShare(
-                          share(model.provider, model.costUsd, shareColumns.secondary),
-                        )
-                    : rowShare === null
-                      ? ""
-                      : formatPercent(rowShare, undefined, locale),
+                secondary: rowShare === null ? "" : formatPercent(rowShare, undefined, locale),
                 tokens: formatTokens(model.totalTokens, locale),
                 figuresClassName: figureClass(loadingProviders.has(model.provider)),
               };
@@ -1233,17 +1070,14 @@ function UsageOverview({
               <thead>
                 <tr className="border-b border-border text-left text-xs text-muted-foreground">
                   <th className="py-2 pl-2 font-normal">{shownHourly ? gt`Hour` : gt`Day`}</th>
-                  {shownProviders.map((provider) => (
+                  {activeProviders.map((provider) => (
                     <th key={provider} className="py-2 pl-2 text-right font-normal sm:pl-4">
                       {PROVIDER_PRESENTATION[provider].label}
                     </th>
                   ))}
-                  {/* Shares of different providers' limits do not add up. */}
-                  {estimates === null ? (
-                    <th className="py-2 pl-2 text-right font-normal sm:pl-4">
-                      <T>Total</T>
-                    </th>
-                  ) : null}
+                  <th className="py-2 pl-2 text-right font-normal sm:pl-4">
+                    <T>Total</T>
+                  </th>
                   <th className="hidden py-2 pr-2 pl-4 text-right font-normal sm:table-cell">
                     <T>Tokens</T>
                   </th>
@@ -1253,7 +1087,7 @@ function UsageOverview({
                 {breakdownPeriods.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={shownProviders.length + (estimates === null ? 3 : 2)}
+                      colSpan={activeProviders.length + 3}
                       className="py-6 text-center text-muted-foreground"
                     >
                       <T>No activity in this window.</T>
@@ -1276,7 +1110,7 @@ function UsageOverview({
                             )
                           : formatDayShort(period.day, locale)}
                       </td>
-                      {shownProviders.map((provider) => {
+                      {activeProviders.map((provider) => {
                         const periodCost = period.byProvider.get(provider)?.costUsd ?? 0;
                         return (
                           <td
@@ -1286,22 +1120,19 @@ function UsageOverview({
                               figureClass(loadingProviders.has(provider)),
                             )}
                           >
-                            {estimates === null
-                              ? formatUsd(periodCost, locale)
-                              : formatLimitShare(share(provider, periodCost))}
+                            {formatUsd(periodCost, locale)}
                           </td>
                         );
                       })}
-                      {estimates === null ? (
-                        <td
-                          className={cn(
-                            "py-2 pl-2 text-right text-foreground tabular-nums sm:pl-4",
-                            figureClass(loadingPartial),
-                          )}
-                        >
-                          {formatUsd(period.costUsd, locale)}
-                        </td>
-                      ) : null}
+
+                      <td
+                        className={cn(
+                          "py-2 pl-2 text-right text-foreground tabular-nums sm:pl-4",
+                          figureClass(loadingPartial),
+                        )}
+                      >
+                        {formatUsd(period.costUsd, locale)}
+                      </td>
                       <td
                         className={cn(
                           "hidden py-2 pr-2 pl-4 text-right text-muted-foreground tabular-nums sm:table-cell",
@@ -1357,10 +1188,7 @@ function LimitEstimateDetails({ estimates }: { readonly estimates: LimitEstimate
       <PopoverPopup side="bottom" align="start" width="md">
         <div className="flex max-h-[min(70vh,32rem)] flex-col gap-4 overflow-y-auto text-xs text-muted-foreground">
           <p>
-            <T>
-              Estimated from API-priced cost divided by what a full window holds. Models count by
-              their API price.
-            </T>
+            <T>What a full window holds, in API-priced cost. Models count by their API price.</T>
           </p>
           {[...estimates.byProvider.values()].map((estimate) => (
             <div key={estimate.provider} className="flex flex-col gap-1.5">

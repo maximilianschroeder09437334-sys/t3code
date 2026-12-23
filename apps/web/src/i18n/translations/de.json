@@ -214,7 +214,6 @@
   "02157f2744ed96c4": "OpenRouter hat diese Anmeldung nicht akzeptiert. Melde dich erneut an.",
   "02158996aa76f7f1": "Wird gesucht…",
   "0215dca0f25dada7": "Die Vorschau unterstützt Notebooks der Version 4 mit bis zu 500 Zellen.",
-  "0216942f72a480f0": "Nutzung nach Geschwindigkeit",
   "02256f26e92f2669": "Hostname des Zertifikats stimmt nicht überein",
   "0227b7751f2891ac": [
     [
@@ -1677,7 +1676,6 @@
   "129078f5268de503": "Relay online",
   "129b6aa6fe8ea964": "Dieses TIFF hat zu viele oder abgeschnittene Metadaten.",
   "129d1cbe6990b980": ["Terminal vertikal teilen (max. ", ["max"], " pro Gruppe)"],
-  "129e3d310b7f47c6": "Geschätzt aus den Kosten zu API-Preisen, geteilt durch das, was ein volles Zeitfenster fasst. Modelle zählen nach ihrem API-Preis.",
   "12af31d8b5db6957": "Repository nicht geklont",
   "12ba7656499a5d7b": [["name"], " umbenennen"],
   "12c17fc60b42a941": ["Verbinde ", ["environment"], " und versuche es erneut."],
@@ -2166,26 +2164,6 @@
   ],
   "182883a609f139c2": "Mit ChatGPT fortfahren",
   "1837a3e6015a5ac4": "Aufnahme verwalten",
-  "183a90ddd3bfba0c": [
-    [
-      "cadence",
-      "select",
-      {
-        "hourly": "Stündlicher",
-        "other": "Täglicher"
-      }
-    ],
-    " Anteil am ",
-    [
-      "measure",
-      "select",
-      {
-        "weekly": "Wochen",
-        "other": "5-Stunden"
-      }
-    ],
-    "-Limit"
-  ],
   "184c28e16922152d": "Das ist T3 Code. Die Antwort Ihres Agenten kann jetzt vorgelesen werden.",
   "1855d5d0f7f62b9e": "Jede Ausführung startet einen neuen Thread mit dem Arbeitsbereich und Modell unten.",
   "1856db128592c098": ["Browser-Element, ", ["label"]],
@@ -2367,7 +2345,6 @@
   "1a63f2163cf122a4": "Setup",
   "1a6b9a352e22522d": "Gruppe reaktivieren",
   "1a7617a039b685ae": ["Terminal „", ["label"], "“ schließen?"],
-  "1a83621f958e4d2f": [" · ", ["limitShare"], " des ", ["value"], "-Limits · Schätzung"],
   "1a8f76b3aee18b3c": "Aktuelle Installation wird geprüft",
   "1a91e028fcc66d25": "Versuche ein anderes Netzwerk oder füge eine direkte Route hinzu, etwa eine Tailscale-Adresse.",
   "1ab7dd271817a331": "Bestätigung beim Löschen auf Standard zurücksetzen",
@@ -2721,20 +2698,6 @@
   "1e01c8fef070fabc": ["Native ACP-Sitzung „", ["session"], "“ dauerhaft löschen?"],
   "1e04834c2ea257b5": "Mindestens ein Farbdesign dieser Erweiterung konnte nicht sicher importiert werden.",
   "1e088960607c3f2d": "Der Prompt wurde abgelegt, aber der Browserspeicher hat seine Bilder abgelehnt. Sie fehlen, wenn du neu lädst.",
-  "1e0a913a0f12ccf1": [
-    "vom ",
-    [
-      "measure",
-      "select",
-      {
-        "weekly": "Wochen",
-        "other": "5-Stunden"
-      }
-    ],
-    "-Limit von ",
-    ["provider"],
-    " · Schätzung"
-  ],
   "1e152e52e1854268": "Diese Umgebung unterstützt diese Einstellung nicht. Aktualisiere T3 Code dort.",
   "1e18736c5a0b0c8f": ["auf ", ["environment"]],
   "1e1898a41b16669f": "Von T3 Code ausgewählt.",
@@ -3736,7 +3699,6 @@
   ],
   "2a61b633ec5035a5": "Noch keine Agenten",
   "2a69e5a7c987613a": "Computersteuerung",
-  "2a6c91b20ba8fa6d": [["used"], " des Wochenlimits genutzt (Schätzung)"],
   "2a6e1b1f209c3888": "Diese Datei ist leer.",
   "2a75a0477e58f02c": ["Projekte: ", ["projects"]],
   "2a76ba4c4696a120": "Musik",
@@ -9559,7 +9521,6 @@
   "657a770e2786ada1": "Alle",
   "657c5f528413deee": "Agenten-Credits behalten",
   "658e08b27c9e0eeb": "Letzte Ausführung",
-  "658edac1674e4d9e": "Limit-Zeitraum",
   "658f0fb266dfb29d": "Der übergeordnete Thread konnte nicht geöffnet werden",
   "6594b013f63d2a3a": "Angesehen",
   "6595ad358d877e28": "Umgebungen filtern",
@@ -9780,7 +9741,6 @@
     }
   ],
   "67a503b54c93e830": "Nachrichten werden geladen",
-  "67a91b78aa2d823e": [["used"], " des Wochenlimits genutzt"],
   "67a9703a0adc15f2": ["Du hast ", ["choice"], " gesagt"],
   "67aa733858141cde": "Verwaltete Einrichtung wird vorbereitet.",
   "67addbaea3b64653": ["Checkout „", ["label"], "“ entfernen?"],
@@ -11035,7 +10995,6 @@
   "72d9ee76f49fdc3f": "Routen ausblenden",
   "72dba8a6224b38cf": "Ausführung fehlgeschlagen",
   "72dea87608e4858d": ["Auf ", ["version"], " aktualisieren"],
-  "72e9658f41c00064": "Wöchentlich",
   "72ed38b42795f9db": [["used"], " von ", ["limit"], " Tunneln in Gebrauch"],
   "72f8e14b1246d224": "Auf diese Antwort antworten",
   "72ff7998c0bc5796": "Dateien werden ausgecheckt",
@@ -11631,6 +11590,7 @@
   "783fe8721ae775b4": ["Verbindung fehlgeschlagen. Grund: ", ["error"]],
   "78506b3d25672be9": "Anbieterstatus nicht verfügbar. Öffne Einstellungen -> Versionskontrolle & Issues und suche erneut.",
   "7853bd9e23f25bb6": "Gesamt",
+  "bda7edc3e4895601": "What a full window holds, in API-priced cost. Models count by their API price.",
   "785d723afe13e35d": "Nach Updates suchen",
   "7862e9408c2e2094": "Das Relay hat die Verbindungsanfrage der Umgebung abgelehnt.",
   "7863022caf672849": [
@@ -12824,7 +12784,6 @@
   "851798a4c85015c2": "Wird geprüft",
   "851cfdd5c0526192": "Pull-Request-Vorlagen auf Standard zurücksetzen",
   "851e344cd1d660bb": "Zeilenumbruch deaktivieren",
-  "851e5333a30d0965": ["Täglich geschätzter Anteil von ", ["shareLabel"], " nach Anbieter"],
   "852caba091be79ab": "Auf einem Mac neue Worktrees aus einem im T3-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "853f8ef3cf7eddc8": "Eingabe",
   "85474a0da7454f91": "Verwende die Tastenkürzel-Einstellungsdatei deines Desktops. Ein eigenes --config oder NIRI_CONFIG kann ihren Ort ändern.",
@@ -14097,7 +14056,6 @@
   "933e1fd1e99baa07": "Die Verbindungsdiagnose konnte nicht in die Zwischenablage kopiert werden.",
   "933f40af3b5876b3": "Nutzung: Limits",
   "934e34d29c3f289b": ["Weiterleitung von localhost:", ["port"], " beenden"],
-  "93512f610e0ccbb8": "5 Stunden",
   "93518930036bf744": "Thread geforkt",
   "9361a5a94ab1a281": [
     [
@@ -15092,7 +15050,6 @@
   "9df5ffc1581d2291": "Etwas anderes…",
   "9df697d5f989cd8f": "Dieses Projekt",
   "9df82bb0a795d054": "Dieser Branch konnte nicht aktualisiert werden",
-  "9dfc51bf39fa490e": "· Schätzung",
   "9dfc8e8321893f3b": "Kehre zum ursprünglichen Entwurf zurück und sende oder leere seinen aktuellen Prompt, bevor du wiederherstellst.",
   "9e04b82c3fc2dbe5": [
     [
@@ -16168,7 +16125,6 @@
   ],
   "a828c1aab4c856c6": "Die Phrase, die du sagst, um einen Fehler zu korrigieren, etwa „streich das“.",
   "a831be5f6efeab8e": " · Läuft",
-  "a8329fced97b4854": "Nutzung nach Typ",
   "a836a4f621b15434": "Apple Speech (nicht verfügbar)",
   "a8407ad2baaf4575": "Verknüpfen",
   "a844a27ea5562bea": "Beim Zusammenfassen wird die neueste Payload einmal ausgeführt, wenn das Zeitfenster ab der ersten Zustellung endet. Leere Schlüssel werden normal ausgeführt.",
@@ -16916,7 +16872,6 @@
   "af663e8520bb5888": "Hintergrundaktivität",
   "af6bc7ae73374c91": "Arbeitsverlauf wird geladen",
   "af6e26f55b8534f4": ["Stelle sicher, dass T3 Code auf ", ["host"], " läuft."],
-  "af73671842fc8949": [["used"], " von ", ["limit"], " pro Woche (Schätzung)"],
   "af78759c2937cec5": "In diesem Thread gibt es noch keine Subagenten.",
   "af7899e312a4e8a6": "Kommentar hinzufügen…",
   "af795bee65c3f591": ["Verknüpfung zu ", ["target"], " erneuern"],
@@ -17425,7 +17380,6 @@
     ]
   ],
   "b3ef59c48894e675": ["Was darf ", ["app"], " tun?"],
-  "b3f11f03195b5d6b": "Wöchentlich",
   "b3f6e86612461e0c": [
     "Die Listen ",
     ["first"],
@@ -18565,7 +18519,6 @@
     ]
   ],
   "c04fb5fe630921bd": "In einem Archiv können nur UTF-8-Text und Bilder geöffnet werden.",
-  "c0584acb69bf38dc": [["used"], " von ", ["limit"], " pro Woche"],
   "c058cbab7f260701": "Terminal schließen",
   "c058d58b64c5d669": "Vorschlag übernehmen",
   "c05ccb338ab7c6a5": "Worktrees ohne Commits über den Standard-Branch hinaus entfernen.",
@@ -20685,7 +20638,6 @@
     ]
   ],
   "d5ae1220fef464ca": "Verwende Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben.",
-  "d5ae2c67950f7dcb": "Keine Nutzung von Claude Code oder Codex",
   "d5ae5c08f9db2c83": ["Von einem Computer aus öffnen, um auf ", ["environment"], " zu bearbeiten"],
   "d5b3aa8dfac0544b": "Füge deinem Tastenkürzel einen Buchstaben, eine Ziffer oder eine Funktionstaste hinzu.",
   "d5b4e63a37c269b0": "Browser-URL konnte nicht kopiert werden",
@@ -22009,7 +21961,6 @@
   "e3548407052e9e12": "CLIProxyAPI-Hub hinzufügen",
   "e3738ef0423ddfe7": "Auf Standard zurücksetzen",
   "e37677a15b1dc4dc": "Dev-Artwork",
-  "e38c393e465869cb": ["Stündlich geschätzter Anteil von ", ["shareLabel"], " nach Anbieter"],
   "e38cfe6e90541f57": "Pfad zur Codex-Binärdatei dieser Instanz.",
   "e395a22746810e5d": "Diese OpenRouter-Anmeldung ist abgelaufen. Melde dich erneut an.",
   "e39a57514be028e9": "Review",
@@ -22409,6 +22360,10 @@
   "e85493d05b79d015": "In dieser Umgebung gibt es noch keine Hooks für alle Projekte.",
   "e855a298a345f695": "Warte darauf, dass der Server Installations- und Authentifizierungsdetails meldet.",
   "e85a1e835fbf0a56": "Kein Wochenlimit zum Vergleichen",
+  "8823f71d8b52e0a1": "No budget set",
+  "7981a3843d9eb1c7": [["cost"], " API estimate"],
+  "cf7a8df79e884e15": [["left"], " of ", ["limit"], " weekly left (estimate)"],
+  "378d0c815615e1e4": [["left"], " of ", ["limit"], " weekly left"],
   "e860119a20aefc33": "Eigene Modellpreise",
   "e86e515f1ecc08b7": "Diese Umgebungssitzung wurde widerrufen. Kopple dieses Gerät erneut, um den Zugriff wiederherzustellen.",
   "e87047c865c6386e": "Erlaubt begrenzte Hintergrundprüfungen, solange ein abonnierter Client verbunden ist.",

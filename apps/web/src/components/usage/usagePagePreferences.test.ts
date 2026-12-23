@@ -32,17 +32,15 @@ describe("Usage page preferences", () => {
     expect(readUsagePagePreferences()).toEqual({ metric: "tokens", windowDays: 30 });
   });
 
-  it("round-trips the Usage view's window and plan choices", () => {
+  it("round-trips the Usage view and its plan choices", () => {
     saveUsagePagePreferences({
       metric: "share",
       windowDays: 1,
-      limitMeasure: "session",
       estimatePlans: { claude: "claude-ultra" },
     });
     expect(readUsagePagePreferences()).toEqual({
       metric: "share",
       windowDays: 1,
-      limitMeasure: "session",
       estimatePlans: { claude: "claude-ultra" },
     });
   });

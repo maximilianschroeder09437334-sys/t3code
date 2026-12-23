@@ -8,8 +8,6 @@ const UsagePagePreferencesSchema = Schema.Struct({
   metric: Schema.Literals(["cost", "tokens", "share", "limits"]),
   windowDays: Schema.Literals([1, 7, 30, 90]),
   hiddenProviders: Schema.optional(Schema.Array(UsageProviderKind)),
-  /** Which window the Usage view measures against. */
-  limitMeasure: Schema.optional(Schema.Literals(["weekly", "session"])),
   /** Subscription plan per provider for limit estimates; absent means detect it. */
   estimatePlans: Schema.optional(
     Schema.Struct({

@@ -213,7 +213,6 @@
   "02157f2744ed96c4": "O OpenRouter não aceitou este login. Entre novamente.",
   "02158996aa76f7f1": "Pesquisando…",
   "0215dca0f25dada7": "A pré-visualização suporta notebooks na versão 4 com até 500 células.",
-  "0216942f72a480f0": "Uso por velocidade",
   "02256f26e92f2669": "O nome do host não corresponde ao certificado",
   "0227b7751f2891ac": [
     [
@@ -1684,7 +1683,6 @@
   "129078f5268de503": "Relay online",
   "129b6aa6fe8ea964": "Este TIFF tem metadados demais ou truncados.",
   "129d1cbe6990b980": ["Dividir terminal verticalmente (máx. ", ["max"], " por grupo)"],
-  "129e3d310b7f47c6": "Estimado a partir do custo a preços de API dividido pelo que cabe em uma janela completa. Os modelos contam pelo preço de API.",
   "12af31d8b5db6957": "Repositório não clonado",
   "12ba7656499a5d7b": ["Renomear ", ["name"]],
   "12c17fc60b42a941": ["Conecte ", ["environment"], " e tente novamente."],
@@ -2166,26 +2164,6 @@
   ],
   "182883a609f139c2": "Continuar com o ChatGPT",
   "1837a3e6015a5ac4": "Gerenciar captura",
-  "183a90ddd3bfba0c": [
-    "Parcela ",
-    [
-      "cadence",
-      "select",
-      {
-        "hourly": "por hora",
-        "other": "diária"
-      }
-    ],
-    " do limite ",
-    [
-      "measure",
-      "select",
-      {
-        "weekly": "semanal",
-        "other": "de 5 horas"
-      }
-    ]
-  ],
   "184c28e16922152d": "Este é o T3 Code. A resposta do seu agente está pronta para ser lida em voz alta.",
   "1855d5d0f7f62b9e": "Cada execução inicia uma nova thread com o workspace e o modelo abaixo.",
   "1856db128592c098": ["Elemento do navegador, ", ["label"]],
@@ -2372,7 +2350,6 @@
   "1a63f2163cf122a4": "setup",
   "1a6b9a352e22522d": "Reativar grupo",
   "1a7617a039b685ae": ["Fechar o terminal \"", ["label"], "\"?"],
-  "1a83621f958e4d2f": [" · ", ["limitShare"], " do limite ", ["value"], " · estimativa"],
   "1a8f76b3aee18b3c": "Verificando a instalação atual",
   "1a91e028fcc66d25": "Tente outra rede ou adicione uma rota direta, como um endereço do Tailscale.",
   "1ab7dd271817a331": "Redefinir a confirmação ao excluir para o padrão",
@@ -2726,20 +2703,6 @@
   "1e01c8fef070fabc": ["Excluir permanentemente a sessão ACP nativa \"", ["session"], "\"?"],
   "1e04834c2ea257b5": "Não foi possível importar com segurança um ou mais temas de cores dessa extensão.",
   "1e088960607c3f2d": "O prompt foi guardado, mas o armazenamento do navegador rejeitou as imagens. Elas vão faltar se você recarregar.",
-  "1e0a913a0f12ccf1": [
-    "do limite ",
-    [
-      "measure",
-      "select",
-      {
-        "weekly": "semanal",
-        "other": "de 5 horas"
-      }
-    ],
-    " do ",
-    ["provider"],
-    " · estimativa"
-  ],
   "1e152e52e1854268": "Este ambiente não suporta esta configuração. Atualize o T3 Code nele.",
   "1e18736c5a0b0c8f": ["em ", ["environment"]],
   "1e1898a41b16669f": "Selecionado pelo T3 Code.",
@@ -3748,7 +3711,6 @@
   ],
   "2a61b633ec5035a5": "Nenhum agente ainda",
   "2a69e5a7c987613a": "Uso do computador",
-  "2a6c91b20ba8fa6d": [["used"], " do limite semanal usado (estimativa)"],
   "2a6e1b1f209c3888": "Este arquivo está vazio.",
   "2a75a0477e58f02c": ["Projetos: ", ["projects"]],
   "2a76ba4c4696a120": "Música",
@@ -9538,7 +9500,6 @@
   "657a770e2786ada1": "Todos",
   "657c5f528413deee": "Manter créditos de agentes",
   "658e08b27c9e0eeb": "Última execução",
-  "658edac1674e4d9e": "Período do limite",
   "658f0fb266dfb29d": "Não foi possível abrir a thread principal",
   "6594b013f63d2a3a": "Visto",
   "6595ad358d877e28": "Filtrar ambientes",
@@ -9763,7 +9724,6 @@
     }
   ],
   "67a503b54c93e830": "Carregando mensagens",
-  "67a91b78aa2d823e": [["used"], " do limite semanal usado"],
   "67a9703a0adc15f2": ["Você disse ", ["choice"]],
   "67aa733858141cde": "Preparando a configuração gerenciada.",
   "67addbaea3b64653": ["Remover o checkout \"", ["label"], "\"?"],
@@ -11006,7 +10966,6 @@
   "72d9ee76f49fdc3f": "Ocultar rotas",
   "72dba8a6224b38cf": "A execução falhou",
   "72dea87608e4858d": ["Atualizar para ", ["version"]],
-  "72e9658f41c00064": "Semanal",
   "72ed38b42795f9db": [["used"], " de ", ["limit"], " túneis em uso"],
   "72f8e14b1246d224": "Responder a esta resposta",
   "72ff7998c0bc5796": "Fazendo checkout dos arquivos",
@@ -11602,6 +11561,7 @@
   "783fe8721ae775b4": ["Falha na conexão. Motivo: ", ["error"]],
   "78506b3d25672be9": "Status do provedor indisponível. Abra Configurações -> Controle de versão e issues e verifique novamente.",
   "7853bd9e23f25bb6": "Total",
+  "bda7edc3e4895601": "What a full window holds, in API-priced cost. Models count by their API price.",
   "785d723afe13e35d": "Verificar atualizações",
   "7862e9408c2e2094": "O relay rejeitou a solicitação de conexão do ambiente.",
   "7863022caf672849": [
@@ -12813,7 +12773,6 @@
   "851798a4c85015c2": "Verificando",
   "851cfdd5c0526192": "Redefinir os modelos de pull request para o padrão",
   "851e344cd1d660bb": "Desativar quebra de linha",
-  "851e5333a30d0965": ["Fatia estimada diária de ", ["shareLabel"], " por provedor"],
   "852caba091be79ab": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta T3 home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
   "853f8ef3cf7eddc8": "Resposta",
   "85474a0da7454f91": "Use o arquivo de configuração de atalhos do seu desktop. Um --config personalizado ou NIRI_CONFIG pode mudar o local dele.",
@@ -14085,7 +14044,6 @@
   "933e1fd1e99baa07": "Falha ao copiar o diagnóstico da conexão para a área de transferência.",
   "933f40af3b5876b3": "Uso: limites",
   "934e34d29c3f289b": ["Parar de encaminhar localhost:", ["port"]],
-  "93512f610e0ccbb8": "5 horas",
   "93518930036bf744": "Thread ramificada",
   "9361a5a94ab1a281": [
     [
@@ -15079,7 +15037,6 @@
   "9df5ffc1581d2291": "Outro…",
   "9df697d5f989cd8f": "Este projeto",
   "9df82bb0a795d054": "Não foi possível atualizar este branch",
-  "9dfc51bf39fa490e": "· estimativa",
   "9dfc8e8321893f3b": "Volte ao rascunho original e envie ou limpe o prompt atual antes de restaurar.",
   "9e04b82c3fc2dbe5": [
     [
@@ -16160,7 +16117,6 @@
   ],
   "a828c1aab4c856c6": "A frase que você diz para corrigir um erro, como “apaga isso”.",
   "a831be5f6efeab8e": " · Em execução",
-  "a8329fced97b4854": "Uso por tipo",
   "a836a4f621b15434": "Apple Speech (indisponível)",
   "a8407ad2baaf4575": "Vincular",
   "a844a27ea5562bea": "O agrupamento executa o payload mais recente uma vez quando a janela iniciada pela primeira entrega fecha. Chaves vazias executam normalmente.",
@@ -16896,7 +16852,6 @@
   "af663e8520bb5888": "Atividade em segundo plano",
   "af6bc7ae73374c91": "Carregando o histórico de trabalho",
   "af6e26f55b8534f4": ["Verifique se o T3 Code está em execução em ", ["host"], "."],
-  "af73671842fc8949": [["used"], " de ", ["limit"], " semanal (estimativa)"],
   "af78759c2937cec5": "Ainda não há subagentes nesta conversa.",
   "af7899e312a4e8a6": "Adicione um comentário…",
   "af795bee65c3f591": ["Renovar o vínculo com ", ["target"]],
@@ -17400,7 +17355,6 @@
     ]
   ],
   "b3ef59c48894e675": ["O que ", ["app"], " pode fazer?"],
-  "b3f11f03195b5d6b": "Semanal",
   "b3f6e86612461e0c": [
     "As listas de ",
     ["first"],
@@ -18535,7 +18489,6 @@
     ]
   ],
   "c04fb5fe630921bd": "Só texto UTF-8 e imagens podem ser abertos dentro de um arquivo compactado.",
-  "c0584acb69bf38dc": [["used"], " de ", ["limit"], " semanal"],
   "c058cbab7f260701": "Fechar terminal",
   "c058d58b64c5d669": "Usar sugestão",
   "c05ccb338ab7c6a5": "Remove worktrees sem commits além do branch padrão.",
@@ -20639,7 +20592,6 @@
     ]
   ],
   "d5ae1220fef464ca": "Use letras minúsculas, dígitos, - e _, começando com uma letra.",
-  "d5ae2c67950f7dcb": "Nenhum uso do Claude Code ou Codex",
   "d5ae5c08f9db2c83": ["Abra a partir de um computador para editar em ", ["environment"]],
   "d5b3aa8dfac0544b": "Adicione uma letra, um número ou uma tecla de função ao seu atalho.",
   "d5b4e63a37c269b0": "Falha ao copiar a URL do navegador",
@@ -21942,7 +21894,6 @@
   "e3548407052e9e12": "Adicionar um hub CLIProxyAPI",
   "e3738ef0423ddfe7": "Redefinir para o padrão",
   "e37677a15b1dc4dc": "Arte do Dev",
-  "e38c393e465869cb": ["Fatia estimada por hora de ", ["shareLabel"], " por provedor"],
   "e38cfe6e90541f57": "Caminho do binário do Codex usado por esta instância.",
   "e395a22746810e5d": "Este login do OpenRouter expirou. Entre novamente.",
   "e39a57514be028e9": "Revisar",
@@ -22348,6 +22299,10 @@
   "e85493d05b79d015": "Ainda não há hooks para todos os projetos neste ambiente.",
   "e855a298a345f695": "Aguardando o servidor informar os detalhes de instalação e autenticação.",
   "e85a1e835fbf0a56": "Sem limite semanal para comparar",
+  "8823f71d8b52e0a1": "No budget set",
+  "7981a3843d9eb1c7": [["cost"], " API estimate"],
+  "cf7a8df79e884e15": [["left"], " of ", ["limit"], " weekly left (estimate)"],
+  "378d0c815615e1e4": [["left"], " of ", ["limit"], " weekly left"],
   "e860119a20aefc33": "Preços personalizados de modelos",
   "e86e515f1ecc08b7": "Esta sessão do ambiente foi revogada. Pareie este dispositivo novamente para restaurar o acesso.",
   "e87047c865c6386e": "Permite verificações em segundo plano com escopo enquanto algum cliente inscrito estiver conectado.",

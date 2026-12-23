@@ -3,15 +3,10 @@ import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ChatUsageSection } from "./ChatUsageSection";
 import { UsageCyclesSection } from "./UsageCyclesSection";
 import { UsageLimitHistorySection } from "./UsageLimitHistorySection";
-import {
-  EstimateDetailsSection,
-  EstimateModelsSection,
-  EstimateProviderSection,
-  EstimateSummary,
-  EstimateTypeSection,
-} from "./UsageEstimateSections";
+import { EstimateDetailsSection } from "./UsageEstimateSections";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
+import { usageTabScope, type UsageTab } from "@t3tools/shared/usageEstimate";
 import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
 import {
   updatingProvidersLabel,
@@ -81,13 +76,12 @@ import { buildChartDays, type UsageChartMetric } from "./usageChartData";
 import { useLimitEstimates } from "./useLimitEstimates";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 
-type UsageView = UsageChartMetric | "share" | "limits";
 const VIEW_OPTIONS = [
   { value: "cost", label: msg({ context: "usage view tab" })`Cost` },
   { value: "tokens", label: msg({ context: "usage view tab" })`Tokens` },
   { value: "share", label: msg("Usage") },
   { value: "limits", label: msg({ context: "usage view tab, subscription limits" })`Limits` },
-] as const satisfies readonly { value: UsageView; label: string | Msg }[];
+] as const satisfies readonly { value: UsageTab; label: string | Msg }[];
 
 const WINDOW_OPTIONS = [
   {
@@ -140,7 +134,7 @@ function UsageScreen(props: {
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const [selection, setSelection] = useState(() => ({
     params: props.tabParam,
-    view: (props.tabParam === "usage" ? "cost" : "limits") as UsageView,
+    view: (props.tabParam === "usage" ? "cost" : "limits") as UsageTab,
   }));
   if (selection.params !== props.tabParam) {
     setSelection({
@@ -150,7 +144,7 @@ function UsageScreen(props: {
   }
   const { view } = selection;
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
-  const setView = (view: UsageView) => {
+  const setView = (view: UsageTab) => {
     // The Usage view calibrates against live limits, so it starts from a fresh clock.
     if (view === "share" || view === "limits") setLimitsNow(Date.now());
     setSelection({ params: props.tabParam, view });
@@ -167,14 +161,15 @@ function UsageScreen(props: {
   const isPast24Hours = windowDays === 1;
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
+  const showingShare = view === "share";
+  const { metric, hiddenProviders } = usageTabScope(view, NO_HIDDEN_USAGE_PROVIDERS);
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
-    NO_HIDDEN_USAGE_PROVIDERS,
+    hiddenProviders,
     !headerOnly,
   );
   const isFocused = useIsFocused();
-  const showingShare = view === "share";
   const [refreshingUsage, setRefreshingUsage] = useState(false);
   const refreshingRef = useRef(false);
   const limits = useRefreshLimits(
@@ -187,7 +182,6 @@ function UsageScreen(props: {
     nowMs: limitsNow,
     refreshing: refreshingUsage,
     selectedEnvironmentIds,
-    fiveHourActive,
   });
   const sourceMessages = usageSourceMessages(
     selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
@@ -211,7 +205,6 @@ function UsageScreen(props: {
     : merged.daily;
 
   const showingLimits = view === "limits";
-  const metric: UsageChartMetric = view === "tokens" ? "tokens" : "cost";
   const progress = usageProgress(
     selectedEnvironments,
     {
@@ -265,22 +258,8 @@ function UsageScreen(props: {
     isPast24Hours,
     timeZone: window.timeZone,
   };
-  const providers =
-    estimates === null ? (
-      <ProviderSection merged={merged} metric={metric} compact={wide} />
-    ) : (
-      <EstimateProviderSection
-        merged={merged}
-        estimates={estimates}
-        showFiveHour={fiveHourActive}
-      />
-    );
-  const summary =
-    estimates === null ? (
-      <UsageSummary merged={merged} metric={metric} />
-    ) : (
-      <EstimateSummary merged={merged} estimates={estimates} showFiveHour={fiveHourActive} />
-    );
+  const providers = <ProviderSection merged={merged} metric={metric} compact={wide} />;
+  const summary = <UsageSummary merged={merged} metric={metric} />;
 
   const showEnvironmentFilter = environments.length > 0 || selectedEnvironmentIds !== null;
   const environmentMenu = {
@@ -461,29 +440,14 @@ function UsageScreen(props: {
                           isPast24Hours={isPast24Hours}
                           columns={width >= 900 ? 6 : wide ? 3 : 2}
                         />
-                        {estimates === null ? (
-                          <>
-                            <CostSection merged={merged} wide={wide} />
-                            <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
-                          </>
-                        ) : (
-                          <>
-                            <EstimateTypeSection
-                              merged={merged}
-                              estimates={estimates}
-                              environments={selectedEnvironments}
-                            />
-                            <EstimateModelsSection
-                              merged={merged}
-                              estimates={estimates}
-                              columns={wide ? 2 : 1}
-                              showFiveHour={fiveHourActive}
-                            />
-                            <EstimateDetailsSection
-                              estimates={estimates}
-                              showFiveHour={fiveHourActive}
-                            />
-                          </>
+
+                        <CostSection merged={merged} wide={wide} />
+                        <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
+                        {estimates === null ? null : (
+                          <EstimateDetailsSection
+                            estimates={estimates}
+                            showFiveHour={fiveHourActive}
+                          />
                         )}
                         <ChatUsageSection
                           window={window}

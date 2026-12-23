@@ -715,7 +715,6 @@
   ],
   "0cfebee8b40cdf6e": "Hilo archivado",
   "0d005f86cce397b6": "Este proveedor no informa de límites actualmente.",
-  "0d0ebe731397aaf5": "Salida",
   "0d152217ba893473": "Detenido por el proveedor",
   "0d15945149507ad6": [
     [
@@ -1169,7 +1168,6 @@
   "170a65c89426fe11": "No se pudo iniciar el hilo",
   "171d2bd28d10fcc1": "Ya existe una vista con este nombre.",
   "172369da3b8a662e": "Aún sin vincular",
-  "172930773e70932b": [["value"], " · por tipo"],
   "172bd168010e1783": "Ningún modelo de voz coincide.",
   "172c38e93cdcebc6": "Descartando...",
   "17336eec4f1d8c6d": [
@@ -2321,7 +2319,6 @@
   "2a544238ca9f270c": "Mostrar script",
   "2a61b633ec5035a5": "No agents yet",
   "2a69e5a7c987613a": "Uso del ordenador",
-  "2a6c91b20ba8fa6d": [["used"], " del límite semanal usado (estimación)"],
   "2a81ada236077479": "¿Mover este hilo a otra máquina?",
   "2a84feba2a5a0f50": "No se pudo iniciar la vinculación de T3 Chat:",
   "2a91e070e09c10f2": "Commit, ramas, repositorios",
@@ -3162,7 +3159,6 @@
   "386f23619f62ca3a": "Selecciona menos líneas para no superar el límite de contexto.",
   "3871b65032981a52": "Ahorro por caché",
   "387a1caf905f3f0f": "Iniciando",
-  "387b086a24a2314d": [["value"], " · por velocidad"],
   "387cb3e45d5d8a0c": "Ver revisores en el proveedor",
   "38913777e08a3d12": "Puede que sea anterior a las ejecuciones que este servidor aún muestra.",
   "3891abbe6d922b98": "Desvincular del hilo",
@@ -5680,7 +5676,6 @@
     ]
   ],
   "67a361bd7daa857e": "rama",
-  "67a91b78aa2d823e": [["used"], " del límite semanal usado"],
   "67addbaea3b64653": ["¿Quitar el checkout \"", ["label"], "\"?"],
   "67b15904fced4288": [
     [
@@ -6329,7 +6324,6 @@
   "70fa821e7d835c51": "Créditos de restablecimiento",
   "710b4429b8e77959": "Estás sin conexión",
   "712008dc3d24f18f": "Este hilo aún no tiene worktrees de repositorio.",
-  "713e62905a105d79": "Rápido",
   "7143e444132a8d5a": [
     [
       "status",
@@ -6823,7 +6817,6 @@
   "78f24f0bffc911e5": [["organization"], " limita los hilos a Supervisado."],
   "78f92f77b25e0470": "No se pudo cargar el PDF",
   "790f22fda326432d": "El enlace solo se puede usar una vez y caduca en 24 horas.",
-  "790f7b937dde295a": ["del límite ", ["value"], " ", ["value2"], " · estimación"],
   "792ceb7d959184e5": "Renombrar",
   "79439ef13d052933": "Cola en pausa",
   "794853f6ca41f68e": "Falló un paso",
@@ -7531,7 +7524,6 @@
   "84ec642b2291157b": "Actualizar un proyecto",
   "84efc629c189806a": [["project"], ", te necesita"],
   "84f1da06fe6a969e": "Open VSX devolvió una respuesta de búsqueda ilegible.",
-  "84f46bbfb6d142e3": "Entrada",
   "84f4cf2931251360": "Envía comentarios para rechazar esta solicitud",
   "84f52e0e6608a31c": ["El próximo envío conserva los ", ["tokens"], " tokens del historial"],
   "84faa07c741d3c96": ["Esperando ", ["count"], " de ", ["total"], " hilos"],
@@ -10019,7 +10011,6 @@
       "v": "v"
     }
   ],
-  "a8329fced97b4854": "Uso por tipo",
   "a8522353343a1b62": "Olvidar un entorno vinculado",
   "a856c8aadc52ce1a": "No hay tareas en este proyecto.",
   "a87c05459518cd4a": "Aún hay un mensaje pendiente de envío en este dispositivo. Envíalo o descártalo primero.",
@@ -10410,7 +10401,6 @@
   "af67486ef9577b7b": "Esta tarea se ejecutaba antes más de una vez por minuto. Para guardar se requiere un intervalo de al menos 1 minuto.",
   "af6e26f55b8534f4": ["Asegúrate de que T3 Code se está ejecutando en ", ["host"], "."],
   "af6e57d78920b33c": "Los mensajes del chat, los encabezados y el texto se escalan con este tamaño y tipografía.",
-  "af73671842fc8949": [["used"], " de ", ["limit"], " semanal (estimación)"],
   "af8f2a96e9672196": [["error"], " Guarda el ZIP para abrirlo en otra app."],
   "afb937fdab286709": [["label"], " en ", ["elapsed"]],
   "afbadb4e8f9cf280": "Termina de iniciar sesión en OpenRouter y luego vuelve aquí.",
@@ -10680,7 +10670,6 @@
     " que ya tenga la sesión iniciada en este servidor."
   ],
   "b44af9ec1c794684": "No se pudieron leer los límites.",
-  "b451c62a2d45932a": "Ultrarrápida",
   "b457763e63509c34": ["Elige hasta cuándo posponer ", ["title"]],
   "b45e82f739d3d83f": "Configuración del worktree",
   "b45e9badadee2740": [
@@ -11342,7 +11331,6 @@
       }
     ]
   ],
-  "c0584acb69bf38dc": [["used"], " de ", ["limit"], " semanal"],
   "c06519791743846f": "Cargando repositorios…",
   "c06689520944338f": "Revisar archivos",
   "c067130b3f0daf9d": ["Olvidar ", ["title"]],
@@ -12353,7 +12341,6 @@
   "d1b6ae22b856c2b1": "programación",
   "d1bc613329880d96": ["Rama, ", ["summary"]],
   "d1c32e217a2344a5": "Escaneando las transcripciones de los proveedores…",
-  "d1d1a52cef61e4ec": "Estándar",
   "d1d4186f433d5161": "No se pudo restaurar el pospuesto",
   "d1df54e97a50d299": [["scope"], ": permitido"],
   "d1e6755c9ba29266": [
@@ -12547,7 +12534,6 @@
       }
     ]
   ],
-  "d5ae2c67950f7dcb": "Sin uso de Claude Code ni Codex",
   "d5b0e09ba936e07b": "En curso",
   "d5bd9f385954e282": [
     [
@@ -13759,6 +13745,10 @@
   "e83195b8efce45d6": "El chat lateral ya no está disponible.",
   "e8390228d598643b": "Leer en voz alta",
   "e85a1e835fbf0a56": "No hay límite semanal con el que comparar",
+  "8823f71d8b52e0a1": "No budget set",
+  "7981a3843d9eb1c7": [["cost"], " API estimate"],
+  "cf7a8df79e884e15": [["left"], " of ", ["limit"], " weekly left (estimate)"],
+  "378d0c815615e1e4": [["left"], " of ", ["limit"], " weekly left"],
   "e86433b0366d0b28": "Detalles",
   "e86e515f1ecc08b7": "Esta sesión del entorno fue revocada. Empareja este dispositivo de nuevo para restaurar el acceso.",
   "e881e0167d419c25": [["title"], " (seleccionado)"],

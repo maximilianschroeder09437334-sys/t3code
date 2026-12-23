@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Fixed instants keep window and bucket assertions deterministic.
-import type { ServerProviderUsageWindow, UsageProviderKind } from "@t3tools/contracts";
+import { type ServerProviderUsageWindow, UsageProviderKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -10,9 +10,7 @@ import {
   dailyCostPeriods,
   detectPlan,
   estimateProviderLimits,
-  formatLimitShare,
   hourlyCostPeriods,
-  limitShare,
   mainLimitWindow,
   parseRememberedCalibrations,
   plansMissingOnServer,
@@ -23,6 +21,7 @@ import {
   resolveRate,
   sessionLimitAbsenceVerified,
   SUBSCRIPTION_PLANS,
+  usageTabScope,
   zonedDayStartMs,
   type CostHistory,
   type LimitObservation,
@@ -565,23 +564,26 @@ describe("remembered calibrations", () => {
   });
 });
 
-describe("limitShare", () => {
-  it("converts API cost to a share of the window", () => {
-    const rate = { basis: "public" as const, usdPerWindow: 1600 };
-    expect(limitShare(480, rate)).toBeCloseTo(0.3);
-    expect(limitShare(10, { basis: "noLimit", usdPerWindow: null })).toBeNull();
-    expect(limitShare(10, { basis: "unknown", usdPerWindow: null })).toBeNull();
-    expect(formatLimitShare(0.3)).toBe("30%");
-    expect(formatLimitShare(0.034)).toBe("3.4%");
-    expect(formatLimitShare(0.0004)).toBe("<0.1%");
-    expect(formatLimitShare(null)).toBe("-");
+describe("usageTabScope", () => {
+  const none = new Set<UsageProviderKind>();
+
+  it("shows cost for Claude Code and Codex in the Usage tab, never a share of a limit", () => {
+    const scope = usageTabScope("share", none);
+    expect(scope.metric).toBe("cost");
+    expect(UsageProviderKind.literals.filter((kind) => !scope.hiddenProviders.has(kind))).toEqual([
+      "claude",
+      "codex",
+    ]);
+    // One set for the same input, so the clients do not merge usage again on every render.
+    expect(usageTabScope("share", none).hiddenProviders).toBe(scope.hiddenProviders);
   });
 
-  it("weights models by API price within one provider", () => {
-    const rate = { basis: "public" as const, usdPerWindow: 700 };
-    const opus = limitShare(210, rate)!;
-    const haiku = limitShare(70, rate)!;
-    expect(opus / haiku).toBeCloseTo(3);
+  it("keeps the provider filter in every tab", () => {
+    const hidden = new Set<UsageProviderKind>(["codex"]);
+    expect(usageTabScope("share", hidden).hiddenProviders.has("codex")).toBe(true);
+    expect(usageTabScope("share", hidden).hiddenProviders.has("claude")).toBe(false);
+    expect(usageTabScope("cost", hidden)).toEqual({ metric: "cost", hiddenProviders: hidden });
+    expect(usageTabScope("tokens", none)).toEqual({ metric: "tokens", hiddenProviders: none });
   });
 });
 

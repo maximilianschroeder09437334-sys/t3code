@@ -10,7 +10,6 @@ import {
   formatTokens,
   formatUsd,
 } from "@t3tools/shared/usageFormat";
-import { formatLimitShare } from "@t3tools/shared/usageEstimate";
 import { formatRelativeHourShort } from "@t3tools/shared/usageFormatCopy";
 import { cn } from "~/lib/utils";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
@@ -22,11 +21,7 @@ const TICK_COUNT = 4;
 const PLOT_TOP = 8;
 const NONE_LOADING: ReadonlySet<UsageProviderKind> = new Set();
 
-/** `share` plots API cost divided by each provider's dollars per 100% of a limit window. */
-export type UsageChartMetric = "tokens" | "cost" | "share";
-/** API-priced USD per 100% of the measured window, per provider. */
-export type ShareRates = ReadonlyMap<UsageProviderKind, number>;
-const NO_RATES: ShareRates = new Map();
+export type UsageChartMetric = "tokens" | "cost";
 
 interface UsageProviderChartProps {
   readonly providers: readonly UsageProviderKind[];
@@ -36,9 +31,6 @@ interface UsageProviderChartProps {
   readonly hours: readonly string[];
   readonly hourly: readonly HourlyTotals[];
   readonly metric: UsageChartMetric;
-  readonly shareRates?: ShareRates | undefined;
-  /** Names the window the share is of, such as "weekly limit". */
-  readonly shareLabel?: string | undefined;
   readonly referenceTime: string | undefined;
   readonly resolution: "day" | "hour";
   readonly timeZone: string;
@@ -62,14 +54,9 @@ function valueFor(
   totals: DailyTotals | HourlyTotals | undefined,
   provider: UsageProviderKind,
   metric: UsageChartMetric,
-  shareRates: ShareRates,
 ): number {
   const entry = totals?.byProvider.get(provider);
   if (entry === undefined) return 0;
-  if (metric === "share") {
-    const rate = shareRates.get(provider);
-    return rate === undefined || rate <= 0 ? 0 : entry.costUsd / rate;
-  }
   return metric === "tokens" ? entry.totalTokens : entry.costUsd;
 }
 
@@ -77,13 +64,12 @@ function buildPeriodColumns(
   periods: readonly string[],
   byPeriod: ReadonlyMap<string, DailyTotals | HourlyTotals>,
   metric: UsageChartMetric,
-  shareRates: ShareRates = NO_RATES,
 ): readonly DayColumn[] {
   return periods.map((period) => {
     const entry = byPeriod.get(period);
     const bands = PROVIDER_ORDER.map((provider) => ({
       provider,
-      value: valueFor(entry, provider, metric, shareRates),
+      value: valueFor(entry, provider, metric),
     }));
     return { bands, total: bands.reduce((sum, band) => sum + band.value, 0) };
   });
@@ -218,15 +204,10 @@ function buildChart(
   metric: UsageChartMetric,
   providers: readonly UsageProviderKind[],
   loadingProviders: ReadonlySet<UsageProviderKind>,
-  shareRates: ShareRates,
 ) {
-  const columns = buildPeriodColumns(periods, byPeriod, metric, shareRates);
+  const columns = buildPeriodColumns(periods, byPeriod, metric);
   // Labels show whole tokens or whole cents, so finer steps would repeat a label.
-  const scale = chartScale(
-    columns,
-    loadingProviders,
-    metric === "tokens" ? 1 : metric === "share" ? 0.001 : 0.01,
-  );
+  const scale = chartScale(columns, loadingProviders, metric === "tokens" ? 1 : 0.01);
   const stepX = periods.length < 2 ? 0 : VIEW_WIDTH / (periods.length - 1);
   const paths = providers.map((provider) => {
     const slot = PROVIDER_ORDER.indexOf(provider);
@@ -257,7 +238,6 @@ function UsageChartTooltip({
   providers,
   loadingProviders,
   format,
-  showTotal,
 }: {
   readonly tooltipRef: React.Ref<HTMLDivElement>;
   readonly label: string;
@@ -265,7 +245,6 @@ function UsageChartTooltip({
   readonly providers: readonly UsageProviderKind[];
   readonly loadingProviders: ReadonlySet<UsageProviderKind>;
   readonly format: (value: number) => string;
-  readonly showTotal: boolean;
 }) {
   const partial = providers.some((provider) => loadingProviders.has(provider));
   return (
@@ -301,18 +280,14 @@ function UsageChartTooltip({
           </div>
         );
       })}
-      {showTotal ? (
-        <div className="mt-1 flex items-center justify-between gap-3 border-t border-border pt-1">
-          <span className="text-muted-foreground">
-            <T>Total</T>
-          </span>
-          <span
-            className={cn("tabular-nums", partial ? "text-muted-foreground" : "text-foreground")}
-          >
-            {format(column?.total ?? 0)}
-          </span>
-        </div>
-      ) : null}
+      <div className="mt-1 flex items-center justify-between gap-3 border-t border-border pt-1">
+        <span className="text-muted-foreground">
+          <T>Total</T>
+        </span>
+        <span className={cn("tabular-nums", partial ? "text-muted-foreground" : "text-foreground")}>
+          {format(column?.total ?? 0)}
+        </span>
+      </div>
     </div>
   );
 }
@@ -324,7 +299,6 @@ function UsageChartPlot({
   providers,
   loadingProviders,
   format,
-  showTotal,
   formatTooltipPeriod,
   children,
 }: {
@@ -334,7 +308,6 @@ function UsageChartPlot({
   readonly providers: readonly UsageProviderKind[];
   readonly loadingProviders: ReadonlySet<UsageProviderKind>;
   readonly format: (value: number) => string;
-  readonly showTotal: boolean;
   readonly formatTooltipPeriod: (period: string) => string;
   readonly children: React.ReactNode;
 }) {
@@ -438,7 +411,6 @@ function UsageChartPlot({
           providers={providers}
           loadingProviders={loadingProviders}
           format={format}
-          showTotal={showTotal}
         />
       )}
     </div>
@@ -453,8 +425,6 @@ export function UsageProviderChart({
   hours,
   hourly,
   metric,
-  shareRates = NO_RATES,
-  shareLabel = "limit",
   referenceTime,
   resolution,
   timeZone,
@@ -474,20 +444,13 @@ export function UsageProviderChart({
     metric,
     providers,
     loadingProviders,
-    shareRates,
   );
 
   const toY = (value: number) => valueToY(value, scale.max);
   const seriesClassName = (loading: boolean) =>
     cn("transition-opacity", loading && "opacity-40 delay-150");
   const format = (value: number) =>
-    metric === "tokens"
-      ? formatTokens(value, locale)
-      : metric === "share"
-        ? formatLimitShare(value)
-        : formatUsd(value, locale);
-  // Shares of different providers' pools do not add up, so a share chart has no total.
-  const showTotal = metric !== "share";
+    metric === "tokens" ? formatTokens(value, locale) : formatUsd(value, locale);
   const formatPeriod = (period: string) =>
     resolution === "hour"
       ? formatHourShort(period, timeZone, hour12, locale)
@@ -521,7 +484,6 @@ export function UsageProviderChart({
           providers={providers}
           loadingProviders={loadingProviders}
           format={format}
-          showTotal={showTotal}
           formatTooltipPeriod={formatTooltipPeriod}
         >
           {scale.ticks.map((tick) => {
@@ -586,17 +548,13 @@ export function UsageProviderChart({
       <div className="sr-only">
         <table>
           <caption>
-            {metric === "share"
-              ? resolution === "hour"
-                ? gt`Hourly estimated share of ${{ shareLabel }} by provider`
-                : gt`Daily estimated share of ${{ shareLabel }} by provider`
-              : resolution === "hour"
-                ? metric === "tokens"
-                  ? gt`Hourly processed tokens by provider`
-                  : gt`Hourly cost by provider`
-                : metric === "tokens"
-                  ? gt`Daily processed tokens by provider`
-                  : gt`Daily cost by provider`}
+            {resolution === "hour"
+              ? metric === "tokens"
+                ? gt`Hourly processed tokens by provider`
+                : gt`Hourly cost by provider`
+              : metric === "tokens"
+                ? gt`Daily processed tokens by provider`
+                : gt`Daily cost by provider`}
           </caption>
           <thead>
             <tr>
@@ -606,7 +564,7 @@ export function UsageProviderChart({
                   {PROVIDER_PRESENTATION[provider].label}
                 </th>
               ))}
-              {showTotal && providers.length > 1 ? (
+              {providers.length > 1 ? (
                 <th scope="col">
                   <T>Total</T>
                 </th>
@@ -624,7 +582,7 @@ export function UsageProviderChart({
                       {format(column?.bands.find((band) => band.provider === provider)?.value ?? 0)}
                     </td>
                   ))}
-                  {showTotal && providers.length > 1 ? <td>{format(column?.total ?? 0)}</td> : null}
+                  {providers.length > 1 ? <td>{format(column?.total ?? 0)}</td> : null}
                 </tr>
               );
             })}
