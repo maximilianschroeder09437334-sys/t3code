@@ -10,6 +10,7 @@ import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -224,6 +225,20 @@ function shell(
 type Message = Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>;
 const kindOf = (message: Message) => message.commandId.split(":")[3];
 
+const CLIENT: RequestInit = {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    client_name: "Dry run",
+    redirect_uris: ["http://localhost/callback"],
+    grant_types: ["authorization_code", "refresh_token"],
+    token_endpoint_auth_method: "none",
+  }),
+};
+const statusOf = async (url: string, init?: RequestInit) =>
+  // oxlint-disable-next-line effecttsgo/global-fetch -- plain requests to a separate server process, outside any Effect.
+  (await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) })).status;
+
 /** Files written by the out-of-process watchdog and server are the milestones here. */
 const waitFor = <T>(probe: () => T | undefined | false, seconds: number, what: string) =>
   Effect.promise(() =>
@@ -233,7 +248,9 @@ const waitFor = <T>(probe: () => T | undefined | false, seconds: number, what: s
   ).pipe(Effect.map(() => probe() as T));
 
 /** One isolated world: temp base dir, fake install, fake installers, store, fake threads. */
-const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall") {
+const world = Effect.fn("dryRun.world")(function* (
+  kind: "ok" | "fail" | "stall" | "late" | "claimed",
+) {
   const tmp = NodeFS.realpathSync.native(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-dry-run-")),
   );
@@ -294,7 +311,36 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
   );
   const db = NodePath.join(dirs.base, "userdata", "statev2.sqlite");
   NodeFS.mkdirSync(NodePath.dirname(db), { recursive: true });
-  NodeFS.writeFileSync(db, ""); // an empty SQLite database; the real server migrates it
+  /** Rows of a table that T3 does not know: what was in the database at some moment. */
+  const database = <T>(use: (open: NodeSqlite.DatabaseSync) => T) => {
+    const open = new NodeSqlite.DatabaseSync(db, { timeout: 10_000 });
+    try {
+      return use(open);
+    } finally {
+      open.close();
+    }
+  };
+  const addRow = (text: string) =>
+    void database((open) => open.prepare("INSERT INTO dry_run_rows VALUES (?)").run(text));
+  const rows = () =>
+    database((open) =>
+      open
+        .prepare("SELECT text FROM dry_run_rows ORDER BY rowid")
+        .all()
+        .map((row) => row.text),
+    );
+  const tables = () =>
+    database((open) =>
+      open
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((row) => row.name),
+    );
+  // Nothing of T3's own is in it; the real server migrates it.
+  database((open) =>
+    open.exec("PRAGMA journal_mode = WAL; CREATE TABLE dry_run_rows (text TEXT NOT NULL)"),
+  );
+  addRow("long before the update");
   const servers: Array<NodeChildProcess.ChildProcess> = [];
   const runtimeFile = NodePath.join(NodePath.dirname(db), "server-runtime.json");
   const oldServerScript = NodePath.join(dirs.fakes, "apps", "server", "dist", "bin.mjs");
@@ -325,13 +371,13 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
   });
   const oldApp = launch(["-e", "setInterval(() => {}, 60_000)"]);
   const oldBackend = yield* startOldServer();
-  /** Freezes or thaws the real watchdog (its PowerShell process) of one update. */
-  const watchdogProcess = (id: string, action: "Suspend" | "Resume") => {
+  /** Freezes or thaws the one process that `ids`, a PowerShell expression, finds. */
+  const freeze = (ids: string, action: "Suspend" | "Resume") => {
     const script = [
       "$ErrorActionPreference = 'Stop'",
       `Add-Type -Name P -Namespace DryRun -MemberDefinition '[DllImport("ntdll.dll")] public static extern int Nt${action}Process(IntPtr h);'`,
-      `$ids = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'powershell.exe' -and $_.CommandLine -like '*${id}*plan.json*' } | ForEach-Object { $_.ProcessId })`,
-      `if ($ids.Count -ne 1) { throw "expected one watchdog for ${id}, found $($ids.Count)" }`,
+      `$ids = @(${ids})`,
+      `if ($ids.Count -ne 1) { throw "expected one process, found $($ids.Count)" }`,
       `$code = [DryRun.P]::Nt${action}Process((Get-Process -Id $ids[0]).Handle)`,
       `if ($code -ne 0) { throw "Nt${action}Process returned $code" }`,
     ].join("\n");
@@ -347,6 +393,12 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     );
     if (done.status !== 0) throw new Error(done.stderr || done.stdout);
   };
+  /** The real watchdog (its PowerShell process) of one update. */
+  const watchdogProcess = (id: string, action: "Suspend" | "Resume") =>
+    freeze(
+      `Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'powershell.exe' -and $_.CommandLine -like '*${id}*plan.json*' } | ForEach-Object { $_.ProcessId }`,
+      action,
+    );
 
   const shells = new Map<ThreadId, OrchestrationV2ThreadShell>([
     [ISSUER, shell(ISSUER, { activeRunId: RunId.make("run-issuer") })],
@@ -539,6 +591,8 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
       T3CODE_SAFE_UPDATE_POLL_SECONDS: "1",
       T3CODE_SAFE_UPDATE_PICKUP_MINUTES: "1",
       T3CODE_SAFE_UPDATE_VERDICT_WAIT_MINUTES: "3",
+      // "claimed": this server may take the decision 60 s (240 - 180) after the relaunch, not 12 min.
+      ...(kind === "claimed" ? { T3CODE_SAFE_UPDATE_ACK_TIMEOUT_SECONDS: "-180" } : {}),
     });
     const log = NodeFS.openSync(NodePath.join(tmp, "real-server.log"), "a");
     // The watchdog only trusts a server that runs from the install, as Electron's does.
@@ -564,6 +618,11 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     servers.push(child);
     return child;
   });
+  const origin = () => readJson<{ origin: string }>(runtimeFile)?.origin ?? "";
+  /** HTTP status of a request that writes the database: the registration of an MCP client. */
+  const register = () => Effect.promise(() => statusOf(`${origin()}/oauth/mcp/register`, CLIENT));
+  /** HTTP status of a request that only reads. */
+  const read = () => Effect.promise(() => statusOf(`${origin()}/.well-known/t3/environment`));
 
   return {
     dirs,
@@ -580,6 +639,14 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     oldApp,
     oldBackend,
     watchdogProcess,
+    freeze,
+    addRow,
+    rows,
+    tables,
+    register,
+    read,
+    rollbackClaim: (id: string) =>
+      readJson<{ by: string }>(NodePath.join(files(id).dir, "rollback.claim")),
     closeClaim: (id: string) =>
       readJson<{ by: string }>(NodePath.join(files(id).dir, "close.claim")),
     taskIds,
@@ -690,6 +757,8 @@ it.live.skipIf(!ENABLED)(
         "the real server's ack",
       );
       expect(ack).toEqual({ id, serverVersion: TARGET });
+      expect(yield* w.register()).toBe(503);
+      expect(yield* w.read()).toBe(200);
       const done = yield* waitFor(
         () => (w.status(id)?.phase === "done" ? w.status(id) : undefined),
         120,
@@ -708,6 +777,8 @@ it.live.skipIf(!ENABLED)(
       expect(final.phase).toBe("done");
       expect(final.outcome?.result).toBe("installed");
       expect(final.pickup?.pickedUp).toEqual([]);
+      expect(yield* w.register()).toBe(201);
+      expect(w.rollbackClaim(id)).toBeUndefined();
       const log = NodeFS.readFileSync(w.files(id).log, "utf8");
       expect(log).toContain("rollback store");
       expect(log).toContain(`removed task T3CodeSafeUpdate-${id}`);
@@ -809,4 +880,109 @@ it.live.skipIf(!ENABLED)(
       expect(w.history()).toBe("");
     }).pipe(Effect.provide(NodeServices.layer)),
   15 * 60_000,
+);
+
+/** Installed, the real new server runs and has acknowledged, and the watchdog still checks it. */
+const untilAcknowledged = Effect.fn("dryRun.untilAcknowledged")(function* (w: World, old: Server) {
+  // Written after the watchdog's first copy of the database, so only the save point has it.
+  const id = yield* throughGo(w, old, () => w.addRow("right before the close"));
+  yield* waitFor(() => w.status(id)?.phase === "health_check", 240, "health_check");
+  expect(w.installedVersion()).toBe(TARGET);
+  const server = yield* w.startRealServer();
+  yield* waitFor(() => readJson(w.files(id).ack), 120, "the real server's ack");
+  return { id, server };
+});
+
+it.live.skipIf(!ENABLED)(
+  "a new server that hangs after its ack is rolled back late: it took no work, and the old rows are back",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world("late");
+      const old = yield* w.boot(FROM);
+      const { id, server } = yield* untilAcknowledged(w, old);
+
+      // The new version has migrated the database and takes no work while it can be rolled back.
+      expect(w.tables()).toContain("orchestration_events");
+      expect(yield* w.register()).toBe(503);
+      expect(yield* w.read()).toBe(200);
+      expect(w.status(id)?.outcome).toBe("pending");
+      w.addRow("written by the new version");
+      w.freeze(String(server.pid), "Suspend");
+
+      yield* waitFor(
+        () => NodeFS.readFileSync(w.files(id).log, "utf8").split("relaunch ").length > 2,
+        420,
+        "the relaunch after the rollback",
+      );
+      expect(w.rollbackClaim(id)?.by).toBe("watchdog");
+      expect(server.exitCode ?? server.signalCode).not.toBeNull();
+      yield* w.startOldServer();
+      const done = yield* waitFor(
+        () => (w.status(id)?.phase === "done" ? w.status(id) : undefined),
+        300,
+        "the rollback verdict",
+      );
+      expect(done.outcome).toBe("rolled_back");
+      expect(done.message).toContain(`${TARGET} acknowledged, but its server runs but does not`);
+      expect(w.installedVersion()).toBe(FROM);
+      expect(w.history()).toBe(`${TARGET}\r\n${FROM}\r\n`);
+      // Exactly the database the old version left: its rows, nothing of the new version.
+      expect(w.rows()).toEqual(["long before the update", "right before the close"]);
+      expect(w.tables()).toEqual(["dry_run_rows"]);
+
+      // The new version's server wrote the journal last; the old one goes on from there.
+      const sentBefore = w.sent.length;
+      const restarted = yield* w.boot(FROM);
+      expect(yield* restarted.service.step).toEqual(Option.some("resuming"));
+      const continued = w.sent.slice(sentBefore).filter((m) => kindOf(m) === "continue");
+      expect(continued.map((m) => m.threadId).toSorted()).toEqual([ISSUER, A].toSorted());
+      const alert = continued.find((m) => m.threadId === ISSUER);
+      expect(alert?.notification?.outcome).toBe("failed");
+      expect(alert?.text).toContain("rolled back");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  20 * 60_000,
+);
+
+it.live.skipIf(!ENABLED)(
+  "a new server that waited too long takes the decision: a late watchdog erases nothing",
+  () =>
+    Effect.gen(function* () {
+      const w = yield* world("claimed");
+      const old = yield* w.boot(FROM);
+      const { id, server } = yield* untilAcknowledged(w, old);
+      w.watchdogProcess(id, "Suspend");
+      expect(w.status(id)?.outcome).toBe("pending");
+
+      // Nobody gives a verdict: the server claims the decision and takes work again.
+      yield* waitFor(() => w.rollbackClaim(id)?.by === "server", 180, "the server's claim");
+      yield* w.register().pipe(
+        Effect.repeat({
+          // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- the server is a real process; this polls for its first accepted write.
+          schedule: Schedule.spaced("1 second"),
+          until: (status) => status === 201,
+        }),
+        Effect.timeout("30 seconds"),
+      );
+      w.addRow("work of the new version");
+
+      // Now the server dies and the watchdog wakes up: it wants to roll back and must not.
+      server.kill("SIGKILL");
+      w.watchdogProcess(id, "Resume");
+      const done = yield* waitFor(
+        () => (w.status(id)?.phase === "done" ? w.status(id) : undefined),
+        300,
+        "the late watchdog's verdict",
+      );
+      expect(done.outcome).toBe("failed");
+      expect(done.message).toContain("Nothing was rolled back, because its server has stopped");
+      expect(w.installedVersion()).toBe(TARGET);
+      expect(w.history()).toBe(`${TARGET}\r\n`);
+      expect(w.rows()).toEqual([
+        "long before the update",
+        "right before the close",
+        "work of the new version",
+      ]);
+      expect(w.tables()).toContain("orchestration_events");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  20 * 60_000,
 );
