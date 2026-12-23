@@ -16,7 +16,7 @@ describe("isTransportConnectionErrorMessage", () => {
     // UPDATE_UNCONFIRMED_PHONE_MESSAGE in apps/server/src/orchestration-v2/DispatchHold.ts.
     expect(
       isTransportConnectionErrorMessage(
-        "T3 Code was just updated and is still being checked. Try again in about half a minute; until then it is not connected.",
+        "T3 Code was just updated and is still being checked. Try again later; until then it is not connected.",
       ),
     ).toBe(true);
   });

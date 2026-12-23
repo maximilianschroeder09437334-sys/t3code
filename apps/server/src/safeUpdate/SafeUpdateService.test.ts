@@ -22,8 +22,10 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -536,6 +538,17 @@ const gaveUp = (intent: Record<string, unknown>) => {
 /** Whether T3, started again in this version, refuses commands. */
 const refuses = (h: Harness, version: string) =>
   h.boot(version).pipe(Effect.flatMap(({ service }) => service.holdForVerdict));
+
+/** Why T3 says in its log that it is still refusing, one entry per line. */
+const loggedReasons = Effect.gen(function* () {
+  const reasons = yield* Queue.unbounded<unknown>();
+  const logger = Logger.make(({ message }) => {
+    const [text, details] = Array.isArray(message) ? message : [message];
+    if (text === "safe update: still refusing commands")
+      Queue.offerUnsafe(reasons, (details as { readonly reason: string }).reason);
+  });
+  return { reasons, layer: Logger.layer([logger], { mergeWithExisting: false }) };
+});
 
 const parseIntent = (text: string) => JSON.parse(text) as Intent.SafeUpdateIntent;
 
@@ -1685,6 +1698,41 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* third.service.holdForVerdict).toBe(true);
         yield* whileClockRuns(third.service.awaitVerdict);
         yield* third.service.admitCommand;
+      }),
+    );
+
+    it.effect("logs once a minute why it still refuses", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId } = yield* restartUnconfirmed(h);
+        const { reasons, layer } = yield* loggedReasons;
+        const patient = yield* h.boot(TARGET, { ackTimeoutSeconds: 1_000_000 });
+        const from = DateTime.toEpochMillis(yield* DateTime.now);
+        expect(yield* patient.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+        expect(yield* whileClockRuns(Queue.take(reasons))).toBe("watchdog's turn");
+        const waited = DateTime.toEpochMillis(yield* DateTime.now) - from;
+        expect(waited).toBeGreaterThanOrEqual(59_000);
+
+        // The claim cannot be written: T3 opens after 241 tries, one a second.
+        const failing = yield* loggedReasons;
+        const { service } = yield* h.boot(TARGET, { ackTimeoutSeconds: 1 });
+        yield* h.dropFolder(intentId);
+        yield* TestClock.adjust(Duration.minutes(5));
+        expect(yield* service.holdForVerdict.pipe(Effect.provide(failing.layer))).toBe(true);
+        yield* whileClockRuns(service.awaitVerdict);
+        expect(yield* Queue.clear(failing.reasons)).toEqual(Array(3).fill("claim failing"));
+      }),
+    );
+
+    it.effect.skipIf(!WINDOWS)("logs that a live watchdog holds the claim", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        const watchdog = yield* pausedWatchdog;
+        expect(yield* watchdog.claim(yield* h.claimFile(intentId))).toBe(true);
+        const { reasons, layer } = yield* loggedReasons;
+        expect(yield* second.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+        expect(yield* whileClockRuns(Queue.take(reasons))).toBe("claim held");
       }),
     );
 
