@@ -23,6 +23,7 @@ import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import { agentApprovalAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { admitWrite } from "../orchestration-v2/DispatchHold.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
@@ -206,7 +207,8 @@ export const layerWithLinkState = <E = never>(
             yield* noStore;
             const { decision } = payload;
             if (decision._tag === "deny") return { redirectTo: oauth.deny(resolved) };
-            return yield* oauth.approve({ request, authorization: resolved, decision }).pipe(
+            return yield* admitWrite.pipe(
+              Effect.andThen(oauth.approve({ request, authorization: resolved, decision })),
               Effect.map((redirectTo) => ({ redirectTo })),
               Effect.mapError((error) => new AuthMcpApprovalError({ message: error.message })),
             );

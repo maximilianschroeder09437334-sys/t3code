@@ -42,6 +42,7 @@ import * as SessionStore from "./SessionStore.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
+import { admitWrite, unconfirmedUpdateIn } from "../orchestration-v2/DispatchHold.ts";
 import { requestUrl } from "../requestUrl.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
@@ -210,6 +211,7 @@ export const failEnvironmentInternal =
         cause: error,
       });
     }
+    detail ??= unconfirmedUpdateIn(error)?.message;
     return yield* new EnvironmentInternalError({
       code: "internal_error",
       reason,
@@ -255,6 +257,15 @@ export const requireEnvironmentScope = Effect.fn("environment.auth.requireScope"
   }
   return session;
 });
+
+/** Pairing links, paired clients and trusted devices live only in the database. */
+const requireAccessChange = requireEnvironmentScope(AuthAccessWriteScope).pipe(
+  Effect.tap(() =>
+    admitWrite.pipe(
+      Effect.catch((error) => failEnvironmentInternal("internal_error", undefined, error.message)),
+    ),
+  ),
+);
 
 export const layerAuthenticatedAuth = Layer.effect(
   EnvironmentAuthenticatedAuth,
@@ -512,7 +523,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.pairingCredential")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
-            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const session = yield* requireAccessChange;
             const delegatedScopes = args.payload.access
               ? mcpClientScopes(args.payload.access)
               : (args.payload.scopes ?? AuthStandardClientScopes);
@@ -559,7 +570,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.revokePairingLink")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
-            yield* requireEnvironmentScope(AuthAccessWriteScope);
+            yield* requireAccessChange;
             const revoked = yield* serverAuth.revokePairingLink(args.payload.id);
             return { revoked };
           },
@@ -573,7 +584,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.revokeClient")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
-            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const session = yield* requireAccessChange;
             const revoked = yield* serverAuth.revokeClientSession(
               session.sessionId,
               args.payload.sessionId,
@@ -594,7 +605,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.approveConnectDevice")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
-            yield* requireEnvironmentScope(AuthAccessWriteScope);
+            yield* requireAccessChange;
             const approved = yield* serverAuth.approveConnectDevice(args.payload.pairingLinkId);
             return { approved };
           },
@@ -608,7 +619,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.revokeConnectDevice")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
-            yield* requireEnvironmentScope(AuthAccessWriteScope);
+            yield* requireAccessChange;
             const revoked = yield* serverAuth.revokeConnectDevice(args.payload.proofKeyThumbprint);
             return { revoked };
           },
@@ -622,7 +633,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.revokeOtherClients")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
-            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const session = yield* requireAccessChange;
             const revokedCount = yield* serverAuth.revokeOtherClientSessions(session.sessionId);
             return { revokedCount };
           },

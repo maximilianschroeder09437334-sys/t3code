@@ -21108,6 +21108,8 @@
   "d9bb5198dee0cfb9": "Leerzeichenänderungen ausblenden",
   "d9bbb9ad8b910a4f": "Deine nächste Nachricht startet den Agenten neu. Diese Unterhaltung bleibt erhalten.",
   "d9c5d3ae6fcaebdd": "Es wurde kein Grund aufgezeichnet. Die Details stehen im Update-Protokoll.",
+  "07d565ccc97bb7ce": ["Update abgebrochen, weiterhin auf ", ["version"], ": nichts verloren"],
+  "8d83b4cec355fa0f": "T3 lief mit der vorherigen Version weiter.",
   "d9d03bb9f1e156ab": [["label"], " Konto"],
   "d9d8a9c7240fe119": ["Hinweise aktiviert für ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " von ", ["total"], " warten auf Aktion"],

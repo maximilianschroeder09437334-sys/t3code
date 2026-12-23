@@ -14,6 +14,7 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   AuthSessionId,
@@ -111,6 +112,9 @@ import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
+import { UpdateUnconfirmedError } from "./orchestration-v2/DispatchHold.ts";
+import * as RequestAdmission from "./safeUpdate/requestAdmission.ts";
+import { makeUnconfirmedUpdate } from "./safeUpdate/SafeUpdateService.testkit.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
@@ -1665,72 +1669,121 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
+/** Serves a socket route on a free local port and opens one connection to it. */
+const openWsRoute = Effect.fnUntraced(function* <E>(input: {
+  readonly subject: string;
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly route: ReturnType<typeof Ws.makeWsRoute<E, never>>;
+}) {
+  const services = Layer.mergeAll(
+    overrideService(EnvironmentAuth.EnvironmentAuth, {
+      authenticateWebSocketUpgrade: () =>
+        Effect.succeed({
+          sessionId: AuthSessionId.make("compression-test"),
+          subject: input.subject,
+          method: "bearer-access-token",
+          scopes: [...input.scopes],
+        }),
+    }),
+    overrideService(SessionStore.SessionStore, {
+      markConnected: () => Effect.void,
+      markDisconnected: () => Effect.void,
+      awaitInvalidation: () => Effect.never,
+    }),
+    AnalyticsService.layer.pipe(
+      Layer.provide(
+        ManagedPolicy.layerTest({
+          schemaVersion: 1,
+          organization: "Test",
+          limits: { telemetry: false },
+        }),
+      ),
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  ).pipe(Layer.provide(Layer.fresh(layerConfigSources)));
+  const context = yield* Layer.build(
+    HttpRouter.serve(input.route, { disableListenLog: true }).pipe(
+      Layer.provideMerge(
+        NodeHttpServer.layer(NodeHttp.createServer, {
+          host: "127.0.0.1",
+          port: 0,
+          websocket: { perMessageDeflate: true },
+        }),
+      ),
+      Layer.provide(services),
+    ),
+  );
+  const server = Context.get(context, HttpServer.HttpServer);
+  const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+  const socket = yield* Effect.acquireRelease(
+    Effect.sync(
+      () =>
+        new WebSocket(
+          `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+          {
+            origin: "t3code://app",
+          },
+        ),
+    ),
+    (socket) => Effect.sync(() => socket.terminate()),
+  );
+  yield* Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        socket.once("open", resolve);
+        socket.once("error", reject);
+      }),
+  );
+  return socket;
+});
+
 it.live.each([
   { subject: "desktop-bootstrap", extensions: "" },
   { subject: "one-time-token", extensions: "permessage-deflate" },
 ])("negotiates compression for $subject sessions", ({ subject, extensions }) =>
   Effect.gen(function* () {
-    const services = Layer.mergeAll(
-      overrideService(EnvironmentAuth.EnvironmentAuth, {
-        authenticateWebSocketUpgrade: () =>
-          Effect.succeed({
-            sessionId: AuthSessionId.make("compression-test"),
-            subject,
-            method: "bearer-access-token",
-            scopes: [],
-          }),
-      }),
-      overrideService(SessionStore.SessionStore, {
-        markConnected: () => Effect.void,
-        markDisconnected: () => Effect.void,
-        awaitInvalidation: () => Effect.never,
-      }),
-      AnalyticsService.layer.pipe(
-        Layer.provide(
-          ManagedPolicy.layerTest({
-            schemaVersion: 1,
-            organization: "Test",
-            limits: { telemetry: false },
-          }),
-        ),
-        Layer.provide(FetchHttpClient.layer),
-      ),
-    ).pipe(Layer.provide(Layer.fresh(layerConfigSources)));
-    const route = Ws.makeWsRoute(() => RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS));
-    const context = yield* Layer.build(
-      HttpRouter.serve(route, { disableListenLog: true }).pipe(
-        Layer.provideMerge(
-          NodeHttpServer.layer(NodeHttp.createServer, {
-            host: "127.0.0.1",
-            port: 0,
-            websocket: { perMessageDeflate: true },
-          }),
-        ),
-        Layer.provide(services),
-      ),
-    );
-    const server = Context.get(context, HttpServer.HttpServer);
-    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
-    const socket = yield* Effect.acquireRelease(
-      Effect.sync(
-        () =>
-          new WebSocket(
-            `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
-            {
-              origin: "t3code://app",
-            },
-          ),
-      ),
-      (socket) => Effect.sync(() => socket.terminate()),
-    );
-    yield* Effect.promise(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          socket.once("open", resolve);
-          socket.once("error", reject);
-        }),
-    );
+    const socket = yield* openWsRoute({
+      subject,
+      scopes: [],
+      route: Ws.makeWsRoute(() => RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS)),
+    });
     assert.equal(socket.extensions, extensions);
+  }).pipe(Effect.scoped),
+);
+
+it.live("a socket opened before an update is confirmed refuses writes until it is", () =>
+  Effect.gen(function* () {
+    const unconfirmed = makeUnconfirmedUpdate();
+    const connected = yield* Deferred.make<Ws.WsConnectionContext["middleware"]>();
+    yield* openWsRoute({
+      subject: "one-time-token",
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      route: Ws.makeWsRoute((connection) =>
+        Deferred.succeed(connected, connection.middleware).pipe(
+          Effect.andThen(RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS)),
+        ),
+      ).pipe(Layer.provide(RequestAdmission.layer), Layer.provide(unconfirmed.layer)),
+    });
+    const group = pickWsRpcs([WS_METHODS.serverProbe, WS_METHODS.threadNotesDelete]);
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(WS_METHODS.serverProbe, () => Effect.succeed({})),
+          group.toLayerHandler(WS_METHODS.threadNotesDelete, (input) =>
+            Effect.succeed({ ...input, deleted: true }),
+          ),
+          yield* Deferred.await(connected),
+        ),
+      ),
+    );
+    const deleteNote = client[WS_METHODS.threadNotesDelete]({
+      threadId: ThreadId.make("thread-1"),
+      requestId: "note-1",
+    });
+    assert.deepEqual(yield* client[WS_METHODS.serverProbe]({}), {});
+    assert.equal((yield* Effect.flip(deleteNote)).message, new UpdateUnconfirmedError({}).message);
+    unconfirmed.update.confirmed = true;
+    assert.isTrue((yield* deleteNote).deleted);
   }).pipe(Effect.scoped),
 );
 

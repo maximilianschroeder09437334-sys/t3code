@@ -1159,11 +1159,13 @@ export const SafeUpdateStatus = Schema.Struct({
 });
 export type SafeUpdateStatus = typeof SafeUpdateStatus.Type;
 
-/** Why the last update did not install, for the Details button of the "Update failed" notice. */
+/** Why the last update did not install, for the notice about it and its Details button. */
 export const SafeUpdateFailure = Schema.Struct({
   targetVersion: TrimmedNonEmptyString,
   /** What the watchdog and the server recorded; may be long and span lines. */
   detail: Schema.String,
+  /** Called off before anything was installed, so nothing was rolled back. Older servers omit it. */
+  cancelled: Schema.optionalKey(Schema.Boolean),
 });
 export type SafeUpdateFailure = typeof SafeUpdateFailure.Type;
 
@@ -1253,7 +1255,7 @@ export const ServerConfig = Schema.Struct({
    * before the server restarted until the new server's first event says otherwise.
    */
   safeUpdate: Schema.optional(SafeUpdateStatus),
-  /** Stream-only like `safeUpdate`: why the last update was rolled back or failed. */
+  /** Stream-only like `safeUpdate`: why the last update was cancelled, rolled back or failed. */
   safeUpdateFailure: Schema.optional(SafeUpdateFailure),
   /** Stream-only and opt-in, like `usageLimitSources`; absent while there is none. */
   hostPressure: Schema.optional(HostPressure),

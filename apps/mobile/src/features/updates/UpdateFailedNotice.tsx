@@ -12,8 +12,8 @@ import { useGT } from "gt-react-native";
 const UPDATE_FAILED_NOTICE_MS = 16_000;
 
 /**
- * After a connected environment comes back on the old version following an update this app saw
- * start, says so once. The line wraps (never one truncated line) and Details shows the reason.
+ * After an update this app saw start was cancelled or rolled back, says so once. The line wraps
+ * (never one truncated line) and Details shows the reason.
  */
 export function UpdateFailedNotice() {
   const gt = useGT();
@@ -21,30 +21,28 @@ export function UpdateFailedNotice() {
   const top = useBarInset() + 8;
   const [failed, setFailed] = useState<{
     readonly environmentId: string;
-    readonly rolledBackTo: string;
+    readonly notice: "cancelled" | "rolled_back";
+    readonly runningVersion: string;
   } | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const watchedTargets = useRef(new Map<string, string>());
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an update this app watched that ends on the old version is a rollback: say so once
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server's report on an update this app watched: say so once
   useEffect(() => {
     for (const environment of environments) {
       const serverVersion = environment.serverConfig?.environment.serverVersion;
       if (environment.connection.phase !== "connected" || serverVersion === undefined) continue;
-      const inFlightTarget = environment.serverConfig?.safeUpdate?.targetVersion ?? null;
-      const decision = decideUpdateFailedNotice({
-        inFlightTarget: watchedTargets.current.get(environment.environmentId) ?? null,
-        updateInFlight: environment.serverConfig?.safeUpdate !== undefined,
+      const { notice, runningVersion, watch } = decideUpdateFailedNotice({
+        watched: watchedTargets.current.get(environment.environmentId) ?? null,
+        inFlightTarget: environment.serverConfig?.safeUpdate?.targetVersion ?? null,
         serverVersion,
+        failure: environment.serverConfig?.safeUpdateFailure,
       });
-      if (inFlightTarget === null) watchedTargets.current.delete(environment.environmentId);
-      else watchedTargets.current.set(environment.environmentId, inFlightTarget);
-      if (decision.show) {
+      if (watch === null) watchedTargets.current.delete(environment.environmentId);
+      else watchedTargets.current.set(environment.environmentId, watch);
+      if (notice !== null) {
         setShowDetails(false);
-        setFailed({
-          environmentId: environment.environmentId,
-          rolledBackTo: decision.rolledBackTo,
-        });
+        setFailed({ environmentId: environment.environmentId, notice, runningVersion });
       }
     }
   }, [environments]);
@@ -70,7 +68,11 @@ export function UpdateFailedNotice() {
       pointerEvents="box-none"
     >
       <Toast
-        message={gt`Update failed, rolled back to ${{ rolledBackTo: failed.rolledBackTo }}: nothing lost`}
+        message={
+          failed.notice === "cancelled"
+            ? gt`Update cancelled, still on ${{ version: failed.runningVersion }}: nothing lost`
+            : gt`Update failed, rolled back to ${{ rolledBackTo: failed.runningVersion }}: nothing lost`
+        }
         description={
           showDetails
             ? detail === undefined || detail === ""
@@ -78,7 +80,7 @@ export function UpdateFailedNotice() {
               : detail
             : gt`T3 kept running the previous version.`
         }
-        tone="danger"
+        tone={failed.notice === "cancelled" ? "warning" : "danger"}
         action={{
           label: showDetails ? gt`Hide details` : gt`Details`,
           onPress: () => setShowDetails((open) => !open),

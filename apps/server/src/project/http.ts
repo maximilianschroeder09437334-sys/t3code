@@ -13,13 +13,17 @@ import {
   requireEnvironmentScope,
 } from "../auth/http.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
+import type { UpdateUnconfirmedError } from "../orchestration-v2/DispatchHold.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
 import * as ProjectService from "./ProjectService.ts";
 import { mutateProjectWithClone } from "./ProjectMutation.ts";
 
 const failProjectMutation = Effect.fn("environment.projects.failMutation")(function* (
-  cause: ProjectService.ProjectServiceError | ServerRuntimeStartup.ServerRuntimeStartupError,
+  cause:
+    | ProjectService.ProjectServiceError
+    | ServerRuntimeStartup.ServerRuntimeStartupError
+    | UpdateUnconfirmedError,
 ) {
   if (cause._tag === "ProjectNotEmptyError") {
     return yield* failEnvironmentInvalidRequest("project_not_empty");

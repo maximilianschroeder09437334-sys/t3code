@@ -21059,6 +21059,8 @@
   "d9bb5198dee0cfb9": "Ocultar alterações de espaço em branco",
   "d9bbb9ad8b910a4f": "Sua próxima mensagem reinicia o agente. Esta conversa é mantida.",
   "d9c5d3ae6fcaebdd": "Nenhum motivo foi registrado. Os detalhes estão no log de atualização.",
+  "07d565ccc97bb7ce": ["Atualização cancelada, ainda em ", ["version"], ": nada foi perdido"],
+  "8d83b4cec355fa0f": "O T3 continuou na versão anterior.",
   "d9d03bb9f1e156ab": ["Conta do ", ["label"]],
   "d9d8a9c7240fe119": ["Alertas ativados para ", ["alerts"], "."],
   "d9d94f6262580527": [["actionRequired"], " de ", ["total"], " aguardando ação"],

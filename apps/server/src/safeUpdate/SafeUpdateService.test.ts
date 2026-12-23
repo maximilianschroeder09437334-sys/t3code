@@ -1,10 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   ProjectId,
@@ -12,10 +14,12 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -25,8 +29,10 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
+import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import * as Intent from "./SafeUpdateIntent.ts";
 import * as SafeUpdateService from "./SafeUpdateService.ts";
@@ -40,6 +46,56 @@ const TARGET = "9.9.9";
 const FROM = "9.9.8";
 const MINUTE = 60_000;
 const limits = SafeUpdateConfig.defaults;
+/** From the launch of the new T3 until its watchdog can no longer start a rollback. */
+const ROLLBACK_WINDOW_SECONDS = limits.ackTimeoutSeconds + 240;
+
+/** Windows PowerShell and its file sharing exist only there. */
+const WINDOWS = HostProcess.Platform.defaultValue() === "win32";
+
+/** Claims a rollback the way t3-update-watchdog.ps1 does: whoever creates the file wins. */
+const CLAIM_PS1 = `
+$held = @()
+while ($file = [Console]::In.ReadLine()) {
+  try {
+    $stream = [IO.File]::Open($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    $bytes = [Text.Encoding]::UTF8.GetBytes('{"by":"watchdog"}')
+    $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true); $held += $stream
+    [Console]::Out.WriteLine('won')
+  } catch { [Console]::Out.WriteLine('lost') }
+}
+`;
+/** A paused watchdog: a real process that keeps every claim it won open until it dies. */
+const pausedWatchdog = Effect.acquireRelease(
+  Effect.sync(() => {
+    const child = NodeChildProcess.spawn(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", CLAIM_PS1],
+      { stdio: ["pipe", "pipe", "inherit"], windowsHide: true },
+    );
+    return {
+      claim: (file: string) =>
+        Effect.callback<boolean>((resume) => {
+          child.stdout.once("data", (answer) =>
+            resume(Effect.succeed(String(answer).startsWith("won"))),
+          );
+          child.stdin.write(`${file}\n`);
+        }),
+      die: Effect.callback<void>((resume) => {
+        if (child.exitCode !== null || child.signalCode !== null) return resume(Effect.void);
+        child.once("exit", () => resume(Effect.void));
+        child.kill();
+      }),
+    };
+  }),
+  ({ die }) => die,
+);
+
+/** The test clock runs on by itself, for a loop that also waits for real files at every look. */
+const whileClockRuns = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.raceFirst(
+    effect,
+    Effect.forever(TestClock.adjust(Duration.seconds(1)).pipe(Effect.andThen(Effect.yieldNow))),
+  );
 
 function shell(
   id: ThreadId,
@@ -113,6 +169,11 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const shells = new Map(initial.map((entry) => [entry.id, entry] as const));
   const sent: Array<Message> = [];
   const launched: Array<SafeUpdateService.WatchdogLaunch> = [];
+  /** What became of the run that a thread's message made; without an entry the message is lost. */
+  const runs = new Map<
+    ThreadId,
+    Pick<OrchestrationV2Run, "status" | "startedAt" | "completedAt">
+  >();
   let launchFails = false;
   // "refused": the turn ended before the steer. "unclear": it failed after it may have landed.
   let steerFails: false | "refused" | "unclear" = false;
@@ -165,6 +226,15 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
         threads: Array.from(shells.values()),
         archivedThreads: [],
       })),
+    getThreadRecords: (threadId) =>
+      Effect.sync(() => {
+        const run = runs.get(threadId);
+        const messages = sent.filter((message) => message.threadId === threadId);
+        return {
+          runs:
+            run === undefined ? [] : messages.map((m) => ({ ...run, userMessageId: m.messageId })),
+        } as never;
+      }),
     getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
     dispatch: (command) =>
       Effect.sync(() => {
@@ -195,6 +265,10 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     }),
   );
   const config = ServerConfig.layerTest(process.cwd(), baseDir);
+  // Built here so its database stays open for as long as the test runs.
+  const outbox = Layer.succeedContext(
+    yield* Layer.build(EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+  );
   const inServer = <A, E>(
     effect: Effect.Effect<A, E, ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path>,
   ) => effect.pipe(Effect.provide(config));
@@ -213,6 +287,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
           host,
           config,
           Layer.succeed(DispatchHold.DispatchHold, hold),
+          outbox,
           Layer.succeed(SafeUpdateConfig.SafeUpdateConfig, {
             ...limits,
             watchdogScript: Option.some(watchdogScript),
@@ -247,6 +322,66 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
         );
       }),
     );
+  /** The watchdog writes the lock before it closes T3 and deletes it when it ends. */
+  const lock = (id: string) =>
+    inServer(Intent.paths()).pipe(
+      Effect.flatMap((files) => fs.writeFileString(files.lock, JSON.stringify({ id, at: "x" }))),
+    );
+  const unlock = inServer(Intent.paths()).pipe(Effect.flatMap((files) => fs.remove(files.lock)));
+  const breakLock = inServer(Intent.paths()).pipe(
+    Effect.flatMap((files) => fs.writeFileString(files.lock, "{ not json")),
+  );
+  const dropRelease = (id: string) =>
+    inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.remove(files.go)));
+  /** A lock from the test clock's start, left by a watchdog that died. */
+  const ageLock = inServer(Intent.paths()).pipe(
+    Effect.flatMap((files) => fs.utimes(files.lock, 0, 0)),
+  );
+  const breakIntent = inServer(Intent.paths()).pipe(
+    Effect.flatMap((files) => fs.writeFileString(files.intent, "{ not json")),
+  );
+  const breakStatus = (id: string) =>
+    inServer(Intent.paths(id)).pipe(
+      Effect.flatMap((files) => fs.writeFileString(files.status, "{ not json")),
+    );
+  /** The claim file, deleted afterwards so that the next case starts without one. */
+  const takeClaim = (id: string) =>
+    inServer(Intent.paths(id)).pipe(
+      Effect.flatMap((files) =>
+        fs.readFileString(files.rollbackClaim).pipe(Effect.tap(fs.remove(files.rollbackClaim))),
+      ),
+      Effect.map((text) => JSON.parse(text) as { id: string; by: string; at: string }),
+    );
+  const claimFile = (id: string) =>
+    inServer(Intent.paths(id)).pipe(Effect.map((files) => files.rollbackClaim));
+  const lookAtClaim = (id: string) => inServer(Intent.rollbackClaim(id));
+  /** Both sides try to claim one new update at once; the watchdog starts `late` file reads later. */
+  const race = (
+    id: string,
+    late: number,
+    watchdogClaims: (file: string) => Effect.Effect<boolean>,
+  ) =>
+    inServer(
+      Effect.gen(function* () {
+        const files = yield* Intent.paths(id);
+        yield* fs.makeDirectory(files.dir, { recursive: true });
+        const [server, watchdogWon] = yield* Effect.all(
+          [
+            Intent.rollbackClaim(id, "now"),
+            Effect.forEach(Array.from({ length: late }), () => fs.exists(files.dir)).pipe(
+              Effect.andThen(watchdogClaims(files.rollbackClaim)),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        );
+        return { server, watchdogWon };
+      }),
+    );
+  /** Nothing can be read or created in the update's folder any more. */
+  const dropFolder = (id: string) =>
+    inServer(Intent.paths(id)).pipe(
+      Effect.flatMap((files) => fs.remove(files.dir, { recursive: true })),
+    );
   const pending = inServer(Intent.readPending()).pipe(Effect.map(Option.getOrThrow));
   const archived = (id: string) =>
     inServer(
@@ -279,8 +414,14 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
       }),
     );
 
+  const at = DateTime.makeUnsafe(0);
   return {
     shells,
+    pickUp: (threadId: ThreadId) =>
+      runs.set(threadId, { status: "running", startedAt: at, completedAt: null }),
+    /** The run ended without reaching the provider. */
+    endUnstarted: (threadId: ThreadId, status: "failed" | "cancelled") =>
+      runs.set(threadId, { status, startedAt: null, completedAt: at }),
     sent,
     launched,
     failLaunch: () => {
@@ -301,6 +442,18 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     installerPath,
     sha256,
     writeStatus,
+    lock,
+    unlock,
+    breakLock,
+    dropRelease,
+    ageLock,
+    breakIntent,
+    breakStatus,
+    takeClaim,
+    claimFile,
+    lookAtClaim,
+    race,
+    dropFolder,
     pending,
     archived,
     exists,
@@ -348,6 +501,25 @@ const restartWith = Effect.fn("test.restartWith")(function* (
   expect(yield* second.service.step).toEqual(Option.some("resuming"));
   return { intentId, second };
 });
+
+/** The new version runs, and the watchdog has not reported whether it stays. */
+const restartUnconfirmed = Effect.fn("test.restartUnconfirmed")(function* (h: Harness) {
+  const first = yield* h.boot(FROM);
+  const intentId = yield* handOver(h, first);
+  yield* h.writeStatus(intentId, {});
+  expect(yield* first.service.step).toEqual(Option.some("handed_to_watchdog"));
+  yield* h.lock(intentId);
+  const launched = {
+    phase: "health_check",
+    updatedAt: DateTime.formatIso(yield* DateTime.now),
+  } as const;
+  yield* h.writeStatus(intentId, launched);
+  return { intentId, launched, second: yield* h.boot(TARGET) };
+});
+
+/** Whether T3, started again in this version, refuses commands. */
+const refuses = (h: Harness, version: string) =>
+  h.boot(version).pipe(Effect.flatMap(({ service }) => service.holdForVerdict));
 
 const parseIntent = (text: string) => JSON.parse(text) as Intent.SafeUpdateIntent;
 
@@ -1242,13 +1414,232 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         ]);
         expect(continuations[1]!.text).toContain(`updated to ${TARGET}`);
         yield* TestClock.adjust(Duration.seconds(10));
-        const started = { latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis) };
-        h.shells.set(A, shell(A, started));
-        h.shells.set(ISSUER, shell(ISSUER, started));
+        h.pickUp(A);
+        h.pickUp(ISSUER);
         expect(yield* second.service.step).toEqual(Option.some("done"));
         const final = yield* h.archived(intentId);
         expect(final.pickup?.pickedUp).toEqual([ISSUER, A]);
         expect(final.pickup?.missing).toEqual([]);
+      }),
+    );
+
+    it.effect("starts no work on an unreadable verdict while the watchdog can roll back", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* h.breakStatus(intentId);
+        yield* second.service.holdForVerdict;
+        expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+        // Past the four minutes that used to end the wait; the watchdog waits for eight.
+        yield* TestClock.adjust(Duration.minutes(limits.verdictWaitMinutes + 1));
+        expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+        expect(h.sent.filter((m) => kindOf(m) === "continue")).toEqual([]);
+        expect(h.resumedQueues()).toBe(0);
+        yield* TestClock.adjust(Duration.seconds(limits.ackTimeoutSeconds));
+        yield* whileClockRuns(second.service.awaitVerdict);
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        expect((yield* h.pending).outcome?.result).toBe("unknown");
+      }),
+    );
+
+    it.effect("refuses commands exactly while the watchdog can roll back", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        expect(yield* refuses(h, TARGET)).toBe(false); // no update at all
+
+        const { intentId, launched, second } = yield* restartUnconfirmed(h);
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        expect((yield* Effect.flip(second.service.admitCommand))._tag).toBe(
+          "UpdateUnconfirmedError",
+        );
+        expect(yield* refuses(h, TARGET)).toBe(true); // T3 restarted again inside the window
+        expect(yield* refuses(h, FROM)).toBe(false); // rolled back: its database is the restored one
+
+        for (const outcome of ["installed", "rolled_back", "failed"] as const) {
+          yield* h.writeStatus(intentId, { phase: "done", outcome });
+          expect(yield* refuses(h, TARGET)).toBe(false);
+        }
+        yield* h.breakStatus(intentId);
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        yield* h.unlock; // the watchdog ended
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+
+        // A restart does not start the wait again: it counts from when T3 was launched.
+        yield* h.lock(intentId);
+        yield* h.writeStatus(intentId, launched);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS - 1));
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+
+        // Without that time the wait counts from this start, unless the lock is a leftover.
+        yield* h.breakStatus(intentId);
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        yield* h.ageLock;
+        yield* TestClock.adjust(Duration.hours(1));
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+      }),
+    );
+
+    it.effect("claims the decision before it accepts, and a second restart keeps it", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched } = yield* restartUnconfirmed(h);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS));
+        const at = DateTime.formatIso(yield* DateTime.now);
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        // The watchdog's clock may still allow a rollback; the claim already forbids it.
+        yield* h.writeStatus(intentId, { ...launched, updatedAt: at });
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        expect(yield* h.takeClaim(intentId)).toEqual({ id: intentId, by: "server", at });
+        expect(yield* refuses(h, TARGET)).toBe(true);
+        // The intent is unreadable: the lock names the update as well.
+        yield* h.breakIntent;
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS));
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        expect((yield* h.takeClaim(intentId)).id).toBe(intentId);
+      }),
+    );
+
+    it.effect.skipIf(!WINDOWS)(
+      "refuses past every bound while the watchdog rolls back, and accepts once it died",
+      () =>
+        Effect.gen(function* () {
+          const h = yield* harness([running(ISSUER)]);
+          const { intentId, second } = yield* restartUnconfirmed(h);
+          const watchdog = yield* pausedWatchdog;
+          expect(yield* watchdog.claim(yield* h.claimFile(intentId))).toBe(true);
+          expect(yield* h.lookAtClaim(intentId)).toBe("held"); // any other error gives up some time
+          yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS));
+          expect(yield* second.service.holdForVerdict).toBe(true);
+          yield* second.service.step;
+          yield* TestClock.adjust(Duration.hours(2));
+          expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+          yield* h.unlock;
+          expect(yield* refuses(h, TARGET)).toBe(true);
+          expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+          expect(h.sent.filter((m) => kindOf(m) === "continue")).toEqual([]);
+          yield* h.lock(intentId);
+          yield* h.breakIntent;
+          expect(yield* refuses(h, TARGET)).toBe(true);
+          expect(yield* refuses(h, FROM)).toBe(false); // rolled back already
+          yield* Effect.flip(second.service.admitCommand);
+
+          yield* watchdog.die;
+          yield* whileClockRuns(second.service.awaitVerdict);
+          yield* second.service.admitCommand;
+          expect(yield* refuses(h, TARGET)).toBe(false);
+          expect((yield* h.takeClaim(intentId)).by).toBe("watchdog");
+        }),
+    );
+
+    it.effect.skipIf(!WINDOWS)("leaves a late watchdog nothing to claim", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId } = yield* restartUnconfirmed(h);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS));
+        expect(yield* refuses(h, TARGET)).toBe(false);
+        const watchdog = yield* pausedWatchdog;
+        expect(yield* watchdog.claim(yield* h.claimFile(intentId))).toBe(false);
+        expect(yield* refuses(h, TARGET)).toBe(false);
+      }),
+    );
+
+    it.effect.skipIf(!WINDOWS)("lets exactly one side win when both claim at once", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([]);
+        const watchdog = yield* pausedWatchdog;
+        for (let round = 0; round < 60; round++) {
+          const { server, watchdogWon } = yield* h.race(`race-${round}`, round % 3, watchdog.claim);
+          expect(server).toBe(watchdogWon ? "held" : "decided");
+        }
+      }),
+    );
+
+    it.effect("still opens T3 when the claim can never be written, long after any rollback", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId } = yield* restartUnconfirmed(h);
+        const second = yield* h.boot(TARGET, { ackTimeoutSeconds: 1 });
+        yield* h.dropFolder(intentId);
+        yield* TestClock.adjust(Duration.minutes(5)); // past the bound of 241 s
+        const from = DateTime.toEpochMillis(yield* DateTime.now);
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* whileClockRuns(second.service.awaitVerdict);
+        const waited = DateTime.toEpochMillis(yield* DateTime.now) - from;
+        expect(waited).toBeGreaterThanOrEqual(4 * MINUTE);
+
+        // Without its lock the watchdog has ended, so a few tries are enough.
+        yield* h.unlock;
+        const third = yield* h.boot(TARGET);
+        expect(yield* third.service.holdForVerdict).toBe(true);
+        yield* whileClockRuns(third.service.awaitVerdict);
+        yield* third.service.admitCommand;
+      }),
+    );
+
+    it.effect("waits for the verdict when it does not know that the watchdog was released", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* h.editIntent((intent) => {
+          delete (intent.watchdog as Record<string, unknown>).goAt;
+        });
+        yield* h.dropRelease(intentId);
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        expect(yield* second.service.step).toEqual(Option.some("handed_to_watchdog"));
+        yield* Effect.flip(second.service.admitCommand);
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        expect((yield* h.pending).outcome?.result).toBe("installed");
+        yield* second.service.admitCommand;
+      }),
+    );
+
+    it.effect("accepts commands again as soon as the update is confirmed", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* second.service.holdForVerdict;
+        yield* second.service.step;
+        expect(yield* h.exists("ack", intentId)).toBe(true);
+        yield* Effect.flip(second.service.admitCommand);
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        yield* second.service.admitCommand;
+      }),
+    );
+
+    it.effect("accepts commands again once the watchdog is gone, without any step", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId } = yield* restartUnconfirmed(h);
+        yield* h.breakStatus(intentId);
+        const { service } = yield* TestClock.withLive(h.boot(TARGET));
+        yield* TestClock.withLive(service.holdForVerdict);
+        yield* Effect.flip(service.admitCommand);
+        yield* h.unlock;
+        yield* service.awaitVerdict;
+        yield* service.admitCommand;
+        expect((yield* h.takeClaim(intentId)).by).toBe("server");
+      }),
+    );
+
+    it.effect("accepts commands again at the bound when nothing about the update is readable", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* h.breakStatus(intentId);
+        yield* h.breakIntent;
+        yield* h.breakLock;
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS - 1));
+        yield* Effect.flip(second.service.admitCommand);
+        yield* whileClockRuns(second.service.awaitVerdict);
+        yield* second.service.admitCommand;
       }),
     );
 
@@ -1283,23 +1674,42 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
           outcome: "installed",
           message: "Installed.",
         });
-        h.shells.set(
-          ISSUER,
-          shell(ISSUER, {
-            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-          }),
-        );
+        h.pickUp(ISSUER);
         yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
         expect(yield* second.service.step).toEqual(Option.some("resuming"));
-        expect(h.sent.filter((m) => kindOf(m) === "continue-retry").map((m) => m.threadId)).toEqual(
-          [A],
-        );
+        // The same message under the same command: if the first one landed, this adds nothing.
+        const toA = h.sent.filter((m) => m.threadId === A && kindOf(m) === "continue");
+        expect(toA.length).toBe(2);
+        expect(toA[1]).toEqual(toA[0]);
         yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
         expect(yield* second.service.step).toEqual(Option.some("done"));
         const alert = h.sent.find((m) => kindOf(m) === "alert-pickup")!;
         expect(alert.threadId).toBe(ISSUER);
         expect(alert.text).toContain(`Title ${A} (${A})`);
         expect((yield* h.archived(intentId)).pickup?.missing).toEqual([A]);
+      }),
+    );
+
+    it.effect("reports a run that could not start, not one a person took out of the queue", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A), running(B)]);
+        const { intentId, second } = yield* restartWith(h, {
+          phase: "done",
+          outcome: "installed",
+          message: "Installed.",
+        });
+        h.pickUp(ISSUER);
+        h.endUnstarted(A, "failed");
+        h.endUnstarted(B, "cancelled");
+        expect(yield* second.service.step).toEqual(Option.some("done"));
+        expect(h.sent.filter((m) => kindOf(m) === "continue").length).toBe(3);
+        const alert = h.sent.find((m) => kindOf(m) === "alert-pickup")!;
+        expect(alert.text).toContain(`Title ${A} (${A})`);
+        expect(alert.text).not.toContain(`Title ${B}`);
+        expect((yield* h.archived(intentId)).pickup).toMatchObject({
+          pickedUp: [ISSUER],
+          missing: [A],
+        });
       }),
     );
 
@@ -1316,12 +1726,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(issuer.text).toContain(`rolled back to ${FROM}`);
         expect(issuer.text).toContain("did not pass its health check");
         expect(issuer.text).toContain("watchdog.log");
-        h.shells.set(
-          ISSUER,
-          shell(ISSUER, {
-            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-          }),
-        );
+        h.pickUp(ISSUER);
         expect(yield* second.service.step).toEqual(Option.some("rolled_back"));
         expect((yield* h.archived(intentId)).outcome?.result).toBe("rolled_back");
       }),
@@ -1371,12 +1776,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
           ISSUER,
         ]);
         yield* TestClock.adjust(Duration.seconds(10));
-        h.shells.set(
-          ISSUER,
-          shell(ISSUER, {
-            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-          }),
-        );
+        h.pickUp(ISSUER);
         expect(yield* second.service.step).toEqual(Option.some("failed"));
         expect(yield* second.hold.isHeld).toBe(false);
         expect((yield* h.archived(intentId)).phase).toBe("failed");
@@ -1393,6 +1793,82 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* second.service.step).toEqual(Option.some("cancelled"));
         expect(h.sent.find((m) => kindOf(m) === "alert-cancelled")?.threadId).toBe(ISSUER);
         expect((yield* h.archived(intentId)).endReason).toContain("restarted before");
+      }),
+    );
+  });
+
+  describe("why an update did not install, for clients", () => {
+    const failureOf = (service: SafeUpdateService.SafeUpdateService["Service"]) =>
+      service.failureChanges.pipe(Stream.take(1), Stream.runHead, Effect.map(Option.getOrThrow));
+
+    it.effect("reports a cancelled update as cancelled, with its reason and before it ends", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A)]);
+        const { service } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        yield* service.step;
+        // What a client gets, up to the end of the update.
+        const seen = yield* Stream.zipLatest(service.statusChanges, service.failureChanges).pipe(
+          Stream.takeUntil(([status]) => status === null),
+          Stream.runCollect,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* Effect.yieldNow;
+        yield* h.writeStatus(intentId, {
+          phase: "done",
+          outcome: "failed",
+          message: "The copied T3 did not answer within 120 s.",
+        });
+        expect(yield* service.step).toEqual(Option.some("cancelled"));
+        const cancelled = {
+          targetVersion: TARGET,
+          detail: "The update watchdog stopped: The copied T3 did not answer within 120 s.",
+          cancelled: true,
+        };
+        expect(yield* failureOf(service)).toEqual(cancelled);
+        expect((yield* Fiber.join(seen)).at(-1)).toEqual([null, cancelled]);
+
+        // The next update starts without the old reason.
+        yield* enqueue(h, service);
+        yield* service.step;
+        expect(yield* failureOf(service)).toBeNull();
+      }),
+    );
+
+    it.effect("reports an update that ended after the pause as cancelled if T3 never closed", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const server = yield* h.boot(FROM);
+        yield* handOver(h, server);
+        yield* TestClock.adjust(Duration.minutes(limits.holdCapMinutes));
+        yield* h.editIntent((intent) => {
+          intent.holdUntil = "1970-01-01T00:00:00.000Z";
+        });
+        h.shells.set(ISSUER, running(ISSUER));
+        expect(yield* server.service.step).toEqual(Option.some("resuming"));
+        const failure = yield* failureOf(server.service);
+        expect(failure).toMatchObject({ targetVersion: TARGET, cancelled: true });
+        expect(failure?.detail).toContain("nothing was installed");
+      }),
+    );
+
+    it.effect("reports a rollback, and an old version without a verdict, as not cancelled", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { second } = yield* restartWith(h, { phase: "done", outcome: "rolled_back" });
+        const failure = yield* failureOf(second.service);
+        expect(failure?.targetVersion).toBe(TARGET);
+        expect(failure).not.toHaveProperty("cancelled");
+
+        const silent = yield* harness([running(ISSUER)]);
+        yield* restartUnconfirmed(silent);
+        const old = yield* silent.boot(FROM);
+        yield* old.service.step;
+        yield* TestClock.adjust(Duration.minutes(limits.verdictWaitMinutes));
+        expect(yield* old.service.step).toEqual(Option.some("resuming"));
+        const unknown = yield* failureOf(old.service);
+        expect(unknown?.detail).toContain("did not report a result");
+        expect(unknown).not.toHaveProperty("cancelled");
       }),
     );
   });

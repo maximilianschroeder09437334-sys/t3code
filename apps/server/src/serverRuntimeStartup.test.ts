@@ -1,6 +1,6 @@
-import * as Stream from "effect/Stream";
-import { SafeUpdateError } from "./safeUpdate/SafeUpdateIntent.ts";
-import * as SafeUpdateService from "./safeUpdate/SafeUpdateService.ts";
+import { layerNoUpdate } from "./safeUpdate/SafeUpdateService.testkit.ts";
+import type * as SafeUpdateService from "./safeUpdate/SafeUpdateService.ts";
+import * as DispatchHold from "./orchestration-v2/DispatchHold.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -200,6 +200,7 @@ const layerStartupDependencies = (options: {
   ) => Effect.Effect<ProjectService.ProjectService["Service"]>;
   readonly launchThread?: ThreadLaunch.ThreadLaunchService["Service"]["launch"];
   readonly launcherClient?: ServiceLauncherClient.ServiceLauncherClient["Service"];
+  readonly safeUpdate?: Partial<SafeUpdateService.SafeUpdateService["Service"]>;
 }) => {
   const layerDatabase = Sqlite.layerMemory;
   const layerConfig = Layer.effect(
@@ -441,20 +442,7 @@ const layerStartupDependencies = (options: {
       ),
       Layer.provide(layerCoreBase),
     ),
-    Layer.succeed(SafeUpdateService.SafeUpdateService, {
-      consumePending: Effect.void,
-      enqueue: () =>
-        Effect.fail(new SafeUpdateError({ reason: "No update in the startup fixture" })),
-      readyBuild: Effect.succeedNone,
-      installReady: Effect.fail(
-        new SafeUpdateError({ reason: "No install in the startup fixture" }),
-      ),
-      reportEta: () =>
-        Effect.fail(new SafeUpdateError({ reason: "No update ETA in the startup fixture" })),
-      step: Effect.succeedNone,
-      statusChanges: Stream.empty,
-      failureChanges: Stream.empty,
-    }),
+    layerNoUpdate(options.safeUpdate),
     ExternalLauncher.layer.pipe(Layer.provide(layerCoreBase)),
     Layer.succeed(
       HttpServer.HttpServer,
@@ -645,6 +633,58 @@ it.effect("parks automatic pull until activation without delaying command readin
       Effect.provideService(ServerActivation, Deferred.await(activation)),
     );
     assert.isTrue(yield* Deferred.isDone(statusInterrupted));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("starts no work and accepts no command before an update's verdict", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-update-verdict-" });
+    const activation = yield* Deferred.make<void>();
+    const reachable = yield* Deferred.make<void>();
+    const verdict = yield* Deferred.make<void>();
+    const acknowledged = yield* Deferred.make<void>();
+    const dependencies = layerStartupDependencies({
+      cwd,
+      config: { mode: "desktop" },
+      safeUpdate: {
+        holdForVerdict: Effect.succeed(true),
+        awaitVerdict: Deferred.await(verdict),
+        admitCommand: Effect.flatMap(Deferred.isDone(verdict), (known) =>
+          known ? Effect.void : Effect.fail(new DispatchHold.UpdateUnconfirmedError({})),
+        ),
+        // The health check is answered here, so it may not wait for the verdict.
+        consumePending: Deferred.succeed(acknowledged, undefined).pipe(Effect.asVoid),
+      },
+    });
+
+    yield* Effect.gen(function* () {
+      const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+      yield* startup.markHttpListening;
+      // Reads and the health check are served as always.
+      yield* startup.awaitCommandReady;
+      yield* Deferred.await(acknowledged);
+      const ran = yield* Ref.make(0);
+      const command = startup.enqueueCommand(Ref.update(ran, (count) => count + 1));
+      const refused = yield* Effect.exit(command);
+      assert.isTrue(Exit.isFailure(refused));
+      assert.equal(yield* Ref.get(ran), 0);
+      assert.isFalse(yield* Deferred.isDone(activation));
+      assert.isTrue(yield* Deferred.isDone(reachable));
+
+      yield* Deferred.succeed(verdict, undefined);
+      yield* Deferred.await(activation);
+      yield* command;
+      assert.equal(yield* Ref.get(ran), 1);
+    }).pipe(
+      Effect.provide(
+        ServerRuntimeStartup.layerWithOptions({
+          openConnections: Deferred.succeed(reachable, undefined).pipe(Effect.asVoid),
+          activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
+        }).pipe(Layer.provide(dependencies)),
+      ),
+      Effect.provideService(ServerActivation, Deferred.await(activation)),
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

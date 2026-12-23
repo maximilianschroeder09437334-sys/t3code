@@ -32,6 +32,9 @@ import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as AuthHttp from "./http.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { UpdateUnconfirmedError } from "../orchestration-v2/DispatchHold.ts";
+import * as RequestAdmission from "../safeUpdate/requestAdmission.ts";
+import { makeUnconfirmedUpdate } from "../safeUpdate/SafeUpdateService.testkit.ts";
 
 const DEV_TOKEN = "reusable-dev-auth-token-that-is-long-enough";
 class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
@@ -311,4 +314,77 @@ it.effect("reports expired and revoked sessions on 401 without revealing unverif
     });
     expect(forgedReply.body).not.toHaveProperty("credentialFailureReason");
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("pairs nobody and changes no access while an update can still be rolled back", () =>
+  Effect.gen(function* () {
+    const random = yield* SecureRandom.SecureRandom;
+    const secretStore = yield* ServerSecretStore.ServerSecretStore;
+    const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+      Context.add(ServerSecretStore.ServerSecretStore, secretStore),
+    );
+    const unconfirmed = makeUnconfirmedUpdate();
+    unconfirmed.update.confirmed = true;
+    const routes = layerRoutes.pipe(
+      Layer.provide(RequestAdmission.layer),
+      Layer.provide(unconfirmed.layer),
+    );
+    yield* Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })),
+      ({ handler }) =>
+        Effect.promise(async () => {
+          const signIn = (credential: string) =>
+            handler(postJson("/api/auth/browser-session", { credential }), requestContext);
+          const devCookie = (await signIn(DEV_TOKEN)).headers
+            .getSetCookie()
+            .find((cookie) => cookie.startsWith("t3_dev_session_"));
+          const asOwner = { cookie: devCookie?.split(";", 1)[0] ?? "" };
+          const issueLink = () =>
+            handler(
+              postJson("/api/auth/pairing-token", { scopes: ["orchestration:read"] }, asOwner),
+              requestContext,
+            );
+          const pairing = (await (await issueLink()).json()) as { id: string; credential: string };
+
+          unconfirmed.update.confirmed = false;
+          const refusal = {
+            _tag: "EnvironmentInternalError",
+            detail: new UpdateUnconfirmedError({}).message,
+          };
+          for (const refused of [
+            await issueLink(),
+            await signIn(pairing.credential),
+            await handler(
+              postJson("/api/auth/pairing-links/revoke", { id: pairing.id }, asOwner),
+              requestContext,
+            ),
+            await handler(postJson("/api/auth/clients/revoke-others", {}, asOwner), requestContext),
+          ]) {
+            expect(refused.status).toBe(500);
+            expect(await refused.json()).toMatchObject(refusal);
+          }
+          // Whoever is known already still gets in.
+          const session = await handler(
+            new Request("http://127.0.0.1/api/auth/session", { headers: asOwner }),
+            requestContext,
+          );
+          expect(await session.json()).toMatchObject({ authenticated: true });
+          expect(
+            (await handler(postJson("/api/auth/websocket-ticket", {}, asOwner), requestContext))
+              .status,
+          ).toBe(200);
+
+          unconfirmed.update.confirmed = true;
+          expect((await signIn(pairing.credential)).status).toBe(200);
+        }),
+      ({ dispose }) => Effect.promise(dispose),
+    );
+  }).pipe(
+    Effect.provide(
+      ServerSecretStore.layer.pipe(
+        Layer.provide(layerConfig),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
 );

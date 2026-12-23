@@ -40,6 +40,8 @@ import {
   requiredScopeForDeviceList,
 } from "./RpcAuthorization.ts";
 import * as RpcAuthorization from "./RpcAuthorization.ts";
+import { UpdateUnconfirmedError } from "../orchestration-v2/DispatchHold.ts";
+import { makeUnconfirmedUpdate } from "../safeUpdate/SafeUpdateService.testkit.ts";
 
 describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {
@@ -1019,5 +1021,64 @@ it.effect("requires provider management to send /logout through chat", () =>
       "kept-attachments-edit",
       "manager",
     ]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("refuses calls that write the database while writes are not admitted, never reads", () =>
+  Effect.gen(function* () {
+    const tested = [
+      WS_METHODS.serverProbe,
+      WS_METHODS.threadNotesDelete,
+      WS_METHODS.webPushUnsubscribe,
+      WS_METHODS.attachmentsDelete,
+    ] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const handled: Array<string> = [];
+    const handle = (name: string) => Effect.sync(() => void handled.push(name));
+    const unconfirmed = makeUnconfirmedUpdate();
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(WS_METHODS.serverProbe, () => Effect.succeed({})),
+          group.toLayerHandler(WS_METHODS.threadNotesDelete, (input) =>
+            handle("note").pipe(Effect.as({ ...input, deleted: true })),
+          ),
+          group.toLayerHandler(WS_METHODS.webPushUnsubscribe, () => handle("push")),
+          group.toLayerHandler(WS_METHODS.attachmentsDelete, () => handle("attachment")),
+          RpcAuthorization.layer(
+            [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+            undefined,
+            unconfirmed.admitCommand,
+          ),
+        ),
+      ),
+    );
+    const deleteNote = client[WS_METHODS.threadNotesDelete]({
+      threadId: ThreadId.make("thread-1"),
+      requestId: "note-1",
+    });
+    const unsubscribe = client[WS_METHODS.webPushUnsubscribe]({ id: "device-1" });
+
+    expect(yield* client[WS_METHODS.serverProbe]({})).toEqual({});
+    // A scope that writes, and a call that writes with a reading scope.
+    for (const error of [yield* Effect.flip(deleteNote), yield* Effect.flip(unsubscribe)]) {
+      expect(error).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        message: new UpdateUnconfirmedError({}).message,
+      });
+    }
+    // Attachments are files, which a rollback keeps.
+    yield* client[WS_METHODS.attachmentsDelete]({ attachmentId: "attachment-1" });
+    expect(handled).toEqual(["attachment"]);
+
+    unconfirmed.update.confirmed = true;
+    yield* deleteNote;
+    yield* unsubscribe;
+    expect(handled).toEqual(["attachment", "note", "push"]);
   }).pipe(Effect.scoped),
 );

@@ -33,6 +33,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as AuthConnectDevices from "../persistence/AuthConnectDevices.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
+import { admitWrite } from "../orchestration-v2/DispatchHold.ts";
 
 export interface BootstrapGrant {
   readonly method: ServerAuthBootstrapMethod;
@@ -642,6 +643,23 @@ const make = Effect.gen(function* () {
       const pairingCredential = PAIRING_TOKEN_PATTERN.test(compactCredential)
         ? compactCredential.toUpperCase()
         : (parseMcpApprovalCode(credential)?.code ?? credential);
+
+      // A rollback would undo this pairing without a word, so the link stays unspent until the
+      // update is confirmed. T3 Connect issues a new link for every connection and must get in.
+      yield* admitWrite.pipe(
+        Effect.catch((cause) =>
+          pairingLinks
+            .getByCredential({ credential: pairingCredential })
+            .pipe(
+              Effect.flatMap((link) =>
+                Option.isSome(link) && link.value.subject !== AuthPairingLinks.CLOUD_CONNECT_SUBJECT
+                  ? Effect.fail(cause)
+                  : Effect.void,
+              ),
+            ),
+        ),
+        Effect.mapError((cause) => new BootstrapCredentialConsumeAvailableError({ cause })),
+      );
 
       // Check scopes in the UPDATE so rejected requests cannot spend one-time links.
       const consumed = yield* pairingLinks

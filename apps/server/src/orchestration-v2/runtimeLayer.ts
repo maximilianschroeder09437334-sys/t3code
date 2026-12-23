@@ -500,6 +500,7 @@ export const layerProduction = Layer.mergeAll(
         layerThreadManagementProvided,
         layerOrchestratorProvided,
         DispatchHold.layer,
+        EffectOutbox.layer,
         SafeUpdateConfig.layer,
         SafeUpdateService.hostLayer,
       ),

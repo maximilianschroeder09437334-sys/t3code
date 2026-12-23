@@ -53,7 +53,8 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerSettings from "./serverSettings.ts";
-import { forkParked, forkParkedFiber } from "./serverActivation.ts";
+import type { UpdateUnconfirmedError } from "./orchestration-v2/DispatchHold.ts";
+import { forkParked, forkParkedFiber, withoutParentSpan } from "./serverActivation.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { getServerOwners } from "./telemetry/Identify.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
@@ -81,7 +82,7 @@ export class ServerRuntimeStartup extends Context.Service<
     readonly markHttpListening: Effect.Effect<void>;
     readonly enqueueCommand: <A, E>(
       effect: Effect.Effect<A, E>,
-    ) => Effect.Effect<A, E | ServerRuntimeStartupError>;
+    ) => Effect.Effect<A, E | ServerRuntimeStartupError | UpdateUnconfirmedError>;
   }
 >()("t3/serverRuntimeStartup") {}
 
@@ -433,6 +434,8 @@ export const openStartupBrowser = Effect.gen(function* () {
 });
 
 interface StartupOptions {
+  /** Lets clients reach this server. Background work waits for `activate`. */
+  readonly openConnections?: Effect.Effect<void>;
   readonly activate?: Effect.Effect<void>;
   readonly awaitAuxiliaryParked?: Effect.Effect<void>;
   readonly awaitTailscaleServePublished?: Effect.Effect<boolean>;
@@ -739,11 +742,24 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       }),
     );
 
-    yield* options?.activate ?? Effect.void;
+    const activate = options?.activate ?? Effect.void;
+    // A rollback restores the database from before the update. Until the watchdog's verdict no
+    // agent work starts and no command is accepted; reads and the health check go on as always.
+    const awaitingVerdict = yield* safeUpdate.holdForVerdict;
+    yield* options?.openConnections ?? Effect.void;
+    if (awaitingVerdict)
+      yield* safeUpdate.awaitVerdict.pipe(
+        Effect.andThen(activate),
+        withoutParentSpan,
+        Effect.forkScoped,
+      );
+    else yield* activate;
     yield* Effect.logDebug("Accepting commands");
     yield* commandGate.signalCommandReady;
     // After readiness: it acknowledges the watchdog's health check and then sends messages.
-    yield* forkParked(safeUpdate.consumePending);
+    yield* awaitingVerdict
+      ? safeUpdate.consumePending.pipe(withoutParentSpan, Effect.forkScoped, Effect.asVoid)
+      : forkParked(safeUpdate.consumePending);
     yield* Effect.logDebug("startup phase: publishing ready event");
     yield* runStartupPhase(
       "ready.publish",
@@ -794,7 +810,8 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   return {
     awaitCommandReady: commandGate.awaitCommandReady,
     markHttpListening: Deferred.succeed(httpListening, undefined),
-    enqueueCommand: commandGate.enqueueCommand,
+    enqueueCommand: (effect) =>
+      commandGate.enqueueCommand(Effect.andThen(safeUpdate.admitCommand, effect)),
   } satisfies ServerRuntimeStartup["Service"];
 });
 

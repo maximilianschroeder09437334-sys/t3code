@@ -14041,6 +14041,11 @@
     },
     ". T3 startar om när varje tråd har nått en sparpunkt."
   ],
+  "07d565ccc97bb7ce": [
+    "Uppdateringen avbröts, fortfarande på ",
+    ["version"],
+    ": inget gick förlorat"
+  ],
   "efecdbff3e0124d7": "Komprimerar först",
   "f000b56920d8deae": "Startar",
   "f00677a25c67c859": "Avbruten",

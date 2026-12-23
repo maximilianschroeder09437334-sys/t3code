@@ -14174,6 +14174,7 @@
     },
     ". T3 se reinicia cuando todos los hilos hayan llegado a un punto de guardado."
   ],
+  "07d565ccc97bb7ce": ["Actualización cancelada, se sigue en ", ["version"], ": no se perdió nada"],
   "efecdbff3e0124d7": "Compacta primero",
   "f000b56920d8deae": "Iniciando",
   "f00677a25c67c859": "Cancelada",

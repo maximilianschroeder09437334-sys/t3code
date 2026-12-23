@@ -247,6 +247,11 @@ import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodi
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
+import {
+  UPDATE_UNCONFIRMED_PHONE_MESSAGE,
+  type UpdateUnconfirmedError,
+  WriteAdmission,
+} from "./orchestration-v2/DispatchHold.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
@@ -1445,6 +1450,12 @@ function shouldUseBoundedThreadSnapshot(input: {
 }): boolean {
   return input.acceptBoundedSnapshot === true;
 }
+
+/** The phone app keeps a refused message only for the wording made for it. */
+const updateUnconfirmedMessage = (
+  error: UpdateUnconfirmedError,
+  client: Readonly<Record<string, unknown>>,
+) => (client.surface === "mobile" ? UPDATE_UNCONFIRMED_PHONE_MESSAGE : error.message);
 
 // Keep telemetry per socket; several client types can connect simultaneously.
 function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) {
@@ -3348,7 +3359,10 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                   })),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;
-                    const detail = userFacingDispatchErrorMessage(cause);
+                    const detail =
+                      cause._tag === "UpdateUnconfirmedError"
+                        ? updateUnconfirmedMessage(cause, originProps)
+                        : userFacingDispatchErrorMessage(cause);
                     return new OrchestrationV2DispatchCommandError({
                       commandId: command.commandId,
                       commandType: command.type,
@@ -3992,6 +4006,13 @@ const layerWsRpc = (
                           ...(isOrchestratorThreadAlreadyExistsError(cause.cause)
                             ? { threadIdTaken: true as const }
                             : {}),
+                        }),
+                      UpdateUnconfirmedError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: updateUnconfirmedMessage(cause, originProps),
+                          cause,
                         }),
                       ServerRuntimeStartupError: (cause) =>
                         new OrchestrationV2ThreadLaunchError({
@@ -5097,7 +5118,9 @@ const layerWsRpc = (
                   new ProjectMutationError({
                     commandId: mutation.commandId,
                     message:
-                      cause._tag === "ProjectNotEmptyError" || cause._tag === "ProjectInvalidError"
+                      cause._tag === "ProjectNotEmptyError" ||
+                      cause._tag === "ProjectInvalidError" ||
+                      cause._tag === "UpdateUnconfirmedError"
                         ? cause.message
                         : "Failed to mutate project.",
                     cause,
@@ -5529,21 +5552,25 @@ export const makeWsRoute = <E, R>(
         url.value.searchParams.get(SOCKET_ACK_WINDOW_QUERY_PARAM),
       );
       const middleware = Layer.merge(
-        RpcAuthorization.layer(session.scopes, (method, payload) => {
-          // Anonymous product signal: the feature and its enum variant,
-          // credited to the connecting client's surface only.
-          const usage = featureUsage(method, payload);
-          return usage === undefined
-            ? Effect.void
-            : analytics
-                .record("feature.used", {
-                  ...usage,
-                  ...(clientAnalyticsProps.surface === undefined
-                    ? {}
-                    : { surface: clientAnalyticsProps.surface }),
-                })
-                .pipe(Effect.ignore);
-        }),
+        RpcAuthorization.layer(
+          session.scopes,
+          (method, payload) => {
+            // Anonymous product signal: the feature and its enum variant,
+            // credited to the connecting client's surface only.
+            const usage = featureUsage(method, payload);
+            return usage === undefined
+              ? Effect.void
+              : analytics
+                  .record("feature.used", {
+                    ...usage,
+                    ...(clientAnalyticsProps.surface === undefined
+                      ? {}
+                      : { surface: clientAnalyticsProps.surface }),
+                  })
+                  .pipe(Effect.ignore);
+          },
+          yield* WriteAdmission,
+        ),
         RpcInstrumentation.makeRpcInstrumentationLayer({
           userAgent: request.headers["user-agent"],
           surface: clientAnalyticsProps.surface,

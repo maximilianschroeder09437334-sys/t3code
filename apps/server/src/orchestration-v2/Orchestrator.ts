@@ -2231,6 +2231,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const dispatchHeld = Option.isSome(dispatchHold)
     ? dispatchHold.value.isHeld
     : Effect.succeed(false);
+  /** Refused before a receipt exists, so the same command can be sent again. */
+  const acceptsCommands = Option.isSome(dispatchHold) ? dispatchHold.value.admit : Effect.void;
   /** A start a queued run cannot reproduce (it carries a context transfer) waits for the sender. */
   const heldForUpdate = (command: { readonly commandId: CommandId; readonly type: string }) =>
     new OrchestratorDispatchError({
@@ -25450,7 +25452,10 @@ ${message.text}`,
     awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
-    dispatch: dispatchWithReceipt,
+    dispatch: Effect.fnUntraced(function* (command) {
+      yield* acceptsCommands.pipe(mapDispatchError(command));
+      return yield* dispatchWithReceipt(command);
+    }),
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

@@ -20,6 +20,8 @@ import {
  * These subjects are reserved for one kind and level of MCP authorization.
  * Keep peer-link subjects under the same prefix so older servers refuse them too.
  */
+/** Sessions and pairing links T3 Connect minted for a device signed in to the linked account. */
+export const CLOUD_CONNECT_SUBJECT = "cloud-connect";
 export const MCP_APPROVAL_SUBJECT_PREFIX = "mcp-approval:";
 export const PEER_LINK_PAIRING_SUBJECT_PREFIX = `${MCP_APPROVAL_SUBJECT_PREFIX}peer-link:`;
 

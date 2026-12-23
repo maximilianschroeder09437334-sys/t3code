@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
   MessageId,
+  type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
   type SafeUpdateFailure,
   type SafeUpdateStatus,
@@ -31,6 +32,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import packageJson from "../../package.json" with { type: "json" };
 import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
+import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { SAFE_UPDATE_MESSAGE_ID_PREFIX } from "../orchestration-v2/SteerEnvelopes.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -132,9 +134,19 @@ export class SafeUpdateService extends Context.Service<
     readonly step: Effect.Effect<Option.Option<Intent.UpdatePhase>, Intent.SafeUpdateError>;
     /** Resumes driving an update left by an earlier server, after startup. */
     readonly consumePending: Effect.Effect<void>;
+    /**
+     * Refuses every command until this update can no longer be rolled back; true when it does.
+     * That is the watchdog's result, or this server's claim on the decision (`rollbackClaim`).
+     * Called once at startup, before commands are admitted and work starts.
+     */
+    readonly holdForVerdict: Effect.Effect<boolean>;
+    /** Waits until this update can no longer be rolled back; done at once without one. */
+    readonly awaitVerdict: Effect.Effect<void>;
+    /** Fails while `holdForVerdict` refuses commands. */
+    readonly admitCommand: Effect.Effect<void, DispatchHold.UpdateUnconfirmedError>;
     /** What clients show of the running update: the current value first, then each change. */
     readonly statusChanges: Stream.Stream<SafeUpdateStatus | null>;
-    /** Why the last update was rolled back or failed; null before one did. */
+    /** Why the last update was cancelled, rolled back or failed; null once the next one starts. */
     readonly failureChanges: Stream.Stream<SafeUpdateFailure | null>;
   }
 >()("t3/safeUpdate/SafeUpdateService") {}
@@ -168,6 +180,29 @@ const toMillis = (value: DateTime.DateTime | string | null | undefined) =>
     ? undefined
     : DateTime.toEpochMillis(typeof value === "string" ? DateTime.makeUnsafe(value) : value);
 const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
+/** A time another process wrote; undefined when it is not one. */
+const millisOf = (text: string) =>
+  Option.getOrUndefined(Option.map(DateTime.make(text), DateTime.toEpochMillis));
+// An estimate: past `ackTimeoutSeconds` the watchdog can need about 150 s to prove that T3 stays up
+// and 75 s to close it for a rollback, plus the launch. Slow calls, a sleeping PC or a changed clock
+// make it later, so this only says when the server starts to claim the decision, never that it may
+// accept. Earlier would take a rollback away from a watchdog that still needs it.
+const ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS = 240;
+/** A lock older than this was left by a watchdog that died; keepalive.ps1 uses the same hour. */
+const STALE_LOCK_MINUTES = 60;
+/** The lock is the last thing the watchdog deletes; without it these only bridge a short failure. */
+const CLAIM_TRIES_WITHOUT_LOCK = 30;
+/** A continuation is among a thread's newest runs; long threads hold thousands. */
+const RECENT_RUNS = 50;
+/** How far a continuation got; the furthest of several counts. */
+const PROGRESS = ["started", "due", "waiting", "ended", "removed"] as const;
+const progressOf = (runs: ReadonlyArray<OrchestrationV2Run>) => {
+  if (runs.length === 0) return "none";
+  if (runs.some((run) => run.startedAt !== null)) return "started";
+  if (runs.some((run) => run.completedAt === null)) return "waiting";
+  // Cancelled before it started: someone took it out of the queue. Otherwise it could not start.
+  return runs.every((run) => run.status === "cancelled") ? "removed" : "ended";
+};
 /** Also names the save point directory; the watchdog checks the same pattern. */
 const PLAIN_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
 
@@ -181,20 +216,49 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const hold = yield* DispatchHold.DispatchHold;
+  const outbox = yield* EffectOutbox.EffectOutboxV2;
   const limits = yield* SafeUpdateConfig.SafeUpdateConfig;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
   const scope = yield* Scope.Scope;
   const runningVersion = options?.runningVersion ?? packageJson.version;
   const boot = NodeCrypto.randomUUID();
+  const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
+  const rollbackWindowSeconds = limits.ackTimeoutSeconds + ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS;
+  /** How often `rollbackExcluded` looked and how often it failed to claim. */
+  const looks = yield* Ref.make(0);
+  const failedClaims = yield* Ref.make(0);
   const journalLock = yield* Semaphore.make(1);
   const driving = yield* Ref.make(false);
   const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
   const failureRef = yield* SubscriptionRef.make<SafeUpdateFailure | null>(null);
+  /** Null while the update is undecided or its version runs without a complaint. */
+  const failureOf = (intent: Intent.SafeUpdateIntent): SafeUpdateFailure | null => {
+    const { outcome, targetVersion } = intent;
+    if (intent.phase === "cancelled")
+      return { targetVersion, detail: intent.endReason ?? "", cancelled: true };
+    if (outcome === undefined || outcome.result === "installed") return null;
+    if (outcome.result === "unknown" && runningVersion === targetVersion) return null;
+    // Without a restart after the watchdog's release, T3 was never closed for an install.
+    const cancelled = outcome.result === "failed" && intent.watchdog?.verdictWaitFrom === undefined;
+    return { targetVersion, detail: outcome.detail, ...(cancelled ? { cancelled } : {}) };
+  };
   const publishStatus = Effect.fn("SafeUpdateService.publishStatus")(function* (
     intent: Intent.SafeUpdateIntent | null,
     now: number,
   ) {
+    // Before the status, so that clients have the reason when they see the update end. It outlives
+    // the update: the notice's Details button opens it after T3 is back.
+    if (intent !== null) {
+      const failure = failureOf(intent);
+      const previous = yield* SubscriptionRef.get(failureRef);
+      if (
+        previous?.targetVersion !== failure?.targetVersion ||
+        previous?.detail !== failure?.detail ||
+        previous?.cancelled !== failure?.cancelled
+      )
+        yield* SubscriptionRef.set(failureRef, failure);
+    }
     const next =
       intent === null || Intent.isTerminal(intent.phase)
         ? null
@@ -208,18 +272,6 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           });
     const current = yield* SubscriptionRef.get(statusRef);
     if (!sameStatus(current, next)) yield* SubscriptionRef.set(statusRef, next);
-    // The reason outlives the update: the notice's Details button opens it after T3 is back.
-    const outcome = intent?.outcome;
-    if (
-      intent !== null &&
-      outcome !== undefined &&
-      (outcome.result === "rolled_back" || outcome.result === "failed")
-    ) {
-      const failure = { targetVersion: intent.targetVersion, detail: outcome.detail };
-      const previous = yield* SubscriptionRef.get(failureRef);
-      if (previous?.targetVersion !== failure.targetVersion || previous.detail !== failure.detail)
-        yield* SubscriptionRef.set(failureRef, failure);
-    }
   });
   const services = yield* Effect.context<
     ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
@@ -230,6 +282,65 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const files = (id?: string) => provide(Intent.paths(id));
   const persist = (intent: Intent.SafeUpdateIntent, now: number) =>
     provide(Intent.withWriter((lease) => Intent.save({ ...intent, updatedAt: iso(now) }, lease)));
+
+  /**
+   * Whether the watchdog can no longer replace this server and its database with the older ones.
+   * Only its result or this server's claim say so; the bound and the lock only say when to claim.
+   * A rolled-back T3 is safe: it starts after its database was restored. No `intent` means it could
+   * not be read, which leads to a rollback; `id` is the update, if anything names it.
+   */
+  const rollbackExcluded = Effect.fn("SafeUpdateService.rollbackExcluded")(function* (
+    intent: Intent.SafeUpdateIntent | undefined,
+    id: string | undefined,
+  ) {
+    if (
+      intent !== undefined &&
+      (intent.targetVersion !== runningVersion || intent.phase !== "handed_to_watchdog")
+    )
+      return true;
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const look = yield* Ref.updateAndGet(looks, (count) => count + 1);
+    let windowFrom = startedAt;
+    if (id !== undefined) {
+      const status = yield* provide(Intent.readStatus(id));
+      if (Option.isSome(status) && status.value.id === id) {
+        if (status.value.outcome !== "pending") return true;
+        if (intent === undefined && status.value.targetVersion !== runningVersion) return true;
+        // Written right before the new version is started, so it is the earlier, exact start.
+        if (status.value.phase === "health_check")
+          windowFrom = Math.min(windowFrom, millisOf(status.value.updatedAt) ?? windowFrom);
+      }
+    }
+    const paths = yield* files();
+    // Written before T3 is closed and removed when the watchdog ends.
+    const locked = yield* fs.exists(paths.lock).pipe(Effect.orElseSucceed(() => true));
+    const lockedAt = yield* fs.stat(paths.lock).pipe(
+      Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const watchdogsTurn =
+      locked &&
+      (lockedAt === undefined || now < lockedAt + STALE_LOCK_MINUTES * MINUTE) &&
+      now < windowFrom + rollbackWindowSeconds * 1000 &&
+      look <= rollbackWindowSeconds; // when the clock was set back
+    if (id === undefined) return !watchdogsTurn;
+    const claim = yield* provide(
+      Intent.rollbackClaim(id, watchdogsTurn ? undefined : iso(now)),
+    ).pipe(Effect.result);
+    if (claim._tag === "Success") return claim.success === "decided";
+    if (watchdogsTurn) return false;
+    // Neither made nor held: a full disk, no permission. Then the watchdog can hardly create the
+    // same file either, which it must before a rollback. T3 still opens after the whole window once
+    // more, counted in tries, because those stop while the PC sleeps, as the watchdog does.
+    const failed = yield* Ref.updateAndGet(failedClaims, (count) => count + 1);
+    if (failed === 1)
+      yield* Effect.logWarning("safe update: cannot claim the decision over a rollback, retrying", {
+        intentId: id,
+        cause: claim.failure,
+      });
+    return failed >= (locked ? rollbackWindowSeconds : CLAIM_TRIES_WITHOUT_LOCK);
+  });
+  const accepting = Effect.isSuccess(hold.admit);
 
   const sha256 = (file: string) =>
     fs.stream(file).pipe(
@@ -298,7 +409,11 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     shell.pendingRuntimeRequest === null &&
     (shell.activeRunId !== null || (shell.pendingBackgroundTasks ?? []).length > 0);
 
-  const send = (
+  /** Names one message. A fresh ETA round after a postponement is a new set of them, not a repeat. */
+  const sendKey = (intent: Intent.SafeUpdateIntent, kind: string, threadId: ThreadId) =>
+    `${intent.id}:${kind}${(intent.round ?? 0) === 0 ? "" : `-r${intent.round}`}:${threadId}`;
+
+  const send = Effect.fn("SafeUpdateService.send")(function* (
     intent: Intent.SafeUpdateIntent,
     threadId: ThreadId,
     kind: string,
@@ -306,17 +421,16 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     outcome: "updated" | "completed" | "failed" = "updated",
     /** The thread's shell when it may be mid-turn: the message then steers into that turn. */
     live?: Shell,
-  ) => {
-    // A fresh ETA round after a postponement is a new set of messages, not a repeat of the first.
-    const key = `${intent.id}:${kind}${(intent.round ?? 0) === 0 ? "" : `-r${intent.round}`}:${threadId}`;
+  ) {
+    const key = sendKey(intent, kind, threadId);
     // Queued behind the turn, a notice is only read once that turn ends, which can be hours; a
     // thread in the middle of a long turn never answered the ETA request. Notifications may only
     // be queued (the orchestrator rejects a steered one), so a mid-turn thread gets a plain
     // steered message instead, and the queued notification stays the fallback.
-    const queued = (suffix: string) =>
+    const queue = (suffix: string, attempt = "") =>
       threads.dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`command:safe-update:${key}${suffix}`),
+        commandId: CommandId.make(`command:safe-update:${key}${suffix}${attempt}`),
         threadId,
         messageId: MessageId.make(`${SAFE_UPDATE_MESSAGE_ID_PREFIX}${key}${suffix}`),
         text,
@@ -330,6 +444,14 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         createdBy: "agent",
         creationSource: "server",
       });
+    // A repeat is answered from its receipt, so a message that landed never lands twice. After a
+    // refusal that receipt says refused for good, and proves that the message never landed.
+    const queued = (suffix: string) =>
+      queue(suffix).pipe(
+        Effect.catchTags({
+          OrchestratorCommandPreviouslyRejectedError: () => queue(suffix, ":again"),
+        }),
+      );
     const activeRunId = live?.activeRunId ?? null;
     const delivery =
       live === undefined || activeRunId === null
@@ -360,7 +482,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
                 }).pipe(Effect.andThen(queued(":queued"))),
               ),
             );
-    return delivery.pipe(
+    return yield* delivery.pipe(
       Effect.as(true),
       Effect.catchCause((cause) =>
         Effect.logWarning("safe update: message not delivered", { threadId, kind, cause }).pipe(
@@ -368,7 +490,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         ),
       ),
     );
-  };
+  });
 
   /** Ends the hold. The update's restart held what people sent since it began; that goes too. */
   const releaseHold = (intent: Intent.SafeUpdateIntent) =>
@@ -452,7 +574,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now < armDeadline) return yield* persist(intent, now);
     return yield* cancel(
       intent,
-      `the watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min, so no runs were held.`,
+      `The watchdog did not report a verified rollback installer within ${limits.armTimeoutMinutes} min, so no runs were held.`,
       now,
     );
   });
@@ -489,7 +611,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     if (now >= (toMillis(intent.postponedUntil) ?? now))
       return yield* cancel(
         intent,
-        `threads were still not at a safe point ${limits.postponeWindowMinutes} min after the save point: ${busyList(intent, observation) || "thread state unreadable"}. Nothing was installed.`,
+        `Threads were still not at a safe point ${limits.postponeWindowMinutes} min after the save point: ${busyList(intent, observation) || "thread state unreadable"}. Nothing was installed.`,
         now,
       );
     const blocking = new Set((intent.waiting ?? []).map((thread) => thread.threadId));
@@ -544,7 +666,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     return yield* persist({ ...intent, phase: "cancelled", endReason: reason }, now);
   });
 
-  /** After the pause list exists: every paused thread is continued with this outcome. */
+  /**
+   * After the pause list exists: every paused thread is continued with this outcome. Only once
+   * commands are accepted, because a rollback would erase the continuations.
+   */
   const startResuming = Effect.fn("SafeUpdateService.startResuming")(function* (
     intent: Intent.SafeUpdateIntent,
     outcome: { readonly result: Intent.UpdateOutcome; readonly detail: string },
@@ -662,8 +787,9 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         now,
       );
     if (intent.phase === "handed_to_watchdog" && intent.watchdog?.goAt === undefined) {
-      // A release that was written but not recorded: T3 closing now is the watchdog's doing.
-      if ((yield* calledOffOrReleased(intent)) === "released")
+      // A release that was written but not recorded: T3 closing now is the watchdog's doing. While
+      // commands are refused the new version already runs, so only the verdict counts.
+      if (!(yield* accepting) || (yield* calledOffOrReleased(intent)) === "released")
         return yield* persist(
           {
             ...intent,
@@ -823,9 +949,11 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           now,
         );
       }
+      if (final) yield* hold.accept;
       if (
         final ||
-        now >= (toMillis(watchdog.verdictWaitFrom) ?? now) + limits.verdictWaitMinutes * MINUTE
+        (now >= (toMillis(watchdog.verdictWaitFrom) ?? now) + limits.verdictWaitMinutes * MINUTE &&
+          (yield* accepting))
       )
         return yield* startResuming(next, Intent.resolveOutcome(next, status, runningVersion), now);
       return next;
@@ -921,17 +1049,54 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     return intent;
   });
 
-  /** Stopped (a task_cancel'ed delegate too), settled or archived before the restart. */
-  const endedBeforeRestart = (observation: Observation, threadId: ThreadId) => {
+  /** Stopped (a task_cancel'ed delegate too), settled or archived: a message would reopen it. */
+  const stoppedOrSettled = (observation: Observation, threadId: ThreadId) => {
     const shell = observation.shells.get(threadId);
     if (shell === undefined) return observation.complete;
     return (
       shell.latestRunStopRequested === true ||
-      shell.status === "cancelled" ||
+      // A started run without a stop request was cancelled by the restart itself.
+      (shell.status === "cancelled" && shell.latestRunStartedAt === null) ||
       shell.settledOverride === "settled" ||
       shell.archivedAt !== null
     );
   };
+
+  /**
+   * How far a thread's continuation got: the run of the update's own message, or the turn restart
+   * recovery continues. Recovery keeps a delegated task and stopped background work attached, so
+   * it goes first (`due`: it still decides). Only its own message brings the issuer the result.
+   */
+  const continuationState = Effect.fn("SafeUpdateService.continuationState")(function* (
+    intent: Intent.SafeUpdateIntent,
+    threadId: ThreadId,
+  ) {
+    // Asked before the runs are read: once it is settled, the run it made is there.
+    const due = yield* outbox.hasUnsettledRestartContinuation(threadId);
+    const pausedAt = toMillis(intent.watchdog?.handedAt ?? intent.watchdog?.launchedAt) ?? 0;
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+      latestRunLimit: RECENT_RUNS,
+    });
+    const messageId = `${SAFE_UPDATE_MESSAGE_ID_PREFIX}${sendKey(intent, "continue", threadId)}`;
+    const own = progressOf(runs.filter((run) => run.userMessageId === messageId));
+    const recovery = due
+      ? ("due" as const)
+      : progressOf(
+          runs.filter(
+            (run) =>
+              run.restartContinuationOfRunId !== undefined &&
+              DateTime.toEpochMillis(run.requestedAt) >= pausedAt,
+          ),
+        );
+    const states =
+      threadId === intent.issuingThreadId && (recovery !== "due" || own !== "none")
+        ? [own]
+        : [own, recovery];
+    return {
+      state: PROGRESS.find((state) => states.includes(state)) ?? ("none" as const),
+      recovered: recovery !== "none",
+    };
+  });
 
   const resume = Effect.fn("SafeUpdateService.resume")(function* (
     paused: Intent.SafeUpdateIntent,
@@ -945,61 +1110,101 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         (thread) =>
           thread.phase !== "paused" ||
           thread.threadId === paused.issuingThreadId ||
-          !endedBeforeRestart(observation, thread.threadId),
+          !stoppedOrSettled(observation, thread.threadId),
       ),
     };
     const outcome = intent.outcome?.result ?? "unknown";
-    const continueThread = (thread: Intent.InvolvedThread, kind: string) =>
-      send(
+    const next: Array<Intent.InvolvedThread> = [];
+    // Every wait below ends after `pickupMinutes`: the next update cannot start before this one ends.
+    let open = false;
+    for (const thread of intent.threads) {
+      if (thread.phase !== "paused" && thread.phase !== "continued") {
+        next.push(thread);
+        continue;
+      }
+      const isIssuer = thread.threadId === intent.issuingThreadId;
+      const attempts = thread.phase === "paused" ? 0 : (thread.continuationAttempts ?? 1);
+      const waitingSince = toMillis(thread.continuationSentAt);
+      const waited =
+        waitingSince !== undefined && now >= waitingSince + limits.pickupMinutes * MINUTE;
+      const { state, recovered } = yield* continuationState(intent, thread.threadId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("safe update: cannot read a paused thread's runs", {
+            threadId: thread.threadId,
+            cause,
+          }).pipe(Effect.as({ state: "unreadable" as const, recovered: true })),
+        ),
+      );
+      if (state === "started") {
+        next.push({ ...thread, phase: "picked_up" });
+        continue;
+      }
+      // Someone put the thread away, or took the continuation out of its queue, during the wait.
+      if (state === "removed" || (attempts > 0 && stoppedOrSettled(observation, thread.threadId)))
+        continue;
+      if (state === "ended") {
+        next.push({ ...thread, phase: "not_picked_up" });
+        continue;
+      }
+      if (!waited && (state !== "none" || attempts > 0)) {
+        open = true;
+        next.push({ ...thread, continuationSentAt: iso(waitingSince ?? now) });
+        continue;
+      }
+      // Nothing is sent while a continuation may exist, or it would run twice. Only the issuer
+      // still gets its result, which does not ask it to continue then.
+      const owesResult = isIssuer && attempts === 0 && state !== "waiting";
+      if (state !== "none" && !owesResult) {
+        next.push(state === "unreadable" ? { ...thread, phase: "not_picked_up" } : thread);
+        continue;
+      }
+      if (attempts >= 2) {
+        next.push({ ...thread, phase: "not_picked_up" });
+        continue;
+      }
+      yield* send(
         intent,
         thread.threadId,
-        kind,
-        Intent.continuationText(intent, thread.threadId),
-        thread.threadId === intent.issuingThreadId
-          ? outcome === "installed"
-            ? "completed"
-            : "failed"
-          : "updated",
+        "continue",
+        Intent.continuationText(intent, thread.threadId, recovered),
+        !isIssuer ? "updated" : outcome === "installed" ? "completed" : "failed",
       );
-    const next: Array<Intent.InvolvedThread> = [];
-    for (const thread of intent.threads) {
-      if (thread.phase === "paused") {
-        yield* continueThread(thread, "continue");
-        next.push({
-          ...thread,
-          phase: "continued",
-          continuationSentAt: iso(now),
-          continuationAttempts: 1,
-        });
-        continue;
-      }
-      if (thread.phase !== "continued") {
-        next.push(thread);
-        continue;
-      }
-      const sentAt = toMillis(thread.continuationSentAt) ?? now;
-      const started = toMillis(observation.shells.get(thread.threadId)?.latestRunStartedAt);
-      if (started !== undefined && started >= sentAt) {
-        next.push({ ...thread, phase: "picked_up" });
-      } else if (now < sentAt + limits.pickupMinutes * MINUTE) {
-        next.push(thread);
-      } else if ((thread.continuationAttempts ?? 1) < 2) {
-        yield* continueThread(thread, "continue-retry");
-        next.push({ ...thread, continuationSentAt: iso(now), continuationAttempts: 2 });
-      } else {
-        next.push({ ...thread, phase: "not_picked_up" });
-      }
+      open = true;
+      next.push({
+        ...thread,
+        phase: "continued",
+        continuationSentAt: iso(now),
+        continuationAttempts: attempts + 1,
+      });
     }
     let resumed: Intent.SafeUpdateIntent = { ...intent, threads: next };
-    if (next.some((thread) => thread.phase === "continued")) return yield* persist(resumed, now);
+    if (open) return yield* persist(resumed, now);
     const missing = next.filter((thread) => thread.phase === "not_picked_up");
-    if (missing.length > 0 && intent.issuingThreadId !== undefined)
+    const waiting = next.filter(
+      (thread) => thread.phase === "paused" || thread.phase === "continued",
+    );
+    const list = (some: ReadonlyArray<Intent.InvolvedThread>) =>
+      some.map((thread) => `${thread.title} (${thread.threadId})`).join(", ");
+    const queued = waiting.filter((thread) => thread.threadId !== intent.issuingThreadId);
+    if (missing.length + queued.length > 0 && intent.issuingThreadId !== undefined)
       yield* send(
         resumed,
         intent.issuingThreadId,
         "alert-pickup",
-        `After the T3 Code update to ${intent.targetVersion} (${outcome.replace("_", " ")}), these threads did not start a run within ${limits.pickupMinutes} min of their continuation, sent twice: ${missing.map((thread) => `${thread.title} (${thread.threadId})`).join(", ")}. Check them and tell the user with t3_user_ping.`,
-        "failed",
+        [
+          `After the T3 Code update to ${intent.targetVersion} (${outcome.replace("_", " ")}):`,
+          ...(missing.length === 0
+            ? []
+            : [
+                `These threads did not start a run within ${limits.pickupMinutes} min of their continuation: ${list(missing)}. Check them and tell the user with t3_user_ping.`,
+              ]),
+          ...(queued.length === 0
+            ? []
+            : [
+                `These threads still have their continuation queued behind other work; it starts by itself, so do not send another: ${list(queued)}.`,
+              ]),
+        ].join(" "),
+        missing.length === 0 ? "updated" : "failed",
       );
     resumed = {
       ...resumed,
@@ -1011,6 +1216,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           .filter((thread) => thread.phase === "picked_up")
           .map((thread) => thread.threadId),
         missing: missing.map((thread) => thread.threadId),
+        ...(waiting.length === 0 ? {} : { waiting: waiting.map((thread) => thread.threadId) }),
       },
     };
     return yield* persist(resumed, now);
@@ -1289,6 +1495,29 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     ),
   );
 
+  // Looks at the files itself instead of waiting for `step`, so an update that cannot be driven
+  // (an unreadable intent, a locked journal) still opens T3. It ends with the watchdog's result, the
+  // claim or enough failed tries; while a live watchdog holds the claim it ends with that watchdog.
+  // It does not read the intent again: an open file makes a save of it fail on Windows.
+  const acceptAfterVerdict = Effect.fn("SafeUpdateService.acceptAfterVerdict")(function* (
+    intent: Intent.SafeUpdateIntent | undefined,
+    id: string | undefined,
+  ) {
+    while (!(yield* rollbackExcluded(intent, id))) yield* Effect.sleep(Duration.seconds(1));
+    yield* hold.accept;
+  });
+  const holdForVerdict: SafeUpdateService["Service"]["holdForVerdict"] = Effect.gen(function* () {
+    const pending = yield* provide(Intent.readPending()).pipe(Effect.option);
+    if (Option.isSome(pending) && Option.isNone(pending.value)) return false;
+    const intent = Option.getOrUndefined(Option.flatten(pending));
+    const id = intent?.id ?? Option.getOrUndefined(yield* provide(Intent.readLockedId()));
+    if (yield* rollbackExcluded(intent, id)) return false;
+    yield* Effect.logInfo("safe update: refusing commands until the watchdog confirms the update");
+    yield* hold.refuse;
+    yield* Effect.forkIn(acceptAfterVerdict(intent, id), scope);
+    return true;
+  });
+
   const readyBuild = Option.match(limits.readyUpdateDir, {
     onNone: () => Effect.succeed(Option.none<ReadyBuild.ReadyBuild>()),
     onSome: (dir) =>
@@ -1321,6 +1550,9 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     reportEta,
     step,
     consumePending,
+    holdForVerdict,
+    awaitVerdict: hold.awaitAccepting,
+    admitCommand: hold.admit,
     statusChanges: SubscriptionRef.changes(statusRef),
     failureChanges: SubscriptionRef.changes(failureRef),
   });
