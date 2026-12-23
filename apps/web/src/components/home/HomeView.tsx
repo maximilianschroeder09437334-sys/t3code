@@ -11,7 +11,7 @@ import { statusShowsNextCheck } from "@t3tools/client-runtime/scheduled-task-nex
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { workflowInlinePlain, workflowOneLine } from "@t3tools/client-runtime/workflows";
 import { ProviderDriverKind } from "@t3tools/contracts";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefCallback } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -49,9 +49,11 @@ import {
 } from "../../hooks/useHandleNewThread";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useScratchProject } from "../../hooks/useScratchProject";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatPredecessorTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
+import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { sortScopedProjectsForSidebar, resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { useDelegatedUnderParent, useProjects, useVisibleThreadShells } from "../../state/entities";
@@ -159,6 +161,20 @@ function shouldOpenFromRowClick(row: HTMLElement, target: EventTarget): boolean 
 }
 
 export function HomeView() {
+  const listRef = useRef<HTMLDivElement>(null);
+  const attachComposer = useStableCallback((host: HTMLDivElement | null) => {
+    const list = listRef.current;
+    if (!host || !list) return;
+    const stop = observeResize(host, () => {
+      const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight <= 1;
+      list.style.setProperty("--home-composer-height", `${host.offsetHeight}px`);
+      if (atEnd) list.scrollTop = list.scrollHeight;
+    });
+    return () => {
+      stop();
+      list.style.removeProperty("--home-composer-height");
+    };
+  });
   const resolveMessage = useMessages();
   const gt = useGT();
   const projects = useProjects();
@@ -605,8 +621,11 @@ export function HomeView() {
           </div>
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-44 pt-6 scrollbar-gutter-both">
-        <div className="mx-auto w-full max-w-(--chat-content-max-width) space-y-7">
+      <div
+        ref={listRef}
+        className="min-h-0 flex-1 overflow-y-auto px-6 pb-(--home-composer-height) pt-6 scrollbar-gutter-both"
+      >
+        <div className="mx-auto w-full max-w-(--chat-content-max-width) space-y-7 pb-16">
           {visible.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">
               {search || projectsFiltered ? gt`Nothing matches.` : gt`Nothing on Home right now.`}
@@ -742,6 +761,7 @@ export function HomeView() {
           <HomeThreadComposer
             key={projectKeyOf(composerProject)}
             project={composerProject}
+            hostRef={attachComposer}
             projectControl={
               <HomeProjectPicker
                 projects={namedProjects}
@@ -1212,10 +1232,12 @@ function NoProjectIcon() {
 }
 
 function HomeThreadComposer({
+  hostRef,
   project,
   projectControl,
 }: {
   project: EnvironmentProject;
+  hostRef: RefCallback<HTMLDivElement>;
   projectControl: ReactNode;
 }) {
   const handleNewThread = useNewThreadHandler();
@@ -1243,8 +1265,7 @@ function HomeThreadComposer({
       threadId={draft.threadId}
       routeKind="draft"
       draftId={draft.draftId}
-      homeComposerOnly
-      homeProjectControl={projectControl}
+      homeComposer={{ hostRef, projectControl }}
     />
   );
 }

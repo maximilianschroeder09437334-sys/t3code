@@ -176,6 +176,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
+  type RefCallback,
   type SetStateAction,
   use,
   useEffect,
@@ -542,8 +543,7 @@ type ChatViewProps =
       embedded?: never;
       routeKind: "draft";
       draftId: DraftId;
-      homeComposerOnly?: boolean;
-      homeProjectControl?: ReactNode;
+      homeComposer?: { hostRef: RefCallback<HTMLDivElement>; projectControl: ReactNode };
     };
 
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
@@ -627,8 +627,8 @@ export default function ChatView(props: ChatViewProps) {
     forceExpandedMobileComposer = false,
     embedded: parentPanel,
   } = props;
-  const homeComposerOnly = routeKind === "draft" && props.homeComposerOnly === true;
-  const homeProjectControl = routeKind === "draft" ? props.homeProjectControl : undefined;
+  const homeComposer = routeKind === "draft" ? props.homeComposer : undefined;
+  const homeComposerOnly = homeComposer !== undefined;
   const embedded = parentPanel !== undefined;
   const view = useOwnerWindow();
   // A thread pop-out draws the whole workspace in its own window. It is pinned to its thread:
@@ -4525,6 +4525,7 @@ export default function ChatView(props: ChatViewProps) {
                         className={homeComposerOnly ? "max-w-3xl" : undefined}
                       >
                         <ComposerSurface.Host
+                          ref={homeComposer?.hostRef}
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
                           data-home-composer-host={homeComposerOnly ? "true" : undefined}
@@ -4717,7 +4718,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onRemoveEditingQueuedAttachment={
                                   queuedRunEdit.removeEditingAttachment
                                 }
-                                homeProjectControl={homeProjectControl}
+                                homeProjectControl={homeComposer?.projectControl}
                                 onRestoreEditingQueuedAttachment={
                                   queuedRunEdit.restoreEditingAttachment
                                 }
