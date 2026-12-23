@@ -556,63 +556,111 @@ function notifyThreadRequestsResolved(event: ThreadRequestsResolved): void {
   }
 }
 
+/** Submits of one survey from this client. Its drafts reached the thread once one is accepted. */
+interface UserInputSubmit {
+  inFlight: number;
+  accepted: boolean;
+}
+
+/** By `userInputDraftKey`, until an announcement has seen the survey closed. */
+const userInputSubmits = new Map<string, UserInputSubmit>();
+/** By `userInputDraftKey` of the thread: announces again what waited for a Submit to settle. */
+const heldAnnouncements = new Map<string, () => void>();
+
 /**
- * Tracks one thread's announced pending requests. Feed it the runtime requests
- * of each authoritative projection; it notifies on the first one, whenever an
- * announced request is no longer pending, and when a resolved one is pending
- * again. New requests alone stay quiet.
+ * Marks a survey answer as being sent and returns how to settle it. A handoff can close the survey
+ * while its answer is still on the way to the newer thread, so its drafts count neither as sent nor
+ * as unsent until then.
+ */
+export function beginUserInputSubmit(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+): (accepted: boolean) => void {
+  const key = userInputDraftKey(environmentId, threadId, requestId);
+  const open = userInputSubmits.get(key);
+  const submit = open !== undefined && open.inFlight > 0 ? open : { inFlight: 0, accepted: false };
+  submit.inFlight += 1;
+  userInputSubmits.set(key, submit);
+  return (accepted) => {
+    submit.inFlight -= 1;
+    submit.accepted ||= accepted;
+    if (submit.inFlight === 0 && !submit.accepted && userInputSubmits.get(key) === submit)
+      userInputSubmits.delete(key);
+    heldAnnouncements.get(userInputDraftKey(environmentId, threadId, undefined))?.();
+  };
+}
+
+/**
+ * Fed one thread's authoritative runtime requests, notifies on the first list, when an announced
+ * request is no longer pending and when a resolved one is pending again. Once `isCurrent` is false,
+ * the announcer that replaced this one settles what it held.
  */
 export function makeThreadRequestsResolvedAnnouncer(
   environmentId: EnvironmentId,
   threadId: ThreadId,
+  isCurrent: () => boolean = () => true,
 ) {
+  const holdKey = userInputDraftKey(environmentId, threadId, undefined);
   let announced: ReadonlySet<RuntimeRequestId> | null = null;
   let resolved: ReadonlySet<RuntimeRequestId> = new Set();
-  let lastRuntimeRequests: ReadonlyArray<
-    Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
-  > | null = null;
-  return (
-    runtimeRequests: ReadonlyArray<
-      Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status" | "answers">
-    >,
-  ) => {
-    if (announced !== null && runtimeRequests === lastRuntimeRequests) return;
-    lastRuntimeRequests = runtimeRequests;
+  type Requests = ReadonlyArray<
+    Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status" | "answers">
+  >;
+  let lastRuntimeRequests: Requests | null = null;
+  const release = () => {
+    heldAnnouncements.delete(holdKey);
+    if (lastRuntimeRequests !== null && isCurrent()) update(lastRuntimeRequests);
+  };
+  const submitOf = (id: RuntimeRequestId) =>
+    userInputSubmits.get(userInputDraftKey(environmentId, threadId, id));
+  const update = (runtimeRequests: Requests) => {
+    // A normal message cancels a live survey and reopens it as its waiting copy, which keeps the
+    // drafts: they are only unsent once the copy itself closes unanswered. A handoff closes a
+    // survey with an answer of its own, so what was typed is unsent there too.
+    const requestIds = new Set<string>(runtimeRequests.map((request) => request.id));
+    const unanswered = runtimeRequests.flatMap((request) =>
+      (request.status === "cancelled" ||
+        request.status === "expired" ||
+        questionMovedToSuccessor(request)) &&
+      !requestIds.has(`${request.id}${WAITING_SURVEY_ID_SUFFIX}`) &&
+      submitOf(request.id)?.accepted !== true
+        ? [request.id]
+        : [],
+    );
+    const held = new Set(unanswered.filter((id) => submitOf(id) !== undefined));
+    if (held.size > 0) heldAnnouncements.set(holdKey, release);
     const pendingRequestIds = runtimeRequests.flatMap((request) =>
-      request.status === "pending" ? [request.id] : [],
+      request.status === "pending" || held.has(request.id) ? [request.id] : [],
     );
     const pending = new Set(pendingRequestIds);
+    const open = new Set(pendingRequestIds.map(surveyRootRequestId));
+    for (const { id } of runtimeRequests) {
+      if (!open.has(surveyRootRequestId(id)))
+        userInputSubmits.delete(userInputDraftKey(environmentId, threadId, id));
+    }
     const gone = [...(announced ?? [])].filter((id) => !pending.has(id));
     const notify =
       announced === null || gone.length > 0 || pendingRequestIds.some((id) => resolved.has(id));
     announced = pending;
     if (!notify) return;
     resolved = new Set(
-      [
-        ...resolved,
-        ...gone,
-        ...runtimeRequests.flatMap((request) => (request.status === "pending" ? [] : [request.id])),
-      ].filter((id) => !pending.has(id)),
-    );
-    // A normal message cancels a live survey and reopens it as its waiting copy, which keeps the
-    // drafts: they are only unsent once the copy itself closes unanswered. A handoff closes a
-    // survey with an answer of its own, so what was typed is unsent there too.
-    const requestIds = new Set<string>(runtimeRequests.map((request) => request.id));
-    const unansweredRequestIds = runtimeRequests.flatMap((request) =>
-      (request.status === "cancelled" ||
-        request.status === "expired" ||
-        questionMovedToSuccessor(request)) &&
-      !requestIds.has(`${request.id}${WAITING_SURVEY_ID_SUFFIX}`)
-        ? [request.id]
-        : [],
+      [...resolved, ...gone, ...runtimeRequests.map((request) => request.id)].filter(
+        (id) => !pending.has(id),
+      ),
     );
     notifyThreadRequestsResolved({
       environmentId,
       threadId,
       pendingRequestIds,
       resolvedRequestIds: [...resolved],
-      unansweredRequestIds,
+      unansweredRequestIds: unanswered.filter((id) => !held.has(id)),
     });
+  };
+  return (runtimeRequests: Requests) => {
+    if (announced !== null && runtimeRequests === lastRuntimeRequests) return;
+    lastRuntimeRequests = runtimeRequests;
+    update(runtimeRequests);
   };
 }
 

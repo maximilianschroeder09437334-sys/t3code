@@ -7223,7 +7223,6 @@
   "47c6aaf52712cbf0": "Nie udało się narysować tych komórek.",
   "47ccc853f0820a36": "np. Osobiste lub Praca",
   "47ceb9578c6420dc": "Nie udało się zaktualizować automatycznego dokańczania",
-  "47cecd487098cbf7": "Kalibracja porównuje bieżący odczyt limitu z kosztem widzianym przez T3. Użycie poza tymi środowiskami, np. w aplikacjach Claude lub ChatGPT, zaniża skalibrowane wartości.",
   "47d3ba1a39016131": "Dostęp trafia do",
   "47d48991411b7be7": "Zachowaj bieżącą sesję",
   "47d6ece51d3ebbb2": "Nie udało się wylogować z agenta ACP",
@@ -14977,6 +14976,7 @@
       "v": "v"
     }
   ],
+  "c17eca9a7516a696": "T3 oblicza ją na podstawie użycia, które widzi. Jeśli korzystasz z Claude lub ChatGPT także poza T3, na przykład w ich aplikacjach, rzeczywista kwota jest wyższa.",
   "9455d93e2466d900": [
     [
       "count",

@@ -1,6 +1,7 @@
 import { CommandId, type ModelSelection, type RunId, type ThreadId } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import {
   WS_METHODS,
@@ -22,6 +23,7 @@ import {
 import { waitForTitleRegenerationOutcome } from "./threadTitleRegeneration.ts";
 import {
   type InterruptThreadTurnInput,
+  type RespondToThreadUserInputInput,
   type UpdateThreadMetadataInput,
   archiveThread,
   closeGuestShare,
@@ -77,6 +79,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as ThreadShellUpdates from "./threadShellUpdates.ts";
+import { beginUserInputSubmit } from "./threadRequests.ts";
 import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
 
 export type LoadEarlierThreadHistoryInput = {
@@ -147,6 +150,23 @@ export function createThreadEnvironmentAtoms<R, E>(
       threadOf,
     );
   }
+  // From the tap on, so a handoff that lands while the answer waits its turn finds it on its way.
+  const trackUserInputSubmit = <A, CE>(
+    command: AtomCommand<Target<RespondToThreadUserInputInput>, A, CE>,
+  ): AtomCommand<Target<RespondToThreadUserInputInput>, A, CE> => ({
+    label: command.label,
+    run: (registry, target) =>
+      Effect.suspend(() => {
+        const settle = beginUserInputSubmit(
+          target.environmentId,
+          target.input.threadId,
+          target.input.requestId,
+        );
+        return command
+          .run(registry, target)
+          .pipe(Effect.onExit((exit) => Effect.sync(() => settle(Exit.isSuccess(exit)))));
+      }),
+  });
   const loadEarlierHistory = Effect.fn("ThreadCommands.loadEarlierHistory")(function* (
     input: LoadEarlierThreadHistoryInput,
   ) {
@@ -298,7 +318,9 @@ export function createThreadEnvironmentAtoms<R, E>(
     startTurn: threadCommand("start-turn", startThreadTurn),
     interruptTurn: threadCommand("interrupt-turn", interruptTurn),
     respondToApproval: threadCommand("respond-to-approval", respondToThreadApproval),
-    respondToUserInput: threadCommand("respond-to-user-input", respondToThreadUserInput),
+    respondToUserInput: trackUserInputSubmit(
+      threadCommand("respond-to-user-input", respondToThreadUserInput),
+    ),
     dismissUserInput: threadCommand("dismiss-user-input", dismissThreadUserInput),
     revertCheckpoint: threadCommand("revert-checkpoint", revertThreadCheckpoint),
     stopSession: threadCommand("stop-session", stopThreadSession),

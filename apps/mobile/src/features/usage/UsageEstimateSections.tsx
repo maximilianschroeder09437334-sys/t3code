@@ -4,12 +4,11 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
-import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import type { LimitEstimates } from "./useLimitEstimates";
 import { PROVIDER_LABEL } from "./usageProviders";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var } from "gt-react-native";
 
 const PLAN_AUTO = "auto";
 
@@ -19,6 +18,7 @@ export function EstimateDetailsSection(props: {
   readonly showFiveHour: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { estimates } = props;
   return (
     <SettingsSection

@@ -435,19 +435,25 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const applyLock = yield* Semaphore.make(1);
   // Save only completed data/cursor updates. A canceled scope must not cache
   // a cursor whose event has not reached the data yet.
-  const announceRequests = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+  let closed = false;
+  // Only a synchronized projection from the scope that owns the thread is
+  // authoritative: a cached one can predate a request the user already has
+  // drafts for, and a superseded scope can lag its successor.
+  const owns = () => !closed && (resumeCache === undefined || resumeCache.owner === owner);
+  const announceRequests = makeThreadRequestsResolvedAnnouncer(environmentId, threadId, owns);
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      closed = true;
+    }),
+  );
   const resumedFromMemory = retained !== undefined;
   const remember = Effect.fnUntraced(function* (
     items?: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
   ) {
     const current = yield* SubscriptionRef.get(state);
     const sequence = yield* SubscriptionRef.get(lastSequence);
-    // Only a synchronized projection from the scope that owns the thread is
-    // authoritative: a cached one can predate a request the user already has
-    // drafts for, and a superseded scope can lag its successor.
-    const owns = resumeCache === undefined || resumeCache.owner === owner;
-    if (owns && current.status === "deleted") announceRequests([]);
-    else if (owns && current.status === "live" && Option.isSome(current.data))
+    if (owns() && current.status === "deleted") announceRequests([]);
+    else if (owns() && current.status === "live" && Option.isSome(current.data))
       announceRequests(current.data.value.runtimeRequests);
     const projection = Option.getOrNull(current.data);
     committed = {

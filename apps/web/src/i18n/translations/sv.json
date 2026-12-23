@@ -6755,7 +6755,6 @@
   "47c6aaf52712cbf0": "Cellerna kunde inte ritas.",
   "47ccc853f0820a36": "t.ex. Personligt eller Jobb",
   "47ceb9578c6420dc": "Det gick inte att uppdatera automatisk markering som klar",
-  "47cecd487098cbf7": "Kalibreringen jämför den aktuella gränsavläsningen med kostnaden som T3 ser. Användning utanför de här miljöerna, till exempel i Claude- eller ChatGPT-apparna, gör att kalibrerade siffror blir för låga.",
   "47d3ba1a39016131": "Åtkomsten går till",
   "47d48991411b7be7": "Behåll den aktuella sessionen",
   "47d6ece51d3ebbb2": "Kunde inte logga ut från ACP-agenten",
@@ -13997,6 +13996,7 @@
       "v": "v"
     }
   ],
+  "c17eca9a7516a696": "T3 räknar ut det utifrån den användning det ser. Om du också använder Claude eller ChatGPT utanför T3, till exempel i deras appar, är den verkliga siffran högre.",
   "9455d93e2466d900": [
     [
       "count",

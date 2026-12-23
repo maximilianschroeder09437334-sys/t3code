@@ -113,7 +113,6 @@ import {
   type LimitEstimatesHandle,
 } from "./usageLimitEstimates";
 import { rateBasisText } from "@t3tools/shared/usageLimitText";
-import { m } from "../../i18n/messages";
 import {
   breakdownHourLabel,
   costTypeSegments,
@@ -1177,6 +1176,7 @@ const PLAN_AUTO = "auto";
 
 function LimitEstimateDetails({ estimates }: { readonly estimates: LimitEstimates }) {
   const gt = useGT();
+  const m = useMessages();
   return (
     <Popover>
       <PopoverTrigger
@@ -1248,8 +1248,8 @@ function LimitEstimateDetails({ estimates }: { readonly estimates: LimitEstimate
           ))}
           <p>
             <T>
-              Calibration compares the live limit reading with the cost T3 sees. Use outside these
-              environments, such as the Claude or ChatGPT apps, makes calibrated figures read low.
+              T3 works it out from the use it sees. If you also use Claude or ChatGPT outside T3,
+              such as in their apps, the real figure is higher.
             </T>
           </p>
         </div>

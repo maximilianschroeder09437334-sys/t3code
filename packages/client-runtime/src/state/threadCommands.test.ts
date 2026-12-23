@@ -50,7 +50,11 @@ import {
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
 import { createEnvironmentThreadDetailAtoms } from "./threadDetail.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "./threadState.ts";
-import { deriveParkedHandoffRecovery } from "./threadRequests.ts";
+import {
+  deriveParkedHandoffRecovery,
+  makeThreadRequestsResolvedAnnouncer,
+  onThreadRequestsResolved,
+} from "./threadRequests.ts";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
@@ -317,6 +321,63 @@ describe("history loading", () => {
       expect(first.command).toMatchObject({ type: "message.dispatch", threadId: THREAD_ID });
       expect(second.command).toMatchObject({ type: "run.interrupt", threadId: controlThreadId });
       expect(results.map((value) => value._tag)).toEqual(["Success", "Success", "Success"]);
+    }),
+  );
+});
+
+describe("answering a survey", () => {
+  const moved = [
+    {
+      id: RuntimeRequestId.make("survey"),
+      status: "resolved" as const,
+      answers: { note: 'Moved to successor "Next" (thread next); answer there.' },
+    },
+  ];
+  const answerDuringHandoff = Effect.fn("answerDuringHandoff")(function* (
+    settle: (reply: Deferred.Deferred<{ sequence: number }, Error>) => Effect.Effect<boolean>,
+  ) {
+    const unanswered: Array<ReadonlyArray<RuntimeRequestId>> = [];
+    const unsubscribe = onThreadRequestsResolved((event) =>
+      unanswered.push(event.unansweredRequestIds),
+    );
+    yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+    const h = yield* makeHarness();
+    const announce = makeThreadRequestsResolvedAnnouncer(ENVIRONMENT_ID, THREAD_ID);
+    announce([{ id: RuntimeRequestId.make("survey"), status: "pending" }]);
+    const answer = yield* Effect.forkChild(
+      Effect.exit(
+        h.commands.respondToUserInput.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: {
+            threadId: THREAD_ID,
+            requestId: RuntimeRequestId.make("survey"),
+            answers: { note: "Teal" },
+          },
+        }),
+      ),
+      { startImmediately: true },
+    );
+    const request = yield* Queue.take(h.requests);
+    announce(moved);
+    expect(unanswered).toEqual([[]]);
+    yield* settle(request.reply);
+    yield* Fiber.join(answer);
+    return unanswered.slice(1);
+  });
+
+  it.effect("does not hand the note back when the server took the answer", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* answerDuringHandoff((reply) => Deferred.succeed(reply, { sequence: 1 })),
+      ).toEqual([[]]);
+    }),
+  );
+
+  it.effect("hands the note back when the server refused the answer", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* answerDuringHandoff((reply) => Deferred.fail(reply, new Error("More access"))),
+      ).toEqual([["survey"]]);
     }),
   );
 });

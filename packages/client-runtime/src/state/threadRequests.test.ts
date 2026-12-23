@@ -27,6 +27,7 @@ import {
   type PendingThreadRequests,
   derivePendingThreadRequests,
   approvalTextParts,
+  beginUserInputSubmit,
   declinePendingApprovals,
   sendApprovalFeedback,
   makeThreadRequestsResolvedAnnouncer,
@@ -297,6 +298,144 @@ describe("announcing resolved thread requests", () => {
     ]);
 
     expect(recorder.events.map((event) => event.unansweredRequestIds)).toEqual([[], [first]]);
+  });
+
+  describe("while this client submits the survey", () => {
+    const pending = (id: RuntimeRequestId) => ({ id, status: "pending" as const });
+    const moved = (id: RuntimeRequestId) => ({
+      id,
+      status: "resolved" as const,
+      answers: { color: 'Moved to successor "Next" (thread thread-2); answer there.' },
+    });
+    const seen = (events: ReadonlyArray<ThreadRequestsResolved>) =>
+      events.map(({ pendingRequestIds, resolvedRequestIds, unansweredRequestIds }) => ({
+        pending: pendingRequestIds,
+        resolved: resolvedRequestIds,
+        unanswered: unansweredRequestIds,
+      }));
+
+    it("keeps the drafts until the Submit settles, then drops them once it was accepted", () => {
+      using recorder = record();
+      const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+      announce([pending(first)]);
+      const settle = beginUserInputSubmit(environmentId, threadId, first);
+      announce([moved(first)]);
+      expect(recorder.events).toHaveLength(1);
+
+      settle(true);
+      expect(seen(recorder.events).slice(1)).toEqual([
+        { pending: [], resolved: [first], unanswered: [] },
+      ]);
+    });
+
+    it("hands the note back once a refused Submit settles", () => {
+      using recorder = record();
+      const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+      announce([pending(first)]);
+      const settle = beginUserInputSubmit(environmentId, threadId, first);
+      announce([moved(first)]);
+      settle(false);
+      expect(seen(recorder.events).slice(1)).toEqual([
+        { pending: [], resolved: [first], unanswered: [first] },
+      ]);
+    });
+
+    it("remembers an accepted Submit until the closed survey arrives", () => {
+      using recorder = record();
+      const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+      announce([pending(first), pending(second)]);
+      beginUserInputSubmit(environmentId, threadId, first)(true);
+      announce([pending(first), { id: second, status: "cancelled" }]);
+      announce([moved(first), { id: second, status: "cancelled" }]);
+      expect(recorder.events.map((event) => event.unansweredRequestIds)).toEqual([
+        [],
+        [second],
+        [second],
+      ]);
+    });
+
+    it("forgets an accepted Submit once it was seen, so a reopened survey keeps a new note", () => {
+      using recorder = record();
+      const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+      announce([pending(first)]);
+      const settle = beginUserInputSubmit(environmentId, threadId, first);
+      announce([{ id: first, status: "resolved", answers: { color: "Teal" } }]);
+      settle(true);
+      announce([pending(first)]);
+      announce([moved(first)]);
+      expect(recorder.events.at(-1)!.unansweredRequestIds).toEqual([first]);
+    });
+
+    it("keeps the drafts of a survey that opens during the Submit", () => {
+      using recorder = record();
+      const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+      announce([pending(first)]);
+      const settle = beginUserInputSubmit(environmentId, threadId, first);
+      announce([moved(first)]);
+      announce([moved(first), pending(second)]);
+      settle(true);
+      expect(seen(recorder.events).slice(1)).toEqual([
+        { pending: [second], resolved: [first], unanswered: [] },
+      ]);
+    });
+
+    it("lets another request close during the Submit without touching this one's drafts", () => {
+      using recorder = record();
+      const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+      announce([pending(first), pending(second)]);
+      const settle = beginUserInputSubmit(environmentId, threadId, first);
+      announce([moved(first), { id: second, status: "cancelled" }]);
+      settle(false);
+      expect(seen(recorder.events).slice(1)).toEqual([
+        { pending: [first], resolved: [second], unanswered: [second] },
+        { pending: [], resolved: [second, first], unanswered: [first, second] },
+      ]);
+    });
+
+    it("tries a refused Submit again, and one accepted Submit is enough", () => {
+      using recorder = record();
+      const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+      announce([pending(first)]);
+      beginUserInputSubmit(environmentId, threadId, first)(false);
+      const settleHome = beginUserInputSubmit(environmentId, threadId, first);
+      const settleChat = beginUserInputSubmit(environmentId, threadId, first);
+      announce([moved(first)]);
+      settleHome(true);
+      settleChat(false);
+      expect(seen(recorder.events).slice(1)).toEqual([
+        { pending: [], resolved: [first], unanswered: [] },
+      ]);
+    });
+
+    it("follows the survey into its waiting copy", () => {
+      using recorder = record();
+      const waiting = RuntimeRequestId.make("first:waiting");
+      const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+      announce([{ id: first, status: "cancelled" }, pending(waiting)]);
+      const settle = beginUserInputSubmit(environmentId, threadId, waiting);
+      announce([{ id: first, status: "cancelled" }, pending(waiting), pending(second)]);
+      announce([{ id: first, status: "cancelled" }, moved(waiting), pending(second)]);
+      expect(recorder.events).toHaveLength(1);
+      settle(true);
+      expect(recorder.events.at(-1)!.unansweredRequestIds).toEqual([]);
+    });
+
+    it("leaves a closed or replaced screen's old list alone; the next one decides", () => {
+      using recorder = record();
+      let current = true;
+      const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId, () => current);
+      announce([pending(first)]);
+      const settle = beginUserInputSubmit(environmentId, threadId, first);
+      announce([moved(first)]);
+      current = false;
+      settle(false);
+      expect(recorder.events).toHaveLength(1);
+
+      makeThreadRequestsResolvedAnnouncer(environmentId, threadId)([moved(first), pending(second)]);
+      expect(seen(recorder.events).slice(1)).toEqual([
+        { pending: [second], resolved: [first], unanswered: [first] },
+      ]);
+    });
   });
 
   it("counts an announced request that is gone as resolved until it is pending again", () => {

@@ -6834,7 +6834,6 @@
   "47c6aaf52712cbf0": "Ces cellules n’ont pas pu être affichées.",
   "47ccc853f0820a36": "ex. Personnel ou Travail",
   "47ceb9578c6420dc": "Échec de la mise à jour de la clôture automatique",
-  "47cecd487098cbf7": "L'étalonnage compare le relevé actuel de la limite au coût que voit T3. Une utilisation hors de ces environnements, comme dans les applications Claude ou ChatGPT, fait paraître les chiffres étalonnés trop bas.",
   "47d3ba1a39016131": "L’accès est accordé à",
   "47d48991411b7be7": "Garder la session actuelle",
   "47d6ece51d3ebbb2": "Impossible de se déconnecter de l’agent ACP",
@@ -14165,6 +14164,7 @@
       "v": "v"
     }
   ],
+  "c17eca9a7516a696": "T3 le calcule à partir de l'utilisation qu'il voit. Si vous utilisez aussi Claude ou ChatGPT en dehors de T3, par exemple dans leurs applications, le chiffre réel est plus élevé.",
   "9455d93e2466d900": [
     [
       "count",

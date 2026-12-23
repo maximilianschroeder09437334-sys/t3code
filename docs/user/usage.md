@@ -78,7 +78,7 @@ Select the info icon under the headline to see which source each window uses and
 The plan is detected from the account's sign-in when possible. A Claude sign-in that only says Max,
 or no plan at all, counts as Max 5x ($100); Codex defaults to Plus. Models count by their API price, because providers publish no per-model weights for
 the shared limits. Usage that Usage cannot see, such as the Claude or ChatGPT apps or other
-machines, also fills the limits, so calibrated figures read low when you use those. These are
+machines, also fills the limits, so the real figure is higher when you use those. These are
 estimates, not provider figures.
 
 ## Subscription limits

@@ -6787,7 +6787,6 @@
   "47c6aaf52712cbf0": "Não foi possível desenhar estas células.",
   "47ccc853f0820a36": "ex.: Pessoal ou Trabalho",
   "47ceb9578c6420dc": "Falha ao atualizar a conclusão automática",
-  "47cecd487098cbf7": "A calibração compara a leitura atual do limite com o custo que o T3 vê. O uso fora desses ambientes, como nos apps do Claude ou do ChatGPT, faz os números calibrados parecerem baixos.",
   "47d3ba1a39016131": "O acesso vai para",
   "47d48991411b7be7": "Manter a sessão atual",
   "47d6ece51d3ebbb2": "Não foi possível sair do agente ACP",
@@ -14094,6 +14093,7 @@
       "v": "v"
     }
   ],
+  "c17eca9a7516a696": "O T3 calcula isso com base no uso que ele vê. Se você também usa o Claude ou o ChatGPT fora do T3, como nos apps deles, o valor real é maior.",
   "9455d93e2466d900": [
     [
       "count",

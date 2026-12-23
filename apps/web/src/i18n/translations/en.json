@@ -6739,7 +6739,6 @@
   "47c6aaf52712cbf0": "These cells could not be drawn.",
   "47ccc853f0820a36": "e.g. Personal or Work",
   "47ceb9578c6420dc": "Failed to update auto-settle",
-  "47cecd487098cbf7": "Calibration compares the live limit reading with the cost T3 sees. Use outside these environments, such as the Claude or ChatGPT apps, makes calibrated figures read low.",
   "47d3ba1a39016131": "Access goes to",
   "47d48991411b7be7": "Keep the current session",
   "47d6ece51d3ebbb2": "Could not log out of ACP agent",
@@ -13932,6 +13931,7 @@
       "v": "v"
     }
   ],
+  "c17eca9a7516a696": "T3 works it out from the use it sees. If you also use Claude or ChatGPT outside T3, such as in their apps, the real figure is higher.",
   "9455d93e2466d900": [
     [
       "count",

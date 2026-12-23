@@ -6819,7 +6819,6 @@
   "47c6aaf52712cbf0": "Diese Zellen konnten nicht dargestellt werden.",
   "47ccc853f0820a36": "z. B. Privat oder Arbeit",
   "47ceb9578c6420dc": "Automatisches Erledigen konnte nicht aktualisiert werden",
-  "47cecd487098cbf7": "Die Kalibrierung vergleicht den aktuellen Limitstand mit den Kosten, die T3 sieht. Nutzung außerhalb dieser Umgebungen, etwa in den Apps von Claude oder ChatGPT, lässt kalibrierte Werte zu niedrig erscheinen.",
   "47d3ba1a39016131": "Zugriff erhält",
   "47d48991411b7be7": "Aktuelle Sitzung behalten",
   "47d6ece51d3ebbb2": "Abmelden vom ACP-Agenten fehlgeschlagen",
@@ -14106,6 +14105,7 @@
       "v": "v"
     }
   ],
+  "c17eca9a7516a696": "T3 berechnet es aus der Nutzung, die es sieht. Wenn du Claude oder ChatGPT auch außerhalb von T3 nutzt, etwa in deren Apps, ist der tatsächliche Wert höher.",
   "9455d93e2466d900": [
     [
       "count",
