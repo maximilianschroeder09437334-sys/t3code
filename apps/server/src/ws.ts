@@ -1439,13 +1439,13 @@ function shouldUseBoundedThreadSnapshot(input: {
   return input.acceptBoundedSnapshot === true;
 }
 
-// Keep telemetry per socket; several client types can connect simultaneously.
 /** The phone app keeps a refused message only for the wording made for it. */
 const updateUnconfirmedMessage = (
   error: UpdateUnconfirmedError,
   client: Readonly<Record<string, unknown>>,
 ) => (client.surface === "mobile" ? UPDATE_UNCONFIRMED_PHONE_MESSAGE : error.message);
 
+// Keep telemetry per socket; several client types can connect simultaneously.
 function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) {
   const url = requestUrl(request);
   if (Option.isNone(url)) {

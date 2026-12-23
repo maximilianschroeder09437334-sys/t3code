@@ -10733,6 +10733,26 @@ it.layer(layerTest.pipe(Layer.provideMerge(DispatchHold.layer)))(
         }),
     );
 
+    it.effect("stores nothing of a command it refuses, so the same command works afterwards", () =>
+      Effect.gen(function* () {
+        const { orchestrator, threadId, heldNotice } = yield* hookBlockedSource("refused");
+        const hold = yield* DispatchHold.DispatchHold;
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        yield* hold.refuse;
+        const refusal = yield* Effect.flip(heldNotice);
+        assert.include(userFacingDispatchErrorMessage(refusal), "nothing was sent or changed");
+        assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), before);
+
+        yield* hold.accept;
+        yield* heldNotice;
+        const messages = (yield* orchestrator.getThreadProjection(threadId)).messages;
+        assert.lengthOf(
+          messages.filter((message) => message.id === "hook-blocked-refused-notice"),
+          1,
+        );
+      }),
+    );
+
     it.effect("keeps a hook correction held when its hold began before the update", () =>
       Effect.gen(function* () {
         const { orchestrator, eventSink, threadId, source, correction, heldNotice } =

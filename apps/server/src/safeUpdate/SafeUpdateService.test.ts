@@ -40,6 +40,8 @@ const TARGET = "9.9.9";
 const FROM = "9.9.8";
 const MINUTE = 60_000;
 const limits = SafeUpdateConfig.defaults;
+/** From the launch of the new T3 until its watchdog can no longer start a rollback. */
+const ROLLBACK_WINDOW_SECONDS = limits.ackTimeoutSeconds + 240;
 
 function shell(
   id: ThreadId,
@@ -253,6 +255,13 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
       Effect.flatMap((files) => fs.writeFileString(files.lock, JSON.stringify({ id, at: "x" }))),
     );
   const unlock = inServer(Intent.paths()).pipe(Effect.flatMap((files) => fs.remove(files.lock)));
+  /** A lock from the test clock's start, left by a watchdog that died. */
+  const ageLock = inServer(Intent.paths()).pipe(
+    Effect.flatMap((files) => fs.utimes(files.lock, 0, 0)),
+  );
+  const breakIntent = inServer(Intent.paths()).pipe(
+    Effect.flatMap((files) => fs.writeFileString(files.intent, "{ not json")),
+  );
   const breakStatus = (id: string) =>
     inServer(Intent.paths(id)).pipe(
       Effect.flatMap((files) => fs.writeFileString(files.status, "{ not json")),
@@ -313,6 +322,8 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     writeStatus,
     lock,
     unlock,
+    ageLock,
+    breakIntent,
     breakStatus,
     pending,
     archived,
@@ -369,8 +380,12 @@ const restartUnconfirmed = Effect.fn("test.restartUnconfirmed")(function* (h: Ha
   yield* h.writeStatus(intentId, {});
   expect(yield* first.service.step).toEqual(Option.some("handed_to_watchdog"));
   yield* h.lock(intentId);
-  yield* h.writeStatus(intentId, { phase: "health_check" });
-  return { intentId, second: yield* h.boot(TARGET) };
+  const launched = {
+    phase: "health_check",
+    updatedAt: DateTime.formatIso(yield* DateTime.now),
+  } as const;
+  yield* h.writeStatus(intentId, launched);
+  return { intentId, launched, second: yield* h.boot(TARGET) };
 });
 
 const parseIntent = (text: string) => JSON.parse(text) as Intent.SafeUpdateIntent;
@@ -1290,6 +1305,90 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* TestClock.adjust(Duration.seconds(limits.ackTimeoutSeconds));
         expect(yield* second.service.step).toEqual(Option.some("resuming"));
         expect((yield* h.pending).outcome?.result).toBe("unknown");
+      }),
+    );
+
+    it.effect("refuses commands exactly while the watchdog can roll back", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const refuses = (version: string) =>
+          h.boot(version).pipe(Effect.flatMap(({ service }) => service.holdForVerdict));
+        expect(yield* refuses(TARGET)).toBe(false); // no update at all
+
+        const { intentId, launched, second } = yield* restartUnconfirmed(h);
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        expect((yield* Effect.flip(second.service.admitCommand))._tag).toBe(
+          "UpdateUnconfirmedError",
+        );
+        expect(yield* refuses(TARGET)).toBe(true); // T3 restarted again inside the window
+        expect(yield* refuses(FROM)).toBe(false); // rolled back: its database is the restored one
+
+        for (const outcome of ["installed", "rolled_back", "failed"] as const) {
+          yield* h.writeStatus(intentId, { phase: "done", outcome });
+          expect(yield* refuses(TARGET)).toBe(false);
+        }
+        yield* h.breakStatus(intentId);
+        expect(yield* refuses(TARGET)).toBe(true);
+        yield* h.unlock; // the watchdog ended
+        expect(yield* refuses(TARGET)).toBe(false);
+
+        // A restart does not start the wait again: it counts from when T3 was launched.
+        yield* h.lock(intentId);
+        yield* h.writeStatus(intentId, launched);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS - 1));
+        expect(yield* refuses(TARGET)).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(1));
+        expect(yield* refuses(TARGET)).toBe(false);
+
+        // Without that time the wait counts from this start, unless the lock is a leftover.
+        yield* h.breakStatus(intentId);
+        expect(yield* refuses(TARGET)).toBe(true);
+        yield* h.ageLock;
+        yield* TestClock.adjust(Duration.hours(1));
+        expect(yield* refuses(TARGET)).toBe(false);
+      }),
+    );
+
+    it.effect("accepts commands again as soon as the update is confirmed", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* second.service.holdForVerdict;
+        yield* second.service.step;
+        expect(yield* h.exists("ack", intentId)).toBe(true);
+        yield* Effect.flip(second.service.admitCommand);
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
+        expect(yield* second.service.step).toEqual(Option.some("resuming"));
+        yield* second.service.admitCommand;
+      }),
+    );
+
+    it.effect("accepts commands again once the watchdog is gone, without any step", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId } = yield* restartUnconfirmed(h);
+        yield* h.breakStatus(intentId);
+        const { service } = yield* TestClock.withLive(h.boot(TARGET));
+        yield* TestClock.withLive(service.holdForVerdict);
+        yield* Effect.flip(service.admitCommand);
+        yield* h.unlock;
+        yield* service.awaitVerdict;
+        yield* service.admitCommand;
+      }),
+    );
+
+    it.effect("accepts commands again at the bound when nothing about the update is readable", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, second } = yield* restartUnconfirmed(h);
+        yield* h.breakStatus(intentId);
+        yield* h.breakIntent;
+        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* TestClock.adjust(Duration.seconds(ROLLBACK_WINDOW_SECONDS - 1));
+        yield* Effect.flip(second.service.admitCommand);
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* second.service.awaitVerdict;
+        yield* second.service.admitCommand;
       }),
     );
 

@@ -12,6 +12,15 @@ describe("isTransportConnectionErrorMessage", () => {
     ).toBe(true);
   });
 
+  it("treats a freshly updated server's refusal as a connection that comes back", () => {
+    // UPDATE_UNCONFIRMED_PHONE_MESSAGE in apps/server/src/orchestration-v2/DispatchHold.ts.
+    expect(
+      isTransportConnectionErrorMessage(
+        "T3 Code was just updated and is still being checked. Try again in about half a minute; until then it is not connected.",
+      ),
+    ).toBe(true);
+  });
+
   it("recognizes relay connection errors that carry the network hint", () => {
     for (const sentence of [
       "Relay environment disconnected.",
