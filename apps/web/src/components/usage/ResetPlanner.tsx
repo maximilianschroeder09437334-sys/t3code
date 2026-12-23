@@ -13,7 +13,9 @@ import {
   resetCreditExpiryMs,
   resetPlanAt,
   resetPlanTargetWindow,
+  usableResetCredits,
 } from "@t3tools/shared/usageLimits";
+import { resetCreditsNote } from "@t3tools/shared/usageLimitsCopy";
 import { useState } from "react";
 
 import { Button } from "../ui/button";
@@ -67,7 +69,9 @@ function ResetPlannerBody({
     account.key,
   );
   const credits = account.limits.resetCredits;
-  const options = credits?.options?.filter((option) => option.availableCount > 0) ?? [];
+  // A saved plan keeps its marker; only a confirmed, unexpired credit can be planned with.
+  const usable = usableResetCredits(credits, now);
+  const options = usable?.options?.filter((option) => option.availableCount > 0) ?? [];
   const [pickedCreditId, setPickedCreditId] = useState<string | null>(null);
   const [customTime, setCustomTime] = useState("");
   if (!credits || credits.availableCount === 0 || !supported) return null;
@@ -75,12 +79,14 @@ function ResetPlannerBody({
   const creditId =
     pickedCreditId ?? (options.length > 1 ? undefined : (options[0]?.creditId ?? undefined));
   // A Weekly reset plans the weekly bar and a Fable reset the Fable bar.
-  const target = resetPlanTargetWindow(credits, creditId, windows);
+  const target = usable ? resetPlanTargetWindow(usable, creditId, windows) : null;
   const planWindow = resetPlanTargetWindow(credits, plan?.creditId, windows);
   const plannedAt = planWindow ? plannedResetAt(planWindow, plan, now, credits) : null;
   const pace =
     planWindow && plannedAt !== null ? plannedResetPace(planWindow, plannedAt, now) : null;
-  const expiresAt = resetCreditExpiryMs(credits, creditId);
+  const note = resetCreditsNote(credits, m);
+  if (!usable && !note && plannedAt === null) return null;
+  const expiresAt = resetCreditExpiryMs(usable, creditId);
   const midway = target ? midwayResetAt(target, expiresAt, now) : null;
   const latest =
     target === null ? null : Math.min(Date.parse(target.resetsAt), expiresAt ?? Number.MAX_VALUE);
@@ -165,37 +171,40 @@ function ResetPlannerBody({
           ))}
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {RESET_PLAN_PRESET_HOURS.map((hours) => (
+      {note ? <span>{note}</span> : null}
+      {usable ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {RESET_PLAN_PRESET_HOURS.map((hours) => (
+            <Button
+              key={hours}
+              size="xs"
+              variant="outline"
+              disabled={disabled || needsCredit || !canPlanAt(now + hours * HOUR)}
+              onClick={() => void planFor(Date.now() + hours * HOUR)}
+            >
+              in {hours} h
+            </Button>
+          ))}
+          <DateTimeFields
+            size="xs"
+            dateLabel={gt`Planned reset date`}
+            timeLabel={gt`Planned reset time`}
+            className="w-64 max-w-full"
+            min={new Date(now)}
+            {...(latest === null ? {} : { max: new Date(latest) })}
+            value={customTime}
+            onChange={setCustomTime}
+          />
           <Button
-            key={hours}
             size="xs"
             variant="outline"
-            disabled={disabled || needsCredit || !canPlanAt(now + hours * HOUR)}
-            onClick={() => void planFor(Date.now() + hours * HOUR)}
+            disabled={disabled || needsCredit || !canPlanAt(customMs)}
+            onClick={() => void planFor(customMs)}
           >
-            in {hours} h
+            <T>Confirm</T>
           </Button>
-        ))}
-        <DateTimeFields
-          size="xs"
-          dateLabel={gt`Planned reset date`}
-          timeLabel={gt`Planned reset time`}
-          className="w-64 max-w-full"
-          min={new Date(now)}
-          {...(latest === null ? {} : { max: new Date(latest) })}
-          value={customTime}
-          onChange={setCustomTime}
-        />
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={disabled || needsCredit || !canPlanAt(customMs)}
-          onClick={() => void planFor(customMs)}
-        >
-          <T>Confirm</T>
-        </Button>
-      </div>
+        </div>
+      ) : null}
       {failed ? (
         <span className="text-destructive">
           <T>Could not save the plan.</T>

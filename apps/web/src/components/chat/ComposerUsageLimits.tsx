@@ -1,12 +1,13 @@
 import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { lastKnownNotice, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
 import type { MessageResolver } from "../../i18n/messages";
+import { usePrimarySettings } from "../../hooks/useSettings";
 import { ensureLocalApi } from "../../localApi";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { formatDayAwareTimestamp, formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
@@ -165,6 +166,7 @@ function UsageLimitsBannerBody({
   readonly environmentId: EnvironmentId;
 }) {
   const messages = useMessages();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const now = Date.parse(report.createdAt);
   return (
     <ComposerBanner.Scroll>
@@ -174,6 +176,9 @@ function UsageLimitsBannerBody({
             account.resetCreditInput ??
             (account.instanceId ? { instanceId: account.instanceId } : undefined);
           const notice = limitsNotice(account.limits, messages);
+          const lastKnown = lastKnownNotice([account.limits], messages, (at) =>
+            formatDayAwareTimestamp(at, timestampFormat, now, undefined, messages),
+          );
           const externalUsage = account.limits.externalUsage;
           return (
             <div key={account.id} className="flex min-w-0 flex-col gap-1">
@@ -187,6 +192,9 @@ function UsageLimitsBannerBody({
               ) : (
                 <AccountLimitWindows account={account} environmentId={environmentId} now={now} />
               )}
+              {!notice && lastKnown ? (
+                <span className="text-xs text-muted-foreground">{lastKnown}</span>
+              ) : null}
               {externalUsage ? (
                 <Button
                   size="sm"

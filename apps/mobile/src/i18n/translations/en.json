@@ -711,7 +711,6 @@
   ],
   "0cfebee8b40cdf6e": "Archived thread",
   "0d005f86cce397b6": "This provider does not currently report limits.",
-  "0d0ebe731397aaf5": "Output",
   "0d152217ba893473": "Stopped by the provider",
   "0d15945149507ad6": [
     [
@@ -890,17 +889,6 @@
       "v": "v"
     },
     ". Open a layer to review it or merge the stack through that layer."
-  ],
-  "10dd7f02db88e9bd": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% left, ",
-    ["timeLeft"],
-    "% of the window left"
   ],
   "10de548c96c85de5": "Return key",
   "10f33cd033e597a3": [["environment"], " has no projects yet."],
@@ -1155,7 +1143,6 @@
   "170a65c89426fe11": "Could not start thread",
   "171d2bd28d10fcc1": "A view with this name already exists.",
   "172369da3b8a662e": "Not linked yet",
-  "172930773e70932b": [["value"], " · by type"],
   "172bd168010e1783": "No speech model matches.",
   "172c38e93cdcebc6": "Dismissing...",
   "17336eec4f1d8c6d": [
@@ -2290,7 +2277,6 @@
   "2a544238ca9f270c": "Show script",
   "2a61b633ec5035a5": "No agents yet",
   "2a69e5a7c987613a": "Computer use",
-  "2a6c91b20ba8fa6d": ["Used ", ["used"], " of weekly (estimate)"],
   "2a81ada236077479": "Move this thread to another machine?",
   "2a84feba2a5a0f50": "Could not start T3 Chat linking:",
   "2a91e070e09c10f2": "Commit, branches, repositories",
@@ -3118,7 +3104,6 @@
   "386f23619f62ca3a": "Select fewer lines to fit the context limit.",
   "3871b65032981a52": "Cache savings",
   "387a1caf905f3f0f": "Starting",
-  "387b086a24a2314d": [["value"], " · by speed"],
   "387cb3e45d5d8a0c": "View reviewers on provider",
   "38913777e08a3d12": "It may be older than the runs this server still lists.",
   "3891abbe6d922b98": "Unlink from thread",
@@ -3525,13 +3510,6 @@
   ],
   "3ee11581d8862b41": "Choose days",
   "3ef2f40a87c9dfca": "Archived threads",
-  "3ef5c308620f2dd2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "% left"
-  ],
   "3ef8f53ea80006dd": [["accounts"], ". Open ChatGPT with the account you connected."],
   "3efe9c9d7cf33520": [
     [
@@ -4334,25 +4312,6 @@
   "4daec1de835dc173": "attachments",
   "4db0f99622091c2c": "This widget couldn't load. Check that its environment is connected.",
   "4db44b94b0c2ae1c": "Device stream returned an invalid answer. Retrying…",
-  "4dc2eff55b627972": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% left, ",
-    ["resetsIn"],
-    ", ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " reset credit banked"],
-        "other": [["credits"], " reset credits banked"]
-      }
-    ]
-  ],
   "4dd0ee6dfdf759be": "Switch model",
   "4dd1e2dd1d52ded5": "Update environment preferences",
   "4dea9f4f2a3499b3": "pull requests",
@@ -5615,7 +5574,6 @@
     ]
   ],
   "67a361bd7daa857e": "branch",
-  "67a91b78aa2d823e": ["Used ", ["used"], " of weekly"],
   "67addbaea3b64653": ["Remove checkout \"", ["label"], "\"?"],
   "67b15904fced4288": [
     [
@@ -6248,7 +6206,6 @@
   "70fa821e7d835c51": "Reset credits",
   "710b4429b8e77959": "You are offline",
   "712008dc3d24f18f": "This thread has no repository worktrees yet.",
-  "713e62905a105d79": "Fast",
   "7143e444132a8d5a": [
     [
       "status",
@@ -6732,7 +6689,6 @@
   "78f24f0bffc911e5": [["organization"], " limits threads to Supervised."],
   "78f92f77b25e0470": "Could not load PDF",
   "790f22fda326432d": "The link works once and expires in 24 hours.",
-  "790f7b937dde295a": ["of the ", ["value"], " ", ["value2"], " limit · estimate"],
   "792ceb7d959184e5": "Rename",
   "79439ef13d052933": "Queue paused",
   "794853f6ca41f68e": "A step failed",
@@ -7106,6 +7062,13 @@
   "7f7d9cafe0ef59ce": "Make it a normal thread",
   "7f82a2bdd249e4f9": "Use defaults",
   "7f885e0e9626b3d2": "No limits reported.",
+  "abf353ad9fc0ef97": "Unknown",
+  "bc7b0c1a4c6e8e4a": [
+    "Could not refresh limits. Showing the last known values from ",
+    ["time"],
+    "."
+  ],
+  "c4e4ada73f5fd0f0": "Last known. Could not refresh just now; retrying.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -7428,7 +7391,6 @@
   "84ec642b2291157b": "Update a project",
   "84efc629c189806a": [["project"], ", needs you"],
   "84f1da06fe6a969e": "Open VSX returned an unreadable search response.",
-  "84f46bbfb6d142e3": "Input",
   "84f4cf2931251360": "Send feedback to decline this request",
   "84f52e0e6608a31c": ["Next send keeps all ", ["tokens"], " tokens of history"],
   "84faa07c741d3c96": ["Waiting for ", ["count"], " of ", ["total"], " threads"],
@@ -8550,6 +8512,64 @@
   "94b99087ba8d4d56": "Each repository starts from its own default branch",
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "94cdb67e3a37baf6": "Show account details",
+  "62bab8455e56480a": ["Segment ", ["index"], ", ", ["account"], ", ", ["quota"]],
+  "52d3decdb764b808": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["timeLeft"],
+    "% of the window left"
+  ],
+  "cf7a10f7267d07c5": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " reset credit banked"],
+        "other": [["credits"], " reset credits banked"]
+      }
+    ]
+  ],
+  "5c3bcffc0a421d64": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"]
+  ],
+  "0614b89992e77993": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " reset credit banked"],
+        "other": [["credits"], " reset credits banked"]
+      }
+    ]
+  ],
   "94cfaf9b5d917194": "Assignee…",
   "94d9357656f20c22": ["Waiting on you · ", ["tasks"]],
   "94e2249f07c5618b": "Worktree setup details",
@@ -9902,7 +9922,6 @@
       "v": "v"
     }
   ],
-  "a8329fced97b4854": "Usage by type",
   "a8522353343a1b62": "Forget a linked environment",
   "a856c8aadc52ce1a": "No tasks in this project.",
   "a87c05459518cd4a": "A message is still waiting to send from this device. Send or discard it first.",
@@ -10040,7 +10059,6 @@
   "ab1555e69ea98628": "New thread on branch",
   "ab1791be94df42b5": "Inspect managed relay connectivity.",
   "ab1925265e8f195c": "Minutes",
-  "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], "% left"],
   "ab2bc227a65b87d3": "Choose another environment or create a new task.",
   "ab3942bf93ba68fc": "Transcribing",
   "ab56caadff9f4d0f": "New reply",
@@ -10271,7 +10289,6 @@
   "af67486ef9577b7b": "This task previously ran more than once per minute. Saving requires an interval of at least 1 minute.",
   "af6e26f55b8534f4": ["Make sure T3 Code is running on ", ["host"], "."],
   "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
-  "af73671842fc8949": [["used"], " of ", ["limit"], " weekly (estimate)"],
   "af8f2a96e9672196": [["error"], " Save the ZIP to open it in another app."],
   "afb937fdab286709": [["label"], " in ", ["elapsed"]],
   "afbadb4e8f9cf280": "Finish signing in on OpenRouter, then come back here.",
@@ -10423,16 +10440,6 @@
   "b2411fafaa51b406": ["The ", ["server"], " app left its page and was stopped"],
   "b24786c2d168ef2b": "Opens the thread. Swipe left for settle and snooze actions.",
   "b25290fa1f1f2e5f": "By workstream",
-  "b25a746a5575150c": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% left, ",
-    ["resetsIn"]
-  ],
   "b25c8e5689b78802": "Audio",
   "b27e46db0aa49b8b": "Reply",
   "b294aebc1b02efaa": "Built-in",
@@ -10532,7 +10539,6 @@
     " config folder that is already signed in on this server."
   ],
   "b44af9ec1c794684": "Could not read limits.",
-  "b451c62a2d45932a": "Ultrafast",
   "b457763e63509c34": ["Choose when to snooze ", ["title"]],
   "b45e82f739d3d83f": "Worktree setup",
   "b45e9badadee2740": [
@@ -11171,7 +11177,6 @@
       }
     ]
   ],
-  "c0584acb69bf38dc": [["used"], " of ", ["limit"], " weekly"],
   "c06519791743846f": "Loading repositories…",
   "c06689520944338f": "Review files",
   "c067130b3f0daf9d": ["Forget ", ["title"]],
@@ -11282,23 +11287,6 @@
       "i": 1,
       "v": "v"
     }
-  ],
-  "c305b8ae86a6c84e": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% left, ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " reset credit banked"],
-        "other": [["credits"], " reset credits banked"]
-      }
-    ]
   ],
   "c308e920ea5b5be3": "Show preview",
   "c3190af064a382a4": "Stopped by user",
@@ -12174,7 +12162,6 @@
   "d1b6ae22b856c2b1": "schedule",
   "d1bc613329880d96": ["Branch, ", ["summary"]],
   "d1c32e217a2344a5": "Scanning provider transcripts…",
-  "d1d1a52cef61e4ec": "Standard",
   "d1d4186f433d5161": "Could not restore snooze",
   "d1df54e97a50d299": [["scope"], ": Allowed"],
   "d1e6755c9ba29266": [
@@ -12318,7 +12305,6 @@
       }
     ]
   ],
-  "d476966d0432c477": ["Reset ", ["time"]],
   "d485924edc843cf7": "Could not start without a project",
   "d4865d642a47cb99": "Replace saved API key",
   "d499607681259951": "Reconnect to load issues.",
@@ -12368,7 +12354,6 @@
       }
     ]
   ],
-  "d5ae2c67950f7dcb": "No Claude Code or Codex usage",
   "d5b0e09ba936e07b": "Working",
   "d5bd9f385954e282": [
     [
@@ -13544,6 +13529,10 @@
   "e83195b8efce45d6": "The side chat is no longer available.",
   "e8390228d598643b": "Read aloud",
   "e85a1e835fbf0a56": "No weekly limit to measure against",
+  "8823f71d8b52e0a1": "No budget set",
+  "7981a3843d9eb1c7": [["cost"], " API estimate"],
+  "cf7a8df79e884e15": [["left"], " of ", ["limit"], " weekly left (estimate)"],
+  "378d0c815615e1e4": [["left"], " of ", ["limit"], " weekly left"],
   "e86433b0366d0b28": "Details",
   "e86e515f1ecc08b7": "This environment session was revoked. Pair this device again to restore access.",
   "e881e0167d419c25": [["title"], " (selected)"],

@@ -102,45 +102,6 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
   );
 });
 
-describe("withoutExpiredResetCredits", () => {
-  const credits = {
-    availableCount: 2,
-    nextCreditId: "weekly_a",
-    nextExpiresAt: "2026-09-23T00:00:00.000Z",
-    options: [
-      {
-        creditId: "weekly_a",
-        label: "Weekly reset",
-        description: "Refills your weekly limit.",
-        availableCount: 1,
-        expiresAt: "2026-09-23T00:00:00.000Z",
-      },
-      {
-        creditId: "fable_a",
-        label: "Fable reset",
-        description: "Refills your Fable allowance.",
-        availableCount: 1,
-        expiresAt: "2027-03-09T07:59:00.000Z",
-      },
-    ],
-  };
-
-  it("keeps live credits and drops the ones that expired", () => {
-    expect(ClaudeResetCredits.withoutExpiredResetCredits(credits, NOW)).toEqual(credits);
-    expect(
-      ClaudeResetCredits.withoutExpiredResetCredits(credits, Date.parse("2026-09-24T00:00:00Z")),
-    ).toEqual({
-      availableCount: 1,
-      nextCreditId: "fable_a",
-      nextExpiresAt: "2027-03-09T07:59:00.000Z",
-      options: [credits.options[1]],
-    });
-    expect(
-      ClaudeResetCredits.withoutExpiredResetCredits(credits, Date.parse("2028-01-01T00:00:00Z")),
-    ).toBeUndefined();
-  });
-});
-
 effectIt.layer(NodeServices.layer)("makeClaudeResetCreditsResolver", (it) => {
   const remembered = { availableCount: 2, nextCreditId: "grant_a" };
   const build = (

@@ -168,9 +168,17 @@ export function claudeRateLimitEventToUpdate(
   return undefined;
 }
 
+export type ClaudeUsageResponse = Pick<
+  SDKControlGetUsageResponse,
+  "rate_limits_available" | "rate_limits"
+> & {
+  /** The token cannot read its limits, and the stored sign-in that can is another account. */
+  readonly signInIsOtherAccount?: true;
+};
+
 /** get_usage percentages are already 0-100. */
 export function claudeUsageResponseToLimits(input: {
-  readonly response: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
+  readonly response: ClaudeUsageResponse;
   readonly checkedAt: string;
 }): { readonly limits: ServerProviderUsageLimits; readonly names: ClaudeScopedLimitNames } {
   const { response, checkedAt } = input;
@@ -179,6 +187,12 @@ export function claudeUsageResponseToLimits(input: {
       limits: makeUnavailableUsageLimits({
         checkedAt,
         reason: response.rate_limits_available ? "probeFailed" : "unsupported",
+        ...(response.signInIsOtherAccount
+          ? {
+              message:
+                "Limits unknown. This token cannot read them, and the stored Claude sign-in is another account.",
+            }
+          : {}),
       }),
       names: { overageIncluded: undefined },
     };

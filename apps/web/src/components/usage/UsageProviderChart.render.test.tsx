@@ -30,7 +30,7 @@ const daily = [
   },
 ];
 
-function render(metric: "cost" | "share") {
+function render(metric: "cost" | "tokens") {
   const chart = createElement(UsageProviderChart, {
     providers: ["claude", "codex"],
     days: ["2026-11-21"],
@@ -38,11 +38,6 @@ function render(metric: "cost" | "share") {
     hours: [],
     hourly: [],
     metric,
-    shareRates: new Map([
-      ["claude" as const, 1000],
-      ["codex" as const, 350],
-    ]),
-    shareLabel: "weekly limit",
     referenceTime: undefined,
     resolution: "day",
     timeZone: "UTC",
@@ -51,16 +46,10 @@ function render(metric: "cost" | "share") {
   return renderToStaticMarkup(chart);
 }
 
-describe("UsageProviderChart share metric", () => {
-  it("shows each provider's own share and no total across pools", () => {
-    const markup = render("share");
-    expect(markup).toContain("<td>10%</td>");
-    expect(markup).toContain("<td>20%</td>");
-    expect(markup).not.toContain(">Total<");
-    expect(markup).not.toContain("30%");
-  });
-
-  it("keeps the total for cost", () => {
-    expect(render("cost")).toContain(">Total<");
+describe("UsageProviderChart", () => {
+  it("adds the providers up to a total", () => {
+    const markup = render("cost");
+    expect(markup).toContain(">Total<");
+    expect(markup).toContain("<td>$170.00</td>");
   });
 });

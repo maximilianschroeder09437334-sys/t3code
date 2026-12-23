@@ -19,7 +19,11 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { usageBudgetNoticeId, usageBudgetNoticeMessage } from "./UsageBudgetNoticeText.ts";
+import {
+  budgetLeftPercent,
+  usageBudgetNoticeId,
+  usageBudgetNoticeMessage,
+} from "./UsageBudgetNoticeText.ts";
 import * as UsageBudgetService from "./UsageBudgetService.ts";
 
 /** The human hears about a budget from this share of it on; the thread hears from the first. */
@@ -130,10 +134,10 @@ export const make = Effect.gen(function* () {
       .notify(headId, {
         key: `usage-budget:${chain.id}:${threshold}`,
         title: clip(
-          `Usage budget: ${head.title} ${formatBudgetPercent(chain.usedPercent)} of ${formatBudgetPercent(chain.limitPercent)}`,
+          `Usage budget: ${head.title} ${formatBudgetPercent(Math.max(0, chain.limitPercent - chain.usedPercent))} of ${formatBudgetPercent(chain.limitPercent)} left`,
           PING_TITLE_MAX,
         ),
-        message: `This thread chain has used ${Math.round((chain.usedPercent / chain.limitPercent) * 100)}% of its weekly usage budget. Nothing is blocked; the thread was told to slow down.`,
+        message: `This thread chain has ${budgetLeftPercent(chain.usedPercent, chain.limitPercent)}% of its weekly usage budget left. Nothing is blocked; the thread was told to slow down.`,
       })
       .pipe(
         Effect.catchTags({

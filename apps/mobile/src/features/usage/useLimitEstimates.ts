@@ -5,7 +5,7 @@ import {
   plansMissingOnServer,
   rememberCalibrations,
   type EstimateProvider,
-  type LimitMeasure,
+  type ProviderLimitEstimate,
   type RememberedCalibrations,
 } from "@t3tools/shared/usageEstimate";
 import {
@@ -17,7 +17,6 @@ import {
   type AccountLedger,
   type EnvironmentProviders,
 } from "@t3tools/shared/usageLimitCalibration";
-import type { LimitEstimateView } from "@t3tools/shared/usageLimitText";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -29,8 +28,8 @@ import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { NO_HIDDEN_USAGE_PROVIDERS, useUsage } from "../../state/usage";
 
-export interface LimitEstimates extends LimitEstimateView {
-  readonly onMeasureChange: (measure: LimitMeasure) => void;
+export interface LimitEstimates {
+  readonly byProvider: ReadonlyMap<EstimateProvider, ProviderLimitEstimate>;
   readonly onPlanChange: (provider: EstimateProvider, planId: string | undefined) => void;
 }
 
@@ -55,8 +54,6 @@ export function useLimitEstimates(input: {
   /** A refresh is in flight, so readings and costs may be from different moments. */
   readonly refreshing: boolean;
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
-  /** Without a running 5-hour limit the view measures the weekly one, like web. */
-  readonly fiveHourActive: boolean;
 }): {
   readonly estimates: LimitEstimates | null;
   readonly refresh: () => Promise<void>;
@@ -189,14 +186,7 @@ export function useLimitEstimates(input: {
   if (remembered === null || accounts === null) return { estimates: null, refresh };
   return {
     estimates: {
-      measure: input.fiveHourActive ? (stored?.limitMeasure ?? "weekly") : "weekly",
       byProvider: new Map(estimates.map((estimate) => [estimate.provider, estimate])),
-      onMeasureChange: (limitMeasure) =>
-        void savePreferences({
-          transform: (current) => ({
-            usageEstimate: { ...current.usageEstimate, limitMeasure },
-          }),
-        }),
       onPlanChange: (provider, planId) => {
         void savePreferences({
           transform: (current) => ({

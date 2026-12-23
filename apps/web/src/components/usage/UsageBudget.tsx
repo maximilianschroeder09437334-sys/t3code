@@ -214,9 +214,9 @@ function BudgetMeter({
           {tone === "error" ? gt` · over` : tone === "warning" ? gt` · near` : ""}
         </span>
       </div>
-      {summary.ratio === null ? null : (
+      {summary.leftRatio === null ? null : (
         <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
-          {summary.ratio > 0 ? (
+          {summary.leftRatio > 0 ? (
             <span
               className={cn(
                 "absolute inset-y-0 left-0 rounded-full",
@@ -226,7 +226,7 @@ function BudgetMeter({
                     ? "bg-warning"
                     : "bg-foreground/80",
               )}
-              style={{ width: `max(${Math.min(100, summary.ratio * 100)}%, 6px)` }}
+              style={{ width: `max(${summary.leftRatio * 100}%, 6px)` }}
             />
           ) : null}
         </span>

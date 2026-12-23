@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- fs.rm retries in real time under the test clock
+import * as NodeFS from "node:fs";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ClaudeSettings,
@@ -6,6 +9,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
+import { resolveUsageLimitsAfterProbe } from "@t3tools/provider-core/server/usageLimits";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -17,6 +21,7 @@ import {
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
 } from "./ClaudeProvider.ts";
+import { claudeUsageResponseToLimits } from "./claudeUsageLimits.ts";
 
 const hostPath = process.env.PATH;
 
@@ -38,6 +43,20 @@ function makeMachineSnapshot(slashCommands: ServerProvider["slashCommands"] = []
   };
 }
 
+/** Windows refuses to delete a directory until the stopped CLI that ran in it has exited. */
+const makeTempDirectory = Effect.acquireRelease(
+  Effect.flatMap(FileSystem.FileSystem, (fileSystem) => fileSystem.makeTempDirectory()),
+  (directory) =>
+    Effect.promise(() =>
+      NodeFS.promises.rm(directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 50,
+      }),
+    ),
+);
+
 const writeFakeClaudeCli = Effect.fn("ClaudeCapabilitiesProbe.test.writeFakeClaudeCli")(function* (
   workspace: string,
   name: string,
@@ -57,6 +76,11 @@ function makeFakeClaudeCliSource(options: {
   readonly getSettings?: unknown;
   readonly getSettingsError?: string;
   readonly signedIn?: boolean;
+  /** What the CLI says about the account of the token and of the stored sign-in. */
+  readonly tokenAccount?: object;
+  readonly signInAccount?: object;
+  /** Receives the time the stored sign-in was asked. */
+  readonly signInAskedAtPath?: string;
   readonly capturePath?: string;
 }): string {
   return [
@@ -67,7 +91,8 @@ function makeFakeClaudeCliSource(options: {
     "if (config.signedIn !== undefined) {",
     "  const hasToken = Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN);",
     '  if (!hasToken && !config.signedIn) config.initializeError = "not signed in";',
-    '  config.initialize = { account: { tokenSource: hasToken ? "token" : "login" } };',
+    '  config.initialize = { account: { tokenSource: hasToken ? "token" : "login", ...(hasToken ? config.tokenAccount : config.signInAccount) } };',
+    "  if (!hasToken && config.signInAskedAtPath) fs.writeFileSync(config.signInAskedAtPath, String(Date.now()));",
     "  config.usage = { session: {}, rate_limits_available: !hasToken, rate_limits: hasToken ? null : { seven_day: { utilization: 97 } } };",
     "}",
     "if (config.capturePath) {",
@@ -129,8 +154,7 @@ it("drops strict MCP mode, and only that, next to an administrator's managed-mcp
 
 it.effect("reads plan limits from the stored sign-in when a long-lived token cannot", () =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const home = yield* fileSystem.makeTempDirectoryScoped();
+    const home = yield* makeTempDirectory;
     const binaryPath = yield* writeFakeClaudeCli(
       home,
       "claude-usage",
@@ -157,10 +181,78 @@ it.effect("reads plan limits from the stored sign-in when a long-lived token can
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("keeps the machine's slash commands while a workspace probe fails", () =>
+const readUsageWithToken = Effect.fn(function* (
+  accounts: Pick<
+    Parameters<typeof makeFakeClaudeCliSource>[0],
+    "tokenAccount" | "signInAccount" | "signInAskedAtPath"
+  >,
+) {
+  const home = yield* makeTempDirectory;
+  const binaryPath = yield* writeFakeClaudeCli(
+    home,
+    "claude-accounts",
+    makeFakeClaudeCliSource({ signedIn: true, ...accounts }),
+  );
+  return yield* probeClaudeCapabilities(
+    yield* decodeClaudeSettings({ binaryPath }),
+    { PATH: hostPath, HOME: home, CLAUDE_CODE_OAUTH_TOKEN: "token" },
+    home,
+    "usageOnly",
+  );
+});
+
+it.effect.each([
+  { difference: "email", signInAccount: { email: "b@example.test", organization: "Team A" } },
+  { difference: "workspace", signInAccount: { email: "a@example.test", organization: "Team B" } },
+])(
+  "shows a token's limits as unknown when the stored sign-in has another $difference",
+  ({ signInAccount }) =>
+    Effect.gen(function* () {
+      const { usage, email } = yield* readUsageWithToken({
+        tokenAccount: { email: "a@example.test", organization: "Team A" },
+        signInAccount,
+      });
+      assert.strictEqual(email, "a@example.test");
+      const checkedAt = "2026-12-23T14:00:00.000Z";
+      const probed = claudeUsageResponseToLimits({ response: usage!, checkedAt }).limits;
+      assert.deepEqual(probed.windows, []);
+      assert.include(probed.unavailable?.message, "unknown");
+      assert.notInclude(JSON.stringify(probed), "example.test");
+
+      // The other account's numbers from an earlier check go away; they are not "last known" here.
+      const published = {
+        checkedAt: "2026-12-23T13:00:00.000Z",
+        windows: [{ id: "seven_day", kind: "weekly" as const, label: "Weekly", usedPercent: 97 }],
+      };
+      assert.deepEqual(resolveUsageLimitsAfterProbe({ published, probed })?.windows, []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("takes the stored sign-in's limits and their time for the same or an unknown account", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const path = yield* Path.Path;
+    const signInAskedAtPath = path.join(yield* makeTempDirectory, "asked-at");
+    const signInAccount = { email: "a@example.test", organization: "Team A" };
+    const same = yield* readUsageWithToken({
+      tokenAccount: { email: " A@Example.test ", organization: "Team A" },
+      signInAccount,
+      signInAskedAtPath,
+    });
+    assert.strictEqual(same.usage?.rate_limits?.seven_day?.utilization, 97);
+    assert.isAtLeast(
+      Date.parse(same.usageCheckedAt!),
+      Number(yield* fileSystem.readFileString(signInAskedAtPath)),
+    );
+
+    const unknown = yield* readUsageWithToken({ signInAccount });
+    assert.strictEqual(unknown.usage?.rate_limits?.seven_day?.utilization, 97);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps the machine's slash commands while a workspace probe fails", () =>
+  Effect.gen(function* () {
+    const workspace = yield* makeTempDirectory;
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
       "claude-timeout",
@@ -183,8 +275,7 @@ it.effect("keeps the machine's slash commands while a workspace probe fails", ()
 it.effect("keeps slash commands whose argument hint Claude Code sends as an array", () =>
   Effect.gen(function* () {
     // Claude Code 2.1.80 sends a plugin's unquoted `argument-hint: [setup|restore|status]` this way.
-    const fileSystem = yield* FileSystem.FileSystem;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const workspace = yield* makeTempDirectory;
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
       "claude-array-hint",
@@ -219,7 +310,7 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const workspace = yield* makeTempDirectory;
     const capturePath = path.join(workspace, "capture.json");
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
@@ -261,7 +352,7 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
 
 it.effect("keeps the launch --settings endpoint when Claude Code cannot report its settings", () =>
   Effect.gen(function* () {
-    const workspace = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const workspace = yield* makeTempDirectory;
     const launchArgs = `--settings '${JSON.stringify({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:1" } })}'`;
     const probeWith = Effect.fn("ClaudeCapabilitiesProbe.test.probeWith")(function* (
       name: string,

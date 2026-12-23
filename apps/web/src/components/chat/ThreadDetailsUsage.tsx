@@ -12,9 +12,15 @@ import {
   type LimitPoolWindow,
   paceOf,
   paceRemainingPercent,
-  remainingPercent,
+  windowLeft,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatDuration,
+  formatLimitLeft,
+  formatLimitPercent,
+  lastKnownNotice,
+  limitsNotice,
+} from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { groupBy } from "effect/Array";
 import * as Schema from "effect/Schema";
@@ -31,7 +37,7 @@ import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { formatDayAwareTimestamp, formatUpcomingTimestamp } from "../../timestampFormat";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -71,7 +77,8 @@ export interface ThreadDetailsUsageInput {
 
 export type UsageTone = "error" | "warning" | null;
 
-function limitTone(left: number, ahead: boolean): UsageTone {
+function limitTone(left: number | null, ahead: boolean): UsageTone {
+  if (left === null) return null;
   if (left <= 10) return "error";
   if (left <= 20 || ahead) return "warning";
   return null;
@@ -130,6 +137,16 @@ export function ThreadDetailsUsage({
   const notice = limits && limitsNotice(limits, m);
   const windows =
     resolved?.kind === "pool" ? resolved.windows : notice ? [] : (limits?.windows ?? []);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const shownLimits =
+    resolved?.kind === "pool"
+      ? resolved.windows.flatMap((window) => window.members.map(({ account }) => account.limits))
+      : limits && !notice
+        ? [limits]
+        : [];
+  const lastKnown = lastKnownNotice(shownLimits, m, (at) =>
+    formatDayAwareTimestamp(at, timestampFormat, now, undefined, m),
+  );
   const rows = [
     ...windows.map((window) => ({
       key: `${window.kind}:${window.id}`,
@@ -257,7 +274,7 @@ export function ThreadDetailsUsage({
                     {summary.map(({ key, reading: { window, left, tone } }) => (
                       <span key={key} className={limitValueColor(tone)}>
                         {!weekly && <span className="sr-only">{window.label} </span>}
-                        {left}%
+                        {formatLimitPercent(left, m)}
                       </span>
                     ))}
                     {overflow > 0 ? (
@@ -298,6 +315,7 @@ export function ThreadDetailsUsage({
             </Collapsible>
           );
         })}
+        {lastKnown ? <p className="col-span-3 px-2 text-muted-foreground">{lastKnown}</p> : null}
       </div>
     </ThreadDetailsSection>
   );
@@ -379,23 +397,29 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
 
 function limitReading(window: ServerProviderUsageWindow | LimitPoolWindow, now: number) {
   const pool = "members" in window ? window : null;
+  const own = "members" in window ? null : window;
   const weeklyMembers =
     pool?.kind === "weekly" && pool.columns.length > 1
       ? pool.columns.filter((column) => column.window !== null)
       : null;
-  let left = pool ? pool.remainingPercent : remainingPercent(window);
-  if (weeklyMembers) {
+  let left = pool ? pool.remainingPercent : own && windowLeft(own, now);
+  if (weeklyMembers && left !== null) {
     // The Usage page weights some plans by capacity. Here each reporting account counts once.
     const used = weeklyMembers.reduce((sum, member) => sum + member.window.usedPercent, 0);
     left = Math.round(100 - used / weeklyMembers.length);
   }
-  const pace = pool ? pool.pace : paceOf(window, now);
-  const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
+  const pace = pool ? pool.pace : own && paceOf(own, now);
+  const timeLeft = pool ? pool.paceRemainingPercent : own && paceRemainingPercent(own, now);
   const next = pool && nextPoolReset(pool, now);
   // A pooled limit can be ahead on average but refill before it runs out.
   const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
   const ahead =
-    pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
+    pace === "ahead" &&
+    left !== null &&
+    left > 0 &&
+    untilReset !== null &&
+    left < untilReset &&
+    untilReset < 100;
   const tone = limitTone(left, ahead);
   return { window, pool, weeklyMembers, left, pace, timeLeft, next, ahead, tone };
 }
@@ -457,10 +481,10 @@ function LimitRow({
   const account = identity || accountLabel;
   const details = account ? [account, ...timing] : timing;
   const title =
-    accounts > 1
+    accounts > 1 && left !== null
       ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ left }}% left`;
-  const ariaValue = gt`${{ left }}% left`;
+      : `${window.label}: ${formatLimitLeft(left, m)}`;
+  const ariaValue = formatLimitLeft(left, m);
   const wide = member !== undefined || window.label.length > 9 || window.label.includes("·");
   return (
     <Tooltip>
@@ -495,7 +519,7 @@ function LimitRow({
                   ? "bg-warning/15"
                   : "bg-foreground/10",
             )}
-            style={{ width: `${left}%` }}
+            style={{ width: `${left ?? 0}%` }}
           />
           {tick !== null ? (
             <span
@@ -520,7 +544,7 @@ function LimitRow({
           )}
         >
           {ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
-          {left}%
+          {formatLimitPercent(left, m)}
         </span>
       </TooltipTrigger>
       <TooltipPopup anchor={anchor} side="left" sideOffset={16}>

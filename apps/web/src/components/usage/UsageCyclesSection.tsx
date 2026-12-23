@@ -127,11 +127,11 @@ export function UsageCyclesSection({
                               >
                                 <div
                                   className="h-full rounded-full bg-primary"
-                                  style={{ width: `${Math.min(100, cycle.usedPercent)}%` }}
+                                  style={{ width: `${cycle.lowestLeftPercent}%` }}
                                 />
                               </div>
-                              <span className="w-10 text-foreground">
-                                {Math.round(cycle.usedPercent)}%
+                              <span className="w-16 text-foreground">
+                                {gt`${{ remaining: cycle.lowestLeftPercent }}% left`}
                               </span>
                             </div>
                           </td>

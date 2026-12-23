@@ -1,6 +1,5 @@
 import { T, useGT, useLocale, Var, plural, part } from "gt-react";
 import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
-import { LIMIT_MEASURE_LABEL, formatLimitShare } from "@t3tools/shared/usageEstimate";
 import { isModelCostUnknown, type ModelTotals } from "@t3tools/shared/usageMerge";
 
 import {
@@ -24,12 +23,9 @@ import {
   cacheHitRate,
   costPerMillionTokens,
   costTypeSegments,
-  limitShareSegments,
   speedCostSegments,
   tokenTypeSegments,
 } from "./usageBreakdown";
-import { useLimitEstimates } from "./usageLimitEstimates";
-import { missingShareLabel, shareOf } from "@t3tools/shared/usageLimitText";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 
 export interface UsageChartWindow {
@@ -67,42 +63,17 @@ export function UsageModelDialog({
   const costUnknown = isModelCostUnknown(model);
   const hitRate = cacheHitRate(model);
   const perMillion = costPerMillionTokens(model);
-  // Present only in the Usage view.
-  const estimates = useLimitEstimates();
-  const share = (measure: "weekly" | "session") =>
-    estimates === null || costUnknown
-      ? null
-      : shareOf(estimates, model.provider, model.costUsd, measure);
-  const shareText = (measure: "weekly" | "session") => {
-    const value = share(measure);
-    return value === null && estimates !== null
-      ? missingShareLabel(estimates, model.provider, measure)
-      : formatLimitShare(value);
-  };
-  const usdPerWindow = estimates?.rates.get(model.provider);
   const cacheHit =
     hitRate === null
       ? null
       : { label: gt`Cache hit`, value: formatPercent(hitRate, undefined, locale) };
   const tokens = { label: gt`Tokens`, value: formatTokens(model.totalTokens, locale) };
-  const stats = (
-    estimates === null
-      ? [
-          { label: gt`Cost`, value: costUnknown ? gt`Unpriced` : formatUsd(model.costUsd, locale) },
-          tokens,
-          perMillion === null
-            ? null
-            : { label: gt`Per 1M tokens`, value: formatUsd(perMillion, locale) },
-          cacheHit,
-        ]
-      : [
-          { label: gt`Weekly`, value: costUnknown ? gt`Unpriced` : shareText("weekly") },
-          { label: "5-hour", value: costUnknown ? gt`Unpriced` : shareText("session") },
-          tokens,
-          cacheHit,
-        ]
-  ).filter((stat) => stat !== null);
-  const measureShare = estimates === null ? null : share(estimates.measure);
+  const stats = [
+    { label: gt`Cost`, value: costUnknown ? gt`Unpriced` : formatUsd(model.costUsd, locale) },
+    tokens,
+    perMillion === null ? null : { label: gt`Per 1M tokens`, value: formatUsd(perMillion, locale) },
+    cacheHit,
+  ].filter((stat) => stat !== null);
 
   return (
     <Dialog
@@ -123,13 +94,9 @@ export function UsageModelDialog({
           </div>
           <DialogDescription>
             {presentation.label}
-            {estimates !== null
-              ? measureShare === null
-                ? ""
-                : gt` · ${{ limitShare: formatLimitShare(measureShare) }} of the ${{ value: LIMIT_MEASURE_LABEL[estimates.measure] }} limit · estimate`
-              : costUnknown
-                ? ""
-                : ` · ${gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`}`}
+            {costUnknown
+              ? ""
+              : ` · ${gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`}`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -150,15 +117,7 @@ export function UsageModelDialog({
               daily={usage.daily}
               hours={chartWindow.hours}
               hourly={usage.hourly}
-              metric={
-                costUnknown || (metric === "share" && usdPerWindow === undefined)
-                  ? "tokens"
-                  : metric
-              }
-              shareRates={estimates?.rates}
-              shareLabel={
-                estimates === null ? undefined : `${LIMIT_MEASURE_LABEL[estimates.measure]} limit`
-              }
+              metric={costUnknown ? "tokens" : metric}
               referenceTime={chartWindow.referenceTime}
               resolution={chartWindow.resolution}
               timeZone={chartWindow.timeZone}
@@ -166,18 +125,7 @@ export function UsageModelDialog({
             />
 
             <div className="grid gap-x-10 gap-y-8 sm:grid-cols-2">
-              {costUnknown ? null : estimates !== null ? (
-                usdPerWindow === undefined ? null : (
-                  <UsageShareBar
-                    label={gt`Usage by type`}
-                    segments={limitShareSegments(
-                      costTypeSegments(usage.categoryCost),
-                      usdPerWindow,
-                    )}
-                    format={formatLimitShare}
-                  />
-                )
-              ) : (
+              {costUnknown ? null : (
                 <UsageShareBar
                   label={gt`Cost by type`}
                   segments={costTypeSegments(usage.categoryCost)}
@@ -190,25 +138,12 @@ export function UsageModelDialog({
                 format={(value) => formatTokens(value, locale)}
               />
               {usage.speedCost.fast + usage.speedCost.ultrafast > 0 ? (
-                estimates !== null ? (
-                  usdPerWindow === undefined ? null : (
-                    <UsageShareBar
-                      label={gt`Usage by speed`}
-                      segments={limitShareSegments(
-                        speedCostSegments(usage.speedCost),
-                        usdPerWindow,
-                      )}
-                      format={formatLimitShare}
-                    />
-                  )
-                ) : (
-                  <UsageShareBar
-                    label={gt`Cost by speed`}
-                    segments={speedCostSegments(usage.speedCost)}
-                    format={(value: number) => formatUsd(value, locale)}
-                    aside={<SpeedPremium premiumUsd={usage.speedCost.premium} />}
-                  />
-                )
+                <UsageShareBar
+                  label={gt`Cost by speed`}
+                  segments={speedCostSegments(usage.speedCost)}
+                  format={(value: number) => formatUsd(value, locale)}
+                  aside={<SpeedPremium premiumUsd={usage.speedCost.premium} />}
+                />
               ) : null}
             </div>
           </div>

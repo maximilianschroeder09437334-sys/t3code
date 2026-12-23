@@ -4,7 +4,7 @@ import type {
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
 } from "@t3tools/contracts";
-import { planUsageWindows } from "@t3tools/shared/usageLimits";
+import { isLastKnownWindow, planUsageWindows } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -48,6 +48,28 @@ export function makeUnavailableUsageLimits(input: {
       reason: input.reason,
       ...(input.message ? { message: input.message } : {}),
     },
+  };
+}
+
+/**
+ * The last good reading once a later check failed. A repeated failure returns the same object, so it
+ * publishes nothing. The windows array stays the same one, because the read times below belong to it.
+ */
+export function lastKnownUsageLimits(
+  limits: ServerProviderUsageLimits,
+  failedAt: string,
+): ServerProviderUsageLimits {
+  const { resetCredits } = limits;
+  if (
+    (resetCredits === undefined || resetCredits.stale === true) &&
+    limits.windows.every((window) => isLastKnownWindow(limits, window))
+  ) {
+    return limits;
+  }
+  return {
+    ...limits,
+    failedAt,
+    ...(resetCredits ? { resetCredits: { ...resetCredits, stale: true } } : {}),
   };
 }
 
@@ -122,7 +144,10 @@ export function applyUsageLimitsUpdate(input: {
         ? { windowDurationMins: existing.windowDurationMins }
         : {}),
     };
-    if (existing === undefined || !usageWindowEquals(existing, next)) {
+    // After a failed check even the same percentage is news: it confirms the window.
+    const confirms =
+      existing !== undefined && previous !== undefined && isLastKnownWindow(previous, existing);
+    if (existing === undefined || confirms || !usageWindowEquals(existing, next)) {
       updateTimes.set(next, input.checkedAt);
       merged.set(window.id, next);
       changed = true;
@@ -147,6 +172,7 @@ export function applyUsageLimitsUpdate(input: {
   probes.set(limits.windows, probe === undefined ? (previous ?? null) : probe);
   return {
     ...limits,
+    ...(previous?.failedAt !== undefined ? { failedAt: previous.failedAt } : {}),
     ...(previous?.resetCredits !== undefined ? { resetCredits: previous.resetCredits } : {}),
     ...(previous?.zeroSpendCap ? { zeroSpendCap: true } : {}),
     ...(unavailable !== undefined ? { unavailable } : {}),
@@ -194,19 +220,36 @@ export function resolveUsageLimitsAfterProbe(input: {
     (published.unavailable.reason !== "probeFailed" || previous === undefined)
   )
     return probed;
-  if (probed?.unavailable?.reason === "probeFailed") return published;
-  if (
-    probed &&
-    !probed.unavailable &&
-    !probed.needsUsageAccess &&
-    Date.parse(published.checkedAt) > Date.parse(probed.checkedAt)
-  ) {
+  if (probed?.unavailable?.reason === "probeFailed") {
+    return lastKnownUsageLimits(published, probed.checkedAt);
+  }
+  if (!probed || probed.unavailable || probed.needsUsageAccess) return probed;
+  const resolved = mergeProbeIntoPublished(published, probed);
+  // An older check that finishes late does not undo a newer one's failure.
+  return published.failedAt !== undefined &&
+    Date.parse(published.failedAt) > Date.parse(probed.checkedAt)
+    ? lastKnownUsageLimits(resolved, published.failedAt)
+    : resolved;
+}
+
+function mergeProbeIntoPublished(
+  published: ServerProviderUsageLimits,
+  probed: ServerProviderUsageLimits,
+): ServerProviderUsageLimits {
+  const previous = probes.get(published.windows);
+  if (Date.parse(published.checkedAt) > Date.parse(probed.checkedAt)) {
     // A tick during a probe only supersedes the windows it updated.
     if (
       previous !== undefined &&
       (!previous || previous.unavailable || previous.checkedAt < probed.checkedAt)
     ) {
-      const merged = new Map(probed.windows.map((window) => [window.id, window]));
+      // The snapshot takes the newer update's time, so the probe's windows carry their own.
+      const merged = new Map<string, ServerProviderUsageWindow>(
+        probed.windows.map((window) => [
+          window.id,
+          { ...window, observedAt: window.observedAt ?? probed.checkedAt },
+        ]),
+      );
       for (const window of published.windows) {
         if ((updateTimes.get(window) ?? "") > probed.checkedAt) merged.set(window.id, window);
       }

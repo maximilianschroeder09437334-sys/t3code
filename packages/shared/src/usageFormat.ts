@@ -306,6 +306,24 @@ export function formatDateTimeShort(
   return formatHour(dateHourFormat, date, hour12);
 }
 
+/** "Dec 23, 2:05 PM": the moment itself, where `formatDateTimeShort` names a whole hour. */
+export function formatDateMinute(
+  instant: string,
+  timeZone?: string,
+  hour12 = true,
+  locale?: string,
+): string {
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) return instant;
+  return dateTimeFormatter(formatLocale(locale), {
+    ...(timeZone === undefined ? {} : { timeZone }),
+    month: "short",
+    day: "numeric",
+    ...hourOptions(hour12),
+    minute: "2-digit",
+  }).format(date);
+}
+
 export function formatRelativeHourShort(
   hourStart: string,
   relativeTo: string,

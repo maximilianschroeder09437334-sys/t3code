@@ -61,7 +61,7 @@ export function UsageLimitHistorySection({
                   <tbody>
                     {shown.map((entry) => (
                       <tr
-                        key={`${entry.recordedAt}:${entry.usedPercent}`}
+                        key={`${entry.recordedAt}:${entry.leftPercent}`}
                         className="border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums"
                       >
                         <td className="py-2 pl-2 text-left">
@@ -71,7 +71,7 @@ export function UsageLimitHistorySection({
                           {entry.plan ?? ""}
                         </td>
                         <td className="py-2 pl-4 text-foreground">
-                          {Math.round(entry.usedPercent)}%
+                          {gt`${{ remaining: entry.leftPercent }}% left`}
                         </td>
                         <td className="py-2 pl-4">
                           {entry.resetsAt === undefined

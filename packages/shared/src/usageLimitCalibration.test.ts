@@ -29,7 +29,7 @@ import {
   type EnvironmentProviders,
   type EnvironmentUsageStatus,
 } from "./usageLimitCalibration.ts";
-import { missingShareLabel, rateBasisText, type LimitEstimateView } from "./usageLimitText.ts";
+import { rateBasisText } from "./usageLimitText.ts";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -694,11 +694,6 @@ describe("mixed accounts never read as no limit", () => {
     expect(estimate.account).toBeNull();
     expect(estimate.rates.session.basis).not.toBe("noLimit");
     expect(estimate.rates.session).toMatchObject({ blocked: "mixedAccounts" });
-    const value: LimitEstimateView = {
-      measure: "session",
-      byProvider: new Map([["codex", estimate]]),
-    };
-    expect(missingShareLabel(value, "codex")).not.toBe("No limit");
     const text = rateBasisText(estimate.rates.session, "session", estimate);
     expect(text).not.toContain("No 5-hour limit");
     expect(text).toContain("more than one account");

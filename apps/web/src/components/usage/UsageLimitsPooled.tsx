@@ -14,9 +14,9 @@ import {
   paceRemainingPercent,
   plannedResetPace,
   RESET_PACE_LABEL,
-  remainingPercent,
   type ResetCreditChoice,
   resetCreditCountForWindow,
+  windowLeft,
 } from "@t3tools/shared/usageLimits";
 import type { UsageResetPlan } from "@t3tools/contracts";
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
@@ -37,7 +37,7 @@ import {
 import { ensureLocalApi } from "../../localApi";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { formatDayAwareTimestamp, formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
@@ -60,8 +60,12 @@ import {
   collectLimitNotices,
   cursorUsageWindowDetails,
   formatDuration,
+  formatLimitLeft,
+  formatLimitPercent,
   formatResetsIn,
+  lastKnownNotice,
   resetCreditChoices,
+  resetCreditsNote,
 } from "@t3tools/shared/usageLimitsCopy";
 
 export function accountInitials(email: string): string {
@@ -170,7 +174,7 @@ function SegmentPopover({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
-  const remaining = remainingPercent(window);
+  const remaining = windowLeft(window, now);
 
   const timeLeft = paceRemainingPercent(window, now);
   const marker = resetMarkerFor(window, plan, account.limits.resetCredits, now);
@@ -184,6 +188,11 @@ function SegmentPopover({
     redeem && account.redeem && account.limits.resetCredits?.availableCount
       ? resetCreditChoices(account.limits.resetCredits, account.redeem.input, now, true, m)
       : [];
+  const creditsNote =
+    account.limits.resetCredits && resetCreditsNote(account.limits.resetCredits, m);
+  const lastKnown = lastKnownNotice([{ ...account.limits, windows: [window] }], m, (at) =>
+    formatDayAwareTimestamp(at, timestampFormat, now, undefined, m),
+  );
   return (
     <div className="flex w-72 max-w-[calc(100vw-3rem)] flex-col gap-2.5 text-xs">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -220,8 +229,10 @@ function SegmentPopover({
         ) : null}
       </dl>
       <dl className="flex flex-col gap-1 border-t border-border/60 pt-2.5">
-        <Row label={gt({ context: "remaining usage" })`Left`}>{remaining}%</Row>
-        {window.resetsAt ? (
+        <Row label={gt({ context: "remaining usage" })`Left`}>
+          {formatLimitPercent(remaining, m)}
+        </Row>
+        {window.resetsAt && remaining !== null ? (
           <Row label={gt({ context: "when the usage window resets" })`Resets`}>
             {formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)}
             {resetsIn ? ` · ${resetsIn}` : ""}
@@ -245,6 +256,7 @@ function SegmentPopover({
           </Row>
         ) : null}
       </dl>
+      {lastKnown ? <p className="text-muted-foreground">{lastKnown}</p> : null}
       {choices.length > 0 && redeem ? (
         <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5 text-muted-foreground">
           {choices.map((choice) => (
@@ -263,6 +275,7 @@ function SegmentPopover({
               ) : null}
             </span>
           ))}
+          {creditsNote ? <span>{creditsNote}</span> : null}
         </div>
       ) : null}
     </div>
@@ -400,7 +413,7 @@ function SegmentTriggers({
 }) {
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem, plan };
-  const remaining = remainingPercent(window);
+  const remaining = windowLeft(window, now);
 
   const timeLeft = paceRemainingPercent(window, now);
   const [segmentRef, paceMark] = usePaceMark(timeLeft);
@@ -408,12 +421,12 @@ function SegmentTriggers({
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
   const refillIn = formatResetsIn(window, now, m, "refill");
-  const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
+  const credits = resetCreditCountForWindow(account.limits.resetCredits, window, now);
   const gt = useGT();
   const name =
     account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
   const segmentLabel = [
-    gt`${{ name }}: ${{ remaining }}% left`,
+    `${name}: ${formatLimitLeft(remaining, m)}`,
     resetsIn,
     timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
     credits
@@ -429,8 +442,9 @@ function SegmentTriggers({
   ]
     .filter(Boolean)
     .join(", ");
-  const showRefillHatch = remaining < 100 && Boolean(reset) && refillPercent > 0;
-  const hatchWidth = Math.min(100 - remaining, refillPercent);
+  const spent = remaining === null ? 0 : 100 - remaining;
+  const showRefillHatch = spent > 0 && Boolean(reset) && refillPercent > 0;
+  const hatchWidth = Math.min(spent, refillPercent);
   // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
   const hatchPattern = {
     backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
@@ -462,7 +476,7 @@ function SegmentTriggers({
             <div
               aria-hidden
               className="absolute inset-y-0 left-0 overflow-hidden rounded-md"
-              style={{ width: `${remaining}%` }}
+              style={{ width: `${remaining ?? 0}%` }}
             >
               <div className="absolute inset-0 opacity-35" style={{ backgroundColor: color }} />
             </div>
@@ -502,7 +516,7 @@ function SegmentTriggers({
           {/* A single-account bar repeats the headline percentage. */}
           {showAccountName ? (
             <span className="shrink-0 font-semibold text-foreground tabular-nums">
-              {remaining}%
+              {formatLimitPercent(remaining, m)}
             </span>
           ) : null}
           {resetsIn || credits ? (
@@ -543,10 +557,9 @@ function LegendRow({
 }) {
   const popover = use(SegmentPopoverContext) ?? undefined;
   const { account, window } = payload;
-  const remaining = remainingPercent(window);
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m, "refill");
-  const credits = resetCreditCountForWindow(account.limits.resetCredits, window);
+  const credits = resetCreditCountForWindow(account.limits.resetCredits, window, now);
   const gt = useGT();
   return (
     <PopoverTrigger
@@ -566,7 +579,9 @@ function LegendRow({
         <span className="relative">{index}</span>
       </span>
       <AccountName account={account} className="min-w-0 truncate font-medium text-foreground" />
-      <span className="shrink-0 font-semibold text-foreground tabular-nums">{remaining}%</span>
+      <span className="shrink-0 font-semibold text-foreground tabular-nums">
+        {formatLimitPercent(windowLeft(window, now), m)}
+      </span>
       <span className="ms-auto flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
         {resetsIn ?? ""}
         {credits ? (
@@ -667,10 +682,12 @@ function PoolWindowCard({
         ) : null}
         <span className="flex items-baseline gap-2">
           <span className="text-3xl font-semibold text-foreground tabular-nums">
-            {pool.remainingPercent}%
+            {formatLimitPercent(pool.remainingPercent, m)}
           </span>
           <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <span>{<T context="remaining usage percentage">left</T>}</span>
+            {pool.remainingPercent === null ? null : (
+              <span>{<T context="remaining usage percentage">left</T>}</span>
+            )}
             {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
           </span>
         </span>
@@ -806,13 +823,15 @@ export function UsageLimitsPooled({
   readonly presentations: Parameters<typeof collectLimitAccounts>[0];
   readonly now: number;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations, m);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const notices = collectLimitNotices(presentations, m, (at) =>
+    formatDayAwareTimestamp(at, timestampFormat, now, undefined, m),
+  );
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
     (link) => !pools.some((pool) => pool.driver === link.driver),
@@ -858,7 +877,6 @@ export function UsageLimitsPooled({
             <div key={account.id} className="space-y-1">
               <h3 className="text-sm font-medium">{account.label}</h3>
               {account.windows.map((window) => {
-                const remaining = remainingPercent(window);
                 const reset = formatResetsIn(window, now, m);
                 return (
                   <div
@@ -867,7 +885,7 @@ export function UsageLimitsPooled({
                   >
                     <span>{window.label}</span>
                     <span>
-                      {gt`${{ remaining }}% left`}
+                      {formatLimitLeft(windowLeft(window, now), m)}
                       {reset ? ` · ${reset}` : ""}
                     </span>
                   </div>

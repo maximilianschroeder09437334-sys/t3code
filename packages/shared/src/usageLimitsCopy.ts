@@ -1,21 +1,27 @@
-import type {
-  ProviderConsumeResetCreditInput,
-  ServerProviderResetCredits,
-  ServerProviderUsageLimits,
-  ServerProviderUsageWindow,
+import {
+  PROVIDER_DISPLAY_NAMES,
+  type ProviderConsumeResetCreditInput,
+  type ServerProviderResetCredits,
+  type ServerProviderUsageLimits,
+  type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
 import { mSource, msg, plural, part, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { formatDateMinute } from "./usageFormat.ts";
 import {
   collectExternalUsageLinks as collectExternalUsageLinksWith,
+  collectLimitAccounts,
   cursorUsageWindowDetails as cursorUsageWindowDetailsBase,
+  isLastKnownWindow,
   type LimitPool,
   type LimitPresentations,
   providersWithLimits,
   type ResetCreditChoice,
   resetCountdown,
   unshownFailedHubAccounts,
+  windowReadAt,
+  withoutExpiredResetCredits,
 } from "./usageLimits.ts";
 
 const MINUTE = 60_000;
@@ -75,10 +81,58 @@ export function limitsNotice(
   return limits.windows.length === 0 ? resolve(msg("No limits reported.")) : null;
 }
 
+/**
+ * What is left of a live limit; null, from `windowLeft` or a pool, reads as unknown.
+ * @public
+ */
+export function formatLimitLeft(left: number | null, resolve: M = mSource): string {
+  return left === null ? resolve(msg("Unknown")) : resolve(msg`${{ remaining: left }}% left`);
+}
+
+/**
+ * `formatLimitLeft` where a label already says that this is what is left.
+ * @public
+ */
+export function formatLimitPercent(left: number | null, resolve: M = mSource): string {
+  return left === null ? resolve(msg("Unknown")) : `${left}%`;
+}
+
+/**
+ * Says since when the numbers of these accounts are old, or null while every one was read after the
+ * last failed check.
+ * @public
+ */
+export function lastKnownNotice(
+  accounts: readonly ServerProviderUsageLimits[],
+  resolve: M = mSource,
+  formatTime: (at: string) => string = (at) => formatDateMinute(at),
+): string | null {
+  const [oldest] = accounts
+    .flatMap((limits) =>
+      limits.windows
+        .filter((window) => isLastKnownWindow(limits, window))
+        .map((window) => windowReadAt(limits, window)),
+    )
+    .sort((left, right) => Date.parse(left) - Date.parse(right));
+  if (oldest === undefined) return null;
+  return resolve(
+    msg`Could not refresh limits. Showing the last known values from ${{ time: formatTime(oldest) }}.`,
+  );
+}
+
+/** @public */
+export function resetCreditsNote(
+  credits: ServerProviderResetCredits,
+  resolve: M = mSource,
+): string | null {
+  return credits.stale ? resolve(msg("Last known. Could not refresh just now; retrying.")) : null;
+}
+
 /** @public */
 export function collectLimitNotices(
   presentations: LimitPresentations,
   resolve: M = mSource,
+  formatTime?: (at: string) => string,
 ): readonly string[] {
   const label = (environmentLabel: string, subject: string) =>
     presentations.size > 1 ? `${environmentLabel} · ${subject}` : subject;
@@ -125,6 +179,17 @@ export function collectLimitNotices(
       }
     }
   }
+  // The merged rows, so an account another machine has read since then does not warn.
+  for (const account of collectLimitAccounts(presentations)) {
+    const notice = lastKnownNotice([account.limits], resolve, formatTime);
+    if (!notice) continue;
+    const name = account.displayName ?? PROVIDER_DISPLAY_NAMES[account.driver] ?? account.driver;
+    notices.add(
+      account.sourceLabel === null
+        ? `${label(account.environments.map((environment) => environment.label).join(", "), name)}: ${notice}`
+        : `${account.sourceLabel} · ${account.displayName ?? account.email ?? name}: ${notice}`,
+    );
+  }
   return [...notices];
 }
 
@@ -142,7 +207,7 @@ export function formatDuration(ms: number, resolve: M = mSource): string {
 
 /** @public */
 export function resetCreditChoices(
-  credits: ServerProviderResetCredits,
+  reported: ServerProviderResetCredits,
   input: ProviderConsumeResetCreditInput,
   now: number,
   compact = false,
@@ -150,8 +215,9 @@ export function resetCreditChoices(
 ): ReadonlyArray<ResetCreditChoice> {
   const expiresIn = (at: string | undefined) =>
     at ? formatDuration(Date.parse(at) - now, resolve) : null;
-  if (credits.options && "instanceId" in input) {
-    return credits.options.map((option) => {
+  const credits = withoutExpiredResetCredits(reported, now);
+  if (reported.options && "instanceId" in input) {
+    return (credits?.options ?? []).map((option) => {
       const expires = expiresIn(option.expiresAt);
       const values = { label: option.label, count: option.availableCount };
       return {
@@ -170,8 +236,8 @@ export function resetCreditChoices(
       };
     });
   }
-  const count = credits.availableCount;
-  const expires = expiresIn(credits.nextExpiresAt);
+  const count = credits?.availableCount ?? 0;
+  const expires = expiresIn(credits?.nextExpiresAt);
   return [
     {
       key: "next",

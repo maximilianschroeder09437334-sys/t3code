@@ -221,7 +221,6 @@
   "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
   "02158996aa76f7f1": "Recherche…",
   "0215dca0f25dada7": "L’aperçu prend en charge les notebooks version 4 jusqu’à 500 cellules.",
-  "0216942f72a480f0": "Utilisation par vitesse",
   "02256f26e92f2669": "Le nom d’hôte du certificat ne correspond pas",
   "0227b7751f2891ac": [
     [
@@ -630,7 +629,6 @@
   "06dea1c0b1c820eb": "Ouvrir les sous-agents dans le panneau",
   "06e22c4e59d9e3e0": "attend ton approbation",
   "06eaa31e4413f4f0": "Ouvrir le fil parent",
-  "06ec0d8964fa64d8": [["name"], " : ", ["remaining"], " % restant"],
   "06fc34ffaa476b64": "notification son alerte fin saisie approbation bureau",
   "07002b88ac8fb6b8": "Émeraude",
   "070330891adff2ed": [["message"], " : ", ["detail"]],
@@ -1703,7 +1701,6 @@
   "129078f5268de503": "Relais en ligne",
   "129b6aa6fe8ea964": "Ce TIFF a des métadonnées trop volumineuses ou tronquées.",
   "129d1cbe6990b980": ["Diviser le terminal verticalement (", ["max"], " max. par groupe)"],
-  "129e3d310b7f47c6": "Estimé à partir du coût au tarif de l'API divisé par ce qu'une fenêtre complète contient. Les modèles comptent selon leur tarif d'API.",
   "12af31d8b5db6957": "Dépôt non cloné",
   "12ba7656499a5d7b": ["Renommer ", ["name"]],
   "12c17fc60b42a941": ["Connectez ", ["environment"], " et réessayez."],
@@ -2190,26 +2187,6 @@
   ],
   "182883a609f139c2": "Continuer avec ChatGPT",
   "1837a3e6015a5ac4": "Gérer la capture",
-  "183a90ddd3bfba0c": [
-    "Part ",
-    [
-      "cadence",
-      "select",
-      {
-        "hourly": "horaire",
-        "other": "quotidienne"
-      }
-    ],
-    " de la limite ",
-    [
-      "measure",
-      "select",
-      {
-        "weekly": "hebdomadaire",
-        "other": "sur 5 heures"
-      }
-    ]
-  ],
   "184c28e16922152d": "Voici T3 Code. La réponse de votre agent est prête à être lue à voix haute.",
   "1855d5d0f7f62b9e": "Chaque exécution démarre un nouveau fil avec l’espace de travail et le modèle ci-dessous.",
   "1856db128592c098": ["Élément du navigateur, ", ["label"]],
@@ -2396,7 +2373,6 @@
   "1a63f2163cf122a4": "setup",
   "1a6b9a352e22522d": "Réactiver le groupe",
   "1a7617a039b685ae": ["Fermer le terminal « ", ["label"], " » ?"],
-  "1a83621f958e4d2f": [" · ", ["limitShare"], " de la limite ", ["value"], " · estimation"],
   "1a8f76b3aee18b3c": "Vérification de l’installation actuelle",
   "1a91e028fcc66d25": "Essayez un autre réseau, ou ajoutez une route directe comme une adresse Tailscale.",
   "1ab7dd271817a331": "Réinitialiser la confirmation de suppression à la valeur par défaut",
@@ -2753,20 +2729,6 @@
   "1e01c8fef070fabc": ["Supprimer définitivement la session ACP native « ", ["session"], " » ?"],
   "1e04834c2ea257b5": "Un ou plusieurs thèmes de couleurs de cette extension n’ont pas pu être importés en toute sécurité.",
   "1e088960607c3f2d": "Le prompt a été mis de côté, mais le stockage du navigateur a refusé ses images. Elles manqueront si vous rechargez.",
-  "1e0a913a0f12ccf1": [
-    "de la limite ",
-    [
-      "measure",
-      "select",
-      {
-        "weekly": "hebdomadaire",
-        "other": "sur 5 heures"
-      }
-    ],
-    " de ",
-    ["provider"],
-    " · estimation"
-  ],
   "1e152e52e1854268": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y T3 Code à jour.",
   "1e18736c5a0b0c8f": ["sur ", ["environment"]],
   "1e1898a41b16669f": "Sélectionné par T3 Code.",
@@ -3771,7 +3733,6 @@
   ],
   "2a61b633ec5035a5": "Pas encore d’agent",
   "2a69e5a7c987613a": "Contrôle de l’ordinateur",
-  "2a6c91b20ba8fa6d": [["used"], " de la limite hebdo utilisés (estimation)"],
   "2a6e1b1f209c3888": "Ce fichier est vide.",
   "2a75a0477e58f02c": ["Projets : ", ["projects"]],
   "2a76ba4c4696a120": "Musique",
@@ -4179,7 +4140,6 @@
   ],
   "2e8d6bb7d3ab294e": ["Sélectionner ", ["provider"]],
   "2e90146a23faa738": "Demandez ce que vous voulez. @ fichiers, $ skills, / commandes",
-  "2e9a6585b67178ab": [["label"], " : ", ["remaining"], " % restant"],
   "2eadad21918d4f2e": "Chapitre précédent",
   "2eadb8e0944eeee6": "Gardez T3 Code ouvert pendant l’installation du client relais.",
   "2eb4c8fb1748b5c1": ["Impossible d’enregistrer le fil : ", ["cause"]],
@@ -9606,7 +9566,6 @@
   "657a770e2786ada1": "Tous",
   "657c5f528413deee": "Garder les crédits d’agent",
   "658e08b27c9e0eeb": "Dernière exécution",
-  "658edac1674e4d9e": "Période de la limite",
   "658f0fb266dfb29d": "Impossible d’ouvrir le fil parent",
   "6594b013f63d2a3a": "Vu",
   "6595ad358d877e28": "Filtrer les environnements",
@@ -9831,7 +9790,6 @@
     }
   ],
   "67a503b54c93e830": "Chargement des messages",
-  "67a91b78aa2d823e": [["used"], " de la limite hebdo utilisés"],
   "67a9703a0adc15f2": ["Vous avez répondu ", ["choice"]],
   "67aa733858141cde": "Préparation de la configuration gérée.",
   "67addbaea3b64653": ["Retirer le checkout « ", ["label"], " » ?"],
@@ -11076,7 +11034,6 @@
   "72d9ee76f49fdc3f": "Masquer les routes",
   "72dba8a6224b38cf": "Exécution échouée",
   "72dea87608e4858d": ["Mettre à jour vers ", ["version"]],
-  "72e9658f41c00064": "Hebdomadaire",
   "72ed38b42795f9db": [["used"], " tunnels utilisés sur ", ["limit"]],
   "72f8e14b1246d224": "Répondre à cette réponse",
   "72ff7998c0bc5796": "Extraction des fichiers",
@@ -11676,6 +11633,7 @@
   "783fe8721ae775b4": ["Échec de la connexion. Raison : ", ["error"]],
   "78506b3d25672be9": "Statut du fournisseur indisponible. Ouvrez Paramètres -> Gestion de versions et tickets et relancez l’analyse.",
   "7853bd9e23f25bb6": "Total",
+  "bda7edc3e4895601": "Ce qu'une fenêtre complète contient, en coût au tarif de l'API. Les modèles comptent selon leur tarif d'API.",
   "785d723afe13e35d": "Rechercher des mises à jour",
   "7862e9408c2e2094": "Le relais a rejeté la demande de connexion à l’environnement.",
   "7863022caf672849": [
@@ -12881,7 +12839,6 @@
   "851798a4c85015c2": "Vérification",
   "851cfdd5c0526192": "Réinitialiser les modèles de pull request à la valeur par défaut",
   "851e344cd1d660bb": "Désactiver le retour à la ligne",
-  "851e5333a30d0965": ["Part quotidienne estimée de ", ["shareLabel"], " par fournisseur"],
   "852caba091be79ab": "Sur Mac, clone les nouveaux worktrees depuis une copie en cache dans le dossier T3 home au lieu d’écrire chaque fichier. Utilise le checkout Git normal quand ce n’est pas possible. La désactivation supprime le cache.",
   "853f8ef3cf7eddc8": "Réponse",
   "85474a0da7454f91": "Utilisez le fichier de paramètres des raccourcis de votre bureau. Un --config personnalisé ou NIRI_CONFIG peut changer son emplacement.",
@@ -14152,7 +14109,6 @@
   "933e1fd1e99baa07": "Impossible de copier les diagnostics de connexion dans le presse-papiers.",
   "933f40af3b5876b3": "Utilisation : limites",
   "934e34d29c3f289b": ["Arrêter de rediriger localhost:", ["port"]],
-  "93512f610e0ccbb8": "5 heures",
   "93518930036bf744": "Fil dupliqué",
   "9361a5a94ab1a281": [
     [
@@ -14572,7 +14528,6 @@
     " environnements"
   ],
   "97da9f198299a802": "équilibré performances économie batterie avancé git fetch fournisseur état actualisation hôte énergie surveillance inactif politique",
-  "97e259062514b692": [["left"], " % restant"],
   "97e259b60e2c8d00": "Aperçu limité : ce document Word contient une relation de document non prise en charge.",
   "97ecf466ac79272d": "Les outils requis s’installent automatiquement quand ils sont nécessaires. Vérifier les versions n’installe ni ne lance rien.",
   "97f5396b2104de65": "Rechercher des voix",
@@ -15150,7 +15105,6 @@
   "9df5ffc1581d2291": "Autre chose…",
   "9df697d5f989cd8f": "Ce projet",
   "9df82bb0a795d054": "Impossible de mettre à jour cette branche",
-  "9dfc51bf39fa490e": "· estimation",
   "9dfc8e8321893f3b": "Revenez au brouillon d’origine et envoyez ou effacez son prompt actuel avant de restaurer.",
   "9e04b82c3fc2dbe5": [
     [
@@ -16229,7 +16183,6 @@
   ],
   "a828c1aab4c856c6": "La phrase que vous dites pour corriger une erreur, comme « annule ça ».",
   "a831be5f6efeab8e": " · En cours",
-  "a8329fced97b4854": "Utilisation par type",
   "a836a4f621b15434": "Apple Speech (indisponible)",
   "a8407ad2baaf4575": "Associer",
   "a844a27ea5562bea": "Le regroupement exécute une fois la dernière charge utile quand la fenêtre ouverte par la première livraison se ferme. Les clés vides s’exécutent normalement.",
@@ -16969,7 +16922,6 @@
   "af663e8520bb5888": "Activité en arrière-plan",
   "af6bc7ae73374c91": "Chargement de l’historique du travail",
   "af6e26f55b8534f4": ["Vérifiez que T3 Code est lancé sur ", ["host"], "."],
-  "af73671842fc8949": [["used"], " sur ", ["limit"], " par semaine (estimation)"],
   "af78759c2937cec5": "Aucun sous-agent dans ce fil pour le moment.",
   "af7899e312a4e8a6": "Ajouter un commentaire…",
   "af795bee65c3f591": ["Renouveler l’association avec ", ["target"]],
@@ -17302,7 +17254,6 @@
   "b25366e1da67a99e": "Brouillon",
   "b254d5efffcdb073": "Appuyer pour démarrer, appuyer pour arrêter",
   "b25636e34aa41729": "Définir",
-  "b2623d5adf5b4887": [["label"], " : ", ["left"], " % restant"],
   "b262e505f1757e67": ["Installer ", ["name"]],
   "b2675ee5ea01ae82": "Erreur de lecture IndexedDB inconnue",
   "b288326dbc315f0e": ["Sur ", ["labels"]],
@@ -17480,7 +17431,6 @@
     ]
   ],
   "b3ef59c48894e675": ["Que peut faire ", ["app"], " ?"],
-  "b3f11f03195b5d6b": "Hebdomadaire",
   "b3f6e86612461e0c": [
     "Les listes ",
     ["first"],
@@ -17847,6 +17797,12 @@
   "b7aedb07ed89a954": "Impossible de savoir si cet environnement tourne sur cet ordinateur.",
   "b7b65f4451c1812c": "Aperçu : afficher/masquer",
   "b7d2b3e87fd73e81": [["remaining"], " % restant"],
+  "bc7b0c1a4c6e8e4a": [
+    "Impossible d’actualiser les limites. Dernières valeurs connues : ",
+    ["time"],
+    "."
+  ],
+  "c4e4ada73f5fd0f0": "Dernière valeur connue. Actualisation impossible pour l’instant ; nouvelle tentative en cours.",
   "b7d70c86cfb1f2b3": ["Utiliser ", ["label"], " en mode sombre"],
   "b7d923328bbaa631": ["Ajouter une surface au panneau (", ["shortcut"], ")"],
   "b7dfcbdfda54b4e4": "Cliquez pour afficher l’adresse e-mail",
@@ -18616,7 +18572,6 @@
     ]
   ],
   "c04fb5fe630921bd": "Seuls le texte UTF-8 et les images peuvent être ouverts dans une archive.",
-  "c0584acb69bf38dc": [["used"], " sur ", ["limit"], " par semaine"],
   "c058cbab7f260701": "Fermer le terminal",
   "c058d58b64c5d669": "Utiliser la suggestion",
   "c05ccb338ab7c6a5": "Supprime les worktrees sans commits au-delà de la branche par défaut.",
@@ -20724,7 +20679,6 @@
     ]
   ],
   "d5ae1220fef464ca": "Utilisez des lettres minuscules, des chiffres, - et _, en commençant par une lettre.",
-  "d5ae2c67950f7dcb": "Aucune utilisation de Claude Code ou Codex",
   "d5ae5c08f9db2c83": ["Ouvrez depuis un ordinateur pour modifier sur ", ["environment"]],
   "d5b3aa8dfac0544b": "Ajoutez une lettre, un chiffre ou une touche de fonction à votre raccourci.",
   "d5b4e63a37c269b0": "Impossible de copier l'URL du navigateur",
@@ -21306,7 +21260,6 @@
   "db284bdce8444503": "Réduire le diff",
   "db2ab9179ba7afa9": "Impossible d’arrêter le serveur",
   "db2ceba8607de735": "Impossible de lire la narration.",
-  "db30cb90467b0d08": [["label"], " : ", ["remaining"], " % restant, ", ["resetsIn"]],
   "db330a304b3c7a17": "Non connecté",
   "db33e42cde6e999b": "Exécuter une tâche planifiée",
   "db435cff553147fd": "Exécution de l’action de gestion de versions",
@@ -22035,7 +21988,6 @@
   "e3548407052e9e12": "Ajouter un hub CLIProxyAPI",
   "e3738ef0423ddfe7": "Rétablir la valeur par défaut",
   "e37677a15b1dc4dc": "Illustration Dev",
-  "e38c393e465869cb": ["Part horaire estimée de ", ["shareLabel"], " par fournisseur"],
   "e38cfe6e90541f57": "Chemin du binaire Codex utilisé par cette instance.",
   "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
   "e39a57514be028e9": "Consulter",
@@ -22445,6 +22397,10 @@
   "e85493d05b79d015": "Pas encore de hooks pour tous les projets dans cet environnement.",
   "e855a298a345f695": "En attente des détails d’installation et d’authentification du serveur.",
   "e85a1e835fbf0a56": "Aucune limite hebdomadaire à comparer",
+  "8823f71d8b52e0a1": "Aucun budget défini",
+  "7981a3843d9eb1c7": [["cost"], " (estimation API)"],
+  "cf7a8df79e884e15": [["left"], " restant sur ", ["limit"], " par semaine (estimation)"],
+  "378d0c815615e1e4": [["left"], " restant sur ", ["limit"], " par semaine"],
   "e860119a20aefc33": "Prix de modèles personnalisés",
   "e86e515f1ecc08b7": "Cette session d’environnement a été révoquée. Appairez cet appareil à nouveau pour rétablir l’accès.",
   "e87047c865c6386e": "Autorise des sondages ciblés en arrière-plan tant qu’un client abonné reste connecté.",

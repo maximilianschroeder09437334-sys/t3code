@@ -39,6 +39,47 @@ export function planUsageWindows(
     : windows;
 }
 
+/** When this window was read; a window a sparse update kept is older than its snapshot. */
+export function windowReadAt(
+  limits: Pick<ServerProviderUsageLimits, "checkedAt">,
+  window: Pick<ServerProviderUsageWindow, "observedAt">,
+): string {
+  return window.observedAt ?? limits.checkedAt;
+}
+
+/** When the oldest of these numbers was read, in milliseconds; NaN if a time cannot be read. */
+export function oldestReadAt(limits: ServerProviderUsageLimits): number {
+  if (limits.windows.length === 0) return Date.parse(limits.checkedAt);
+  return Math.min(...limits.windows.map((window) => Date.parse(windowReadAt(limits, window))));
+}
+
+/** Whether a check failed after this window was read, so its number is only the last known one. */
+export function isLastKnownWindow(
+  limits: Pick<ServerProviderUsageLimits, "checkedAt" | "failedAt">,
+  window: Pick<ServerProviderUsageWindow, "observedAt">,
+): boolean {
+  return (
+    limits.failedAt !== undefined &&
+    Date.parse(windowReadAt(limits, window)) <= Date.parse(limits.failedAt)
+  );
+}
+
+const STALE_READING_AFTER = 10 * MINUTE;
+
+/** Whether the compact views mark this window as old; each window counts by its own read time. */
+export function isStaleReading(
+  limits: Pick<ServerProviderUsageLimits, "checkedAt" | "failedAt">,
+  window: Pick<ServerProviderUsageWindow, "observedAt">,
+  now: number,
+): boolean {
+  const readAt = Date.parse(windowReadAt(limits, window));
+  return (
+    !Number.isFinite(readAt) ||
+    now - readAt > STALE_READING_AFTER ||
+    isLastKnownWindow(limits, window)
+  );
+}
+
 const SCOPED_WINDOW_PREFIX = "seven_day_";
 const scopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 
@@ -611,8 +652,9 @@ export interface LimitPoolWindow {
   readonly columns: ReadonlyArray<
     LimitPoolMember | { readonly account: LimitAccount; readonly window: null }
   >;
-  readonly remainingPercent: number;
-  readonly usedPercent: number;
+  /** Null while any member is unknown, because its limit has reset since it was read. */
+  readonly remainingPercent: number | null;
+  readonly usedPercent: number | null;
   readonly pace: LimitPace | null;
   readonly paceRemainingPercent: number | null;
   readonly resets: ReadonlyArray<{
@@ -799,6 +841,7 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
       ? account.limits.windows.find(
           (window) =>
             window.usedPercent >= 100 &&
+            !hasReset(window, now) &&
             (account.driver === "claudeAgent"
               ? window.id === "seven_day"
               : account.driver === "codex" && window.kind === "weekly"),
@@ -896,7 +939,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
     const resets = members
       .flatMap((member) => {
         const at = resetMillis(member.window);
-        return at === null
+        return at === null || at <= now
           ? []
           : [
               {
@@ -910,6 +953,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       })
       .sort((left, right) => left.at - right.at);
     const clampedUsed = Math.max(0, Math.min(100, usedPercent));
+    const known = members.every((member) => !hasReset(member.window, now));
     return {
       id,
       kind: first.kind,
@@ -918,10 +962,11 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       columns: accounts.map(
         (account) => memberByAccount.get(account.key) ?? { account, window: null },
       ),
-      usedPercent: Math.round(clampedUsed),
-      remainingPercent: Math.round(100 - clampedUsed),
-      pace: meanElapsed === null ? null : paceOfShares(timedUsed, meanElapsed),
-      paceRemainingPercent: meanElapsed === null ? null : Math.round((1 - meanElapsed) * 100),
+      usedPercent: known ? Math.round(clampedUsed) : null,
+      remainingPercent: known ? Math.round(100 - clampedUsed) : null,
+      pace: known && meanElapsed !== null ? paceOfShares(timedUsed, meanElapsed) : null,
+      paceRemainingPercent:
+        known && meanElapsed !== null ? Math.round((1 - meanElapsed) * 100) : null,
       resets,
     };
   });
@@ -939,19 +984,34 @@ export function limitsNotice(limits: ServerProviderUsageLimits): string | null {
   return limits.windows.length === 0 ? "No limits reported." : null;
 }
 
-export function remainingPercent(window: ServerProviderUsageWindow): number {
+/** What a reading said was left. Live limits use `windowLeft`, which knows when a reading is over. */
+export function remainingPercent(window: Pick<ServerProviderUsageWindow, "usedPercent">): number {
   return Math.round(100 - Math.max(0, Math.min(100, window.usedPercent)));
 }
 
-function resetMillis(window: ServerProviderUsageWindow): number | null {
+function resetMillis(window: Pick<ServerProviderUsageWindow, "resetsAt">): number | null {
   if (window.resetsAt === undefined) return null;
   const at = Date.parse(window.resetsAt);
   return Number.isFinite(at) ? at : null;
 }
 
+/** Whether the limit has reset since it was read, so its number says nothing about it now. */
+function hasReset(window: Pick<ServerProviderUsageWindow, "resetsAt">, now: number): boolean {
+  const resetsAt = resetMillis(window);
+  return resetsAt !== null && resetsAt <= now;
+}
+
+/** What is left of a limit now, or null for unknown: it has reset since it was read. */
+export function windowLeft(
+  window: Pick<ServerProviderUsageWindow, "usedPercent" | "resetsAt">,
+  now: number,
+): number | null {
+  return hasReset(window, now) ? null : remainingPercent(window);
+}
+
 export function elapsedShare(window: ServerProviderUsageWindow, now: number): number | null {
   const resetsAt = resetMillis(window);
-  if (resetsAt === null || window.windowDurationMins === undefined) return null;
+  if (resetsAt === null || resetsAt <= now || window.windowDurationMins === undefined) return null;
   const length = window.windowDurationMins * MINUTE;
   if (length <= 0) return null;
   return Math.max(0, Math.min(1, (length - (resetsAt - now)) / length));
@@ -1205,21 +1265,26 @@ export function formatResetMarkerLabel(atMs: number, timeZone?: string): string 
   return `Reset ${weekday} ${time}`;
 }
 
+type CreditWindow = Pick<ServerProviderUsageWindow, "id" | "kind" | "label">;
+
+/** A weekly limit of one model. Older servers have no stable id for it and label it "Weekly · Fable". */
+function isModelWeeklyWindow(window: CreditWindow): boolean {
+  return (
+    window.kind === "weekly" &&
+    (window.id.startsWith(SCOPED_WINDOW_PREFIX) || window.label.includes("·"))
+  );
+}
+
 /**
  * Whether a banked reset credit with this label refills this usage window: a Weekly credit the weekly
  * bar, a Fable credit the Fable bar, a 5-hour credit the session bar and a Full credit both of those.
  */
-function resetCreditRefillsWindow(
-  creditLabel: string,
-  window: Pick<ServerProviderUsageWindow, "kind" | "label">,
-): boolean {
-  const weekly = window.kind === "weekly";
-  // Provider labels: scoped weekly bars are "Weekly · <model>" (e.g. "Weekly · Fable"); a renamed label falls back to the weekly bar.
-  const scoped = weekly && window.label.includes("·");
-  const fable = scoped && /fable/i.test(window.label);
-  const weeklyBar = weekly && !scoped;
+function resetCreditRefillsWindow(creditLabel: string, window: CreditWindow): boolean {
+  const weeklyBar = window.kind === "weekly" && !isModelWeeklyWindow(window);
   const label = creditLabel.toLowerCase();
-  if (label.includes("fable")) return fable;
+  if (label.includes("fable")) {
+    return isModelWeeklyWindow(window) && /fable/i.test(`${window.id} ${window.label}`);
+  }
   if (label.includes("5-hour")) return window.kind === "session";
   if (label.includes("full")) return window.kind === "session" || weeklyBar;
   return weeklyBar;
@@ -1300,12 +1365,42 @@ export interface SuggestedResetCredit {
   readonly expiresAt: string;
 }
 
+/** Drops credits whose expiry has passed, so a remembered value never offers a dead credit. */
+export function withoutExpiredResetCredits(
+  credits: ServerProviderResetCredits,
+  nowMs: number,
+): ServerProviderResetCredits | undefined {
+  const live = (expiresAt: string | undefined) =>
+    expiresAt === undefined || Date.parse(expiresAt) > nowMs;
+  if (!credits.options) return live(credits.nextExpiresAt) ? credits : undefined;
+  const options = credits.options.filter((option) => live(option.expiresAt));
+  const next = options.find((option) => option.creditId === credits.nextCreditId) ?? options[0];
+  if (!next) return undefined;
+  if (options.length === credits.options.length) return credits;
+  return {
+    availableCount: options.reduce((sum, option) => sum + option.availableCount, 0),
+    ...(next.expiresAt ? { nextExpiresAt: next.expiresAt } : {}),
+    nextCreditId: next.creditId,
+    options,
+    ...(credits.stale ? { stale: true } : {}),
+  };
+}
+
+/** The credits to count and plan with: none the provider could not confirm, none that expired. */
+export function usableResetCredits(
+  credits: ServerProviderResetCredits | undefined,
+  now: number,
+): ServerProviderResetCredits | undefined {
+  return !credits || credits.stale ? undefined : withoutExpiredResetCredits(credits, now);
+}
+
 /** Credits that expire before about halfway through the next window are worth using in this one. */
 export function suggestedResetCredits(
-  credits: ServerProviderResetCredits | undefined,
+  reported: ServerProviderResetCredits | undefined,
   window: ServerProviderUsageWindow,
   now: number,
 ): ReadonlyArray<SuggestedResetCredit> {
+  const credits = usableResetCredits(reported, now);
   const resetsAt = resetMillis(window);
   if (!credits || window.kind !== "weekly" || resetsAt === null) return [];
   if (window.windowDurationMins === undefined || window.windowDurationMins <= 0) return [];
@@ -1369,13 +1464,14 @@ export type ResetCountdown =
   | { readonly kind: "momentarily" }
   | { readonly kind: "in"; readonly ms: number };
 
+/** Null without a reset time, and from a minute after it: the next one is not known until a new read. */
 export function resetCountdown(
   window: ServerProviderUsageWindow,
   now: number,
 ): ResetCountdown | null {
   const resetsAt = resetMillis(window);
   if (resetsAt === null) return null;
-  if (resetsAt <= now) return { kind: "now" };
+  if (resetsAt <= now) return now - resetsAt < MINUTE ? { kind: "now" } : null;
   if (resetsAt - now < MINUTE) return { kind: "momentarily" };
   return { kind: "in", ms: resetsAt - now };
 }
@@ -1682,12 +1778,14 @@ export function resetCreditSummaryLines(
  * a Full credit on both. Credits without a breakdown count on the weekly bar.
  */
 export function resetCreditCountForWindow(
-  credits: ServerProviderResetCredits | undefined,
-  window: Pick<ServerProviderUsageWindow, "kind" | "label">,
+  reported: ServerProviderResetCredits | undefined,
+  window: CreditWindow,
+  now: number,
 ): number {
+  const credits = usableResetCredits(reported, now);
   if (!credits) return 0;
   if (!credits.options) {
-    return window.kind === "weekly" && !window.label.includes("·") ? credits.availableCount : 0;
+    return window.kind === "weekly" && !isModelWeeklyWindow(window) ? credits.availableCount : 0;
   }
   return credits.options.reduce(
     (total, option) =>
@@ -1697,10 +1795,10 @@ export function resetCreditCountForWindow(
 }
 
 /** `resetCreditCountForWindow` summed over the accounts pooled into one bar. */
-export function poolWindowResetCredits(window: LimitPoolWindow): number {
+export function poolWindowResetCredits(window: LimitPoolWindow, now: number): number {
   return window.members.reduce(
     (total, { account, window: member }) =>
-      total + resetCreditCountForWindow(account.limits.resetCredits, member),
+      total + resetCreditCountForWindow(account.limits.resetCredits, member, now),
     0,
   );
 }

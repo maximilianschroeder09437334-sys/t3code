@@ -147,6 +147,7 @@ interface Measured {
     readonly usedPercent: number;
     readonly estimate: "calibrated" | "plan";
   }>;
+  readonly costUsd: number;
   readonly threadCount: number;
   readonly windowResetAt: string | undefined;
 }
@@ -288,6 +289,7 @@ const make = Effect.gen(function* () {
     }
     return {
       byProvider: byProviderFromCosts(limits, costs),
+      costUsd: read.models.reduce((sum, row) => sum + (row.totals.costUsd ?? 0), 0),
       threadCount: threadIds.length,
       windowResetAt: undefined,
     } satisfies Measured;
@@ -306,11 +308,18 @@ const make = Effect.gen(function* () {
     }
     const byProvider = byProviderFromCosts(current.limits, costs);
     const lead = byProvider[0];
-    const windowResetAt =
-      lead === undefined
+    const window =
+      lead === undefined ? undefined : current.limits.get(lead.provider as EstimateProvider);
+    const work =
+      window === undefined
         ? undefined
-        : current.limits.get(lead.provider as EstimateProvider)?.resetsAt;
-    return { byProvider, threadCount, windowResetAt } satisfies Measured;
+        : (yield* projectCostsSince(current, window.windowStartMs)).get(projectId);
+    return {
+      byProvider,
+      costUsd: [...(work?.values() ?? [])].reduce((sum, cost) => sum + cost, 0),
+      threadCount,
+      windowResetAt: window?.resetsAt,
+    } satisfies Measured;
   });
 
   const buildWorld = Effect.fn("UsageBudgetService.buildWorld")(function* (
@@ -413,6 +422,7 @@ const make = Effect.gen(function* () {
         usedPercent,
       })),
       ...(measured.windowResetAt === undefined ? {} : { windowResetAt: measured.windowResetAt }),
+      costUsd: round2(measured.costUsd),
       threadCount: measured.threadCount,
     };
   };

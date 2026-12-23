@@ -6,6 +6,7 @@ import type {
   UsageSummaryInput,
 } from "@t3tools/contracts";
 import { deriveUsageCycles, type UsageCycle } from "@t3tools/shared/usageCycles";
+import { remainingPercent } from "@t3tools/shared/usageLimits";
 import { Atom } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
@@ -24,11 +25,16 @@ export interface EnvironmentUsageLimitHistory extends UsageLimitHistoryEnvironme
   readonly history: UsageLimitHistory;
 }
 
+/** A recorded reading with the balance it left, the figure clients show. */
+export interface UsageLimitHistoryRow extends UsageLimitHistoryEntry {
+  readonly leftPercent: number;
+}
+
 export interface UsageLimitHistoryGroup {
   readonly key: string;
   readonly title: string;
   /** Newest first. */
-  readonly entries: readonly UsageLimitHistoryEntry[];
+  readonly entries: readonly UsageLimitHistoryRow[];
 }
 
 /** The period is the page's, like the chat usage list. */
@@ -44,7 +50,7 @@ export function usageLimitHistoryGroups(
   showFiveHour = true,
 ): readonly UsageLimitHistoryGroup[] {
   const multiple = parts.length > 1;
-  const groups = new Map<string, { title: string; entries: UsageLimitHistoryEntry[] }>();
+  const groups = new Map<string, { title: string; entries: UsageLimitHistoryRow[] }>();
   for (const { environmentId, label, history } of parts) {
     for (const entry of history.entries) {
       if (entry.windowKind === "session" && !showFiveHour) continue;
@@ -60,7 +66,7 @@ export function usageLimitHistoryGroups(
         entries: [],
       };
       groups.set(key, group);
-      group.entries.push(entry);
+      group.entries.push({ ...entry, leftPercent: remainingPercent(entry) });
     }
   }
   return [...groups.entries()]

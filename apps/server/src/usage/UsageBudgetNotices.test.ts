@@ -112,7 +112,7 @@ it.effect("50% tells the head thread once and does not ping the human", () =>
       id: "usage-budget:thread-root:50",
       threadId: HEAD,
       message: expect.stringContaining(
-        "Usage budget: this chain has used 2.2% of its 4.0% weekly budget (3 threads incl. subagents; calibrated estimate).",
+        "Usage budget: this chain has 1.8% of its 4.0% weekly budget left (3 threads incl. subagents; calibrated estimate).",
       ),
     });
     expect(h.written[0]?.message).toContain("Budgets warn; nothing is blocked.");
@@ -151,12 +151,12 @@ it.effect("80% and over also ping the human, titled with the thread and shares",
       {
         threadId: HEAD,
         key: "usage-budget:thread-root:80",
-        title: "Usage budget: Budget head 3.3% of 4.0%",
+        title: "Usage budget: Budget head 0.7% of 4.0% left",
       },
       {
         threadId: HEAD,
         key: "usage-budget:thread-root:100",
-        title: "Usage budget: Budget head 4.1% of 4.0%",
+        title: "Usage budget: Budget head 0.0% of 4.0% left",
       },
     ]);
   }),
@@ -195,10 +195,10 @@ it.effect("without a budget nothing is read, told or pinged", () =>
 
 it("reads a chain's budget in one line, with or without a budget", () => {
   expect(usageBudgetSummary(chainStatus(2))).toBe(
-    "This chain has used 2.0% of its 4.0% weekly budget, 50% of it (3 threads incl. subagents, calibrated estimate). Budgets warn; nothing is blocked.",
+    "This chain has 2.0% of its 4.0% weekly budget left, 50% of it (3 threads incl. subagents, calibrated estimate). Budgets warn; nothing is blocked.",
   );
-  const { limitPercent: _unset, ...unset } = chainStatus(1.2);
+  const { limitPercent: _unset, ...unset } = chainStatus(1.2, { costUsd: 15 });
   expect(usageBudgetSummary(unset)).toBe(
-    "No budget set. This chain has used 1.2% of the weekly limit (3 threads incl. subagents, calibrated estimate).",
+    "No budget set. This chain's work cost $15.00 at API prices (3 threads incl. subagents).",
   );
 });

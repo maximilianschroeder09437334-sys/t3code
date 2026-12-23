@@ -1545,18 +1545,36 @@ describe("resetCreditCountForWindow", () => {
       option("Full reset", 5),
     ],
   };
-  const bar = (kind: "session" | "weekly", label: string) => ({ kind, label });
+  const bar = (kind: "session" | "weekly", id: string, label: string) => ({ kind, id, label });
+  const weekly = bar("weekly", "seven_day", "Weekly");
+  const session = bar("session", "five_hour", "Session");
 
   it("counts each credit on the bar it refills", () => {
-    expect(resetCreditCountForWindow(credits, bar("weekly", "Weekly"))).toBe(2 + 5);
-    expect(resetCreditCountForWindow(credits, bar("weekly", "Weekly · Fable"))).toBe(3);
-    expect(resetCreditCountForWindow(credits, bar("session", "Session"))).toBe(1 + 5);
-    expect(resetCreditCountForWindow(credits, bar("weekly", "Weekly · Sonnet"))).toBe(0);
+    expect(resetCreditCountForWindow(credits, weekly, now)).toBe(2 + 5);
+    expect(resetCreditCountForWindow(credits, session, now)).toBe(1 + 5);
+    // The provider sends the plain model name with a stable id.
+    expect(resetCreditCountForWindow(credits, bar("weekly", "seven_day_fable", "Fable"), now)).toBe(
+      3,
+    );
+    expect(
+      resetCreditCountForWindow(credits, bar("weekly", "seven_day_sonnet", "Sonnet"), now),
+    ).toBe(0);
+    // Older servers sent the model in the label.
+    expect(resetCreditCountForWindow(credits, bar("weekly", "fable", "Weekly · Fable"), now)).toBe(
+      3,
+    );
+    expect(
+      resetCreditCountForWindow(credits, bar("weekly", "sonnet", "Weekly · Sonnet"), now),
+    ).toBe(0);
   });
 
   it("puts credits without a breakdown on the weekly bar only", () => {
-    expect(resetCreditCountForWindow({ availableCount: 4 }, bar("weekly", "Weekly"))).toBe(4);
-    expect(resetCreditCountForWindow({ availableCount: 4 }, bar("session", "Session"))).toBe(0);
-    expect(resetCreditCountForWindow(undefined, bar("weekly", "Weekly"))).toBe(0);
+    const plain = { availableCount: 4 };
+    expect(resetCreditCountForWindow(plain, weekly, now)).toBe(4);
+    expect(resetCreditCountForWindow(plain, session, now)).toBe(0);
+    expect(resetCreditCountForWindow(plain, bar("weekly", "seven_day_fable", "Fable"), now)).toBe(
+      0,
+    );
+    expect(resetCreditCountForWindow(undefined, weekly, now)).toBe(0);
   });
 });

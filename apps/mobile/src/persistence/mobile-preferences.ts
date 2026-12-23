@@ -32,7 +32,6 @@ import {
   ESTIMATE_PROVIDERS,
   parseRememberedCalibrations,
   type EstimateProvider,
-  type LimitMeasure,
   type RememberedCalibrations,
 } from "@t3tools/shared/usageEstimate";
 import { parseAccountLedger, type AccountLedger } from "@t3tools/shared/usageLimitCalibration";
@@ -153,8 +152,6 @@ const isThreadProject = Schema.is(ThreadProject);
 
 /** The Usage view's limit estimate settings and what it remembers between visits. */
 export interface UsageEstimatePreferences {
-  /** Which window the Usage view measures against; absent reads as weekly. */
-  readonly limitMeasure?: LimitMeasure;
   /** Subscription plan per provider; absent means detect it. */
   readonly plans?: { readonly [P in EstimateProvider]?: string };
   /** Since when this device has seen each provider instance signed in to its account. */
@@ -304,9 +301,6 @@ function sanitizeUsageEstimate(raw: UsageEstimatePreferences): UsageEstimatePref
     if (typeof plan === "string" && plan.length > 0) plans[provider] = plan;
   }
   return {
-    ...(raw.limitMeasure === "weekly" || raw.limitMeasure === "session"
-      ? { limitMeasure: raw.limitMeasure }
-      : {}),
     plans,
     accounts: parseAccountLedger(raw.accounts),
     remembered: parseRememberedCalibrations(raw.remembered),

@@ -1,13 +1,7 @@
 import type { ModelTotals } from "@t3tools/shared/usageMerge";
 import { describe, expect, it } from "vite-plus/test";
-import { m } from "../../i18n/messages";
 
-import {
-  cacheHitRate,
-  costPerMillionTokens,
-  costTypeSegments,
-  limitShareSegments,
-} from "./usageBreakdown";
+import { cacheHitRate, costPerMillionTokens } from "./usageBreakdown";
 
 const model = (
   name: string,
@@ -52,45 +46,5 @@ describe("model rates", () => {
     expect(cacheHitRate(mixed)).toBe(0.25);
     expect(costPerMillionTokens(mixed)).toBe(2);
     expect(costPerMillionTokens({ ...mixed, unpricedRecords: 4 })).toBeNull();
-  });
-});
-
-describe("limitShareSegments", () => {
-  it("converts one provider's cost into shares of that provider's own window", () => {
-    const claude = costTypeSegments({
-      input: 100,
-      cacheRead: 50,
-      cacheWrite: 0,
-      output: 250,
-      unsplit: 0,
-    });
-    const codex = costTypeSegments({
-      input: 10,
-      cacheRead: 5,
-      cacheWrite: 0,
-      output: 20,
-      unsplit: 0,
-    });
-    // Equal input cost fills each provider's own pool by a different share, and never a sum.
-    const claudeShares = new Map(
-      limitShareSegments(claude, 1000).map((segment) => [m(segment.label), segment.value]),
-    );
-    const codexShares = new Map(
-      limitShareSegments(codex, 100).map((segment) => [m(segment.label), segment.value]),
-    );
-    expect(claudeShares.get("Input")).toBeCloseTo(0.1);
-    expect(codexShares.get("Input")).toBeCloseTo(0.1);
-    expect(claudeShares.get("Output")).toBeCloseTo(0.25);
-    expect(codexShares.get("Output")).toBeCloseTo(0.2);
-    const sameCost = costTypeSegments({
-      input: 50,
-      cacheRead: 0,
-      cacheWrite: 0,
-      output: 0,
-      unsplit: 0,
-    });
-    expect(limitShareSegments(sameCost, 1000)[0]?.value).toBeCloseTo(0.05);
-    expect(limitShareSegments(sameCost, 100)[0]?.value).toBeCloseTo(0.5);
-    expect(limitShareSegments(claude, 0)).toEqual([]);
   });
 });

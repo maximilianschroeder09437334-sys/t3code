@@ -173,8 +173,93 @@ describe("resolveUsageLimitsAfterProbe", () => {
   it("keeps the last good windows through a failed probe but not an unsupported one", () => {
     const failed = { checkedAt, windows: [], unavailable: { reason: "probeFailed" as const } };
     const unsupported = { checkedAt, windows: [], unavailable: { reason: "unsupported" as const } };
-    expect(resolveUsageLimitsAfterProbe({ published, probed: failed })).toBe(published);
+    const kept = resolveUsageLimitsAfterProbe({ published, probed: failed });
+    // The same window array keeps the server-side read times that belong to it.
+    expect(kept?.windows).toBe(published.windows);
+    expect(kept?.checkedAt).toBe(checkedAt);
     expect(resolveUsageLimitsAfterProbe({ published, probed: unsupported })).toBe(unsupported);
     expect(resolveUsageLimitsAfterProbe({ published: undefined, probed: failed })).toBe(failed);
+  });
+});
+
+describe("a failed check after a good one", () => {
+  const failedAt = "2026-09-03T12:30:00.000Z";
+  const failedProbe = (at: string) => ({
+    checkedAt: at,
+    windows: [],
+    unavailable: { reason: "probeFailed" as const },
+  });
+  const good = { ...published, resetCredits: { availableCount: 2 } };
+
+  it("keeps the last good reading and says when the check failed", () => {
+    expect(
+      resolveUsageLimitsAfterProbe({ published: good, probed: failedProbe(failedAt) }),
+    ).toEqual({ ...good, failedAt, resetCredits: { availableCount: 2, stale: true } });
+  });
+
+  it("publishes nothing new when the next check fails too", () => {
+    const first = resolveUsageLimitsAfterProbe({ published: good, probed: failedProbe(failedAt) });
+    const second = resolveUsageLimitsAfterProbe({
+      published: first,
+      probed: failedProbe("2026-09-03T12:35:00.000Z"),
+    });
+    expect(second).toBe(first);
+  });
+
+  it("is over after the next good check, but not after an older one that finishes late", () => {
+    const first = resolveUsageLimitsAfterProbe({ published: good, probed: failedProbe(failedAt) });
+    const later = { ...good, checkedAt: "2026-09-03T12:40:00.000Z" };
+    expect(resolveUsageLimitsAfterProbe({ published: first, probed: later })).toBe(later);
+    const overlapping = { ...good, checkedAt: "2026-09-03T12:29:00.000Z" };
+    expect(resolveUsageLimitsAfterProbe({ published: first, probed: overlapping })).toEqual({
+      ...overlapping,
+      failedAt,
+      resetCredits: { availableCount: 2, stale: true },
+    });
+  });
+
+  it("makes only the windows a later update sends current again, even unchanged ones", () => {
+    const failed = resolveUsageLimitsAfterProbe({ published: good, probed: failedProbe(failedAt) });
+    const updatedAt = "2026-09-03T12:31:00.000Z";
+    const next = applyUsageLimitsUpdate({
+      previous: failed,
+      checkedAt: updatedAt,
+      update: { windows: [{ ...session }] },
+    });
+    expect(next).toEqual({
+      checkedAt: updatedAt,
+      windows: [session, { ...weekly, observedAt: checkedAt }],
+      failedAt,
+      resetCredits: { availableCount: 2, stale: true },
+    });
+    // Token ticks repeat the same limits; once confirmed they stay no-ops.
+    expect(
+      applyUsageLimitsUpdate({
+        previous: next,
+        checkedAt: "2026-09-03T12:32:00.000Z",
+        update: { windows: [{ ...session }] },
+      }),
+    ).toBe(next);
+  });
+});
+
+it("keeps the read time of windows a finished probe reports under a newer update", () => {
+  const live = applyUsageLimitsUpdate({
+    previous: published,
+    checkedAt: "2026-09-03T12:10:00.000Z",
+    update: { windows: [{ ...session, usedPercent: 50 }] },
+  });
+  const probedAt = "2026-09-03T12:09:00.000Z";
+  expect(
+    resolveUsageLimitsAfterProbe({
+      published: live,
+      probed: { checkedAt: probedAt, windows: [session, { ...weekly, usedPercent: 25 }] },
+    }),
+  ).toEqual({
+    checkedAt: "2026-09-03T12:10:00.000Z",
+    windows: [
+      { ...session, usedPercent: 50 },
+      { ...weekly, usedPercent: 25, observedAt: probedAt },
+    ],
   });
 });

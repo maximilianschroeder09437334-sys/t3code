@@ -191,7 +191,7 @@ function BudgetMeter(props: {
   const gt = useGT();
   const resolveMessage = useMessages();
   const summary = usageBudgetSummary(props.scope, props.status, props.limit, resolveMessage);
-  const fill = summary.ratio === null ? 0 : Math.min(100, Math.round(summary.ratio * 100));
+  const fill = summary.leftRatio === null ? 0 : Math.round(summary.leftRatio * 100);
   const label =
     props.limit === null ? gt`Usage` : props.scope === "thread" ? gt`Budget` : gt`Weekly budget`;
   // Non-breaking spaces keep "· this week" together, so a narrow row wraps before it, not inside it.
@@ -216,7 +216,7 @@ function BudgetMeter(props: {
           {summary.level === "over" ? gt` · over` : summary.level === "near" ? gt` · near` : ""}
         </Text>
       </View>
-      {summary.ratio === null ? null : (
+      {summary.leftRatio === null ? null : (
         <View className="h-1.5 flex-row overflow-hidden rounded-full bg-subtle">
           <View
             className={

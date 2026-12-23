@@ -725,7 +725,6 @@
   ],
   "0cfebee8b40cdf6e": "Archivierter Thread",
   "0d005f86cce397b6": "Dieser Anbieter meldet derzeit keine Limits.",
-  "0d0ebe731397aaf5": "Ausgabe",
   "0d152217ba893473": "Vom Anbieter gestoppt",
   "0d15945149507ad6": [
     [
@@ -911,17 +910,6 @@
       "v": "v"
     },
     ". Öffne eine Ebene, um sie zu prüfen oder den Stack bis zu dieser Ebene zu mergen."
-  ],
-  "10dd7f02db88e9bd": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    " % übrig, ",
-    ["timeLeft"],
-    " % des Zeitfensters übrig"
   ],
   "10de548c96c85de5": "Eingabetaste",
   "10f33cd033e597a3": [["environment"], " hat noch keine Projekte."],
@@ -1191,7 +1179,6 @@
   "170a65c89426fe11": "Thread konnte nicht gestartet werden",
   "171d2bd28d10fcc1": "Eine Ansicht mit diesem Namen existiert bereits.",
   "172369da3b8a662e": "Noch nicht verknüpft",
-  "172930773e70932b": [["value"], " · nach Typ"],
   "172bd168010e1783": "Kein Sprachmodell passt.",
   "172c38e93cdcebc6": "Wird geschlossen...",
   "17336eec4f1d8c6d": [
@@ -2333,7 +2320,6 @@
   "2a544238ca9f270c": "Skript anzeigen",
   "2a61b633ec5035a5": "No agents yet",
   "2a69e5a7c987613a": "Computersteuerung",
-  "2a6c91b20ba8fa6d": [["used"], " des Wochenlimits genutzt (Schätzung)"],
   "2a81ada236077479": "Diesen Thread auf einen anderen Rechner verschieben?",
   "2a84feba2a5a0f50": "Die Verknüpfung mit T3 Chat konnte nicht gestartet werden:",
   "2a91e070e09c10f2": "Commit, Branches, Repositorys",
@@ -3169,7 +3155,6 @@
   "386f23619f62ca3a": "Wähle weniger Zeilen aus, um das Kontextlimit einzuhalten.",
   "3871b65032981a52": "Cache-Ersparnis",
   "387a1caf905f3f0f": "Wird gestartet",
-  "387b086a24a2314d": [["value"], " · nach Geschwindigkeit"],
   "387cb3e45d5d8a0c": "Reviewer beim Anbieter ansehen",
   "38913777e08a3d12": "Sie ist möglicherweise älter als die Ausführungen, die dieser Server noch auflistet.",
   "3891abbe6d922b98": "Verknüpfung mit Thread lösen",
@@ -3601,13 +3586,6 @@
   ],
   "3ee11581d8862b41": "Tage wählen",
   "3ef2f40a87c9dfca": "Archivierte Threads",
-  "3ef5c308620f2dd2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " % übrig"
-  ],
   "3ef8f53ea80006dd": [["accounts"], ". Öffne ChatGPT mit dem Konto, das du verbunden hast."],
   "3efe9c9d7cf33520": [
     [
@@ -4425,25 +4403,6 @@
   "4daec1de835dc173": "anhänge",
   "4db0f99622091c2c": "Dieses Widget konnte nicht geladen werden. Prüfe, ob seine Umgebung verbunden ist.",
   "4db44b94b0c2ae1c": "Der Gerätestream hat eine ungültige Antwort zurückgegeben. Neuer Versuch…",
-  "4dc2eff55b627972": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    " % übrig, ",
-    ["resetsIn"],
-    ", ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " Reset-Guthaben angespart"],
-        "other": [["credits"], " Reset-Guthaben angespart"]
-      }
-    ]
-  ],
   "4dd0ee6dfdf759be": "Modell wechseln",
   "4dd1e2dd1d52ded5": "Umgebungseinstellungen aktualisieren",
   "4dea9f4f2a3499b3": "pull requests",
@@ -5713,7 +5672,6 @@
     ]
   ],
   "67a361bd7daa857e": "Branch",
-  "67a91b78aa2d823e": [["used"], " des Wochenlimits genutzt"],
   "67addbaea3b64653": ["Checkout „", ["label"], "“ entfernen?"],
   "67b15904fced4288": [
     [
@@ -6365,7 +6323,6 @@
   "70fa821e7d835c51": "Reset-Guthaben",
   "710b4429b8e77959": "Du bist offline",
   "712008dc3d24f18f": "Dieser Thread hat noch keine Repository-Worktrees.",
-  "713e62905a105d79": "Schnell",
   "7143e444132a8d5a": [
     [
       "status",
@@ -6861,7 +6818,6 @@
   "78f24f0bffc911e5": [["organization"], " beschränkt Threads auf „Beaufsichtigt“."],
   "78f92f77b25e0470": "PDF konnte nicht geladen werden",
   "790f22fda326432d": "Der Link kann einmal verwendet werden und läuft nach 24 Stunden ab.",
-  "790f7b937dde295a": ["des ", ["value"], "-", ["value2"], "-Limits · Schätzung"],
   "792ceb7d959184e5": "Umbenennen",
   "79439ef13d052933": "Warteschlange pausiert",
   "794853f6ca41f68e": "Ein Schritt ist fehlgeschlagen",
@@ -7241,6 +7197,13 @@
   "7f7d9cafe0ef59ce": "Zu normalem Thread machen",
   "7f82a2bdd249e4f9": "Standards verwenden",
   "7f885e0e9626b3d2": "Keine Limits gemeldet.",
+  "abf353ad9fc0ef97": "Unbekannt",
+  "bc7b0c1a4c6e8e4a": [
+    "Limits konnten nicht aktualisiert werden. Zuletzt bekannte Werte, Stand: ",
+    ["time"],
+    "."
+  ],
+  "c4e4ada73f5fd0f0": "Zuletzt bekannt. Aktualisierung gerade nicht möglich; neuer Versuch läuft.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -7564,7 +7527,6 @@
   "84ec642b2291157b": "Projekt aktualisieren",
   "84efc629c189806a": [["project"], ", braucht dich"],
   "84f1da06fe6a969e": "Open VSX hat eine unlesbare Suchantwort zurückgegeben.",
-  "84f46bbfb6d142e3": "Eingabe",
   "84f4cf2931251360": "Sende Feedback, um diese Anfrage abzulehnen",
   "84f52e0e6608a31c": [
     "Beim nächsten Senden bleiben alle ",
@@ -8684,6 +8646,64 @@
   "94b99087ba8d4d56": "Jedes Repository startet von seinem eigenen Standard-Branch",
   "94bf1f38fc8b649e": [["host"], " hat die Nachricht nicht innerhalb von 60 Sekunden bestätigt."],
   "94cdb67e3a37baf6": "Kontodetails anzeigen",
+  "62bab8455e56480a": ["Segment ", ["index"], ", ", ["account"], ", ", ["quota"]],
+  "52d3decdb764b808": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["timeLeft"],
+    " % des Zeitfensters übrig"
+  ],
+  "cf7a10f7267d07c5": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " Reset-Guthaben angespart"],
+        "other": [["credits"], " Reset-Guthaben angespart"]
+      }
+    ]
+  ],
+  "5c3bcffc0a421d64": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"]
+  ],
+  "0614b89992e77993": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " Reset-Guthaben angespart"],
+        "other": [["credits"], " Reset-Guthaben angespart"]
+      }
+    ]
+  ],
   "94cfaf9b5d917194": "Zugewiesene Person…",
   "94d9357656f20c22": ["Wartet auf dich · ", ["tasks"]],
   "94e2249f07c5618b": "Details zur Worktree-Einrichtung",
@@ -10039,7 +10059,6 @@
       "v": "v"
     }
   ],
-  "a8329fced97b4854": "Nutzung nach Typ",
   "a8522353343a1b62": "Verknüpfte Umgebung entfernen",
   "a856c8aadc52ce1a": "Keine Aufgaben in diesem Projekt.",
   "a87c05459518cd4a": "Auf diesem Gerät wartet noch eine Nachricht auf den Versand. Sende oder verwirf sie zuerst.",
@@ -10181,7 +10200,6 @@
   "ab1555e69ea98628": "Neuer Thread auf Branch",
   "ab1791be94df42b5": "Die Konnektivität des verwalteten Relays prüfen.",
   "ab1925265e8f195c": "Minuten",
-  "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % übrig"],
   "ab2bc227a65b87d3": "Wähle eine andere Umgebung oder erstelle eine neue Aufgabe.",
   "ab3942bf93ba68fc": "Wird transkribiert",
   "ab56caadff9f4d0f": "New reply",
@@ -10436,7 +10454,6 @@
   "af67486ef9577b7b": "Diese Aufgabe lief bisher mehr als einmal pro Minute. Zum Speichern ist ein Intervall von mindestens 1 Minute nötig.",
   "af6e26f55b8534f4": ["Stelle sicher, dass T3 Code auf ", ["host"], " läuft."],
   "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
-  "af73671842fc8949": [["used"], " von ", ["limit"], " pro Woche (Schätzung)"],
   "af8f2a96e9672196": [
     ["error"],
     " Speichere die ZIP-Datei, um sie in einer anderen App zu öffnen."
@@ -10591,16 +10608,6 @@
   "b2411fafaa51b406": ["Die ", ["server"], "-App hat ihre Seite verlassen und wurde gestoppt"],
   "b24786c2d168ef2b": "Öffnet den Thread. Nach links wischen für Erledigen und Zurückstellen.",
   "b25290fa1f1f2e5f": "Nach Arbeitsstrang",
-  "b25a746a5575150c": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    " % übrig, ",
-    ["resetsIn"]
-  ],
   "b25c8e5689b78802": "Audio",
   "b27e46db0aa49b8b": "Antworten",
   "b294aebc1b02efaa": "Integriert",
@@ -10697,7 +10704,6 @@
     "-Konfigurationsordner verwenden, der auf diesem Server bereits angemeldet ist."
   ],
   "b44af9ec1c794684": "Limits konnten nicht gelesen werden.",
-  "b451c62a2d45932a": "Ultraschnell",
   "b457763e63509c34": ["Wählen, wann ", ["title"], " zurückgestellt wird"],
   "b45e82f739d3d83f": "Worktree-Einrichtung",
   "b45e9badadee2740": [
@@ -11363,7 +11369,6 @@
       }
     ]
   ],
-  "c0584acb69bf38dc": [["used"], " von ", ["limit"], " pro Woche"],
   "c06519791743846f": "Repositorys werden geladen…",
   "c06689520944338f": "Dateien prüfen",
   "c067130b3f0daf9d": [["title"], " vergessen"],
@@ -11477,23 +11482,6 @@
       "i": 1,
       "v": "v"
     }
-  ],
-  "c305b8ae86a6c84e": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    " % übrig, ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " Reset-Guthaben angespart"],
-        "other": [["credits"], " Reset-Guthaben angespart"]
-      }
-    ]
   ],
   "c308e920ea5b5be3": "Vorschau anzeigen",
   "c3190af064a382a4": "Vom Benutzer gestoppt",
@@ -12383,7 +12371,6 @@
   "d1b6ae22b856c2b1": "zeitplan",
   "d1bc613329880d96": ["Branch, ", ["summary"]],
   "d1c32e217a2344a5": "Anbieter-Transkripte werden gescannt…",
-  "d1d1a52cef61e4ec": "Standard",
   "d1d4186f433d5161": "Zurückstellen konnte nicht wiederhergestellt werden",
   "d1df54e97a50d299": [["scope"], ": Erlaubt"],
   "d1e6755c9ba29266": [
@@ -12525,7 +12512,6 @@
       }
     ]
   ],
-  "d476966d0432c477": ["Zurücksetzung ", ["time"]],
   "d485924edc843cf7": "Konnte nicht ohne Projekt starten",
   "d4865d642a47cb99": "Replace saved API key",
   "d499607681259951": "Verbinde dich erneut, um Issues zu laden.",
@@ -12575,7 +12561,6 @@
       }
     ]
   ],
-  "d5ae2c67950f7dcb": "Keine Nutzung von Claude Code oder Codex",
   "d5b0e09ba936e07b": "In Arbeit",
   "d5bd9f385954e282": [
     [
@@ -13790,6 +13775,10 @@
   "e83195b8efce45d6": "Der Nebenchat ist nicht mehr verfügbar.",
   "e8390228d598643b": "Vorlesen",
   "e85a1e835fbf0a56": "Kein Wochenlimit zum Vergleichen",
+  "8823f71d8b52e0a1": "Kein Budget festgelegt",
+  "7981a3843d9eb1c7": [["cost"], " API-Schätzung"],
+  "cf7a8df79e884e15": [["left"], " von ", ["limit"], " pro Woche übrig (Schätzung)"],
+  "378d0c815615e1e4": [["left"], " von ", ["limit"], " pro Woche übrig"],
   "e86433b0366d0b28": "Details",
   "e86e515f1ecc08b7": "Diese Umgebungssitzung wurde widerrufen. Kopple dieses Gerät erneut, um den Zugriff wiederherzustellen.",
   "e881e0167d419c25": [["title"], " (ausgewählt)"],

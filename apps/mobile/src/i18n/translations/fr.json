@@ -733,7 +733,6 @@
   ],
   "0cfebee8b40cdf6e": "Fil archivé",
   "0d005f86cce397b6": "Ce fournisseur ne signale pas de limites actuellement.",
-  "0d0ebe731397aaf5": "Sortie",
   "0d152217ba893473": "Arrêté par le fournisseur",
   "0d15945149507ad6": [
     [
@@ -919,17 +918,6 @@
       "v": "v"
     },
     ". Ouvrez une couche pour la relire ou fusionner la pile jusqu’à cette couche."
-  ],
-  "10dd7f02db88e9bd": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    " % restant, ",
-    ["timeLeft"],
-    " % de la fenêtre restant"
   ],
   "10de548c96c85de5": "Touche Retour",
   "10f33cd033e597a3": [["environment"], " n’a pas encore de projets."],
@@ -1196,7 +1184,6 @@
   "170a65c89426fe11": "Impossible de démarrer le fil",
   "171d2bd28d10fcc1": "Une vue portant ce nom existe déjà.",
   "172369da3b8a662e": "Pas encore liée",
-  "172930773e70932b": [["value"], " · par type"],
   "172bd168010e1783": "Aucun modèle vocal ne correspond.",
   "172c38e93cdcebc6": "Fermeture...",
   "17336eec4f1d8c6d": [
@@ -2352,7 +2339,6 @@
   "2a544238ca9f270c": "Afficher le script",
   "2a61b633ec5035a5": "No agents yet",
   "2a69e5a7c987613a": "Contrôle de l’ordinateur",
-  "2a6c91b20ba8fa6d": [["used"], " de la limite hebdo utilisés (estimation)"],
   "2a81ada236077479": "Déplacer ce fil vers une autre machine ?",
   "2a84feba2a5a0f50": "Impossible de lancer l’association à T3 Chat :",
   "2a91e070e09c10f2": "Commit, branches, dépôts",
@@ -3193,7 +3179,6 @@
   "386f23619f62ca3a": "Sélectionnez moins de lignes pour respecter la limite de contexte.",
   "3871b65032981a52": "Économies de cache",
   "387a1caf905f3f0f": "Démarrage",
-  "387b086a24a2314d": [["value"], " · par vitesse"],
   "387cb3e45d5d8a0c": "Voir les relecteurs chez le fournisseur",
   "38913777e08a3d12": "Elle est peut-être plus ancienne que les exécutions que ce serveur liste encore.",
   "3891abbe6d922b98": "Dissocier du fil",
@@ -3608,13 +3593,6 @@
   ],
   "3ee11581d8862b41": "Choisir les jours",
   "3ef2f40a87c9dfca": "Fils archivés",
-  "3ef5c308620f2dd2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " % restant"
-  ],
   "3ef8f53ea80006dd": [["accounts"], ". Ouvrez ChatGPT avec le compte que vous avez connecté."],
   "3efe9c9d7cf33520": [
     [
@@ -4431,25 +4409,6 @@
   "4daec1de835dc173": "pièces jointes",
   "4db0f99622091c2c": "Impossible de charger ce widget. Vérifiez que son environnement est connecté.",
   "4db44b94b0c2ae1c": "Le flux de l’appareil a renvoyé une réponse non valide. Nouvelle tentative…",
-  "4dc2eff55b627972": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    " % restant, ",
-    ["resetsIn"],
-    ", ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " crédit de réinitialisation en réserve"],
-        "other": [["credits"], " crédits de réinitialisation en réserve"]
-      }
-    ]
-  ],
   "4dd0ee6dfdf759be": "Changer de modèle",
   "4dd1e2dd1d52ded5": "Mettre à jour les préférences de l’environnement",
   "4dea9f4f2a3499b3": "pull requests",
@@ -5721,7 +5680,6 @@
     ]
   ],
   "67a361bd7daa857e": "branche",
-  "67a91b78aa2d823e": [["used"], " de la limite hebdo utilisés"],
   "67addbaea3b64653": ["Retirer le checkout « ", ["label"], " » ?"],
   "67b15904fced4288": [
     [
@@ -6376,7 +6334,6 @@
   "70fa821e7d835c51": "Crédits de réinitialisation",
   "710b4429b8e77959": "Vous êtes hors ligne",
   "712008dc3d24f18f": "Ce fil n’a pas encore de worktrees de dépôt.",
-  "713e62905a105d79": "Rapide",
   "7143e444132a8d5a": [
     [
       "status",
@@ -6868,7 +6825,6 @@
   "78f24f0bffc911e5": [["organization"], " limite les fils au mode Supervisé."],
   "78f92f77b25e0470": "Impossible de charger le PDF",
   "790f22fda326432d": "Le lien est à usage unique et expire dans 24 heures.",
-  "790f7b937dde295a": ["de la limite ", ["value"], " ", ["value2"], " · estimation"],
   "792ceb7d959184e5": "Renommer",
   "79439ef13d052933": "File d’attente en pause",
   "794853f6ca41f68e": "Une étape a échoué",
@@ -7256,6 +7212,13 @@
   "7f7d9cafe0ef59ce": "En faire un fil normal",
   "7f82a2bdd249e4f9": "Utiliser les valeurs par défaut",
   "7f885e0e9626b3d2": "Aucune limite signalée.",
+  "abf353ad9fc0ef97": "Inconnu",
+  "bc7b0c1a4c6e8e4a": [
+    "Impossible d’actualiser les limites. Dernières valeurs connues : ",
+    ["time"],
+    "."
+  ],
+  "c4e4ada73f5fd0f0": "Dernière valeur connue. Actualisation impossible pour l’instant ; nouvelle tentative en cours.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -7581,7 +7544,6 @@
   "84ec642b2291157b": "Mettre à jour un projet",
   "84efc629c189806a": [["project"], ", a besoin de vous"],
   "84f1da06fe6a969e": "Open VSX a renvoyé une réponse de recherche illisible.",
-  "84f46bbfb6d142e3": "Champ de saisie",
   "84f4cf2931251360": "Envoyez un commentaire pour refuser cette demande",
   "84f52e0e6608a31c": ["Le prochain envoi conserve les ", ["tokens"], " tokens d’historique"],
   "84faa07c741d3c96": ["En attente de ", ["count"], " fils sur ", ["total"]],
@@ -8714,6 +8676,64 @@
   "94b99087ba8d4d56": "Chaque dépôt part de sa propre branche par défaut",
   "94bf1f38fc8b649e": [["host"], " n’a pas confirmé le message dans les 60 secondes."],
   "94cdb67e3a37baf6": "Afficher les détails du compte",
+  "62bab8455e56480a": ["Segment ", ["index"], ", ", ["account"], ", ", ["quota"]],
+  "52d3decdb764b808": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["timeLeft"],
+    " % de la fenêtre restant"
+  ],
+  "cf7a10f7267d07c5": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " crédit de réinitialisation en réserve"],
+        "other": [["credits"], " crédits de réinitialisation en réserve"]
+      }
+    ]
+  ],
+  "5c3bcffc0a421d64": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"]
+  ],
+  "0614b89992e77993": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " crédit de réinitialisation en réserve"],
+        "other": [["credits"], " crédits de réinitialisation en réserve"]
+      }
+    ]
+  ],
   "94cfaf9b5d917194": "Assigné…",
   "94d9357656f20c22": ["En attente de toi · ", ["tasks"]],
   "94e2249f07c5618b": "Détails de la configuration du worktree",
@@ -10072,7 +10092,6 @@
       "v": "v"
     }
   ],
-  "a8329fced97b4854": "Utilisation par type",
   "a8522353343a1b62": "Oublier un environnement associé",
   "a856c8aadc52ce1a": "Aucune tâche dans ce projet.",
   "a87c05459518cd4a": "Un message attend encore d’être envoyé depuis cet appareil. Envoyez-le ou supprimez-le d’abord.",
@@ -10214,7 +10233,6 @@
   "ab1555e69ea98628": "Nouveau fil sur une branche",
   "ab1791be94df42b5": "Inspecter la connectivité du relais géré.",
   "ab1925265e8f195c": "Minutes",
-  "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % restant"],
   "ab2bc227a65b87d3": "Choisissez un autre environnement ou créez une nouvelle tâche.",
   "ab3942bf93ba68fc": "Transcription",
   "ab56caadff9f4d0f": "New reply",
@@ -10451,7 +10469,6 @@
   "af67486ef9577b7b": "Cette tâche s’exécutait auparavant plus d’une fois par minute. L’enregistrement nécessite un intervalle d’au moins 1 minute.",
   "af6e26f55b8534f4": ["Vérifiez que T3 Code est lancé sur ", ["host"], "."],
   "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
-  "af73671842fc8949": [["used"], " sur ", ["limit"], " par semaine (estimation)"],
   "af8f2a96e9672196": [["error"], " Enregistrez le ZIP pour l’ouvrir dans une autre app."],
   "afb937fdab286709": [["label"], " en ", ["elapsed"]],
   "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
@@ -10611,16 +10628,6 @@
   "b2411fafaa51b406": ["L’app ", ["server"], " a quitté sa page et a été arrêtée"],
   "b24786c2d168ef2b": "Ouvre le fil. Balayez vers la gauche pour les actions de clôture et de report.",
   "b25290fa1f1f2e5f": "Par chantier",
-  "b25a746a5575150c": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    " % restant, ",
-    ["resetsIn"]
-  ],
   "b25c8e5689b78802": "Audio",
   "b27e46db0aa49b8b": "Répondre",
   "b294aebc1b02efaa": "Intégré",
@@ -10721,7 +10728,6 @@
     " déjà connecté sur ce serveur."
   ],
   "b44af9ec1c794684": "Impossible de lire les limites.",
-  "b451c62a2d45932a": "Ultrarapide",
   "b457763e63509c34": ["Choisir quand reporter ", ["title"]],
   "b45e82f739d3d83f": "Configuration du worktree",
   "b45e9badadee2740": [
@@ -11377,7 +11383,6 @@
       }
     ]
   ],
-  "c0584acb69bf38dc": [["used"], " sur ", ["limit"], " par semaine"],
   "c06519791743846f": "Chargement des dépôts…",
   "c06689520944338f": "Fichiers de la revue",
   "c067130b3f0daf9d": ["Oublier ", ["title"]],
@@ -11492,23 +11497,6 @@
       "i": 1,
       "v": "v"
     }
-  ],
-  "c305b8ae86a6c84e": [
-    "Segment ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    " % restant, ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " crédit de réinitialisation en réserve"],
-        "other": [["credits"], " crédits de réinitialisation en réserve"]
-      }
-    ]
   ],
   "c308e920ea5b5be3": "Afficher l’aperçu",
   "c3190af064a382a4": "Arrêté par l'utilisateur",
@@ -12393,7 +12381,6 @@
   "d1b6ae22b856c2b1": "planification",
   "d1bc613329880d96": ["Branche, ", ["summary"]],
   "d1c32e217a2344a5": "Analyse des transcriptions des fournisseurs…",
-  "d1d1a52cef61e4ec": "Standard",
   "d1d4186f433d5161": "Impossible de rétablir le report",
   "d1df54e97a50d299": [["scope"], " : autorisé"],
   "d1e6755c9ba29266": [
@@ -12537,7 +12524,6 @@
       }
     ]
   ],
-  "d476966d0432c477": ["Réinitialisation ", ["time"]],
   "d485924edc843cf7": "Impossible de démarrer sans projet",
   "d4865d642a47cb99": "Replace saved API key",
   "d499607681259951": "Reconnectez-vous pour charger les tickets.",
@@ -12587,7 +12573,6 @@
       }
     ]
   ],
-  "d5ae2c67950f7dcb": "Aucune utilisation de Claude Code ou Codex",
   "d5b0e09ba936e07b": "En cours",
   "d5bd9f385954e282": [
     [
@@ -13806,6 +13791,10 @@
   "e83195b8efce45d6": "La discussion annexe n’est plus disponible.",
   "e8390228d598643b": "Lecture à voix haute",
   "e85a1e835fbf0a56": "Aucune limite hebdomadaire à comparer",
+  "8823f71d8b52e0a1": "Aucun budget défini",
+  "7981a3843d9eb1c7": [["cost"], " (estimation API)"],
+  "cf7a8df79e884e15": [["left"], " restant sur ", ["limit"], " par semaine (estimation)"],
+  "378d0c815615e1e4": [["left"], " restant sur ", ["limit"], " par semaine"],
   "e86433b0366d0b28": "Détails",
   "e86e515f1ecc08b7": "Cette session d’environnement a été révoquée. Appairez cet appareil à nouveau pour rétablir l’accès.",
   "e881e0167d419c25": [["title"], " (sélectionné)"],

@@ -25,6 +25,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
@@ -164,7 +165,16 @@ const sources = [
     checkedAt: summary.readAt,
     accounts: [
       { id: "duplicate", driver: "codex", email: "test@example.test", usageLimits: limits },
-      { id: "hub-only", driver: "claude", usageLimits: limits },
+      {
+        id: "hub-only",
+        driver: "claude",
+        // Its last check failed, so these are only the last known values.
+        usageLimits: {
+          ...limits,
+          failedAt: "2026-09-26T00:10:00Z",
+          resetCredits: { ...limits.resetCredits, stale: true },
+        },
+      },
     ],
   },
 ];
@@ -306,8 +316,11 @@ const decodeLimits = Schema.decodeUnknownEffect(
       accounts: Schema.Array(
         Schema.Struct({
           limits: Schema.Struct({
-            windows: Schema.Array(Schema.Struct({ remainingPercent: Schema.Number })),
-            resetCredits: Schema.Struct({ availableCount: Schema.Number }),
+            failedAt: Schema.optional(Schema.String),
+            windows: Schema.Array(
+              Schema.Struct({ remainingPercent: Schema.NullOr(Schema.Number) }),
+            ),
+            resetCredits: Schema.Struct({ availableCount: Schema.NullOr(Schema.Number) }),
           }),
         }),
       ),
@@ -315,7 +328,9 @@ const decodeLimits = Schema.decodeUnknownEffect(
         Schema.Struct({
           accounts: Schema.Array(
             Schema.Struct({
-              windows: Schema.Array(Schema.Struct({ remainingPercent: Schema.Number })),
+              windows: Schema.Array(
+                Schema.Struct({ remainingPercent: Schema.NullOr(Schema.Number) }),
+              ),
             }),
           ),
         }),
@@ -412,6 +427,32 @@ describe("t3 usage", () => {
           ["subscribeServerConfig"],
         );
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+  it.effect("reports what is left of a limit, and null once it has reset since it was read", () =>
+    Effect.gen(function* () {
+      const { baseDir } = yield* setupServer(true);
+      yield* TestClock.setTime(Date.parse("2026-09-26T05:00:00Z"));
+      yield* runCli(["usage", "limits", "--base-dir", baseDir]);
+      const text = (yield* TestConsole.logLines).join("\n");
+      const output = yield* decodeLimits(text);
+      assert.equal(output.accounts[0]?.limits.windows[0]?.remainingPercent, null);
+      assert.equal(output.quotaSources[0]?.accounts[0]?.windows[0]?.remainingPercent, null);
+      assert.notInclude(text, "usedPercent");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+  it.effect("marks an account whose last check failed and does not count its reset credits", () =>
+    Effect.gen(function* () {
+      const { baseDir } = yield* setupServer(true);
+      yield* runCli(["usage", "limits", "--base-dir", baseDir]);
+      const output = yield* decodeLimits((yield* TestConsole.logLines).join("\n"));
+      const [read, failed] = output.accounts;
+      assert.equal(read?.limits.failedAt, undefined);
+      assert.equal(read?.limits.resetCredits.availableCount, 2);
+      assert.equal(failed?.limits.windows[0]?.remainingPercent, 20);
+      assert.equal(failed?.limits.failedAt, "2026-09-26T00:10:00Z");
+      assert.equal(failed?.limits.resetCredits.availableCount, null);
+      assert.include(output.notices.join("\n"), "Showing the last known values from");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
   it.effect("reads token totals over RPC without double-counting reasoning", () =>
     Effect.gen(function* () {

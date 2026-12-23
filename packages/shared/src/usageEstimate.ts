@@ -4,10 +4,41 @@
  * window: calibrated from this account's open window, remembered, or a public per-plan figure.
  * Models weigh by API price; providers publish no per-model weights for the shared pools.
  */
-import type { ServerProviderUsageWindow, UsageProviderKind } from "@t3tools/contracts";
+import { type ServerProviderUsageWindow, UsageProviderKind } from "@t3tools/contracts";
 
 export const ESTIMATE_PROVIDERS = ["claude", "codex"] as const;
 export type EstimateProvider = (typeof ESTIMATE_PROVIDERS)[number];
+const UNESTIMATED_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set(
+  UsageProviderKind.literals.filter(
+    (provider) => !(ESTIMATE_PROVIDERS as readonly UsageProviderKind[]).includes(provider),
+  ),
+);
+
+export type UsageTab = "cost" | "tokens" | "share" | "limits";
+
+/**
+ * What a usage tab adds up. "share" is the Usage tab: it shows cost, because a share of a limit over
+ * history spans many windows and is neither a balance nor what is left of one. It covers only the
+ * providers with an estimated limit.
+ */
+export function usageTabScope(
+  tab: UsageTab,
+  hidden: ReadonlySet<UsageProviderKind>,
+): {
+  readonly metric: "cost" | "tokens";
+  readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
+} {
+  return {
+    metric: tab === "tokens" ? "tokens" : "cost",
+    hiddenProviders:
+      tab !== "share"
+        ? hidden
+        : hidden.size === 0
+          ? UNESTIMATED_PROVIDERS
+          : new Set([...hidden, ...UNESTIMATED_PROVIDERS]),
+  };
+}
+
 export type LimitMeasure = "weekly" | "session";
 
 /**
@@ -596,19 +627,6 @@ export function resolveRate(input: {
   return publicUsd === null
     ? { basis: "unknown", usdPerWindow: null, ...notes }
     : { basis: "public", usdPerWindow: publicUsd, ...notes };
-}
-
-/** Share of a window (1 = 100%) that `costUsd` of API-priced usage fills. */
-export function limitShare(costUsd: number, rate: LimitRate | undefined): number | null {
-  if (rate === undefined || rate.usdPerWindow === null || rate.usdPerWindow <= 0) return null;
-  return costUsd / rate.usdPerWindow;
-}
-
-export function formatLimitShare(share: number | null): string {
-  if (share === null) return "-";
-  const percent = share * 100;
-  if (percent > 0 && percent < 0.1) return "<0.1%";
-  return `${percent.toFixed(percent >= 10 ? 0 : 1)}%`;
 }
 
 export const LIMIT_MEASURE_LABEL: Record<LimitMeasure, string> = {

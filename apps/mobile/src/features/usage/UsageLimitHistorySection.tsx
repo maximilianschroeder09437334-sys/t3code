@@ -46,7 +46,7 @@ export function UsageLimitHistorySection(props: {
             </Text>
             {group.entries.slice(0, USAGE_LIMIT_HISTORY_PREVIEW_ROWS).map((entry) => (
               <View
-                key={`${entry.recordedAt}:${entry.usedPercent}`}
+                key={`${entry.recordedAt}:${entry.leftPercent}`}
                 className="flex-row items-center gap-3 py-1"
               >
                 <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
@@ -66,7 +66,7 @@ export function UsageLimitHistorySection(props: {
                   </Text>
                 ) : null}
                 <Text className="text-base tabular-nums text-foreground">
-                  {Math.round(entry.usedPercent)}%
+                  {gt`${{ remaining: entry.leftPercent }}% left`}
                 </Text>
               </View>
             ))}

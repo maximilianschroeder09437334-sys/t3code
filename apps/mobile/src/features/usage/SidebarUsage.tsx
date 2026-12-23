@@ -5,11 +5,12 @@ import {
   collectLimitPools,
   displayLimitWindows,
   hasActiveSessionLimit,
+  isStaleReading,
   type LimitPoolWindow,
   paceRemainingPercent,
   poolWindowResetCredits,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import { formatDuration, formatLimitPercent } from "@t3tools/shared/usageLimitsCopy";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -18,7 +19,7 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { ResetCreditBadge } from "./ResetCreditBadge";
 import { ResetMarker, resetMarkerFor } from "./ResetMarker";
 import { useAccountResetPlan } from "./useAccountResetPlan";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 
 /** The bar with the red reset marker the Usage page shows, read from the same plan. */
 function BarWithMarker(props: {
@@ -47,6 +48,7 @@ function BarWithMarker(props: {
 
 export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: number }) {
   const gt = useGT();
+  const m = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   // The app-level subscription worker already refreshes limits while active.
@@ -71,17 +73,14 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
     >
       {rows.map(({ driver, window }) => {
         const reset = window.resets[0]?.at;
-        const stale = window.members.some(({ account }) => {
-          const checked = Date.parse(account.limits.checkedAt);
-          return (
-            !Number.isFinite(checked) ||
-            now - checked > 10 * 60_000 ||
+        const stale = window.members.some(
+          ({ account, window: member }) =>
+            isStaleReading(account.limits, member, now) ||
             !account.environments.some(
               ({ environmentId }) =>
                 presentations.get(environmentId)?.connection.phase === "connected",
-            )
-          );
-        });
+            ),
+        );
         const pace =
           window.members.length === 1 ? paceRemainingPercent(window.members[0]!.window, now) : null;
         return (
@@ -91,11 +90,12 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
                 <Text className="shrink text-xs text-foreground-muted" numberOfLines={1}>
                   {`${driver === "codex" ? "Codex" : driver === "claudeAgent" ? "Claude" : driver} ${window.label}`}
                 </Text>
-                <ResetCreditBadge count={poolWindowResetCredits(window)} />
+                <ResetCreditBadge count={poolWindowResetCredits(window, now)} />
               </View>
               <Text className="text-xs font-t3-medium tabular-nums text-foreground">
                 {reset === undefined ? "" : `${formatDuration(Math.max(0, reset - now))} / `}
-                {Math.round(window.remainingPercent)}%{stale ? " stale" : ""}
+                {formatLimitPercent(window.remainingPercent, m)}
+                {stale ? " stale" : ""}
               </Text>
             </View>
             <BarWithMarker
@@ -105,7 +105,7 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
               <View className="h-1.5 overflow-hidden rounded-full bg-subtle">
                 <View
                   className="h-full rounded-full bg-foreground"
-                  style={{ width: `${Math.max(0, Math.min(100, window.remainingPercent))}%` }}
+                  style={{ width: `${window.remainingPercent ?? 0}%` }}
                 />
                 {pace === null ? null : (
                   <View

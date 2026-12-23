@@ -50,7 +50,7 @@ describe("deriveUsageCycles", () => {
     expect(closed).toMatchObject({
       startMs: WEEK0,
       endMs: WEEK0 + 7 * DAY,
-      usedPercent: 55,
+      lowestLeftPercent: 45,
       plan: "Pro",
       planChanged: false,
       endedEarly: false,
@@ -98,7 +98,7 @@ describe("deriveUsageCycles", () => {
       resetAt + DAY,
     );
     const [open, closed] = cycles as [UsageCycle, UsageCycle];
-    expect(closed).toMatchObject({ endedEarly: true, endMs: resetAt, usedPercent: 80 });
+    expect(closed).toMatchObject({ endedEarly: true, endMs: resetAt, lowestLeftPercent: 20 });
     expect(open).toMatchObject({ startMs: resetAt, endedEarly: false, current: true });
   });
 
@@ -110,7 +110,7 @@ describe("deriveUsageCycles", () => {
       ],
       WEEK0 + 8 * DAY,
     );
-    expect(cycles.map((cycle) => cycle.usedPercent)).toEqual([3, 40]);
+    expect(cycles.map((cycle) => cycle.lowestLeftPercent)).toEqual([97, 60]);
   });
 
   it("treats a window whose reset passed with no newer reading as finished", () => {
@@ -129,7 +129,7 @@ describe("usageForCycle", () => {
     startMs: Date.parse("2026-11-02T06:00:00Z"),
     endMs: Date.parse("2026-11-09T18:00:00Z"),
     current: false,
-    usedPercent: 50,
+    lowestLeftPercent: 50,
     plan: undefined,
     previousPlan: undefined,
     planChanged: false,

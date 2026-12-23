@@ -181,7 +181,7 @@ const UserPingTool = Tool.make("t3_user_ping", {
 const UsageBudgetTool = Tool.make("t3_usage_budget", {
   ...shared,
   description:
-    "Read this thread chain's usage budget: share of the weekly limit used by the chain (predecessors, successors and their subagents) against its budget, if one is set. Check it before choosing models and effort for big packets; slow down when it nears 100%. Budgets warn; nothing is blocked.",
+    "Read this thread chain's usage budget: what the chain (predecessors, successors and their subagents) has left of it, or its cost without a budget. Check it before choosing models and effort for big packets; slow down when little is left. Budgets warn; nothing is blocked.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({ summary: Schema.String, status: UsageBudgetStatus }),
   dependencies: [...shared.dependencies, UsageBudgetService.UsageBudgetService],

@@ -213,7 +213,6 @@
   "02157f2744ed96c4": "OpenRouter godtog inte den här inloggningen. Logga in igen.",
   "02158996aa76f7f1": "Söker…",
   "0215dca0f25dada7": "Förhandsvisningen stöder notebooks av version 4 med upp till 500 celler.",
-  "0216942f72a480f0": "Användning per hastighet",
   "02256f26e92f2669": "Certifikatets värdnamn matchar inte",
   "0227b7751f2891ac": [
     [
@@ -621,7 +620,6 @@
   "06dea1c0b1c820eb": "Öppna subagenter i panelen",
   "06e22c4e59d9e3e0": "väntar på ditt godkännande",
   "06eaa31e4413f4f0": "Öppna överordnad tråd",
-  "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], " % kvar"],
   "06fc34ffaa476b64": "avisering ljud varning slutförd indata godkännande skrivbord",
   "07002b88ac8fb6b8": "Smaragd",
   "070330891adff2ed": [["message"], ": ", ["detail"]],
@@ -1671,7 +1669,6 @@
   "129078f5268de503": "Reläet är online",
   "129b6aa6fe8ea964": "Den här TIFF-filen har för mycket eller avkortad metadata.",
   "129d1cbe6990b980": ["Dela terminalen vertikalt (högst ", ["max"], " per grupp)"],
-  "129e3d310b7f47c6": "Uppskattas från kostnaden enligt API-priser delad med vad ett helt fönster rymmer. Modeller räknas efter sitt API-pris.",
   "12af31d8b5db6957": "Repot klonades inte",
   "12ba7656499a5d7b": ["Byt namn på ", ["name"]],
   "12c17fc60b42a941": ["Anslut ", ["environment"], " och försök igen."],
@@ -2151,26 +2148,6 @@
   ],
   "182883a609f139c2": "Fortsätt med ChatGPT",
   "1837a3e6015a5ac4": "Hantera skärmfångst",
-  "183a90ddd3bfba0c": [
-    "Andel ",
-    [
-      "cadence",
-      "select",
-      {
-        "hourly": "per timme",
-        "other": "per dag"
-      }
-    ],
-    " av ",
-    [
-      "measure",
-      "select",
-      {
-        "weekly": "veckogränsen",
-        "other": "5-timmarsgränsen"
-      }
-    ]
-  ],
   "184c28e16922152d": "Det här är T3 Code. Agentens svar är redo att läsas upp.",
   "1855d5d0f7f62b9e": "Varje körning startar en ny tråd med arbetsytan och modellen nedan.",
   "1856db128592c098": ["Webbläsarelement, ", ["label"]],
@@ -2357,7 +2334,6 @@
   "1a63f2163cf122a4": "konfiguration",
   "1a6b9a352e22522d": "Väck grupp",
   "1a7617a039b685ae": ["Stäng terminalen ”", ["label"], "”?"],
-  "1a83621f958e4d2f": [" · ", ["limitShare"], " av ", ["value"], "-gränsen · uppskattning"],
   "1a8f76b3aee18b3c": "Kontrollerar aktuell installation",
   "1a91e028fcc66d25": "Prova ett annat nätverk eller lägg till en direkt rutt, till exempel en Tailscale-adress.",
   "1ab7dd271817a331": "Återställ bekräftelse vid borttagning till standard",
@@ -2713,20 +2689,6 @@
   "1e01c8fef070fabc": ["Ta bort den inbyggda ACP-sessionen ”", ["session"], "” permanent?"],
   "1e04834c2ea257b5": "Ett eller flera färgteman i tillägget kunde inte importeras säkert.",
   "1e088960607c3f2d": "Prompten lades undan, men webbläsarens lagring avvisade dess bilder. De saknas om du laddar om.",
-  "1e0a913a0f12ccf1": [
-    "av ",
-    ["provider"],
-    "s ",
-    [
-      "measure",
-      "select",
-      {
-        "weekly": "veckogräns",
-        "other": "5-timmarsgräns"
-      }
-    ],
-    " · uppskattning"
-  ],
   "1e152e52e1854268": "Miljön stöder inte den här inställningen. Uppdatera T3 Code där.",
   "1e18736c5a0b0c8f": ["på ", ["environment"]],
   "1e1898a41b16669f": "Vald av T3 Code.",
@@ -3729,7 +3691,6 @@
   ],
   "2a61b633ec5035a5": "Inga agenter än",
   "2a69e5a7c987613a": "Datoranvändning",
-  "2a6c91b20ba8fa6d": [["used"], " av veckogränsen använt (uppskattning)"],
   "2a6e1b1f209c3888": "Den här filen är tom.",
   "2a75a0477e58f02c": ["Projekt: ", ["projects"]],
   "2a76ba4c4696a120": "Musik",
@@ -4133,7 +4094,6 @@
   "2e884d1919abbaa9": [["device"], " anslöt via ", ["product"], ". Inte du? Granska den."],
   "2e8d6bb7d3ab294e": ["Välj ", ["provider"]],
   "2e90146a23faa738": "Fråga vad som helst. @ filer, $ färdigheter, / kommandon",
-  "2e9a6585b67178ab": [["label"], ": ", ["remaining"], " % kvar"],
   "2eadad21918d4f2e": "Föregående kapitel",
   "2eadb8e0944eeee6": "Håll T3 Code öppet medan reläklienten installeras.",
   "2eb4c8fb1748b5c1": ["Kunde inte spara tråden: ", ["cause"]],
@@ -9490,7 +9450,6 @@
   "657a770e2786ada1": "Alla",
   "657c5f528413deee": "Behåll agentmedförfattare",
   "658e08b27c9e0eeb": "Senaste körning",
-  "658edac1674e4d9e": "Gränsperiod",
   "658f0fb266dfb29d": "Kunde inte öppna den överordnade tråden",
   "6594b013f63d2a3a": "Visad",
   "6595ad358d877e28": "Filtrera miljöer",
@@ -9715,7 +9674,6 @@
     }
   ],
   "67a503b54c93e830": "Meddelanden läses in",
-  "67a91b78aa2d823e": [["used"], " av veckogränsen använt"],
   "67a9703a0adc15f2": ["Du svarade ", ["choice"]],
   "67aa733858141cde": "Förbereder hanterad konfiguration.",
   "67addbaea3b64653": ["Ta bort utcheckningen ”", ["label"], "”?"],
@@ -10940,7 +10898,6 @@
   "72d9ee76f49fdc3f": "Dölj rutter",
   "72dba8a6224b38cf": "Körningen misslyckades",
   "72dea87608e4858d": ["Uppdatera till ", ["version"]],
-  "72e9658f41c00064": "Vecka",
   "72ed38b42795f9db": [["used"], " av ", ["limit"], " tunnlar används"],
   "72f8e14b1246d224": "Svara på det här svaret",
   "72ff7998c0bc5796": "Checkar ut filer",
@@ -11530,6 +11487,7 @@
   "783fe8721ae775b4": ["Anslutningen misslyckades. Orsak: ", ["error"]],
   "78506b3d25672be9": "Leverantörsstatus är inte tillgänglig. Öppna Inställningar -> Versionshantering och ärenden och sök igen.",
   "7853bd9e23f25bb6": "Totalt",
+  "bda7edc3e4895601": "Vad ett helt fönster rymmer, som kostnad enligt API-priser. Modeller räknas efter sitt API-pris.",
   "785d723afe13e35d": "Sök efter uppdateringar",
   "7862e9408c2e2094": "Reläet avvisade miljöns anslutningsbegäran.",
   "7863022caf672849": [
@@ -12731,7 +12689,6 @@
   "851798a4c85015c2": "Kontrollerar",
   "851cfdd5c0526192": "Återställ mallar för pull requests till standard",
   "851e344cd1d660bb": "Inaktivera radbrytning",
-  "851e5333a30d0965": ["Uppskattad andel av ", ["shareLabel"], " per dag och leverantör"],
   "852caba091be79ab": "På en Mac klonas nya worktrees från en utcheckning som cachas i T3-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
   "853f8ef3cf7eddc8": "Indata",
   "85474a0da7454f91": "Använd skrivbordsmiljöns inställningsfil för kortkommandon. En anpassad --config eller NIRI_CONFIG kan ändra dess plats.",
@@ -13988,7 +13945,6 @@
   "933e1fd1e99baa07": "Kunde inte kopiera anslutningsdiagnostiken till urklipp.",
   "933f40af3b5876b3": "Användning: gränser",
   "934e34d29c3f289b": ["Sluta vidarebefordra localhost:", ["port"]],
-  "93512f610e0ccbb8": "5 timmar",
   "93518930036bf744": "Tråden forkades",
   "9361a5a94ab1a281": [
     [
@@ -14397,7 +14353,6 @@
   "97c62fbe95afd1cf": "Visa nyaste aktivitet först",
   "97c82934bf5a0577": [["reachable"], " av ", ["count"], " nåbara, från ", ["sources"], " miljöer"],
   "97da9f198299a802": "balanserad prestanda batterisparläge avancerat git fetch leverantör hälsa uppdatera värd ström övervakning inaktiv policy",
-  "97e259062514b692": [["left"], " % kvar"],
   "97e259b60e2c8d00": "Begränsad förhandsvisning: det här Word-dokumentet har en dokumentrelation som inte stöds.",
   "97ecf466ac79272d": "Nödvändiga verktyg installeras automatiskt när de behövs. Att kontrollera versioner installerar eller startar ingenting.",
   "97f5396b2104de65": "Sök röster",
@@ -14975,7 +14930,6 @@
   "9df5ffc1581d2291": "Något annat…",
   "9df697d5f989cd8f": "Det här projektet",
   "9df82bb0a795d054": "Kunde inte uppdatera den här grenen",
-  "9dfc51bf39fa490e": "· uppskattning",
   "9dfc8e8321893f3b": "Gå tillbaka till det ursprungliga utkastet och skicka eller rensa dess aktuella prompt innan du återställer.",
   "9e04b82c3fc2dbe5": [
     [
@@ -16047,7 +16001,6 @@
   ],
   "a828c1aab4c856c6": "Frasen du säger för att rätta ett misstag, till exempel ”stryk det”.",
   "a831be5f6efeab8e": " · Körs",
-  "a8329fced97b4854": "Användning per typ",
   "a836a4f621b15434": "Apple Speech (inte tillgängligt)",
   "a8407ad2baaf4575": "Länka",
   "a844a27ea5562bea": "Sammanslagning kör den senaste nyttolasten en gång när fönstret från den första leveransen stängs. Tomma nycklar körs som vanligt.",
@@ -16769,7 +16722,6 @@
   "af663e8520bb5888": "Bakgrundsaktivitet",
   "af6bc7ae73374c91": "Läser in arbetshistorik",
   "af6e26f55b8534f4": ["Se till att T3 Code körs på ", ["host"], "."],
-  "af73671842fc8949": [["used"], " av ", ["limit"], " per vecka (uppskattning)"],
   "af78759c2937cec5": "Inga subagenter i den här tråden ännu.",
   "af7899e312a4e8a6": "Lägg till en kommentar…",
   "af795bee65c3f591": ["Förnya länken till ", ["target"]],
@@ -17091,7 +17043,6 @@
   "b25366e1da67a99e": "Utkast",
   "b254d5efffcdb073": "Tryck för att starta, tryck för att stoppa",
   "b25636e34aa41729": "Ange",
-  "b2623d5adf5b4887": [["label"], ": ", ["left"], " % kvar"],
   "b262e505f1757e67": ["Installera ", ["name"]],
   "b2675ee5ea01ae82": "Okänt läsfel i IndexedDB",
   "b288326dbc315f0e": ["På ", ["labels"]],
@@ -17269,7 +17220,6 @@
     ]
   ],
   "b3ef59c48894e675": ["Vad kan ", ["app"], " göra?"],
-  "b3f11f03195b5d6b": "Vecka",
   "b3f6e86612461e0c": [
     "Listorna för ",
     ["first"],
@@ -17634,6 +17584,12 @@
   "b7aedb07ed89a954": "Det gick inte att avgöra om den här miljön körs på den här datorn.",
   "b7b65f4451c1812c": "Förhandsvisning: växla",
   "b7d2b3e87fd73e81": [["remaining"], " % kvar"],
+  "bc7b0c1a4c6e8e4a": [
+    "Det gick inte att uppdatera gränserna. Senast kända värden: ",
+    ["time"],
+    "."
+  ],
+  "c4e4ada73f5fd0f0": "Senast känt. Det gick inte att uppdatera just nu; försöker igen.",
   "b7d70c86cfb1f2b3": ["Använd ", ["label"], " i mörkt läge"],
   "b7d923328bbaa631": ["Lägg till panelyta (", ["shortcut"], ")"],
   "b7dfcbdfda54b4e4": "Klicka för att visa e-postadressen",
@@ -18404,7 +18360,6 @@
     ]
   ],
   "c04fb5fe630921bd": "Bara UTF-8-text och bilder kan öppnas i ett arkiv.",
-  "c0584acb69bf38dc": [["used"], " av ", ["limit"], " per vecka"],
   "c058cbab7f260701": "Stäng terminal",
   "c058d58b64c5d669": "Använd förslaget",
   "c05ccb338ab7c6a5": "Ta bort worktrees utan commits utöver standardgrenen.",
@@ -20495,7 +20450,6 @@
     ]
   ],
   "d5ae1220fef464ca": "Använd gemener, siffror, - och _, och börja med en bokstav.",
-  "d5ae2c67950f7dcb": "Ingen användning av Claude Code eller Codex",
   "d5ae5c08f9db2c83": ["Öppna från en dator för att redigera på ", ["environment"]],
   "d5b3aa8dfac0544b": "Lägg till en bokstav, siffra eller funktionstangent i ditt kortkommando.",
   "d5b4e63a37c269b0": "Kunde inte kopiera webbläsarens URL",
@@ -21071,7 +21025,6 @@
   "db284bdce8444503": "Fäll ihop diff",
   "db2ab9179ba7afa9": "Kunde inte stoppa servern",
   "db2ceba8607de735": "Det gick inte att spela upp uppläsningen.",
-  "db30cb90467b0d08": [["label"], ": ", ["remaining"], " % kvar, ", ["resetsIn"]],
   "db330a304b3c7a17": "Inte ansluten",
   "db33e42cde6e999b": "Kör en schemalagd uppgift",
   "db435cff553147fd": "Kör versionshanteringsåtgärd",
@@ -21799,7 +21752,6 @@
   "e3548407052e9e12": "Lägg till en CLIProxyAPI-hubb",
   "e3738ef0423ddfe7": "Återställ till standard",
   "e37677a15b1dc4dc": "Dev-grafik",
-  "e38c393e465869cb": ["Uppskattad andel av ", ["shareLabel"], " per timme och leverantör"],
   "e38cfe6e90541f57": "Sökväg till Codex-binären som den här instansen använder.",
   "e395a22746810e5d": "Den här OpenRouter-inloggningen har gått ut. Logga in igen.",
   "e39a57514be028e9": "Granska",
@@ -22198,6 +22150,10 @@
   "e85493d05b79d015": "Inga hooks för alla projekt i den här miljön än.",
   "e855a298a345f695": "Väntar på att servern rapporterar detaljer om installation och autentisering.",
   "e85a1e835fbf0a56": "Ingen veckogräns att mäta mot",
+  "8823f71d8b52e0a1": "Ingen budget angiven",
+  "7981a3843d9eb1c7": [["cost"], " (API-uppskattning)"],
+  "cf7a8df79e884e15": [["left"], " av ", ["limit"], " per vecka kvar (uppskattning)"],
+  "378d0c815615e1e4": [["left"], " av ", ["limit"], " per vecka kvar"],
   "e860119a20aefc33": "Anpassade modellpriser",
   "e86e515f1ecc08b7": "Den här miljösessionen har återkallats. Parkoppla den här enheten igen för att återställa åtkomsten.",
   "e87047c865c6386e": "Tillåter avgränsade bakgrundskontroller så länge någon prenumererande klient är ansluten.",

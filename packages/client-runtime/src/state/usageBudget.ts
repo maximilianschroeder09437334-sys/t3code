@@ -10,6 +10,7 @@ import {
   type UsageBudgetLevel,
   type UsageBudgetScope,
 } from "@t3tools/shared/usageBudget";
+import { formatUsd } from "@t3tools/shared/usageFormat";
 
 /** The status read for one budget row: a thread's chain, or a project's weekly cycle. */
 export const usageBudgetStatusInput = (
@@ -54,12 +55,12 @@ export const holdsChainBudget = (statuses: UsageBudgetStatuses | null, threadId:
   ) ?? false;
 
 export interface UsageBudgetSummary {
-  /** "4.2% of 10% weekly", or "Used 4.2% of weekly" while no budget is set; "…" while reading. */
+  /** "5.8% of 10% weekly left", or "$52.50 API estimate" while no budget is set; "…" while reading. */
   readonly text: string;
   /** "chain of 3 threads" or "this week", when there is something to add. */
   readonly detail: string | null;
-  /** Share of the limit used (1 = at the limit); null without a limit or a reading. */
-  readonly ratio: number | null;
+  /** Share of the budget left (0 = spent); null without a limit or a reading. */
+  readonly leftRatio: number | null;
   readonly level: UsageBudgetLevel | null;
 }
 
@@ -87,31 +88,32 @@ export function usageBudgetSummary(
     return {
       text: status === null ? "…" : resolve(msg("No weekly limit to measure against")),
       detail: null,
-      ratio: null,
+      leftRatio: null,
       level: null,
     };
   }
   if (limitPercent === null) {
+    // A share of the weekly limit is no balance, so without a budget the cost stands in for it.
+    const cost = status?.costUsd;
     return {
-      text: estimated
-        ? resolve(msg`Used ${{ used: formatBudgetPercent(used) }} of weekly (estimate)`)
-        : resolve(msg`Used ${{ used: formatBudgetPercent(used) }} of weekly`),
-      detail,
-      ratio: null,
+      text:
+        cost === undefined
+          ? resolve(msg("No budget set"))
+          : resolve(msg`${{ cost: formatUsd(cost) }} API estimate`),
+      detail: cost === undefined ? null : detail,
+      leftRatio: null,
       level: null,
     };
   }
   const { ratio, level } = budgetStatus(used, limitPercent);
+  const left = formatBudgetPercent(Math.max(0, limitPercent - used));
+  const limit = formatBudgetPercent(limitPercent);
   return {
     text: estimated
-      ? resolve(
-          msg`${{ used: formatBudgetPercent(used) }} of ${{ limit: formatBudgetPercent(limitPercent) }} weekly (estimate)`,
-        )
-      : resolve(
-          msg`${{ used: formatBudgetPercent(used) }} of ${{ limit: formatBudgetPercent(limitPercent) }} weekly`,
-        ),
+      ? resolve(msg`${{ left }} of ${{ limit }} weekly left (estimate)`)
+      : resolve(msg`${{ left }} of ${{ limit }} weekly left`),
     detail,
-    ratio,
+    leftRatio: Math.max(0, 1 - ratio),
     level,
   };
 }

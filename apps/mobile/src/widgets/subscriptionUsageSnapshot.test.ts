@@ -84,6 +84,50 @@ describe("subscription widget snapshots", () => {
     expect(snapshot.providers[0]?.detail).toBe("Subscription remaining");
     expect(snapshot.providers[0]?.windows[0]?.remaining).toBe(20);
   });
+  it("counts by the oldest number, so a limit that reset since it was read ends the snapshot", () => {
+    const weekly = {
+      id: "weekly",
+      kind: "weekly",
+      label: "Weekly",
+      usedPercent: 81,
+      observedAt: "2026-09-05T11:50:00.000Z",
+      resetsAt: "2026-09-05T11:55:00.000Z",
+    } as const;
+    const snapshot = buildSubscriptionUsageSnapshot(
+      presentations([provider({ usageLimits: { checkedAt, windows: [window, weekly] } })]),
+      deepLink,
+    );
+    expect(snapshot.checkedAt).toBe(Date.parse(weekly.observedAt));
+    expect(snapshot.providers[0]?.expiresAt).toBe(Date.parse(weekly.resetsAt));
+
+    const live = buildSubscriptionUsageSnapshot(
+      presentations([
+        provider({
+          usageLimits: {
+            checkedAt,
+            windows: [window, { ...weekly, resetsAt: "2026-09-08T12:00:00.000Z" }],
+          },
+        }),
+      ]),
+      deepLink,
+    );
+    expect(live.providers[0]?.expiresAt).toBe(Date.parse(weekly.observedAt) + 15 * 60_000);
+  });
+  it("leaves out a limit that had already reset when it was read", () => {
+    const ended = { ...window, resetsAt: "2026-09-05T11:59:00.000Z" };
+    const weekly = { id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 81 } as const;
+    const build = (windows: ReadonlyArray<typeof ended | typeof weekly>) =>
+      buildSubscriptionUsageSnapshot(
+        presentations([provider({ usageLimits: { checkedAt, windows } })]),
+        deepLink,
+      ).providers[0];
+    expect(build([ended, weekly])).toMatchObject({
+      expiresAt: now + 15 * 60_000,
+      totalWindows: 1,
+      windows: [{ kind: "weekly", remaining: 19 }],
+    });
+    expect(build([ended])).toMatchObject({ detail: "Open T3 to refresh", windows: [] });
+  });
   it("extends widget expiry after unchanged polls via check-stamp deltas without resending catalogs", () => {
     const farReset = "2026-09-05T18:00:00.000Z";
     const models = Array.from({ length: 20 }, (_, index) => ({

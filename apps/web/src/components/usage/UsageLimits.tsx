@@ -24,7 +24,7 @@ import {
   paceRemainingPercent,
   plannedPaceRemainingPercent,
   plannedResetAt,
-  remainingPercent,
+  windowLeft,
   type ResetCreditChoice,
   resetCreditCountForWindow,
   resetPlanPatch,
@@ -55,7 +55,12 @@ import {
 import { Button } from "../ui/button";
 import { ResetPlanner } from "./ResetPlanner";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
-import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatLimitLeft,
+  formatResetsIn,
+  resetCreditChoices,
+  resetCreditsNote,
+} from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -222,20 +227,20 @@ function WindowBar({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
-  const remaining = remainingPercent(window);
+  const remaining = windowLeft(window, now);
+  const left = formatLimitLeft(remaining, m);
 
   const timeLeft = paceRemainingPercent(window, now);
   const [barRef, paceMark] = usePaceMark(timeLeft);
   const resetsIn = formatResetsIn(window, now, m);
-  const resetsAt = window.resetsAt
-    ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
-    : null;
+  const resetsAt =
+    window.resetsAt && remaining !== null
+      ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
+      : null;
   const label = window.label;
   const summary =
-    timeLeft === null
-      ? resetsIn
-        ? gt`${{ label }}: ${{ remaining }}% left, ${{ resetsIn }}`
-        : gt`${{ label }}: ${{ remaining }}% left`
+    remaining === null || timeLeft === null
+      ? [`${label}: ${left}`, resetsIn].filter(Boolean).join(", ")
       : resetsIn
         ? gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left, ${{ resetsIn }}`
         : gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left`;
@@ -255,9 +260,9 @@ function WindowBar({
         <>
           <div className="flex flex-col gap-0.5">
             <span className="text-foreground">
-              {timeLeft !== null
+              {remaining !== null && timeLeft !== null
                 ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
-                : gt`${{ remaining }}% left`}
+                : left}
             </span>
             {timeLeft !== null ? (
               <span className="text-muted-foreground">
@@ -278,7 +283,7 @@ function WindowBar({
       {/* Clip both layers so the gap exposes even a translucent composer surface. */}
       <div className="absolute inset-0" style={paceMark?.gap}>
         <div className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
-        {remaining > 0 ? (
+        {remaining ? (
           <div
             className="absolute inset-y-1.5 left-0 rounded-full"
             style={{ width: `${remaining}%`, backgroundColor: color }}
@@ -332,7 +337,7 @@ export function LimitWindows({
           const pace = paceOf(window, now);
           const resetsIn = formatResetsIn(window, now, m);
           const marker = resetMarkerFor(window, plan, credits, now);
-          const bankedCredits = resetCreditCountForWindow(credits, window);
+          const bankedCredits = resetCreditCountForWindow(credits, window, now);
           return (
             <Fragment key={window.id}>
               <span
@@ -356,7 +361,7 @@ export function LimitWindows({
                   </span>
                 ) : null}
                 <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                  {gt`${{ remaining: remainingPercent(window) }}% left`}
+                  {formatLimitLeft(windowLeft(window, now), m)}
                 </span>
               </span>
               <div className={cn("min-w-0", marker && "pt-6")}>
@@ -499,8 +504,6 @@ export function ResetCreditDialog({
   );
 }
 
-const STALE_RESET_CREDITS_NOTE = "Last known. Could not refresh just now; retrying.";
-
 export function ResetCredits({
   environmentId,
   input,
@@ -516,6 +519,7 @@ export function ResetCredits({
     useResetCredit(environmentId);
   const gt = useGT();
   const m = useMessages();
+  const note = resetCreditsNote(credits, m);
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
       {resetCreditChoices(credits, input, now, false, m).map((choice) => (
@@ -533,7 +537,7 @@ export function ResetCredits({
           ) : null}
         </div>
       ))}
-      {credits.stale ? <span>{STALE_RESET_CREDITS_NOTE}</span> : null}
+      {note ? <span>{note}</span> : null}
       {status ? <span className="text-foreground">{status}</span> : null}
       <ResetCreditDialog
         open={confirming}
@@ -546,16 +550,17 @@ export function ResetCredits({
   );
 }
 
-/** Advance now only on explicit refresh to avoid page repaints from ticking. */
+/** `now` is the page's last refresh; the limits also follow the clock, so a passed reset shows. */
 export function UsageLimitsSection({
   selectedEnvironmentIds,
   hiddenProviders,
-  now,
+  now: refreshedAt,
 }: {
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly now: number;
 }) {
+  const now = Math.max(refreshedAt, Date.parse(`${useNowMinute()}Z`));
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),

@@ -725,7 +725,6 @@
   ],
   "0cfebee8b40cdf6e": "Thread arquivada",
   "0d005f86cce397b6": "Este provedor não informa limites no momento.",
-  "0d0ebe731397aaf5": "Saída",
   "0d152217ba893473": "Parado pelo provedor",
   "0d15945149507ad6": [
     [
@@ -911,17 +910,6 @@
       "v": "v"
     },
     ". Abra uma camada para revisá-la ou mesclar a pilha até essa camada."
-  ],
-  "10dd7f02db88e9bd": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante, ",
-    ["timeLeft"],
-    "% da janela restante"
   ],
   "10de548c96c85de5": "Tecla Return",
   "10f33cd033e597a3": [["environment"], " ainda não tem projetos."],
@@ -1179,7 +1167,6 @@
   "170a65c89426fe11": "Não foi possível iniciar a thread",
   "171d2bd28d10fcc1": "Já existe uma visualização com este nome.",
   "172369da3b8a662e": "Ainda não vinculada",
-  "172930773e70932b": [["value"], " · por tipo"],
   "172bd168010e1783": "Nenhum modelo de voz corresponde.",
   "172c38e93cdcebc6": "Dispensando...",
   "17336eec4f1d8c6d": [
@@ -2329,7 +2316,6 @@
   "2a544238ca9f270c": "Mostrar script",
   "2a61b633ec5035a5": "No agents yet",
   "2a69e5a7c987613a": "Uso do computador",
-  "2a6c91b20ba8fa6d": [["used"], " do limite semanal usado (estimativa)"],
   "2a81ada236077479": "Mover esta conversa para outra máquina?",
   "2a84feba2a5a0f50": "Não foi possível iniciar a vinculação com o T3 Chat:",
   "2a91e070e09c10f2": "Commit, branches, repositórios",
@@ -3170,7 +3156,6 @@
   "386f23619f62ca3a": "Selecione menos linhas para caber no limite de contexto.",
   "3871b65032981a52": "Economia com cache",
   "387a1caf905f3f0f": "Iniciando",
-  "387b086a24a2314d": [["value"], " · por velocidade"],
   "387cb3e45d5d8a0c": "Ver revisores no provedor",
   "38913777e08a3d12": "Ela pode ser mais antiga que as execuções que este servidor ainda lista.",
   "3891abbe6d922b98": "Desvincular da thread",
@@ -3577,13 +3562,6 @@
   ],
   "3ee11581d8862b41": "Escolher dias",
   "3ef2f40a87c9dfca": "Threads arquivadas",
-  "3ef5c308620f2dd2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "% restante"
-  ],
   "3ef8f53ea80006dd": [["accounts"], ". Abra o ChatGPT com a conta que você conectou."],
   "3efe9c9d7cf33520": [
     [
@@ -4392,25 +4370,6 @@
   "4daec1de835dc173": "anexos",
   "4db0f99622091c2c": "Não foi possível carregar este widget. Verifique se o ambiente dele está conectado.",
   "4db44b94b0c2ae1c": "O stream do dispositivo retornou uma resposta inválida. Tentando novamente…",
-  "4dc2eff55b627972": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante, ",
-    ["resetsIn"],
-    ", ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " crédito de redefinição guardado"],
-        "other": [["credits"], " créditos de redefinição guardados"]
-      }
-    ]
-  ],
   "4dd0ee6dfdf759be": "Trocar modelo",
   "4dd1e2dd1d52ded5": "Atualizar as preferências do ambiente",
   "4dea9f4f2a3499b3": "pull requests",
@@ -5682,7 +5641,6 @@
     ]
   ],
   "67a361bd7daa857e": "branch",
-  "67a91b78aa2d823e": [["used"], " do limite semanal usado"],
   "67addbaea3b64653": ["Remover o checkout \"", ["label"], "\"?"],
   "67b15904fced4288": [
     [
@@ -6327,7 +6285,6 @@
   "70fa821e7d835c51": "Créditos de redefinição",
   "710b4429b8e77959": "Você está offline",
   "712008dc3d24f18f": "Esta thread ainda não tem worktrees de repositório.",
-  "713e62905a105d79": "Rápido",
   "7143e444132a8d5a": [
     [
       "status",
@@ -6819,7 +6776,6 @@
   "78f24f0bffc911e5": [["organization"], " limita as threads a Supervisionado."],
   "78f92f77b25e0470": "Não foi possível carregar o PDF",
   "790f22fda326432d": "O link só pode ser usado uma vez e expira em 24 horas.",
-  "790f7b937dde295a": ["do limite ", ["value"], " ", ["value2"], " · estimativa"],
   "792ceb7d959184e5": "Renomear",
   "79439ef13d052933": "Fila pausada",
   "794853f6ca41f68e": "Uma etapa falhou",
@@ -7200,6 +7156,13 @@
   "7f7d9cafe0ef59ce": "Tornar uma conversa normal",
   "7f82a2bdd249e4f9": "Usar padrões",
   "7f885e0e9626b3d2": "Nenhum limite informado.",
+  "abf353ad9fc0ef97": "Desconhecido",
+  "bc7b0c1a4c6e8e4a": [
+    "Não foi possível atualizar os limites. Últimos valores conhecidos: ",
+    ["time"],
+    "."
+  ],
+  "c4e4ada73f5fd0f0": "Último valor conhecido. Não foi possível atualizar agora; tentando novamente.",
   "7f900c33fec31cf9": [
     [
       "count",
@@ -7525,7 +7488,6 @@
   "84ec642b2291157b": "Atualizar um projeto",
   "84efc629c189806a": [["project"], ", precisa de você"],
   "84f1da06fe6a969e": "O Open VSX retornou uma resposta de pesquisa ilegível.",
-  "84f46bbfb6d142e3": "Campo de entrada",
   "84f4cf2931251360": "Envie um feedback para recusar esta solicitação",
   "84f52e0e6608a31c": ["O próximo envio mantém todos os ", ["tokens"], " tokens do histórico"],
   "84faa07c741d3c96": ["Aguardando ", ["count"], " de ", ["total"], " threads"],
@@ -8663,6 +8625,64 @@
   "94b99087ba8d4d56": "Cada repositório começa a partir do seu próprio branch padrão",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
   "94cdb67e3a37baf6": "Mostrar detalhes da conta",
+  "62bab8455e56480a": ["Segmento ", ["index"], ", ", ["account"], ", ", ["quota"]],
+  "52d3decdb764b808": [
+    "Segmento ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["timeLeft"],
+    "% da janela restante"
+  ],
+  "cf7a10f7267d07c5": [
+    "Segmento ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " crédito de redefinição guardado"],
+        "other": [["credits"], " créditos de redefinição guardados"]
+      }
+    ]
+  ],
+  "5c3bcffc0a421d64": [
+    "Segmento ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    ["resetsIn"]
+  ],
+  "0614b89992e77993": [
+    "Segmento ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["quota"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " crédito de redefinição guardado"],
+        "other": [["credits"], " créditos de redefinição guardados"]
+      }
+    ]
+  ],
   "94cfaf9b5d917194": "Responsável…",
   "94d9357656f20c22": ["Aguardando você · ", ["tasks"]],
   "94e2249f07c5618b": "Detalhes da configuração do worktree",
@@ -10019,7 +10039,6 @@
       "v": "v"
     }
   ],
-  "a8329fced97b4854": "Uso por tipo",
   "a8522353343a1b62": "Esquecer um ambiente vinculado",
   "a856c8aadc52ce1a": "Nenhuma tarefa neste projeto.",
   "a87c05459518cd4a": "Ainda há uma mensagem aguardando envio neste dispositivo. Envie ou descarte-a primeiro.",
@@ -10161,15 +10180,6 @@
   "ab1555e69ea98628": "Nova thread no branch",
   "ab1791be94df42b5": "Inspecionar a conectividade do relay gerenciado.",
   "ab1925265e8f195c": "Minutos",
-  "ab1e5c251a7e98be": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante"
-  ],
   "ab2bc227a65b87d3": "Escolha outro ambiente ou crie uma nova tarefa.",
   "ab3942bf93ba68fc": "Transcrevendo",
   "ab56caadff9f4d0f": "New reply",
@@ -10404,7 +10414,6 @@
   "af67486ef9577b7b": "Esta tarefa já foi executada mais de uma vez por minuto. Para salvar, é necessário um intervalo de pelo menos 1 minuto.",
   "af6e26f55b8534f4": ["Verifique se o T3 Code está em execução em ", ["host"], "."],
   "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
-  "af73671842fc8949": [["used"], " de ", ["limit"], " semanal (estimativa)"],
   "af8f2a96e9672196": [["error"], " Salve o ZIP para abri-lo em outro app."],
   "afb937fdab286709": [["label"], " em ", ["elapsed"]],
   "afbadb4e8f9cf280": "Conclua o login no OpenRouter e depois volte aqui.",
@@ -10560,16 +10569,6 @@
   "b2411fafaa51b406": ["O app ", ["server"], " saiu da página e foi interrompido"],
   "b24786c2d168ef2b": "Abre a thread. Deslize para a esquerda para concluir e adiar.",
   "b25290fa1f1f2e5f": "Por frente de trabalho",
-  "b25a746a5575150c": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante, ",
-    ["resetsIn"]
-  ],
   "b25c8e5689b78802": "Áudio",
   "b27e46db0aa49b8b": "Responder",
   "b294aebc1b02efaa": "Integrado",
@@ -10670,7 +10669,6 @@
     " que já esteja conectada neste servidor."
   ],
   "b44af9ec1c794684": "Não foi possível ler os limites.",
-  "b451c62a2d45932a": "Ultrarrápido",
   "b457763e63509c34": ["Escolha até quando adiar ", ["title"]],
   "b45e82f739d3d83f": "Configuração do worktree",
   "b45e9badadee2740": [
@@ -11328,7 +11326,6 @@
       }
     ]
   ],
-  "c0584acb69bf38dc": [["used"], " de ", ["limit"], " semanal"],
   "c06519791743846f": "Carregando repositórios…",
   "c06689520944338f": "Revisar arquivos",
   "c067130b3f0daf9d": ["Esquecer ", ["title"]],
@@ -11443,23 +11440,6 @@
       "i": 1,
       "v": "v"
     }
-  ],
-  "c305b8ae86a6c84e": [
-    "Segmento ",
-    ["index"],
-    ", ",
-    ["account"],
-    ", ",
-    ["remaining"],
-    "% restante, ",
-    [
-      "credits",
-      "plural",
-      {
-        "one": [["credits"], " crédito de redefinição guardado"],
-        "other": [["credits"], " créditos de redefinição guardados"]
-      }
-    ]
   ],
   "c308e920ea5b5be3": "Mostrar pré-visualização",
   "c3190af064a382a4": "Parado pelo usuário",
@@ -12341,7 +12321,6 @@
   "d1b6ae22b856c2b1": "agendamento",
   "d1bc613329880d96": ["Branch, ", ["summary"]],
   "d1c32e217a2344a5": "Verificando as transcrições dos provedores…",
-  "d1d1a52cef61e4ec": "Padrão",
   "d1d4186f433d5161": "Não foi possível restaurar o adiamento",
   "d1df54e97a50d299": [["scope"], ": permitido"],
   "d1e6755c9ba29266": [
@@ -12485,7 +12464,6 @@
       }
     ]
   ],
-  "d476966d0432c477": ["Redefinição ", ["time"]],
   "d485924edc843cf7": "Não foi possível começar sem projeto",
   "d4865d642a47cb99": "Replace saved API key",
   "d499607681259951": "Reconecte para carregar as issues.",
@@ -12535,7 +12513,6 @@
       }
     ]
   ],
-  "d5ae2c67950f7dcb": "Nenhum uso do Claude Code ou Codex",
   "d5b0e09ba936e07b": "Trabalhando",
   "d5bd9f385954e282": [
     [
@@ -13743,6 +13720,10 @@
   "e83195b8efce45d6": "O chat paralelo não está mais disponível.",
   "e8390228d598643b": "Ler em voz alta",
   "e85a1e835fbf0a56": "Sem limite semanal para comparar",
+  "8823f71d8b52e0a1": "Nenhum orçamento definido",
+  "7981a3843d9eb1c7": [["cost"], " (estimativa da API)"],
+  "cf7a8df79e884e15": [["left"], " de ", ["limit"], " semanal restante (estimativa)"],
+  "378d0c815615e1e4": [["left"], " de ", ["limit"], " semanal restante"],
   "e86433b0366d0b28": "Detalhes",
   "e86e515f1ecc08b7": "Esta sessão do ambiente foi revogada. Pareie este dispositivo novamente para restaurar o acesso.",
   "e881e0167d419c25": [["title"], " (selecionado)"],

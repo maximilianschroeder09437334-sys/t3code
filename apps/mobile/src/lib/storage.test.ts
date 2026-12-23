@@ -163,7 +163,6 @@ describe("mobile connection storage", () => {
     );
     await expect(loadPreferences()).resolves.toEqual({
       usageEstimate: {
-        limitMeasure: "session",
         plans: { codex: "codex-pro-200" },
         accounts: { "env/instance": { account: "email:codex:x", sinceMs: 5 } },
         remembered: { codex: { weekly: remembered } },

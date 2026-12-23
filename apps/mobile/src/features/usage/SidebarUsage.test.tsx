@@ -151,6 +151,23 @@ it("hides the 5-hour bar unless a 5-hour limit is running", async () => {
   expect((await mount()).textContent).toContain("5-hour");
 });
 
+it("shows a limit that has reset since it was read as unknown and drops its expired credit", async () => {
+  const session = window("five_hour", "5-hour", "session", "2026-12-06T14:00:00.000Z");
+  const passed = {
+    ...window("seven_day_opus", "Weekly · Opus", "weekly", "2026-12-06T11:30:00.000Z"),
+    usedPercent: 81,
+    observedAt: "2026-12-06T11:00:00.000Z",
+  };
+  setClaude({ availableCount: 1, nextExpiresAt: "2026-12-06T11:50:00.000Z" }, [passed, session]);
+  const container = await mount();
+  const text = container.textContent ?? "";
+  expect(text).not.toContain("19%");
+  expect(text).toContain("Unknown stale");
+  expect(text).toContain("75%");
+  expect(text).not.toContain("75% stale");
+  expect(container.querySelector("[aria-label*='reset credit']")).toBeNull();
+});
+
 it("shows no badge without banked credits", async () => {
   setClaude(undefined);
   const container = await mount();
