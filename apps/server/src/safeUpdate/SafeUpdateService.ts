@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
   MessageId,
+  type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
   type SafeUpdateFailure,
   type SafeUpdateStatus,
@@ -189,6 +190,15 @@ const ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS = 240;
 const STALE_LOCK_MINUTES = 60;
 /** A continuation is among a thread's newest runs; long threads hold thousands. */
 const RECENT_RUNS = 50;
+/** How far a continuation got; the furthest of several counts. */
+const PROGRESS = ["started", "due", "waiting", "ended", "removed"] as const;
+const progressOf = (runs: ReadonlyArray<OrchestrationV2Run>) => {
+  if (runs.length === 0) return "none";
+  if (runs.some((run) => run.startedAt !== null)) return "started";
+  if (runs.some((run) => run.completedAt === null)) return "waiting";
+  // Cancelled before it started: someone took it out of the queue. Otherwise it could not start.
+  return runs.every((run) => run.status === "cancelled") ? "removed" : "ended";
+};
 /** Also names the save point directory; the watchdog checks the same pattern. */
 const PLAIN_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
 
@@ -358,7 +368,11 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     shell.pendingRuntimeRequest === null &&
     (shell.activeRunId !== null || (shell.pendingBackgroundTasks ?? []).length > 0);
 
-  const send = (
+  /** Names one message. A fresh ETA round after a postponement is a new set of them, not a repeat. */
+  const sendKey = (intent: Intent.SafeUpdateIntent, kind: string, threadId: ThreadId) =>
+    `${intent.id}:${kind}${(intent.round ?? 0) === 0 ? "" : `-r${intent.round}`}:${threadId}`;
+
+  const send = Effect.fn("SafeUpdateService.send")(function* (
     intent: Intent.SafeUpdateIntent,
     threadId: ThreadId,
     kind: string,
@@ -366,17 +380,16 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     outcome: "updated" | "completed" | "failed" = "updated",
     /** The thread's shell when it may be mid-turn: the message then steers into that turn. */
     live?: Shell,
-  ) => {
-    // A fresh ETA round after a postponement is a new set of messages, not a repeat of the first.
-    const key = `${intent.id}:${kind}${(intent.round ?? 0) === 0 ? "" : `-r${intent.round}`}:${threadId}`;
+  ) {
+    const key = sendKey(intent, kind, threadId);
     // Queued behind the turn, a notice is only read once that turn ends, which can be hours; a
     // thread in the middle of a long turn never answered the ETA request. Notifications may only
     // be queued (the orchestrator rejects a steered one), so a mid-turn thread gets a plain
     // steered message instead, and the queued notification stays the fallback.
-    const queued = (suffix: string) =>
+    const queue = (suffix: string, attempt = "") =>
       threads.dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`command:safe-update:${key}${suffix}`),
+        commandId: CommandId.make(`command:safe-update:${key}${suffix}${attempt}`),
         threadId,
         messageId: MessageId.make(`${SAFE_UPDATE_MESSAGE_ID_PREFIX}${key}${suffix}`),
         text,
@@ -390,6 +403,14 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         createdBy: "agent",
         creationSource: "server",
       });
+    // A repeat is answered from its receipt, so a message that landed never lands twice. After a
+    // refusal that receipt says refused for good, and proves that the message never landed.
+    const queued = (suffix: string) =>
+      queue(suffix).pipe(
+        Effect.catchTags({
+          OrchestratorCommandPreviouslyRejectedError: () => queue(suffix, ":again"),
+        }),
+      );
     const activeRunId = live?.activeRunId ?? null;
     const delivery =
       live === undefined || activeRunId === null
@@ -420,7 +441,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
                 }).pipe(Effect.andThen(queued(":queued"))),
               ),
             );
-    return delivery.pipe(
+    return yield* delivery.pipe(
       Effect.as(true),
       Effect.catchCause((cause) =>
         Effect.logWarning("safe update: message not delivered", { threadId, kind, cause }).pipe(
@@ -428,7 +449,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         ),
       ),
     );
-  };
+  });
 
   /** Ends the hold. The update's restart held what people sent since it began; that goes too. */
   const releaseHold = (intent: Intent.SafeUpdateIntent) =>
@@ -983,8 +1004,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     return intent;
   });
 
-  /** Stopped (a task_cancel'ed delegate too), settled or archived before the restart. */
-  const endedBeforeRestart = (observation: Observation, threadId: ThreadId) => {
+  /** Stopped (a task_cancel'ed delegate too), settled or archived: a message would reopen it. */
+  const stoppedOrSettled = (observation: Observation, threadId: ThreadId) => {
     const shell = observation.shells.get(threadId);
     if (shell === undefined) return observation.complete;
     return (
@@ -997,30 +1018,39 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   };
 
   /**
-   * Restart recovery continues a turn the restart cut; the version before the update may already
-   * have queued that. It keeps a delegated task and stopped background work attached, so it goes
-   * first: `due` means it still decides, `none` that it left this paused thread alone.
+   * How far a thread's continuation got: the run of the update's own message, or the turn restart
+   * recovery continues. Recovery keeps a delegated task and stopped background work attached, so
+   * it goes first (`due`: it still decides). Only its own message brings the issuer the result.
    */
-  const recoveryContinuation = Effect.fn("SafeUpdateService.recoveryContinuation")(function* (
+  const continuationState = Effect.fn("SafeUpdateService.continuationState")(function* (
     intent: Intent.SafeUpdateIntent,
     threadId: ThreadId,
   ) {
     // Asked before the runs are read: once it is settled, the run it made is there.
-    if (yield* outbox.hasUnsettledRestartContinuation(threadId)) return "due" as const;
+    const due = yield* outbox.hasUnsettledRestartContinuation(threadId);
     const pausedAt = toMillis(intent.watchdog?.handedAt ?? intent.watchdog?.launchedAt) ?? 0;
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
       latestRunLimit: RECENT_RUNS,
     });
-    const continuations = runs.filter(
-      (run) =>
-        run.restartContinuationOfRunId !== undefined &&
-        DateTime.toEpochMillis(run.requestedAt) >= pausedAt,
-    );
-    if (continuations.length === 0) return "none" as const;
-    if (continuations.some((run) => run.startedAt !== null)) return "started" as const;
-    return continuations.every((run) => run.completedAt !== null)
-      ? ("ended" as const)
-      : ("waiting" as const);
+    const messageId = `${SAFE_UPDATE_MESSAGE_ID_PREFIX}${sendKey(intent, "continue", threadId)}`;
+    const own = progressOf(runs.filter((run) => run.userMessageId === messageId));
+    const recovery = due
+      ? ("due" as const)
+      : progressOf(
+          runs.filter(
+            (run) =>
+              run.restartContinuationOfRunId !== undefined &&
+              DateTime.toEpochMillis(run.requestedAt) >= pausedAt,
+          ),
+        );
+    const states =
+      threadId === intent.issuingThreadId && (recovery !== "due" || own !== "none")
+        ? [own]
+        : [own, recovery];
+    return {
+      state: PROGRESS.find((state) => states.includes(state)) ?? ("none" as const),
+      recovered: recovery !== "none",
+    };
   });
 
   const resume = Effect.fn("SafeUpdateService.resume")(function* (
@@ -1035,79 +1065,101 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         (thread) =>
           thread.phase !== "paused" ||
           thread.threadId === paused.issuingThreadId ||
-          !endedBeforeRestart(observation, thread.threadId),
+          !stoppedOrSettled(observation, thread.threadId),
       ),
     };
     const outcome = intent.outcome?.result ?? "unknown";
-    const continueThread = (thread: Intent.InvolvedThread, kind: string, recovered = false) =>
-      send(
+    const next: Array<Intent.InvolvedThread> = [];
+    // Every wait below ends after `pickupMinutes`: the next update cannot start before this one ends.
+    let open = false;
+    for (const thread of intent.threads) {
+      if (thread.phase !== "paused" && thread.phase !== "continued") {
+        next.push(thread);
+        continue;
+      }
+      const isIssuer = thread.threadId === intent.issuingThreadId;
+      const attempts = thread.phase === "paused" ? 0 : (thread.continuationAttempts ?? 1);
+      const waitingSince = toMillis(thread.continuationSentAt);
+      const waited =
+        waitingSince !== undefined && now >= waitingSince + limits.pickupMinutes * MINUTE;
+      const { state, recovered } = yield* continuationState(intent, thread.threadId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("safe update: cannot read a paused thread's runs", {
+            threadId: thread.threadId,
+            cause,
+          }).pipe(Effect.as({ state: "unreadable" as const, recovered: true })),
+        ),
+      );
+      if (state === "started") {
+        next.push({ ...thread, phase: "picked_up" });
+        continue;
+      }
+      // Someone put the thread away, or took the continuation out of its queue, during the wait.
+      if (state === "removed" || (attempts > 0 && stoppedOrSettled(observation, thread.threadId)))
+        continue;
+      if (state === "ended") {
+        next.push({ ...thread, phase: "not_picked_up" });
+        continue;
+      }
+      if (!waited && (state !== "none" || attempts > 0)) {
+        open = true;
+        next.push({ ...thread, continuationSentAt: iso(waitingSince ?? now) });
+        continue;
+      }
+      // Nothing is sent while a continuation may exist, or it would run twice. Only the issuer
+      // still gets its result, which does not ask it to continue then.
+      const owesResult = isIssuer && attempts === 0 && state !== "waiting";
+      if (state !== "none" && !owesResult) {
+        next.push(state === "unreadable" ? { ...thread, phase: "not_picked_up" } : thread);
+        continue;
+      }
+      if (attempts >= 2) {
+        next.push({ ...thread, phase: "not_picked_up" });
+        continue;
+      }
+      yield* send(
         intent,
         thread.threadId,
-        kind,
+        "continue",
         Intent.continuationText(intent, thread.threadId, recovered),
-        thread.threadId === intent.issuingThreadId
-          ? outcome === "installed"
-            ? "completed"
-            : "failed"
-          : "updated",
+        !isIssuer ? "updated" : outcome === "installed" ? "completed" : "failed",
       );
-    const next: Array<Intent.InvolvedThread> = [];
-    for (const thread of intent.threads) {
-      if (thread.phase === "paused") {
-        const recovery = yield* recoveryContinuation(intent, thread.threadId).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("safe update: cannot read a paused thread's runs", {
-              threadId: thread.threadId,
-              cause,
-            }).pipe(Effect.as("none" as const)),
-          ),
-        );
-        const hearsResult = thread.threadId === intent.issuingThreadId;
-        if (recovery === "due" || (recovery === "waiting" && !hearsResult)) {
-          next.push(thread);
-          continue;
-        }
-        if (recovery !== "none" && !hearsResult) {
-          next.push({ ...thread, phase: recovery === "started" ? "picked_up" : "not_picked_up" });
-          continue;
-        }
-        yield* continueThread(thread, "continue", recovery !== "none");
-        next.push({
-          ...thread,
-          phase: "continued",
-          continuationSentAt: iso(now),
-          continuationAttempts: 1,
-        });
-        continue;
-      }
-      if (thread.phase !== "continued") {
-        next.push(thread);
-        continue;
-      }
-      const sentAt = toMillis(thread.continuationSentAt) ?? now;
-      const started = toMillis(observation.shells.get(thread.threadId)?.latestRunStartedAt);
-      if (started !== undefined && started >= sentAt) {
-        next.push({ ...thread, phase: "picked_up" });
-      } else if (now < sentAt + limits.pickupMinutes * MINUTE) {
-        next.push(thread);
-      } else if ((thread.continuationAttempts ?? 1) < 2) {
-        yield* continueThread(thread, "continue-retry");
-        next.push({ ...thread, continuationSentAt: iso(now), continuationAttempts: 2 });
-      } else {
-        next.push({ ...thread, phase: "not_picked_up" });
-      }
+      open = true;
+      next.push({
+        ...thread,
+        phase: "continued",
+        continuationSentAt: iso(now),
+        continuationAttempts: attempts + 1,
+      });
     }
     let resumed: Intent.SafeUpdateIntent = { ...intent, threads: next };
-    if (next.some((thread) => thread.phase === "paused" || thread.phase === "continued"))
-      return yield* persist(resumed, now);
+    if (open) return yield* persist(resumed, now);
     const missing = next.filter((thread) => thread.phase === "not_picked_up");
-    if (missing.length > 0 && intent.issuingThreadId !== undefined)
+    const waiting = next.filter(
+      (thread) => thread.phase === "paused" || thread.phase === "continued",
+    );
+    const list = (some: ReadonlyArray<Intent.InvolvedThread>) =>
+      some.map((thread) => `${thread.title} (${thread.threadId})`).join(", ");
+    const queued = waiting.filter((thread) => thread.threadId !== intent.issuingThreadId);
+    if (missing.length + queued.length > 0 && intent.issuingThreadId !== undefined)
       yield* send(
         resumed,
         intent.issuingThreadId,
         "alert-pickup",
-        `After the T3 Code update to ${intent.targetVersion} (${outcome.replace("_", " ")}), these threads did not start a run within ${limits.pickupMinutes} min of their continuation, sent twice: ${missing.map((thread) => `${thread.title} (${thread.threadId})`).join(", ")}. Check them and tell the user with t3_user_ping.`,
-        "failed",
+        [
+          `After the T3 Code update to ${intent.targetVersion} (${outcome.replace("_", " ")}):`,
+          ...(missing.length === 0
+            ? []
+            : [
+                `These threads did not start a run within ${limits.pickupMinutes} min of their continuation: ${list(missing)}. Check them and tell the user with t3_user_ping.`,
+              ]),
+          ...(queued.length === 0
+            ? []
+            : [
+                `These threads still have their continuation queued behind other work; it starts by itself, so do not send another: ${list(queued)}.`,
+              ]),
+        ].join(" "),
+        missing.length === 0 ? "updated" : "failed",
       );
     resumed = {
       ...resumed,
@@ -1119,6 +1171,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           .filter((thread) => thread.phase === "picked_up")
           .map((thread) => thread.threadId),
         missing: missing.map((thread) => thread.threadId),
+        ...(waiting.length === 0 ? {} : { waiting: waiting.map((thread) => thread.threadId) }),
       },
     };
     return yield* persist(resumed, now);

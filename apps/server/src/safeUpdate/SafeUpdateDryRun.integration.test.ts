@@ -288,6 +288,8 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     [A, shell(A, { activeRunId: RunId.make("run-a") })],
   ]);
   const sent: Array<Message> = [];
+  /** Threads whose messages reached a run that started. */
+  const pickedUp = new Set<ThreadId>();
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
     listActiveShellIndex: () =>
       Effect.sync(() =>
@@ -305,7 +307,18 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
         threads: Array.from(shells.values()),
         archivedThreads: [],
       })),
-    getThreadRecords: () => Effect.succeed({ runs: [] } as never),
+    getThreadRecords: (threadId) =>
+      Effect.sync(
+        () =>
+          ({
+            runs: sent
+              .filter((message) => message.threadId === threadId && pickedUp.has(threadId))
+              .map(({ messageId }) => ({
+                userMessageId: messageId,
+                startedAt: DateTime.makeUnsafe(0),
+              })),
+          }) as never,
+      ),
     getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
     dispatch: (command) =>
       Effect.sync(() => {
@@ -327,6 +340,10 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
     SafeUpdateService.SafeUpdateHost.of({ ...realHost, defaultInstallDir: Option.none() }),
   );
   const config = ServerConfig.layerTest(SERVER_DIR, dirs.base);
+  // Built here so its database stays open for as long as the test runs.
+  const outbox = Layer.succeedContext(
+    yield* Layer.build(EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+  );
   const limits: SafeUpdateConfig.SafeUpdateLimits = {
     ...SafeUpdateConfig.defaults,
     etaReplyMinutes: 1,
@@ -354,7 +371,7 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
             host,
             config,
             Layer.succeed(DispatchHold.DispatchHold, hold),
-            EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+            outbox,
             Layer.succeed(SafeUpdateConfig.SafeUpdateConfig, limits),
           ),
         ),
@@ -460,6 +477,7 @@ const world = Effect.fn("dryRun.world")(function* (kind: "ok" | "fail" | "stall"
   return {
     dirs,
     shells,
+    pickedUp,
     sent,
     boot,
     files,
@@ -582,7 +600,7 @@ it.live.skipIf(!ENABLED)(
       expect(done.outcome).toBe("installed");
 
       // Continuations go out; these thread ids do not exist in the real server's database, so
-      // nobody picks up: one retry, then the pickup check records them as missing.
+      // nobody picks up. The real server treats such a thread like a deleted one and leaves it out.
       const final = yield* waitFor(
         () => readJson<Intent.SafeUpdateIntent>(w.files(id).archived),
         240,
@@ -591,11 +609,7 @@ it.live.skipIf(!ENABLED)(
       expect(server.exitCode).toBeNull();
       expect(final.phase).toBe("done");
       expect(final.outcome?.result).toBe("installed");
-      expect(final.threads.map((thread) => thread.phase)).toEqual([
-        "not_picked_up",
-        "not_picked_up",
-      ]);
-      expect(final.pickup?.missing).toEqual(expect.arrayContaining([ISSUER, A]));
+      expect(final.pickup?.pickedUp).toEqual([]);
       const log = NodeFS.readFileSync(w.files(id).log, "utf8");
       expect(log).toContain("rollback store");
       expect(log).toContain(`removed task T3CodeSafeUpdate-${id}`);
@@ -632,14 +646,8 @@ it.live.skipIf(!ENABLED)(
       );
       expect(issuerContinue?.notification?.outcome).toBe("failed");
       expect(issuerContinue?.text).toContain("rolled back");
-      // Thread A starts a run after its continuation; the issuer stays idle.
-      w.shells.set(
-        A,
-        shell(A, {
-          activeRunId: RunId.make("run-a-2"),
-          latestRunStartedAt: DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 1000),
-        }),
-      );
+      // Thread A's continuation starts; the issuer's is lost.
+      w.pickedUp.add(A);
       yield* restarted.service.step; // retry for the issuer
       const final = yield* restarted.service.step; // pickup check
       expect(final).toEqual(Option.some("rolled_back"));

@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   ProjectId,
@@ -117,6 +118,11 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   const shells = new Map(initial.map((entry) => [entry.id, entry] as const));
   const sent: Array<Message> = [];
   const launched: Array<SafeUpdateService.WatchdogLaunch> = [];
+  /** What became of the run that a thread's message made; without an entry the message is lost. */
+  const runs = new Map<
+    ThreadId,
+    Pick<OrchestrationV2Run, "status" | "startedAt" | "completedAt">
+  >();
   let launchFails = false;
   // "refused": the turn ended before the steer. "unclear": it failed after it may have landed.
   let steerFails: false | "refused" | "unclear" = false;
@@ -169,7 +175,15 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
         threads: Array.from(shells.values()),
         archivedThreads: [],
       })),
-    getThreadRecords: () => Effect.succeed({ runs: [] } as never),
+    getThreadRecords: (threadId) =>
+      Effect.sync(() => {
+        const run = runs.get(threadId);
+        const messages = sent.filter((message) => message.threadId === threadId);
+        return {
+          runs:
+            run === undefined ? [] : messages.map((m) => ({ ...run, userMessageId: m.messageId })),
+        } as never;
+      }),
     getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
     dispatch: (command) =>
       Effect.sync(() => {
@@ -200,6 +214,10 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     }),
   );
   const config = ServerConfig.layerTest(process.cwd(), baseDir);
+  // Built here so its database stays open for as long as the test runs.
+  const outbox = Layer.succeedContext(
+    yield* Layer.build(EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+  );
   const inServer = <A, E>(
     effect: Effect.Effect<A, E, ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path>,
   ) => effect.pipe(Effect.provide(config));
@@ -218,7 +236,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
           host,
           config,
           Layer.succeed(DispatchHold.DispatchHold, hold),
-          EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+          outbox,
           Layer.succeed(SafeUpdateConfig.SafeUpdateConfig, {
             ...limits,
             watchdogScript: Option.some(watchdogScript),
@@ -302,8 +320,14 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
       }),
     );
 
+  const at = DateTime.makeUnsafe(0);
   return {
     shells,
+    pickUp: (threadId: ThreadId) =>
+      runs.set(threadId, { status: "running", startedAt: at, completedAt: null }),
+    /** The run ended without reaching the provider. */
+    endUnstarted: (threadId: ThreadId, status: "failed" | "cancelled") =>
+      runs.set(threadId, { status, startedAt: null, completedAt: at }),
     sent,
     launched,
     failLaunch: () => {
@@ -1285,9 +1309,8 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         ]);
         expect(continuations[1]!.text).toContain(`updated to ${TARGET}`);
         yield* TestClock.adjust(Duration.seconds(10));
-        const started = { latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis) };
-        h.shells.set(A, shell(A, started));
-        h.shells.set(ISSUER, shell(ISSUER, started));
+        h.pickUp(A);
+        h.pickUp(ISSUER);
         expect(yield* second.service.step).toEqual(Option.some("done"));
         const final = yield* h.archived(intentId);
         expect(final.pickup?.pickedUp).toEqual([ISSUER, A]);
@@ -1427,23 +1450,42 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
           outcome: "installed",
           message: "Installed.",
         });
-        h.shells.set(
-          ISSUER,
-          shell(ISSUER, {
-            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-          }),
-        );
+        h.pickUp(ISSUER);
         yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
         expect(yield* second.service.step).toEqual(Option.some("resuming"));
-        expect(h.sent.filter((m) => kindOf(m) === "continue-retry").map((m) => m.threadId)).toEqual(
-          [A],
-        );
+        // The same message under the same command: if the first one landed, this adds nothing.
+        const toA = h.sent.filter((m) => m.threadId === A && kindOf(m) === "continue");
+        expect(toA.length).toBe(2);
+        expect(toA[1]).toEqual(toA[0]);
         yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
         expect(yield* second.service.step).toEqual(Option.some("done"));
         const alert = h.sent.find((m) => kindOf(m) === "alert-pickup")!;
         expect(alert.threadId).toBe(ISSUER);
         expect(alert.text).toContain(`Title ${A} (${A})`);
         expect((yield* h.archived(intentId)).pickup?.missing).toEqual([A]);
+      }),
+    );
+
+    it.effect("reports a run that could not start, not one a person took out of the queue", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER), running(A), running(B)]);
+        const { intentId, second } = yield* restartWith(h, {
+          phase: "done",
+          outcome: "installed",
+          message: "Installed.",
+        });
+        h.pickUp(ISSUER);
+        h.endUnstarted(A, "failed");
+        h.endUnstarted(B, "cancelled");
+        expect(yield* second.service.step).toEqual(Option.some("done"));
+        expect(h.sent.filter((m) => kindOf(m) === "continue").length).toBe(3);
+        const alert = h.sent.find((m) => kindOf(m) === "alert-pickup")!;
+        expect(alert.text).toContain(`Title ${A} (${A})`);
+        expect(alert.text).not.toContain(`Title ${B}`);
+        expect((yield* h.archived(intentId)).pickup).toMatchObject({
+          pickedUp: [ISSUER],
+          missing: [A],
+        });
       }),
     );
 
@@ -1460,12 +1502,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(issuer.text).toContain(`rolled back to ${FROM}`);
         expect(issuer.text).toContain("did not pass its health check");
         expect(issuer.text).toContain("watchdog.log");
-        h.shells.set(
-          ISSUER,
-          shell(ISSUER, {
-            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-          }),
-        );
+        h.pickUp(ISSUER);
         expect(yield* second.service.step).toEqual(Option.some("rolled_back"));
         expect((yield* h.archived(intentId)).outcome?.result).toBe("rolled_back");
       }),
@@ -1515,12 +1552,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
           ISSUER,
         ]);
         yield* TestClock.adjust(Duration.seconds(10));
-        h.shells.set(
-          ISSUER,
-          shell(ISSUER, {
-            latestRunStartedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-          }),
-        );
+        h.pickUp(ISSUER);
         expect(yield* second.service.step).toEqual(Option.some("failed"));
         expect(yield* second.hold.isHeld).toBe(false);
         expect((yield* h.archived(intentId)).phase).toBe("failed");

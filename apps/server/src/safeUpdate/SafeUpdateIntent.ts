@@ -57,6 +57,7 @@ export const InvolvedThread = Schema.Struct({
   /** The last notice this thread received. */
   notice: Schema.optionalKey(Schema.Literals(["eta_request", "save_point", "reminder"])),
   eta: Schema.optionalKey(EtaReport),
+  /** The last send; with nothing sent yet, since when it waits for restart recovery. */
   continuationSentAt: Schema.optionalKey(Schema.String),
   continuationAttempts: Schema.optionalKey(Schema.Number),
 });
@@ -122,6 +123,8 @@ export const SafeUpdateIntent = Schema.Struct({
       checkedAt: Schema.String,
       pickedUp: Schema.Array(ThreadId),
       missing: Schema.Array(ThreadId),
+      /** Their continuation is still queued. Written last: older versions reject an unknown field. */
+      waiting: Schema.optionalKey(Schema.Array(ThreadId)),
     }),
   ),
   endReason: Schema.optionalKey(Schema.String),
