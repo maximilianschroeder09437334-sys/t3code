@@ -843,10 +843,17 @@ export interface ProjectionStoreV2Shape {
   readonly searchThread: (
     input: OrchestrationV2SearchThreadInput,
   ) => Effect.Effect<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
-  /** Files thread deletion may remove; `includeShownByLiveFork` adds ones a live fork shows. */
+  /**
+   * Files thread deletion may remove, without ones a message moved between threads still shows
+   * elsewhere, unless only in the threads `deletedWith` it. `includeShownByLiveFork` instead lists
+   * every file still needed: the thread's own, ones a live fork shows and ones it shares.
+   */
   readonly getThreadAttachmentIds: (
     threadId: ThreadId,
-    options?: { readonly includeShownByLiveFork?: boolean },
+    options?: {
+      readonly includeShownByLiveFork?: boolean;
+      readonly deletedWith?: ReadonlyArray<ThreadId>;
+    },
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
   /** Deletion keeps a thread's history through the last run a live fork shows. */
   readonly isRunShownByLiveFork: (
@@ -10317,6 +10324,58 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return candidates.filter((id) => !retained.has(id));
     });
 
+    // A message moved to a successor keeps its files, so both threads name the same ones. Its id is
+    // `message:superseded-<kind>:<thread>:<original id>`, which finds either side by primary key.
+    // Returns the shared files a thread outside `leaving` shows, itself or through a live fork.
+    const movedMessageAttachmentIds = Effect.fn("ProjectionStore.movedMessageAttachmentIds")(
+      function* (
+        threadId: ThreadId,
+        sources: ReadonlyArray<ThreadId>,
+        leaving: ReadonlyArray<ThreadId>,
+      ) {
+        const isMoved = sql`message.message_id >= 'message:superseded-'
+          AND message.message_id < 'message:superseded.'`;
+        const moved = yield* sql<{ message_id: string }>`
+          SELECT message.message_id FROM orchestration_v2_projection_messages AS message
+          WHERE ${isMoved} AND message.thread_id IN ${sql.in([threadId, ...sources])}
+        `;
+        // Thread and message ids can hold colons too, so every part after one may be the original.
+        const originals = moved.flatMap(({ message_id: id }) =>
+          Array.from(id.matchAll(/:/g), (colon) => id.slice(colon.index + 1)),
+        );
+        const shared = yield* sql<{
+          id: string;
+          thread_id: ThreadId;
+          deleted_at: string | null;
+          ordinal: number;
+        }>`
+          SELECT json_extract(attachment.value, '$.id') AS id, message.thread_id,
+            thread.deleted_at, COALESCE(run.ordinal, -1) AS ordinal
+          FROM orchestration_v2_projection_messages AS message
+          JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = message.thread_id
+          LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = message.run_id,
+            json_each(message.payload_json, '$.attachments') AS attachment
+          WHERE (${isMoved}) OR message.message_id IN ${sql.in(originals)}
+        `;
+        const shownThrough = new Map<ThreadId, number>();
+        for (const row of shared) {
+          if (shownThrough.has(row.thread_id)) continue;
+          const live = row.deleted_at === null && !leaving.includes(row.thread_id);
+          const forks = live ? null : yield* lastRunsShownByLiveForks(row.thread_id, threadId);
+          shownThrough.set(
+            row.thread_id,
+            live
+              ? Number.MAX_SAFE_INTEGER
+              : ((leaving.includes(threadId) ? forks?.without_fork : forks?.with_fork) ??
+                  Number.NEGATIVE_INFINITY),
+          );
+        }
+        return shared.flatMap((row) =>
+          row.ordinal <= shownThrough.get(row.thread_id)! ? [row.id] : [],
+        );
+      },
+    );
+
     // Deleting a fork also frees what its deleted sources kept only for it.
     const getThreadAttachmentIds: ProjectionStoreV2Shape["getThreadAttachmentIds"] = Effect.fn(
       "ProjectionStore.getThreadAttachmentIds",
@@ -10364,17 +10423,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE thread.thread_id = ${threadId}
             AND json_extract(message.value, '$.status') = 'pending'
         `;
-        return [
-          ...new Set([
-            ...(yield* unshownRunAttachmentIds(
-              threadId,
-              options?.includeShownByLiveFork ? -1 : afterRun(own.with_fork),
-              Number.MAX_SAFE_INTEGER,
-            )),
-            ...guestFiles.map((row) => row.id),
-            ...released.flat(),
-          ]),
-        ];
+        const ids = new Set([
+          ...(yield* unshownRunAttachmentIds(
+            threadId,
+            options?.includeShownByLiveFork ? -1 : afterRun(own.with_fork),
+            Number.MAX_SAFE_INTEGER,
+          )),
+          ...guestFiles.map((row) => row.id),
+          ...released.flat(),
+        ]);
+        if (ids.size === 0 && !options?.includeShownByLiveFork) return [];
+        const shared = yield* movedMessageAttachmentIds(
+          threadId,
+          deletedSources.map((source) => source.thread_id),
+          options?.includeShownByLiveFork ? [] : [threadId, ...(options?.deletedWith ?? [])],
+        );
+        for (const id of shared) {
+          if (options?.includeShownByLiveFork) ids.add(id);
+          else ids.delete(id);
+        }
+        return [...ids];
       },
       (effect, threadId) =>
         effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),

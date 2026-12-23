@@ -5518,6 +5518,103 @@ it.layer(layerAutoTest)("an accepted steer follows its thread's handoff", (it) =
     }),
   );
 
+  /** A steer with the file `<name>.txt` moved from P to S, and P's own file nobody else holds. */
+  const setupMovedFile = (name: string) =>
+    Effect.gen(function* () {
+      const predecessor = ThreadId.make(`${name}-p`);
+      const { successor } = yield* setupAuto(name, { child: false, successorOf: true });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sql = yield* SqlClient.SqlClient;
+      const attached = (id: string) => ({
+        attachments: [
+          { type: "file", id, name: `${id}.txt`, mimeType: "text/plain", sizeBytes: 1 },
+        ],
+      });
+      const messageId = yield* unreadSteerOn(predecessor, name, attached(name));
+      const handled = yield* steerHandled(predecessor, messageId);
+      yield* endChildRun(predecessor);
+      assert.isTrue(Option.isSome(yield* handled));
+      yield* assertMovedOnce(predecessor, successor, messageId);
+      yield* unreadSteerOn(predecessor, `${name}-own`, attached(`${name}-own`));
+      const copy = (yield* orchestrator.getThreadProjection(successor)).messages.find((message) =>
+        message.id.startsWith("message:superseded-"),
+      )!;
+      assert.equal(copy.attachments[0]?.id, name, "the moved message has its file");
+      const remove = (threadId: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`${threadId}-delete`),
+          threadId,
+        } as never);
+      /** Files the cleanup of `threadId`'s deletion removes. */
+      const cleaned = (threadId: ThreadId) =>
+        Effect.map(
+          sql<{ readonly id: string }>`
+            SELECT file.value AS id FROM orchestration_v2_effect_outbox AS effect,
+              json_each(effect.payload_json, '$.attachmentIds') AS file
+            WHERE effect.effect_type = 'attachment.cleanup' AND effect.thread_id = ${threadId}
+            ORDER BY id`,
+          (rows) => rows.map((row) => row.id),
+        );
+      return { predecessor, successor, copy, sql, remove, cleaned };
+    });
+
+  it.effect("deleting the old thread keeps a moved message's file until its last thread goes", () =>
+    Effect.gen(function* () {
+      const s = yield* setupMovedFile("mvf1");
+      yield* s.remove(s.predecessor);
+      assert.deepEqual(yield* s.cleaned(s.predecessor), ["mvf1-own"], "only the unused file goes");
+      yield* s.remove(s.successor);
+      assert.deepEqual(yield* s.cleaned(s.successor), ["mvf1"]);
+    }),
+  );
+
+  it.effect("deleting the successor first keeps the file the old thread still shows", () =>
+    Effect.gen(function* () {
+      const s = yield* setupMovedFile("mvf2");
+      yield* s.remove(s.successor);
+      assert.deepEqual(yield* s.cleaned(s.successor), []);
+      yield* s.remove(s.predecessor);
+      assert.deepEqual(yield* s.cleaned(s.predecessor), ["mvf2", "mvf2-own"]);
+    }),
+  );
+
+  it.effect("deleting both threads together frees their shared file", () =>
+    Effect.gen(function* () {
+      const s = yield* setupMovedFile("mvf3");
+      yield* s.sql`
+        UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json,
+          '$.lineage.parentThreadId', ${s.predecessor},
+          '$.lineage.rootThreadId', ${s.predecessor},
+          '$.lineage.relationshipToParent', 'subagent')
+        WHERE thread_id = ${s.successor}`;
+      yield* s.remove(s.predecessor);
+      assert.isNotNull((yield* thread(s.successor)).deletedAt, "deleted along");
+      assert.include(
+        [...(yield* s.cleaned(s.predecessor)), ...(yield* s.cleaned(s.successor))],
+        "mvf3",
+      );
+    }),
+  );
+
+  it.effect("a file dropped from the moved message stays with the old thread", () =>
+    Effect.gen(function* () {
+      const s = yield* setupMovedFile("mvf4");
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      yield* s.sql`
+        UPDATE orchestration_v2_projection_messages
+        SET payload_json = json_set(payload_json, '$.attachments', json('[]'))
+        WHERE message_id = ${s.copy.id}`;
+      // What the cleanup of an edited queued message must not remove.
+      const referenced = () =>
+        store.getThreadAttachmentIds(s.successor, { includeShownByLiveFork: true });
+      assert.include(yield* referenced(), "mvf4");
+      yield* s.remove(s.predecessor);
+      assert.notInclude(yield* referenced(), "mvf4");
+    }),
+  );
+
   it.effect("Stop on the predecessor still discards an unread steer", () =>
     Effect.gen(function* () {
       const predecessor = ThreadId.make("mv4-p");
