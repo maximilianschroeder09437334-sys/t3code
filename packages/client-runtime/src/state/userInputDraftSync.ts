@@ -2,13 +2,18 @@ import type {
   EnvironmentId,
   ThreadId,
   UserInputDraftAnswer,
+  UserInputDraftQuestion,
   UserInputDraftsSnapshot,
 } from "@t3tools/contracts";
+
+import { surveyRootRequestId } from "./pendingUserInput.ts";
 
 /** Typing is pushed once the field has been quiet this long; option taps go out at once. */
 export const USER_INPUT_NOTE_DEBOUNCE_MS = 300;
 /** A sent field ignores remote answers until the server echoes it back, or for at most this long. */
 export const USER_INPUT_ECHO_TIMEOUT_MS = 5_000;
+/** Another device's write this close to an unsent local edit does not count as the newer one. */
+const USER_INPUT_CLOCK_MARGIN_MS = 5_000;
 
 export interface UserInputDraftTarget {
   readonly environmentId: EnvironmentId;
@@ -22,7 +27,10 @@ export interface UserInputDraftSyncPorts {
   readonly sourceId: string;
   readonly readLocal: (target: UserInputDraftTarget) => UserInputDraftAnswer | undefined;
   readonly writeLocal: (target: UserInputDraftTarget, answer: UserInputDraftAnswer) => void;
-  /** Resolves once the server has the write, so a stale snapshot cannot revert it meanwhile. */
+  /**
+   * Resolves once the server has the write, so a stale snapshot cannot revert it meanwhile.
+   * Rejects when the write did not arrive.
+   */
   readonly push: (target: UserInputDraftTarget, answer: UserInputDraftAnswer) => Promise<unknown>;
   readonly clear: (
     environmentId: EnvironmentId,
@@ -31,12 +39,19 @@ export interface UserInputDraftSyncPorts {
   ) => Promise<unknown>;
   /** Runs `run` after `ms`; the returned function cancels it. */
   readonly schedule: (run: () => void, ms: number) => () => void;
+  /** This device's clock in epoch ms. */
+  readonly now: () => number;
+  /** A time on this device's clock as the environment's clock reads it. */
+  readonly toHostTime: (environmentId: EnvironmentId, clientMs: number) => number;
 }
 
 export type UserInputDraftEditKind = "option" | "note";
 
 const fieldKey = (target: UserInputDraftTarget) =>
   JSON.stringify([target.environmentId, target.threadId, target.requestId, target.questionId]);
+/** A survey and the waiting copy that replaces it are one field. */
+const rootFieldKey = (target: UserInputDraftTarget) =>
+  fieldKey({ ...target, requestId: surveyRootRequestId(target.requestId) });
 const threadKey = (environmentId: string, threadId: string) =>
   JSON.stringify([environmentId, threadId]);
 
@@ -68,6 +83,10 @@ interface PendingWrite {
   readonly target: UserInputDraftTarget;
   answer: UserInputDraftAnswer;
   cancel: (() => void) | null;
+  /** When the answer was last edited here. */
+  editedAt: number;
+  /** `updatedAt` of the shared answer this device held then. */
+  baseline: string | undefined;
 }
 
 /**
@@ -80,6 +99,8 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   const snapshots = new Map<EnvironmentId, UserInputDraftsSnapshot>();
   const writes = new Map<string, PendingWrite>();
   const inFlight = new Map<string, number>();
+  // Writes that did not arrive, by `rootFieldKey`. Their text stays until the server is heard again.
+  const unsent = new Map<string, PendingWrite>();
   // Accepted writes whose echo has not arrived: the snapshot held when the ack lands can predate
   // the write, and applying it would put another device's older answer back for good.
   const awaitingEcho = new Map<string, AwaitedEcho>();
@@ -95,8 +116,55 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   const isResolved = (environmentId: string, threadId: string, requestId: string) =>
     resolvedRequests.get(threadKey(environmentId, threadId))?.has(requestId) === true;
 
-  const isBusy = (key: string) =>
-    writes.has(key) || (inFlight.get(key) ?? 0) > 0 || awaitingEcho.has(key) || focused.has(key);
+  const isBusy = (target: UserInputDraftTarget) => {
+    const key = fieldKey(target);
+    return (
+      writes.has(key) ||
+      (inFlight.get(key) ?? 0) > 0 ||
+      awaitingEcho.has(key) ||
+      focused.has(key) ||
+      unsent.has(rootFieldKey(target))
+    );
+  };
+
+  /** The newest shared answer to the question, under the survey or its waiting copy. */
+  function sharedAnswer(target: UserInputDraftTarget) {
+    const rootId = surveyRootRequestId(target.requestId);
+    let newest: { requestId: string; entry: UserInputDraftQuestion } | undefined;
+    for (const draft of snapshots.get(target.environmentId)?.drafts ?? []) {
+      if (draft.threadId !== target.threadId) continue;
+      if (surveyRootRequestId(draft.requestId) !== rootId) continue;
+      const entry = draft.questions[target.questionId];
+      if (entry && (!newest || entry.updatedAt > newest.entry.updatedAt)) {
+        newest = { requestId: draft.requestId, entry };
+      }
+    }
+    return newest;
+  }
+
+  /** Sends a write that did not arrive again, unless another device has written since. */
+  function resend(write: PendingWrite): void {
+    const { environmentId } = write.target;
+    if (!enabled.has(environmentId)) return;
+    unsent.delete(rootFieldKey(write.target));
+    const shared = sharedAnswer(write.target);
+    if (shared && sameAnswer(shared.entry.answer, write.answer)) return;
+    if (
+      shared &&
+      shared.entry.sourceId !== ports.sourceId &&
+      shared.entry.updatedAt !== write.baseline &&
+      Date.parse(shared.entry.updatedAt) >
+        ports.toHostTime(environmentId, write.editedAt) + USER_INPUT_CLOCK_MARGIN_MS
+    ) {
+      return;
+    }
+    // A waiting copy the thread has not announced yet already shows in its drafts.
+    const target =
+      shared && surveyRootRequestId(shared.requestId) !== shared.requestId
+        ? { ...write.target, requestId: shared.requestId }
+        : write.target;
+    send(fieldKey(target), { ...write, target });
+  }
 
   const echoArrived = (snapshot: UserInputDraftsSnapshot, echo: AwaitedEcho) => {
     const draft = snapshot.drafts.find(
@@ -152,7 +220,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           requestId: draft.requestId,
           questionId,
         };
-        if (isBusy(fieldKey(target))) continue;
+        if (isBusy(target)) continue;
         if (sameAnswer(ports.readLocal(target), entry.answer)) continue;
         ports.writeLocal(target, entry.answer);
       }
@@ -162,10 +230,14 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   function send(key: string, write: PendingWrite): void {
     write.cancel?.();
     writes.delete(key);
+    unsent.delete(rootFieldKey(write.target));
     inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
     const sequence = ++sendSequence;
     lastSent.set(key, sequence);
     const answer = write.answer;
+    const { environmentId, threadId, requestId } = write.target;
+    const snapshotAtSend = snapshots.get(environmentId);
+    let failed = false;
     void ports
       .push(write.target, answer)
       .then(
@@ -173,14 +245,22 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           // Only the newest send for a field waits for its echo; older acks may land later.
           if (lastSent.get(key) === sequence) awaitEcho(key, write.target, answer);
         },
-        () => undefined,
+        () => {
+          // A newer edit or send of the field replaces this one.
+          if (lastSent.get(key) !== sequence || writes.has(key)) return;
+          if (isResolved(environmentId, threadId, requestId)) return;
+          failed = true;
+          unsent.set(rootFieldKey(write.target), write);
+        },
       )
       .finally(() => {
         if (lastSent.get(key) === sequence) lastSent.delete(key);
         const remaining = (inFlight.get(key) ?? 1) - 1;
         if (remaining === 0) inFlight.delete(key);
         else inFlight.set(key, remaining);
-        reconcile(write.target.environmentId);
+        // The server was heard again while this write was failing: no later snapshot may come.
+        if (failed && snapshots.get(environmentId) !== snapshotAtSend) resend(write);
+        reconcile(environmentId);
       });
   }
 
@@ -204,8 +284,17 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     ): void {
       if (!enabled.has(target.environmentId)) return;
       const key = fieldKey(target);
-      const write: PendingWrite = writes.get(key) ?? { target, answer, cancel: null };
+      unsent.delete(rootFieldKey(target));
+      const write: PendingWrite = writes.get(key) ?? {
+        target,
+        answer,
+        cancel: null,
+        editedAt: 0,
+        baseline: undefined,
+      };
       write.answer = shareableAnswer(answer);
+      write.editedAt = ports.now();
+      write.baseline = sharedAnswer(target)?.entry.updatedAt;
       write.cancel?.();
       writes.set(key, write);
       if (kind === "option") {
@@ -250,6 +339,10 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           releaseEcho(key);
         }
       }
+      // A new snapshot means the server is reachable.
+      for (const write of unsent.values()) {
+        if (write.target.environmentId === environmentId) resend(write);
+      }
       reconcile(environmentId);
     },
 
@@ -283,6 +376,20 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
         ) {
           releaseEcho(key);
         }
+      }
+      for (const [key, write] of unsent) {
+        const { target } = write;
+        if (
+          target.environmentId !== environmentId ||
+          target.threadId !== threadId ||
+          !resolved.has(target.requestId)
+        ) {
+          continue;
+        }
+        const rootId = surveyRootRequestId(target.requestId);
+        const copy = pendingRequestIds.find((id) => surveyRootRequestId(id) === rootId);
+        if (copy) unsent.set(key, { ...write, target: { ...target, requestId: copy } });
+        else unsent.delete(key);
       }
       reconcile(environmentId);
     },

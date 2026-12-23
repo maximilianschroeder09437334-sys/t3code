@@ -1,6 +1,7 @@
 import { WS_METHODS } from "@t3tools/contracts";
 import type { Atom, AtomRegistry } from "effect/reactivity";
 
+import { toServerClock } from "../clock.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createAtomCommandScheduler,
@@ -54,8 +55,8 @@ export function createUserInputDraftSyncClient<R, E>(
     sourceId,
     readLocal: options.readLocal,
     writeLocal: options.writeLocal,
-    push: (target, answer) =>
-      runAtomCommand(
+    push: async (target, answer) => {
+      const result = await runAtomCommand(
         registry,
         atoms.set,
         {
@@ -70,7 +71,10 @@ export function createUserInputDraftSyncClient<R, E>(
         },
         // A server that cannot take drafts is simply not synced; the local draft still works.
         { reportFailure: false },
-      ),
+      );
+      // The command resolves with its failure; the sync must know the write did not arrive.
+      if (result._tag === "Failure") throw result.cause;
+    },
     clear: (environmentId, threadId, requestId) =>
       runAtomCommand(
         registry,
@@ -83,6 +87,9 @@ export function createUserInputDraftSyncClient<R, E>(
       const handle = setTimeout(run, ms);
       return () => clearTimeout(handle);
     },
+    // oxlint-disable-next-line effecttsgo/global-date -- UI edit time, outside an Effect runtime.
+    now: () => Date.now(),
+    toHostTime: toServerClock,
     ...options.portOverrides,
   });
   return { atoms, sync };
