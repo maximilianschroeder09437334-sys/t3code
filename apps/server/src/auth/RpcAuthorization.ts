@@ -442,6 +442,8 @@ const DATABASE_WRITES: ReadonlySet<string> = new Set([
   WS_METHODS.webPushPrepare,
   WS_METHODS.webPushSubscribe,
   WS_METHODS.webPushUnsubscribe,
+  WS_METHODS.webPushRegisterAndroid,
+  WS_METHODS.webPushUnregisterAndroid,
   WS_METHODS.webPushTest,
   WS_METHODS.workspaceApproveLayoutCommands,
 ] satisfies ReadonlyArray<WsRpcMethod>);
