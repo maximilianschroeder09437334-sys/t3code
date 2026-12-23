@@ -1,10 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ScheduledTaskThreadMode } from "@t3tools/contracts";
+import { DATABASE_MIGRATIONS_STARTED_MESSAGE } from "@t3tools/shared/databaseMigrationLog";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -19,12 +22,14 @@ import {
 } from "./customMigrationLedger.ts";
 import { materialize } from "../../scripts/generate-migration-schema-catalog.ts";
 import {
+  BUILD_MIGRATION_HEAD,
   checkMigrationHistory,
   hasPendingMigrations,
   migrationEntries,
   migrationManifest,
   runMigrations,
 } from "./Migrations.ts";
+import * as SqlitePersistence from "./Sqlite.ts";
 import V2Preview from "./Migrations/055_OrchestrationV2.ts";
 import ThreadNotes from "./Migrations/080_ThreadNotes.ts";
 import ScheduledThreadMode from "./Migrations/081_ScheduledTaskThreadMode.ts";
@@ -618,6 +623,53 @@ describe("upgrades from 96 with the custom ledger present", () => {
   );
 });
 
+describe("startup over a complete .62 database", () => {
+  it.effect("upgrades it once, then starts again without a step or the write lock", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-start-62-" });
+      const filename = path.join(directory, "state.sqlite");
+      const file = NodeSqliteClient.layer({ filename });
+      const ledger = yield* Effect.gen(function* () {
+        yield* shippedSchema(137);
+        yield* runCustomMigrations();
+        return yield* customLedger;
+      }).pipe(Effect.provide(file));
+
+      const runs: string[] = [];
+      const logger = Logger.make((options) => {
+        const message = String(options.message);
+        if (message.startsWith(DATABASE_MIGRATIONS_STARTED_MESSAGE)) runs.push(message);
+      });
+      const start = Effect.gen(function* () {
+        assert.deepStrictEqual(yield* officialHistory, migrationManifest);
+        assert.deepStrictEqual(yield* customLedger, ledger);
+      }).pipe(
+        Effect.provide(
+          SqlitePersistence.layerFromPath(filename).pipe(
+            Layer.provide(
+              Layer.merge(NodeServices.layer, Logger.layer([logger], { mergeWithExisting: false })),
+            ),
+          ),
+        ),
+      );
+
+      yield* start;
+      assert.strictEqual(runs.length, 1);
+
+      // Another connection holds the write lock, so a start that wanted it would fail as busy.
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`BEGIN IMMEDIATE`;
+        yield* start;
+        yield* sql`ROLLBACK`;
+      }).pipe(Effect.provide(file));
+      assert.strictEqual(runs.length, 1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
 const failCustomLedgerInsert = (id: number) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -676,6 +728,20 @@ describe("custom ledger runner", () => {
         [80, 82, 83, 84, 97, 98, 99, 100],
       );
       assert.isFalse(yield* hasPendingMigrations());
+      yield* expectCurrent;
+    }).pipe(Effect.provide(memory)),
+  );
+
+  it.effect("finishes on retry after stopping while it creates its bookkeeping", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: BUILD_MIGRATION_HEAD });
+      // An index with the second table's name makes SQLite refuse exactly that CREATE TABLE.
+      yield* sql`CREATE INDEX t3_custom_migration_legacy_ledger ON effect_sql_migrations (name)`;
+      yield* Effect.flip(runCustomMigrations());
+      yield* sql`DROP INDEX t3_custom_migration_legacy_ledger`;
+
+      assert.deepStrictEqual(yield* runMigrations(), []);
       yield* expectCurrent;
     }).pipe(Effect.provide(memory)),
   );

@@ -753,8 +753,8 @@ export const runCustomMigrations = Effect.fn("customMigrationLedger.run")(functi
       `The database schema partly contains custom migrations ${inconsistent.map(([id, name]) => `${id}_${name}`).join(", ")}, so they cannot be run or recorded. Nothing was changed.`,
     );
   }
-  yield* ensureCustomMigrationTables();
-  yield* sealLegacyArchive();
+  // A stop between these tables would leave half the bookkeeping, which every later start refuses.
+  yield* sql.withTransaction(Effect.andThen(ensureCustomMigrationTables(), sealLegacyArchive()));
   const executed: Array<readonly [number, string]> = [];
   for (const [id, name, migration] of pending) {
     yield* sql.withTransaction(
