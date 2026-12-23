@@ -45,6 +45,7 @@ import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as ServerHttp from "../http.ts";
+import { UpdateUnconfirmedError } from "../orchestration-v2/DispatchHold.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -59,6 +60,7 @@ import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProvider
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import { makeUnconfirmedUpdate } from "../safeUpdate/SafeUpdateService.testkit.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
@@ -600,6 +602,24 @@ it.effect("decodes a JSON-stringified delegate target as the same object", () =>
     });
     expect(calls[1]).toEqual(calls[0]);
   }).pipe(Effect.provide(layerRecordingTools(calls)));
+});
+
+it.effect("runs only tools that read while an update can still be rolled back", () => {
+  const calls: Array<unknown> = [];
+  const unconfirmed = makeUnconfirmedUpdate();
+  return Effect.gen(function* () {
+    const refused = yield* callTool("t3_thread_launch", { title: "New" });
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toEqual([
+      { type: "text", text: new UpdateUnconfirmedError({}).message },
+    ]);
+    expect(calls).toEqual([]);
+    yield* callTool("t3_thread_list", {});
+    expect(calls).toHaveLength(1);
+    unconfirmed.update.confirmed = true;
+    const accepted = yield* callTool("t3_thread_launch", { title: "New" });
+    expect(accepted.content).not.toEqual(refused.content);
+  }).pipe(Effect.provide(layerRecordingTools(calls).pipe(Layer.provide(unconfirmed.layer))));
 });
 
 it.effect("rejects arguments a tool does not declare instead of dropping them", () => {

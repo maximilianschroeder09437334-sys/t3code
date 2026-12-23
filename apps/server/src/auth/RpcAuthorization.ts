@@ -6,6 +6,7 @@ import {
   authScopeRequiredResponse,
   AssetCreateUrlInput,
   AuthAccessReadScope,
+  AuthAccessWriteScope,
   ServerSettingsPatch,
   ProviderInstanceMutation,
   requiredScopesForServerSettingsPatch,
@@ -24,6 +25,7 @@ import {
   AuthPreviewOperateScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
+  AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
@@ -40,6 +42,7 @@ import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import { isProviderSignOutPrompt } from "../orchestration-v2/CommandPolicy.ts";
+import type { UpdateUnconfirmedError } from "../orchestration-v2/DispatchHold.ts";
 
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
@@ -426,17 +429,86 @@ const requiredScopesForRpcCall = (
  * RPC, that is when the stream completes. Every RPC passes through here, so it
  * is the one place to observe requests without wrapping each handler.
  */
+/**
+ * An update that is rolled back restores the older database. Calls with these scopes write it or
+ * start agent work, so they are refused until an update is confirmed, new calls included.
+ */
+const DATABASE_WRITE_SCOPES: ReadonlySet<AuthEnvironmentScope> = new Set([
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  AuthAccessWriteScope,
+  AuthEnvironmentMaintainScope,
+]);
+
+/** Calls that write the database although their scope is one for reads, settings or terminals. */
+const DATABASE_WRITES: ReadonlySet<string> = new Set([
+  WS_METHODS.issueTrackersConnect,
+  WS_METHODS.issueTrackersBindProject,
+  WS_METHODS.webPushPrepare,
+  WS_METHODS.webPushSubscribe,
+  WS_METHODS.webPushUnsubscribe,
+  WS_METHODS.webPushTest,
+  WS_METHODS.workspaceApproveLayoutCommands,
+] satisfies ReadonlyArray<WsRpcMethod>);
+
+/** Calls that stay open although their scope is one of the above. */
+const NOT_DATABASE_WRITES: ReadonlySet<string> = new Set([
+  // Their handlers refuse in words that make a phone keep the message and send it again.
+  ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+  ORCHESTRATION_V2_WS_METHODS.launchThread,
+  WS_METHODS.projectsMutate,
+  // Files, which a rollback keeps. A refused upload would push a waiting message back to the draft.
+  WS_METHODS.attachmentsCreateUploadUrl,
+  WS_METHODS.attachmentsDelete,
+  WS_METHODS.assetsPersistChatAttachments,
+  // Memory only.
+  WS_METHODS.userInputDraftsSet,
+  WS_METHODS.userInputDraftsClear,
+  // Devices, editors and processes on this machine.
+  WS_METHODS.deviceOpen,
+  WS_METHODS.deviceAction,
+  WS_METHODS.deviceClose,
+  WS_METHODS.deviceShutdown,
+  WS_METHODS.shellOpenInEditor,
+  WS_METHODS.serverSignalProcess,
+  // Reads.
+  WS_METHODS.scheduledTasksListWebhookDeliveries,
+  WS_METHODS.scheduledTasksGetWebhookDelivery,
+  WS_METHODS.upstreamUpdatesCheck,
+  WS_METHODS.upstreamUpdatesCached,
+  WS_METHODS.upstreamUpdatesRollbackPoints,
+] satisfies ReadonlyArray<WsRpcMethod>);
+
+const writesDatabase = (method: string) =>
+  DATABASE_WRITES.has(method) ||
+  (DATABASE_WRITE_SCOPES.has(requiredScopeForRpcMethod(method)) &&
+    !NOT_DATABASE_WRITES.has(method));
+
 export const layer = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   onAuthorized?: (method: string, payload: unknown) => Effect.Effect<void>,
+  admitWrite: Effect.Effect<void, UpdateUnconfirmedError> = Effect.void,
 ) =>
   Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) => {
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
     const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
     if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));
+    const admitted = writesDatabase(rpc._tag)
+      ? admitWrite.pipe(
+          // The one error every call can answer with; clients show its message.
+          Effect.mapError(
+            (error) =>
+              new EnvironmentAuthorizationError({
+                message: error.message,
+                ...authScopeRequiredResponse(requiredScopeForRpcMethod(rpc._tag)),
+              }),
+          ),
+          Effect.andThen(effect),
+        )
+      : effect;
     return onAuthorized === undefined
-      ? effect
-      : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
+      ? admitted
+      : Effect.tap(admitted, () => onAuthorized(rpc._tag, payload));
   });
 
 /** Retrying can install or restart tools even though ordinary listing is readable. */

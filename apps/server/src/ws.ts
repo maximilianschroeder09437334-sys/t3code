@@ -249,6 +249,7 @@ import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.
 import {
   UPDATE_UNCONFIRMED_PHONE_MESSAGE,
   type UpdateUnconfirmedError,
+  WriteAdmission,
 } from "./orchestration-v2/DispatchHold.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
@@ -5532,21 +5533,25 @@ export const makeWsRoute = <E, R>(
         url.value.searchParams.get(SOCKET_ACK_WINDOW_QUERY_PARAM),
       );
       const middleware = Layer.merge(
-        RpcAuthorization.layer(session.scopes, (method, payload) => {
-          // Anonymous product signal: the feature and its enum variant,
-          // credited to the connecting client's surface only.
-          const usage = featureUsage(method, payload);
-          return usage === undefined
-            ? Effect.void
-            : analytics
-                .record("feature.used", {
-                  ...usage,
-                  ...(clientAnalyticsProps.surface === undefined
-                    ? {}
-                    : { surface: clientAnalyticsProps.surface }),
-                })
-                .pipe(Effect.ignore);
-        }),
+        RpcAuthorization.layer(
+          session.scopes,
+          (method, payload) => {
+            // Anonymous product signal: the feature and its enum variant,
+            // credited to the connecting client's surface only.
+            const usage = featureUsage(method, payload);
+            return usage === undefined
+              ? Effect.void
+              : analytics
+                  .record("feature.used", {
+                    ...usage,
+                    ...(clientAnalyticsProps.surface === undefined
+                      ? {}
+                      : { surface: clientAnalyticsProps.surface }),
+                  })
+                  .pipe(Effect.ignore);
+          },
+          yield* WriteAdmission,
+        ),
         RpcInstrumentation.makeRpcInstrumentationLayer({
           userAgent: request.headers["user-agent"],
           surface: clientAnalyticsProps.surface,

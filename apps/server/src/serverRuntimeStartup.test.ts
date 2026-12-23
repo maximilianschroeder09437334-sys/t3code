@@ -1,6 +1,5 @@
-import * as Stream from "effect/Stream";
-import { SafeUpdateError } from "./safeUpdate/SafeUpdateIntent.ts";
-import * as SafeUpdateService from "./safeUpdate/SafeUpdateService.ts";
+import { layerNoUpdate } from "./safeUpdate/SafeUpdateService.testkit.ts";
+import type * as SafeUpdateService from "./safeUpdate/SafeUpdateService.ts";
 import * as DispatchHold from "./orchestration-v2/DispatchHold.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -443,24 +442,7 @@ const layerStartupDependencies = (options: {
       ),
       Layer.provide(layerCoreBase),
     ),
-    Layer.succeed(SafeUpdateService.SafeUpdateService, {
-      holdForVerdict: Effect.succeed(false),
-      awaitVerdict: Effect.void,
-      admitCommand: Effect.void,
-      consumePending: Effect.void,
-      enqueue: () =>
-        Effect.fail(new SafeUpdateError({ reason: "No update in the startup fixture" })),
-      readyBuild: Effect.succeedNone,
-      installReady: Effect.fail(
-        new SafeUpdateError({ reason: "No install in the startup fixture" }),
-      ),
-      reportEta: () =>
-        Effect.fail(new SafeUpdateError({ reason: "No update ETA in the startup fixture" })),
-      step: Effect.succeedNone,
-      statusChanges: Stream.empty,
-      failureChanges: Stream.empty,
-      ...options.safeUpdate,
-    }),
+    layerNoUpdate(options.safeUpdate),
     ExternalLauncher.layer.pipe(Layer.provide(layerCoreBase)),
     Layer.succeed(
       HttpServer.HttpServer,

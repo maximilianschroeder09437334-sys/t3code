@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
@@ -14,6 +15,14 @@ export class UpdateUnconfirmedError extends Schema.TaggedError<UpdateUnconfirmed
     return "T3 Code was just updated and is still being checked, so nothing was sent or changed. Try again in about half a minute.";
   }
 }
+
+const isUpdateUnconfirmedError = Schema.is(UpdateUnconfirmedError);
+
+/** The refusal inside an error that wraps it, so the person is told to try again. */
+export const unconfirmedUpdateIn = (error: unknown): UpdateUnconfirmedError | undefined => {
+  if (isUpdateUnconfirmedError(error)) return error;
+  return Predicate.hasProperty(error, "cause") ? unconfirmedUpdateIn(error.cause) : undefined;
+};
 
 /**
  * The same refusal for the phone app. Its outbox keeps a message and sends it again by itself only
@@ -73,3 +82,15 @@ export const layer = Layer.effect(
     });
   }),
 );
+
+/**
+ * Whether this request may write what only the database keeps. The server's HTTP middleware sets
+ * it (`requestAdmission.ts`), so it also holds inside a web socket; elsewhere every write may.
+ */
+export const WriteAdmission = Context.Reference<Effect.Effect<void, UpdateUnconfirmedError>>(
+  "t3/orchestration-v2/WriteAdmission",
+  { defaultValue: () => Effect.void },
+);
+
+/** For a write that reaches the database without a command. Fails while commands are refused. */
+export const admitWrite = Effect.flatten(WriteAdmission);

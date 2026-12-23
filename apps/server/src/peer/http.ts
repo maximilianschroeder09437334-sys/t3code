@@ -10,6 +10,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { admitWrite } from "../orchestration-v2/DispatchHold.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 
 // The response is a credential.
@@ -46,6 +47,13 @@ export const layer = HttpApiBuilder.group(
               new EnvironmentHttpInternalServerError({
                 message: "The session could not be checked.",
               }),
+            ),
+          ),
+          Effect.tap(() =>
+            admitWrite.pipe(
+              Effect.mapError(
+                (error) => new EnvironmentHttpInternalServerError({ message: error.message }),
+              ),
             ),
           ),
           Effect.flatMap((caller) => issuer.issue(caller, args.payload)),

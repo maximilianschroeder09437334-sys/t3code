@@ -18,6 +18,7 @@ import * as ServerConfig from "../config.ts";
 import { MCP_APPROVAL_SUBJECT_PREFIX } from "../persistence/AuthPairingLinks.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
+import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
 
 const layerServerConfig = (
   overrides?: Partial<
@@ -85,6 +86,36 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStor
       expect(consumed.method).toBe("one-time-token");
       expect(spaced.method).toBe("one-time-token");
     }).pipe(Effect.provide(layerPairingGrantStore())),
+  );
+
+  it.effect("leaves a pairing link unspent while an update can still be rolled back", () =>
+    Effect.gen(function* () {
+      const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
+      const unconfirmed = Effect.provideService(
+        DispatchHold.WriteAdmission,
+        Effect.fail(new DispatchHold.UpdateUnconfirmedError({})),
+      );
+      const pairing = yield* bootstrapCredentials.issueOneTimeToken();
+      const connect = yield* bootstrapCredentials.issueOneTimeToken({ subject: "cloud-connect" });
+
+      const refused = yield* bootstrapCredentials
+        .consume(pairing.credential)
+        .pipe(unconfirmed, Effect.flip);
+      expect(PairingGrantStore.isBootstrapCredentialInternalError(refused)).toBe(true);
+      expect(DispatchHold.unconfirmedUpdateIn(refused)?._tag).toBe("UpdateUnconfirmedError");
+
+      // The desktop's own window and T3 Connect must get in, and a wrong code stays a wrong code.
+      const desktop = yield* bootstrapCredentials.consume("desktop-token").pipe(unconfirmed);
+      expect(desktop.method).toBe("desktop-bootstrap");
+      const phone = yield* bootstrapCredentials.consume(connect.credential).pipe(unconfirmed);
+      expect(phone.subject).toBe("cloud-connect");
+      const wrong = yield* bootstrapCredentials.consume("nope").pipe(unconfirmed, Effect.flip);
+      expect(wrong._tag).toBe("UnknownBootstrapCredentialError");
+
+      expect((yield* bootstrapCredentials.consume(pairing.credential)).subject).toBe(
+        "one-time-token",
+      );
+    }).pipe(Effect.provide(layerPairingGrantStore({ desktopBootstrapToken: "desktop-token" }))),
   );
 
   it.effect("atomically consumes a one-time token when multiple requests race", () =>
