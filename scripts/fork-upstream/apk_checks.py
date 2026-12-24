@@ -35,15 +35,18 @@ def signing(path):
     gradle.write_text(text.replace(needle, needle + SIGNING), encoding="utf-8")
 
 
-def apk(path, sha):
+def apk(path, sha, label):
     archive = zipfile.ZipFile(path)
     names = archive.namelist()
     assert "assets/index.android.bundle" in names, "no JS bundle"
     assert not any(n.endswith((".jks", ".p12", ".keystore")) for n in names), "keystore inside apk"
     abis = sorted({n.split("/")[1] for n in names if n.startswith("lib/")})
     assert abis == ["arm64-v8a", "x86_64"], abis
-    build_id = json.loads(archive.read("assets/app.config")).get("extra", {}).get("apkBuildId")
+    extra = json.loads(archive.read("assets/app.config")).get("extra", {})
+    build_id = extra.get("apkBuildId")
     assert build_id == sha, f"apkBuildId {build_id} != {sha}"
+    # Settings > About and the PC's device list name the build with it; i65 was once built without.
+    assert extra.get("apkBuildLabel") == label, f"apkBuildLabel {extra.get('apkBuildLabel')} != {label}"
 
 
 if __name__ == "__main__":

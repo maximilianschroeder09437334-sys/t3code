@@ -21,7 +21,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 export JAVA_HOME="$BASE/java" ANDROID_HOME="$BASE/sdk" GRADLE_USER_HOME="$BASE/gradle"
 export PATH="$BASE/node/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
-export APP_VARIANT=preview T3CODE_MAXI_ANDROID=1 T3CODE_IOS_PERSONAL_TEAM=0 T3CODE_MOBILE_UPDATES_ENABLED=0
+export APP_VARIANT=preview T3CODE_MAXI_ANDROID=1 T3CODE_APK_BUILD_LABEL="$LABEL" T3CODE_IOS_PERSONAL_TEAM=0 T3CODE_MOBILE_UPDATES_ENABLED=0
 export T3CODE_ANDROID_GOOGLE_SERVICES_FILE="$ROOT/google-services.json" EXPO_NO_GIT_STATUS=1 CI=1 MOBILE_VERSION_POLICY=appVersion
 export NODE_OPTIONS=--max-old-space-size=6144
 export T3_MAXI_KEYSTORE="$BASE/signing/release.jks"
@@ -72,7 +72,7 @@ step_verify() {
   "$tools/apksigner" verify --print-certs "$apk" > "$ROOT/certs.txt"
   grep -q "certificate SHA-256 digest: $CERT_PREFIX" "$ROOT/certs.txt"
   "$tools/aapt2" dump badging "$apk" | grep "^package: name='$PACKAGE' versionCode='$(version_code)'"
-  python3 "$HERE/apk_checks.py" apk "$apk" "$COMMIT"
+  python3 "$HERE/apk_checks.py" apk "$apk" "$COMMIT" "$LABEL"
   dest="$OUT/T3-Code-Maxi-mobile-$LABEL-${COMMIT:0:10}.apk"
   cp "$apk" "$dest"
   cmp "$apk" "$dest"
