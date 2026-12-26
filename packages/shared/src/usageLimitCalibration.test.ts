@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Fixed instants keep reading and query lifecycles deterministic.
+import "./testing/i18n.ts";
 import {
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,

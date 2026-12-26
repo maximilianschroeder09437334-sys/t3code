@@ -134,7 +134,7 @@ it("marks only the limit the planned credit refills, with the day and time", asy
   const container = await mount();
   const markers = [...container.querySelectorAll("[data-testid='reset-marker']")];
   expect(markers).toHaveLength(1);
-  expect(markers[0]?.textContent).toMatch(/^Reset [A-Z][a-z]{2} \d{2}:\d{2}$/);
+  expect(markers[0]?.textContent).toMatch(/^Reset [A-Z][a-z]{2} \d{1,2}:\d{2} [AP]M$/);
   state.plan = { creditId: "Fable reset", plannedAt: "2026-12-07T09:00:00.000Z" };
   const fable = await mount();
   expect(fable.querySelectorAll("[data-testid='reset-marker']")).toHaveLength(1);
