@@ -561,4 +561,56 @@ describe("ProviderContinuationService", () => {
       );
     }),
   );
+
+  it.effect.each([
+    { stopped: "while it was queued", started: false },
+    { stopped: "after startedAt but before its provider turn", started: true },
+  ])("releases the wake of a run stopped $stopped", ({ started }) =>
+    Effect.gen(function* () {
+      yield* createThread(threadId);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+      const released = yield* Deferred.make<void>();
+      const created = yield* awaitEvent(
+        (event) => event.type === "run.created" && event.threadId === threadId,
+      );
+      yield* requests.offer({
+        threadId,
+        providerThreadId,
+        driver,
+        detail: "Command finished",
+        onRunEndedWithoutStarting: () => Deferred.succeed(released, undefined).pipe(Effect.asVoid),
+      });
+      yield* Fiber.join(created);
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      if (started) {
+        // ProviderTurnStartService commits this before the provider session gets the turn.
+        const now = yield* DateTime.now;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("event:continuation-running"),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: "running", startedAt: now },
+            },
+          ],
+        });
+      }
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("command:continuation-stop"),
+        threadId,
+        runId: run.id,
+      });
+      yield* Deferred.await(released);
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.strictEqual(after.runs[0]!.status, "interrupted");
+      assert.strictEqual(after.runs[0]!.startedAt === null, !started);
+      assert.lengthOf(after.providerTurns, 0);
+    }).pipe(Effect.provide(harnessLayer(`continuation-stopped-${started}`)), Effect.scoped),
+  );
 });

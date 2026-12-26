@@ -77,7 +77,8 @@ export const layer = Layer.effectDiscard(
         return [Math.min(100 * 2 ** Math.min(attempt, 6), 5_000), updated] as const;
       });
 
-    // Cancelling or stopping a queued continuation ends it unstarted; only the request can release the adapter's wake latch.
+    // A continuation that is cancelled or stopped before its provider turn never reaches the adapter; only the
+    // request can release the adapter's wake latch then. startedAt is no proof: it is set before the provider opens.
     const releaseIfNeverStarted = Effect.fn("ProviderContinuationService.releaseIfNeverStarted")(
       function* (
         request: ProviderContinuationRequests.ProviderContinuationRequest,
@@ -107,10 +108,18 @@ export const layer = Layer.effectDiscard(
             ),
             Stream.runHead,
             Effect.flatMap((ended) =>
-              Option.isSome(ended) &&
-              ended.value.event.type === "run.updated" &&
-              ended.value.event.payload.startedAt === null
-                ? onRunEndedWithoutStarting()
+              Option.isSome(ended)
+                ? threads
+                    .getThreadRecords(request.threadId, ["attempts"], { runIds: [runId] })
+                    .pipe(
+                      Effect.flatMap(({ attempts }) =>
+                        attempts.every(
+                          (attempt) => attempt.runId !== runId || attempt.providerTurnId === null,
+                        )
+                          ? onRunEndedWithoutStarting()
+                          : Effect.void,
+                      ),
+                    )
                 : Effect.void,
             ),
             Effect.catchCause((cause) =>
