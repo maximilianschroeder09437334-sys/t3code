@@ -192,13 +192,19 @@ interface ShellSubscription {
   readonly receivedAuthoritativeSnapshot?: boolean;
 }
 
-function shellIdentity(
-  environment: Pick<ExecutionEnvironmentDescriptor, "serverVersion" | "databaseMigration">,
+export function shellIdentity(
+  environment: Pick<
+    ExecutionEnvironmentDescriptor,
+    "serverVersion" | "databaseMigration" | "shellHistoryId"
+  >,
   flags: { readonly shellThreadFamilies?: boolean; readonly shellOlderSettled?: boolean },
 ): ShellOriginIdentity {
   const omitIdleSubagents = flags.shellThreadFamilies === true;
   return {
     serverVersion: environment.serverVersion,
+    ...(environment.shellHistoryId === undefined
+      ? {}
+      : { shellHistoryId: environment.shellHistoryId }),
     // Migrations rewrite projections without events, so a migrated server reloads.
     databaseMigration: environment.databaseMigration ?? null,
     omitIdleSubagents,
@@ -222,13 +228,14 @@ function descriptorShellIdentity(
 function sameShellIdentity(left: ShellOriginIdentity, right: ShellOriginIdentity): boolean {
   return (
     left.serverVersion === right.serverVersion &&
+    left.shellHistoryId === right.shellHistoryId &&
     left.databaseMigration === right.databaseMigration &&
     left.omitIdleSubagents === right.omitIdleSubagents &&
     left.omitOlderSettled === right.omitOlderSettled
   );
 }
 
-function canResumeFrom(
+export function canResumeFrom(
   origin: Persistence.ShellCacheOrigin | undefined,
   identity: ShellOriginIdentity | null,
   now: number,

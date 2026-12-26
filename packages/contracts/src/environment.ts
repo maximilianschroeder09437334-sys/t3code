@@ -296,6 +296,8 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
   orchestrationProtocolVersion: Schema.optionalKey(Schema.Int),
   /** Highest migration this server's database holds; absent on older servers. */
   databaseMigration: Schema.optionalKey(Schema.Int),
+  /** Stable for this server lifetime. A restart can replace the event history at the same cursor. */
+  shellHistoryId: Schema.optionalKey(TrimmedNonEmptyString),
   /**
    * Whether this machine stays online all day, measured by the server from its own uptime.
    * False marks a machine that is often offline, such as a laptop, so clients do not wait

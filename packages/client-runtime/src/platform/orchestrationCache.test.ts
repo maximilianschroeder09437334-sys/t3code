@@ -9,6 +9,7 @@ import {
   StoredOrchestrationShellSnapshot,
   decodeOrDiscardOrchestrationCache,
 } from "./orchestrationCache.ts";
+import { canResumeFrom, shellIdentity } from "../state/environmentShells.ts";
 import { v2ShellSnapshot } from "../state/orchestrationV2TestFixtures.ts";
 
 const environmentId = EnvironmentId.make("environment-cache-test");
@@ -47,6 +48,27 @@ describe("orchestration cache envelopes", () => {
       expect(discardCount).toBe(1);
     }),
   );
+
+  it("only resumes a saved cursor against the same shell history", () => {
+    const environment = { serverVersion: "0.1.16", databaseMigration: 154 };
+    const flags = { shellThreadFamilies: true, shellOlderSettled: true };
+    const legacy = shellIdentity(environment, flags);
+    const current = shellIdentity({ ...environment, shellHistoryId: "current" }, flags);
+    const restored = shellIdentity({ ...environment, shellHistoryId: "restored" }, flags);
+    const saved = decodeStoredShellSnapshotSync(
+      encodeStoredShellSnapshot({
+        schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
+        environmentId,
+        snapshot: v2ShellSnapshot,
+        origin: { ...current, snapshotAt: 1_000 },
+      }),
+    );
+    expect(canResumeFrom(saved.origin, restored, 1_001)).toBe(false);
+    expect(canResumeFrom(saved.origin, current, 1_001)).toBe(true);
+    expect(canResumeFrom(saved.origin, legacy, 1_001)).toBe(false);
+    expect(canResumeFrom({ ...legacy, snapshotAt: 1_000 }, current, 1_001)).toBe(false);
+    expect(canResumeFrom({ ...legacy, snapshotAt: 1_000 }, legacy, 1_001)).toBe(true);
+  });
 
   // v0.1.15 wrote this same envelope (schema 3, with an origin) but its
   // decoder dropped `thread.group`, so resuming from it hides group membership.
