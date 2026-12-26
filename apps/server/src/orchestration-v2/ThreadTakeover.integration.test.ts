@@ -4451,6 +4451,7 @@ it.layer(layerAutoTest)("a superseded predecessor's open requests move to its su
       );
       assert.match(userFacingDispatchErrorMessage(refused) ?? "", /more access than you chose/);
       yield* answerOn(predecessor, "ans3-question", "phone", "Staging").pipe(Effect.flip);
+      yield* answerOn(predecessor, "ans3-question", "second-tap", "Staging").pipe(Effect.flip);
       assert.lengthOf((yield* answersOn(successor)).answers, 0, "it never runs with more access");
       for (const threadId of [predecessor, successor]) {
         const told = (yield* orchestrator.getThreadProjection(threadId)).turnItems.filter(

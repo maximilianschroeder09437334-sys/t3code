@@ -25182,12 +25182,12 @@ ${message.text}`,
       if (isRuntimeModeAbove(successor.runtimeMode, source.runtimeMode)) {
         yield* eventSink
           .commitCommand({
-            commandId: CommandId.make(`superseded-answer-refused:${command.commandId}`),
+            commandId: CommandId.make(`refused:${key}`),
             threadId,
             commandType: command.type,
             acceptedAt: yield* DateTime.now,
             events: yield* refusedMoveNotices({
-              key: command.commandId,
+              key,
               source,
               sourceRunId: runId,
               successor,
