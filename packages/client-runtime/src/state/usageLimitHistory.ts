@@ -6,7 +6,7 @@ import type {
   UsageSummaryInput,
 } from "@t3tools/contracts";
 import { deriveUsageCycles, type UsageCycle } from "@t3tools/shared/usageCycles";
-import { remainingPercent } from "@t3tools/shared/usageLimits";
+import { isModelWeeklyWindow, remainingPercent } from "@t3tools/shared/usageLimits";
 import { Atom } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
@@ -130,7 +130,7 @@ interface UsageCycleGroup {
   readonly kind: UsageCycleKind;
   /**
    * The only account of its provider in view. Daily totals are per provider, so with several
-   * accounts or environments they cannot be attributed to one cycle.
+   * accounts, environments or a model-specific allowance they cannot be attributed to one cycle.
    */
   readonly ownsProviderTotals: boolean;
   /** Newest first. */
@@ -176,7 +176,16 @@ export function usageCycleGroups(
       title: group.title,
       provider: first.provider,
       kind: usageCycleKind(first.windowKind),
-      ownsProviderTotals: accountsByProvider.get(first.provider)?.size === 1,
+      ownsProviderTotals:
+        accountsByProvider.get(first.provider)?.size === 1 &&
+        !(
+          first.provider === "claudeAgent" &&
+          isModelWeeklyWindow({
+            id: first.windowId,
+            kind: first.windowKind,
+            label: first.windowLabel,
+          })
+        ),
       cycles: deriveUsageCycles(group.entries, nowMs),
     };
   });

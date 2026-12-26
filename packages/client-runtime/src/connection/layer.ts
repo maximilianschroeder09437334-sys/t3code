@@ -181,13 +181,16 @@ const adoptDiscoveredEnvironments = Effect.fn("connection.adoptDiscoveredEnviron
 export type ConnectionLayerOptions = RpcSession.RpcSessionOptions &
   RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorizationOptions & {
     readonly routeOrder?: ConnectionDriver.RouteOrder;
+    /** Disable for clients that cannot open the successor named in a send receipt. */
+    readonly followsComposerRedirects?: boolean;
   };
 
 export function layerWithOptions(options: ConnectionLayerOptions) {
+  const layerResolver = ConnectionResolver.layer(options.followsComposerRedirects);
   const layerDriver = ConnectionDriver.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        ConnectionResolver.layer,
+        layerResolver,
         RpcSession.layer(options),
         Layer.succeed(ConnectionDriver.ConnectionRouteOrder, options.routeOrder ?? "responsive"),
       ),
@@ -208,7 +211,7 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
     layerRegistry,
     layerDiscovery,
     layerOnboarding,
-    ConnectionResolver.layer,
+    layerResolver,
   );
   const layerConnectionStartup = Layer.effectDiscard(
     Effect.gen(function* () {

@@ -16,7 +16,8 @@ import {
   usableResetCredits,
 } from "@t3tools/shared/usageLimits";
 import { resetCreditsNote } from "@t3tools/shared/usageLimitsCopy";
-import { useState } from "react";
+import { providerClients } from "../settings/providerDriverMeta";
+import { useId, useState } from "react";
 
 import { Button } from "../ui/button";
 import { DateTimeFields } from "../ui/date-time-fields";
@@ -64,6 +65,7 @@ function ResetPlannerBody({
   readonly now: number;
 }) {
   const gt = useGT();
+  const headingId = useId();
   const { plan, supported, canWrite, busy, failed, save } = useResetPlan(
     environmentId,
     account.key,
@@ -110,11 +112,11 @@ function ResetPlannerBody({
 
   return (
     <section
-      aria-label={gt`Plan reset`}
+      aria-labelledby={headingId}
       className="flex flex-col gap-1.5 text-xs text-muted-foreground"
     >
-      <h3 className="font-medium text-foreground">
-        <T>Plan reset</T>
+      <h3 id={headingId} className="font-medium text-foreground">
+        {providerClients.get(account.driver)?.label ?? account.driver} · <T>Plan reset</T>
       </h3>
       {plannedAt !== null ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

@@ -44,7 +44,10 @@ function canSelfUpdate(descriptor: ExecutionEnvironmentDescriptor): boolean {
   );
 }
 
-export function appendOrchestrationProtocol(socketUrl: string): string {
+export function appendOrchestrationProtocol(
+  socketUrl: string,
+  followsComposerRedirects = true,
+): string {
   const url = new URL(socketUrl);
   url.searchParams.set(ORCHESTRATION_PROTOCOL_QUERY_PARAM, String(ORCHESTRATION_PROTOCOL_VERSION));
   url.searchParams.set(
@@ -52,7 +55,7 @@ export function appendOrchestrationProtocol(socketUrl: string): string {
     [
       SETTINGS_SECRET_REFERENCES_CAPABILITY,
       HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
-      COMPOSER_REDIRECT_CAPABILITY,
+      ...(followsComposerRedirects ? [COMPOSER_REDIRECT_CAPABILITY] : []),
     ].join(","),
   );
   return url.toString();

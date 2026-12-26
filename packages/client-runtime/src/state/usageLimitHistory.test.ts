@@ -65,6 +65,24 @@ describe("usageLimitHistoryGroups", () => {
 });
 
 describe("usageCycleGroups", () => {
+  it("attributes Claude totals only to the full week, even with one account", () => {
+    const at = "2026-12-01T10:00:00.000Z";
+    const weekly = { provider: "claudeAgent", windowKind: "weekly" } as const;
+    const groups = usageCycleGroups(
+      [
+        part("env", "Local", [
+          entry(at, "seven_day", 30, { ...weekly, windowLabel: "Weekly" }),
+          entry(at, "seven_day_fable", 5, { ...weekly, windowLabel: "Fable" }),
+          entry(at, "legacy", 5, { ...weekly, windowLabel: "Weekly · Fable" }),
+        ]),
+      ],
+      Date.parse(at),
+    );
+    expect(groups.filter((group) => group.ownsProviderTotals).map((group) => group.title)).toEqual([
+      "me@example.com · Weekly",
+    ]);
+  });
+
   it("derives each account window's cycles, tagged with the window kind", () => {
     const groups = usageCycleGroups(
       [

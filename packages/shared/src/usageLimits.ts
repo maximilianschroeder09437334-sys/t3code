@@ -1268,7 +1268,7 @@ export function formatResetMarkerLabel(atMs: number, timeZone?: string): string 
 type CreditWindow = Pick<ServerProviderUsageWindow, "id" | "kind" | "label">;
 
 /** A weekly limit of one model. Older servers have no stable id for it and label it "Weekly · Fable". */
-function isModelWeeklyWindow(window: CreditWindow): boolean {
+export function isModelWeeklyWindow(window: CreditWindow): boolean {
   return (
     window.kind === "weekly" &&
     (window.id.startsWith(SCOPED_WINDOW_PREFIX) || window.label.includes("·"))

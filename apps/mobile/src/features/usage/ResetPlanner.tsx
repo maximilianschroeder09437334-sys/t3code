@@ -22,6 +22,7 @@ import {
   usableResetCredits,
 } from "@t3tools/shared/usageLimits";
 import { resetCreditsNote } from "@t3tools/shared/usageLimitsCopy";
+import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -162,7 +163,7 @@ function ResetPlannerBody(props: {
   return (
     <View className="gap-2 rounded-[24px] border-continuous bg-grouped-card p-4">
       <Text className="text-sm font-t3-medium text-foreground">
-        <T>Plan reset</T>
+        {providerClients.get(account.driver)?.label ?? account.driver} · <T>Plan reset</T>
       </Text>
       {plannedAt !== null ? (
         <View className="gap-1">
