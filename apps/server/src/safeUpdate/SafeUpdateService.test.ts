@@ -1861,6 +1861,61 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
+    it.effect.skipIf(!WINDOWS)(
+      "does not repeat the full wait for a leftover lock and an inaccessible claim",
+      () =>
+        Effect.gen(function* () {
+          const h = yield* harness([running(ISSUER)]);
+          const { intentId } = yield* restartUnconfirmed(h);
+          yield* h.dropIntent;
+          yield* h.denyClaim(intentId);
+          yield* h.ageLock;
+          yield* TestClock.adjust(Duration.hours(2));
+          // A legacy watchdog left no handle. Only a short retry remains after its lock expired.
+          for (let boot = 0; boot < 2; boot++) {
+            const { service } = yield* h.boot(TARGET);
+            const { reasons, layer } = yield* loggedReasons;
+            expect(yield* service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+            expect(
+              yield* whileClockRuns(
+                Effect.raceFirst(Queue.take(reasons), Effect.as(service.awaitVerdict, "accepted")),
+              ),
+            ).toBe("accepted");
+            yield* service.admitCommand;
+          }
+          const files = yield* h.inServer(Intent.paths(intentId));
+          const watchdog = yield* pausedWatchdog;
+          expect(yield* watchdog.claim(files.watchdogLive)).toBe(true);
+          const { service } = yield* h.boot(TARGET);
+          const { reasons, layer } = yield* loggedReasons;
+          expect(yield* service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+          expect(
+            yield* whileClockRuns(
+              Effect.raceFirst(Queue.take(reasons), Effect.as(service.awaitVerdict, "accepted")),
+            ),
+          ).toBe("claim held");
+          yield* watchdog.die;
+          yield* whileClockRuns(service.awaitVerdict);
+          yield* h.lock(intentId);
+          expect(yield* refuses(h, TARGET)).toBe(false);
+          // A marker we cannot probe is not evidence that the process is gone.
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.chmod(files.watchdogLive, 0o444);
+          yield* Effect.addFinalizer(() => Effect.ignore(fs.chmod(files.watchdogLive, 0o666)));
+          yield* h.ageLock;
+          const uncertain = yield* h.boot(TARGET);
+          expect(yield* uncertain.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+          expect(
+            yield* whileClockRuns(
+              Effect.raceFirst(
+                Queue.take(reasons),
+                Effect.as(uncertain.service.awaitVerdict, "accepted"),
+              ),
+            ),
+          ).toBe("claim failing");
+        }),
+    );
+
     it.effect("still opens T3 when the claim can never be written, long after any rollback", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER)]);

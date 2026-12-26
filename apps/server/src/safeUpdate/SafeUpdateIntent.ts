@@ -483,9 +483,11 @@ export const watchdogState = Effect.fn("SafeUpdateIntent.watchdogState")(functio
   const files = yield* paths(id);
   return yield* Effect.scoped(fs.open(files.watchdogLive, { flag: "r+" })).pipe(
     Effect.as("released" as const),
-    Effect.catch((error) =>
-      Effect.succeed(error.reason._tag === "Busy" ? ("live" as const) : ("unknown" as const)),
-    ),
+    Effect.catch((error) => {
+      if (error.reason._tag === "Busy") return Effect.succeed("live" as const);
+      if (error.reason._tag === "NotFound") return Effect.succeed("missing" as const);
+      return Effect.succeed("unknown" as const);
+    }),
   );
 });
 
