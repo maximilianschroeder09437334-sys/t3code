@@ -8,6 +8,8 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
   RunId,
   ThreadId,
   type OrchestrationV2DomainEvent,
@@ -30,6 +32,7 @@ import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { runReachedProvider } from "./ProviderContinuationService.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const driver = ProviderDriverKind.make("codex");
@@ -560,5 +563,174 @@ describe("ProviderContinuationService", () => {
         Effect.scoped,
       );
     }),
+  );
+
+  it.effect.each([
+    { stopped: "while it was queued", started: false },
+    { stopped: "after startedAt but before its provider turn", started: true },
+  ])("releases the wake of a run stopped $stopped", ({ started }) =>
+    Effect.gen(function* () {
+      yield* createThread(threadId);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+      const released = yield* Deferred.make<void>();
+      const created = yield* awaitEvent(
+        (event) => event.type === "run.created" && event.threadId === threadId,
+      );
+      yield* requests.offer({
+        threadId,
+        providerThreadId,
+        driver,
+        detail: "Command finished",
+        onRunEndedWithoutStarting: () => Deferred.succeed(released, undefined).pipe(Effect.asVoid),
+      });
+      yield* Fiber.join(created);
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      if (started) {
+        // ProviderTurnStartService commits this before the provider session gets the turn.
+        const now = yield* DateTime.now;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("event:continuation-running"),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: "running", startedAt: now },
+            },
+          ],
+        });
+      }
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("command:continuation-stop"),
+        threadId,
+        runId: run.id,
+      });
+      yield* Deferred.await(released);
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.strictEqual(after.runs[0]!.status, "interrupted");
+      assert.strictEqual(after.runs[0]!.startedAt === null, !started);
+      assert.lengthOf(after.providerTurns, 0);
+    }).pipe(Effect.provide(harnessLayer(`continuation-stopped-${started}`)), Effect.scoped),
+  );
+
+  it.effect.each([
+    { ended: "completed", restarted: false },
+    { ended: "completed", restarted: true },
+    { ended: "interrupted", restarted: false },
+  ] as const)(
+    "keeps the wake of a $ended run that reached the provider (restarted: $restarted)",
+    ({ ended, restarted }) =>
+      Effect.gen(function* () {
+        yield* createThread(threadId);
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+        const releases = yield* Ref.make(0);
+        const created = yield* awaitEvent(
+          (event) => event.type === "run.created" && event.threadId === threadId,
+        );
+        yield* requests.offer({
+          threadId,
+          providerThreadId,
+          driver,
+          detail: "Command finished",
+          onRunEndedWithoutStarting: () => Ref.update(releases, (count) => count + 1),
+        });
+        yield* Fiber.join(created);
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const run = projection.runs[0]!;
+        const attempt = projection.attempts.find((candidate) => candidate.runId === run.id)!;
+        assert.isNull(attempt.providerTurnId);
+        const now = yield* DateTime.now;
+        const base = { threadId, runId: run.id, occurredAt: now };
+        const retry = {
+          ...attempt,
+          id: RunAttemptId.make("attempt:continuation-restarted"),
+          attemptOrdinal: attempt.attemptOrdinal + 1,
+          reason: "steering_restart" as const,
+        };
+        yield* sink.write({
+          events: [
+            {
+              ...base,
+              id: EventId.make("event:continuation-running"),
+              type: "run.updated",
+              payload: { ...run, status: "running", startedAt: now },
+            },
+            // The provider's turn names its attempt; the attempt never learns the turn's ID.
+            {
+              ...base,
+              id: EventId.make("event:continuation-turn"),
+              type: "provider-turn.updated",
+              payload: {
+                id: ProviderTurnId.make("turn:continuation"),
+                providerThreadId: attempt.providerThreadId,
+                nodeId: attempt.rootNodeId,
+                runAttemptId: attempt.id,
+                nativeTurnRef: null,
+                ordinal: 1,
+                status: restarted ? "interrupted" : ended,
+                startedAt: now,
+                completedAt: now,
+              },
+            },
+            ...(restarted
+              ? [
+                  {
+                    ...base,
+                    id: EventId.make("event:continuation-restarted"),
+                    type: "run-attempt.created" as const,
+                    payload: retry,
+                  },
+                ]
+              : []),
+            {
+              ...base,
+              id: EventId.make("event:continuation-ended"),
+              type: "run.updated",
+              payload: { ...run, status: ended, startedAt: now, completedAt: now },
+            },
+          ],
+        });
+        // Long enough for the watcher, which reads the turns only after the run ended.
+        yield* TestClock.withLive(Effect.sleep("400 millis"));
+        assert.strictEqual(yield* Ref.get(releases), 0);
+      }).pipe(
+        Effect.provide(harnessLayer(`continuation-reached-${ended}-${restarted}`)),
+        Effect.scoped,
+      ),
+  );
+
+  it.effect("asks again when the provider turns cannot be read", () =>
+    Effect.gen(function* () {
+      const reads = yield* Ref.make(0);
+      const runId = RunId.make("run:unreadable");
+      const reached = yield* runReachedProvider(
+        {
+          getThreadRecords: (tid) =>
+            Ref.updateAndGet(reads, (count) => count + 1).pipe(
+              Effect.flatMap((count) =>
+                count < 3
+                  ? Effect.fail(
+                      new Orchestrator.OrchestratorProjectionError({
+                        threadId: tid,
+                        cause: "busy",
+                      }),
+                    )
+                  : Effect.succeed({ providerTurns: [] } as never),
+              ),
+            ),
+        },
+        threadId,
+        runId,
+      ).pipe(Effect.forkScoped);
+      yield* TestClock.adjust("1 second");
+      assert.isFalse(yield* Fiber.join(reached));
+      assert.strictEqual(yield* Ref.get(reads), 3);
+    }).pipe(Effect.scoped),
   );
 });

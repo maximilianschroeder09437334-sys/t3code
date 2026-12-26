@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -226,6 +227,7 @@ export const paths = Effect.fn("SafeUpdateIntent.paths")(function* (intentId?: s
     closeClaim: path.join(dir, "close.claim"),
     /** Who decides after the update, see `rollbackClaim`. Nobody replaces or deletes it. */
     rollbackClaim: path.join(dir, "rollback.claim"),
+    watchdogLive: path.join(dir, "watchdog.live"),
     ack: path.join(dir, "ack.json"),
     log: path.join(dir, "watchdog.log"),
     script: path.join(dir, "watchdog.ps1"),
@@ -345,6 +347,8 @@ export const record = Effect.fn("SafeUpdateIntent.record")(function* (
   yield* checkLease(lease);
   const fs = yield* FileSystem.FileSystem;
   const files = yield* paths(intent.id);
+  const pending = yield* readPending();
+  if (Option.isSome(pending)) yield* archive(pending.value, lease);
   if (!ID.test(intent.id) || (yield* fs.exists(files.archived)))
     return yield* new SafeUpdateError({ reason: "Invalid or previously archived intent ID." });
   yield* fs.makeDirectory(files.dir, { recursive: true });
@@ -384,9 +388,28 @@ export const archive = Effect.fn("SafeUpdateIntent.archive")(function* (
   yield* checkLease(lease);
   if (!isTerminal(intent.phase))
     return yield* new SafeUpdateError({ reason: "Only a finished update can be archived." });
+  const pending = yield* readPending();
+  if (
+    Option.isNone(pending) ||
+    pending.value.id !== intent.id ||
+    pending.value.revision !== intent.revision ||
+    pending.value.phase !== intent.phase
+  )
+    return yield* new SafeUpdateError({ reason: "Update journal ID/revision changed." });
   const fs = yield* FileSystem.FileSystem;
   const files = yield* paths(intent.id);
-  yield* fs.link(files.intent, files.archived);
+  yield* fs.makeDirectory(files.dir, { recursive: true });
+  // A manual cancellation can leave a different final record under the same ID.
+  yield* fs.link(files.intent, files.archived).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "AlreadyExists",
+      () =>
+        fs.link(
+          files.intent,
+          NodePath.join(files.dir, `intent.final.${NodeCrypto.randomUUID()}.json`),
+        ),
+    ),
+  );
   yield* fs.remove(files.intent);
 });
 
@@ -450,6 +473,21 @@ export const claimClose = Effect.fn("SafeUpdateIntent.claimClose")(function* (
     Effect.flatMap(decodeClaim),
     Effect.map((claim) => (claim.id === intentId ? claim.by : "watchdog")),
     Effect.orElseSucceed(() => "watchdog" as const),
+  );
+});
+
+/** New watchdogs deny writes from before publishing the lock through the rollback decision.
+ * A missing marker (older script) or an ambiguous open error leaves the timed fallback in force. */
+export const watchdogState = Effect.fn("SafeUpdateIntent.watchdogState")(function* (id: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const files = yield* paths(id);
+  return yield* Effect.scoped(fs.open(files.watchdogLive, { flag: "r+" })).pipe(
+    Effect.as("released" as const),
+    Effect.catch((error) => {
+      if (error.reason._tag === "Busy") return Effect.succeed("live" as const);
+      if (error.reason._tag === "NotFound") return Effect.succeed("missing" as const);
+      return Effect.succeed("unknown" as const);
+    }),
   );
 });
 

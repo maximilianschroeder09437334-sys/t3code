@@ -2,12 +2,15 @@ import {
   CommandId,
   type MessageId,
   type OrchestrationV2ThreadProjection,
+  type RunId,
   type ThreadId,
+  isDeliveredProviderTurn,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -52,6 +55,21 @@ function delegatedCompletionRetryKey(
   return `${request.threadId}:${completion.parentRunId}:${completion.generation}:${completion.messageId}`;
 }
 
+/**
+ * Whether any attempt of the run delivered a provider turn. The attempt's own `providerTurnId` stays
+ * null for completed turns, so only the stored turns tell. A failed read is retried: giving up leaves
+ * the adapter's wake latched, and guessing could release one that was delivered.
+ */
+export const runReachedProvider = (
+  threads: Pick<ThreadManagementService.ThreadManagementService["Service"], "getThreadRecords">,
+  threadId: ThreadId,
+  runId: RunId,
+) =>
+  threads.getThreadRecords(threadId, ["providerTurns"], { providerTurnRunIds: [runId] }).pipe(
+    Effect.retry({ schedule: Schedule.exponential("100 millis"), times: 8 }),
+    Effect.map(({ providerTurns }) => providerTurns.some(isDeliveredProviderTurn)),
+  );
+
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const ids = yield* IdAllocator.IdAllocatorV2;
@@ -77,7 +95,8 @@ export const layer = Layer.effectDiscard(
         return [Math.min(100 * 2 ** Math.min(attempt, 6), 5_000), updated] as const;
       });
 
-    // Cancelling or stopping a queued continuation ends it unstarted; only the request can release the adapter's wake latch.
+    // A continuation that is cancelled or stopped before its provider turn never reaches the adapter; only the
+    // request can release the adapter's wake latch then. startedAt is no proof: it is set before the provider opens.
     const releaseIfNeverStarted = Effect.fn("ProviderContinuationService.releaseIfNeverStarted")(
       function* (
         request: ProviderContinuationRequests.ProviderContinuationRequest,
@@ -106,13 +125,16 @@ export const layer = Layer.effectDiscard(
                 ThreadManagementService.isTerminalRunStatus(event.payload.status),
             ),
             Stream.runHead,
-            Effect.flatMap((ended) =>
-              Option.isSome(ended) &&
-              ended.value.event.type === "run.updated" &&
-              ended.value.event.payload.startedAt === null
-                ? onRunEndedWithoutStarting()
-                : Effect.void,
-            ),
+            Effect.flatMap((ended) => {
+              if (Option.isNone(ended) || ended.value.event.type !== "run.updated") {
+                return Effect.void;
+              }
+              // startedAt comes before every provider turn, so a run without it needs no lookup.
+              if (ended.value.event.payload.startedAt === null) return onRunEndedWithoutStarting();
+              return runReachedProvider(threads, request.threadId, runId).pipe(
+                Effect.flatMap((reached) => (reached ? Effect.void : onRunEndedWithoutStarting())),
+              );
+            }),
             Effect.catchCause((cause) =>
               Effect.logWarning("orchestration-v2.provider-continuation.run-watch-failed", {
                 threadId: request.threadId,

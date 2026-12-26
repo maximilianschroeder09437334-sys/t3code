@@ -9104,6 +9104,36 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect(
+    "clears a finished command when the idle process exits before requesting its wake",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        yield* h.startTurn("Run the command in the background.");
+        yield* h.claude.emitAndWait(wakeTaskStarted);
+        yield* h.finishTurn();
+        assert.isTrue(yield* h.hasPendingBackgroundWork);
+        assert.deepEqual(
+          h.publishedRoster().map((task) => task.taskId),
+          [WAKE_TASK_ID],
+        );
+        yield* h.claude.emitAndWait(wakeNotification);
+        assert.isFalse(yield* h.hasPendingBackgroundWork);
+        assert.lengthOf(h.continuationRequests, 0);
+        yield* h.claude.endStream;
+        yield* h.harness.awaitMatchingEvent(() => {
+          const events = h.harness.events();
+          const lost = events.findIndex((event) => event.type === "background_work.lost");
+          return (
+            lost >= 0 &&
+            events.slice(lost + 1).some((event) => event.type === "provider_thread.updated")
+          );
+        });
+        assert.deepEqual(h.publishedRoster(), []);
+        assert.lengthOf(h.harness.eventsOf("background_work.lost"), 1);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.each(["none", "before", "after", "sibling"] as const)(
     "keeps an exited background command on the roster until its wake run starts (empty level %s)",
     (emptyLevel) =>

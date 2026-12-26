@@ -8126,6 +8126,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           readonly nativeThreadId: string;
           readonly providerThread: OrchestrationV2ProviderThread;
           readonly status?: OrchestrationV2ProviderThread["status"];
+          readonly wakeLost?: boolean;
         }) {
           const roster = rosterForNativeThread(
             yield* Ref.get(pendingBackgroundTasksByNativeThread),
@@ -8139,7 +8140,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             yield* Ref.get(userActionBackgroundTasksByNativeThread),
             input.nativeThreadId,
           );
-          const owedWakeTasks = yield* owedWakeTasksForNativeThread(input.nativeThreadId);
+          const owedWakeTasks = input.wakeLost
+            ? []
+            : yield* owedWakeTasksForNativeThread(input.nativeThreadId);
           const now = yield* DateTime.now;
           const providerThread: OrchestrationV2ProviderThread = {
             ...input.providerThread,
@@ -8454,7 +8457,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             bufferedTaskNotificationIds.has(taskId),
           );
           // Idle outcomes reach Claude only through a wake; a requested one still delivers its buffer.
-          const wakeRequested = (yield* Ref.get(requestedContinuations)).has(nativeThreadId);
+          const wakeRequested =
+            (yield* Ref.get(requestedContinuations)).get(nativeThreadId)?.retired === null;
           const lostBackgroundTasks =
             options?.exitedUnexpectedly === true
               ? [
@@ -8515,6 +8519,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             nativeThreadId,
             providerThread: remembered,
             status,
+            // Buffered notifications still identify commands on replay, but a dead process
+            // cannot start a wake it never requested.
+            wakeLost: !wakeRequested,
           });
         });
 
