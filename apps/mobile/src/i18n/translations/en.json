@@ -13934,6 +13934,7 @@
   "ef739f0494c3851b": ["Open thread ", ["title"]],
   "ef8901e73886377b": ["The ", ["server"], " app was closed"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "e814274e8a5b02c3": [["amount"], " API fills it"],
   "68eb8b2832ad3c32": [["usd"], ", worked out with ", ["remaining"], "% left at the last check."],
   "ef8f35e57f70b21c": [
     "Downloading the ZIP so its files can be listed. ",

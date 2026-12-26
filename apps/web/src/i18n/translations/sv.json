@@ -19349,6 +19349,7 @@
     "Den senaste versionen som gick att läsa in körs vidare."
   ],
   "cae675e4fe1f0bae": ["återställs om ", ["duration"]],
+  "e814274e8a5b02c3": ["Gränsen nås vid en API-kostnad på ", ["amount"]],
   "68eb8b2832ad3c32": [
     ["usd"],
     ", uträknat med ",

@@ -19487,6 +19487,7 @@
     "A última versão que carregou continua em execução."
   ],
   "cae675e4fe1f0bae": ["renova em ", ["duration"]],
+  "e814274e8a5b02c3": ["O limite é atingido com ", ["amount"], " de uso da API"],
   "68eb8b2832ad3c32": [
     ["usd"],
     ", calculado com ",

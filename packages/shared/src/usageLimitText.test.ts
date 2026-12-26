@@ -1,4 +1,5 @@
 import "./testing/i18n.ts";
+import { mSource, type M } from "gt-i18n";
 import { SUBSCRIPTION_PLANS, type LimitRate, type ProviderLimitEstimate } from "./usageEstimate.ts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -18,6 +19,19 @@ function estimates(session: LimitRate): ProviderLimitEstimate {
 }
 
 describe("missing limit states", () => {
+  it("translates the API amount before inserting it in the limit explanation", () => {
+    const resolve: M = (message, options) => {
+      const source = mSource(message, options);
+      return (source === "$700.00 API fills it" ? "API $700.00" : source) as typeof source;
+    };
+    const estimate = estimates({ basis: "public", usdPerWindow: 115 });
+    for (const basis of ["calibrated", "public", "remembered"] as const) {
+      const text = rateBasisText({ basis, usdPerWindow: 700 }, "weekly", estimate, resolve);
+      expect(text).toContain("API $700.00");
+      expect(text).not.toContain("fills it");
+    }
+  });
+
   it("says no limit only for a verified absence", () => {
     const verified = estimates({ basis: "noLimit", usdPerWindow: null });
     expect(rateBasisText(verified.rates.session, "session", verified)).toBe(

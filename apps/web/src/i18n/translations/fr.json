@@ -19570,6 +19570,7 @@
     "La dernière version valide continue de s’exécuter."
   ],
   "cae675e4fe1f0bae": ["réinitialisation dans ", ["duration"]],
+  "e814274e8a5b02c3": ["Le plafond est atteint à ", ["amount"], " de frais d’API"],
   "68eb8b2832ad3c32": [
     ["usd"],
     ", calculé avec ",

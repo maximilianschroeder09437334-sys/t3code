@@ -31,7 +31,10 @@ export function rateBasisText(
 ): string {
   const window = LIMIT_MEASURE_LABEL[measure];
   if (rate.basis === "noLimit") return `No ${window} limit on this account.`;
-  const usd = rate.usdPerWindow === null ? "" : `${formatUsd(rate.usdPerWindow)} API fills it`;
+  const usd =
+    rate.usdPerWindow === null
+      ? ""
+      : resolve(msg`${{ amount: formatUsd(rate.usdPerWindow) }} API fills it`);
   const unreported = rate.windowUnreported ? `No ${window} window reported. ` : "";
   const notes = [
     rate.rejectedUsdPerWindow === undefined

@@ -14016,6 +14016,7 @@
   "ef739f0494c3851b": ["Öppna tråden ", ["title"]],
   "ef8901e73886377b": ["Appen ", ["server"], " stängdes"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "e814274e8a5b02c3": ["Gränsen nås vid en API-kostnad på ", ["amount"]],
   "68eb8b2832ad3c32": [
     ["usd"],
     ", uträknat med ",

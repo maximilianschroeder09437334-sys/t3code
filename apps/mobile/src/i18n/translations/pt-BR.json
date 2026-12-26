@@ -14130,6 +14130,7 @@
   "ef739f0494c3851b": ["Abrir a thread ", ["title"]],
   "ef8901e73886377b": ["O app ", ["server"], " foi fechado"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "e814274e8a5b02c3": ["O limite é atingido com ", ["amount"], " de uso da API"],
   "68eb8b2832ad3c32": [
     ["usd"],
     ", calculado com ",

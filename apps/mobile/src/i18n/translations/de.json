@@ -14197,6 +14197,7 @@
   "ef739f0494c3851b": ["Thread ", ["title"], " öffnen"],
   "ef8901e73886377b": ["Die ", ["server"], "-App wurde geschlossen"],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
+  "e814274e8a5b02c3": ["Bei ", ["amount"], " API-Kosten ist das Limit erreicht"],
   "68eb8b2832ad3c32": [
     ["usd"],
     ", berechnet mit ",

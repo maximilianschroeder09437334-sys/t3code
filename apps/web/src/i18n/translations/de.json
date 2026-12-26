@@ -19541,6 +19541,7 @@
     "Die letzte funktionierende Version läuft weiter."
   ],
   "cae675e4fe1f0bae": ["wird in ", ["duration"], " zurückgesetzt"],
+  "e814274e8a5b02c3": ["Bei ", ["amount"], " API-Kosten ist das Limit erreicht"],
   "68eb8b2832ad3c32": [
     ["usd"],
     ", berechnet mit ",

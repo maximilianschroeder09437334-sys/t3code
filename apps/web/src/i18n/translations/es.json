@@ -19493,6 +19493,7 @@
     "Sigue en ejecución la última versión que sí cargó."
   ],
   "cae675e4fe1f0bae": ["se restablece en ", ["duration"]],
+  "e814274e8a5b02c3": ["El límite se alcanza con ", ["amount"], " de uso de la API"],
   "68eb8b2832ad3c32": [
     ["usd"],
     ", calculado con un ",
