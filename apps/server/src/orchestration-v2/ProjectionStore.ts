@@ -624,6 +624,8 @@ export interface ProjectionRecordFilter {
   /** A null attempt selects runless provider turns. */
   readonly providerTurnAttemptId?: RunAttemptId | null;
   readonly providerTurnAttemptIds?: ReadonlyArray<RunAttemptId>;
+  /** Provider turns of every attempt these runs made. */
+  readonly providerTurnRunIds?: ReadonlyArray<RunId>;
   readonly attemptIds?: ReadonlyArray<RunAttemptId>;
   readonly checkpointIds?: ReadonlyArray<CheckpointId>;
   readonly messageRoles?: ReadonlyArray<OrchestrationV2ConversationMessage["role"]>;
@@ -6643,6 +6645,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             matchesNothing(
               filter?.providerTurnIds,
               filter?.providerTurnAttemptIds,
+              filter?.providerTurnRunIds,
               filter?.providerTurnThreadIds,
             ))
             ? Effect.succeed([])
@@ -6658,6 +6661,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             WHERE ${threadColumn(
               filter?.providerTurnIds ??
                 filter?.providerTurnAttemptIds ??
+                filter?.providerTurnRunIds ??
                 (recentRunIds === null &&
                 delivery === undefined &&
                 filter?.providerTurnAttemptId === undefined
@@ -6681,6 +6685,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )`
               }
               ${filter?.providerTurnAttemptIds === undefined ? sql`` : sql`AND run_attempt_id IN (SELECT value FROM json_each(${encodeIdList(filter.providerTurnAttemptIds)}))`}
+              ${
+                filter?.providerTurnRunIds === undefined
+                  ? sql``
+                  : sql`AND run_attempt_id IN (
+                      SELECT attempt_id FROM orchestration_v2_projection_run_attempts
+                      WHERE run_id IN (SELECT value FROM json_each(${encodeIdList(filter.providerTurnRunIds)})))`
+              }
               ${filter?.providerTurnAttemptId === undefined ? sql`` : sql`AND run_attempt_id IS ${filter.providerTurnAttemptId}`}
               ${
                 filter?.providerTurnThreadIds === undefined

@@ -735,6 +735,12 @@ it.effect("record reads restrict provider histories to delivery identities", () 
       })).providerTurns,
       [],
     );
+    assert.deepEqual(
+      (yield* store.getThreadRecords(threadId, ["providerTurns"], {
+        providerTurnRunIds: [],
+      })).providerTurns,
+      [],
+    );
     const selected = yield* store.getThreadRecords(threadId, ["providerThreads"], {
       providerThreadIds: [ProviderThreadId.make("provider-thread:selected")],
     });
