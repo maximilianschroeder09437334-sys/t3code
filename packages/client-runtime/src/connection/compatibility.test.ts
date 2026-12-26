@@ -38,6 +38,13 @@ describe("orchestration protocol compatibility", () => {
     expect(socketUrl.searchParams.get("connectionMethod")).toBe("relay");
   });
 
+  it("omits only composer redirects for clients that cannot follow them", () => {
+    const url = new URL(appendOrchestrationProtocol("wss://host.test/ws", false));
+    expect(url.searchParams.get("clientCapabilities")).toBe(
+      "settingsSecretReferences,httpUsageLimitSources",
+    );
+  });
+
   it("blocks a different protocol before connecting", () => {
     const error = orchestrationProtocolCompatibilityError(
       descriptor(ORCHESTRATION_PROTOCOL_VERSION + 1),

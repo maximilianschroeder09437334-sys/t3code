@@ -275,7 +275,7 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
 });
 
 /** @public */
-export const make = Effect.gen(function* () {
+const make = Effect.fnUntraced(function* (followsComposerRedirects: boolean) {
   const primary = yield* makePrimaryBroker();
   const bearer = yield* makeBearerBroker();
   const relay = yield* makeRelayBroker();
@@ -333,11 +333,12 @@ export const make = Effect.gen(function* () {
     return {
       ...prepared,
       descriptor,
-      socketUrl: appendOrchestrationProtocol(prepared.socketUrl),
+      socketUrl: appendOrchestrationProtocol(prepared.socketUrl, followsComposerRedirects),
     };
   });
 
   return ConnectionResolver.of({ prepare, prepareForUpdate: authorize });
 });
 
-export const layer = Layer.effect(ConnectionResolver, make);
+export const layer = (followsComposerRedirects = true) =>
+  Layer.effect(ConnectionResolver, make(followsComposerRedirects));
