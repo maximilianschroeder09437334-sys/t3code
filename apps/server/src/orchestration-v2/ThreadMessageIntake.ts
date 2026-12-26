@@ -289,6 +289,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       // An answer by message carries its files as message attachments, not paths in its text.
       const { runtimeRequests } = yield* threads
         .getThreadRecords(command.threadId, ["runtimeRequests"], {
+          runtimeRequestId: command.requestId,
           runtimeRequestStatuses: ["pending", "resolved"],
         })
         .pipe(
@@ -300,7 +301,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
               }),
           ),
         );
-      const request = runtimeRequests.find((candidate) => candidate.id === command.requestId);
+      const [request] = runtimeRequests;
       // A question closed by a handoff or replaced by its waiting copy also gets its answer that way.
       const answersByMessage =
         request?.responseCapability.type === "message" || request?.status === "resolved";

@@ -21,6 +21,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   createAttachmentId,
@@ -81,7 +82,7 @@ function makeIntakeRuntime(captured: Array<OrchestrationV2ServerCommand>) {
       });
     }),
   ).pipe(Layer.provide(baseRuntime));
-  return Layer.merge(baseRuntime, decoratedThreads);
+  return Layer.mergeAll(baseRuntime, decoratedThreads, SqlitePersistence.layerMemory);
 }
 
 it.effect("claims question uploads and passes readable paths through the V2 request command", () =>
@@ -100,6 +101,12 @@ it.effect("claims question uploads and passes readable paths through the V2 requ
       yield* sink.write({
         events: [threadCreatedEvent("intake:answer:thread", makeThread(threadId, now), now)],
       });
+      // Answering one question must not decode unrelated, obsolete approval payloads.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO orchestration_v2_projection_runtime_requests
+        (runtime_request_id, thread_id, node_id, kind, status, created_at, payload_json)
+        VALUES ('old-request', ${threadId}, 'old-node', 'command', 'resolved',
+          ${DateTime.formatIso(now)}, '{"obsolete":true}')`;
       yield* dispatchCommand({
         type: "runtime-request.respond",
         commandId: CommandId.make("answer-1"),
