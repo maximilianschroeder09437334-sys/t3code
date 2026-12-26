@@ -15,6 +15,7 @@ import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   StoredOrchestrationShellSnapshot,
 } from "./orchestrationCache.ts";
+import { decodeStoredShellSnapshot } from "../state/shellPullRequests.ts";
 import { makeStoredShellSnapshotEncoder } from "./shellCacheEncoding.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
@@ -143,6 +144,25 @@ describe("cooperative shell cache encoding", () => {
       expect(parsed.snapshot.threads[0].activityRunStartedAt).toBe(DateTime.formatIso(NOW));
       expect(parsed.snapshot.threads[1].activityRunStartedAt).toBeNull();
       expect(parsed.snapshot.archivedThreads[0].archivedAt).toBe(DateTime.formatIso(NOW));
+    }),
+  );
+
+  it.effect("reads back a handed-off thread with its successor link", () =>
+    Effect.gen(function* () {
+      const supersededBy = { threadId: ThreadId.make("thread-successor"), at: NOW };
+      const encoded = yield* encodeStoredShellSnapshot({
+        ...stored,
+        snapshot: {
+          ...SHELL_SNAPSHOT,
+          threads: [
+            { ...SHELL_SNAPSHOT.threads[0]!, supersededBy },
+            { ...SHELL_SNAPSHOT.threads[0]!, id: ThreadId.make("thread-2"), supersededBy: null },
+          ],
+        },
+      });
+      const decoded = yield* decodeStoredShellSnapshot(encoded);
+      expect(decoded.snapshot.threads[0]!.supersededBy).toEqual(supersededBy);
+      expect(decoded.snapshot.threads[1]!.supersededBy).toBeNull();
     }),
   );
 

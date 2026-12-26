@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
+import type * as SchemaAST from "effect/SchemaAST";
 
 import {
   EnvironmentId,
@@ -26,9 +27,11 @@ import {
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellJson,
   isLiveSubagentShell,
+  OrchestrationV2ShellSnapshotJson,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2SubscribeThreadInput,
   OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2ThreadProjectionJson,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemJson,
   withMessageSenderNote,
@@ -912,5 +915,49 @@ describe("message.dispatch across versions", () => {
     };
     expect(decode({ ...command, ...fields })).toMatchObject(fields);
     expect(decode({ ...command, addedLater: true })).toEqual(command);
+  });
+});
+
+const encodedJsonAst = Schema.toEncoded(Schema.Json).ast;
+
+/** Paths whose encoded side is still a class instance, which JSON text cannot carry back. */
+function nonJsonPaths(schema: Schema.Top): ReadonlyArray<string> {
+  const found: Array<string> = [];
+  const visit = (ast: SchemaAST.AST, path: string, parents: ReadonlyArray<SchemaAST.AST>) => {
+    // Schema.Json is a declaration too, but its values are plain JSON.
+    if (ast === encodedJsonAst || parents.includes(ast)) return;
+    const next = [...parents, ast];
+    switch (ast._tag) {
+      case "Declaration":
+        found.push(path);
+        return;
+      case "Objects":
+        for (const field of ast.propertySignatures) {
+          visit(field.type, `${path}.${String(field.name)}`, next);
+        }
+        for (const index of ast.indexSignatures) visit(index.type, `${path}[key]`, next);
+        return;
+      case "Arrays":
+        for (const element of [...ast.elements, ...ast.rest]) visit(element, `${path}[]`, next);
+        return;
+      case "Union":
+        for (const member of ast.types) visit(member, path, next);
+        return;
+      case "Suspend":
+        visit(ast.thunk(), path, next);
+    }
+  };
+  visit(Schema.toEncoded(schema).ast, "", []);
+  return [...new Set(found)];
+}
+
+describe("schemas stored as JSON text", () => {
+  it("finds a date that JSON text would not carry back", () => {
+    expect(nonJsonPaths(OrchestrationV2ThreadShell)).toContain(".supersededBy.at");
+  });
+
+  it("the cached thread list and thread snapshots hold only JSON values", () => {
+    expect(nonJsonPaths(OrchestrationV2ShellSnapshotJson)).toEqual([]);
+    expect(nonJsonPaths(OrchestrationV2ThreadProjectionJson)).toEqual([]);
   });
 });
