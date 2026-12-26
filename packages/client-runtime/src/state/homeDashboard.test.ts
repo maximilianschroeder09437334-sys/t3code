@@ -128,6 +128,22 @@ describe("Home dashboard helpers", () => {
     ]);
   });
 
+  it("recounts waits when only a waiter changed since the saved snapshot", () => {
+    const target = thread("target", { homeWaitingCount: 0 });
+    const waiting = thread("waiting", {
+      homeDashboardSection: "waiting",
+      homeWaitingOn: { title: target.title, environmentId, threadId: target.id },
+    });
+    const count = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+      deriveHomeDashboardRows({
+        projects: [project],
+        now: "2026-11-21T12:00:00.000Z",
+        threads,
+      }).find((row) => row.thread.id === target.id)?.waitingCount;
+    expect(count([target, waiting])).toBe(1);
+    expect(count([{ ...target, homeWaitingCount: 1 }])).toBe(0);
+  });
+
   it("groups completed Maxi actions and report waits, and links waiting counts to the target", () => {
     const needs = thread("needs", { homeFirstNextStep: "Maxi: Review this result" });
     const waiting = thread("waiting", {
