@@ -8,6 +8,7 @@ import {
   type AtomCommandResult,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { isInstalledWebApp } from "~/lib/installedWebApp";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -62,9 +63,7 @@ function DeviceWebPush({ environmentId }: { readonly environmentId: EnvironmentI
     "PushManager" in window &&
     "Notification" in window;
   const isDesktopApp = window.location.protocol === "t3code:";
-  const standalone =
-    window.matchMedia("(display-mode: standalone)").matches ||
-    ("standalone" in navigator && navigator.standalone === true);
+  const standalone = isInstalledWebApp();
   const isAppleMobile =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);

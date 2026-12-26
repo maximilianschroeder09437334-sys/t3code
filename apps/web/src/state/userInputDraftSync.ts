@@ -10,6 +10,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { isInstalledWebApp } from "../lib/installedWebApp";
 import { randomUUID } from "../lib/utils";
 import { usePendingUserInputAnswers } from "../questionAttachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -44,10 +45,15 @@ export function createWebUserInputDraftSyncClient(
   });
 }
 
+/**
+ * An app window can be ended by the system and loses its session storage with it. Browser tabs
+ * would overwrite each other's edits in one shared place, so each keeps its own.
+ */
+export const unsentEditStorage = (): Storage =>
+  window.desktopBridge || isInstalledWebApp() ? window.localStorage : window.sessionStorage;
+
 /** This tab's link to the environment's shared answer drafts. */
-const userInputDraftClient = createWebUserInputDraftSyncClient({
-  storage: () => (window.desktopBridge ? window.localStorage : window.sessionStorage),
-});
+const userInputDraftClient = createWebUserInputDraftSyncClient({ storage: unsentEditStorage });
 const userInputDraftAtoms = userInputDraftClient.atoms;
 export const userInputDraftSync = userInputDraftClient.sync;
 

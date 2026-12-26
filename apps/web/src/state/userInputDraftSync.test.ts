@@ -1,9 +1,9 @@
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, ThreadId, UserInputDraftsSnapshot } from "@t3tools/contracts";
-import { beforeEach, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { usePendingUserInputAnswers } from "../questionAttachments";
-import { createWebUserInputDraftSyncClient } from "./userInputDraftSync";
+import { createWebUserInputDraftSyncClient, unsentEditStorage } from "./userInputDraftSync";
 
 const environmentId = "env-1" as EnvironmentId;
 const threadId = "thread-1" as ThreadId;
@@ -62,4 +62,22 @@ it("sends an option tap made here", () => {
   const { sync, pushed } = setup();
   sync.localEdit(target, { selectedOptionValues: ["Narrow"] }, "option");
   expect(pushed).toEqual([{ selectedOptionValues: ["Narrow"] }]);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  { place: "a browser tab", expected: "session" },
+  { place: "an installed app", displayMode: true, expected: "local" },
+  { place: "an iPhone home screen app", iosStandalone: true, expected: "local" },
+  { place: "the desktop app", desktopBridge: {}, expected: "local" },
+])("keeps unsent edits in $expected storage in $place", (client) => {
+  vi.stubGlobal("window", {
+    localStorage: "local",
+    sessionStorage: "session",
+    matchMedia: () => ({ matches: client.displayMode === true }),
+    desktopBridge: client.desktopBridge,
+  });
+  vi.stubGlobal("navigator", client.iosStandalone ? { standalone: true } : {});
+  expect(unsentEditStorage()).toBe(client.expected);
 });
