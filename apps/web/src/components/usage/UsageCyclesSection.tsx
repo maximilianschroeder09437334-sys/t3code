@@ -135,10 +135,12 @@ export function UsageCyclesSection({
                               </span>
                             </div>
                           </td>
-                          <td className="py-2 pl-4">
+                          <td className="min-w-24 py-2 pl-4">
                             {usage ? formatTokens(usage.totalTokens) : "n/a"}
                           </td>
-                          <td className="py-2 pl-4">{usage ? formatUsd(usage.costUsd) : "n/a"}</td>
+                          <td className="min-w-28 py-2 pl-4">
+                            {usage ? formatUsd(usage.costUsd) : "n/a"}
+                          </td>
                           <td className="py-2 pl-4 text-left">{cycle.plan ?? ""}</td>
                           <td className="py-2 pr-2 pl-4 text-left">
                             <div className="flex gap-1">
