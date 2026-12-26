@@ -191,7 +191,7 @@ describe.each([
 
   it("labels the marker with the weekday and time", () => {
     const at = Date.parse("2026-12-08T09:00:00Z");
-    expect(formatResetStamp(at, "UTC")).toBe("Tue 8 Dec 09:00");
+    expect(formatResetStamp(at, "UTC")).toBe("Tue 8 Dec 9:00 AM");
     expect(formatResetMarkerLabel(at, "UTC")).toBe("Reset Tue 9:00 AM");
   });
 });

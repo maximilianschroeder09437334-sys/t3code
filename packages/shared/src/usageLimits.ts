@@ -1342,24 +1342,30 @@ export function plannedResetPace(
   };
 }
 
-const RESET_STAMP_PARTS = ["weekday", "day", "month", "hour", "minute"] as const;
-
-/** "Tue 8 Dec 09:00" (24 h, English); `timeZone` defaults to the device's. */
-export function formatResetStamp(atMs: number, timeZone?: string): string {
+/** "Tue 8 Dec" (English); `timeZone` defaults to the device's. */
+export function formatResetDay(atMs: number, timeZone?: string): string {
   const parts = new Intl.DateTimeFormat("en-GB", {
     weekday: "short",
     day: "numeric",
     month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
     ...(timeZone ? { timeZone } : {}),
   }).formatToParts(DateTime.toDateUtc(DateTime.makeUnsafe(atMs)));
-  const value = (type: (typeof RESET_STAMP_PARTS)[number]) =>
+  const value = (type: "weekday" | "day" | "month") =>
     parts.find((part) => part.type === type)?.value ?? "";
-  return `${value("weekday")} ${value("day")} ${value("month")} ${value("hour")}:${value("minute")}`;
+  return `${value("weekday")} ${value("day")} ${value("month")}`;
 }
 
+/** "9:00 AM" */
+export function formatResetTime(atMs: number, timeZone?: string): string {
+  return resetMarkerTime(atMs, timeZone).split(" ").slice(1).join(" ");
+}
+
+/** "Tue 8 Dec 9:00 AM" */
+export function formatResetStamp(atMs: number, timeZone?: string): string {
+  return `${formatResetDay(atMs, timeZone)} ${formatResetTime(atMs, timeZone)}`;
+}
+
+/** "Tue 9:00 AM" */
 export function resetMarkerTime(atMs: number, timeZone?: string): string {
   return new Intl.DateTimeFormat("en-US", {
     weekday: "short",

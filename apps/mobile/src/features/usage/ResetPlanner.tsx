@@ -8,7 +8,9 @@ import {
 import {
   canPlanResetAt,
   formatPacePerHour,
+  formatResetDay,
   formatResetStamp,
+  formatResetTime,
   resetMarkerTime,
   type LimitAccount,
   midwayResetAt,
@@ -234,12 +236,12 @@ function ResetPlannerBody(props: {
           </View>
           <View className="flex-row flex-wrap items-center gap-2">
             <Pill
-              label={custom ? formatResetStamp(custom.getTime()).slice(0, -6) : gt`Pick date`}
+              label={custom ? formatResetDay(custom.getTime()) : gt`Pick date`}
               disabled={disabled || needsCredit || target === null}
               onPress={() => setPicker("date")}
             />
             <Pill
-              label={custom ? formatResetStamp(custom.getTime()).slice(-5) : gt`Pick time`}
+              label={custom ? formatResetTime(custom.getTime()) : gt`Pick time`}
               disabled={disabled || needsCredit || target === null}
               onPress={() => setPicker("time")}
             />

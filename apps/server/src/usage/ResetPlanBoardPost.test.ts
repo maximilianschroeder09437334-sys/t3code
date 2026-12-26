@@ -28,7 +28,7 @@ describe("reset plan board post", () => {
 
   it("names the day and time in a human date", () => {
     expect(resetPlanBoardText(plan)).toMatch(
-      /^Usage reset scheduled for \w{3} \d{1,2} \w{3} \d{2}:\d{2}\./,
+      /^Usage reset scheduled for \w{3} \d{1,2} \w{3} \d{1,2}:\d{2} [AP]M\./,
     );
     expect(resetPlanBoardText(plan)).not.toContain("2026-12-08T");
   });
