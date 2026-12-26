@@ -45,7 +45,17 @@ export function createMobileUserInputDraftSyncClient(
 }
 
 /** This device's link to the environment's shared answer drafts. */
-const userInputDraftClient = createMobileUserInputDraftSyncClient();
+const userInputDraftClient = createMobileUserInputDraftSyncClient({
+  storage: () => {
+    const store = (require("expo-sqlite/kv-store") as typeof import("expo-sqlite/kv-store"))
+      .default;
+    return {
+      getItem: (key) => store.getItemSync(key),
+      setItem: (key, value) => store.setItemSync(key, value),
+      removeItem: (key) => store.removeItemSync(key),
+    };
+  },
+});
 const userInputDraftAtoms = userInputDraftClient.atoms;
 export const userInputDraftSync = userInputDraftClient.sync;
 

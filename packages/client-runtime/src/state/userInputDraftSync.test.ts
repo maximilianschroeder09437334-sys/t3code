@@ -28,7 +28,7 @@ const ME = "this-device";
 const REMOTE_AT = "2026-12-05T10:00:00.000Z";
 const DEVICE_NOW = Date.parse("2026-12-05T11:00:00.000Z");
 
-function setup() {
+function setup(storage?: Map<string, string>) {
   const local = new Map<string, UserInputDraftAnswer>();
   const pushed: Array<{ questionId: string; answer: UserInputDraftAnswer }> = [];
   const cleared: string[] = [];
@@ -42,6 +42,13 @@ function setup() {
     for (let tick = 0; tick < 6; tick++) await Promise.resolve();
   };
   const sync = createUserInputDraftSync({
+    ...(storage && {
+      storage: () => ({
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => void storage.set(key, value),
+        removeItem: (key: string) => void storage.delete(key),
+      }),
+    }),
     sourceId: ME,
     readLocal: (t) => local.get(t.questionId),
     writeLocal: (t, answer) => void local.set(t.questionId, answer),
@@ -230,8 +237,8 @@ describe("writes that fail without a connection", () => {
   const typed = { customAnswer: "typed offline" };
   const older = { customAnswer: "from the PC" };
 
-  async function editOffline() {
-    const client = setup();
+  async function editOffline(storage?: Map<string, string>) {
+    const client = setup(storage);
     client.sync.receive(environmentId, snapshot("pc", older));
     client.local.set("note", typed);
     client.sync.localEdit(target, typed, "note");
@@ -239,6 +246,59 @@ describe("writes that fail without a connection", () => {
     await client.disconnect();
     return client;
   }
+
+  it("restores a failed note before reconnect and forgets it after acknowledgement", async () => {
+    const storage = new Map<string, string>();
+    await editOffline(storage);
+    const next = setup(storage);
+    expect(next.local.get("note")).toEqual(typed);
+    next.sync.receive(environmentId, snapshot("pc", older));
+    expect(next.local.get("note")).toEqual(typed);
+    expect(next.pushed.map((write) => write.answer)).toEqual([typed]);
+    await next.acknowledge();
+    expect(storage.size).toBe(0);
+  });
+
+  it("keeps a debounced edit across reload even when an older send completes", async () => {
+    const storage = new Map<string, string>();
+    const client = setup(storage);
+    client.sync.localEdit(target, older, "option");
+    client.sync.localEdit(target, typed, "note");
+    await client.acknowledge();
+    const next = setup(storage);
+    expect(next.local.get("note")).toEqual(typed);
+    next.sync.requestsResolved(environmentId, threadId, [], ["request-1"]);
+    expect(storage.size).toBe(0);
+  });
+
+  it("respects a later edit on the other device across reload", async () => {
+    const storage = new Map<string, string>();
+    await editOffline(storage);
+    const next = setup(storage);
+    const later = { customAnswer: "later" };
+    next.sync.receive(
+      environmentId,
+      snapshot("pc", later, "note", "request-1", "2026-12-05T11:01:00.000Z"),
+    );
+    expect(next.local.get("note")).toEqual(later);
+    expect(next.pushed).toEqual([]);
+    expect(storage.size).toBe(0);
+  });
+
+  it("keeps edits made before capabilities return and moves them to a waiting copy", () => {
+    const storage = new Map<string, string>();
+    const first = setup(storage);
+    first.sync.setEnabled(environmentId, false);
+    first.sync.localEdit(target, typed, "note");
+    first.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    expect(first.pushed).toEqual([]);
+    const next = setup(storage);
+    next.sync.requestsResolved(environmentId, threadId, ["request-1:waiting"], ["request-1"]);
+    const restored = setup(storage);
+    restored.sync.receive(environmentId, { drafts: [] });
+    expect(restored.local.get("note")).toEqual(typed);
+    expect(restored.pushedTo).toEqual(["request-1:waiting"]);
+  });
 
   it("keeps the newer text while offline and sends it after the reconnect", async () => {
     const { sync, local, pushed, advance, acknowledge } = await editOffline();

@@ -1,10 +1,11 @@
-import type {
+import {
   EnvironmentId,
   ThreadId,
   UserInputDraftAnswer,
-  UserInputDraftQuestion,
-  UserInputDraftsSnapshot,
+  type UserInputDraftQuestion,
+  type UserInputDraftsSnapshot,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 
 import { surveyRootRequestId } from "./pendingUserInput.ts";
 
@@ -23,6 +24,11 @@ export interface UserInputDraftTarget {
 }
 
 export interface UserInputDraftSyncPorts {
+  readonly storage?: () => {
+    getItem(key: string): string | null;
+    setItem(key: string, value: string): void;
+    removeItem(key: string): void;
+  };
   /** Names this client session; the server echoes it so a client can skip its own writes. */
   readonly sourceId: string;
   readonly readLocal: (target: UserInputDraftTarget) => UserInputDraftAnswer | undefined;
@@ -79,15 +85,23 @@ interface AwaitedEcho {
   readonly cancel: () => void;
 }
 
-interface PendingWrite {
-  readonly target: UserInputDraftTarget;
-  answer: UserInputDraftAnswer;
+const STORAGE_KEY = "t3:pending-survey-edits:v1";
+const StoredEdit = Schema.Struct({
+  target: Schema.Struct({
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    requestId: Schema.String,
+    questionId: Schema.String,
+  }),
+  answer: UserInputDraftAnswer,
+  editedAt: Schema.Finite,
+  baseline: Schema.optionalKey(Schema.String),
+});
+const isStoredEdit = Schema.is(StoredEdit);
+
+type PendingWrite = typeof StoredEdit.Type & {
   cancel: (() => void) | null;
-  /** When the answer was last edited here. */
-  editedAt: number;
-  /** `updatedAt` of the shared answer this device held then. */
-  baseline: string | undefined;
-}
+};
 
 /**
  * Keeps one client's answer drafts level with the environment's shared drafts. Local edits go up
@@ -101,6 +115,51 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   const inFlight = new Map<string, number>();
   // Writes that did not arrive, by `rootFieldKey`. Their text stays until the server is heard again.
   const unsent = new Map<string, PendingWrite>();
+  // Keep the latest edit through debounce, transport failure and reload, until acknowledged.
+  const pending = new Map<string, PendingWrite>();
+  function persist() {
+    if (!ports.storage) return;
+    try {
+      const storage = ports.storage();
+      if (pending.size === 0) storage.removeItem(STORAGE_KEY);
+      else
+        storage.setItem(
+          STORAGE_KEY,
+          JSON.stringify([...pending.values()].map(({ cancel: _, ...edit }) => edit)),
+        );
+    } catch {
+      // Storage can be blocked or full. In-memory sync still works.
+    }
+  }
+
+  function forget(write: PendingWrite) {
+    const key = rootFieldKey(write.target);
+    if (pending.get(key)?.answer !== write.answer) return;
+    pending.delete(key);
+    unsent.delete(key);
+    persist();
+  }
+
+  function restore() {
+    let edits: unknown;
+    try {
+      const stored = ports.storage?.().getItem(STORAGE_KEY);
+      if (!stored) return;
+      edits = JSON.parse(stored);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(edits)) return;
+    for (const edit of edits) {
+      if (!isStoredEdit(edit)) continue;
+      const write = { ...edit, cancel: null };
+      const key = rootFieldKey(write.target);
+      pending.set(key, write);
+      unsent.set(key, write);
+      ports.writeLocal(write.target, shareableAnswer(write.answer));
+    }
+  }
+  restore();
   // Accepted writes whose echo has not arrived: the snapshot held when the ack lands can predate
   // the write, and applying it would put another device's older answer back for good.
   const awaitingEcho = new Map<string, AwaitedEcho>();
@@ -148,7 +207,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     if (!enabled.has(environmentId)) return;
     unsent.delete(rootFieldKey(write.target));
     const shared = sharedAnswer(write.target);
-    if (shared && sameAnswer(shared.entry.answer, write.answer)) return;
+    if (shared && sameAnswer(shared.entry.answer, write.answer)) return forget(write);
     if (
       shared &&
       shared.entry.sourceId !== ports.sourceId &&
@@ -156,7 +215,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       Date.parse(shared.entry.updatedAt) >
         ports.toHostTime(environmentId, write.editedAt) + USER_INPUT_CLOCK_MARGIN_MS
     ) {
-      return;
+      return forget(write);
     }
     // A waiting copy the thread has not announced yet already shows in its drafts.
     const target =
@@ -242,12 +301,17 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       .push(write.target, answer)
       .then(
         () => {
+          forget(write);
           // Only the newest send for a field waits for its echo; older acks may land later.
           if (lastSent.get(key) === sequence) awaitEcho(key, write.target, answer);
         },
         () => {
           // A newer edit or send of the field replaces this one.
-          if (lastSent.get(key) !== sequence || writes.has(key)) return;
+          if (
+            lastSent.get(key) !== sequence ||
+            pending.get(rootFieldKey(write.target))?.answer !== answer
+          )
+            return;
           if (isResolved(environmentId, threadId, requestId)) return;
           failed = true;
           unsent.set(rootFieldKey(write.target), write);
@@ -282,20 +346,24 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       answer: UserInputDraftAnswer,
       kind: UserInputDraftEditKind,
     ): void {
-      if (!enabled.has(target.environmentId)) return;
       const key = fieldKey(target);
       unsent.delete(rootFieldKey(target));
-      const write: PendingWrite = writes.get(key) ?? {
+      writes.get(key)?.cancel?.();
+      const baseline = sharedAnswer(target)?.entry.updatedAt;
+      const write: PendingWrite = {
         target,
-        answer,
+        answer: shareableAnswer(answer),
         cancel: null,
-        editedAt: 0,
-        baseline: undefined,
+        editedAt: ports.now(),
+        ...(baseline === undefined ? {} : { baseline }),
       };
-      write.answer = shareableAnswer(answer);
-      write.editedAt = ports.now();
-      write.baseline = sharedAnswer(target)?.entry.updatedAt;
-      write.cancel?.();
+      pending.set(rootFieldKey(target), write);
+      persist();
+      if (!enabled.has(target.environmentId)) {
+        writes.delete(key);
+        unsent.set(rootFieldKey(target), write);
+        return;
+      }
       writes.set(key, write);
       if (kind === "option") {
         send(key, write);
@@ -377,7 +445,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
           releaseEcho(key);
         }
       }
-      for (const [key, write] of unsent) {
+      for (const [key, write] of pending) {
         const { target } = write;
         if (
           target.environmentId !== environmentId ||
@@ -388,8 +456,16 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
         }
         const rootId = surveyRootRequestId(target.requestId);
         const copy = pendingRequestIds.find((id) => surveyRootRequestId(id) === rootId);
-        if (copy) unsent.set(key, { ...write, target: { ...target, requestId: copy } });
-        else unsent.delete(key);
+        if (copy) {
+          const moved = { ...write, target: { ...target, requestId: copy }, cancel: null };
+          pending.set(key, moved);
+          unsent.set(key, moved);
+          ports.writeLocal(moved.target, moved.answer);
+        } else {
+          unsent.delete(key);
+          pending.delete(key);
+        }
+        persist();
       }
       reconcile(environmentId);
     },

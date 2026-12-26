@@ -45,7 +45,9 @@ export function createWebUserInputDraftSyncClient(
 }
 
 /** This tab's link to the environment's shared answer drafts. */
-const userInputDraftClient = createWebUserInputDraftSyncClient();
+const userInputDraftClient = createWebUserInputDraftSyncClient({
+  storage: () => (window.desktopBridge ? window.localStorage : window.sessionStorage),
+});
 const userInputDraftAtoms = userInputDraftClient.atoms;
 export const userInputDraftSync = userInputDraftClient.sync;
 
