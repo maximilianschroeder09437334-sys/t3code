@@ -1,7 +1,11 @@
 import * as DateTime from "effect/DateTime";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+import { readAnnouncement, withAnnouncement } from "../usage/CodexResetAnnouncement.ts";
+import * as Effect from "effect/Effect";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
 
 import {
   codexMessageResetAt,
@@ -13,6 +17,63 @@ import {
 const checkedAt = "2026-07-18T10:00:00.000Z";
 
 describe("codexRateLimitsToLimits", () => {
+  it.effect("accepts only current announcements for an unrefilled Codex week", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = (yield* fs.makeTempDirectoryScoped()) + "/status.json";
+      const now = Date.parse(checkedAt);
+      const window = {
+        id: "primary",
+        label: "Weekly",
+        kind: "weekly" as const,
+        usedPercent: 42,
+        resetsAt: "2026-07-20T10:00:00.000Z",
+      };
+      const limits = { checkedAt, windows: [window, { ...window, kind: "session" as const }] };
+      const active = {
+        post_id: "123",
+        posted: "2026-07-18T08:00:00Z",
+        observed_at: "2026-07-18T09:00:00Z",
+        remaining_pct: 58,
+        window_end: window.resetsAt,
+        deadline_utc: "2026-07-19T10:00:00Z",
+      };
+      const read = readAnnouncement(path, now);
+      expect(yield* read).toBeNull();
+      yield* fs.writeFileString(path, "{");
+      expect(yield* read).toBeNull();
+      const write = (value: unknown, checked = checkedAt) =>
+        fs.writeFileString(
+          path,
+          JSON.stringify({ active: value, checked_at: checked, eligible: true }),
+        );
+      yield* write(active);
+      const announcement = yield* read;
+      const result = withAnnouncement("codex", limits, announcement);
+      expect(result.windows[0]?.announcedReset?.deadline).toBe("2026-07-19T10:00:00.000Z");
+      expect(result.windows[1]).toEqual(limits.windows[1]);
+      expect(withAnnouncement("claudeAgent", limits, announcement)).toEqual(limits);
+      for (const change of [{ usedPercent: 41 }, { resetsAt: "2026-07-21T10:00:00Z" }]) {
+        const fresh = { checkedAt, windows: [{ ...window, ...change }] };
+        expect(withAnnouncement("codex", fresh, announcement)).toEqual(fresh);
+      }
+      yield* write({ ...active, deadline_utc: "2026-07-18T15:00:00Z" });
+      expect((yield* read)?.deadline).toBe("2026-07-18T15:00:00.000Z");
+      for (const value of [
+        null,
+        {},
+        { ...active, minimum_pct: 57 },
+        { ...active, missing: 1 },
+        { ...active, deadline_utc: checkedAt },
+        { ...active, deadline_utc: "broken" },
+      ]) {
+        yield* write(value);
+        expect(yield* read).toBeNull();
+      }
+      yield* write(active, "2026-07-18T09:45:00Z");
+      expect(yield* read).toBeNull();
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
   it("keeps a seat-based workspace with a zero credit cap usable while its plan windows have room", () => {
     const usageLimits = codexRateLimitsToLimits({
       checkedAt,

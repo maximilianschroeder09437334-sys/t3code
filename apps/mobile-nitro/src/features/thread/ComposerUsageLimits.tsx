@@ -5,15 +5,24 @@ import type {
   ServerProviderUsageWindow,
   ThreadId,
   UsageLimitsReport,
+  UsageResetPlan,
 } from "@t3tools/contracts";
 import {
   collectProviderUsageLimits,
   paceOf,
-  paceRemainingPercent,
+  normalRemainingPercent,
+  announcedResetAt,
+  plannedPaceRemainingPercent,
+  withCodexPlan,
   windowLeft,
 } from "@t3tools/shared/usageLimits";
 import { formatDateMinute } from "@t3tools/shared/usageFormat";
-import { formatLimitLeft, lastKnownNotice, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import {
+  announcedResetLabel,
+  formatLimitLeft,
+  lastKnownNotice,
+  limitsNotice,
+} from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
@@ -26,6 +35,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { paceTickFraction, resetLabels } from "../usage/limitLabels.ts";
+import { ANNOUNCED_RESET_COLOR, PaceTick, useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { ResetCredits } from "../usage/UsageAccountScreen.tsx";
 import { useProviderColors } from "../usage/usageColors.ts";
 import { usageProviderKind } from "../usage/usageProviders.ts";
@@ -61,7 +71,7 @@ export function ComposerUsageLimits(props: {
           picks.selection.model,
         )
       : null;
-  const now = report ? Date.parse(report.createdAt) : props.openedAt;
+  const now = Math.max(useNowMinuteMs(), props.openedAt);
   const close = (
     <Pressable onPress={props.onClose} layout={{ padding: 4 }}>
       <Icon name="xmark" size={14} color={theme.muted} />
@@ -106,6 +116,13 @@ export function ComposerUsageLimits(props: {
             <AccountLimits
               key={account.id}
               account={account}
+              plan={
+                account.instanceId
+                  ? picks.config?.settings.usageResetPlans?.[
+                      `${props.threadRef.environmentId}:${account.instanceId}`
+                    ]
+                  : undefined
+              }
               environmentId={props.threadRef.environmentId}
               now={now}
               trailing={index === 0 ? close : null}
@@ -130,6 +147,7 @@ export function ComposerUsageLimits(props: {
 
 function AccountLimits(props: {
   readonly account: Account;
+  readonly plan: UsageResetPlan | undefined;
   readonly environmentId: EnvironmentId;
   readonly now: number;
   readonly trailing: ReactNode;
@@ -182,7 +200,12 @@ function AccountLimits(props: {
         </Text>
       ) : (
         account.limits.windows.map((window) => (
-          <WindowRow key={window.id} window={window} color={color} now={now} />
+          <WindowRow
+            key={window.id}
+            window={withCodexPlan(account.driver, window, props.plan, account.limits.resetCredits)}
+            color={color}
+            now={now}
+          />
         ))
       )}
       {lastKnown ? (
@@ -233,7 +256,8 @@ function WindowRow(props: {
   const left = windowLeft(window, now);
   const remaining = left ?? 0;
 
-  const timeLeft = paceRemainingPercent(window, now);
+  const timeLeft = normalRemainingPercent(window, now);
+  const announced = announcedResetAt(window, now);
   const tick = paceTickFraction(timeLeft);
   const pace = paceOf(window, now);
   const resetsIn = resetLabels(window, now, m)?.full;
@@ -270,11 +294,28 @@ function WindowRow(props: {
             isUserInteractionEnabled={false}
           >
             <View layout={{ flex: tick }} />
-            <View layout={{ width: 2 }} style={{ background: theme.foreground, cornerRadius: 1 }} />
+            <View
+              layout={{ width: 2 }}
+              style={{
+                background: announced === null ? theme.foreground : theme.primary,
+                cornerRadius: 1,
+              }}
+            />
             <View layout={{ flex: 1 - tick }} />
           </View>
         )}
+        {announced !== null ? (
+          <PaceTick
+            timeLeft={plannedPaceRemainingPercent(window, announced, now)}
+            color={ANNOUNCED_RESET_COLOR}
+          />
+        ) : null}
       </View>
+      {announced !== null ? (
+        <Text fontSize={12} color={theme.foreground}>
+          {announcedResetLabel(announced, m)}
+        </Text>
+      ) : null}
       {pace || resetsIn ? (
         <View layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
           <Text fontSize={12} color={theme.tertiary}>

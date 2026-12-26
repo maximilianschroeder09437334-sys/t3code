@@ -21,9 +21,11 @@ import {
   showsLimitWindow,
   type LimitPace,
   paceOf,
-  paceRemainingPercent,
-  plannedPaceRemainingPercent,
-  plannedResetAt,
+  normalRemainingPercent,
+  resetMarkersFor,
+  resetTickOffset,
+  type ResetMarkers,
+  withCodexPlan,
   windowLeft,
   type ResetCreditChoice,
   resetCreditCountForWindow,
@@ -56,6 +58,7 @@ import { Button } from "../ui/button";
 import { ResetPlanner } from "./ResetPlanner";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import {
+  announcedResetLabel,
   formatLimitLeft,
   formatResetsIn,
   resetCreditChoices,
@@ -102,56 +105,57 @@ export function PaceIcon({ pace }: { readonly pace: LimitPace }) {
   );
 }
 
-/** Where a scheduled reset marks this window, or null when the plan does not reset this limit. */
-export function resetMarkerFor(
-  window: ServerProviderUsageWindow,
-  plan: UsageResetPlan | undefined,
-  credits: ServerProviderResetCredits | undefined,
-  now: number,
-): { readonly at: number; readonly percent: number; readonly label: string } | null {
-  const at = plannedResetAt(window, plan, now, credits);
-  if (at === null) return null;
-  const percent = plannedPaceRemainingPercent(window, at, now);
-  return percent === null ? null : { at, percent, label: formatResetMarkerLabel(at) };
-}
-
-/**
- * The red scheduled-reset marker: a line across the bar and a label. `below` puts the label under the
- * bar for compact rows. The parent must be `relative`.
- */
+/** Stagger the labels and keep each within the track even near either end. */
 export function ResetMarker({
-  percent,
-  label,
+  marker,
   below = false,
 }: {
-  readonly percent: number;
-  readonly label: string;
+  readonly marker: ResetMarkers;
   readonly below?: boolean;
 }) {
-  const at = Math.max(0, Math.min(100, percent));
-  const edge = at < 14 ? "start" : at > 86 ? "end" : "middle";
+  const m = useMessages();
   return (
-    <span
-      aria-hidden
-      data-testid="reset-marker"
-      className="pointer-events-none absolute inset-y-0 z-10 w-0"
-      style={{ left: `${at}%` }}
-    >
-      <span className="absolute -inset-y-1 -left-0.5 w-1 rounded-sm bg-error shadow-md ring-1 ring-background" />
-      <span
-        className={cn(
-          "absolute rounded-md bg-error px-1.5 py-0.75 text-2xs leading-none font-semibold whitespace-nowrap text-white tabular-nums",
-          below ? "top-[calc(100%+7px)]" : "bottom-[calc(100%+7px)]",
-          edge === "start"
-            ? "left-[-12px]"
-            : edge === "end"
-              ? "right-[-12px]"
-              : "left-0 -translate-x-1/2",
-        )}
-      >
-        {label}
-      </span>
-    </span>
+    <>
+      {(["planned", "announced"] as const).map((kind) => {
+        const point = marker[kind];
+        if (!point) return null;
+        const announced = kind === "announced";
+        const second = announced && marker.both;
+        const percent = point.percent;
+        const color = announced ? "bg-announced-reset text-black" : "bg-error text-white";
+        return (
+          <span
+            key={kind}
+            data-testid={announced ? "announced-reset-marker" : "reset-marker"}
+            className="pointer-events-none absolute inset-0 z-10"
+          >
+            <span
+              className={cn(
+                "absolute -inset-y-1 w-1 -translate-x-1/2 rounded-sm shadow-md ring-1 ring-background",
+                color,
+              )}
+              style={{ left: `calc(${percent}% + ${resetTickOffset(marker, kind)}px)` }}
+            />
+            <span
+              className={cn(
+                "absolute w-max max-w-full rounded-md px-1.5 py-0.75 text-2xs leading-none font-semibold whitespace-nowrap tabular-nums",
+                color,
+                below
+                  ? second
+                    ? "top-[calc(100%+27px)]"
+                    : "top-[calc(100%+7px)]"
+                  : second
+                    ? "bottom-[calc(100%+27px)]"
+                    : "bottom-[calc(100%+7px)]",
+              )}
+              style={{ left: `${percent}%`, transform: `translateX(-${percent}%)` }}
+            >
+              {announced ? announcedResetLabel(point.at, m) : formatResetMarkerLabel(point.at)}
+            </span>
+          </span>
+        );
+      })}
+    </>
   );
 }
 
@@ -222,7 +226,7 @@ function WindowBar({
   readonly color: string;
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
-  readonly marker: ReturnType<typeof resetMarkerFor>;
+  readonly marker: ReturnType<typeof resetMarkersFor>;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
@@ -230,7 +234,7 @@ function WindowBar({
   const remaining = windowLeft(window, now);
   const left = formatLimitLeft(remaining, m);
 
-  const timeLeft = paceRemainingPercent(window, now);
+  const timeLeft = normalRemainingPercent(window, now);
   const [barRef, paceMark] = usePaceMark(timeLeft);
   const resetsIn = formatResetsIn(window, now, m);
   const resetsAt =
@@ -251,7 +255,11 @@ function WindowBar({
         <div
           ref={barRef}
           role="img"
-          aria-label={summary}
+          aria-label={
+            marker?.announced
+              ? `${summary}, ${announcedResetLabel(marker.announced.at, m)}`
+              : summary
+          }
           tabIndex={0}
           className="relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         />
@@ -293,11 +301,14 @@ function WindowBar({
       {paceMark ? (
         <span
           aria-hidden
-          className="absolute inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+          className={cn(
+            "absolute inset-y-1 w-0.5 -translate-x-1/2 rounded-full",
+            marker?.announced ? "bg-normal-reset" : "bg-foreground",
+          )}
           style={paceMark.tick}
         />
       ) : null}
-      {marker ? <ResetMarker percent={marker.percent} label={marker.label} /> : null}
+      {marker ? <ResetMarker marker={marker} /> : null}
     </SharedTooltipTrigger>
   );
 }
@@ -334,9 +345,9 @@ export function LimitWindows({
       {windows
         .filter((window) => showsLimitWindow(window, now))
         .map((window) => {
-          const pace = paceOf(window, now);
+          const pace = paceOf(withCodexPlan(driver, window, plan, credits), now);
           const resetsIn = formatResetsIn(window, now, m);
-          const marker = resetMarkerFor(window, plan, credits, now);
+          const marker = resetMarkersFor(window, plan, credits, now);
           const bankedCredits = resetCreditCountForWindow(credits, window, now);
           return (
             <Fragment key={window.id}>
@@ -364,7 +375,7 @@ export function LimitWindows({
                   {formatLimitLeft(windowLeft(window, now), m)}
                 </span>
               </span>
-              <div className={cn("min-w-0", marker && "pt-6")}>
+              <div className={cn("min-w-0", marker?.both ? "pt-11" : marker && "pt-6")}>
                 <WindowBar color={color} window={window} now={now} marker={marker} />
               </div>
               <span

@@ -451,6 +451,7 @@
   "08c7ad8e62cb1049": [["names"], " reagerade med tummen ner-emoji"],
   "08cbda46f4044edb": "Inte kopplad",
   "08dc595244427f63": "Så uppskattas gränserna",
+  "2d40700d83f940ff": ["Aviserad återställning senast ", ["time"]],
   "e9e090a78e2236ad": "En uppskattning av vad det skulle kosta enligt API-priser att använda hela din gräns mellan återställningarna. Du betalar inte detta. T3 räknar ut det utifrån den användning det ser. Om du också använder Claude eller ChatGPT utanför T3, till exempel i deras appar, är den verkliga siffran högre.",
   "08dda9f2f412fd4b": ["Återställs ", ["date"], "."],
   "08e0788fad7846e5": "Inga sidochattar för tråden",

@@ -450,6 +450,7 @@
   "08c7ad8e62cb1049": [["names"], " hat mit „Daumen runter“ reagiert"],
   "08cbda46f4044edb": "Nicht zugeordnet",
   "08dc595244427f63": "Wie Limits geschätzt werden",
+  "2d40700d83f940ff": ["Reset angekündigt bis ", ["time"]],
   "e9e090a78e2236ad": "Eine Schätzung, was es zu API-Preisen kosten würde, dein volles Limit zwischen zwei Zurücksetzungen zu nutzen. Du bezahlst das nicht. T3 berechnet es aus der Nutzung, die es sieht. Wenn du Claude oder ChatGPT auch außerhalb von T3 nutzt, etwa in deren Apps, ist der tatsächliche Wert höher.",
   "08dda9f2f412fd4b": ["Wird am ", ["date"], " zurückgesetzt."],
   "08e0788fad7846e5": "Keine Nebenchats für diesen Thread",

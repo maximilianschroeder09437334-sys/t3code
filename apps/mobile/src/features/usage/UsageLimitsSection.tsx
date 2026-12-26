@@ -15,7 +15,10 @@ import {
 import {
   type ResetCreditChoice,
   paceOf,
-  paceRemainingPercent,
+  normalRemainingPercent,
+  resetMarkersFor,
+  type ResetMarkers,
+  withCodexPlan,
   resetCreditCountForWindow,
   resetCountdown,
   windowLeft,
@@ -52,7 +55,7 @@ import {
   refreshEnvironmentLimits,
 } from "./usageLimitsRefresh";
 import { ResetCreditBadge } from "./ResetCreditBadge";
-import { ResetMarker, type ResetMarkerSpec, resetMarkerFor } from "./ResetMarker";
+import { ResetMarker } from "./ResetMarker";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 
 const PACE_LABEL = {
@@ -79,14 +82,14 @@ function WindowRow(props: {
   readonly window: ServerProviderUsageWindow;
   readonly color: string | null;
   readonly now: number;
-  readonly marker?: ResetMarkerSpec | null;
+  readonly marker?: ResetMarkers | null;
   readonly credits?: number;
 }) {
   const { window, now, marker = null, credits = 0 } = props;
   const left = windowLeft(window, now);
   const remaining = left ?? 0;
 
-  const timeLeft = paceRemainingPercent(window, now);
+  const timeLeft = normalRemainingPercent(window, now);
   const tick = timeLeft;
   const pace = paceOf(window, now);
   const m = useMessages();
@@ -118,7 +121,7 @@ function WindowRow(props: {
     </View>
   );
   return (
-    <View className={marker ? "gap-1 pb-5" : "gap-1"}>
+    <View className="gap-1">
       <View className="flex-row items-baseline justify-between gap-3">
         <View className="min-w-0 shrink flex-row items-center gap-2">
           <Text className="text-sm text-foreground">{window.label}</Text>
@@ -130,6 +133,7 @@ function WindowRow(props: {
       </View>
       <View
         className="relative h-3 justify-center"
+        style={{ marginBottom: marker?.both ? 44 : marker ? 24 : 0 }}
         onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
       >
         {tickX === null ? (
@@ -155,11 +159,11 @@ function WindowRow(props: {
         )}
         {tickX !== null ? (
           <View
-            className="absolute top-px bottom-px w-0.5 rounded-full bg-foreground"
+            className={`absolute top-px bottom-px w-0.5 rounded-full ${marker?.announced ? "bg-blue-500" : "bg-foreground"}`}
             style={{ left: tickX - 1 }}
           />
         ) : null}
-        {marker ? <ResetMarker percent={marker.percent} label={marker.label} /> : null}
+        {marker ? <ResetMarker marker={marker} /> : null}
       </View>
       {pace || resetsIn ? (
         <View className="flex-row justify-between gap-3">
@@ -254,10 +258,10 @@ export function AccountLimits(props: {
             .map((window) => (
               <WindowRow
                 key={window.id}
-                window={window}
+                window={withCodexPlan(props.driver, window, props.plan, limits.resetCredits)}
                 color={color}
                 now={now}
-                marker={resetMarkerFor(window, props.plan, limits.resetCredits, now)}
+                marker={resetMarkersFor(window, props.plan, limits.resetCredits, now)}
                 credits={resetCreditCountForWindow(limits.resetCredits, window, now)}
               />
             ))}

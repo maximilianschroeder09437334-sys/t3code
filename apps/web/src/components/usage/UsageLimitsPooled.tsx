@@ -7,12 +7,17 @@ import {
   showsPoolWindow,
   formatPacePerHour,
   formatResetStamp,
+  resetMarkerTime,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
   paceRemainingPercent,
   plannedResetPace,
+  resetMarkersFor,
+  earlyResetAt,
+  normalRemainingPercent,
+  formatResetMarkerLabel,
   RESET_PACE_LABEL,
   type ResetCreditChoice,
   resetCreditCountForWindow,
@@ -50,12 +55,13 @@ import {
   ResetCreditDialog,
   ResetMarker,
   barColor,
-  resetMarkerFor,
   usePaceMark,
   useResetCredit,
   useResetPlan,
 } from "./UsageLimits";
 import {
+  announcedResetLabel,
+  CODEX_RESET_SOURCE,
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
@@ -177,8 +183,9 @@ function SegmentPopover({
   const remaining = windowLeft(window, now);
 
   const timeLeft = paceRemainingPercent(window, now);
-  const marker = resetMarkerFor(window, plan, account.limits.resetCredits, now);
-  const plannedPace = marker ? plannedResetPace(window, marker.at, now) : null;
+  const marker = resetMarkersFor(window, plan, account.limits.resetCredits, now);
+  const target = earlyResetAt(window, now, marker?.planned?.at ?? null);
+  const plannedPace = target === null ? null : plannedResetPace(window, target, now);
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
     account.environments.length > 0
@@ -241,7 +248,19 @@ function SegmentPopover({
         {timeLeft !== null ? (
           <Row label={gt`Even pace`}>{gt`${{ timeLeft }}% left by now`}</Row>
         ) : null}
-        {marker ? <Row label={gt`Planned`}>{formatResetStamp(marker.at)}</Row> : null}
+        {marker?.planned ? (
+          <Row label={gt`Planned`}>
+            {account.driver === "codex"
+              ? resetMarkerTime(marker.planned.at)
+              : formatResetStamp(marker.planned.at)}
+          </Row>
+        ) : null}
+        {marker?.announced ? (
+          <div className="flex flex-col gap-0.5">
+            <dt className="text-muted-foreground">{CODEX_RESET_SOURCE}</dt>
+            <dd className="tabular-nums">{announcedResetLabel(marker.announced.at, m)}</dd>
+          </div>
+        ) : null}
         {plannedPace ? (
           <Row label={gt`Pace`}>
             <T>
@@ -415,9 +434,9 @@ function SegmentTriggers({
   const payload: SegmentPayload = { account, window, reset, redeem, plan };
   const remaining = windowLeft(window, now);
 
-  const timeLeft = paceRemainingPercent(window, now);
+  const timeLeft = normalRemainingPercent(window, now);
   const [segmentRef, paceMark] = usePaceMark(timeLeft);
-  const marker = resetMarkerFor(window, plan, account.limits.resetCredits, now);
+  const marker = resetMarkersFor(window, plan, account.limits.resetCredits, now);
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
   const refillIn = formatResetsIn(window, now, m, "refill");
@@ -438,7 +457,8 @@ function SegmentTriggers({
           },
         )}`
       : null,
-    marker ? `${marker.label.toLowerCase()} planned` : null,
+    marker?.planned ? formatResetMarkerLabel(marker.planned.at) : null,
+    marker?.announced ? announcedResetLabel(marker.announced.at, m) : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -465,7 +485,7 @@ function SegmentTriggers({
             className={cn(
               "relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8",
               // Room above the bar for the marker's label.
-              marker && "mt-6",
+              marker?.both ? "mt-11" : marker && "mt-6",
             )}
           />
         }
@@ -495,11 +515,14 @@ function SegmentTriggers({
         {paceMark ? (
           <span
             aria-hidden
-            className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+            className={cn(
+              "absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full",
+              marker?.announced ? "bg-normal-reset" : "bg-foreground",
+            )}
             style={paceMark.tick}
           />
         ) : null}
-        {marker ? <ResetMarker percent={marker.percent} label={marker.label} /> : null}
+        {marker ? <ResetMarker marker={marker} /> : null}
         <span
           aria-hidden
           className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden"

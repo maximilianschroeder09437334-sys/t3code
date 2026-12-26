@@ -447,6 +447,7 @@
   "08c7ad8e62cb1049": [["names"], " reacted with thumbs down emoji"],
   "08cbda46f4044edb": "Not bound",
   "08dc595244427f63": "How limits are estimated",
+  "2d40700d83f940ff": ["Announced reset, by ", ["time"]],
   "e9e090a78e2236ad": "An estimate of what using your full limit between resets would cost at API prices. You do not pay this. T3 works it out from the use it sees. If you also use Claude or ChatGPT outside T3, such as in their apps, the real figure is higher.",
   "08dda9f2f412fd4b": ["Resets ", ["date"], "."],
   "08e0788fad7846e5": "No side chats for this thread",

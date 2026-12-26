@@ -37,9 +37,19 @@ import {
   diffServerSettingsWire,
   encodeSparseServerSettings,
 } from "./settings.ts";
-import { type UsageLimitSourceSnapshot, UsageLimitSourceSnapshots } from "./providerUsageLimits.ts";
+import {
+  ServerProviderUsageWindow,
+  type UsageLimitSourceSnapshot,
+  UsageLimitSourceSnapshots,
+} from "./providerUsageLimits.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 
+const { announcedReset: _announcement, ...legacyWindowFields } = ServerProviderUsageWindow.fields;
+const legacyWindow = Schema.Struct(legacyWindowFields);
+const encodeWindow = Schema.encodeSync(ServerProviderUsageWindow);
+const decodeWindow = Schema.decodeSync(ServerProviderUsageWindow);
+const encodeLegacyWindow = Schema.encodeSync(legacyWindow);
+const decodeLegacyWindow = Schema.decodeSync(legacyWindow);
 const decodeServerProvider = Schema.decodeUnknownSync(ServerProvider);
 const decodeServerProviders = Schema.decodeUnknownSync(ServerProviders);
 const decodeUsageLimitSourceSnapshots = Schema.decodeSync(UsageLimitSourceSnapshots);
@@ -95,6 +105,21 @@ describe("provider status deltas", () => {
     expect(applyServerProviderDeltas(previous, received)).toEqual(next);
     // Without the provider the delta builds on, its lists are unknown.
     expect(applyServerProviderDeltas([], received)).toEqual([claude]);
+  });
+
+  it("keeps the measured window across old and new announcement codecs", () => {
+    const window = { id: "primary", kind: "weekly", label: "Weekly", usedPercent: 43 } as const;
+    const current = {
+      ...window,
+      announcedReset: {
+        deadline: "2026-04-10T01:00:00.000Z",
+        validUntil: "2026-04-10T00:15:00.000Z",
+      },
+    };
+    const wire = encodeWindow(current);
+    expect(decodeWindow(wire)).toEqual(current);
+    expect(decodeLegacyWindow(wire)).toEqual(window);
+    expect(decodeWindow(encodeLegacyWindow(window))).toEqual(window);
   });
 
   it("extracts, round-trips, and reapplies provider and usage-limit check stamps", () => {

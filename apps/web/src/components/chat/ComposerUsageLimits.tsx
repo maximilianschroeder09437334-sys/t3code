@@ -1,5 +1,6 @@
 import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { lastKnownNotice, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
@@ -167,7 +168,7 @@ function UsageLimitsBannerBody({
 }) {
   const messages = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const now = Date.parse(report.createdAt);
+  const now = Math.max(Date.parse(`${useNowMinute()}Z`), Date.parse(report.createdAt));
   return (
     <ComposerBanner.Scroll>
       <ComposerBanner.Body className="flex flex-col gap-2 pt-1 pb-1.5 pe-2">

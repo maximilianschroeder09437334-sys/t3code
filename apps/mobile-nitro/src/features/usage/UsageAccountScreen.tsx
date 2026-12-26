@@ -13,11 +13,14 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   paceRemainingPercent,
+  announcedResetAt,
   type ResetCreditChoice,
   windowLeft,
 } from "@t3tools/shared/usageLimits";
 import { formatDateMinute } from "@t3tools/shared/usageFormat";
 import {
+  announcedResetLabel,
+  CODEX_RESET_SOURCE,
   formatLimitLeft,
   lastKnownNotice,
   resetCreditChoices,
@@ -205,6 +208,7 @@ export function UsageAccountScreen() {
           formatDateMinute(at, undefined, true, locale),
         )
       : null;
+  const announced = window ? announcedResetAt(window, now) : null;
   const evenPace = window ? paceRemainingPercent(window, now) : null;
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
 
@@ -264,6 +268,11 @@ export function UsageAccountScreen() {
                     }),
                   }}`,
                 )}
+              </Text>
+            ) : null}
+            {announced !== null ? (
+              <Text fontSize={14} color={theme.secondary}>
+                {`${announcedResetLabel(announced, m)} · ${CODEX_RESET_SOURCE}`}
               </Text>
             ) : null}
             {evenPace === null ? null : (

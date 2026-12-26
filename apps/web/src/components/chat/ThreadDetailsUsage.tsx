@@ -10,6 +10,7 @@ import {
   type LimitPace,
   type LimitPoolMember,
   type LimitPoolWindow,
+  withCodexPlan,
   paceOf,
   paceRemainingPercent,
   windowLeft,
@@ -41,6 +42,7 @@ import { formatDayAwareTimestamp, formatUpcomingTimestamp } from "../../timestam
 import { providerClients } from "../settings/providerDriverMeta";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useAccountResetPlan } from "../usage/UsageLimits";
 import { UsageBudget } from "../usage/UsageBudget";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
@@ -135,8 +137,15 @@ export function ThreadDetailsUsage({
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
   const notice = limits && limitsNotice(limits, m);
+  const plan = useAccountResetPlan(environmentId, `${environmentId}:${providerInstanceId}`);
   const windows =
-    resolved?.kind === "pool" ? resolved.windows : notice ? [] : (limits?.windows ?? []);
+    resolved?.kind === "pool"
+      ? resolved.windows
+      : notice
+        ? []
+        : (limits?.windows ?? []).map((window) =>
+            withCodexPlan(provider?.driver ?? "", window, plan, limits?.resetCredits),
+          );
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const shownLimits =
     resolved?.kind === "pool"

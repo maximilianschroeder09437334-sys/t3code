@@ -8,6 +8,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   canPlanResetAt,
+  resetMarkersFor,
+  resetTickOffset,
+  paceRemainingPercent,
+  withCodexPlan,
+  collectLimitPools,
   formatResetMarkerLabel,
   formatResetStamp,
   hasActiveSessionLimit,
@@ -65,6 +70,60 @@ const credits = {
 };
 
 describe("pace to the reset", () => {
+  it("paces to the earliest reset without moving the normal or planned tick", () => {
+    const plan = { plannedAt: iso(now + 24 * HOUR) };
+    const window = withCodexPlan(
+      "codex",
+      {
+        ...weekly,
+        announcedReset: {
+          deadline: iso(now + 8 * HOUR),
+          validUntil: iso(now + HOUR),
+        },
+      },
+      plan,
+      undefined,
+    );
+    const markers = resetMarkersFor(window, plan, undefined, now);
+    expect(markers?.planned?.percent).toBe(25);
+    expect(markers?.announced?.percent).toBe(10);
+    expect(markers?.normalPercent).toBe(57);
+    expect(paceRemainingPercent(window, now)).toBe(10);
+    expect(paceRemainingPercent(window, now + HOUR)).toBe(24);
+    expect(paceRemainingPercent(window, now + 24 * HOUR)).toBe(43);
+    const moved = {
+      ...window,
+      announcedReset: { deadline: iso(now + 48 * HOUR), validUntil: iso(now + HOUR) },
+    };
+    expect(paceRemainingPercent(moved, now)).toBe(25);
+    expect(resetMarkersFor(window, plan, undefined, now + HOUR)?.announced).toBeNull();
+    const tied = resetMarkersFor(
+      { ...window, announcedReset: { deadline: plan.plannedAt, validUntil: iso(now + HOUR) } },
+      plan,
+      undefined,
+      now,
+    )!;
+    expect(resetTickOffset(tied, "announced")).not.toBe(resetTickOffset(tied, "planned"));
+    expect(paceRemainingPercent(withCodexPlan("claudeAgent", weekly, plan, undefined), now)).toBe(
+      57,
+    );
+    const account: LimitAccount = {
+      key: "test",
+      driver: ProviderDriverKind.make("codex"),
+      displayName: null,
+      email: undefined,
+      plan: undefined,
+      environments: [],
+      sourceLabel: null,
+      accentColor: undefined,
+      redeem: null,
+      limits: { checkedAt: iso(now), windows: [window] },
+    };
+    const pool = collectLimitPools([account], now)[0]!.windows[0]!;
+    expect(pool.paceRemainingPercent).toBe(10);
+    expect(pool.remainingPercent).toBe(45);
+    expect(pool.resets[0]?.at).toBe(Date.parse(weekly.resetsAt!));
+  });
   it("is the remaining percent over the hours until the reset", () => {
     expect(pacePerHour(45, 37.5)).toBeCloseTo(1.2, 5);
     expect(pacePerHour(0, 10)).toBe(0);
@@ -133,7 +192,7 @@ describe.each([
   it("labels the marker with the weekday and time", () => {
     const at = Date.parse("2026-12-08T09:00:00Z");
     expect(formatResetStamp(at, "UTC")).toBe("Tue 8 Dec 09:00");
-    expect(formatResetMarkerLabel(at, "UTC")).toBe("Reset Tue 09:00");
+    expect(formatResetMarkerLabel(at, "UTC")).toBe("Reset Tue 9:00 AM");
   });
 });
 

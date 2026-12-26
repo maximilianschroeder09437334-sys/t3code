@@ -3,10 +3,12 @@ import {
   canPlanResetAt,
   formatPacePerHour,
   formatResetStamp,
+  resetMarkerTime,
   type LimitAccount,
   midwayResetAt,
   plannedResetAt,
   plannedResetPace,
+  earlyResetAt,
   RESET_PACE_LABEL,
   RESET_PACE_MEANING,
   RESET_PLAN_PRESET_HOURS,
@@ -15,7 +17,7 @@ import {
   resetPlanTargetWindow,
   usableResetCredits,
 } from "@t3tools/shared/usageLimits";
-import { resetCreditsNote } from "@t3tools/shared/usageLimitsCopy";
+import { announcedResetLabel, resetCreditsNote } from "@t3tools/shared/usageLimitsCopy";
 import { providerClients } from "../settings/providerDriverMeta";
 import { useId, useState } from "react";
 
@@ -84,8 +86,14 @@ function ResetPlannerBody({
   const target = usable ? resetPlanTargetWindow(usable, creditId, windows) : null;
   const planWindow = resetPlanTargetWindow(credits, plan?.creditId, windows);
   const plannedAt = planWindow ? plannedResetAt(planWindow, plan, now, credits) : null;
-  const pace =
-    planWindow && plannedAt !== null ? plannedResetPace(planWindow, plannedAt, now) : null;
+  const planLabel =
+    plannedAt === null
+      ? ""
+      : account.driver === "codex"
+        ? resetMarkerTime(plannedAt)
+        : formatResetStamp(plannedAt);
+  const targetAt = planWindow ? earlyResetAt(planWindow, now, plannedAt) : null;
+  const pace = planWindow && targetAt !== null ? plannedResetPace(planWindow, targetAt, now) : null;
   const note = resetCreditsNote(credits, m);
   if (!usable && !note && plannedAt === null) return null;
   const expiresAt = resetCreditExpiryMs(usable, creditId);
@@ -122,8 +130,14 @@ function ResetPlannerBody({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="tabular-nums">
             <T>
-              Reset planned <Var>{formatResetStamp(plannedAt)}</Var>
+              Reset planned <Var>{planLabel}</Var>
             </T>
+            {targetAt !== null && targetAt !== plannedAt ? (
+              <>
+                <br />
+                {announcedResetLabel(targetAt, m)}
+              </>
+            ) : null}
             {pace
               ? gt` · ${{ pacePerHour: formatPacePerHour(pace.ratePerHour) }} to the reset`
               : ""}

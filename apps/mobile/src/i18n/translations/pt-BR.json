@@ -454,6 +454,7 @@
   "08c7ad8e62cb1049": [["names"], " reagiu com o emoji de polegar para baixo"],
   "08cbda46f4044edb": "Não vinculado",
   "08dc595244427f63": "Como os limites são estimados",
+  "2d40700d83f940ff": ["Redefinição anunciada até ", ["time"]],
   "e9e090a78e2236ad": "Uma estimativa de quanto custaria, a preços de API, usar todo o seu limite entre as redefinições. Você não paga esse valor. O T3 calcula isso com base no uso que ele vê. Se você também usa o Claude ou o ChatGPT fora do T3, como nos apps deles, o valor real é maior.",
   "08dda9f2f412fd4b": ["Redefine ", ["date"], "."],
   "08e0788fad7846e5": "Nenhum chat lateral nesta thread",

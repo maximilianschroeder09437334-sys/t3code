@@ -296,6 +296,7 @@ export type LimitPresentations = ReadonlyMap<
     readonly serverConfig: {
       readonly providers: readonly ServerProvider[];
       readonly usageLimitSources?: UsageLimitSourceSnapshots | undefined;
+      readonly settings?: Pick<ServerSettings, "usageResetPlans"> | undefined;
     } | null;
   }
 >;
@@ -600,7 +601,22 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       }
     }
   }
-  return [...accounts.values()];
+  return [...accounts.values()].map((account) => {
+    if (account.driver !== "codex" || !account.redeem) return account;
+    const plan = presentations.get(account.redeem.environmentId)?.serverConfig?.settings
+      ?.usageResetPlans?.[account.key];
+    if (!plan) return account;
+    const limits = account.limits;
+    return {
+      ...account,
+      limits: {
+        ...limits,
+        windows: limits.windows.map((window) =>
+          withCodexPlan(account.driver, window, plan, limits.resetCredits),
+        ),
+      },
+    };
+  });
 }
 
 /** Hub accounts whose read failed and that no other report shows as a row, with their names. */
@@ -1009,7 +1025,7 @@ export function windowLeft(
   return hasReset(window, now) ? null : remainingPercent(window);
 }
 
-export function elapsedShare(window: ServerProviderUsageWindow, now: number): number | null {
+function normalElapsedShare(window: ServerProviderUsageWindow, now: number): number | null {
   const resetsAt = resetMillis(window);
   if (resetsAt === null || resetsAt <= now || window.windowDurationMins === undefined) return null;
   const length = window.windowDurationMins * MINUTE;
@@ -1017,7 +1033,92 @@ export function elapsedShare(window: ServerProviderUsageWindow, now: number): nu
   return Math.max(0, Math.min(1, (length - (resetsAt - now)) / length));
 }
 
-// The remaining view places even pace at time remaining.
+// The blue tick always shows the measured window, even while the pace verdict targets an earlier reset.
+export function normalRemainingPercent(window: ServerProviderUsageWindow, now: number) {
+  const elapsed = normalElapsedShare(window, now);
+  return elapsed === null ? null : Math.round((1 - elapsed) * 100);
+}
+
+type PaceWindow = ServerProviderUsageWindow & { readonly pacePlannedAt?: number };
+
+export function withCodexPlan(
+  driver: string,
+  window: ServerProviderUsageWindow,
+  plan: UsageResetPlan | undefined,
+  credits: ServerProviderResetCredits | undefined,
+): PaceWindow {
+  if (driver !== "codex" || !plan) return window;
+  const at = plannedResetAt(window, plan, Number.NEGATIVE_INFINITY, credits);
+  return at === null ? window : { ...window, pacePlannedAt: at };
+}
+
+export function announcedResetAt(window: ServerProviderUsageWindow, now: number) {
+  const announcement = window.announcedReset;
+  if (!announcement || window.kind !== "weekly" || !(now < Date.parse(announcement.validUntil)))
+    return null;
+  const deadline = Date.parse(announcement.deadline);
+  const end = resetMillis(window);
+  return end !== null && now < deadline && deadline <= end ? deadline : null;
+}
+
+export function earlyResetAt(
+  window: PaceWindow,
+  now: number,
+  planned: number | null = window.pacePlannedAt ?? null,
+) {
+  const announced = announcedResetAt(window, now);
+  if (planned === null || planned <= now) return announced;
+  return announced === null ? planned : Math.min(planned, announced);
+}
+
+export function elapsedShare(window: PaceWindow, now: number): number | null {
+  const early = earlyResetAt(window, now);
+  return early === null ? normalElapsedShare(window, now) : plannedElapsedShare(window, early, now);
+}
+
+export function resetMarkersFor(
+  window: ServerProviderUsageWindow,
+  plan: UsageResetPlan | undefined,
+  credits: ServerProviderResetCredits | undefined,
+  now: number,
+) {
+  const normalPercent = normalRemainingPercent(window, now);
+  if (normalPercent === null) return null;
+  const marker = (at: number | null) => {
+    if (at === null) return null;
+    const percent = plannedPaceRemainingPercent(window, at, now);
+    return percent === null ? null : { at, percent };
+  };
+  const planned = marker(plannedResetAt(window, plan, now, credits));
+  const announced = marker(announcedResetAt(window, now));
+  return planned || announced
+    ? { planned, announced, normalPercent, both: !!planned && !!announced }
+    : null;
+}
+
+export type ResetMarkers = NonNullable<ReturnType<typeof resetMarkersFor>>;
+
+/** Separate coincident ticks, leaving the measured reset in place. */
+export function resetTickOffset(markers: ResetMarkers, kind: "planned" | "announced") {
+  const { planned, announced, normalPercent } = markers;
+  const point = markers[kind];
+  if (!point) return 0;
+  const direction = normalPercent < 10 ? 1 : -1;
+  const nearNormal = normalPercent - point.percent < 3;
+  if (planned && announced && Math.abs(planned.percent - announced.percent) < 3) {
+    const bothNear = normalPercent - Math.max(planned.percent, announced.percent) < 3;
+    const earlier = announced.percent <= planned.percent ? "announced" : "planned";
+    if (bothNear) {
+      const farther = direction < 0 ? kind === earlier : kind !== earlier;
+      return direction * (farther ? 14 : 7);
+    }
+    const nearStart = Math.min(planned.percent, announced.percent) < 5;
+    if (nearStart) return kind === earlier ? 0 : 7;
+    return kind === earlier ? -7 : 0;
+  }
+  return nearNormal ? direction * 7 : 0;
+}
+
 export function paceRemainingPercent(
   window: ServerProviderUsageWindow,
   now: number,
@@ -1259,10 +1360,21 @@ export function formatResetStamp(atMs: number, timeZone?: string): string {
   return `${value("weekday")} ${value("day")} ${value("month")} ${value("hour")}:${value("minute")}`;
 }
 
-/** The short label on the bar's reset marker: "Reset Tue 09:00". */
+export function resetMarkerTime(atMs: number, timeZone?: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    ...(timeZone ? { timeZone } : {}),
+  })
+    .format(DateTime.toDateUtc(DateTime.makeUnsafe(atMs)))
+    .replace(",", "")
+    .replaceAll("\u202f", " ");
+}
+
 export function formatResetMarkerLabel(atMs: number, timeZone?: string): string {
-  const [weekday = "", , , time = ""] = formatResetStamp(atMs, timeZone).split(" ");
-  return `Reset ${weekday} ${time}`;
+  return `Reset ${resetMarkerTime(atMs, timeZone)}`;
 }
 
 type CreditWindow = Pick<ServerProviderUsageWindow, "id" | "kind" | "label">;

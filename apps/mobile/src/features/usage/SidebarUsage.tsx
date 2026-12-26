@@ -7,7 +7,8 @@ import {
   hasActiveSessionLimit,
   isStaleReading,
   type LimitPoolWindow,
-  paceRemainingPercent,
+  normalRemainingPercent,
+  resetMarkersFor,
   poolWindowResetCredits,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, formatLimitPercent } from "@t3tools/shared/usageLimitsCopy";
@@ -17,7 +18,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { environmentPresentations } from "../../state/presentation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { ResetCreditBadge } from "./ResetCreditBadge";
-import { ResetMarker, resetMarkerFor } from "./ResetMarker";
+import { ResetMarker } from "./ResetMarker";
 import { useAccountResetPlan } from "./useAccountResetPlan";
 import { useGT, useMessages } from "gt-react-native";
 
@@ -32,16 +33,16 @@ function BarWithMarker(props: {
   const marker =
     props.member === undefined
       ? null
-      : resetMarkerFor(
+      : resetMarkersFor(
           props.member.window,
           plan,
           props.member.account.limits.resetCredits,
           props.now,
         );
   return (
-    <View className={marker ? "relative mb-5" : "relative"}>
+    <View className={marker?.both ? "relative mb-12" : marker ? "relative mb-6" : "relative"}>
       {props.children}
-      {marker ? <ResetMarker percent={marker.percent} label={marker.label} /> : null}
+      {marker ? <ResetMarker marker={marker} /> : null}
     </View>
   );
 }
@@ -82,7 +83,9 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
             ),
         );
         const pace =
-          window.members.length === 1 ? paceRemainingPercent(window.members[0]!.window, now) : null;
+          window.members.length === 1
+            ? normalRemainingPercent(window.members[0]!.window, now)
+            : null;
         return (
           <View key={`${driver}:${window.kind}:${window.id}`} className="gap-1">
             <View className="flex-row justify-between gap-2">

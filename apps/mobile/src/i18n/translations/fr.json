@@ -455,6 +455,7 @@
   "08c7ad8e62cb1049": [["names"], " a réagi avec l’emoji pouce baissé"],
   "08cbda46f4044edb": "Non lié",
   "08dc595244427f63": "Comment les limites sont estimées",
+  "2d40700d83f940ff": ["Réinitialisation annoncée d’ici ", ["time"]],
   "e9e090a78e2236ad": "Une estimation de ce que coûterait, au tarif de l'API, l'utilisation de toute votre limite entre deux réinitialisations. Vous ne payez pas ce montant. T3 le calcule à partir de l'utilisation qu'il voit. Si vous utilisez aussi Claude ou ChatGPT en dehors de T3, par exemple dans leurs applications, le chiffre réel est plus élevé.",
   "08dda9f2f412fd4b": ["Réinitialisation le ", ["date"], "."],
   "08e0788fad7846e5": "Aucune discussion annexe pour ce fil",

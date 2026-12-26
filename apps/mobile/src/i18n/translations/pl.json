@@ -465,6 +465,7 @@
   "08c7ad8e62cb1049": [["names"], " zareagował emoji kciuka w dół"],
   "08cbda46f4044edb": "Niepowiązane",
   "08dc595244427f63": "Jak szacowane są limity",
+  "2d40700d83f940ff": ["Zapowiedziany reset do ", ["time"]],
   "e9e090a78e2236ad": "Szacunek, ile kosztowałoby według cen API wykorzystanie pełnego limitu między resetami. Nie płacisz tej kwoty. T3 oblicza ją na podstawie użycia, które widzi. Jeśli korzystasz z Claude lub ChatGPT także poza T3, na przykład w ich aplikacjach, rzeczywista kwota jest wyższa.",
   "08dda9f2f412fd4b": ["Resetuje ", ["date"], "."],
   "08e0788fad7846e5": "Brak czatów bocznych w tym wątku",

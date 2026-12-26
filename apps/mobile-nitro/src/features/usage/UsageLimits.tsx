@@ -8,7 +8,9 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
-  paceRemainingPercent,
+  normalRemainingPercent,
+  announcedResetAt,
+  plannedPaceRemainingPercent,
   type LimitAccount,
   type LimitPool,
   type LimitPoolWindow,
@@ -17,6 +19,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatDateMinute } from "@t3tools/shared/usageFormat";
 import {
+  announcedResetLabel,
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
@@ -136,10 +139,14 @@ function AccountChip(props: { readonly email: string }) {
   );
 }
 
+export const ANNOUNCED_RESET_COLOR = "#ff8904";
 const FILL = { position: "absolute", top: 0, bottom: 0, left: 0, right: 0 } as const;
 
 /** Where the window would be at an even burn rate, with a card-colored gap so it reads on any fill. */
-function PaceTick(props: { readonly timeLeft: number | null }) {
+export function PaceTick(props: {
+  readonly timeLeft: number | null;
+  readonly color?: string | undefined;
+}) {
   const theme = useTheme();
   const fraction = paceTickFraction(props.timeLeft);
   if (fraction === null) return null;
@@ -152,7 +159,7 @@ function PaceTick(props: { readonly timeLeft: number | null }) {
       >
         <View
           layout={{ width: 2, flex: 1 }}
-          style={{ background: theme.foreground, cornerRadius: 1 }}
+          style={{ background: props.color ?? theme.foreground, cornerRadius: 1 }}
         />
       </View>
       {fraction < 1 ? <View layout={{ flex: 1 - fraction }} /> : null}
@@ -201,6 +208,7 @@ function PoolWindowRow(props: {
     });
 
   const single = pool.columns.length === 1 ? pool.members[0] : undefined;
+  const announced = single ? announcedResetAt(single.window, now) : null;
   const resetDetail = refill ?? (single && resetLabels(single.window, now, m)?.full);
   const summary = (
     <View layout={{ gap: 6 }}>
@@ -233,7 +241,8 @@ function PoolWindowRow(props: {
           const color = normalizeProviderAccentColor(account.accentColor) ?? props.color;
           const refillPercent =
             window.resetsAt && left !== null ? Math.min(100 - remaining, member.refillPercent) : 0;
-          const timeLeft = paceRemainingPercent(window, now);
+          const timeLeft = normalRemainingPercent(window, now);
+          const deadline = announcedResetAt(window, now);
           const fill = (
             <>
               {remaining > 0 ? (
@@ -258,7 +267,13 @@ function PoolWindowRow(props: {
                   }
                 </View>
               ) : null}
-              <PaceTick timeLeft={timeLeft} />
+              <PaceTick timeLeft={timeLeft} color={deadline === null ? undefined : theme.primary} />
+              {deadline !== null ? (
+                <PaceTick
+                  timeLeft={plannedPaceRemainingPercent(window, deadline, now)}
+                  color={ANNOUNCED_RESET_COLOR}
+                />
+              ) : null}
             </>
           );
           if (single) {
@@ -292,6 +307,11 @@ function PoolWindowRow(props: {
           );
         })}
       </View>
+      {announced !== null ? (
+        <Text fontSize={12} color={theme.foreground}>
+          {announcedResetLabel(announced, m)}
+        </Text>
+      ) : null}
       {resetDetail || pool.pace ? (
         <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {refill === null ? null : (

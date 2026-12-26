@@ -8,6 +8,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { UsageBudget } from "../usage/UsageBudget";
 import { AccountLimits, ResetCredits } from "../usage/UsageLimitsSection";
+import { useNowMinuteMs } from "../../lib/clock";
 import { useAccountResetPlan } from "../usage/useAccountResetPlan";
 
 type ReportAccount = UsageLimitsReport["accounts"][number];
@@ -85,7 +86,7 @@ export function ComposerUsageLimits({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const now = Date.parse(report.createdAt);
+  const now = Math.max(useNowMinuteMs(), Date.parse(report.createdAt));
   const close = (
     <Pressable
       accessibilityLabel={gt`Dismiss usage limits`}

@@ -12,7 +12,8 @@ import {
   displayLimitWindows,
   isStaleReading,
   type LimitPoolWindow,
-  paceRemainingPercent,
+  normalRemainingPercent,
+  resetMarkersFor,
   poolWindowResetCredits,
   showsPoolWindow,
 } from "@t3tools/shared/usageLimits";
@@ -20,7 +21,7 @@ import { formatDuration, formatLimitPercent } from "@t3tools/shared/usageLimitsC
 import { environmentPresentations } from "../../state/presentation";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
-import { ResetMarker, resetMarkerFor, useAccountResetPlan } from "../usage/UsageLimits";
+import { ResetMarker, useAccountResetPlan } from "../usage/UsageLimits";
 
 const TONES = {
   sidebar: {
@@ -56,21 +57,21 @@ function UsageRow({
   const reset = window.resets[0]?.at;
   const credits = poolWindowResetCredits(window, now);
   const single = window.members.length === 1 ? window.members[0]! : null;
-  const pace = single ? paceRemainingPercent(single.window, now) : null;
+  const pace = single ? normalRemainingPercent(single.window, now) : null;
   // The same plan and credits the Usage page reads, so the marker and count match there.
   const plan = useAccountResetPlan(
     single?.account.redeem?.environmentId,
     single?.account.key ?? "",
   );
   const marker = single
-    ? resetMarkerFor(single.window, plan, single.account.limits.resetCredits, now)
+    ? resetMarkersFor(single.window, plan, single.account.limits.resetCredits, now)
     : null;
   const driverName = driver === "codex" ? "Codex" : driver === "claudeAgent" ? "Claude" : driver;
   // "Weekly · Fable" reads "Fable Weekly".
   const [base, scope] = window.label.split(" · ", 2);
   const label = `${driverName} ${scope ? `${scope} ${base}` : window.label}`;
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1", marker && "pb-5")}>
+    <div className={cn("flex min-w-0 flex-col gap-1", marker?.both ? "pb-11" : marker && "pb-6")}>
       {/* A label too long to share the line keeps its full text; the reset and percent drop below. */}
       <div className="flex flex-wrap justify-between gap-x-2 text-xs">
         <span className="flex min-w-0 items-center gap-1.5">
@@ -106,12 +107,15 @@ function UsageRow({
           />
           {pace === null ? null : (
             <div
-              className="absolute inset-y-0 w-0.5 bg-primary"
+              className={cn(
+                "absolute inset-y-0 w-0.5",
+                marker?.announced ? "bg-normal-reset" : "bg-primary",
+              )}
               style={{ left: `${Math.max(0, Math.min(99, pace))}%` }}
             />
           )}
         </div>
-        {marker ? <ResetMarker percent={marker.percent} label={marker.label} below /> : null}
+        {marker ? <ResetMarker marker={marker} below /> : null}
       </div>
     </div>
   );

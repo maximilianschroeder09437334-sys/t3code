@@ -19,6 +19,10 @@ export const ServerProviderUsageWindow = Schema.Struct({
   providerIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
   resetsAt: Schema.optional(IsoDateTime),
+  /** Latest announced refill time and expiry of the host's local observation. Never a credit. */
+  announcedReset: Schema.optionalKey(
+    Schema.Struct({ deadline: IsoDateTime, validUntil: IsoDateTime }),
+  ),
   windowDurationMins: Schema.optional(NonNegativeInt),
   /**
    * When this window was last read, set when a sparse update kept it from an earlier reading.

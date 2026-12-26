@@ -19,10 +19,17 @@ import {
   providersWithLimits,
   type ResetCreditChoice,
   resetCountdown,
+  resetMarkerTime,
   unshownFailedHubAccounts,
   windowReadAt,
   withoutExpiredResetCredits,
 } from "./usageLimits.ts";
+
+export const CODEX_RESET_SOURCE = "codex-resets.com";
+
+export function announcedResetLabel(at: number, resolve: M = mSource) {
+  return resolve(msg`Announced reset, by ${{ time: resetMarkerTime(at) }}`);
+}
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

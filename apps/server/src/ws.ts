@@ -12,6 +12,7 @@ import {
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { announceProviders, announceSources } from "./usage/CodexResetAnnouncement.ts";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 import {
   KEYBINDINGS_DEFAULTS_DIGEST,
@@ -2387,13 +2388,14 @@ export const layerServerConfigWsRpc = (options: {
             keybindingsConfig: loadOptions.omitKeybindings
               ? Effect.succeed({ keybindings: [], issues: [] })
               : keybindings.loadConfigState,
-            currentProviders: canManageProviders
+            currentProviders: (canManageProviders
               ? Effect.zipWith(
                   providerRegistry.getProviders,
                   mcpSessions.startupFailures,
                   withMcpFailures,
                 )
-              : providerRegistry.getProviders,
+              : providerRegistry.getProviders
+            ).pipe(Effect.flatMap(announceProviders)),
             currentSettings: serverSettings.getSettings,
             environment: serverEnvironment.getDescriptor,
             auth: serverAuth.getDescriptor(),
@@ -2665,6 +2667,7 @@ export const layerServerConfigWsRpc = (options: {
             if (input.omitProviders === true && (instanceId === undefined || cwd === undefined)) {
               return { providers: [] };
             }
+            providers = yield* announceProviders(providers);
             if (input.workspaceSnapshotsOnDemand !== true) return { providers };
             const commandProviders =
               input.usageLimitsCommand === true
@@ -2798,6 +2801,7 @@ export const layerServerConfigWsRpc = (options: {
                       )
                     : Effect.succeed(commandProviders),
                 ),
+                Stream.mapEffect(announceProviders),
                 // Compare initial paired values with the snapshot; blindly dropping them loses changes between snapshot and subscription.
                 (updates) => Stream.concat(rpcInitialItems([serverConfig.providers]), updates),
                 Stream.changesWith((previous, next) => sameJsonValue(previous, next)),
@@ -2823,6 +2827,7 @@ export const layerServerConfigWsRpc = (options: {
               const usageLimitSourceUpdates =
                 input.usageLimitSources === true
                   ? usageLimitSources.streamChanges.pipe(
+                      Stream.mapEffect(announceSources),
                       Stream.map((sources) => ({
                         version: 1 as const,
                         type: "usageLimitSourcesUpdated" as const,
