@@ -521,7 +521,7 @@ describe("mobile SQLite environment cache store", () => {
       expect(shell.threads.map((thread) => thread.pullRequests)).toEqual([undefined, undefined]);
       const links = yield* Effect.forkChild(shell.loadPullRequests!);
       yield* TestClock.adjust("1 millis");
-      expect([...(yield* Fiber.join(links))]).toEqual([[THREAD_ID, [link]]]);
+      expect([...(yield* Fiber.join(links)).linksByThreadId]).toEqual([[THREAD_ID, [link]]]);
     }),
   );
 

@@ -451,6 +451,46 @@ describe("Spec: Environment Shell Synchronization", () => {
     },
   );
 
+  it.effect("refreshes a resumed cache when its deferred links prove incomplete", () =>
+    Effect.gen(function* () {
+      const box = Shell.box("env-incomplete-links");
+      const release = yield* Deferred.make<void>();
+      yield* Story.make({
+        name: "shell-cache-incomplete-links",
+        hosts: [box],
+        seedStorage: (storage) => {
+          storage.shellCache.set(box.environmentId, {
+            ...v2ShellSnapshot,
+            snapshotSequence: CACHED_SEQUENCE,
+            origin: RECENT_ORIGIN,
+            loadPullRequests: Deferred.await(release).pipe(
+              Effect.as({ linksByThreadId: new Map(), incomplete: true }),
+            ),
+          });
+        },
+      })(
+        Shell.setClock(NOW),
+        Shell.open(box, { http: "snapshot" }),
+        Shell.acceptSub(box, {
+          match: { afterSequence: CACHED_SEQUENCE, httpSnapshotFallback: true },
+        }),
+        Shell.push(box, Shell.synced()),
+        Shell.expectLive(box, { sequence: CACHED_SEQUENCE }),
+        Shell.expectCounts(box, { http: 0 }),
+        Story.do("finish cached link decode", () =>
+          Deferred.succeed(release, undefined).pipe(Effect.asVoid),
+        ),
+        Shell.acceptSub(box, {
+          match: { afterSequence: HTTP_SEQUENCE },
+          without: ["httpSnapshotFallback"],
+        }),
+        Shell.push(box, Shell.synced()),
+        Shell.expectLive(box, { sequence: HTTP_SEQUENCE }),
+        Shell.expectCounts(box, { http: 1 }),
+      );
+    }),
+  );
+
   it.effect("guards socket-confirmed rows from late deferred HTTP PR link fills", () => {
     const relay = Shell.familyBox("env-pr-race");
     return Story.make({

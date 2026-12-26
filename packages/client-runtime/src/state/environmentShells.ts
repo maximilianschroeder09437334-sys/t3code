@@ -831,8 +831,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     const arrivedIds = new Set(source.threads.map((thread) => thread.id));
     pendingLinkRows = new Set(applied.threads.filter((thread) => arrivedIds.has(thread.id)));
     activeFill = yield* source.loadPullRequests.pipe(
-      Effect.flatMap((linksByThreadId) =>
-        writeFilledLinks(linksByThreadId, arrivedRows, arrivedIds),
+      Effect.flatMap(({ linksByThreadId, incomplete }) =>
+        writeFilledLinks(linksByThreadId, arrivedRows, arrivedIds, incomplete),
       ),
       Effect.forkIn(stateScope),
     );
@@ -842,7 +842,14 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       linksByThreadId: ReadonlyMap<ThreadId, ReadonlyArray<ThreadPullRequestLink>>,
       arrivedRows: ReadonlySet<OrchestrationV2ThreadShell>,
       arrivedIds: ReadonlySet<ThreadId>,
+      incomplete: boolean,
     ) {
+      // The socket may have resumed while cached links decoded. Never invalidate a
+      // newer server snapshot or keep retrying links the server itself cannot supply.
+      if (incomplete && cachedOrigin !== undefined && (yield* Ref.get(origin)) === cachedOrigin) {
+        yield* Ref.set(origin, undefined);
+        yield* Queue.offer(reloadRequests, undefined);
+      }
       const filled = yield* SubscriptionRef.modify(
         state,
         (current): [Option.Option<OrchestrationV2ShellSnapshot>, EnvironmentShellState] => {
@@ -869,7 +876,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       const live = yield* Ref.get(latestLive);
       if (Option.isNone(live)) return;
       const latest = Option.isSome(filled) ? filled.value : live.value.snapshot;
-      yield* Ref.set(latestLive, Option.some({ snapshot: latest, origin: live.value.origin }));
+      yield* Ref.set(latestLive, Option.some({ snapshot: latest, origin: yield* Ref.get(origin) }));
       yield* Queue.offer(persistence, latest);
     },
     (effect) => snapshotWriteLock.withPermit(effect),
