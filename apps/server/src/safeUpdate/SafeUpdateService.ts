@@ -334,7 +334,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
           windowFrom = Math.min(windowFrom, millisOf(status.value.updatedAt) ?? windowFrom);
           // Without a usable wait the longest one stays assumed.
           const ackWithin = status.value.ackWithinSeconds ?? 0;
-          if (ackWithin > 0)
+          if (Number.isSafeInteger(ackWithin) && ackWithin > 0)
             yield* Ref.update(reportedWindow, (seconds) =>
               Math.max(
                 seconds ?? 0,
@@ -346,11 +346,15 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     }
     const rollbackWindowSeconds = (yield* Ref.get(reportedWindow)) ?? longestWindow;
     const { locked, fresh } = yield* readLock(now);
-    const watchdogCanLive = fresh && look <= STALE_LOCK_MINUTES * 60; // when the clock was set back
+    const state = id === undefined ? "unknown" : yield* provide(Intent.watchdogState(id));
+    // Sleeping and clock changes age the lock but do not release a live watchdog's handle.
+    // Bound a hung watchdog by active polls. Even then only an exclusive claim can overrule it.
+    const watchdogCanLive =
+      (state === "live" || (state === "unknown" && fresh)) && look <= STALE_LOCK_MINUTES * 60;
     const watchdogsTurn =
       watchdogCanLive &&
-      now < windowFrom + rollbackWindowSeconds * 1000 &&
-      look <= rollbackWindowSeconds;
+      (state === "live" ||
+        (now < windowFrom + rollbackWindowSeconds * 1000 && look <= rollbackWindowSeconds));
     if (id === undefined) return watchdogsTurn ? "watchdog's turn" : null;
     const claim = yield* provide(
       Intent.rollbackClaim(id, watchdogsTurn ? undefined : iso(now)),
@@ -360,7 +364,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     // Unlike a held one, a claim that may never be opened must not keep T3 closed for good.
     if (claim._tag === "Success" && claim.success === "denied" && watchdogCanLive)
       return "claim held";
-    if (watchdogsTurn) return "watchdog's turn";
+    if (watchdogsTurn || state === "live") return "watchdog's turn";
     // Neither made nor held: a full disk, no permission. Then the watchdog can hardly create the
     // same file either, which it must before a rollback. T3 still opens after the planned window once
     // more, counted in tries, because those stop while the PC sleeps, as the watchdog does.
@@ -1590,7 +1594,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     const unseen =
       judges === undefined &&
       !(record !== undefined && record.id === namedId && record.targetVersion !== runningVersion) &&
-      (yield* readLock(DateTime.toEpochMillis(yield* DateTime.now))).fresh;
+      ((yield* readLock(DateTime.toEpochMillis(yield* DateTime.now))).fresh ||
+        (namedId !== undefined && (yield* provide(Intent.watchdogState(namedId))) === "live"));
     const judged = judges === true || unseen;
     if (!judged && Option.isSome(pending) && Option.isNone(pending.value)) return false;
     const intent = judged ? undefined : record;

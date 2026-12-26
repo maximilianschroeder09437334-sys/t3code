@@ -1575,7 +1575,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* service.holdForVerdict).toBe(true);
         expect(yield* h.lookAtClaim(intentId)).toBe("free");
         // A status without a usable wait says nothing about it.
-        for (const ackWithinSeconds of [undefined, 0, -1]) {
+        for (const ackWithinSeconds of [undefined, 0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
           const { ackWithinSeconds: _, ...rest } = launched;
           yield* h.writeStatus(
             intentId,
@@ -1779,6 +1779,31 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* refuses(h, TARGET)).toBe(false);
         expect((yield* h.takeClaim(intentId)).id).toBe(intentId);
       }),
+    );
+
+    it.effect.skipIf(!WINDOWS)(
+      "leaves rollback to a sleeping watchdog across a clock jump and another restart",
+      () =>
+        Effect.gen(function* () {
+          const h = yield* harness([running(ISSUER)]);
+          const { intentId, second } = yield* restartUnconfirmed(h);
+          const watchdog = yield* pausedWatchdog;
+          const path = yield* Path.Path;
+          const { dir } = yield* h.inServer(Intent.paths(intentId));
+          expect(yield* watchdog.claim(path.join(dir, "watchdog.live"))).toBe(true);
+          yield* h.ageLock;
+          yield* TestClock.adjust(Duration.hours(2));
+          expect(yield* second.service.holdForVerdict).toBe(true);
+          yield* Effect.flip(second.service.admitCommand);
+          yield* h.dropIntent;
+          yield* h.breakStatus(intentId);
+          expect(yield* refuses(h, TARGET)).toBe(true);
+          expect(yield* h.lookAtClaim(intentId)).toBe("free");
+          expect(yield* watchdog.claim(yield* h.claimFile(intentId))).toBe(true);
+          yield* watchdog.die;
+          yield* whileClockRuns(second.service.awaitVerdict);
+          yield* second.service.admitCommand;
+        }),
     );
 
     it.effect.skipIf(!WINDOWS)(
