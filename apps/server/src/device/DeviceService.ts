@@ -1001,9 +1001,12 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         const encoders = yield* ready.run(ready.nodePath, [
           "-e",
           `const { spawnSync } = require("node:child_process");
+  // Piped, not inherited: with inherited handles Windows still opens a visible console window.
   const result = spawnSync(process.env.SERVE_EMU_FFMPEG?.trim() || "ffmpeg", ["-hide_banner", "-encoders"], {
-    stdio: "inherit", timeout: 10000, killSignal: "SIGKILL",
+    windowsHide: true, timeout: 10000, killSignal: "SIGKILL",
   });
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
   process.exitCode = result.error ? 1 : (result.status ?? 1);`,
         ]);
         if (encoders.code !== 0) {

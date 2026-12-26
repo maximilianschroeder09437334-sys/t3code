@@ -293,7 +293,13 @@ const fixture = Effect.fn("fixture")(function* (
           )
         : command === "adb" && args.includes("sys.boot_completed")
           ? Effect.succeed({ code: 0, stdout: "1\n", stderr: "" })
-          : Ref.get(encoderResult);
+          : Effect.gen(function* () {
+              if (args[1]?.includes("-encoders")) {
+                expect(args[1]).toContain("windowsHide: true");
+                expect(args[1]).not.toContain('stdio: "inherit"');
+              }
+              return yield* Ref.get(encoderResult);
+            });
   const hubDevices = makeDeviceHubOperations({
     hostId: LOCAL_DEVICE_HOST_ID,
     origin: "http://device.test",
