@@ -2,10 +2,10 @@ import {
   CommandId,
   type MessageId,
   type OrchestrationV2ThreadProjection,
-  type RunId,
   type ThreadId,
   isDeliveredProviderTurn,
 } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -55,20 +55,12 @@ function delegatedCompletionRetryKey(
   return `${request.threadId}:${completion.parentRunId}:${completion.generation}:${completion.messageId}`;
 }
 
-/**
- * Whether any attempt of the run delivered a provider turn. The attempt's own `providerTurnId` stays
- * null for completed turns, so only the stored turns tell. A failed read is retried: giving up leaves
- * the adapter's wake latched, and guessing could release one that was delivered.
- */
-export const runReachedProvider = (
-  threads: Pick<ThreadManagementService.ThreadManagementService["Service"], "getThreadRecords">,
-  threadId: ThreadId,
-  runId: RunId,
-) =>
-  threads.getThreadRecords(threadId, ["providerTurns"], { providerTurnRunIds: [runId] }).pipe(
-    Effect.retry({ schedule: Schedule.exponential("100 millis"), times: 8 }),
-    Effect.map(({ providerTurns }) => providerTurns.some(isDeliveredProviderTurn)),
-  );
+// Giving up would leave the adapter's wake latched, so the cap only spaces the attempts.
+const endedRunBackoff = Schedule.exponential("100 millis").pipe(
+  Schedule.modifyDelay(({ duration }) =>
+    Effect.succeed(Duration.min(duration, Duration.seconds(30))),
+  ),
+);
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -127,20 +119,31 @@ export const layer = Layer.effectDiscard(
             Stream.runHead,
             Effect.flatMap((ended) => {
               if (Option.isNone(ended) || ended.value.event.type !== "run.updated") {
-                return Effect.void;
+                return Effect.succeed(false);
               }
               // startedAt comes before every provider turn, so a run without it needs no lookup.
-              if (ended.value.event.payload.startedAt === null) return onRunEndedWithoutStarting();
-              return runReachedProvider(threads, request.threadId, runId).pipe(
-                Effect.flatMap((reached) => (reached ? Effect.void : onRunEndedWithoutStarting())),
-              );
+              if (ended.value.event.payload.startedAt === null) return Effect.succeed(true);
+              // The attempt's own providerTurnId stays null for completed turns; only the stored turns
+              // of every attempt tell whether the provider was reached.
+              return threads
+                .getThreadRecords(request.threadId, ["providerTurns"], {
+                  providerTurnRunIds: [runId],
+                })
+                .pipe(
+                  Effect.map(({ providerTurns }) => !providerTurns.some(isDeliveredProviderTurn)),
+                );
             }),
-            Effect.catchCause((cause) =>
+            Effect.tapCause((cause) =>
               Effect.logWarning("orchestration-v2.provider-continuation.run-watch-failed", {
                 threadId: request.threadId,
                 providerThreadId: request.providerThreadId,
                 cause,
               }),
+            ),
+            // oxlint-disable-next-line t3code/no-unbounded-retry -- an unknown answer may neither release nor keep the wake; the capped backoff runs until the service's fiber is interrupted
+            Effect.retry(endedRunBackoff),
+            Effect.flatMap((neverStarted) =>
+              neverStarted ? onRunEndedWithoutStarting() : Effect.void,
             ),
             Effect.forkScoped,
           );
