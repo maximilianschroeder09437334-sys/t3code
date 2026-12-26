@@ -481,6 +481,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     race,
     dropFolder,
     copyFolder,
+    inServer,
     pending,
     archived,
     exists,
@@ -741,6 +742,50 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         const refused = yield* server.service.installReady.pipe(Effect.flip);
         expect(refused.reason).toContain("SHA-256 mismatch");
         expect(h.launched).toHaveLength(0);
+      }),
+    );
+  });
+
+  describe("finished journal records", () => {
+    it.effect("queues after a manual cancellation and keeps both finished records", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([idle(ISSUER)]);
+        const { service } = yield* h.boot(FROM);
+        const { intentId } = yield* enqueue(h, service);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const files = yield* h.inServer(Intent.paths(intentId));
+        const previous = { ...(yield* h.pending), phase: "failed" };
+        yield* fs.writeFileString(files.archived, JSON.stringify(previous));
+        yield* h.editIntent((intent) => {
+          intent.phase = "cancelled";
+        });
+        const cancelled = yield* h.pending;
+        const next = yield* enqueue(h, service);
+        expect((yield* h.pending).id).toBe(next.intentId);
+        expect(yield* h.archived(intentId)).toEqual(previous);
+        const extra = (yield* fs.readDirectory(files.dir))
+          .filter((name) => name.startsWith("intent.final."))
+          .filter((name) => name !== "intent.final.json");
+        expect(extra).toHaveLength(1);
+        expect(JSON.parse(yield* fs.readFileString(path.join(files.dir, extra[0]!)))).toEqual(
+          cancelled,
+        );
+      }),
+    );
+
+    it.effect("refuses to archive an unfinished record even with a terminal caller", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([idle(ISSUER)]);
+        const { service } = yield* h.boot(FROM);
+        yield* enqueue(h, service);
+        const active = yield* h.pending;
+        yield* h
+          .inServer(
+            Intent.withWriter((lease) => Intent.archive({ ...active, phase: "cancelled" }, lease)),
+          )
+          .pipe(Effect.flip);
+        expect(yield* h.pending).toEqual(active);
       }),
     );
   });

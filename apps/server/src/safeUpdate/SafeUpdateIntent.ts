@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -345,6 +346,8 @@ export const record = Effect.fn("SafeUpdateIntent.record")(function* (
   yield* checkLease(lease);
   const fs = yield* FileSystem.FileSystem;
   const files = yield* paths(intent.id);
+  const pending = yield* readPending();
+  if (Option.isSome(pending)) yield* archive(pending.value, lease);
   if (!ID.test(intent.id) || (yield* fs.exists(files.archived)))
     return yield* new SafeUpdateError({ reason: "Invalid or previously archived intent ID." });
   yield* fs.makeDirectory(files.dir, { recursive: true });
@@ -384,9 +387,28 @@ export const archive = Effect.fn("SafeUpdateIntent.archive")(function* (
   yield* checkLease(lease);
   if (!isTerminal(intent.phase))
     return yield* new SafeUpdateError({ reason: "Only a finished update can be archived." });
+  const pending = yield* readPending();
+  if (
+    Option.isNone(pending) ||
+    pending.value.id !== intent.id ||
+    pending.value.revision !== intent.revision ||
+    pending.value.phase !== intent.phase
+  )
+    return yield* new SafeUpdateError({ reason: "Update journal ID/revision changed." });
   const fs = yield* FileSystem.FileSystem;
   const files = yield* paths(intent.id);
-  yield* fs.link(files.intent, files.archived);
+  yield* fs.makeDirectory(files.dir, { recursive: true });
+  // A manual cancellation can leave a different final record under the same ID.
+  yield* fs.link(files.intent, files.archived).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "AlreadyExists",
+      () =>
+        fs.link(
+          files.intent,
+          NodePath.join(files.dir, `intent.final.${NodeCrypto.randomUUID()}.json`),
+        ),
+    ),
+  );
   yield* fs.remove(files.intent);
 });
 
