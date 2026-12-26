@@ -4719,19 +4719,22 @@ const make = Effect.gen(function* () {
       // The caller's own task on this child: the wait follows it to a successor the child
       // handed it to, and answers for the last one.
       const forkedFrom = target.thread.forkedFrom;
+      const anchorTaskId =
+        target.thread.ownership?.anchorTaskId ??
+        (forkedFrom?.type === "node" ? forkedFrom.nodeId : undefined);
       const callerThreadId = scope.thread?.threadId;
       const followTask =
-        forkedFrom?.type === "node" &&
+        anchorTaskId !== undefined &&
         callerThreadId !== undefined &&
-        (yield* loadTasks(callerThreadId, [forkedFrom.nodeId])).some(
+        (yield* loadTasks(callerThreadId, [anchorTaskId])).some(
           (task) =>
-            task.id === forkedFrom.nodeId &&
+            task.id === anchorTaskId &&
             task.origin === "app_owned" &&
             task.transferredTo === undefined &&
             (task.childThreadId === input.threadId ||
               task.handedOffFrom?.includes(input.threadId) === true),
         )
-          ? { parentThreadId: callerThreadId, taskId: forkedFrom.nodeId }
+          ? { parentThreadId: callerThreadId, taskId: anchorTaskId }
           : undefined;
       // Older linked peers send 50 s wait slices and treat invalid_request as terminal.
       const timeoutMs =
@@ -4753,9 +4756,7 @@ const make = Effect.gen(function* () {
       const status = result.run === null ? "idle" : runOutcome(result.run);
       // A task's first run carries no task id; the child's untagged runs continue that task
       // until it has a result.
-      const taskId =
-        result.run?.delegatedTaskId ??
-        (target.thread.forkedFrom?.type === "node" ? target.thread.forkedFrom.nodeId : undefined);
+      const taskId = result.run?.delegatedTaskId ?? anchorTaskId;
       const ownedTask =
         result.timedOut &&
         status !== "waiting" &&

@@ -6778,7 +6778,7 @@ it.layer(layerMcpTest)("delegated child handoff over MCP", (it) => {
     }),
   );
 
-  it.effect("a new owner's message to the old child's id reaches the task's current child", () =>
+  it.effect("a new owner's message and wait follow the old child's handoff", () =>
     Effect.gen(function* () {
       // A owns C; A -> B moves C to B, whose task for it gets a new id; C hands off to D.
       const s = yield* setup("r2-send-owner");
@@ -6808,6 +6808,13 @@ it.layer(layerMcpTest)("delegated child handoff over MCP", (it) => {
       assert.equal(sent.threadId, current);
       assert.equal(yield* received(current), 1);
       assert.equal(yield* received(s.child), 0);
+      yield* endRun(s.child);
+      const waiting = yield* waitOn(s.successor, s.child).pipe(Effect.forkChild);
+      yield* TestClock.adjust("46 seconds");
+      const result = yield* joinWithin(waiting);
+      assert.equal(result.threadId, current);
+      assert.isTrue(result.timedOut);
+      assert.isDefined(result.next);
     }),
   );
 
