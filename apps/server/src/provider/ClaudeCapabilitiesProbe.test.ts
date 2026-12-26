@@ -158,11 +158,7 @@ it.effect("reads plan limits from the stored sign-in when a long-lived token can
     const binaryPath = yield* writeFakeClaudeCli(
       home,
       "claude-usage",
-      makeFakeClaudeCliSource({
-        signedIn: true,
-        tokenAccount: { email: "a@example.test" },
-        signInAccount: { email: "a@example.test" },
-      }),
+      makeFakeClaudeCliSource({ signedIn: true }),
     );
     const settings = yield* decodeClaudeSettings({ binaryPath });
     const probe = () =>
@@ -232,7 +228,7 @@ it.effect.each([
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live("takes the stored sign-in's limits and their time only for a matching account", () =>
+it.live("takes the stored sign-in's limits and their time for the same or an unknown account", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -250,15 +246,7 @@ it.live("takes the stored sign-in's limits and their time only for a matching ac
     );
 
     const unknown = yield* readUsageWithToken({ signInAccount });
-    assert.strictEqual(unknown.usage?.rate_limits_available, false);
-    assert.isNull(unknown.usage?.rate_limits);
-    assert.isUndefined(unknown.usage?.signInIsOtherAccount);
-    const sameTeam = yield* readUsageWithToken({
-      tokenAccount: { organization: "Team A" },
-      signInAccount,
-    });
-    assert.strictEqual(sameTeam.usage?.rate_limits_available, false);
-    assert.isNull(sameTeam.usage?.rate_limits);
+    assert.strictEqual(unknown.usage?.rate_limits?.seven_day?.utilization, 97);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

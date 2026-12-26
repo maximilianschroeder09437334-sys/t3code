@@ -712,28 +712,22 @@ const probeClaudeOnce = (
   );
 };
 
-/** A shared organization alone cannot identify the account using a token. */
-function compareClaudeAccounts(
+/** Whether two reads name different accounts. A name only one of them gives says nothing. */
+function isOtherClaudeAccount(
   left: Pick<ClaudeCapabilitiesProbe, "email" | "organization">,
   right: Pick<ClaudeCapabilitiesProbe, "email" | "organization">,
 ) {
-  const normalize = (value: string | undefined) => value?.trim().toLowerCase() || undefined;
-  const email = normalize(left.email);
-  const otherEmail = normalize(right.email);
-  const organization = normalize(left.organization);
-  const otherOrganization = normalize(right.organization);
-  if (
-    (email && otherEmail && email !== otherEmail) ||
-    (organization && otherOrganization && organization !== otherOrganization)
-  )
-    return "different";
-  return email && email === otherEmail && organization === otherOrganization ? "same" : "unknown";
+  const differs = (a: string | undefined, b: string | undefined) => {
+    const [first, second] = [a?.trim().toLowerCase(), b?.trim().toLowerCase()];
+    return Boolean(first && second && first !== second);
+  };
+  return differs(left.email, right.email) || differs(left.organization, right.organization);
 }
 
 /**
  * A `claude setup-token` token runs models but cannot read plan limits, so those are asked for
  * again with the stored sign-in. Only the limits and their time come from that second answer, and
- * only when both reads identify the same account and workspace.
+ * only while it is not known to be another account.
  */
 const probeClaudeCapabilities = (...args: Parameters<typeof probeClaudeOnce>) => {
   const [claudeSettings, environment = process.env, cwd] = args;
@@ -748,9 +742,7 @@ const probeClaudeCapabilities = (...args: Parameters<typeof probeClaudeOnce>) =>
         Effect.map((signIn): ClaudeCapabilitiesProbe => {
           const { usage, usageCheckedAt } = signIn;
           if (!usage?.rate_limits_available || !usage.rate_limits) return capabilities;
-          const account = compareClaudeAccounts(capabilities, signIn);
-          if (account === "unknown") return capabilities;
-          return account === "different"
+          return isOtherClaudeAccount(capabilities, signIn)
             ? { ...capabilities, usage: { ...ownUsage, signInIsOtherAccount: true } }
             : { ...capabilities, usage, ...(usageCheckedAt ? { usageCheckedAt } : {}) };
         }),
