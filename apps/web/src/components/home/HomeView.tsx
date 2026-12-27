@@ -1,3 +1,4 @@
+import { ThreadComputeClaim } from "./ThreadComputeClaim";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
@@ -945,6 +946,7 @@ function HomeRowCard({
         <>
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             {providerIcon}
+            <ThreadComputeClaim environmentId={thread.environmentId} threadId={thread.id} />
             <span className="min-w-0 truncate">
               {projectLabel} · {title}
             </span>
@@ -974,6 +976,7 @@ function HomeRowCard({
         <>
           <div className="flex min-w-0 items-center gap-2">
             {providerIcon}
+            <ThreadComputeClaim environmentId={thread.environmentId} threadId={thread.id} />
             <span className="min-w-0 truncate text-sm font-semibold text-foreground">{title}</span>
             {hasUnsentDraft ? <HomeDraftTag /> : null}
             {heldLabel === null ? null : <HomeHeldTag label={heldLabel} />}

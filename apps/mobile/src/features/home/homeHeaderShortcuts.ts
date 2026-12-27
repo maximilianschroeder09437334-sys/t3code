@@ -10,7 +10,7 @@ const SHORTCUTS: Readonly<
     Record<NavigationTab, Pick<HomeHeaderShortcut, "icon"> & { readonly label: string | Msg }>
   >
 > = {
-  pullRequests: { label: msg("Pull requests"), icon: PullRequestGlyph.pullRequest },
+  pullRequests: { label: "GitHub", icon: PullRequestGlyph.pullRequest },
   usage: { label: msg("Usage"), icon: "chart.bar.xaxis" },
 };
 

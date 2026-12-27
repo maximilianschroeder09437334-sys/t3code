@@ -4340,6 +4340,7 @@
   "3086508951da85a5": "Dateien auschecken",
   "3086b6040d9dca6a": "Was kann die App?",
   "3089619260147ae7": ["Update bereit: ", ["version"]],
+  "a73d15710e6a90c8": "Show update",
   "308d0f4d21435be5": [["target"], " ist in T3 Code nicht online."],
   "308e55392bd026ba": [
     "Anhang auf",
@@ -5825,6 +5826,17 @@
   "3e597ec938e7551b": "Du:",
   "3e5dfaef8d5cc08a": "Für dieses Projekt überschrieben",
   "3e68dc9ebf575f54": "Pull Requests",
+  "c404674ac931b4cd": "Connecting…",
+  "6591528ed4203fef": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "41905c776784a67e": "Show changes",
+  "aa39c8d4b0caedfb": "Previous",
+  "5140e2d8f0240ae8": [
+    "Page ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e6dabf84db3ba18": "Antworten senden",
   "3e6ed9a7011d2484": "Bildvorschauen sind auf 32 Megapixel und 16.384 Pixel pro Seite begrenzt.",
   "3e707505cd7d6d4c": "Streamende Dateivorschauen sind in dieser Laufzeitumgebung nicht verfügbar.",
@@ -8202,6 +8214,14 @@
   "55ea4384a5bea291": "Speichern",
   "55f0ea2207e185b2": "Oktopus",
   "55faeb9d7bd3c7ba": "Angesehene Dateien konnten nicht aktualisiert werden",
+  "482838040b26eeaf": "Jump to project",
+  "0c004d986035b714": "Branch name",
+  "3caf2a90ab388615": "Open main",
+  "23374957a05e0491": "Filter this page",
+  "a06e6b0eea4ff3a1": "Repository path",
+  "0ad6e26fba455611": "Changed files",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "55ff2c88b363c8d0": ["Helle Variante wählen, ", ["length"], " Optionen, aktuell ", ["label"]],
   "5601350626e8cfe9": "Lässt sich nicht laden",
   "5608ecc50b01947d": "Abgelegte Rechner können nicht in eine Antwort",
@@ -12382,6 +12402,20 @@
   "8069bbfda001437c": "Keine kompatiblen Agenten gefunden",
   "806f44c2bf6a1aa6": "T3 Code-Tools",
   "8072d400905e55a4": ["Alle ", ["targetsCount"], " Dinge anzeigen, auf die gewartet wird"],
+  "4dd9223f5f3e231b": "Job progress",
+  "4007387f6050c083": "Compute claim",
+  "b616dcf71766fe3a": "Progress not reported",
+  "8f34226efbd18a89": "Started",
+  "29e6f03615649e50": "Estimated finish",
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "8077d6efcae6cf94": "Issues werden geladen",
   "8083855caa76e0e9": "Agenten-Anmeldung",
   "8085d385a04ac120": "Ohne T3 Connect gespeichert",
@@ -12776,6 +12810,8 @@
   "84fa7d3765db7e84": "Noch keine Threads",
   "84fa83b8efce4497": ["Von ", ["environment"], " übernommen"],
   "84faa07c741d3c96": ["Warte auf ", ["count"], " von ", ["total"], " Threads"],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "84fc63fcbcce915e": "Tailscale HTTPS deaktivieren?",
   "851047236f2ca6d3": "Für dieses Modell gibt es bereits eine Zeile. Bearbeite seine Preise dort.",
   "851798a4c85015c2": "Wird geprüft",
@@ -24624,20 +24660,6 @@
   "fff4e0dabbb7668d": "Neuer Thread in Gruppe",
   "fffe0c4762768026": "Alle zurücksetzen",
   "80999e0fd8f4d26a": ["Automatisch geschlummert · ", ["time"]],
-  "f49fb5a2621958d0": [
-    "Runs another ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " (until",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ")"
-  ],
   "500379eb4911edd9": "The running claim finishes, nothing new starts until you switch this off.",
   "ac5c4907df5df538": "Wakes: no time set",
   "90a28c38aabfba13": "Stop now",

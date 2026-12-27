@@ -4,10 +4,12 @@ import type { AtomRegistry } from "effect/reactivity";
 
 import { environmentThreadShells } from "../../state/threads";
 import { isAppActive } from "../../lib/appState";
+import { notifyOnCompletionAtom } from "./notifyOnCompletion";
 import { agentNotificationThreadOnScreen } from "./notificationNavigation";
 import {
   classifyHomeThreadNotification,
   isNewHomeNotificationEntry,
+  scheduleHomeNotification,
   type HomeNotificationEvent,
 } from "./homeNotificationState";
 
@@ -15,7 +17,7 @@ function deepLink(thread: EnvironmentThreadShell): string {
   return `/threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.id)}`;
 }
 
-/** Uses live shell updates for silent local alerts; no permission prompt or native push setup. */
+/** Uses live shell updates for local alerts without requesting permission or setting up push. */
 export function installHomeNotifications(registry: AtomRegistry.AtomRegistry): () => void {
   const previous = new Map<string, HomeNotificationEvent | null>();
   let firstSnapshot = true;
@@ -37,19 +39,20 @@ export function installHomeNotifications(registry: AtomRegistry.AtomRegistry): (
           continue;
         const target = deepLink(thread);
         if (isAppActive() && agentNotificationThreadOnScreen() === target) continue;
-        void Notifications.getPermissionsAsync()
-          .then((permission) => {
-            if (!permission.granted) return;
-            return Notifications.scheduleNotificationAsync({
+        void scheduleHomeNotification(
+          event,
+          () => registry.get(notifyOnCompletionAtom),
+          Notifications.getPermissionsAsync,
+          () =>
+            Notifications.scheduleNotificationAsync({
               content: {
                 title: thread.title,
                 body: event.body,
                 data: { deepLink: target },
               },
               trigger: null,
-            });
-          })
-          .catch(() => undefined);
+            }),
+        ).catch(() => undefined);
       }
       previous.clear();
       for (const [key, event] of next) previous.set(key, event);

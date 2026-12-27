@@ -2137,7 +2137,6 @@
   ],
   "265adff271fa10c4": "Anslut en miljö i Inställningar för att starta en tråd.",
   "265b5694c307f960": "Söker i trådmeddelanden…",
-  "266afba0a5935799": "PR",
   "2677b2dcc81ecb76": "Visa källa",
   "267814be0b7b15ce": "Ingen modell installerad · Välj en att ladda ned",
   "2682ac8c9cb59733": "Uppladdningen misslyckades. Tryck för att försöka igen.",
@@ -4030,6 +4029,7 @@
     },
     ". Första gången kan Android be dig tillåta installationer från T3 Code."
   ],
+  "3089619260147ae7": ["Update ready: ", ["version"]],
   "47e42af053fd291e": ["Omgång ", ["count"]],
   "47e42d183b693f86": "Tillåt en gång",
   "47f91f5f7d17acdf": ["Återansluter till ", ["environment"], "..."],
@@ -4372,6 +4372,7 @@
   "4f64e3b547e31a00": ["Flytta ned ", ["tab"]],
   "4f6f8b15315d1da7": "Ett fel uppstod.",
   "4f718b255365c3f1": "T3 är uppdaterat.",
+  "a73d15710e6a90c8": "Show update",
   "4f7ce0311aa2eebb": "Förväntat",
   "4f999b756625e3c9": ["Den här enhetens åtkomst till ", ["host"], " har återkallats"],
   "4f9b59764f710907": "Projektet finns inte längre i en ansluten miljö.",
@@ -7437,6 +7438,8 @@
   "84f4cf2931251360": "Skicka feedback för att avböja den här begäran",
   "84f52e0e6608a31c": ["Nästa sändning behåller alla ", ["tokens"], " token historik"],
   "84faa07c741d3c96": ["Väntar på ", ["count"], " av ", ["total"], " trådar"],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "850ba6fd38377f70": "Kunde inte sluta dela",
   "851798a4c85015c2": "Kontrollerar",
   "851c8209ec0023a3": [
@@ -8341,6 +8344,7 @@
   "909243eceb30cb0f": "Kunde inte markera tråden som klar",
   "90a904efa41ed1d8": "Öppna mikrofoninställningar",
   "90ad2e9842897efe": "Trådar",
+  "71ecde48f7d87555": "Search GitHub",
   "90affb45e8855742": ["Öppna på ", ["host"]],
   "90b4f7b247511d54": "Kopiera tråd-id",
   "90b84919bd5cb1a2": "En agent här får aldrig mer där än sitt eget läge här heller. Trådar den startar där kan inte ändra den miljöns egna trådar, projekt eller inställningar.",
@@ -9842,6 +9846,14 @@
   "a63790d180d14271": "Generera om titel",
   "a64550cfbf5c5eb2": "Avsluta rundturen",
   "a648ff3ea5ccb1f3": "Kunde inte kopiera",
+  "ae9586d021d67a5b": "Hide changes",
+  "a9d3e5f88063c2f4": "Show changes",
+  "482838040b26eeaf": "Jump to project",
+  "1c8f90013623c087": "Open branch",
+  "3caf2a90ab388615": "Open main",
+  "106b88394ff0fb0f": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "a64bf8a49e0b84ca": "Arbetar",
   "a64c7bd52cb72534": "Utkast",
   "a64fc1719e73c34e": "Läs upp härifrån",
@@ -11295,6 +11307,34 @@
   "c16b049429b1d52c": "Som nämner dig",
   "c191069dded46bcc": "Miljön är frånkopplad. Återanslut innan du sparar.",
   "c19358bac32e58e8": "Den här anslutningen kan inte styra uppgiften. Du kan fortfarande redigera ditt utkast.",
+  "f3f4abd2c9cf6d28": "Compute claim",
+  "33a21f23fe5c220a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% complete"
+  ],
+  "5e50c5f5c5a646ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "c197c95f5ed66584": "Bara den här datorn kan anropa den här adressen. Länka T3 Connect för en publik URL.",
   "c1b3a8d67bf48697": "Fråga agenten först",
   "c1ccdaaaf710475b": "Begäranden med samma nyckel körs bara en gång inom 7 dagar.",
@@ -14431,6 +14471,7 @@
     ]
   ],
   "f6b7dae49b652100": "Installera nu",
+  "7ba47a5132285dec": ["Update available: ", ["version"]],
   "f6b8265f592c9ff9": [
     "Försök igen. Om det fortsätter att misslyckas, kontrollera eventuella proxys mellan den här enheten och ",
     ["host"],

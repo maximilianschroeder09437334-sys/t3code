@@ -20,7 +20,7 @@ export function navigationCustomizationAvailable(
 
 export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>> = {
   threads: msg({ context: "navigation tab, list of chat threads" })`Threads`,
-  pullRequests: msg({ context: "navigation tab, pull requests" })`Pulls`,
+  pullRequests: "GitHub",
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
   workflows: msg({ context: "navigation tab, durable workflow runs" })`Workflows`,
   usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,

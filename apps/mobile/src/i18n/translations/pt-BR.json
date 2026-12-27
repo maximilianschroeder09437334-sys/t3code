@@ -2155,7 +2155,6 @@
   ],
   "265adff271fa10c4": "Conecte um ambiente em Configurações para iniciar uma thread.",
   "265b5694c307f960": "Pesquisando nas mensagens das threads…",
-  "266afba0a5935799": "PRs",
   "2677b2dcc81ecb76": "Mostrar código-fonte",
   "267814be0b7b15ce": "Nenhum modelo instalado · Escolha um para baixar",
   "2682ac8c9cb59733": "Falha no envio. Toque para tentar novamente.",
@@ -4068,6 +4067,7 @@
     },
     ". Na primeira vez, o Android pode pedir para permitir instalações do T3 Code."
   ],
+  "3089619260147ae7": ["Update ready: ", ["version"]],
   "47e42af053fd291e": ["Turno ", ["count"]],
   "47e42d183b693f86": "Permitir uma vez",
   "47f91f5f7d17acdf": ["Reconectando a ", ["environment"], "..."],
@@ -4410,6 +4410,7 @@
   "4f64e3b547e31a00": ["Mover ", ["tab"], " para baixo"],
   "4f6f8b15315d1da7": "Ocorreu um erro.",
   "4f718b255365c3f1": "O T3 está atualizado.",
+  "a73d15710e6a90c8": "Show update",
   "4f7ce0311aa2eebb": "Resultado esperado",
   "4f999b756625e3c9": ["O acesso deste dispositivo a ", ["host"], " foi revogado"],
   "4f9b59764f710907": "Este projeto não está mais em um ambiente conectado.",
@@ -7493,6 +7494,8 @@
   "84f4cf2931251360": "Envie um feedback para recusar esta solicitação",
   "84f52e0e6608a31c": ["O próximo envio mantém todos os ", ["tokens"], " tokens do histórico"],
   "84faa07c741d3c96": ["Aguardando ", ["count"], " de ", ["total"], " threads"],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "850ba6fd38377f70": "Não foi possível parar de compartilhar",
   "851798a4c85015c2": "Verificando",
   "851c8209ec0023a3": [
@@ -8397,6 +8400,7 @@
   "909243eceb30cb0f": "Não foi possível concluir a thread",
   "90a904efa41ed1d8": "Abrir configurações do microfone",
   "90ad2e9842897efe": "Threads",
+  "71ecde48f7d87555": "Search GitHub",
   "90affb45e8855742": ["Abrir em ", ["host"]],
   "90b4f7b247511d54": "Copiar ID da thread",
   "90b84919bd5cb1a2": "Um agente daqui também nunca recebe lá mais do que o próprio modo dele aqui. As threads que ele inicia lá não podem alterar as threads, projetos ou configurações daquele ambiente.",
@@ -9912,6 +9916,14 @@
   "a63790d180d14271": "Gerar título novamente",
   "a64550cfbf5c5eb2": "Concluir tour",
   "a648ff3ea5ccb1f3": "Não foi possível copiar",
+  "ae9586d021d67a5b": "Hide changes",
+  "a9d3e5f88063c2f4": "Show changes",
+  "482838040b26eeaf": "Jump to project",
+  "1c8f90013623c087": "Open branch",
+  "3caf2a90ab388615": "Open main",
+  "106b88394ff0fb0f": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "a64bf8a49e0b84ca": "Trabalhando",
   "a64c7bd52cb72534": "Rascunhos",
   "a64fc1719e73c34e": "Ler a partir daqui",
@@ -11374,6 +11386,34 @@
   "c16b049429b1d52c": "Que mencionam você",
   "c191069dded46bcc": "Este ambiente está desconectado. Reconecte antes de salvar.",
   "c19358bac32e58e8": "Esta conexão não pode controlar esta tarefa. Você ainda pode editar seu rascunho.",
+  "f3f4abd2c9cf6d28": "Compute claim",
+  "33a21f23fe5c220a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% complete"
+  ],
+  "5e50c5f5c5a646ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "c197c95f5ed66584": "Só este computador pode acessar este endereço. Vincule o T3 Connect para ter uma URL pública.",
   "c1b3a8d67bf48697": "Perguntar ao agente primeiro",
   "c1ccdaaaf710475b": "Requisições com a mesma chave executam só uma vez em 7 dias.",
@@ -14545,6 +14585,7 @@
     ]
   ],
   "f6b7dae49b652100": "Instalar agora",
+  "7ba47a5132285dec": ["Update available: ", ["version"]],
   "f6b8265f592c9ff9": [
     "Tente novamente. Se continuar falhando, verifique qualquer proxy entre este dispositivo e ",
     ["host"],

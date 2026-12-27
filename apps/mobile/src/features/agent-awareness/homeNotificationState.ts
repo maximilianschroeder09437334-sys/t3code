@@ -7,6 +7,18 @@ export type HomeNotificationEvent = {
   readonly runId: string;
 };
 
+/** Recheck after the OS permission lookup in case quiet mode changed during the request. */
+export async function scheduleHomeNotification(
+  event: HomeNotificationEvent,
+  notifyOnCompletion: () => boolean | null,
+  getPermission: () => Promise<{ readonly granted: boolean }>,
+  schedule: () => Promise<string>,
+): Promise<void> {
+  const allowed = () => event.kind === "needs" || notifyOnCompletion() === true;
+  if (!allowed() || !(await getPermission()).granted || !allowed()) return;
+  await schedule();
+}
+
 export function isNewHomeNotificationEntry(
   previous: HomeNotificationEvent | null,
   next: HomeNotificationEvent | null,

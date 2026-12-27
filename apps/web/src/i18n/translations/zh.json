@@ -4124,6 +4124,7 @@
   "3086508951da85a5": "检出文件",
   "3086b6040d9dca6a": "此应用可以做什么？",
   "3089619260147ae7": ["更新已就绪：", ["version"]],
+  "a73d15710e6a90c8": "Show update",
   "308d0f4d21435be5": [["target"], " 在 T3 Code 中不在线。"],
   "308e55392bd026ba": [
     "在",
@@ -5468,6 +5469,17 @@
   "3e597ec938e7551b": "你：",
   "3e5dfaef8d5cc08a": "已为此项目覆盖",
   "3e68dc9ebf575f54": "PR",
+  "c404674ac931b4cd": "Connecting…",
+  "6591528ed4203fef": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "41905c776784a67e": "Show changes",
+  "aa39c8d4b0caedfb": "Previous",
+  "5140e2d8f0240ae8": [
+    "Page ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e6dabf84db3ba18": "提交答案",
   "3e6ed9a7011d2484": "图片预览限制为 3200 万像素，每边最多 16,384 像素。",
   "3e707505cd7d6d4c": "此运行时不支持流式文件预览。",
@@ -7676,6 +7688,14 @@
   "55ea4384a5bea291": "保存",
   "55f0ea2207e185b2": "章鱼",
   "55faeb9d7bd3c7ba": "无法更新已查看的文件",
+  "482838040b26eeaf": "Jump to project",
+  "0c004d986035b714": "Branch name",
+  "3caf2a90ab388615": "Open main",
+  "23374957a05e0491": "Filter this page",
+  "a06e6b0eea4ff3a1": "Repository path",
+  "0ad6e26fba455611": "Changed files",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "55ff2c88b363c8d0": ["选择浅色变体，共 ", ["length"], " 个选项，当前为 ", ["label"]],
   "5601350626e8cfe9": "无法加载",
   "5608ecc50b01947d": "暂存的机器无法加入回答",
@@ -11565,6 +11585,20 @@
   "8069bbfda001437c": "未找到兼容的智能体",
   "806f44c2bf6a1aa6": "T3 Code 工具",
   "8072d400905e55a4": ["显示正在等待的全部 ", ["targetsCount"], " 项"],
+  "4dd9223f5f3e231b": "Job progress",
+  "4007387f6050c083": "Compute claim",
+  "b616dcf71766fe3a": "Progress not reported",
+  "8f34226efbd18a89": "Started",
+  "29e6f03615649e50": "Estimated finish",
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "8077d6efcae6cf94": "正在加载 issues",
   "8083855caa76e0e9": "智能体登录",
   "8085d385a04ac120": "已保存（未使用 T3 Connect）",
@@ -11949,6 +11983,8 @@
   "84fa7d3765db7e84": "暂无会话",
   "84fa83b8efce4497": ["继承自 ", ["environment"]],
   "84faa07c741d3c96": ["正在等待 ", ["count"], "/", ["total"], " 个会话"],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "84fc63fcbcce915e": "停用 Tailscale HTTPS？",
   "851047236f2ca6d3": "这个模型已有对应行，请在那里修改价格。",
   "851798a4c85015c2": "正在检查",
@@ -22930,20 +22966,6 @@
   "fff4e0dabbb7668d": "在分组中新建会话",
   "fffe0c4762768026": "全部重置",
   "80999e0fd8f4d26a": ["自动稍后提醒 · 已推迟 ", ["time"]],
-  "f49fb5a2621958d0": [
-    "Runs another ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " (until",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ")"
-  ],
   "500379eb4911edd9": "The running claim finishes, nothing new starts until you switch this off.",
   "ac5c4907df5df538": "Wakes: no time set",
   "90a28c38aabfba13": "Stop now",

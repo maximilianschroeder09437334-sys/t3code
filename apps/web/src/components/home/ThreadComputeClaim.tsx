@@ -43,7 +43,7 @@ export function ClaimSummary({ job }: { job: ComputeClaimHolder }) {
           <CpuIcon className="size-3.5 shrink-0" aria-hidden />
           {formatClaimResources(job)}
         </div>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-x-0.5 gap-y-1 text-2xs">
           <span>
             <span className="sr-only">
               <T>Started</T>{" "}
@@ -75,7 +75,7 @@ export function ThreadComputeClaim({
 }: {
   environmentId: EnvironmentId;
   threadId: string;
-  onOpenChange: (open: boolean) => void;
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
   const { connection } = useEnvironmentConnection(environmentId);
   const [entry] = useComputeClaimSnapshots([environmentId]);
@@ -90,11 +90,11 @@ function ActiveClaim({
   onOpenChange,
 }: {
   jobs: readonly ComputeClaimHolder[];
-  onOpenChange: (open: boolean) => void;
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
   const gt = useGT();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the parent hover lock if the live claim disappears while the popup is open.
-  useEffect(() => () => onOpenChange(false), [onOpenChange]);
+  useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
   return (
     <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger

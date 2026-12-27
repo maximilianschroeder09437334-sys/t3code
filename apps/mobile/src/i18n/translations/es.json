@@ -2147,7 +2147,6 @@
   ],
   "265adff271fa10c4": "Conecta un entorno en Ajustes para iniciar un hilo.",
   "265b5694c307f960": "Buscando en los mensajes de los hilos…",
-  "266afba0a5935799": "PR",
   "2677b2dcc81ecb76": "Mostrar el código fuente",
   "267814be0b7b15ce": "No hay ningún modelo instalado · Elige uno para descargar",
   "2682ac8c9cb59733": "Error al subir. Toca para reintentar.",
@@ -4060,6 +4059,7 @@
     },
     ". La primera vez Android puede pedirte permitir instalaciones desde T3 Code."
   ],
+  "3089619260147ae7": ["Update ready: ", ["version"]],
   "47e42af053fd291e": ["Turno ", ["count"]],
   "47e42d183b693f86": "Permitir una vez",
   "47f91f5f7d17acdf": ["Reconectando con ", ["environment"], "..."],
@@ -4406,6 +4406,7 @@
   "4f64e3b547e31a00": ["Bajar ", ["tab"]],
   "4f6f8b15315d1da7": "Se produjo un error.",
   "4f718b255365c3f1": "T3 está actualizado.",
+  "a73d15710e6a90c8": "Show update",
   "4f7ce0311aa2eebb": "Resultado esperado",
   "4f999b756625e3c9": ["El acceso de este dispositivo a ", ["host"], " fue revocado"],
   "4f9b59764f710907": "Este proyecto ya no está en un entorno conectado.",
@@ -7498,6 +7499,8 @@
   "84f4cf2931251360": "Envía comentarios para rechazar esta solicitud",
   "84f52e0e6608a31c": ["El próximo envío conserva los ", ["tokens"], " tokens del historial"],
   "84faa07c741d3c96": ["Esperando ", ["count"], " de ", ["total"], " hilos"],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "850ba6fd38377f70": "No se pudo dejar de compartir",
   "851798a4c85015c2": "Comprobando",
   "851c8209ec0023a3": [
@@ -8405,6 +8408,7 @@
   "909243eceb30cb0f": "No se pudo resolver el hilo",
   "90a904efa41ed1d8": "Abrir ajustes del micrófono",
   "90ad2e9842897efe": "Hilos",
+  "71ecde48f7d87555": "Search GitHub",
   "90affb45e8855742": ["Abrir en ", ["host"]],
   "90b4f7b247511d54": "Copiar ID del hilo",
   "90b84919bd5cb1a2": "Un agente de aquí tampoco tiene allí nunca más acceso que su propio modo aquí. Los hilos que inicia allí no pueden cambiar los hilos, proyectos ni ajustes propios de ese entorno.",
@@ -9911,6 +9915,14 @@
   "a63790d180d14271": "Regenerar título",
   "a64550cfbf5c5eb2": "Terminar recorrido",
   "a648ff3ea5ccb1f3": "No se pudo copiar",
+  "ae9586d021d67a5b": "Hide changes",
+  "a9d3e5f88063c2f4": "Show changes",
+  "482838040b26eeaf": "Jump to project",
+  "1c8f90013623c087": "Open branch",
+  "3caf2a90ab388615": "Open main",
+  "106b88394ff0fb0f": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "a64bf8a49e0b84ca": "Trabajando",
   "a64c7bd52cb72534": "Borradores",
   "a64fc1719e73c34e": "Leer desde aquí",
@@ -11387,6 +11399,34 @@
   "c16b049429b1d52c": "Que te mencionan",
   "c191069dded46bcc": "Este entorno está desconectado. Vuelve a conectarlo antes de guardar.",
   "c19358bac32e58e8": "Esta conexión no puede controlar esta tarea. Aún puedes editar tu borrador.",
+  "f3f4abd2c9cf6d28": "Compute claim",
+  "33a21f23fe5c220a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% complete"
+  ],
+  "5e50c5f5c5a646ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "c197c95f5ed66584": "Solo este equipo puede llamar a esta dirección. Vincula T3 Connect para tener una URL pública.",
   "c1b3a8d67bf48697": "Preguntar antes al agente",
   "c1ccdaaaf710475b": "Las solicitudes con la misma clave solo se ejecutan una vez en 7 días.",
@@ -14564,6 +14604,7 @@
     ]
   ],
   "f6b7dae49b652100": "Instalar ahora",
+  "7ba47a5132285dec": ["Update available: ", ["version"]],
   "f6b8265f592c9ff9": [
     "Reintenta. Si sigue fallando, revisa cualquier proxy entre este dispositivo y ",
     ["host"],

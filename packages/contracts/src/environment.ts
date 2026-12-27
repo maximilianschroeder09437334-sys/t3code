@@ -168,6 +168,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadAutoSettleOptOut: Schema.optionalKey(Schema.Boolean),
   threadNotificationControls: Schema.optionalKey(Schema.Boolean),
   webPushNotifications: Schema.optionalKey(Schema.Boolean),
+  webPushAlertPreferences: Schema.optionalKey(Schema.Boolean),
   hookRemoval: Schema.optionalKey(Schema.Boolean),
   threadProjectFromScratch: Schema.optionalKey(Schema.Boolean),
   threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),

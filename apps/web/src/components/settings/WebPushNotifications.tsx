@@ -1,5 +1,6 @@
 import { useServerConfigs } from "~/state/entities";
 import { useState } from "react";
+import { webPushCompletionsEnabled } from "../../webPushPreferences";
 import { isWebPushOrigin } from "@t3tools/shared/notificationCompanion";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -255,6 +256,7 @@ async function registerBrowserPush({
       environmentId,
       input: {
         endpoint: json.endpoint,
+        notifyOnCompletion: webPushCompletionsEnabled(),
         keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
         // oxlint-disable-next-line t3code/no-untranslated-copy -- device name stored on the server
         label: "T3 Code Maxi Home Screen",

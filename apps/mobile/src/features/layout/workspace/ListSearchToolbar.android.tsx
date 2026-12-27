@@ -75,7 +75,7 @@ export function ListSearchToolbar(props: {
           if (section === "pullRequests" && openPullRequestReference(tab.query))
             dispatch({ type: "query", tab: section, query: "" });
         },
-        placeholder: section === "issues" ? gt`Search issues` : gt`Search pull requests`,
+        placeholder: section === "issues" ? gt`Search issues` : gt`Search GitHub`,
         active: searching,
         onOpen: openSearch,
         onClose: closeSearch,

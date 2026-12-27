@@ -26,7 +26,7 @@ import { useOpenPullRequestReference } from "../../pull-requests/useOpenPullRequ
 
 const SEARCH_LABELS = {
   threads: msg("Search threads"),
-  pullRequests: msg("Search pull requests"),
+  pullRequests: msg("Search GitHub"),
   issues: msg("Search issues"),
   settings: msg("Search settings"),
 } as const;

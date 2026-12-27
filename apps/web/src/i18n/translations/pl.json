@@ -4586,6 +4586,7 @@
   "3086508951da85a5": "Checkout plików",
   "3086b6040d9dca6a": "Co może aplikacja?",
   "3089619260147ae7": ["Aktualizacja gotowa: ", ["version"]],
+  "a73d15710e6a90c8": "Show update",
   "308d0f4d21435be5": [["target"], " nie jest online w T3 Code."],
   "308e55392bd026ba": [
     "Otwórz załącznik w",
@@ -6156,6 +6157,17 @@
   "3e597ec938e7551b": "Ty:",
   "3e5dfaef8d5cc08a": "Nadpisane dla tego projektu",
   "3e68dc9ebf575f54": "Pull requesty",
+  "c404674ac931b4cd": "Connecting…",
+  "6591528ed4203fef": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "41905c776784a67e": "Show changes",
+  "aa39c8d4b0caedfb": "Previous",
+  "5140e2d8f0240ae8": [
+    "Page ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e6dabf84db3ba18": "Prześlij odpowiedzi",
   "3e6ed9a7011d2484": "Podglądy obrazów są ograniczone do 32 megapikseli i 16 384 pikseli na bok.",
   "3e707505cd7d6d4c": "Strumieniowe podglądy plików są niedostępne w tym środowisku uruchomieniowym.",
@@ -8719,6 +8731,14 @@
   "55ea4384a5bea291": "Zapisz",
   "55f0ea2207e185b2": "Ośmiornica",
   "55faeb9d7bd3c7ba": "Nie udało się zaktualizować obejrzanych plików",
+  "482838040b26eeaf": "Jump to project",
+  "0c004d986035b714": "Branch name",
+  "3caf2a90ab388615": "Open main",
+  "23374957a05e0491": "Filter this page",
+  "a06e6b0eea4ff3a1": "Repository path",
+  "0ad6e26fba455611": "Changed files",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "55ff2c88b363c8d0": ["Wybierz jasny wariant, opcje: ", ["length"], ", bieżący: ", ["label"]],
   "5601350626e8cfe9": "Nie wczytuje się",
   "5608ecc50b01947d": "Odłożonych komputerów nie można użyć w odpowiedzi",
@@ -13181,6 +13201,20 @@
   "8069bbfda001437c": "Nie znaleziono zgodnych agentów",
   "806f44c2bf6a1aa6": "Narzędzia T3 Code",
   "8072d400905e55a4": ["Pokaż wszystko, na co czeka (", ["targetsCount"], ")"],
+  "4dd9223f5f3e231b": "Job progress",
+  "4007387f6050c083": "Compute claim",
+  "b616dcf71766fe3a": "Progress not reported",
+  "8f34226efbd18a89": "Started",
+  "29e6f03615649e50": "Estimated finish",
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "8077d6efcae6cf94": "Wczytywanie zgłoszeń",
   "8083855caa76e0e9": "Logowanie agenta",
   "8085d385a04ac120": "Zapisano bez T3 Connect",
@@ -13602,6 +13636,8 @@
   "84fa7d3765db7e84": "Nie ma jeszcze wątków",
   "84fa83b8efce4497": ["Dziedziczone z ", ["environment"]],
   "84faa07c741d3c96": ["Czekam na ", ["count"], " z ", ["total"], " wątków"],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "84fc63fcbcce915e": "Wyłączyć Tailscale HTTPS?",
   "851047236f2ca6d3": "Ten model ma już wiersz. Edytuj jego ceny tam.",
   "851798a4c85015c2": "Sprawdzanie",
@@ -26283,20 +26319,6 @@
   "fff4e0dabbb7668d": "Nowy wątek w grupie",
   "fffe0c4762768026": "Zresetuj wszystkie",
   "80999e0fd8f4d26a": ["Automatyczna drzemka · odłożono ", ["time"]],
-  "f49fb5a2621958d0": [
-    "Runs another ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " (until",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ")"
-  ],
   "500379eb4911edd9": "The running claim finishes, nothing new starts until you switch this off.",
   "ac5c4907df5df538": "Wakes: no time set",
   "90a28c38aabfba13": "Stop now",

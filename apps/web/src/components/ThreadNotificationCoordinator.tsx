@@ -218,11 +218,9 @@ export function startThreadNotifications(
       return;
     const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
       getClientSettings();
-    // Apply the same preference in foreground and background. Keep explicit requests actionable.
+    // New asks and pings arrive as input. An unread ping must not announce completion again.
     if (
       kind === "completion" &&
-      !reportNeedsYou &&
-      !state.explicitPing &&
       !resolveThreadAlertKinds(notificationsOnlyWhenNeeded).notifyOnCompletion
     )
       return;

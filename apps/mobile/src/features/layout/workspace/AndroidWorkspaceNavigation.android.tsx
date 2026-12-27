@@ -4,7 +4,7 @@ import {
   visibleNavigationTabs,
 } from "./navigation-tab-order";
 import { requireNativeView } from "expo";
-import { msg, useGT, useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
 import { CommonActions, useNavigation } from "@react-navigation/native";
 import {
   Keyboard,
@@ -84,7 +84,6 @@ export function AndroidWorkspaceNavigation(props: {
   readonly onOverlayChange?: (overlay: boolean) => void;
 }) {
   const workspace = useWorkspaceTabs()!;
-  const gt = useGT();
   const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
@@ -131,7 +130,7 @@ export function AndroidWorkspaceNavigation(props: {
         floating={floating}
         tabs={tabs}
         tabTitles={Object.fromEntries(tabs.map((tab) => [tab, m(TAB_TITLES[tab])]))}
-        expandedTabTitles={{ pullRequests: gt`Pull requests` }}
+        expandedTabTitles={{ pullRequests: "GitHub" }}
         selectedTab={selectedTab}
         dark={themeAppearance === "dark"}
         textScale={scale}

@@ -7,8 +7,15 @@ export const WebPushSubscription = Schema.Struct({
     auth: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   }),
   label: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
+  notifyOnCompletion: Schema.optional(Schema.Boolean),
 });
 export type WebPushSubscription = typeof WebPushSubscription.Type;
+// A preference update never creates, transfers or re-enables a subscription.
+export const WebPushSubscribeInput = Schema.Union([
+  WebPushSubscription,
+  Schema.Struct({ id: TrimmedNonEmptyString, notifyOnCompletion: Schema.Boolean }),
+]);
+export type WebPushSubscribeInput = typeof WebPushSubscribeInput.Type;
 export const WebPushInfo = Schema.Struct({
   publicKey: Schema.NullOr(Schema.String),
   subscriptions: Schema.Array(
@@ -48,5 +55,6 @@ export const AndroidPushRegistration = Schema.Struct({
   token: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
   packageName: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
   label: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
+  notifyOnCompletion: Schema.optional(Schema.Boolean),
 });
 export type AndroidPushRegistration = typeof AndroidPushRegistration.Type;

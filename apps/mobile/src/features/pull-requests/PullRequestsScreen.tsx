@@ -1,3 +1,5 @@
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { GitHubBrowser } from "./GitHubBrowser";
 import { usePaneRole } from "../../components/ui/Pane";
 import { Button } from "../../components/ui/Button";
 import {
@@ -92,17 +94,51 @@ function PullRequestListError(props: { readonly message: string }) {
   );
 }
 
-export function PullRequestsScreen(
-  props: {
-    readonly sidebar?: boolean;
-    readonly selectedPullRequestKey?: string | null;
-    /**
-     * Places the list under a header that opens the full filter menu (the Android toolbar). The
-     * filters live here, so the header gets them in the same render as the list.
-     */
-    readonly renderFrame?: (filters: PullRequestFilterMenu | null, list: ReactNode) => ReactNode;
-  } = {},
-) {
+type ScreenProps = {
+  readonly sidebar?: boolean;
+  readonly selectedPullRequestKey?: string | null;
+  /**
+   * Places the list under a header that opens the full filter menu (the Android toolbar). The
+   * filters live here, so the header gets them in the same render as the list.
+   */
+  readonly renderFrame?: (filters: PullRequestFilterMenu | null, list: ReactNode) => ReactNode;
+};
+
+export function PullRequestsScreen(props: ScreenProps = {}) {
+  const gt = useGT();
+  const workspace = useWorkspaceTabControls()!;
+  const primaryColumn = use(NativePrimaryColumnContext);
+  const [mode, setMode] = useState<"repos" | "pulls">(() =>
+    props.selectedPullRequestKey || primaryColumn?.selectedPullRequestKey ? "pulls" : "repos",
+  );
+  const header = (
+    <View className="px-4 py-3">
+      <SegmentedControl
+        role="tab"
+        selected={mode}
+        options={[
+          { value: "repos", label: gt`Repositories` },
+          { value: "pulls", label: gt`Pull requests` },
+        ]}
+        onSelect={(value) => {
+          if (value !== mode) {
+            workspace.cancelSearch("pullRequests");
+            setMode(value);
+          }
+        }}
+      />
+    </View>
+  );
+  if (mode === "pulls") return <PullRequestList {...props} header={header} />;
+  const list = (
+    <View className={props.sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
+      <GitHubBrowser header={header} />
+    </View>
+  );
+  return props.renderFrame ? props.renderFrame(null, list) : list;
+}
+
+function PullRequestList(props: ScreenProps & { header: ReactNode }) {
   const navigation = useNavigation();
   const gt = useGT();
   const primaryColumn = use(NativePrimaryColumnContext);
@@ -347,6 +383,7 @@ export function PullRequestsScreen(
         ListHeaderComponentStyle={{ zIndex: 1 }}
         ListHeaderComponent={
           <>
+            {props.header}
             <PullRequestListFilters
               sidebar={sidebar}
               savedViewsMenu={

@@ -2178,7 +2178,6 @@
   ],
   "265adff271fa10c4": "Connectez un environnement dans les Paramètres pour démarrer un fil.",
   "265b5694c307f960": "Recherche dans les messages des fils…",
-  "266afba0a5935799": "PR",
   "2677b2dcc81ecb76": "Afficher la source",
   "267814be0b7b15ce": "Aucun modèle installé · Choisissez-en un à télécharger",
   "2682ac8c9cb59733": "Échec de l’envoi. Touchez pour réessayer.",
@@ -4095,6 +4094,7 @@
     },
     ". La première fois, Android peut vous demander d'autoriser les installations depuis T3 Code."
   ],
+  "3089619260147ae7": ["Update ready: ", ["version"]],
   "47e42af053fd291e": ["Tour ", ["count"]],
   "47e42d183b693f86": "Autoriser une fois",
   "47f91f5f7d17acdf": ["Reconnexion à ", ["environment"], "..."],
@@ -4449,6 +4449,7 @@
   "4f64e3b547e31a00": ["Descendre ", ["tab"]],
   "4f6f8b15315d1da7": "Une erreur s’est produite.",
   "4f718b255365c3f1": "T3 est à jour.",
+  "a73d15710e6a90c8": "Show update",
   "4f7ce0311aa2eebb": "Résultat attendu",
   "4f999b756625e3c9": ["L’accès de cet appareil à ", ["host"], " a été révoqué"],
   "4f9b59764f710907": "Ce projet n’est plus dans un environnement connecté.",
@@ -7549,6 +7550,8 @@
   "84f4cf2931251360": "Envoyez un commentaire pour refuser cette demande",
   "84f52e0e6608a31c": ["Le prochain envoi conserve les ", ["tokens"], " tokens d’historique"],
   "84faa07c741d3c96": ["En attente de ", ["count"], " fils sur ", ["total"]],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "850ba6fd38377f70": "Impossible d’arrêter le partage",
   "851798a4c85015c2": "Vérification",
   "851c8209ec0023a3": [
@@ -8456,6 +8459,7 @@
   "909243eceb30cb0f": "Impossible de clore le fil",
   "90a904efa41ed1d8": "Ouvrir les paramètres du microphone",
   "90ad2e9842897efe": "Conversations",
+  "71ecde48f7d87555": "Search GitHub",
   "90affb45e8855742": ["Ouvrir sur ", ["host"]],
   "90b4f7b247511d54": "Copier l’ID du fil",
   "90b84919bd5cb1a2": "Un agent d’ici n’obtient jamais non plus là-bas plus que son propre mode ici. Les fils qu’il y démarre ne peuvent pas modifier les fils, projets ou paramètres propres à cet environnement.",
@@ -9961,6 +9965,14 @@
   "a63790d180d14271": "Régénérer le titre",
   "a64550cfbf5c5eb2": "Terminer la visite",
   "a648ff3ea5ccb1f3": "Copie impossible",
+  "ae9586d021d67a5b": "Hide changes",
+  "a9d3e5f88063c2f4": "Show changes",
+  "482838040b26eeaf": "Jump to project",
+  "1c8f90013623c087": "Open branch",
+  "3caf2a90ab388615": "Open main",
+  "106b88394ff0fb0f": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "a64bf8a49e0b84ca": "En cours",
   "a64c7bd52cb72534": "Brouillons",
   "a64fc1719e73c34e": "Lire à partir d'ici",
@@ -11431,6 +11443,34 @@
   "c16b049429b1d52c": "Vous mentionnant",
   "c191069dded46bcc": "Cet environnement est déconnecté. Reconnectez-le avant d’enregistrer.",
   "c19358bac32e58e8": "Cette connexion ne peut pas contrôler cette tâche. Vous pouvez toujours modifier votre brouillon.",
+  "f3f4abd2c9cf6d28": "Compute claim",
+  "33a21f23fe5c220a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% complete"
+  ],
+  "5e50c5f5c5a646ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "c197c95f5ed66584": "Seul cet ordinateur peut appeler cette adresse. Associez T3 Connect pour obtenir une URL publique.",
   "c1b3a8d67bf48697": "Demander d’abord à l’agent",
   "c1ccdaaaf710475b": "Les requêtes avec la même clé ne s’exécutent qu’une fois en 7 jours.",
@@ -14624,6 +14664,7 @@
     ]
   ],
   "f6b7dae49b652100": "Installer maintenant",
+  "7ba47a5132285dec": ["Update available: ", ["version"]],
   "f6b8265f592c9ff9": [
     "Réessayez. Si l’échec persiste, vérifiez tout proxy entre cet appareil et ",
     ["host"],

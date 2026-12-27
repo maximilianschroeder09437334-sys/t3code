@@ -12,7 +12,8 @@ import {
   configureAndroidAgentNotifications,
   supportsAndroidAgentNotifications,
 } from "./androidNotifications";
-import { planAndroidPush } from "./androidPushPlan";
+import { directAndroidRegistration, planAndroidPush } from "./androidPushPlan";
+import { notifyOnCompletionAtom } from "./notifyOnCompletion";
 import {
   currentAgentAwarenessUserId,
   subscribeAgentAwarenessRegistrationStatus,
@@ -78,8 +79,14 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
         if (token?.type !== "android" || typeof token.data !== "string" || !token.data.trim())
           continue;
         configureAndroidAgentNotifications(deviceId, SELF_HOSTED_USER_ID, false);
-        const userId = SELF_HOSTED_USER_ID;
-        const signature = [deviceId, userId, token.data.trim()].join("\u0001");
+        const registration = directAndroidRegistration(
+          deviceId,
+          SELF_HOSTED_USER_ID,
+          token.data.trim(),
+          registry.get(notifyOnCompletionAtom),
+        );
+        if (registration === null) continue;
+        const { signature } = registration;
         const { register: targets } = planAndroidPush({
           connected,
           registered,
@@ -96,9 +103,7 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
               {
                 environmentId: environmentId as EnvironmentId,
                 input: {
-                  deviceId,
-                  userId,
-                  token: token.data.trim(),
+                  ...registration.input,
                   // oxlint-disable-next-line t3code/no-untranslated-copy -- device name stored on the server
                   label: Constants.deviceName?.trim() || "Android device",
                   ...(Constants.expoConfig?.android?.package
@@ -117,6 +122,7 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
     }
   };
 
+  const stopPreferences = registry.subscribe(notifyOnCompletionAtom, () => void sync(false));
   const stopConnections = registry.subscribe(connectedEnvironmentIdsAtom, () => void sync(false), {
     immediate: true,
   });
@@ -128,6 +134,7 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
   const tokenListener = Notifications.addPushTokenListener(() => void sync(false));
   return () => {
     stopConnections();
+    stopPreferences();
     appState.remove();
     stopRelayStatus();
     tokenListener.remove();

@@ -271,6 +271,74 @@ it.effect("delivers to a registered Android device only once an FCM credential e
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
+it.effect(
+  "honors Android and Home Screen completion preferences per device, including during grace",
+  () =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      test.setFcmAccount({ project_id: "p", client_email: "e@p.iam", private_key: "key" });
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        const browser = yield* service.subscribe(sessionId, {
+          ...subscription,
+          notifyOnCompletion: false,
+        });
+        yield* service.registerAndroid(sessionId, androidDevice);
+        yield* service.registerAndroid(sessionId, {
+          ...androidDevice,
+          deviceId: "normal-device",
+          token: "normal-token",
+        });
+        yield* service.publishThread(threadId);
+        test.thread.status = "completed";
+        test.thread.activityRunStatus = null;
+        test.thread.homeDashboardSection = "done";
+        test.thread.latestRunCompletedAt = yield* DateTime.now;
+        yield* service.publishThread(threadId);
+        yield* service.registerAndroid(sessionId, { ...androidDevice, notifyOnCompletion: false });
+        yield* TestClock.adjust("6 seconds");
+        yield* service.deliverDue();
+        expect(test.fcmSent).toMatchObject([{ token: "normal-token" }]);
+        expect(test.sent).toHaveLength(0);
+        const change = { id: browser.id, notifyOnCompletion: true };
+        expect(
+          (yield* Effect.exit(service.subscribe(AuthSessionId.make("other-session"), change)))._tag,
+        ).toBe("Failure");
+        yield* service.subscribe(sessionId, change);
+        test.thread.latestRunId = RunId.make("next-run");
+        test.thread.latestRunCompletedAt = yield* DateTime.now;
+        test.thread.updatedAt = test.thread.latestRunCompletedAt;
+        yield* service.publishThread(threadId);
+        yield* TestClock.adjust("6 seconds");
+        yield* service.deliverDue();
+        expect(test.fcmSent).toMatchObject([{ token: "normal-token" }, { token: "normal-token" }]);
+        expect(test.sent).toHaveLength(1);
+        yield* service.subscribe(sessionId, { id: browser.id, notifyOnCompletion: false });
+        test.thread.homeNeedsYou = true;
+        test.thread.homeDashboardSection = "needs";
+        test.thread.homeAskText = "Ready to continue?";
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+        expect(
+          test.fcmSent
+            .slice(2)
+            .map((push) => push.token)
+            .sort(),
+        ).toEqual(["fcm-token", "normal-token"]);
+        expect(test.sent).toHaveLength(2);
+        yield* service.unsubscribe(sessionId, browser.id);
+        expect((yield* Effect.exit(service.subscribe(sessionId, change)))._tag).toBe("Failure");
+        expect(
+          (yield* service.info(sessionId)).subscriptions.find((device) => device.id === browser.id)
+            ?.enabled,
+        ).toBe(false);
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 it.effect("retires an Android device only when FCM rejects its token", () =>
   Effect.gen(function* () {
     yield* Migration;

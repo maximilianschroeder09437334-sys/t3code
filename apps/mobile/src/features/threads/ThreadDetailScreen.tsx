@@ -2149,6 +2149,13 @@ function ThreadDetailBody(
                           bodyHeightStyle={surveyBodyHeightStyle}
                           onHiddenChange={survey.setHidden}
                           onSelectOption={props.onSelectUserInputOption}
+                          flushAndCheckEmpty={async () => {
+                            const key = survey.questionDraftKey;
+                            if (!key || !(await composerEditorRef.current?.flushPendingInput()))
+                              return false;
+                            // The native read can write text before the survey draft has rendered.
+                            return getComposerDraftSnapshot(key).text.length === 0;
+                          }}
                           onAdvance={survey.advance}
                           onDismiss={() => void props.onDismissUserInput()}
                         />

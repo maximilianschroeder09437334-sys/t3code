@@ -13,6 +13,7 @@ import {
   ThreadId,
   isListedThreadLineage,
   type WebPushInfo,
+  type WebPushSubscribeInput,
 } from "@t3tools/contracts";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { classifyHomeNotification } from "@t3tools/shared/homeNotificationRules";
@@ -64,7 +65,7 @@ export class WebPushNotifications extends Context.Service<
     readonly prepare: () => Effect.Effect<{ readonly publicKey: string }, WebPushError>;
     readonly subscribe: (
       sessionId: AuthSessionId,
-      subscription: WebPushSubscription,
+      subscription: WebPushSubscribeInput,
     ) => Effect.Effect<{ readonly id: string }, WebPushError>;
     // Android devices get FCM pushes straight from this server, through the same queue as browsers.
     readonly registerAndroid: (
@@ -158,6 +159,14 @@ const make = Effect.gen(function* () {
   const subscribe: WebPushNotifications["Service"]["subscribe"] = Effect.fn(
     "WebPushNotifications.subscribe",
   )(function* (sessionId, subscription) {
+    if ("id" in subscription) {
+      const updated = yield* sql<{ readonly id: string }>`UPDATE web_push_subscriptions
+        SET subscription_json = json_set(subscription_json, '$.notifyOnCompletion', json(${subscription.notifyOnCompletion ? "true" : "false"}))
+        WHERE session_id = ${sessionId} AND id = ${subscription.id} AND enabled = 1
+        AND json_extract(subscription_json, '$.android') IS NULL RETURNING id`;
+      if (!updated[0]) return yield* new WebPushError({ reason: "not-found" });
+      return { id: subscription.id };
+    }
     if (!supportedPushEndpoint(subscription.endpoint))
       return yield* new WebPushError({ reason: "endpoint" });
     // One browser endpoint has one current owner, including after signing in again.
@@ -201,7 +210,12 @@ const make = Effect.gen(function* () {
   const queue = Effect.fn("WebPushNotifications.queue")(function* (
     subscriptionId: string,
     eventKey: string,
-    payload: { readonly title: string; readonly body: string; readonly path: string },
+    payload: {
+      readonly title: string;
+      readonly body: string;
+      readonly path: string;
+      readonly completion?: boolean;
+    },
     threadId: ThreadId | null = null,
     delay = 0,
   ) {
@@ -435,7 +449,8 @@ const make = Effect.gen(function* () {
     const subscriptions = yield* sql<{
       readonly id: string;
       readonly created_at: number;
-    }>`SELECT id, created_at FROM web_push_subscriptions WHERE enabled = 1`;
+      readonly notify_completion: number | null;
+    }>`SELECT id, created_at, coalesce(json_extract(subscription_json, '$.android.notifyOnCompletion'), json_extract(subscription_json, '$.notifyOnCompletion')) AS notify_completion FROM web_push_subscriptions WHERE enabled = 1`;
     if (subscriptions.length === 0) return;
     const thread = (yield* threads.getAgentAwarenessSnapshot(threadId)).threads[0];
     if (thread === undefined) return;
@@ -510,12 +525,15 @@ const make = Effect.gen(function* () {
           (homeEvent?.kind === "done" && (state === null || state.phase === "completed"));
         if (!attention && !terminal) return;
         if (state !== null && Date.parse(state.updatedAt) < now - 120_000) return;
+        const completion = homeEvent?.kind === "done" && !attention && state?.phase !== "failed";
         for (const subscription of subscriptions) {
+          if (completion && subscription.notify_completion === 0) continue;
           if (state !== null && Date.parse(state.updatedAt) < subscription.created_at) continue;
           yield* queue(
             subscription.id,
             identity,
             {
+              ...(completion ? { completion: true } : {}),
               title: homeNeedsYou ? thread.title : (state?.headline ?? thread.title),
               body: homeNeedsYou
                 ? `${thread.title}${homeAsk ? `: ${markdownInlinePlain(homeAsk)}` : ": Needs you"}`
@@ -604,6 +622,14 @@ const make = Effect.gen(function* () {
           }
         }
         const stored = yield* decodeStoredSubscription(row.subscription_json);
+        // The user can turn off completions during the grace period or a retry.
+        if (
+          ("android" in stored ? stored.android : stored).notifyOnCompletion === false &&
+          Option.getOrNull(decodePushPayload(row.payload_json))?.completion === true
+        ) {
+          yield* sql`UPDATE web_push_deliveries SET status = 'obsolete' WHERE id = ${row.id}`;
+          continue;
+        }
         // The query only returns rows whose transport has a credential.
         const delivery: Effect.Effect<Fcm.FcmSendResult, WebPushError> | null =
           "android" in stored
@@ -698,7 +724,12 @@ const decodeStoredSubscription = Schema.decodeEffect(
 const decodeFcmAccount = Schema.decodeUnknownEffect(Schema.fromJsonString(Fcm.FcmServiceAccount));
 const decodePushPayload = Schema.decodeUnknownOption(
   Schema.fromJsonString(
-    Schema.Struct({ title: Schema.String, body: Schema.String, path: Schema.String }),
+    Schema.Struct({
+      title: Schema.String,
+      body: Schema.String,
+      path: Schema.String,
+      completion: Schema.optional(Schema.Boolean),
+    }),
   ),
 );
 

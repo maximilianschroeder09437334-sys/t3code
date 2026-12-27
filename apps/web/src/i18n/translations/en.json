@@ -4317,6 +4317,7 @@
   "3086508951da85a5": "Check out files",
   "3086b6040d9dca6a": "What can the app do?",
   "3089619260147ae7": ["Update ready: ", ["version"]],
+  "a73d15710e6a90c8": "Show update",
   "308d0f4d21435be5": [["target"], " is not online in T3 Code."],
   "308e55392bd026ba": [
     "Open attachment on",
@@ -5761,6 +5762,17 @@
   "3e597ec938e7551b": "You:",
   "3e5dfaef8d5cc08a": "Overridden for this project",
   "3e68dc9ebf575f54": "Pull requests",
+  "c404674ac931b4cd": "Connecting…",
+  "6591528ed4203fef": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "41905c776784a67e": "Show changes",
+  "aa39c8d4b0caedfb": "Previous",
+  "5140e2d8f0240ae8": [
+    "Page ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e6dabf84db3ba18": "Submit answers",
   "3e6ed9a7011d2484": "Image previews are limited to 32 megapixels and 16,384 pixels per side.",
   "3e707505cd7d6d4c": "Streaming file previews are unavailable in this runtime.",
@@ -8119,6 +8131,14 @@
   "55ea4384a5bea291": "Save",
   "55f0ea2207e185b2": "Octopus",
   "55faeb9d7bd3c7ba": "Could not update viewed files",
+  "482838040b26eeaf": "Jump to project",
+  "0c004d986035b714": "Branch name",
+  "3caf2a90ab388615": "Open main",
+  "23374957a05e0491": "Filter this page",
+  "a06e6b0eea4ff3a1": "Repository path",
+  "0ad6e26fba455611": "Changed files",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "55ff2c88b363c8d0": ["Choose light variant, ", ["length"], " options, currently ", ["label"]],
   "5601350626e8cfe9": "Does not load",
   "5608ecc50b01947d": "Stashed machines can't go in an answer",
@@ -12231,6 +12251,20 @@
   "8069bbfda001437c": "No compatible agents found",
   "806f44c2bf6a1aa6": "T3 Code tools",
   "8072d400905e55a4": ["Show all ", ["targetsCount"], " things this is waiting on"],
+  "4dd9223f5f3e231b": "Job progress",
+  "4007387f6050c083": "Compute claim",
+  "b616dcf71766fe3a": "Progress not reported",
+  "8f34226efbd18a89": "Started",
+  "29e6f03615649e50": "Estimated finish",
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "8077d6efcae6cf94": "Loading issues",
   "8083855caa76e0e9": "Agent sign-in",
   "8085d385a04ac120": "Saved without T3 Connect",
@@ -12624,6 +12658,8 @@
   "84fa7d3765db7e84": "No threads yet",
   "84fa83b8efce4497": ["Inherited from ", ["environment"]],
   "84faa07c741d3c96": ["Waiting for ", ["count"], " of ", ["total"], " threads"],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "84fc63fcbcce915e": "Disable Tailscale HTTPS?",
   "851047236f2ca6d3": "This model already has a row. Edit its prices there.",
   "851798a4c85015c2": "Checking",
@@ -24263,20 +24299,6 @@
   "fff4e0dabbb7668d": "New thread in group",
   "fffe0c4762768026": "Reset all",
   "80999e0fd8f4d26a": ["Auto snooze · snoozed ", ["time"]],
-  "f49fb5a2621958d0": [
-    "Runs another ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " (until",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ")"
-  ],
   "500379eb4911edd9": "The running claim finishes, nothing new starts until you switch this off.",
   "ac5c4907df5df538": "Wakes: no time set",
   "90a28c38aabfba13": "Stop now",

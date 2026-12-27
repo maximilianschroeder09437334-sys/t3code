@@ -39,6 +39,8 @@ export interface PendingUserInputCardProps {
     question: ThreadUserInputQuestion,
     value: string,
   ) => void;
+  /** True only when the editor has handed over any pending input and the note is empty. */
+  readonly flushAndCheckEmpty: () => Promise<boolean>;
   /** Moves to the next question, or sends the answers after the last one. */
   readonly onAdvance: () => void;
   readonly onDismiss: () => void;
@@ -54,14 +56,31 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const disabled = responding || !canRespond;
   const [wide, setWide] = useState(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const advance = useEffectEvent(props.onAdvance);
+  const draft = question ? props.drafts[question.id] : undefined;
+  const hasNote = Boolean(draft?.customAnswer);
+  const advance = useEffectEvent((optionValue: string) => {
+    if (hidden || disabled || hasNote || !question || question.multiSelect) return;
+    if (isPendingUserInputOptionSelected(question, draft, optionValue)) props.onAdvance();
+  });
   const clearAdvanceTimer = () => {
     if (advanceTimer.current === null) return;
     clearTimeout(advanceTimer.current);
     advanceTimer.current = null;
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync, react/exhaustive-effect-dependencies -- cancels the pending auto-advance when the question changes, the survey hides or the card unmounts
-  useEffect(() => clearAdvanceTimer, [question?.id, hidden]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the timer and any in-flight editor read on unmount or a change of question
+  useEffect(
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- reset only when the target or eligibility changes, not when the selected option renders
+    () => clearAdvanceTimer,
+    [
+      props.environmentId,
+      props.threadId,
+      pendingUserInput.requestId,
+      question?.id,
+      hidden,
+      disabled,
+      hasNote,
+    ],
+  );
   if (question === null) return null;
 
   const direction = markdownProseDirection(
@@ -73,20 +92,19 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       ])
       .join(" "),
   );
-  const draft = props.drafts[question.id];
-  // A typed note travels with the picked options, so the user may still be editing it.
-  const hasNote = (draft?.customAnswer ?? "").trim().length > 0;
-
   const selectOption = (optionValue: string) => {
     if (disabled) return;
     const wasSelected = isPendingUserInputOptionSelected(question, draft, optionValue);
     props.onSelectOption(pendingUserInput.requestId, question, optionValue);
     clearAdvanceTimer();
     if (question.multiSelect || wasSelected || hasNote) return;
-    advanceTimer.current = setTimeout(() => {
+    const timer = setTimeout(async () => {
+      const empty = await props.flushAndCheckEmpty();
+      if (advanceTimer.current !== timer) return;
       advanceTimer.current = null;
-      advance();
+      if (empty) advance(optionValue);
     }, AUTO_ADVANCE_DELAY_MS);
+    advanceTimer.current = timer;
   };
 
   return (

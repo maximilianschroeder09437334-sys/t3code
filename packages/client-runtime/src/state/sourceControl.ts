@@ -116,3 +116,11 @@ export function createSourceControlEnvironmentAtoms<R, E>(
     }),
   };
 }
+
+export {
+  filterGitHubRows,
+  gitHubNextStep,
+  gitHubProjects,
+  type GitHubStep,
+  type GitHubRow,
+} from "../gitHubNavigation.ts";

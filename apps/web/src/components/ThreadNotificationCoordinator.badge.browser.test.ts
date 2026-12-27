@@ -149,6 +149,7 @@ const thread = {
   hasPendingUserInput: false,
   latestRunHumanAuthored: true,
   notificationsMuted: true,
+  agentPing: null as { id: string; at: number; title: string; message: string } | null,
   pendingRequestId: "request-1",
   session: null as { status: string } | null,
   latestTurn: { turnId: "turn", state: "running", completedAt: null as string | null },
@@ -182,6 +183,7 @@ function toV2ThreadShell(input: typeof thread) {
     latestRunId: latestTurn.turnId,
     latestRunHumanAuthored: input.latestRunHumanAuthored,
     notificationsMuted: input.notificationsMuted,
+    agentPing: input.agentPing,
     activeRunId: null,
     status:
       latestTurn.state === "completed"
@@ -532,11 +534,20 @@ it("stays quiet for finished turns but still alerts approvals when only notifyin
       latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
     }),
   );
-  state.shells.set("two", shell({ hasPendingApprovals: true }));
-  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
-  expect(TestNotification.sent[0]?.title).toBe("Approval needed");
-  expect(state.sound).toHaveBeenCalledTimes(1);
-  expect(state.sound).toHaveBeenCalledWith("input", expect.any(Function));
+  const agentPing = { id: "ping-1", at: 1, title: "Check this", message: "Ready for review" };
+  state.shells.set("two", shell({ agentPing }));
+  await vi.waitFor(() => expect(TestNotification.sent[0]?.title).toBe("Check this"));
+  state.shells.set(
+    "two",
+    shell({
+      agentPing,
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
+    }),
+  );
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent.at(-1)?.title).toBe("Approval needed"));
+  expect(TestNotification.sent).toHaveLength(2);
+  expect(state.sound.mock.calls.map(([kind]) => kind)).toEqual(["input", "input"]);
 });
 
 it("gives each Windows notification for a thread its own tag and closes the previous one", async () => {

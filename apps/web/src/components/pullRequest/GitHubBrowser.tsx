@@ -2,8 +2,13 @@ import { T, Var, useGT } from "gt-react";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import { useAtomValue, useAtomRefresh } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import type { EnvironmentId, GitHubBrowseInput, GitHubBrowseResult } from "@t3tools/contracts";
+import {
+  gitHubNextStep,
+  gitHubProjects,
+  filterGitHubRows,
+  type GitHubStep as Step,
+} from "@t3tools/client-runtime/state/source-control";
+import type { EnvironmentId } from "@t3tools/contracts";
 import {
   BookMarkedIcon,
   ChevronRightIcon,
@@ -23,33 +28,9 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { SidebarInset } from "../ui/sidebar";
 import { readPullRequestListPreferences } from "./pullRequestListPreferences";
 
-type Step = { title: string; input: GitHubBrowseInput };
-type Row = GitHubBrowseResult["rows"][number];
 const action =
   "inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-muted disabled:opacity-40";
 const control = "min-w-0 rounded-md border bg-background px-2.5 py-1.5 text-sm";
-
-function nextStep(row: Row, repository: string): Step | null {
-  const view = (
-    {
-      repository: "branches",
-      branch: "commits",
-      commit: "changes",
-      tree: "tree",
-      blob: "blob",
-    } as const
-  )[row.kind as "repository" | "branch" | "commit" | "tree" | "blob"];
-  if (!view) return null;
-  return {
-    title: row.kind === "commit" ? row.sha.slice(0, 8) : row.name,
-    input: {
-      view,
-      repository: row.kind === "repository" ? row.name : repository,
-      revision: row.sha,
-      page: 1,
-    },
-  };
-}
 
 export function GitHubBrowser() {
   const gt = useGT();
@@ -108,19 +89,7 @@ function RepositoryBrowser({ environmentId }: { environmentId: EnvironmentId }) 
   };
   const [steps, setSteps] = useState<readonly Step[]>([root]);
   const [filter, setFilter] = useState("");
-  const projects = useProjects().flatMap((project) => {
-    const id = project.repositoryIdentity;
-    if (
-      project.environmentId !== environmentId ||
-      !id ||
-      id.provider !== "github" ||
-      sourceControlClients.changeRequestHost(id, id.provider) !== "github.com"
-    )
-      return [];
-    const origin = /^github[.]com\/([^/]+\/[^/]+)$/i.exec(id.origin?.canonicalKey ?? "");
-    const repository = origin?.[1] ?? sourceControlClients.repositorySelector(id);
-    return repository ? [{ name: project.title, repository, id: project.id }] : [];
-  });
+  const projects = gitHubProjects(useProjects(), environmentId);
   const current = steps.at(-1) ?? root;
   const { input } = current;
   const linkedProject = projects.find((p) => p.repository === input.repository);
@@ -135,11 +104,7 @@ function RepositoryBrowser({ environmentId }: { environmentId: EnvironmentId }) 
     go([...steps.slice(0, -1), { ...current, input: { ...input, page: input.page + delta } }]);
   }
   const data = result._tag === "Success" ? result.value : null;
-  const rows = data?.rows.filter((row) =>
-    [row.name, row.detail, row.sha].some((v) =>
-      v?.toLowerCase().includes(filter.trim().toLowerCase()),
-    ),
-  );
+  const rows = data && filterGitHubRows(data.rows, filter);
   return (
     <div key={JSON.stringify(input)} className="min-h-0 flex-1 overflow-y-auto">
       <WorkspacePageContainer width="wide" className="gap-4">
@@ -270,7 +235,7 @@ function RepositoryBrowser({ environmentId }: { environmentId: EnvironmentId }) 
               </p>
             ) : null}
             {rows.map((row) => {
-              const step = nextStep(row, input.repository);
+              const step = gitHubNextStep(row, input.repository);
               const Icon =
                 row.kind === "repository"
                   ? BookMarkedIcon

@@ -89,9 +89,7 @@ function WorkspaceRoot() {
         <AppBar
           embedded
           title={
-            tab === "issues"
-              ? gt({ context: "screen title, list of issues" })`Issues`
-              : gt`Pull requests`
+            tab === "issues" ? gt({ context: "screen title, list of issues" })`Issues` : "GitHub"
           }
         />
         <WorkspaceEmptyDetail tab={tab} />

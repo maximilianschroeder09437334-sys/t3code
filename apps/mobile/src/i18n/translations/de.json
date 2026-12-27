@@ -2160,7 +2160,6 @@
   ],
   "265adff271fa10c4": "Verbinde in den Einstellungen eine Umgebung, um einen Thread zu starten.",
   "265b5694c307f960": "Thread-Nachrichten werden durchsucht…",
-  "266afba0a5935799": "Pulls",
   "2677b2dcc81ecb76": "Quelltext anzeigen",
   "267814be0b7b15ce": "Kein Modell installiert · Wähle eines zum Herunterladen",
   "2682ac8c9cb59733": "Upload fehlgeschlagen. Zum Wiederholen tippen.",
@@ -4105,6 +4104,7 @@
     },
     ". Beim ersten Mal fragt Android eventuell, ob Installationen aus T3 Code erlaubt werden."
   ],
+  "3089619260147ae7": ["Update ready: ", ["version"]],
   "47e42af053fd291e": ["Runde ", ["count"]],
   "47e42d183b693f86": "Einmal erlauben",
   "47f91f5f7d17acdf": ["Verbindung zu ", ["environment"], " wird wiederhergestellt..."],
@@ -4443,6 +4443,7 @@
   "4f64e3b547e31a00": [["tab"], " nach unten verschieben"],
   "4f6f8b15315d1da7": "Ein Fehler ist aufgetreten.",
   "4f718b255365c3f1": "T3 ist auf dem neuesten Stand.",
+  "a73d15710e6a90c8": "Show update",
   "4f7ce0311aa2eebb": "Erwartet",
   "4f999b756625e3c9": ["Der Zugriff dieses Geräts auf ", ["host"], " wurde widerrufen"],
   "4f9b59764f710907": "Dieses Projekt befindet sich nicht mehr in einer verbundenen Umgebung.",
@@ -7536,6 +7537,8 @@
     " Tokens des Verlaufs erhalten"
   ],
   "84faa07c741d3c96": ["Warte auf ", ["count"], " von ", ["total"], " Threads"],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "850ba6fd38377f70": "Freigabe konnte nicht beendet werden",
   "851798a4c85015c2": "Wird geprüft",
   "851c8209ec0023a3": [
@@ -8430,6 +8433,7 @@
   "909243eceb30cb0f": "Thread konnte nicht erledigt werden",
   "90a904efa41ed1d8": "Mikrofoneinstellungen öffnen",
   "90ad2e9842897efe": "Threads",
+  "71ecde48f7d87555": "Search GitHub",
   "90affb45e8855742": ["Auf ", ["host"], " öffnen"],
   "90b4f7b247511d54": "Thread-ID kopieren",
   "90b84919bd5cb1a2": "Ein Agent von hier bekommt dort ebenfalls nie mehr als seinen eigenen Modus hier. Threads, die er dort startet, können die eigenen Threads, Projekte oder Einstellungen dieser Umgebung nicht ändern.",
@@ -9928,6 +9932,14 @@
   "a63790d180d14271": "Titel neu erzeugen",
   "a64550cfbf5c5eb2": "Tour beenden",
   "a648ff3ea5ccb1f3": "Kopieren fehlgeschlagen",
+  "ae9586d021d67a5b": "Hide changes",
+  "a9d3e5f88063c2f4": "Show changes",
+  "482838040b26eeaf": "Jump to project",
+  "1c8f90013623c087": "Open branch",
+  "3caf2a90ab388615": "Open main",
+  "106b88394ff0fb0f": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "a64bf8a49e0b84ca": "Arbeitet",
   "a64c7bd52cb72534": "Entwürfe",
   "a64fc1719e73c34e": "Ab hier vorlesen",
@@ -11417,6 +11429,34 @@
   "c16b049429b1d52c": "Erwähnt dich",
   "c191069dded46bcc": "Diese Umgebung ist getrennt. Verbinde sie erneut, bevor du speicherst.",
   "c19358bac32e58e8": "Diese Verbindung kann diese Aufgabe nicht steuern. Du kannst deinen Entwurf weiterhin bearbeiten.",
+  "f3f4abd2c9cf6d28": "Compute claim",
+  "33a21f23fe5c220a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% complete"
+  ],
+  "5e50c5f5c5a646ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "c197c95f5ed66584": "Nur dieser Computer kann diese Adresse aufrufen. Verknüpfe T3 Connect für eine öffentliche URL.",
   "c1b3a8d67bf48697": "Erst den Agenten fragen",
   "c1ccdaaaf710475b": "Anfragen mit demselben Schlüssel werden innerhalb von 7 Tagen nur einmal ausgeführt.",
@@ -14612,6 +14652,7 @@
     ]
   ],
   "f6b7dae49b652100": "Jetzt installieren",
+  "7ba47a5132285dec": ["Update available: ", ["version"]],
   "f6b8265f592c9ff9": [
     "Versuche es erneut. Wenn es weiterhin fehlschlägt, prüfe eventuelle Proxys zwischen diesem Gerät und ",
     ["host"],

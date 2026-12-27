@@ -157,30 +157,35 @@ function mount(
   const { questions = surveyQuestions, pending, ...rest } = props;
   const callbacks = {
     onSelectOption: vi.fn(),
+    flushAndCheckEmpty: vi.fn(async () => true),
     onAdvance: vi.fn(),
     onDismiss: vi.fn(),
     onHiddenChange: vi.fn(),
   };
   const container = document.createElement("div");
   const root = createRoot(container);
-  act(() =>
-    root.render(
-      <PendingUserInputCard
-        environmentId={"env-1" as EnvironmentId}
-        threadId={"thread-1" as ThreadId}
-        workspaceRoot="/repo"
-        pendingUserInput={pendingUserInput(questions, pending)}
-        drafts={{} as Record<string, PendingUserInputDraftAnswer>}
-        questionIndex={0}
-        hidden={false}
-        responding={false}
-        bodyHeightStyle={undefined}
-        {...callbacks}
-        {...rest}
-      />,
-    ),
-  );
+  const render = (updates: Partial<PendingUserInputCardProps>) =>
+    act(() =>
+      root.render(
+        <PendingUserInputCard
+          environmentId={"env-1" as EnvironmentId}
+          threadId={"thread-1" as ThreadId}
+          workspaceRoot="/repo"
+          pendingUserInput={pendingUserInput(questions, pending)}
+          drafts={{} as Record<string, PendingUserInputDraftAnswer>}
+          questionIndex={0}
+          hidden={false}
+          responding={false}
+          bodyHeightStyle={undefined}
+          {...callbacks}
+          {...rest}
+          {...updates}
+        />,
+      ),
+    );
+  render({});
   return {
+    render,
     container,
     callbacks,
     text: () => container.textContent ?? "",
@@ -279,8 +284,40 @@ it("moves on 200ms after a single-select pick", async () => {
   expect(screen.callbacks.onSelectOption).toHaveBeenCalledTimes(1);
   expect(screen.callbacks.onAdvance).not.toHaveBeenCalled();
 
-  act(() => vi.advanceTimersByTime(200));
+  screen.render({ drafts: { q1: { selectedOptionValues: ["Desktop"] } } });
+  await act(async () => vi.advanceTimersByTimeAsync(200));
   expect(screen.callbacks.onAdvance).toHaveBeenCalledTimes(1);
+});
+
+it("cancels the last question's automatic submit when typing starts during the delay", async () => {
+  vi.useFakeTimers();
+  using screen = mount({ questions: surveyQuestions.slice(0, 1) });
+  await screen.press(screen.option("Desktop"));
+  act(() => vi.advanceTimersByTime(100));
+  screen.render({ drafts: { q1: { selectedOptionValues: ["Desktop"], customAnswer: "W" } } });
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  expect(screen.callbacks.onAdvance).not.toHaveBeenCalled();
+});
+
+it("waits for native input and stays put if the editor is not empty or a pick changes", async () => {
+  vi.useFakeTimers();
+  using screen = mount();
+  screen.callbacks.flushAndCheckEmpty.mockResolvedValueOnce(false);
+  await screen.press(screen.option("Desktop"));
+  screen.render({ drafts: { q1: { selectedOptionValues: ["Desktop"] } } });
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  expect(screen.callbacks.onAdvance).not.toHaveBeenCalled();
+
+  const pending = Promise.withResolvers<boolean>();
+  screen.callbacks.flushAndCheckEmpty.mockReturnValueOnce(pending.promise);
+  await screen.press(screen.option("Downloads"));
+  screen.render({ drafts: { q1: { selectedOptionValues: ["Downloads"] } } });
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  expect(screen.callbacks.onAdvance).not.toHaveBeenCalled();
+  await screen.press(screen.option("Downloads"));
+  screen.render({ drafts: {} });
+  await act(async () => pending.resolve(true));
+  expect(screen.callbacks.onAdvance).not.toHaveBeenCalled();
 });
 
 it("stays on the question after a multi-select pick, a note, or a deselect", async () => {

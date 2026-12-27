@@ -17,7 +17,7 @@ import {
 } from "./safeUpdate.ts";
 import {
   AndroidPushRegistration,
-  WebPushSubscription,
+  WebPushSubscribeInput,
   WebPushInfo,
   WebPushError,
 } from "./webPush.ts";
@@ -1316,7 +1316,7 @@ const WsWebPushPrepareRpc = Rpc.make(WS_METHODS.webPushPrepare, {
   error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
 });
 const WsWebPushSubscribeRpc = Rpc.make(WS_METHODS.webPushSubscribe, {
-  payload: WebPushSubscription,
+  payload: WebPushSubscribeInput,
   success: Schema.Struct({ id: Schema.String }),
   error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
 });

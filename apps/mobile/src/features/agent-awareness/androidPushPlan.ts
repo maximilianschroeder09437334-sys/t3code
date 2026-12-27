@@ -1,3 +1,16 @@
+export function directAndroidRegistration(
+  deviceId: string,
+  userId: string,
+  token: string,
+  notifyOnCompletion: boolean | null,
+) {
+  if (notifyOnCompletion === null) return null;
+  return {
+    input: { deviceId, userId, token, notifyOnCompletion },
+    signature: [deviceId, userId, token, notifyOnCompletion].join("\u0001"),
+  };
+}
+
 export interface AndroidPushPlan {
   readonly register: ReadonlyArray<string>;
   readonly unregister: ReadonlyArray<string>;

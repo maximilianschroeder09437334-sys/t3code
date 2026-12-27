@@ -283,6 +283,7 @@ export const make = Effect.gen(function* () {
       threadAutoSettleOptOut: true,
       threadNotificationControls: true,
       webPushNotifications: true,
+      webPushAlertPreferences: true,
       hookRemoval: true,
       threadProjectFromScratch: true,
       threadTitleRegeneration: true,

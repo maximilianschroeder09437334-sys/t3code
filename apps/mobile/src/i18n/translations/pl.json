@@ -2218,7 +2218,6 @@
   ],
   "265adff271fa10c4": "Connect an environment in Settings to start a thread.",
   "265b5694c307f960": "Przeszukiwanie wiadomości wątków…",
-  "266afba0a5935799": "Pulle",
   "2677b2dcc81ecb76": "Pokaż źródło",
   "267814be0b7b15ce": "Brak zainstalowanego modelu · Wybierz jeden do pobrania",
   "2682ac8c9cb59733": "Nie udało się wysłać. Dotknij, aby spróbować ponownie.",
@@ -4251,6 +4250,7 @@
     },
     ". Za pierwszym razem Android może poprosić o zgodę na instalacje z T3 Code."
   ],
+  "3089619260147ae7": ["Update ready: ", ["version"]],
   "47e42af053fd291e": ["Tura ", ["count"]],
   "47e42d183b693f86": "Zezwól raz",
   "47f91f5f7d17acdf": ["Ponowne łączenie z ", ["environment"], "..."],
@@ -4611,6 +4611,7 @@
   "4f64e3b547e31a00": ["Przenieś ", ["tab"], " niżej"],
   "4f6f8b15315d1da7": "Wystąpił błąd.",
   "4f718b255365c3f1": "T3 jest aktualny.",
+  "a73d15710e6a90c8": "Show update",
   "4f7ce0311aa2eebb": "Oczekiwane",
   "4f999b756625e3c9": ["Dostęp tego urządzenia do ", ["host"], " został odwołany"],
   "4f9b59764f710907": "This project is no longer on a connected environment.",
@@ -7941,6 +7942,8 @@
   "84f4cf2931251360": "Wyślij feedback, aby odrzucić to żądanie",
   "84f52e0e6608a31c": ["Następne wysłanie zachowuje wszystkie ", ["tokens"], " tokenów historii"],
   "84faa07c741d3c96": ["Czekam na ", ["count"], " z ", ["total"], " wątków"],
+  "f8f73cc07d8cd624": ["Updating T3 to ", ["version"]],
+  "883682f47a0187bc": "Hide update details",
   "850ba6fd38377f70": "Nie udało się przestać udostępniać",
   "851798a4c85015c2": "Sprawdzanie",
   "851c8209ec0023a3": [
@@ -8977,6 +8980,7 @@
   "909243eceb30cb0f": "Nie udało się dokończyć wątku",
   "90a904efa41ed1d8": "Otwórz ustawienia mikrofonu",
   "90ad2e9842897efe": "Wątki",
+  "71ecde48f7d87555": "Search GitHub",
   "90affb45e8855742": ["Otwórz na ", ["host"]],
   "90b4f7b247511d54": "Kopiuj ID wątku",
   "90b84919bd5cb1a2": "Agent tutaj nie uzyska tam nigdy więcej, niż wynika z jego własnego trybu tutaj. Wątki, które tam uruchomi, nie mogą zmieniać wątków, projektów ani ustawień samego środowiska.",
@@ -10575,6 +10579,14 @@
   "a63790d180d14271": "Wygeneruj tytuł ponownie",
   "a64550cfbf5c5eb2": "Zakończ oprowadzanie",
   "a648ff3ea5ccb1f3": "Nie udało się skopiować",
+  "ae9586d021d67a5b": "Hide changes",
+  "a9d3e5f88063c2f4": "Show changes",
+  "482838040b26eeaf": "Jump to project",
+  "1c8f90013623c087": "Open branch",
+  "3caf2a90ab388615": "Open main",
+  "106b88394ff0fb0f": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
+  "97e5bc39c9079e11": "No matches on this page.",
+  "d311e61cda45f329": "No entries.",
   "a64bf8a49e0b84ca": "Działające",
   "a64c7bd52cb72534": "Szkice",
   "a64fc1719e73c34e": "Czytaj od tego miejsca",
@@ -12158,6 +12170,34 @@
   "c16b049429b1d52c": "Wspominające Ciebie",
   "c191069dded46bcc": "To środowisko jest rozłączone. Połącz ponownie przed zapisaniem.",
   "c19358bac32e58e8": "To połączenie nie może kontrolować tego zadania. Nadal możesz edytować szkic.",
+  "f3f4abd2c9cf6d28": "Compute claim",
+  "33a21f23fe5c220a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% complete"
+  ],
+  "5e50c5f5c5a646ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0114476454682c11": "overdue",
+  "62a510ab22d9e488": "est.",
+  "a2b019799880a9b0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " elapsed"
+  ],
   "c197c95f5ed66584": "Tylko ten komputer może wywołać ten adres. Połącz T3 Connect, aby uzyskać publiczny URL.",
   "c1b3a8d67bf48697": "Najpierw zapytaj agenta",
   "c1ccdaaaf710475b": "Żądania z tym samym kluczem uruchamiają się tylko raz w ciągu 7 dni.",
@@ -15628,6 +15668,7 @@
     ]
   ],
   "f6b7dae49b652100": "Zainstaluj teraz",
+  "7ba47a5132285dec": ["Update available: ", ["version"]],
   "f6b8265f592c9ff9": [
     "Spróbuj ponownie. Jeśli błąd nadal występuje, sprawdź ewentualne proxy między tym urządzeniem a ",
     ["host"],
