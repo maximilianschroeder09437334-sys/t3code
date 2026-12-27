@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { it, expect, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ claims: [] as ComputeClaimHolder[] }));
+const state = vi.hoisted(() => ({ claims: [] as ComputeClaimHolder[], phase: "connected" }));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (key: string, select: (entries: unknown[]) => unknown) =>
@@ -16,6 +16,10 @@ vi.mock("@t3tools/client-runtime/state/compute-claim", () => ({
 }));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
 vi.mock("../../connection/runtime", () => ({ connectionAtomRuntime: {} }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- exercise connection loss with a cached snapshot.
+vi.mock("../../state/presentation", () => ({
+  useEnvironmentConnection: () => ({ connection: { phase: state.phase } }),
+}));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 600000 }));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
@@ -67,15 +71,17 @@ it("scopes claims to connected rows, separates progress from the clock and clear
   expect(host.textContent).toBe("");
   render("owner", "remote");
   expect(host.textContent).toBe("");
-  render("owner", "pc", "offline");
+  state.phase = "offline";
+  render();
   expect(host.textContent).toBe("");
+  state.phase = "connected";
   render();
   expect(host.textContent).toBe("Compute claim");
   act(() => host.querySelector("button")!.click());
   expect(host.textContent).toContain("CPU only");
   expect(host.textContent).toContain("10 min elapsed");
-  expect(host.textContent).toContain("Estimated finish");
-  expect(host.textContent).toContain("Progress not reported");
+  expect(host.textContent).toContain("est.");
+  expect(host.textContent).not.toContain("%");
   expect(host.textContent).not.toContain("50%");
   state.claims = [job, { ...job, what: "Second job", kind: "exclusive", vramGb: 4, progress: 0 }];
   render();

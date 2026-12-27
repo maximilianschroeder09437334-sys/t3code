@@ -23,6 +23,8 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { ResetMarker, useAccountResetPlan } from "../usage/UsageLimits";
 
+import { UsageMeter } from "../ui/UsageMeter";
+
 const TONES = {
   sidebar: {
     link: "px-1 py-2 hover:bg-sidebar-row-hover",
@@ -100,11 +102,7 @@ function UsageRow({
         </span>
       </div>
       <div className="relative h-1.5">
-        <div className={`absolute inset-0 overflow-hidden rounded-full ${classes.track}`}>
-          <div
-            className={`h-full rounded-full ${classes.fill}`}
-            style={{ width: `${window.remainingPercent ?? 0}%` }}
-          />
+        <UsageMeter value={window.remainingPercent ?? 0} track={classes.track} fill={classes.fill}>
           {pace === null ? null : (
             <div
               className={cn(
@@ -114,7 +112,7 @@ function UsageRow({
               style={{ left: `${Math.max(0, Math.min(99, pace))}%` }}
             />
           )}
-        </div>
+        </UsageMeter>
         {marker ? <ResetMarker marker={marker} below /> : null}
       </div>
     </div>

@@ -47,6 +47,7 @@ vi.mock("../../state/presentation", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../state/presentation")>();
   return {
     ...original,
+    useEnvironmentConnection: () => ({ connection: { phase: "connected" } }),
     // The rows read the other presentation atoms for real.
     environmentPresentations: {
       ...original.environmentPresentations,
@@ -83,6 +84,28 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
     createElement("a", { ...props, href: to }, children),
 }));
 
+// Feed the real sidebar rows a known running job without a live machine.
+vi.mock("../../state/computeClaim", () => ({
+  useComputeClaimSnapshots: () => [
+    {
+      snapshot: {
+        state: "ok",
+        claims: [
+          {
+            threadId: "thread-4",
+            owner: "Sample run",
+            what: "Checking a video export",
+            kind: "correctness",
+            vramGb: 4,
+            startedAt: Date.parse("2026-11-05T11:44Z"),
+            etaAt: Date.parse("2026-11-05T12:14Z"),
+            progress: 37,
+          },
+        ],
+      },
+    },
+  ],
+}));
 const env = EnvironmentId.make("environment-test");
 const THREAD_COUNT = 60;
 
@@ -242,10 +265,48 @@ it.for([
   "keeps the last thread row above the usage bar when scrolled to the end ($name)",
   async ({ name, width, height }) => {
     setup();
+    const root = document.documentElement;
+    const dark = root.classList.contains("dark");
+    root.classList.toggle("dark", name !== "ipad-landscape");
+    using _scheme = { [Symbol.dispose]: () => root.classList.toggle("dark", dark) };
     await page.viewport(width, height);
     await using screen = await render(<ProductionShapedSidebar />, { router: false });
     await expect.element(screen.getByText("Codex Weekly")).toBeVisible();
 
+    const claim = screen.getByRole("button", { name: "Compute claim" });
+    const trigger = claim.element();
+    const title = screen.getByText("Thread 4 working").element();
+    const peer = screen.getByText("Thread 1 working").element();
+    const rowHeight = (node: Element) =>
+      (node.closest("li") ?? node).getBoundingClientRect().height;
+    if (PROOF_DIR) await page.screenshot({ path: `${PROOF_DIR}/closed-${name}.png` });
+    const start = trigger.getBoundingClientRect().left;
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    await claim.click();
+    const progress = page.getByRole("progressbar", { name: "Job progress" });
+    await expect.element(progress).toHaveAttribute("aria-valuenow", "37");
+    const popup = progress.element().closest<HTMLElement>('[data-slot="popover-popup"]')!;
+    await Promise.all(popup.getAnimations().map((animation) => animation.finished));
+    if (PROOF_DIR) await page.screenshot({ path: `${PROOF_DIR}/open-${name}.png` });
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    expect(popup.textContent).toContain("16 min elapsed");
+    expect(trigger.getBoundingClientRect().left).toBeCloseTo(start, 0);
+    expect(trigger.getBoundingClientRect().width).toBeLessThanOrEqual(24);
+    expect(rowHeight(title)).toBe(rowHeight(peer));
+    expect(popup.offsetWidth).toBeLessThanOrEqual(256);
+    expect(popup.offsetHeight).toBeLessThanOrEqual(96);
+    expect(popup.scrollWidth).toBeLessThanOrEqual(popup.clientWidth);
+    const track = progress.element().firstElementChild!;
+    const reference = screen.container.querySelector(
+      '[data-testid="sidebar-usage-overlay"] .overflow-hidden.rounded-full',
+    )!;
+    for (const key of ["height", "borderRadius"] as const) {
+      expect(getComputedStyle(track)[key]).toBe(getComputedStyle(reference)[key]);
+    }
+    expect(
+      track.firstElementChild!.getBoundingClientRect().width / track.getBoundingClientRect().width,
+    ).toBeCloseTo(0.37, 2);
+    await claim.click();
     const footer = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-footer"]')!;
     const usage = screen.container.querySelector<HTMLElement>(
       '[data-testid="sidebar-usage-overlay"]',

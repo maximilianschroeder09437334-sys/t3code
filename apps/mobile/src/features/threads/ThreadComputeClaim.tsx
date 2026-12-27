@@ -15,9 +15,11 @@ import { T, Var } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { UsageMeter } from "../../components/ui/UsageMeter";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { connectionAtomRuntime } from "../../connection/runtime";
+import { useEnvironmentConnection } from "../../state/presentation";
 import { useNowMinuteMs } from "../../lib/clock";
 
 const compute = createComputeClaimEnvironmentAtoms(connectionAtomRuntime);
@@ -25,6 +27,7 @@ const compute = createComputeClaimEnvironmentAtoms(connectionAtomRuntime);
 type Row = Pick<EnvironmentThreadShell, "environmentId" | "id" | "connectionPhase">;
 
 export function ThreadComputeClaim({ thread }: { readonly thread: Row }) {
+  const { connection } = useEnvironmentConnection(thread.environmentId);
   const jobs = useAtomValue(
     compute.snapshots(makeComputeClaimEnvironmentKey([thread.environmentId])),
     (entries) => {
@@ -32,7 +35,7 @@ export function ThreadComputeClaim({ thread }: { readonly thread: Row }) {
       return matches.length ? matches : null;
     },
   );
-  if (!jobs || (thread.connectionPhase && thread.connectionPhase !== "connected")) return null;
+  if (!jobs || connection?.phase !== "connected") return null;
   // List cells are recycled. A different thread or a new job starts collapsed.
   return (
     <ClaimTag
@@ -45,7 +48,7 @@ export function ThreadComputeClaim({ thread }: { readonly thread: Row }) {
 function ClaimTag({ jobs }: { readonly jobs: readonly ComputeClaimHolder[] }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <View className="mx-2 gap-1">
+    <View className="px-4">
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded }}
@@ -53,13 +56,15 @@ function ClaimTag({ jobs }: { readonly jobs: readonly ComputeClaimHolder[] }) {
           event.stopPropagation();
           setExpanded((open) => !open);
         }}
-        className="min-h-9 flex-row items-center gap-1 self-start rounded-xl bg-primary/10 px-2 active:opacity-70"
+        hitSlop={6}
+        className="flex-row items-center gap-1 self-start rounded-sm px-2 py-1 active:opacity-70"
       >
-        <Text className="text-xs font-t3-medium text-primary-text">
+        <SymbolView name="cpu" size={14} tintColorClassName="accent-icon-muted" />
+        <Text className="text-xs text-foreground-muted">
           <T>Compute claim</T>
         </Text>
         <SymbolView
-          name={expanded ? "chevron.up" : "chevron.down"}
+          name={expanded ? "chevron.down" : "chevron.right"}
           size={11}
           tintColorClassName="accent-icon-muted"
         />
@@ -76,29 +81,41 @@ function ClaimTag({ jobs }: { readonly jobs: readonly ComputeClaimHolder[] }) {
 function ClaimDetails({ job }: { readonly job: ComputeClaimHolder }) {
   const now = useNowMinuteMs();
   return (
-    <View className="gap-1 rounded-xl border border-border bg-card p-3">
-      <Text className="text-sm font-t3-medium text-foreground">{job.what || job.owner}</Text>
-      <Text className="text-xs text-foreground">{formatClaimResources(job)}</Text>
-      <Text className="text-xs text-foreground-muted">
-        <T>
-          Started <Var>{formatClaimClock(job.startedAt)}</Var> ·{" "}
-          <Var>{formatClaimElapsed(job.startedAt, now)}</Var> elapsed
-        </T>
-      </Text>
-      <Text className="text-xs text-foreground-muted">
-        <T>
-          Estimated finish <Var>{formatClaimClock(job.etaAt)}</Var>
-        </T>
-      </Text>
-      <Text className="text-xs text-foreground">
-        {job.progress === undefined ? (
-          <T>Progress not reported</T>
-        ) : (
-          <T>
-            <Var>{job.progress}</Var>% complete
-          </T>
+    <View className="gap-1.5 px-2 pb-2">
+      <View className="flex-row items-baseline justify-between gap-2">
+        <Text className="min-w-0 flex-1 text-xs font-t3-medium text-foreground">
+          {job.what || job.owner}
+        </Text>
+        {job.progress !== undefined && (
+          <Text className="text-xs font-t3-medium text-foreground tabular-nums">
+            <T>
+              <Var>{job.progress}</Var>% complete
+            </T>
+          </Text>
         )}
-      </Text>
+      </View>
+      {job.progress !== undefined && <UsageMeter value={job.progress} />}
+      <Text className="text-xs text-foreground-muted">{formatClaimResources(job)}</Text>
+      <View className="flex-row flex-wrap items-center justify-between gap-1">
+        <View className="flex-row items-center gap-1">
+          <SymbolView name="clock" size={13} tintColorClassName="accent-icon-muted" />
+          <Text className="text-xs text-foreground-muted tabular-nums">
+            {formatClaimClock(job.startedAt)}
+          </Text>
+          <SymbolView name="arrow.right" size={12} tintColorClassName="accent-icon-muted" />
+          <Text className="text-xs text-foreground-muted tabular-nums">
+            <T>
+              <Var>{formatClaimClock(job.etaAt)}</Var>{" "}
+              <Var>{job.etaAt <= now ? <T>overdue</T> : <T>est.</T>}</Var>
+            </T>
+          </Text>
+        </View>
+        <Text className="text-xs text-foreground tabular-nums">
+          <T>
+            <Var>{formatClaimElapsed(job.startedAt, now)}</Var> elapsed
+          </T>
+        </Text>
+      </View>
     </View>
   );
 }

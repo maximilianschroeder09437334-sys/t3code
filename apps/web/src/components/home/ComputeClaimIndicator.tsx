@@ -46,6 +46,9 @@ function ClaimDetails(props: {
         </p>
       ) : (
         <div className="flex flex-col gap-1">
+          {claim.what && claim.what !== claim.owner && (
+            <span className="font-medium wrap-anywhere">{claim.owner}</span>
+          )}
           <ClaimSummary job={claim} />
           <span className="text-muted-foreground">
             {queue.length === 0

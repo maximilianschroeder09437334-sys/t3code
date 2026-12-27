@@ -53,6 +53,7 @@ import IconCircleXFilled from "@tabler/icons-react-native/IconCircleXFilled";
 import IconMoodPlus from "@tabler/icons-react-native/IconMoodPlus";
 import IconTag from "@tabler/icons-react-native/IconTag";
 import IconTicket from "@tabler/icons-react-native/IconTicket";
+import IconCpu from "@tabler/icons-react-native/IconCpu";
 import IconClock from "@tabler/icons-react-native/IconClock";
 import IconClipboard from "@tabler/icons-react-native/IconClipboard";
 import IconCode from "@tabler/icons-react-native/IconCode";
@@ -213,6 +214,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "calendar.badge.clock": IconCalendarClock,
   alarm: IconAlarm,
   "alarm.fill": IconAlarmFilled,
+  cpu: IconCpu,
   clock: IconClock,
   timer: IconClock,
   "face.smiling": IconMoodPlus,

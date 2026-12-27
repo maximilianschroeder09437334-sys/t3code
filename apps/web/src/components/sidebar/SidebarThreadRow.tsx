@@ -1947,6 +1947,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const actionsOverLine = props.layout[titleLine].some((token) => token.id === "agents");
   const cardRowActions =
     variant === "card" &&
+    !claimOpen &&
     !sortable?.isDragging &&
     props.sweepAction === null &&
     (props.settlementSupported || showSnoozeButton || hasUnsentDraft) ? (
@@ -2107,7 +2108,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
-            {title}
             {!isRenaming && (
               <ThreadComputeClaim
                 environmentId={thread.environmentId}
@@ -2115,6 +2115,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 onOpenChange={setClaimOpen}
               />
             )}
+            {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
@@ -2442,7 +2443,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {outline ? projectFavicon : null}
             {draftIndicator}
-            {title}
             {!isRenaming && (
               <ThreadComputeClaim
                 environmentId={thread.environmentId}
@@ -2450,6 +2450,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 onOpenChange={setClaimOpen}
               />
             )}
+            {title}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">

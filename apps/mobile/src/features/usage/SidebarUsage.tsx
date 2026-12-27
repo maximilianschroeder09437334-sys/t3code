@@ -14,6 +14,7 @@ import {
 import { formatDuration, formatLimitPercent } from "@t3tools/shared/usageLimitsCopy";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { UsageMeter } from "../../components/ui/UsageMeter";
 import { AppText as Text } from "../../components/ui/AppText";
 import { environmentPresentations } from "../../state/presentation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
@@ -105,18 +106,14 @@ export function SidebarUsage({ bottomInset = 0 }: { readonly bottomInset?: numbe
               member={window.members.length === 1 ? window.members[0] : undefined}
               now={now}
             >
-              <View className="h-1.5 overflow-hidden rounded-full bg-subtle">
-                <View
-                  className="h-full rounded-full bg-foreground"
-                  style={{ width: `${window.remainingPercent ?? 0}%` }}
-                />
+              <UsageMeter value={window.remainingPercent ?? 0}>
                 {pace === null ? null : (
                   <View
                     className="absolute top-0 bottom-0 w-0.5 bg-primary"
                     style={{ left: `${Math.max(0, Math.min(99, pace))}%` }}
                   />
                 )}
-              </View>
+              </UsageMeter>
             </BarWithMarker>
           </View>
         );

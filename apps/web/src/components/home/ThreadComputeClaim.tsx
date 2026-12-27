@@ -1,60 +1,69 @@
-import { T, useGT } from "gt-react";
+import { T, Var, useGT } from "gt-react";
 import {
   claimsForThread,
   formatClaimResources,
   formatClaimElapsed,
   formatClaimClock,
-  formatClaimTimeLeft,
 } from "@t3tools/client-runtime/state/compute-claim-view";
 import type { ComputeClaimHolder, EnvironmentId } from "@t3tools/contracts";
 import { useEffect } from "react";
-import { CpuIcon } from "lucide-react";
+import { UsageMeter } from "../ui/UsageMeter";
+import { ArrowRightIcon, CpuIcon } from "lucide-react";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentConnection } from "../../state/presentation";
 import { useComputeClaimSnapshots } from "../../state/computeClaim";
-import { InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
 export function ClaimSummary({ job }: { job: ComputeClaimHolder }) {
   const gt = useGT();
   const now = Date.parse(useNowMinute() + ":00Z");
+  const overdue = job.etaAt <= now;
   return (
-    <div className="flex flex-col gap-2 text-sm">
-      <div className="font-medium wrap-anywhere">{job.owner}</div>
-      {job.what && <div className="text-muted-foreground wrap-anywhere">{job.what}</div>}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs tabular-nums [&_dt]:text-muted-foreground [&_dd]:text-right">
-        <dt>
-          <T>Resources</T>
-        </dt>
-        <dd>{formatClaimResources(job)}</dd>
-        <dt>
-          <T>Started</T>
-        </dt>
-        <dd>{formatClaimClock(job.startedAt)}</dd>
-        <dt>
-          <T>Running for</T>
-        </dt>
-        <dd>{formatClaimElapsed(job.startedAt, now)}</dd>
-        <dt>
-          <T>Estimated finish</T>
-        </dt>
-        <dd>
-          {formatClaimClock(job.etaAt)} ·{" "}
-          {job.etaAt <= now ? "overdue" : formatClaimTimeLeft(job.etaAt, now) + " left"}
-        </dd>
-        <dt>
-          <T>Progress</T>
-        </dt>
-        <dd>{job.progress === undefined ? gt`Not reported` : job.progress + "%"}</dd>
-      </dl>
-      {job.progress !== undefined && (
-        <progress
-          aria-label={gt`Job progress`}
-          max={100}
-          value={job.progress}
-          className="h-1.5 w-full accent-primary"
-        />
-      )}
+    <div className="flex min-w-0 flex-col gap-2 text-xs tabular-nums">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="min-w-0 font-medium wrap-anywhere">{job.what || job.owner}</span>
+          {job.progress !== undefined && (
+            <span className="shrink-0 font-medium">{job.progress}%</span>
+          )}
+        </div>
+        {job.progress !== undefined ? (
+          <div role="progressbar" aria-label={gt`Job progress`} aria-valuenow={job.progress}>
+            <UsageMeter value={job.progress} />
+          </div>
+        ) : (
+          <span className="sr-only">
+            <T>Progress not reported</T>
+          </span>
+        )}
+      </div>
+      <div className="flex flex-col gap-1 text-muted-foreground">
+        <div className="flex items-center gap-1.5">
+          <CpuIcon className="size-3.5 shrink-0" aria-hidden />
+          {formatClaimResources(job)}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <span>
+            <span className="sr-only">
+              <T>Started</T>{" "}
+            </span>
+            {formatClaimClock(job.startedAt)}
+          </span>
+          <ArrowRightIcon className="size-3" aria-hidden />
+          <span>
+            <span className="sr-only">
+              <T>Estimated finish</T>{" "}
+            </span>
+            {formatClaimClock(job.etaAt)} {overdue ? <T>overdue</T> : <T>est.</T>}
+          </span>
+          <span className="ml-auto text-foreground">
+            <T>
+              <Var>{formatClaimElapsed(job.startedAt, now)}</Var> elapsed
+            </T>
+          </span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -83,30 +92,35 @@ function ActiveClaim({
   jobs: readonly ComputeClaimHolder[];
   onOpenChange: (open: boolean) => void;
 }) {
+  const gt = useGT();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release the parent hover lock if the live claim disappears while the popup is open.
   useEffect(() => () => onOpenChange(false), [onOpenChange]);
   return (
     <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger
-        render={<InlineButton className="mx-1" />}
+        render={<Button size="icon-xs-pill" variant="ghost" />}
+        aria-label={gt`Compute claim`}
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        <span className="inline-flex items-center gap-1 rounded bg-info/10 px-1.5 py-0.5 text-xs leading-3 text-foreground">
-          <CpuIcon className="size-3" aria-hidden="true" />
-          <T>Compute claim</T>
+        <span className="inline-flex items-center justify-center text-info-foreground pointer-coarse:absolute pointer-coarse:-inset-1">
+          <CpuIcon className="size-3.5" aria-hidden />
         </span>
       </PopoverTrigger>
       <PopoverPopup
         align="start"
-        className="w-[min(22rem,calc(100vw-2rem))]"
+        width="sm"
+        padding="compact"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        <div className="max-h-[70dvh] divide-y overflow-y-auto px-3">
+        <div className="max-h-[70dvh] divide-y overflow-y-auto">
           {jobs.map((job) => (
-            <div key={job.owner} className="py-3">
+            <div key={job.owner} className="py-2 first:pt-0 last:pb-0">
+              {jobs.length > 1 && job.what && job.what !== job.owner && (
+                <div className="mb-1 text-xs text-muted-foreground wrap-anywhere">{job.owner}</div>
+              )}
               <ClaimSummary job={job} />
             </div>
           ))}
