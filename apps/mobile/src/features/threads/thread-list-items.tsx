@@ -141,6 +141,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { threadGroupPinnable } from "@t3tools/client-runtime/state/thread-groups";
 import { threadCanArchive } from "../home/threadArchive";
+import { ThreadComputeClaim } from "./ThreadComputeClaim";
 import { ThreadDraftTag } from "./ThreadDraftTag";
 import { heldStatusLabel } from "./ThreadRowDetails";
 import { composerDraftHasUserContent, useComposerDraft } from "../../state/use-composer-drafts";
@@ -2854,6 +2855,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     return (
       <View>
         <View style={swipeContainerStyle}>{rowContent(() => {})}</View>
+        {!props.preview && !selectionMode ? <ThreadComputeClaim thread={thread} /> : null}
         {chain}
       </View>
     );
@@ -2902,6 +2904,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           {withMenu}
         </ThreadSwipeable>
       )}
+      <ThreadComputeClaim thread={thread} />
       {chain}
     </View>
   );

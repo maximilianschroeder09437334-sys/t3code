@@ -1,0 +1,92 @@
+import type { EnvironmentId, ThreadId, ComputeClaimHolder } from "@t3tools/contracts";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { it, expect, vi } from "vite-plus/test";
+
+const state = vi.hoisted(() => ({ claims: [] as ComputeClaimHolder[] }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (key: string, select: (entries: unknown[]) => unknown) =>
+    select([{ snapshot: key === "pc" ? { state: "ok", claims: state.claims } : null }]),
+}));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
+vi.mock("@t3tools/client-runtime/state/compute-claim", () => ({
+  createComputeClaimEnvironmentAtoms: () => ({ snapshots: (key: string) => key }),
+  makeComputeClaimEnvironmentKey: ([id]: string[]) => id,
+}));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
+vi.mock("../../connection/runtime", () => ({ connectionAtomRuntime: {} }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
+vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 600000 }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
+vi.mock("../../components/ui/AppText", () => ({ AppText: "span" }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
+vi.mock("react-native", () => ({
+  View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Pressable: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {children}
+    </button>
+  ),
+}));
+
+import { ThreadComputeClaim } from "./ThreadComputeClaim";
+
+it("scopes claims to connected rows, separates progress from the clock and clears recycled rows", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const render = (
+    id = "owner",
+    environmentId = "pc",
+    connectionPhase: "connected" | "offline" = "connected",
+  ) =>
+    act(() =>
+      root.render(
+        <ThreadComputeClaim
+          thread={{
+            environmentId: environmentId as EnvironmentId,
+            id: id as ThreadId,
+            connectionPhase,
+          }}
+        />,
+      ),
+    );
+  const job = {
+    owner: "worker",
+    what: "First job",
+    threadId: "owner",
+    kind: "cpu",
+    startedAt: 0,
+    etaAt: 1200000,
+  };
+  state.claims = [job];
+  render("other");
+  expect(host.textContent).toBe("");
+  render("owner", "remote");
+  expect(host.textContent).toBe("");
+  render("owner", "pc", "offline");
+  expect(host.textContent).toBe("");
+  render();
+  expect(host.textContent).toBe("Compute claim");
+  act(() => host.querySelector("button")!.click());
+  expect(host.textContent).toContain("CPU only");
+  expect(host.textContent).toContain("10 min elapsed");
+  expect(host.textContent).toContain("Estimated finish");
+  expect(host.textContent).toContain("Progress not reported");
+  expect(host.textContent).not.toContain("50%");
+  state.claims = [job, { ...job, what: "Second job", kind: "exclusive", vramGb: 4, progress: 0 }];
+  render();
+  expect(host.textContent).toContain("Second job");
+  expect(host.textContent).toContain("4 GB VRAM requested");
+  expect(host.textContent).toContain("0% complete");
+  state.claims = [{ ...job, startedAt: 90000 }];
+  render();
+  expect(host.textContent).toBe("Compute claim");
+  state.claims = [];
+  render();
+  expect(host.textContent).toBe("");
+  act(() => root.unmount());
+});

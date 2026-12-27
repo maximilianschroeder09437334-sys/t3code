@@ -359,3 +359,18 @@ export function readyApkModel(input: {
     key: offer.buildId,
   };
 }
+
+/** Ignore taps and vertical scrolls through the chat or the list of waiting threads. */
+export function isUpdateSwipe(dx: number, dy: number, touches: number): boolean {
+  return touches === 1 && Math.abs(dx) >= 48 && Math.abs(dx) > 2 * Math.abs(dy);
+}
+
+/** Keep the choice across queue changes, but never hide a restart or another server's notice. */
+export function updateNoticeKey(
+  environmentId: string | null | undefined,
+  model: SafeUpdateBannerModel | null,
+): string | null {
+  return !environmentId || !model || model.kind === "restarting"
+    ? null
+    : JSON.stringify([environmentId, model.targetVersion]);
+}

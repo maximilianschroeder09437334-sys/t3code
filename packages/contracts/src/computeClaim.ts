@@ -12,6 +12,9 @@ export const ComputeClaimHolder = Schema.Struct({
   what: Schema.String,
   /** T3 thread of the claiming agent; clients resolve it against their threads. */
   threadId: Schema.NullOr(Schema.String),
+  kind: Schema.optional(Schema.String),
+  vramGb: Schema.optional(Schema.Number),
+  progress: Schema.optional(NonNegativeInt),
   startedAt: NonNegativeInt,
   /** When the claim expects to be done; the claim lapses shortly after this. */
   etaAt: NonNegativeInt,
@@ -54,6 +57,8 @@ export type ComputeClaimSnapshotState = typeof ComputeClaimSnapshotState.Type;
 export const ComputeClaimSnapshot = Schema.Struct({
   state: ComputeClaimSnapshotState,
   claim: Schema.NullOr(ComputeClaimHolder),
+  /** All active jobs, including simultaneous shared claims. Older servers send only claim. */
+  claims: Schema.optional(Schema.Array(ComputeClaimHolder)),
   queue: Schema.Array(ComputeClaimWaiter),
   gaming: ComputeClaimGamingWindow,
   stopRequest: Schema.NullOr(ComputeClaimStopRequest),

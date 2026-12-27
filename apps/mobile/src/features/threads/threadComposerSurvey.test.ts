@@ -26,3 +26,20 @@ it("stays on the question when the editor could not hand over its last input", a
 it("stays on the question while a paste is still being added", async () => {
   expect(await tap({ flushed: true, pastePending: true })).toEqual(["flush"]);
 });
+
+it("flushes Previous without sending and stays put if the editor is busy", async () => {
+  const onAction = vi.fn();
+  const onPrevious = vi.fn();
+  const goBack = (flushed: boolean) =>
+    runSurveyAction({
+      survey: { actionLabel: "Next", actionEnabled: false, onAction, onPrevious },
+      previous: true,
+      flush: async () => flushed,
+      isBlocked: () => false,
+    });
+  await goBack(false);
+  expect(onPrevious).not.toHaveBeenCalled();
+  await goBack(true);
+  expect(onPrevious).toHaveBeenCalledTimes(1);
+  expect(onAction).not.toHaveBeenCalled();
+});

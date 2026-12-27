@@ -1,6 +1,7 @@
 import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
+  AuthStandardClientScopes,
   AuthFilesystemReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
@@ -44,6 +45,43 @@ import { UpdateUnconfirmedError } from "../orchestration-v2/DispatchHold.ts";
 import { makeUnconfirmedUpdate } from "../safeUpdate/SafeUpdateService.testkit.ts";
 
 describe("RPC authorization scopes", () => {
+  it.effect("reserves GitHub account reads for full access", () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof WS_METHODS.gitHubBrowse> =>
+            tag !== WS_METHODS.gitHubBrowse,
+        ),
+      );
+      let calls = 0;
+      const clientFor = (scopes: ReadonlyArray<(typeof AuthStandardClientScopes)[number]>) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.merge(
+              group.toLayerHandler(WS_METHODS.gitHubBrowse, () =>
+                Effect.sync(() => {
+                  calls++;
+                  return { rows: [], more: false };
+                }),
+              ),
+              RpcAuthorization.layer(scopes),
+            ),
+          ),
+        );
+      const input = { view: "repositories", repository: "", revision: "", page: 1 } as const;
+      const limited = yield* clientFor(
+        AuthStandardClientScopes.filter((scope) => scope !== AuthAccessWriteScope),
+      );
+      expect(yield* limited[WS_METHODS.gitHubBrowse](input).pipe(Effect.flip)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+      });
+      expect(calls).toBe(0);
+      const full = yield* clientFor(AuthStandardClientScopes);
+      expect(yield* full[WS_METHODS.gitHubBrowse](input)).toEqual({ rows: [], more: false });
+      expect(calls).toBe(1);
+    }),
+  );
+
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });

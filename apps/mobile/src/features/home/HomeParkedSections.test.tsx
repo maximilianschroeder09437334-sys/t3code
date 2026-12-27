@@ -50,6 +50,7 @@ vi.mock("../../state/use-composer-drafts", () => ({
 }));
 vi.mock("../../state/use-thread-outbox", () => ({ useQueuedThreadKeys: () => new Set() }));
 vi.mock("../threads/queued-message-icon", () => ({ QueuedMessageIcon: () => null }));
+vi.mock("../threads/ThreadComputeClaim", () => ({ ThreadComputeClaim: () => null }));
 vi.mock("../threads/ThreadDraftTag", () => ({ ThreadDraftTag: () => null }));
 vi.mock("../../state/use-thread-pr", () => ({ useThreadPr: () => null }));
 vi.mock("../threads/ThreadPrBadge", () => ({ ThreadPrBadge: () => null }));

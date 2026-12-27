@@ -1,3 +1,4 @@
+import { FoldedUpdate, updateSwipeHandlers } from "./UpdateNotice";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -10,6 +11,7 @@ import { T, Var, useGT, useMessages } from "gt-react-native";
 
 /** The build the user last dismissed; kept until the app restarts, and a newer build shows again. */
 const dismissedReadyApkAtom = Atom.make<string | null>(null).pipe(
+  Atom.keepAlive,
   Atom.withLabel("mobile-ready-apk-dismissed"),
 );
 
@@ -20,9 +22,20 @@ export function ReadyApkBanner(props: { readonly environmentId: EnvironmentId | 
   const { model, progress, update } = useReadyApk(props.environmentId);
   const dismissedKey = useAtomValue(dismissedReadyApkAtom);
   const dismiss = useAtomSet(dismissedReadyApkAtom);
-  if (model.state !== "ready" || (progress === null && model.key === dismissedKey)) return null;
+  if (model.state !== "ready") return null;
+  const key = JSON.stringify([props.environmentId, model.key]);
+  if (progress === null && dismissedKey === key)
+    return (
+      <FoldedUpdate
+        label={gt`Update available: ${{ version: model.label }}`}
+        show={() => dismiss(null)}
+      />
+    );
   return (
-    <View className="mx-3 my-2 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3">
+    <View
+      {...(progress !== null ? {} : updateSwipeHandlers(() => dismiss(key)))}
+      className="mx-3 my-2 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3"
+    >
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm" numberOfLines={1}>
           <T>
@@ -50,7 +63,7 @@ export function ReadyApkBanner(props: { readonly environmentId: EnvironmentId | 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Dismiss update notice`}
-          onPress={() => dismiss(model.key)}
+          onPress={() => dismiss(key)}
           hitSlop={8}
         >
           <Text className="text-sm text-foreground-muted">

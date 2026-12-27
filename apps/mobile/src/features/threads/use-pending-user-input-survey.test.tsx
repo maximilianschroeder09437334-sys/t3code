@@ -5,6 +5,11 @@ import { expect, it, vi } from "vite-plus/test";
 
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 
+const setFocused = vi.hoisted(() => vi.fn());
+vi.mock("../../state/user-input-draft-sync", () => ({
+  userInputDraftSync: { setFocused },
+}));
+
 const store = vi.hoisted(() => {
   const texts = new Map<string, string>();
   const listeners = new Set<() => void>();
@@ -95,7 +100,13 @@ function mount(questionIds: ReadonlyArray<string> = ["q1"], saved: Record<string
   const root = createRoot(document.createElement("div"));
   const render = (requestId: string) => act(() => root.render(<Probe requestId={requestId} />));
   render("request-1");
-  return { render, onChangeCustomAnswer, onSubmit, survey: () => latest };
+  return {
+    render,
+    onChangeCustomAnswer,
+    onSubmit,
+    survey: () => latest,
+    unmount: () => act(() => root.unmount()),
+  };
 }
 
 it("writes typing into the open question's draft, not the thread's message draft", () => {
@@ -177,4 +188,36 @@ it("ignores a tap that finishes after the survey moved to another question", () 
 
   expect(current().progress.questionIndex).toBe(2);
   expect(onChangeCustomAnswer).not.toHaveBeenCalled();
+});
+
+it("keeps the editor's last letters when going back, even before the next render", () => {
+  const { survey: current, onChangeCustomAnswer } = mount(["q1", "q2"], { q1: "Ada", q2: "Gra" });
+  act(() => current().composerSurvey!.onAction());
+  const second = current();
+  act(() => {
+    second.onChangeDraftText("Grace");
+    second.composerSurvey!.onPrevious!();
+  });
+  expect(current().progress.questionIndex).toBe(0);
+  expect(onChangeCustomAnswer).toHaveBeenLastCalledWith("request-1", "q2", "Grace");
+});
+
+it("protects only the focused question from incoming edits and releases it on unmount", () => {
+  const { survey: current, unmount } = mount(["q1", "q2"], { q1: "Ada" });
+  setFocused.mockClear();
+  const first = { environmentId, threadId, requestId: "request-1", questionId: "q1" };
+  const second = { ...first, questionId: "q2" };
+  act(() => current().onEditorFocusChange(true));
+  act(() => current().composerSurvey!.onAction());
+  act(() => current().setHidden(true));
+  act(() => current().setHidden(false));
+  unmount();
+  expect(setFocused.mock.calls).toEqual([
+    [first, true],
+    [first, false],
+    [second, true],
+    [second, false],
+    [second, true],
+    [second, false],
+  ]);
 });

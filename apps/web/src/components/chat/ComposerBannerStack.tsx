@@ -1,6 +1,7 @@
+import { isUpdateSwipe } from "@t3tools/client-runtime/state/safe-update";
 import { useGT } from "gt-react";
 import { InfoIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -22,6 +23,7 @@ export interface ComposerBannerStackItem {
   readonly description?: ReactNode;
   readonly children?: ReactNode;
   readonly actions?: ReactNode;
+  readonly swipeToDismiss?: boolean;
   readonly dismissLabel?: string;
   readonly onDismiss?: () => void;
 }
@@ -174,8 +176,37 @@ function NoticeCard({
   readonly detached?: boolean;
 }) {
   const gt = useGT();
+  const start = useRef<{ x: number; y: number; id: number } | null>(null);
   return (
     <ComposerBanner.Root
+      {...(item.swipeToDismiss && {
+        className: "[touch-action:pan-y_pinch-zoom]",
+        onTouchStart(event: TouchEvent<HTMLDivElement>) {
+          const point = event.touches[0];
+          start.current =
+            point && event.touches.length === 1
+              ? { x: point.clientX, y: point.clientY, id: point.identifier }
+              : null;
+        },
+        onTouchCancel() {
+          start.current = null;
+        },
+        onTouchEnd(event: TouchEvent<HTMLDivElement>) {
+          const begin = start.current;
+          start.current = null;
+          const end = event.changedTouches[0];
+          if (
+            begin &&
+            end &&
+            begin.id === end.identifier &&
+            event.touches.length === 0 &&
+            isUpdateSwipe(end.clientX - begin.x, end.clientY - begin.y, event.changedTouches.length)
+          ) {
+            event.stopPropagation();
+            item.onDismiss?.();
+          }
+        },
+      })}
       role={item.variant === "error" || item.variant === "warning" ? "alert" : undefined}
       variant={item.variant}
       detached={detached}

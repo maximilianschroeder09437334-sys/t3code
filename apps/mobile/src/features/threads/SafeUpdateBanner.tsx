@@ -1,4 +1,8 @@
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
+import { FoldedUpdate, updateSwipeHandlers } from "../updates/UpdateNotice";
 import {
+  updateNoticeKey,
   safeUpdateBannerModel,
   safeUpdateClockLabel,
   safeUpdateCountdownLabel,
@@ -10,12 +14,14 @@ import {
 } from "@t3tools/client-runtime/state/safe-update";
 import type { SafeUpdateStatus } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { T, Var, useGT } from "gt-react-native";
+
+const foldedUpdate = Atom.make<string | null>(null).pipe(Atom.keepAlive);
 
 const STEP_LABEL: Readonly<Record<SafeUpdateStep, string>> = {
   checking: "Checking",
@@ -66,30 +72,32 @@ function SafeUpdateThreads(props: { readonly threads: SafeUpdateBannerModel["thr
           ? gt`All threads are at a save point`
           : gt`Waiting for ${{ count: waiting }} of ${{ total: props.threads.length }} threads`}
       </Text>
-      {props.threads.map((thread) => {
-        const eta = safeUpdateThreadEta(thread, now);
-        return (
-          <View key={thread.title} className="flex-row items-center gap-2">
-            <View
-              className={cn(
-                "size-1.5 rounded-full bg-foreground-muted",
-                eta.kind === "ready" && "bg-success",
-              )}
-            />
-            <Text className="min-w-0 flex-1 text-xs" numberOfLines={1}>
-              {thread.title}
-            </Text>
-            <Text
-              className={cn(
-                "text-xs text-foreground-muted",
-                eta.kind === "ready" && "text-success-foreground",
-              )}
-            >
-              {etaLabel(eta)}
-            </Text>
-          </View>
-        );
-      })}
+      <ScrollView nestedScrollEnabled style={{ maxHeight: 112 }} contentContainerStyle={{ gap: 4 }}>
+        {props.threads.map((thread) => {
+          const eta = safeUpdateThreadEta(thread, now);
+          return (
+            <View key={thread.title} className="flex-row items-center gap-2">
+              <View
+                className={cn(
+                  "size-1.5 rounded-full bg-foreground-muted",
+                  eta.kind === "ready" && "bg-success",
+                )}
+              />
+              <Text className="min-w-0 flex-1 text-xs" numberOfLines={1}>
+                {thread.title}
+              </Text>
+              <Text
+                className={cn(
+                  "text-xs text-foreground-muted",
+                  eta.kind === "ready" && "text-success-foreground",
+                )}
+              >
+                {etaLabel(eta)}
+              </Text>
+            </View>
+          );
+        })}
+      </ScrollView>
     </View>
   );
 }
@@ -101,11 +109,38 @@ function SafeUpdateThreads(props: { readonly threads: SafeUpdateBannerModel["thr
 export function SafeUpdateBanner(props: {
   readonly status: SafeUpdateStatus | null | undefined;
   readonly connected: boolean;
+  readonly environmentId?: string;
 }) {
   const gt = useGT();
   const model = safeUpdateBannerModel(props.status, props.connected);
   const now = useNow(model?.kind === "restarting" ? model.backAt : null);
+  const folded = useAtomValue(foldedUpdate);
+  const fold = useAtomSet(foldedUpdate);
   if (model === null) return null;
+  const key = updateNoticeKey(props.environmentId, model);
+  if (key && key === folded)
+    return (
+      <FoldedUpdate
+        label={
+          model.kind === "waiting"
+            ? gt`Update queued`
+            : gt`Updating T3 to ${{ version: model.versionLabel }}`
+        }
+        show={() => fold(null)}
+      />
+    );
+  const handlers = key ? updateSwipeHandlers(() => fold(key)) : {};
+  const hide = key ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt`Hide update details`}
+      hitSlop={8}
+      onPress={() => fold(key)}
+      className="self-end"
+    >
+      <Text className="font-t3-medium text-xs text-primary-text">{gt`Hide`}</Text>
+    </Pressable>
+  ) : null;
   if (model.kind === "restarting") {
     const countdown = safeUpdateCountdownLabel(model.backAt, now);
     return (
@@ -129,24 +164,29 @@ export function SafeUpdateBanner(props: {
   if (model.kind === "waiting") {
     return (
       <View
+        {...handlers}
         accessibilityLiveRegion="polite"
         className="mx-3 my-2 rounded-2xl border border-border bg-card px-3.5 py-3"
       >
-        <Text className="font-t3-medium text-sm">
-          <T>
-            Update ready, waiting for: <Var>{safeUpdateWaitingLabel(model.waitingFor)}</Var>
-          </T>
-        </Text>
+        <ScrollView nestedScrollEnabled style={{ maxHeight: 76 }}>
+          <Text className="font-t3-medium text-sm">
+            <T>
+              Update ready, waiting for: <Var>{safeUpdateWaitingLabel(model.waitingFor)}</Var>
+            </T>
+          </Text>
+        </ScrollView>
         <Text className="mt-0.5 text-xs text-foreground-muted">
           <T>Nothing is held. T3 updates as soon as they finish.</T>
         </Text>
         <SafeUpdateThreads threads={model.threads} />
+        {hide}
       </View>
     );
   }
   const current = model.steps.find((entry) => entry.state === "now");
   return (
     <View
+      {...handlers}
       accessibilityLiveRegion="polite"
       className={cn(
         "mx-3 my-2 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3",
@@ -169,6 +209,7 @@ export function SafeUpdateBanner(props: {
             : gt`, back ~${{ safeUpdateClockLabel: safeUpdateClockLabel(model.backAt) }}`}
         </Text>
         <SafeUpdateThreads threads={model.threads} />
+        {hide}
       </View>
     </View>
   );

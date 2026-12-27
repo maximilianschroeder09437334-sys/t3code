@@ -565,6 +565,8 @@ import {
   SourceControlRepositoryLookupInput,
   SourceControlAppAccess,
   SourceControlAppAccessInput,
+  GitHubBrowseInput,
+  GitHubBrowseResult,
   SourceControlStarredInput,
   SourceControlSignInError,
   SourceControlSignInInput,
@@ -893,6 +895,7 @@ export const WS_METHODS = {
   sourceControlSignInWait: "sourceControl.signInWait",
   sourceControlSignInCancel: "sourceControl.signInCancel",
   sourceControlAppAccess: "sourceControl.appAccess",
+  gitHubBrowse: "sourceControl.gitHubBrowse",
   sourceControlStarred: "sourceControl.starred",
   sourceControlStar: "sourceControl.star",
   projectCloneStart: "projectClone.start",
@@ -1959,6 +1962,12 @@ const WsSourceControlAppAccessRpc = Rpc.make(WS_METHODS.sourceControlAppAccess, 
 });
 
 // False when the server's forge account has not starred the repository or the forge cannot say.
+const WsGitHubBrowseRpc = Rpc.make(WS_METHODS.gitHubBrowse, {
+  payload: GitHubBrowseInput,
+  success: GitHubBrowseResult,
+  error: Schema.Union([SourceControlRepositoryError, EnvironmentAuthorizationError]),
+});
+
 const WsSourceControlStarredRpc = Rpc.make(WS_METHODS.sourceControlStarred, {
   payload: SourceControlStarredInput,
   success: Schema.Boolean,
@@ -3294,6 +3303,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSourceControlSignInWaitRpc,
   WsSourceControlSignInCancelRpc,
   WsSourceControlAppAccessRpc,
+  WsGitHubBrowseRpc,
   WsSourceControlStarredRpc,
   WsSourceControlStarRpc,
   WsProjectCloneStartRpc,

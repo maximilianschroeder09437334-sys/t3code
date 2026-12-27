@@ -28,6 +28,7 @@ import { useThreadPr } from "../../state/use-thread-pr";
 import { composerDraftHasUserContent, useComposerDraft } from "../../state/use-composer-drafts";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { QueuedMessageIcon } from "../threads/queued-message-icon";
+import { ThreadComputeClaim } from "../threads/ThreadComputeClaim";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
@@ -221,6 +222,7 @@ function ParkedGroup(props: {
                     ) : null}
                   </Pressable>
                 </HomeThreadActionMenu>
+                <ThreadComputeClaim thread={thread} />
                 {chainOpen
                   ? predecessors.map((previous) => (
                       <Pressable

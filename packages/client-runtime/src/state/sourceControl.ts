@@ -38,6 +38,12 @@ export function createSourceControlEnvironmentAtoms<R, E>(
       label: "environment-data:source-control:star",
       tag: WS_METHODS.sourceControlStar,
     }),
+    gitHubBrowse: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:source-control:github-browse",
+      tag: WS_METHODS.gitHubBrowse,
+      staleTimeMs: 30_000,
+      idleTtlMs: 60_000,
+    }),
     repository: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:source-control:repository",
       tag: WS_METHODS.sourceControlLookupRepository,

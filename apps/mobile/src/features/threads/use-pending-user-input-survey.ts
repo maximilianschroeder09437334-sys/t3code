@@ -15,6 +15,7 @@ import {
   pickQuestionAttachments,
   type QuestionAttachmentTarget,
 } from "../../state/question-attachment-actions";
+import { userInputDraftSync } from "../../state/user-input-draft-sync";
 import { questionAttachmentDraftKey } from "../../state/question-attachments";
 import {
   getComposerDraftSnapshot,
@@ -90,10 +91,20 @@ export function usePendingUserInputSurvey(input: {
   const moveTo = (questionIndex: number) => {
     if (ui !== null) setUiState({ ...ui, questionIndex });
   };
-  const previous = () => moveTo(Math.max(0, progress.questionIndex - 1));
 
   // The composer's text and the question's note are one value, kept level from either side.
   const allowsNote = question?.allowCustomAnswer !== false;
+  const [editorFocused, onEditorFocusChange] = useState(false);
+  const questionId = open && allowsNote ? question?.id : undefined;
+  const { environmentId, threadId } = input;
+  // The keyboard may stay open across questions. Move the sync guard with the field.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the active editor to the shared draft focus guard
+  useEffect(() => {
+    if (!editorFocused || requestId === null || questionId === undefined) return;
+    const target = { environmentId, threadId, requestId, questionId };
+    userInputDraftSync.setFocused(target, true);
+    return () => userInputDraftSync.setFocused(target, false);
+  }, [editorFocused, environmentId, threadId, requestId, questionId]);
   const draftText = useComposerDraft(allowsNote ? questionDraftKey : null).text;
   const customAnswer = question ? (input.drafts[question.id]?.customAnswer ?? "") : "";
   const synced = useRef<{ readonly key: string; readonly text: string } | null>(null);
@@ -137,6 +148,9 @@ export function usePendingUserInputSurvey(input: {
         attachmentsBlocked: draft?.attachmentsBlocked ?? false,
       },
     };
+  };
+  const previous = () => {
+    if (takeOverDraftText() !== null) moveTo(Math.max(0, progress.questionIndex - 1));
   };
   const advance = () => {
     if (!canRespond || responding) return;
@@ -188,6 +202,7 @@ export function usePendingUserInputSurvey(input: {
 
   return {
     surveyOpen: open,
+    onEditorFocusChange,
     surveyHidden: ui?.hidden === true,
     progress,
     responding,

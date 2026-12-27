@@ -1,3 +1,4 @@
+import { ClaimSummary } from "./ThreadComputeClaim";
 import {
   formatClaimClock,
   formatClaimTimeLeft,
@@ -45,14 +46,7 @@ function ClaimDetails(props: {
         </p>
       ) : (
         <div className="flex flex-col gap-1">
-          <span className="font-medium">{claim.owner}</span>
-          {claim.what !== "" ? <span className="text-muted-foreground">{claim.what}</span> : null}
-          <span className="tabular-nums">
-            <T>
-              Runs another <Var>{formatClaimTimeLeft(claim.etaAt, props.nowMs)}</Var> (until{" "}
-              <Var>{formatClaimClock(claim.etaAt)}</Var>)
-            </T>
-          </span>
+          <ClaimSummary job={claim} />
           <span className="text-muted-foreground">
             {queue.length === 0
               ? gt`Nothing queued after it`

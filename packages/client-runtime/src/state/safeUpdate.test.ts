@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  isUpdateSwipe,
+  updateNoticeKey,
   decideUpdateFailedNotice,
   decideUpdateInstalledToast,
   isRunHeldForSafeUpdate,
@@ -355,5 +357,36 @@ describe("readyApkModel", () => {
     expect(readyApkModel({ offer: null, installed }).state).toBe("hidden");
     expect(readyApkModel({ offer: undefined, installed }).state).toBe("hidden");
     expect(readyApkModel({ offer, installed: null }).state).toBe("hidden");
+  });
+});
+
+describe("folding update notices", () => {
+  it("accepts horizontal swipes in either direction without capturing taps, scrolling or pinch zoom", () => {
+    expect(isUpdateSwipe(-48, 5, 1)).toBe(true);
+    expect(isUpdateSwipe(80, -12, 1)).toBe(true);
+    expect(isUpdateSwipe(13, 0, 1)).toBe(false);
+    expect(isUpdateSwipe(60, -35, 1)).toBe(false);
+    expect(isUpdateSwipe(96, 0, 2)).toBe(false);
+  });
+
+  it("keeps details folded through queue churn, but surfaces a restart, other host or new build", () => {
+    const pending = status("preparing");
+    const queued = safeUpdateBannerModel(
+      { ...pending, waitingFor: [{ title: "Example", reason: "working" }] },
+      true,
+    );
+    const key = updateNoticeKey("local", queued);
+    expect(key).not.toBeNull();
+    expect(updateNoticeKey("local", safeUpdateBannerModel(status("saving"), true))).toBe(key);
+    expect(updateNoticeKey("remote", queued)).not.toBe(key);
+    expect(
+      updateNoticeKey(
+        "local",
+        safeUpdateBannerModel(status("saving", { targetVersion: "next" }), true),
+      ),
+    ).not.toBe(key);
+    expect(updateNoticeKey("local", safeUpdateBannerModel(status("installing"), true))).toBeNull();
+    expect(updateNoticeKey(undefined, queued)).toBeNull();
+    expect(updateNoticeKey("local", null)).toBeNull();
   });
 });

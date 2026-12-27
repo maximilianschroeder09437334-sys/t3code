@@ -1,3 +1,4 @@
+import { ThreadComputeClaim } from "../home/ThreadComputeClaim";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -1483,6 +1484,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const handleSnoozePreset = (preset: Pick<SnoozePreset, "snoozedUntil">) => {
     onSnooze(threadRef, preset);
   };
+  const [claimOpen, setClaimOpen] = useState(false);
   const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
   // If the turn isn't queued even at zero message age, no clock reading
   // could make it queued. Skip the clock reset and its extra render as the
@@ -2106,6 +2108,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return (
           <>
             {title}
+            {!isRenaming && (
+              <ThreadComputeClaim
+                environmentId={thread.environmentId}
+                threadId={thread.id}
+                onOpenChange={setClaimOpen}
+              />
+            )}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
@@ -2369,7 +2378,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <ThreadHoverCardTrigger
           card={detailsTooltip}
           disabled={
-            isRenaming || snoozeMenuOpen || waitingOnOpen || sortable?.isDragging || props.preview
+            isRenaming ||
+            claimOpen ||
+            snoozeMenuOpen ||
+            waitingOnOpen ||
+            sortable?.isDragging ||
+            props.preview
           }
           render={
             <div
@@ -2429,6 +2443,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline ? projectFavicon : null}
             {draftIndicator}
             {title}
+            {!isRenaming && (
+              <ThreadComputeClaim
+                environmentId={thread.environmentId}
+                threadId={thread.id}
+                onOpenChange={setClaimOpen}
+              />
+            )}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
@@ -2660,7 +2681,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <ThreadHoverCardTrigger
         card={detailsTooltip}
         disabled={
-          isRenaming || snoozeMenuOpen || waitingOnOpen || sortable?.isDragging || props.preview
+          isRenaming ||
+          claimOpen ||
+          snoozeMenuOpen ||
+          waitingOnOpen ||
+          sortable?.isDragging ||
+          props.preview
         }
         render={
           <div

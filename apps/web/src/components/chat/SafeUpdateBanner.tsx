@@ -1,5 +1,9 @@
+import { useAtomValue, useAtomSet } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
+import { Button } from "../ui/button";
 import type { SafeUpdateStatus } from "@t3tools/contracts";
 import {
+  updateNoticeKey,
   safeUpdateBannerModel,
   safeUpdateClockLabel,
   safeUpdateCountdownLabel,
@@ -15,6 +19,8 @@ import { useEffect, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
+
+const foldedUpdate = Atom.make<string | null>(null).pipe(Atom.keepAlive);
 
 /** `M:SS` until T3 is back, ticking each second; empty when the server gave no time. */
 function SafeUpdateCountdown(props: { readonly backAt: number | null }) {
@@ -57,7 +63,7 @@ function SafeUpdateThreads(props: { readonly threads: SafeUpdateBannerModel["thr
           ? gt`All threads are at a save point`
           : gt`Waiting for ${{ count: waiting }} of ${{ total: props.threads.length }} threads`}
       </span>
-      <ul className="flex flex-col gap-0.5">
+      <ul className="flex max-h-[20dvh] flex-col gap-0.5 overflow-y-auto">
         {props.threads.map((thread) => {
           const eta = safeUpdateThreadEta(thread, now);
           return (
@@ -153,10 +159,31 @@ function SafeUpdateSteps(props: {
 export function useSafeUpdateBannerItem(
   serverConfig: { readonly safeUpdate?: SafeUpdateStatus | undefined } | null,
   connected: boolean,
+  environmentId?: string | null,
 ): ComposerBannerStackItem | null {
   const gt = useGT();
   const model = safeUpdateBannerModel(serverConfig?.safeUpdate, connected);
+  const folded = useAtomValue(foldedUpdate);
+  const fold = useAtomSet(foldedUpdate);
   if (model === null) return null;
+  const key = updateNoticeKey(environmentId, model);
+  if (key && folded === key)
+    return {
+      id: "safe-update",
+      variant: "info",
+      group: "environment",
+      icon: <InfoIcon />,
+      title:
+        model.kind === "waiting"
+          ? gt`Update queued`
+          : gt`Updating T3 to ${{ version: model.versionLabel }}`,
+      actions: (
+        <Button size="xs" variant="ghost" onClick={() => fold(null)}>{gt`Show update`}</Button>
+      ),
+    };
+  const folding = key
+    ? { swipeToDismiss: true, dismissLabel: gt`Hide update details`, onDismiss: () => fold(key) }
+    : {};
   const stepLabels: Record<SafeUpdateStep, string> = {
     checking: gt`Checking`,
     saving: gt`Saving`,
@@ -170,6 +197,7 @@ export function useSafeUpdateBannerItem(
   const threads = model.threads.length === 0 ? null : <SafeUpdateThreads threads={model.threads} />;
   if (model.kind === "waiting")
     return {
+      ...folding,
       id: "safe-update",
       variant: "info",
       group: "environment",
@@ -179,6 +207,7 @@ export function useSafeUpdateBannerItem(
       ...(threads === null ? {} : { children: threads }),
     };
   return {
+    ...folding,
     id: "safe-update",
     variant: restarting ? "warning" : "info",
     group: "environment",

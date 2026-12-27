@@ -76,7 +76,14 @@ function parseClaims(status: Record<string, unknown>, nowS: number): ComputeClai
     const claim = asRecord(entry);
     const eta = seconds(claim?.eta);
     if (claim === undefined || eta === undefined || nowS > eta + CLAIM_GRACE_S) continue;
+    const vram = seconds(claim.need_vram_gb);
+    const progress = seconds(claim.progress);
     claims.push({
+      ...(text(claim.kind) ? { kind: text(claim.kind) } : {}),
+      ...(vram && vram > 0 ? { vramGb: vram } : {}),
+      ...(progress !== undefined && progress <= 100 && Number.isInteger(progress)
+        ? { progress }
+        : {}),
       owner: text(claim.owner),
       what: text(claim.what),
       threadId: threadId(claim.thread),
@@ -160,6 +167,7 @@ export function readComputeClaimSnapshot(
   return {
     state: "ok",
     claim: claims.toSorted((a, b) => a.startedAt - b.startedAt)[0] ?? null,
+    claims,
     queue: parseQueue(status, nowS),
     ...hold,
   };

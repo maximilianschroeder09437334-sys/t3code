@@ -1,7 +1,13 @@
 import { EnvironmentId, type ComputeClaimSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { formatClaimTimeLeft, pickComputeClaimIndicator } from "./computeClaimView.ts";
+import {
+  claimsForThread,
+  formatClaimElapsed,
+  formatClaimResources,
+  formatClaimTimeLeft,
+  pickComputeClaimIndicator,
+} from "./computeClaimView.ts";
 
 const idle: ComputeClaimSnapshot = {
   state: "ok",
@@ -41,4 +47,22 @@ describe("pickComputeClaimIndicator", () => {
     );
     expect(pickComputeClaimIndicator([env("a", idle), env("b", gaming)])?.environmentId).toBe("b");
   });
+});
+
+it("matches only live holders, including concurrent jobs and legacy snapshots", () => {
+  const second = { ...running.claim!, threadId: "t2" };
+  const shared = { ...running, claims: [running.claim!, second] };
+  expect(claimsForThread(shared, "t2")).toEqual([second]);
+  expect(claimsForThread(shared, "queued")).toEqual([]);
+  expect(claimsForThread(running, "t1")).toEqual([running.claim]);
+  expect(claimsForThread({ ...shared, state: "missing" }, "t1")).toEqual([]);
+  expect(claimsForThread(null, "t1")).toEqual([]);
+});
+
+it("shows requested resources separately from elapsed time", () => {
+  expect(formatClaimElapsed(0, 3720000)).toEqual("1 h 2 min");
+  expect(formatClaimElapsed(30000, 0)).toEqual("less than 1 min");
+  expect(formatClaimResources({ ...running.claim!, kind: "cpu" })).toEqual("CPU only");
+  expect(formatClaimResources({ ...running.claim!, vramGb: 4 })).toContain("4 GB VRAM requested");
+  expect(formatClaimResources(running.claim!)).toEqual("Not specified");
 });

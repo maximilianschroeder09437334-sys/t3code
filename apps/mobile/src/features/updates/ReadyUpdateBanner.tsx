@@ -1,3 +1,4 @@
+import { FoldedUpdate, updateSwipeHandlers } from "./UpdateNotice";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   readyUpdateBannerVisible,
@@ -13,6 +14,7 @@ import { T, Var, useGT } from "gt-react-native";
 
 /** The build the user last dismissed; kept until the app restarts, and a newer build shows again. */
 const dismissedReadyUpdateAtom = Atom.make<string | null>(null).pipe(
+  Atom.keepAlive,
   Atom.withLabel("mobile-ready-update-dismissed"),
 );
 
@@ -25,9 +27,20 @@ export function ReadyUpdateBanner(props: {
   const { model, installing, install } = useReadyUpdate(props.environmentId, props.serverConfig);
   const dismissedKey = useAtomValue(dismissedReadyUpdateAtom);
   const dismiss = useAtomSet(dismissedReadyUpdateAtom);
-  if (model.state === "hidden" || !readyUpdateBannerVisible(model, dismissedKey)) return null;
+  if (model.state === "hidden" || !readyUpdateBannerVisible(model, null)) return null;
+  const key = JSON.stringify([props.environmentId, model.key]);
+  if (!installing && dismissedKey === key)
+    return (
+      <FoldedUpdate
+        label={gt`Update ready: ${{ version: updateVersionLabel(model.version) }}`}
+        show={() => dismiss(null)}
+      />
+    );
   return (
-    <View className="mx-3 my-2 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3">
+    <View
+      {...(installing ? {} : updateSwipeHandlers(() => dismiss(key)))}
+      className="mx-3 my-2 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3"
+    >
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm" numberOfLines={1}>
           <T>
@@ -52,7 +65,7 @@ export function ReadyUpdateBanner(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`Dismiss update notice`}
-        onPress={() => dismiss(model.key)}
+        onPress={() => dismiss(key)}
         hitSlop={8}
       >
         <Text className="text-sm text-foreground-muted">

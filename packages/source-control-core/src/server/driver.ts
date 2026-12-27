@@ -1,4 +1,7 @@
 import type {
+  GitHubBrowseInput,
+  GitHubBrowseResult,
+  SourceControlRepositoryError,
   SourceControlAppAccess,
   SourceControlProviderKind,
   SourceControlSignInError,
@@ -69,6 +72,9 @@ export interface SourceControlDriverInstance {
     HttpClientError.HttpClientError,
     Scope.Scope
   >;
+  readonly browseGitHub?: (
+    input: GitHubBrowseInput,
+  ) => Effect.Effect<GitHubBrowseResult, SourceControlRepositoryError>;
   readonly signIn?: SourceControlSignIn;
   /** Whether the server's account on `host` starred `repository` (`owner/name`). */
   readonly isRepositoryStarred?: (host: string, repository: string) => Effect.Effect<boolean>;

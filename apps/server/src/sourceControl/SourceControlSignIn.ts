@@ -1,4 +1,8 @@
 import {
+  type GitHubBrowseInput,
+  type GitHubBrowseResult,
+  SourceControlRepositoryError,
+  SourceControlProviderKind,
   type SourceControlAppAccess,
   type SourceControlAppAccessInput,
   SourceControlSignInError,
@@ -27,6 +31,9 @@ export class SourceControlSignIn extends Context.Service<
       input: SourceControlSignInInput,
     ) => Effect.Effect<void, SourceControlSignInError>;
     readonly access: (input: SourceControlAppAccessInput) => Effect.Effect<SourceControlAppAccess>;
+    readonly browse: (
+      input: GitHubBrowseInput,
+    ) => Effect.Effect<GitHubBrowseResult, SourceControlRepositoryError>;
     readonly starred: (input: SourceControlStarredInput) => Effect.Effect<boolean>;
     readonly star: (input: SourceControlStarredInput) => Effect.Effect<boolean>;
   }
@@ -67,6 +74,17 @@ const make = Effect.gen(function* () {
         status:
           signIn === undefined ? "signed-out" : yield* signIn.access(input.host, input.repository),
       } satisfies SourceControlAppAccess;
+    }),
+    browse: Effect.fn("SourceControlSignIn.browse")(function* (input) {
+      const provider = SourceControlProviderKind.make("github");
+      const browse = (yield* drivers.get(provider))?.browseGitHub;
+      if (!browse)
+        return yield* new SourceControlRepositoryError({
+          provider,
+          operation: "browse",
+          detail: "GitHub is unavailable on this server.",
+        });
+      return yield* browse(input);
     }),
     starred: Effect.fn("SourceControlSignIn.starred")(function* (input) {
       const isStarred = (yield* drivers.get(input.provider))?.isRepositoryStarred;

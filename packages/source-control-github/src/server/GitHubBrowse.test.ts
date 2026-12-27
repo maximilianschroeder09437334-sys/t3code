@@ -1,0 +1,94 @@
+﻿import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import { browsePath, browseResult, browseWith } from "./GitHubBrowse.ts";
+
+const sha = "a".repeat(40);
+const request = { repository: "example/app", revision: sha, page: 2, view: "commits" } as const;
+describe("GitHub repository browser", () => {
+  it("uses only fixed repository reads and pins history to a branch tip", () => {
+    assert.equal(browsePath(request), `repos/example/app/commits?sha=${sha}&per_page=30&page=2`);
+    for (const repository of [
+      "foo/..",
+      "foo/.",
+      "foo/app?query",
+      "https://example.com",
+      "foo/bar/extra",
+      "foo/%2e%2e",
+    ]) {
+      assert.isNull(browsePath({ ...request, repository }));
+    }
+    assert.isNull(browsePath({ ...request, revision: "main?unexpected=true" }));
+    assert.equal(
+      browsePath({ ...request, revision: "feature/abc&xyz" }),
+      "repos/example/app/commits?sha=feature%2Fabc%26xyz&per_page=30&page=2",
+    );
+  });
+  it("keeps the author, date, revision and pagination", () => {
+    const result = browseResult(
+      "commits",
+      JSON.stringify([
+        {
+          sha,
+          commit: {
+            message: "First line\nmore",
+            author: { name: "Pat", date: "2026-12-27T00:00:00Z" },
+          },
+        },
+      ]),
+      true,
+    );
+    assert.deepStrictEqual(result, {
+      more: true,
+      rows: [
+        { name: "First line", sha, kind: "commit", detail: "Pat", date: "2026-12-27T00:00:00Z" },
+      ],
+    });
+  });
+  it("links changed files to exact blobs, retaining deleted-file patches", () => {
+    const result = browseResult(
+      "changes",
+      JSON.stringify({
+        commit: { message: "change", tree: { sha } },
+        files: [
+          {
+            sha,
+            filename: "old.txt",
+            status: "removed",
+            additions: 0,
+            deletions: 1,
+            patch: "-gone",
+          },
+        ],
+      }),
+      false,
+    );
+    assert.equal(result.rows[0]?.kind, "tree");
+    assert.equal(result.rows[1]?.kind, "removed");
+    assert.equal(result.rows[1]?.patch, "-gone");
+  });
+  it.effect("routes to the repository account, uses GET and suppresses binary content", () => {
+    const browse = browseWith({
+      withRepositoryAccount: (target, effect) => {
+        assert.equal(target.repository, "example/app");
+        return effect;
+      },
+      rest: (input) => {
+        assert.equal(input.host, "github.com");
+        assert.equal(input.method ?? "GET", "GET");
+        assert.equal(input.path, `repos/example/app/git/blobs/${sha}`);
+        return Effect.succeed({
+          status: 200,
+          body: "binary\0",
+          headers: {},
+          truncated: false,
+          invalidUtf8: false,
+        });
+      },
+    });
+    return Effect.gen(function* () {
+      const result = yield* browse({ ...request, view: "blob" });
+      assert.isUndefined(result.text);
+      assert.isDefined(result.notice);
+    });
+  });
+});

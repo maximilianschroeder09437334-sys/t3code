@@ -1983,6 +1983,7 @@ function ThreadDetailBody(
                     nestedScrollEnabled
                   >
                     <SafeUpdateBanner
+                      environmentId={props.environmentId}
                       status={props.serverConfig?.safeUpdate}
                       connected={props.connectionStateLabel === "connected"}
                     />
@@ -2328,7 +2329,10 @@ function ThreadDetailBody(
                         onShowUsageLimits={showUsageLimits}
                         canSwitchProvider={props.canSwitchThreadProvider}
                         onHeightChange={handleComposerHeightChange}
-                        onEditorFocusChange={handleOwnedInputFocusChange}
+                        onEditorFocusChange={(focused) => {
+                          handleOwnedInputFocusChange(focused);
+                          survey.onEditorFocusChange(focused);
+                        }}
                       />
                     </>
                   )}

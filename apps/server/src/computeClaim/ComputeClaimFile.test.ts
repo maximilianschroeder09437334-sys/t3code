@@ -104,6 +104,27 @@ describe("readComputeClaimSnapshot", () => {
     expect(snapshot.queue[0]).toMatchObject({ threadId: "thread-2", etaMinutes: 20 });
   });
 
+  it("keeps concurrent jobs, only reports valid progress and never exposes control tokens", () => {
+    const base = { start: NOW_S - 20, eta: NOW_S + 50, nonce: "private" };
+    writeStatus({
+      claims: [
+        { ...base, thread: "a", kind: "cpu", progress: 0 },
+        { ...base, thread: "b", need_vram_gb: 3.5, progress: 64 },
+        { ...base, thread: "c", progress: 101, need_vram_gb: -1 },
+        { ...base, thread: "expired", eta: NOW_S - 3600 },
+      ],
+    });
+    const result = readComputeClaimSnapshot(paths, NOW_MS);
+    expect(result.claims).toMatchObject([
+      { threadId: "a", kind: "cpu", progress: 0 },
+      { threadId: "b", vramGb: 3.5, progress: 64 },
+      { threadId: "c" },
+    ]);
+    expect(result.claims?.[2]).not.toHaveProperty("progress");
+    expect(result.claims?.[2]).not.toHaveProperty("vramGb");
+    expect(JSON.stringify(result)).not.toContain("private");
+  });
+
   it("keeps a lapsed claim for the claim tool's grace period only", () => {
     writeStatus({ claims: [{ owner: "x", what: "w", eta: NOW_S - 300, start: NOW_S - 900 }] });
     expect(readComputeClaimSnapshot(paths, NOW_MS).claim?.owner).toBe("x");

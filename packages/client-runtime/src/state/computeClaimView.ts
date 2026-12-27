@@ -40,3 +40,37 @@ export function pickComputeClaimIndicator(
     null
   );
 }
+/** Scope the snapshot to one environment before matching thread IDs. */
+export function claimsForThread(snapshot: ComputeClaimSnapshot | null, threadId: string) {
+  if (snapshot?.state !== "ok" || !threadId) return [];
+  return (snapshot.claims ?? (snapshot.claim ? [snapshot.claim] : [])).filter(
+    (job) => job.threadId === threadId,
+  );
+}
+
+// Shared with native clients and follows the English duration formatter above.
+export function formatClaimResources(job: import("@t3tools/contracts").ComputeClaimHolder): string {
+  if (job.vramGb) return `GPU · ${job.vramGb} GB VRAM requested`;
+  switch (job.kind) {
+    case "cpu":
+      return "CPU only";
+    case "timing":
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- shared claim protocol label for the web and native formatters.
+      return "Whole PC · timing test";
+    case "exclusive":
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- shared claim protocol label for the web and native formatters.
+      return "Whole PC";
+    case "correctness":
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- shared claim protocol label for the web and native formatters.
+      return "Shared · CPU or GPU";
+    default:
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- shared claim protocol label for the web and native formatters.
+      return "Not specified";
+  }
+}
+
+export function formatClaimElapsed(startedAt: number, nowMs: number): string {
+  const minutes = Math.max(0, Math.floor((nowMs - startedAt) / 60000));
+  if (minutes === 0) return "less than 1 min";
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}

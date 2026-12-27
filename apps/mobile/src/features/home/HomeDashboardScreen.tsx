@@ -77,6 +77,7 @@ import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { ThreadListPendingRow, ThreadNextCheck } from "../threads/thread-list-items";
 import { useThreadNextChecks } from "../threads/useThreadNextChecks";
 import { statusShowsNextCheck } from "@t3tools/client-runtime/scheduled-task-next-check";
+import { ThreadComputeClaim } from "../threads/ThreadComputeClaim";
 import { ThreadDraftTag } from "../threads/ThreadDraftTag";
 import {
   ThreadRowMetaLine,
@@ -904,6 +905,7 @@ function HomeDashboardRow(props: {
                   }
                   regenerating={thread.titleRegeneration != null}
                 />
+                <ThreadComputeClaim thread={thread} />
                 <ThreadRowMetaLine
                   thread={thread}
                   selected={props.selected}

@@ -218,12 +218,15 @@ export function startThreadNotifications(
       return;
     const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
       getClientSettings();
-    // Only when needed quiets sounds and system notifications for finished turns; toasts are their own setting.
-    const mode =
+    // Apply the same preference in foreground and background. Keep explicit requests actionable.
+    if (
       kind === "completion" &&
+      !reportNeedsYou &&
+      !state.explicitPing &&
       !resolveThreadAlertKinds(notificationsOnlyWhenNeeded).notifyOnCompletion
-        ? "off"
-        : notificationMode;
+    )
+      return;
+    const mode = notificationMode;
     const active = activeThread();
     const fallbackTitle = reportNeedsYou
       ? thread.title

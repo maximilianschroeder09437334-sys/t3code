@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import type { PullRequestInvolvement, PullRequestListState } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { Plug2Icon, SearchIcon } from "lucide-react";
@@ -188,6 +189,13 @@ export function PullRequestsColumn({
         className="relative bg-background"
       >
         {titlebarControls}
+        <Link
+          to="/pull-requests"
+          search={{ browse: true, involvement: "all", state: "open" }}
+          className="shrink-0 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          GitHub
+        </Link>
         {condensed ? (
           <WorkspaceBreadcrumb ariaLabel={gt`Pull request scope`} className="overflow-hidden">
             <WorkspaceBreadcrumbItem current className={cn(searchExpanded && "sr-only")}>

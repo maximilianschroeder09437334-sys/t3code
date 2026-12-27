@@ -1408,7 +1408,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 ) : null}
                 {survey ? (
                   <SurveyActions
-                    survey={survey}
+                    survey={{
+                      ...survey,
+                      onPrevious: survey.onPrevious
+                        ? () => {
+                            if (nativePasteSubmit.isPending()) return;
+                            void runSurveyAction({
+                              survey,
+                              previous: true,
+                              flush: async () =>
+                                (await inputRef.current?.flushPendingInput()) ?? false,
+                              isBlocked: () => !ownsActiveDraft() || nativePasteSubmit.isPending(),
+                            });
+                          }
+                        : null,
+                    }}
                     disabled={!canSend}
                     onAction={() => void handleSend()}
                   />

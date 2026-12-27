@@ -286,3 +286,29 @@ export class SourceControlRepositoryError extends Schema.TaggedError<SourceContr
     return `Source control repository operation ${this.operation} failed for ${this.provider}: ${this.detail}`;
   }
 }
+
+// Browser reads stay inside the signed-in GitHub account. No URL or command comes from the client.
+export const GitHubBrowseInput = Schema.Struct({
+  view: Schema.Literals(["repositories", "branches", "commits", "changes", "tree", "blob"]),
+  repository: Schema.String.check(Schema.isMaxLength(256)),
+  revision: Schema.String.check(Schema.isMaxLength(1024)),
+  page: PositiveInt,
+});
+export type GitHubBrowseInput = typeof GitHubBrowseInput.Type;
+
+export const GitHubBrowseResult = Schema.Struct({
+  rows: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      sha: Schema.String,
+      kind: Schema.String,
+      date: Schema.optional(Schema.String),
+      detail: Schema.optional(Schema.String),
+      patch: Schema.optional(Schema.String),
+    }),
+  ),
+  more: Schema.Boolean,
+  text: Schema.optional(Schema.String),
+  notice: Schema.optional(Schema.String),
+});
+export type GitHubBrowseResult = typeof GitHubBrowseResult.Type;

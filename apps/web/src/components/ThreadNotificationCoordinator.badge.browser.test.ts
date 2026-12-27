@@ -601,3 +601,22 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Test thread"]);
 });
+
+it("keeps foreground completions quiet and shows the approval once", async () => {
+  await using app = setup();
+  focused = true;
+  state.inApp = true;
+  state.onlyWhenNeeded = true;
+  state.toast.mockClear();
+  app.start();
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
+    }),
+  );
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledTimes(1));
+  expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Approval needed" }));
+  expect(TestNotification.sent).toHaveLength(0);
+});

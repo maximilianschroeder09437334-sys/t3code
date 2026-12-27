@@ -16,6 +16,7 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
 /** The build the user last dismissed; kept for this app session, and a newer build shows again. */
 const dismissedReadyUpdateAtom = Atom.make<string | null>(null).pipe(
+  Atom.keepAlive,
   Atom.withLabel("web-ready-update-dismissed"),
 );
 
@@ -28,7 +29,19 @@ export function useReadyUpdateBannerItem(
   const { model, installing, install } = useReadyUpdate(environmentId, serverConfig);
   const dismissedKey = useAtomValue(dismissedReadyUpdateAtom);
   const dismiss = useAtomSet(dismissedReadyUpdateAtom);
-  if (model.state === "hidden" || !readyUpdateBannerVisible(model, dismissedKey)) return null;
+  if (model.state === "hidden" || !readyUpdateBannerVisible(model, null)) return null;
+  const key = JSON.stringify([environmentId, model.key]);
+  if (dismissedKey === key)
+    return {
+      id: "ready-update",
+      variant: "info",
+      group: "environment",
+      icon: <DownloadIcon />,
+      title: gt`Update ready: ${{ version: updateVersionLabel(model.version) }}`,
+      actions: (
+        <Button size="xs" variant="ghost" onClick={() => dismiss(null)}>{gt`Show update`}</Button>
+      ),
+    };
   return {
     id: "ready-update",
     variant: "info",
@@ -50,6 +63,7 @@ export function useReadyUpdateBannerItem(
       </Button>
     ),
     dismissLabel: gt`Dismiss update notice`,
-    onDismiss: () => dismiss(model.key),
+    swipeToDismiss: true,
+    onDismiss: () => dismiss(key),
   };
 }
