@@ -5,6 +5,7 @@ import { createContext, use, useMemo, useState, type Dispatch, type ReactNode } 
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { resolveHiddenNavigationTabs, resolveSelectedNavigationTab } from "./navigation-tab-order";
 import {
+  createWorkspaceTabBacks,
   initialWorkspaceTabsState,
   resolveWorkspaceTabOrder,
   workspaceTabsReducer,
@@ -26,6 +27,10 @@ export const WorkspaceTabsContext = createContext<{
   readonly recordScrollOffset: (tab: WorkspaceSearchTab, offset: number) => void;
   /** Leaves search and returns the list to where it was when search began. */
   readonly cancelSearch: (tab: WorkspaceSearchTab) => void;
+  /** Hands `tab`'s Android Back to a page inside it. Returns the cleanup. */
+  readonly registerTabBack: (tab: WorkspaceTab, onBack: () => void) => () => void;
+  /** Runs the handler `tab` registered; false when it has none. */
+  readonly handleTabBack: (tab: WorkspaceTab) => boolean;
 } | null>(null);
 
 const noWorkspaceTabsAtom = Atom.make<WorkspaceTabsState | null>(null);
@@ -88,6 +93,7 @@ function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
     recordScrollOffset: (tab: WorkspaceSearchTab, offset: number) => {
       scrollOffsets[tab] = offset;
     },
+    ...createWorkspaceTabBacks(),
   };
 }
 
@@ -115,6 +121,8 @@ export function WorkspaceTabsProvider(props: {
       model.recordScrollOffset(tab, registry.get(model.resolved).tabs[tab].searchEntryOffset);
       dispatch({ type: "cancel", tab });
     },
+    registerTabBack: model.registerTabBack,
+    handleTabBack: model.handleTabBack,
   };
   return <WorkspaceTabsContext value={context}>{props.children}</WorkspaceTabsContext>;
 }

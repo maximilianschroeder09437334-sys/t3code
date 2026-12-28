@@ -12,6 +12,7 @@ import {
   floatingTabsMetrics,
 } from "./floating-workspace-tabs";
 import {
+  createWorkspaceTabBacks,
   initialWorkspaceTabsState,
   workspaceTabsReducer,
   type WorkspaceTab,
@@ -57,6 +58,8 @@ const mocks = vi.hoisted(() => ({
   state: undefined as WorkspaceTabsState | undefined,
   openWorkspaceTab: (_tab: string) => {},
   backListeners: new Set<() => boolean>(),
+  enabledTabs: ["threads", "pullRequests", "usage"],
+  tabBacks: undefined as ReturnType<typeof createWorkspaceTabBacks> | undefined,
 }));
 
 vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({
@@ -102,7 +105,7 @@ vi.mock("../adaptive-workspace-context", () => ({
   useAdaptiveWorkspaceLayout: () => ({ openWorkspaceTab: mocks.openWorkspaceTab }),
 }));
 vi.mock("./navigation-tabs", () => ({
-  useEnabledNavigationTabs: () => ["threads", "pullRequests", "usage"],
+  useEnabledNavigationTabs: () => mocks.enabledTabs,
 }));
 vi.mock("./WorkspaceTabsContext", async () => {
   const { createContext, useContext } = await import("react");
@@ -114,7 +117,7 @@ vi.mock("./WorkspaceTabsContext", async () => {
     WorkspaceTabsContext: Context,
     useWorkspaceTabs: () => ({ state: mocks.state, dispatch: () => undefined }),
     useWorkspaceTabControls: () =>
-      useContext(Context) ?? { dispatch: () => undefined, bottomClearance: 16 },
+      useContext(Context) ?? { dispatch: () => undefined, bottomClearance: 16, ...mocks.tabBacks },
     useWorkspaceTabsSelector: <A>(select: (state: WorkspaceTabsState) => A) =>
       mocks.state ? select(mocks.state) : undefined,
   };
@@ -159,6 +162,8 @@ function setup(split: boolean, floating: boolean, state = selected("usage")) {
   mocks.state = state;
   mocks.openWorkspaceTab = () => undefined;
   mocks.backListeners.clear();
+  mocks.enabledTabs = ["threads", "pullRequests", "usage"];
+  mocks.tabBacks = createWorkspaceTabBacks();
   const nodeRequire = NodeModule.createRequire(import.meta.url);
   const previousXmlExtension = nodeRequire.extensions[".xml"];
   nodeRequire.extensions[".xml"] = (module) => {
@@ -196,6 +201,53 @@ it("Back from the Pulls tab returns to Threads instead of leaving the app", asyn
 
   expect(pressBack()).toBe(true);
   expect(opened).toEqual(["threads"]);
+});
+
+it("Back leaves the pages inside the GitHub tab first, even after a search or another tab", async () => {
+  using _actEnvironment = setup(false, false, selected("pullRequests"));
+  const opened: string[] = [];
+  mocks.openWorkspaceTab = (tab) => opened.push(tab);
+  const root = createRoot(document.createElement("div"));
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  const show = (state: WorkspaceTabsState) =>
+    act(async () => {
+      mocks.state = state;
+      root.render(createElement(WorkspaceRootScreen));
+    });
+  await show(selected("pullRequests"));
+  const steps = ["branches", "commits"];
+  const leave = mocks.tabBacks!.registerTabBack("pullRequests", () => steps.pop());
+
+  await show(workspaceTabsReducer(selected("pullRequests"), { type: "search" }));
+  await show(selected("pullRequests"));
+  expect(pressBack()).toBe(true);
+  expect(steps).toEqual(["branches"]);
+
+  await show(selected("usage"));
+  expect(pressBack()).toBe(true);
+  expect(opened).toEqual(["threads"]);
+  await show(selected("pullRequests"));
+  expect(pressBack()).toBe(true);
+  expect(steps).toEqual([]);
+
+  leave();
+  expect(pressBack()).toBe(true);
+  expect(opened).toEqual(["threads", "threads"]);
+});
+
+it("Back leaves a page inside the GitHub tab when Chats is hidden, then the app", async () => {
+  using _actEnvironment = setup(false, false, selected("pullRequests"));
+  mocks.enabledTabs = ["pullRequests", "usage"];
+  const root = createRoot(document.createElement("div"));
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  await act(async () => root.render(createElement(WorkspaceRootScreen)));
+  let left = 0;
+  const leave = mocks.tabBacks!.registerTabBack("pullRequests", () => left++);
+
+  expect(pressBack()).toBe(true);
+  expect(left).toBe(1);
+  leave();
+  expect(pressBack()).toBe(false);
 });
 
 it("reserves the floating tab bar once, even when nested layouts are disabled", async () => {

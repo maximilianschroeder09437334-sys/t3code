@@ -47,6 +47,24 @@ function emptyTab(): WorkspaceTabState {
   return { query: "", searchMode: "resting", scrollOffset: 0, searchEntryOffset: 0 };
 }
 
+/** Which tabs have a page of their own open for Android Back to leave first. */
+export function createWorkspaceTabBacks() {
+  const backs = new Map<WorkspaceTab, () => void>();
+  return {
+    registerTabBack: (tab: WorkspaceTab, onBack: () => void) => {
+      backs.set(tab, onBack);
+      return () => {
+        if (backs.get(tab) === onBack) backs.delete(tab);
+      };
+    },
+    handleTabBack: (tab: WorkspaceTab) => {
+      const onBack = backs.get(tab);
+      onBack?.();
+      return onBack !== undefined;
+    },
+  };
+}
+
 /** The list a workspace page belongs to. */
 export function workspaceTabOf(routeName: string | undefined): WorkspaceTab {
   if (routeName === "Issue") return "issues";
