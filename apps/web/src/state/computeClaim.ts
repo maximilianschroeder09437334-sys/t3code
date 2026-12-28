@@ -1,16 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   createComputeClaimEnvironmentAtoms,
+  createComputeClaimRowsAtom,
   makeComputeClaimEnvironmentKey,
   type ComputeClaimEnvironmentSnapshot,
 } from "@t3tools/client-runtime/state/compute-claim";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { ComputeClaimRows } from "@t3tools/client-runtime/state/compute-claim-view";
 import type { ComputeClaimStopMode, EnvironmentId } from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentThreadShells } from "./threads";
 
 const computeClaimEnvironment = createComputeClaimEnvironmentAtoms(connectionAtomRuntime);
+const computeClaimRowsAtom = createComputeClaimRowsAtom({
+  snapshotsAtom: computeClaimEnvironment.snapshots,
+  threadShellsAtom: environmentThreadShells.quietThreadShellsAtom,
+});
 
 /** The compute claim of each environment, newest state live; a snapshot is null until it arrives. */
 export function useComputeClaimSnapshots(
@@ -19,6 +26,11 @@ export function useComputeClaimSnapshots(
   return useAtomValue(
     computeClaimEnvironment.snapshots(makeComputeClaimEnvironmentKey(environmentIds)),
   );
+}
+
+/** Which row shows the claim of a subagent, which has no row of its own. */
+export function useComputeClaimRows(environmentId: EnvironmentId): ComputeClaimRows {
+  return useAtomValue(computeClaimRowsAtom(environmentId));
 }
 
 export function stopComputeClaim(

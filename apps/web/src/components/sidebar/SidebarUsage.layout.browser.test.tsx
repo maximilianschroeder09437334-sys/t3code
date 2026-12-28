@@ -86,6 +86,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 
 // Feed the real sidebar rows a known running job without a live machine.
 vi.mock("../../state/computeClaim", () => ({
+  useComputeClaimRows: () => ({}),
   useComputeClaimSnapshots: () => [
     {
       snapshot: {

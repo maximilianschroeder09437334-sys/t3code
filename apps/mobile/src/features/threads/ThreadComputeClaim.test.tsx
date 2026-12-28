@@ -3,19 +3,28 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { it, expect, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ claims: [] as ComputeClaimHolder[], phase: "connected" }));
+const state = vi.hoisted(() => ({
+  claims: [] as ComputeClaimHolder[],
+  rows: {} as Record<string, string>,
+  phase: "connected",
+}));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: (key: string, select: (entries: unknown[]) => unknown) =>
-    select([{ snapshot: key === "pc" ? { state: "ok", claims: state.claims } : null }]),
+  useAtomValue: (key: string, select?: (entries: unknown[]) => unknown) =>
+    select
+      ? select([{ snapshot: key === "pc" ? { state: "ok", claims: state.claims } : null }])
+      : state.rows,
 }));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
 vi.mock("@t3tools/client-runtime/state/compute-claim", () => ({
   createComputeClaimEnvironmentAtoms: () => ({ snapshots: (key: string) => key }),
+  createComputeClaimRowsAtom: () => (environmentId: string) => environmentId,
   makeComputeClaimEnvironmentKey: ([id]: string[]) => id,
 }));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
 vi.mock("../../connection/runtime", () => ({ connectionAtomRuntime: {} }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- DOM adapter isolates native modules and the device runtime for this interaction test.
+vi.mock("../../state/threads", () => ({ environmentThreadShells: {} }));
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- exercise connection loss with a cached snapshot.
 vi.mock("../../state/presentation", () => ({
   useEnvironmentConnection: () => ({ connection: { phase: state.phase } }),
@@ -93,6 +102,12 @@ it("scopes claims to connected rows, separates progress from the clock and clear
   expect(host.textContent).toBe("Compute claim");
   state.claims = [];
   render();
+  expect(host.textContent).toBe("");
+  state.claims = [{ ...job, threadId: "subagent" }];
+  state.rows = { subagent: "owner" };
+  render();
+  expect(host.textContent).toBe("Compute claim");
+  render("other");
   expect(host.textContent).toBe("");
   act(() => root.unmount());
 });

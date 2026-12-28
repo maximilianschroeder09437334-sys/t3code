@@ -40,11 +40,28 @@ export function pickComputeClaimIndicator(
     null
   );
 }
-/** Scope the snapshot to one environment before matching thread IDs. */
-export function claimsForThread(snapshot: ComputeClaimSnapshot | null, threadId: string) {
-  if (snapshot?.state !== "ok" || !threadId) return [];
-  return (snapshot.claims ?? (snapshot.claim ? [snapshot.claim] : [])).filter(
-    (job) => job.threadId === threadId,
+/** Every running claim; older servers send only the first. */
+export function runningClaims(snapshot: ComputeClaimSnapshot | null) {
+  if (snapshot?.state !== "ok") return [];
+  return snapshot.claims ?? (snapshot.claim ? [snapshot.claim] : []);
+}
+
+/** The thread whose list row shows a claim, by claiming thread, for claimers without a row. */
+export type ComputeClaimRows = Readonly<Record<string, string>>;
+
+/**
+ * The claims a thread's row shows: its own, and those of the subagents it stands for (`rows`).
+ * Scope the snapshot to one environment before matching thread IDs.
+ */
+export function claimsForThread(
+  snapshot: ComputeClaimSnapshot | null,
+  threadId: string,
+  rows: ComputeClaimRows = {},
+) {
+  if (!threadId) return [];
+  return runningClaims(snapshot).filter(
+    (job) =>
+      job.threadId !== null && (job.threadId === threadId || rows[job.threadId] === threadId),
   );
 }
 
