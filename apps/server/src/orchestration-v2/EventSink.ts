@@ -258,6 +258,8 @@ export interface EventSinkV2Shape {
     EventSinkV2Error
   >;
   readonly commitCommand: (input: {
+    readonly cancelAutoWaits?: boolean;
+    readonly autoWaitReportRunId?: RunId | undefined;
     readonly expectedHandoff?: HandoffCommitExpectation;
     readonly expectedThreadSequences?: ReadonlyArray<{
       readonly threadId: ThreadId;
@@ -1468,6 +1470,21 @@ const layerBase: Layer.Layer<
             const existing = yield* existingCommandResult(input.commandId);
             return { ...existing, committed: false as const, cancelledEffectIds: [] };
           }
+
+          // A target may have finished and read the wait before Stop committed.
+          if (input.autoWaitReportRunId !== undefined) {
+            const active = yield* sql`SELECT 1 FROM home_auto_waits
+              WHERE waiting_thread_id = ${input.threadId} AND report_run_id = ${input.autoWaitReportRunId}
+                AND status = 'active'`;
+            if (active.length === 0)
+              return yield* new EventSinkWriteError({
+                eventCount: input.events.length,
+                cause: "Automatic wait is no longer active.",
+              });
+          }
+          if (input.cancelAutoWaits)
+            yield* sql`UPDATE home_auto_waits SET status = 'cancelled', updated_at = ${DateTime.toEpochMillis(input.acceptedAt)}
+              WHERE waiting_thread_id = ${input.threadId} AND status IN ('active', 'cycle')`;
 
           if (input.expectedHandoff !== undefined) {
             const { review, request } = input.expectedHandoff;

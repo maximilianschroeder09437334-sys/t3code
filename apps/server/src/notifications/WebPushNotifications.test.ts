@@ -4,14 +4,19 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationReadScope,
   AuthSessionId,
+  CommandId,
   EnvironmentId,
+  EventId,
+  MessageId,
   type OrchestrationV2DomainEvent,
   type WebPushError,
   type WebPushSubscription,
   ProjectId,
   ProviderInstanceId,
+  ProviderTurnId,
   RunId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
@@ -20,15 +25,26 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as WebPush from "web-push";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../testkit/CapturingCodexAdapter.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as Secrets from "../auth/ServerSecretStore.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Sessions from "../persistence/AuthSessions.ts";
 import Migration from "../persistence/Migrations/083_WebPushNotifications.ts";
 import HomeAutoWaitsMigration from "../persistence/Migrations/097_HomeAutoWaits.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Fcm from "./FcmTransport.ts";
@@ -534,6 +550,216 @@ it.effect("persists one wait for a report and fires once when its target is done
       expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "fired" }]);
     }).pipe(Effect.provide(test.layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["Force stop", "worker settlement", "Stop during compact", "compact"] as const)(
+  "delivers an automatic wait only if the user did not stop the thread (%s)",
+  (action) =>
+    Effect.gen(function* () {
+      const test = fixture();
+      const { projectId, modelSelection } = test.thread;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const adapter = makeCapturingCodexAdapter(turns, { modelSelection, response: "" });
+      const database = SqlitePersistence.layerMemory;
+      const runtime = ProviderReplayHarness.layerWithRegistry(
+        { name: "auto-wait-stop" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { databaseLayer: database, runEffectWorker: false },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const sql = yield* SqlClient.SqlClient;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("wait:create"),
+          threadId,
+          projectId,
+          title: "Waiting",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const send = (text: string) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`wait:send:${text}`),
+            messageId: MessageId.make(`wait:message:${text}`),
+            threadId,
+            text,
+            attachments: [],
+            createdBy: "agent",
+            creationSource: "server",
+            dispatchMode: { type: "start_immediately" },
+          });
+        yield* send("report");
+        const before = yield* store.getThreadProjection(threadId);
+        const report = before.runs[0]!;
+        const now = yield* DateTime.now;
+        const common = { threadId, runId: report.id, occurredAt: now };
+        const providerThreadId = report.providerThreadId!;
+        const providerTurnId = ProviderTurnId.make("wait:turn");
+        const background = action === "Force stop" || action === "worker settlement";
+        if (background) {
+          yield* sink.write({
+            events: [
+              {
+                ...common,
+                id: EventId.make("wait:turn"),
+                type: "provider-turn.updated",
+                payload: {
+                  id: providerTurnId,
+                  providerThreadId,
+                  nodeId: report.rootNodeId!,
+                  runAttemptId: report.activeAttemptId,
+                  nativeTurnRef: null,
+                  ordinal: 1,
+                  status: "completed",
+                  startedAt: now,
+                  completedAt: now,
+                },
+              },
+              {
+                ...common,
+                id: EventId.make("wait:command"),
+                type: "turn-item.updated",
+                payload: {
+                  id: TurnItemId.make("wait:command"),
+                  threadId,
+                  runId: report.id,
+                  nodeId: report.rootNodeId!,
+                  providerThreadId,
+                  providerTurnId,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 2,
+                  status: "running",
+                  title: "Background command",
+                  startedAt: now,
+                  completedAt: null,
+                  updatedAt: now,
+                  type: "command_execution",
+                  input: "sleep 30",
+                },
+              },
+            ],
+          });
+        }
+        yield* sink.write({
+          events: [
+            {
+              ...common,
+              id: EventId.make("wait:completed"),
+              type: "run.updated",
+              payload: { ...report, status: "completed", completedAt: now },
+            },
+          ],
+        });
+        const publishReport = Effect.gen(function* () {
+          const shell = yield* store.getThreadShell(threadId);
+          expect(shell?.latestRunId).toBe(report.id);
+          expect(shell?.status).toBe("completed");
+          test.shells.set(threadId, {
+            ...shell,
+            homeFirstNextStep:
+              "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+          });
+          yield* service.publishThread(threadId);
+        });
+        const target = { ...test.thread, id: targetThreadId, latestRunId: RunId.make("target") };
+        test.shells.set(targetThreadId, target);
+        yield* publishReport;
+        expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "active" }]);
+        if (background) {
+          yield* orchestrator.dispatch({
+            type: "thread.background-work.settle",
+            commandId: CommandId.make("wait:settle"),
+            threadId,
+            providerThreadId,
+            providerTurnId,
+            ...(action === "Force stop" ? { reason: "Force stopped by user" } : {}),
+          });
+          const after = yield* store.getThreadProjection(threadId);
+          expect(after.turnItems.find((item) => item.type === "command_execution")?.status).toBe(
+            "interrupted",
+          );
+        } else {
+          yield* send("/compact");
+          const compact = (yield* store.getThreadProjection(threadId)).runs.at(-1)!;
+          expect(compact.id).not.toBe(report.id);
+          if (action === "Stop during compact") {
+            yield* orchestrator.dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make("wait:stop"),
+              threadId,
+            });
+            expect(yield* store.hasRunInterruptRequest(threadId, compact.id)).toBe(true);
+          } else {
+            yield* sink.write({
+              events: [
+                {
+                  ...common,
+                  id: EventId.make("wait:compacted"),
+                  type: "run.updated",
+                  runId: compact.id,
+                  payload: { ...compact, status: "completed", completedAt: now },
+                },
+              ],
+            });
+          }
+        }
+        yield* publishReport;
+        test.shells.set(targetThreadId, {
+          ...target,
+          status: "completed",
+          homeDashboardSection: "done",
+          activityRunStatus: null,
+          latestRunCompletedAt: now,
+        });
+        yield* service.publishThread(targetThreadId);
+        const stopped = action === "Force stop" || action === "Stop during compact";
+        expect(test.autoWaitMessages).toHaveLength(stopped ? 0 : 1);
+        expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([
+          { status: stopped ? "cancelled" : "fired" },
+        ]);
+        if (stopped) {
+          // A target worker already holding the old row must lose at command commit, too.
+          const late = yield* Effect.flip(
+            orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make("wait:late"),
+              messageId: MessageId.make("wait:late"),
+              threadId,
+              autoWaitReportRunId: report.id,
+              text: "Late wake",
+              attachments: [],
+              createdBy: "system",
+              creationSource: "server",
+              dispatchMode: { type: "start_immediately" },
+            }),
+          );
+          expect(late).toMatchObject({
+            _tag: "OrchestratorDispatchError",
+            cause: { cause: { cause: "Automatic wait is no longer active." } },
+          });
+          const waiting = test.shells.get(threadId)!;
+          test.shells.set(threadId, { ...waiting, latestRunId: RunId.make("next-report") });
+          test.shells.set(targetThreadId, target);
+          yield* service.publishThread(threadId);
+          expect(
+            yield* sql`SELECT status FROM home_auto_waits WHERE report_run_id = 'next-report'`,
+          ).toEqual([{ status: "active" }]);
+        }
+      }).pipe(
+        Effect.provide(Layer.mergeAll(runtime, database, test.layer.pipe(Layer.provide(database)))),
+      );
+    }),
 );
 
 it.effect.each(["before registration", "before delivery", "cancelled"] as const)(

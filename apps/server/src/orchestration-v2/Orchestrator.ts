@@ -561,7 +561,9 @@ type RunInterruptCommand = Extract<OrchestrationV2Command, { readonly type: "run
   readonly allowAlreadySettled?: true;
 };
 type DispatchCommand =
-  | Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" }>
+  | (Exclude<OrchestrationV2ServerCommand, { readonly type: "run.interrupt" }> & {
+      readonly autoWaitReportRunId?: RunId;
+    })
   | RunInterruptCommand;
 
 export interface OrchestratorV2DispatchResult {
@@ -22889,6 +22891,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: commandThreadId(command),
         commandType: command.type,
         acceptedAt,
+        autoWaitReportRunId:
+          command.type === "message.dispatch" ? command.autoWaitReportRunId : undefined,
+        // Worker acknowledgements have no reason and can arrive after a newer report.
+        cancelAutoWaits:
+          (command.type === "thread.background-work.settle" &&
+            command.subagent === undefined &&
+            command.reason !== undefined) ||
+          ((command.type === "thread.stop" || command.type === "run.interrupt") &&
+            plan.events.some(
+              (event) =>
+                event.type === "turn-item.updated" &&
+                event.payload.type === "run_interrupt_request" &&
+                event.payload.status !== "cancelled",
+            )),
         events: [
           ...plan.events,
           ...(route?.predecessorEvents ?? []),

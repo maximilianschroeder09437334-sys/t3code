@@ -360,6 +360,7 @@ const make = Effect.gen(function* () {
       projectId: ProjectId.make(row.waiting_project_id),
       commandId: CommandId.make(`home-auto-wait:${digest(eventKey).slice(0, 32)}`),
       threadId: waitingThreadId,
+      autoWaitReportRunId: waitingShell.latestRunId,
       messageId: MessageId.make(`home-auto-wait:${digest(eventKey).slice(0, 32)}`),
       text: `[Auto-wait] ${targetShell?.title ?? row.target_title} finished (${status}). Its latest report: ${reportSummary}. Continue your work.`,
       attachments: [],
