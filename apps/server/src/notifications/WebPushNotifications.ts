@@ -395,6 +395,15 @@ const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     yield* sql`UPDATE home_auto_waits SET status = 'fired', updated_at = ${now} WHERE waiting_thread_id = ${row.waiting_thread_id} AND report_run_id = ${row.report_run_id} AND status = 'active'`;
   });
+  const tryFireAutoWait = (...args: Parameters<typeof fireAutoWait>) =>
+    fireAutoWait(...args).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("auto-wait.delivery-failed", {
+          threadId: args[0].waiting_thread_id,
+          cause,
+        }),
+      ),
+    );
   const processAutoWaits = Effect.fn("WebPushNotifications.processAutoWaits")(function* (
     threadId: ThreadId,
   ) {
@@ -429,7 +438,7 @@ const make = Effect.gen(function* () {
       readonly target_title: string;
       readonly created_at: number;
     }>`SELECT waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_title, created_at FROM home_auto_waits WHERE target_thread_id = ${threadId} AND target_environment_id = ${environmentId} AND status = 'active'`;
-    for (const waiter of targetWaiters) yield* fireAutoWait(waiter, shell);
+    for (const waiter of targetWaiters) yield* tryFireAutoWait(waiter, shell);
     if (
       shell === null ||
       shell.status !== "completed" ||
@@ -468,7 +477,7 @@ const make = Effect.gen(function* () {
     }>`SELECT waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_title, created_at FROM home_auto_waits WHERE waiting_thread_id = ${threadId} AND report_run_id = ${reportRunId} AND status = 'active'`;
     const row = inserted[0];
     if (row && (targetShell === null || autoWaitTargetState(targetShell) !== null))
-      yield* fireAutoWait(row, targetShell);
+      yield* tryFireAutoWait(row, targetShell);
   });
   const publishThread = Effect.fn("WebPushNotifications.publishThread")(function* (
     threadId: ThreadId,

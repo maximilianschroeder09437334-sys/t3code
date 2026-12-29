@@ -101,6 +101,9 @@ function fixture(
     input: Parameters<Transport.WebPushTransport["Service"]["send"]>[0],
   ) => Effect.Effect<number, WebPushError>,
   vapidKeys = { publicKey: "vapid-public", privateKey: "vapid-private" },
+  beforeWake?: (
+    input: Threads.ThreadManagementSendInput,
+  ) => Effect.Effect<void, Orchestrator.OrchestratorDispatchError>,
 ) {
   let savedKeys: Uint8Array | undefined;
   let fcmAccount: Uint8Array | undefined;
@@ -172,7 +175,8 @@ function fixture(
       getThreadShell: (id) => Effect.succeed((shells.get(id) ?? null) as never),
       getThreadProjection: () => Effect.succeed({ turnItems: [] } as never),
       sendToThread: (input) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          if (beforeWake) yield* beforeWake(input);
           autoWaitMessages.push({ text: input.text, threadId: input.threadId });
           return {} as never;
         }),
@@ -1274,6 +1278,73 @@ it.effect("adopts old run-only needs identities silently before alerting on the 
       expect(test.sent).toHaveLength(1);
     }).pipe(Effect.provide(test.layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["stopped", "retryable"] as const)(
+  "keeps the other wake and the target notification when a wake is refused (%s)",
+  (failure) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const sql = yield* SqlClient.SqlClient;
+      const other = ThreadId.make("other-waiter");
+      const attempts: ThreadId[] = [];
+      const test = fixture(undefined, undefined, undefined, (input) =>
+        Effect.gen(function* () {
+          attempts.push(input.threadId);
+          if (input.threadId !== threadId || attempts.length > 1) return;
+          if (failure === "stopped")
+            yield* sql`UPDATE home_auto_waits SET status = 'cancelled'
+              WHERE waiting_thread_id = ${threadId}`.pipe(Effect.orDie);
+          return yield* new Orchestrator.OrchestratorDispatchError({
+            commandId: input.commandId,
+            commandType: "message.dispatch",
+            cause: failure,
+          });
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, { ...subscription, notifyOnCompletion: true });
+        const target = { ...test.thread, id: targetThreadId, latestRunId: RunId.make("target") };
+        test.shells.set(targetThreadId, target);
+        yield* service.publishThread(targetThreadId);
+        for (const id of [threadId, other]) {
+          test.shells.set(id, {
+            ...test.thread,
+            id,
+            status: "completed",
+            activityRunStatus: null,
+            homeDashboardSection: "waiting",
+            homeFirstNextStep:
+              "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+          });
+          yield* service.publishThread(id);
+        }
+        yield* TestClock.adjust("1 second");
+        test.shells.set(targetThreadId, {
+          ...target,
+          status: "completed",
+          activityRunStatus: null,
+          homeDashboardSection: "done",
+          homeDoneText: "Build complete",
+          latestRunCompletedAt: yield* DateTime.now,
+          updatedAt: yield* DateTime.now,
+        });
+        yield* service.publishThread(targetThreadId);
+        expect(attempts).toEqual([threadId, other]);
+        expect(test.autoWaitMessages.map((message) => message.threadId)).toEqual([other]);
+        yield* TestClock.adjust("6 seconds");
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(1);
+        expect(JSON.parse(test.sent[0]!)).toMatchObject({ path: "/push-environment/push-target" });
+        yield* service.publishThread(targetThreadId);
+        expect(test.autoWaitMessages.map((message) => message.threadId)).toEqual(
+          failure === "stopped" ? [other] : [other, threadId],
+        );
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
 it.effect("persists one wait for a report and fires once when its target is done", () =>
