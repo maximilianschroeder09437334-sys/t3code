@@ -77,6 +77,15 @@ it.effect("asks the agent rules when an agent writes a schedule, not when it ren
       expect((yield* schedules.list()).tasks[0]?.prompt).toBe("Review");
       expect((yield* update({ prompt: "PLANS ONLY: think" }))._tag).toBe("Success");
       expect(asked).toEqual([["Build it"], ["PLANS ONLY: think"]]);
+      // Its source says who wrote the prompt, which is what each run asks about.
+      const written = (yield* schedules.list()).tasks[0]!;
+      expect(written.creationSource).toBe("mcp");
+      const saveAsPerson = (prompt: string) =>
+        schedules
+          .upsert({ ...written, prompt, creationSource: "web" })
+          .pipe(Effect.map(({ task }) => task.creationSource));
+      expect(yield* saveAsPerson(written.prompt)).toBe("mcp");
+      expect(yield* saveAsPerson("Written by a person")).toBe("web");
     }).pipe(
       Effect.provide(Mcp.layer),
       Effect.provideService(AgentRules, {

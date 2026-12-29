@@ -182,6 +182,8 @@ const SEPARATOR = /&&|\|\||[;|\n]|\$\(|(?<![^\s)&%])\{/;
 /** PowerShell keeps a program's output with `$x = program …`. A quoted value is only text. */
 const POWERSHELL_ASSIGNMENT = /^[\s(]*\$[\w:]+\s*\+?=\s*/;
 const QUOTED_VALUE = /^[\s(@]*['"]/;
+/** A quoted first word with a space in it: a program's path, or text PowerShell only prints. */
+const QUOTED_START = /^([\s(]*(?:[&.]\s*)?)(['"])([^'"]*\s[^'"]*)\2/;
 /** `NAME='some words'` in front of a program, or alone. */
 const SHELL_ASSIGNMENTS = /^[\s(]*(?:\w+=(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\s'"])*(?:\s+|$))+/;
 
@@ -189,8 +191,15 @@ function programWords(part: string): ReadonlyArray<string> {
   const assignment = POWERSHELL_ASSIGNMENT.exec(part);
   const rest = assignment === null ? part : part.slice(assignment[0].length);
   if (assignment !== null && QUOTED_VALUE.test(rest)) return [];
-  return rest
-    .replace(SHELL_ASSIGNMENTS, "")
+  const command = rest.replace(SHELL_ASSIGNMENTS, "");
+  const quoted = QUOTED_START.exec(command);
+  if (quoted !== null && !/[\\/]/.test(quoted[3]!)) return [];
+  return command
+    .replace(
+      QUOTED_START,
+      (_all, before: string, _quote, path: string) =>
+        `${before}${path.trim().replace(/\s+/g, "_")}`,
+    )
     .replace(/\$\{(\w+)\}/g, "$$$1")
     .replace(/["'`(){}]/g, " ")
     .trim()

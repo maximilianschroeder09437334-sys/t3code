@@ -122,7 +122,7 @@ import {
   monitorUpdateRunIds,
 } from "@t3tools/provider-core/server/subagentProjection";
 import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
-import { refuseAgentMessage } from "../orchestration-v2/agentRuleMessages.ts";
+import { readForAgentRules, refuseAgentMessage } from "../orchestration-v2/agentRuleMessages.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
@@ -2113,7 +2113,10 @@ const make = Effect.gen(function* () {
     if (refusal !== null) return yield* failure("invalid_request", refusal);
   });
 
-  /** A schedule's prompt goes to its thread's model, or to its own when a run starts a thread. */
+  /**
+   * A schedule's prompt goes to its thread's model, or to its own when a run starts a thread.
+   * Asked here so the agent hears it at once; each run asks again with the model it then has.
+   */
   const refuseSchedule = Effect.fn("OrchestratorMcpService.refuseSchedule")(function* (
     task: Pick<ScheduledTaskUpsertInput, "modelSelection" | "prompt" | "threadId">,
   ) {
@@ -2121,7 +2124,7 @@ const make = Effect.gen(function* () {
     const bound =
       threadId === undefined
         ? null
-        : yield* threadManagement.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+        : yield* readForAgentRules(threadManagement.getThreadShell(threadId));
     const { instanceId, model } = bound?.modelSelection ?? task.modelSelection;
     const refusal = yield* refuseAgentMessage({
       rules: agentRules,
@@ -3267,7 +3270,7 @@ const make = Effect.gen(function* () {
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
-          creationSource: existing.creationSource,
+          creationSource: input.prompt === undefined ? existing.creationSource : "mcp",
         };
         if (input.prompt !== undefined || threadId !== existing.threadId)
           yield* refuseSchedule(upsertInput);

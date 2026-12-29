@@ -21,6 +21,7 @@ const check = (input: {
   readonly brief?: string;
   readonly newThread?: true;
   readonly unreadable?: true;
+  readonly crashing?: true;
   readonly stuck?: true;
 }) =>
   refuseAgentMessage({
@@ -36,22 +37,24 @@ const check = (input: {
     getThreadRecords: ((_threadId, fields, filter) =>
       input.stuck
         ? Effect.uninterruptible(Effect.never)
-        : input.unreadable
-          ? Effect.fail("unreadable")
-          : Effect.succeed({
-              runs: [3, 2, 1].map(
-                (ordinal) =>
-                  ({
-                    ordinal,
-                    userMessageId: ordinal === 1 ? briefId : MessageId.make(`message-${ordinal}`),
-                  }) as OrchestrationV2Run,
-              ),
-              messages:
-                (fields as ReadonlyArray<string>).includes("messages") &&
-                filter?.messageIds?.includes(briefId)
-                  ? [{ id: briefId, text: input.brief } as OrchestrationV2ConversationMessage]
-                  : [],
-            })) as ProjectionStoreV2Shape["getThreadRecords"],
+        : input.crashing
+          ? Effect.die("read crashed")
+          : input.unreadable
+            ? Effect.fail("unreadable")
+            : Effect.succeed({
+                runs: [3, 2, 1].map(
+                  (ordinal) =>
+                    ({
+                      ordinal,
+                      userMessageId: ordinal === 1 ? briefId : MessageId.make(`message-${ordinal}`),
+                    }) as OrchestrationV2Run,
+                ),
+                messages:
+                  (fields as ReadonlyArray<string>).includes("messages") &&
+                  filter?.messageIds?.includes(briefId)
+                    ? [{ id: briefId, text: input.brief } as OrchestrationV2ConversationMessage]
+                    : [],
+              })) as ProjectionStoreV2Shape["getThreadRecords"],
   });
 
 it.effect("needs the line in the message or in the thread's first one", () =>
@@ -61,6 +64,7 @@ it.effect("needs the line in the message or in the thread's first one", () =>
     assert.equal(yield* check({ text: "part three", brief: "hello" }), "add the line");
     assert.equal(yield* check({ text: "build it", newThread: true }), "add the line");
     assert.isNull(yield* check({ text: "build it", unreadable: true }));
+    assert.isNull(yield* check({ text: "build it", crashing: true }));
   }),
 );
 
@@ -78,7 +82,10 @@ it("counts only what an agent wrote, never a person's message or T3's own", () =
   assert.isFalse(isAgentWritten({ createdBy: "user", creationSource: "mcp" }));
   assert.isFalse(isAgentWritten({ createdBy: "user", creationSource: "web" }));
   const agent = { createdBy: "agent", creationSource: "mcp" } as const;
-  assert.isFalse(isAgentWritten({ ...agent, scheduledTaskId: ScheduledTaskId.make("task") }));
+  const scheduledTaskId = ScheduledTaskId.make("task");
+  assert.isTrue(isAgentWritten({ ...agent, scheduledTaskId }));
+  assert.isTrue(isAgentWritten({ createdBy: "user", creationSource: "mcp", scheduledTaskId }));
+  assert.isFalse(isAgentWritten({ createdBy: "agent", creationSource: "web", scheduledTaskId }));
   assert.isFalse(isAgentWritten({ ...agent, textBy: "user" }));
   assert.isTrue(isAgentWritten({ createdBy: "user", creationSource: "web", textBy: "agent" }));
 });

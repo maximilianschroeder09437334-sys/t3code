@@ -32,7 +32,11 @@ import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedT
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
-import { refuseAgentMessage } from "../../../orchestration-v2/agentRuleMessages.ts";
+import { queuedRunModelSelection } from "../../../orchestration-v2/Orchestrator.ts";
+import {
+  readForAgentRules,
+  refuseAgentMessage,
+} from "../../../orchestration-v2/agentRuleMessages.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -515,17 +519,33 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           case "edit": {
             const text = yield* required(input.text, "text");
             const { threads, projection } = yield* readThread(input.threadId);
-            const { runs } = yield* threads
-              .getThreadRecords(projection.thread.id, ["runs"], { runIds: [runId] })
-              .pipe(Effect.mapError(dispatchFailure));
-            const selection = runs[0]?.modelSelection ?? projection.thread.modelSelection;
-            const refusal = yield* refuseAgentMessage({
-              rules: yield* AgentRules,
-              target: { instanceId: selection.instanceId, model: selection.model },
-              text,
-              threadId: projection.thread.id,
-              getThreadRecords: threads.getThreadRecords,
-            });
+            // Said here, the agent hears it at once. Without the read, the delivery still asks.
+            const selection = yield* readForAgentRules(
+              Effect.gen(function* () {
+                const { runs } = yield* threads.getThreadRecords(projection.thread.id, ["runs"], {
+                  runIds: [runId],
+                });
+                const run = runs[0];
+                if (run === undefined) return null;
+                const messages = yield* threads.getMessagesById(projection.thread.id, [
+                  run.userMessageId,
+                ]);
+                return queuedRunModelSelection(
+                  { thread: projection.thread, messages: [...messages.values()] },
+                  run,
+                );
+              }),
+            );
+            const refusal =
+              selection === null
+                ? null
+                : yield* refuseAgentMessage({
+                    rules: yield* AgentRules,
+                    target: { instanceId: selection.instanceId, model: selection.model },
+                    text,
+                    threadId: projection.thread.id,
+                    getThreadRecords: threads.getThreadRecords,
+                  });
             if (refusal !== null)
               return yield* new OrchestratorMcpFailure({
                 code: "invalid_request",
