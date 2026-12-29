@@ -96,5 +96,9 @@ describe("pull requests route search", () => {
       last({ repository: "user/t3code", branch: "main", commit, files: [file, folder] })?.view,
     ).toBe("changes");
     expect(last({ pages: [-1] })?.page).toBe(1);
+    // Company-managed accounts are named `person_company`; other underscores are no owner.
+    expect(last({ repository: "jo-doe_acme/app" })?.view).toBe("branches");
+    for (const repository of ["_acme/app", "jo_/app", "jo_a_b/app", "jo_a-b/app", "../app"])
+      expect(last({ repository })?.view).toBe("repositories");
   });
 });

@@ -10,7 +10,7 @@ import { GitHubRest } from "./GitHubRest.ts";
 
 const host = "github.com";
 const hash = /^[a-f0-9]{40}$/;
-const repository = /^[a-z\d][a-z\d-]*\/[a-z\d._-]+$/i;
+const repository = /^[a-z\d][a-z\d-]*(?:_[a-z\d]+)?\/[a-z\d._-]+$/i;
 export function browsePath({ view, repository: repo, revision, page }: GitHubBrowseInput) {
   const paging = `per_page=30&page=${page}`;
   if (view === "repositories") return `user/repos?sort=pushed&${paging}`;

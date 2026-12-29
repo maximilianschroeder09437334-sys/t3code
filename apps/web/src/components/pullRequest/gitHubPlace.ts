@@ -11,7 +11,7 @@ export interface GitHubPlace {
   readonly pages?: ReadonlyArray<number> | undefined;
 }
 
-const REPOSITORY = /^[a-z\d][a-z\d-]*\/[a-z\d._-]+$/i;
+const REPOSITORY = /^[a-z\d][a-z\d-]*(?:_[a-z\d]+)?\/[a-z\d._-]+$/i;
 const COMMIT = /^[a-f0-9]{40}$/;
 const FILE = /^(tree|blob):([a-f0-9]{40}):(.*)$/s;
 const BRANCH_MAX = 1024;

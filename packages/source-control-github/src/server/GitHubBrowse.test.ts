@@ -14,9 +14,18 @@ describe("GitHub repository browser", () => {
       "https://example.com",
       "foo/bar/extra",
       "foo/%2e%2e",
+      "_foo/app",
+      "foo_/app",
+      "foo_bar_baz/app",
+      "foo_b-r/app",
     ]) {
       assert.isNull(browsePath({ ...request, repository }));
     }
+    // Company-managed accounts are named `person_company`.
+    assert.equal(
+      browsePath({ ...request, repository: "jo-doe_acme/my_app", view: "branches" }),
+      "repos/jo-doe_acme/my_app/branches?per_page=30&page=2",
+    );
     assert.isNull(browsePath({ ...request, revision: "main?unexpected=true" }));
     assert.equal(
       browsePath({ ...request, revision: "feature/abc&xyz" }),
