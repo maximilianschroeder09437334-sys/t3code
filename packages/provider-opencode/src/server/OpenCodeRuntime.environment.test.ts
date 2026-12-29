@@ -22,22 +22,32 @@ describe("withCommandChecks", () => {
       ),
     ).toEqual({
       model: "a/b",
-      permission: { edit: "deny", bash: { "*": "ask" } },
+      permission: { edit: "deny", bash: "allow", "bas?": "ask" },
       experimental: { openTelemetry: true, continue_loop_on_deny: true },
     });
     expect(JSON.parse(checked('{"permission":"allow"}').OPENCODE_CONFIG_CONTENT!)).toMatchObject({
-      permission: { "*": "allow", bash: { "*": "ask" } },
+      permission: { "*": "allow", "bas?": "ask" },
     });
   });
 
   it.each([
-    ['{"bash":{"*":"allow","git *":"allow","rm *":"deny"}}', { "*": "ask", "rm *": "deny" }],
-    ['{"bash":"deny"}', "deny"],
-    ['"deny"', "deny"],
-  ])("keeps the user's own denies: %s", (permission, bash) => {
-    expect(
-      JSON.parse(checked(`{"permission":${permission}}`).OPENCODE_CONFIG_CONTENT!).permission.bash,
-    ).toEqual(bash);
+    ["nothing set", {}, ["rm x"], "allow"],
+    ["a plain deny", { permission: { bash: "deny", "bas?": "ask" } }, ["ls"], "deny"],
+    ["a deny for everything", { permission: { "*": "deny", "bas?": "ask" } }, ["ls"], "deny"],
+    ["one denied part", { permission: { bash: { "rm *": "deny" } } }, ["ls", "rm x"], "deny"],
+    ["the bare command of `rm *`", { permission: { bash: { "rm *": "deny" } } }, ["rm"], "deny"],
+    ["another command", { permission: { bash: { "rm *": "deny" } } }, ["rmdir x"], "allow"],
+    [
+      "a later allow",
+      { permission: { bash: { "git *": "deny", "git status*": "allow" } } },
+      ["git status"],
+      "allow",
+    ],
+    ["an ask", { permission: { bash: { "git push*": "ask" } } }, ["git push"], "ask"],
+    ["another tool's deny", { permission: { edit: "deny" } }, ["ls"], "allow"],
+    ["an agent's ask", { agent: { a: { permission: { bash: "ask" } }, b: {} } }, ["ls"], "ask"],
+  ])("reads the user's own rules: %s", (_name, config, commands, action) => {
+    expect(OpenCodeRuntime.configuredCommandAction(config, commands)).toBe(action);
   });
 
   it("leaves an unreadable inline config alone", () => {

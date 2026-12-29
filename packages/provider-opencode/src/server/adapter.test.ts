@@ -2227,13 +2227,16 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         metadata: { command },
       },
     });
-    const open = Effect.fnUntraced(function* (reply: () => Promise<unknown>) {
+    const open = Effect.fnUntraced(function* (reply: () => Promise<unknown>, config: object = {}) {
       const replies: Array<unknown> = [];
       const created: Array<Rules> = [];
       const configs: Array<unknown> = [];
       const h = yield* openHarness({
         suffix: "agent-rules",
-        sdk: { permission: { reply: async (i: unknown) => (replies.push(i), reply()) } },
+        sdk: {
+          permission: { reply: async (i: unknown) => (replies.push(i), reply()) },
+          config: { get: async () => ok(config) },
+        },
         session: {
           create: async (i: { permission: Rules }) => (
             created.push(i.permission),
@@ -2256,7 +2259,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       Effect.gen(function* () {
         const h = yield* open(async () => ok(true));
         assert.deepEqual(h.configs, [
-          { permission: { bash: { "*": "ask" } }, experimental: { continue_loop_on_deny: true } },
+          { permission: { "bas?": "ask" }, experimental: { continue_loop_on_deny: true } },
         ]);
         assert.deepEqual(h.created[0]?.at(-1), { permission: "bash", pattern: "*", action: "ask" });
         yield* h.thread.startTurn("hello");
@@ -2272,12 +2275,17 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           ev.status("idle"),
         );
         yield* h.harness.awaitEventOf("turn.terminal");
-        assert.sameDeepMembers(h.replies, [
-          refused("heavy"),
-          allowed("light"),
-          refused("child-heavy"),
-          allowed("child-light"),
-        ]);
+        // The answers go out in the background, so the turn's end can be seen before them.
+        yield* Effect.promise(() =>
+          vi.waitFor(() =>
+            assert.sameDeepMembers(h.replies, [
+              refused("heavy"),
+              allowed("light"),
+              refused("child-heavy"),
+              allowed("child-light"),
+            ]),
+          ),
+        );
         assert.lengthOf(h.harness.requests(), 0);
       }).pipe(heldBack),
     );
@@ -2298,6 +2306,52 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         yield* Effect.promise(() =>
           vi.waitFor(() => assert.deepEqual(h.replies, [refused("heavy")])),
         );
+      }).pipe(heldBack),
+    );
+
+    it.effect("applies the user's own OpenCode rules to a subagent's command", () =>
+      Effect.gen(function* () {
+        const h = yield* open(async () => ok(true), {
+          permission: { bash: { "part of*": "deny" }, "bas?": "ask" },
+        });
+        yield* h.thread.startTurn("hello");
+        yield* h.push(
+          ev.user(h.promptIds[0]!),
+          ev.status("busy"),
+          bash("root", "git status"),
+          ev.created("ses_child"),
+          bash("child", "git status", "ses_child"),
+        );
+        yield* Effect.promise(() =>
+          vi.waitFor(() =>
+            assert.sameDeepMembers(h.replies, [
+              allowed("root"),
+              {
+                requestID: "child",
+                reply: "reject",
+                message: "The user's OpenCode config denies this command.",
+              },
+            ]),
+          ),
+        );
+      }).pipe(heldBack),
+    );
+
+    it.effect("asks the user about a subagent's command when their OpenCode rules say so", () =>
+      Effect.gen(function* () {
+        const h = yield* open(async () => ok(true), {
+          permission: { bash: { "part of*": "ask" }, "bas?": "ask" },
+        });
+        yield* h.thread.startTurn("hello");
+        yield* h.push(
+          ev.user(h.promptIds[0]!),
+          ev.status("busy"),
+          ev.created("ses_child"),
+          bash("child", "git status", "ses_child"),
+        );
+        const request = yield* h.harness.awaitRequest();
+        assert.equal(request.nativeRequestRef?.nativeId, "child");
+        assert.deepEqual(h.replies, []);
       }).pipe(heldBack),
     );
 

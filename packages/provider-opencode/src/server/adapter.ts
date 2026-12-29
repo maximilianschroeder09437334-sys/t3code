@@ -1405,15 +1405,17 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 options.environment.OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX ?? "",
                 10,
               )) || OPENCODE_OUTPUT_TOKEN_MAX;
+        const readServerConfig = OpenCodeRuntime.runOpenCodeSdk("config.get", (signal) =>
+          client.config.get({}, { signal }),
+        ).pipe(
+          Effect.timeout("10 seconds"),
+          Effect.map((response) => response.data),
+          Effect.orElseSucceed(() => undefined),
+        );
         const readCompactionConfig = Effect.fnUntraced(function* () {
           if (compactionConfig !== undefined) return;
-          const response = yield* OpenCodeRuntime.runOpenCodeSdk("config.get", (signal) =>
-            client.config.get({}, { signal }),
-          ).pipe(
-            Effect.timeout("10 seconds"),
-            Effect.orElseSucceed(() => undefined),
-          );
-          if (response?.data !== undefined) compactionConfig = { value: response.data.compaction };
+          const config = yield* readServerConfig;
+          if (config !== undefined) compactionConfig = { value: config.compaction };
         });
         const autoCompactThresholdFor = (model: string) =>
           compactionConfig === undefined
@@ -2581,23 +2583,35 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           while (owner.parentSubagent !== null) owner = owner.parentSubagent.parentState;
           const refusal = yield* agentRules.refuseCommand(askedCommand(request));
           if (refusal === null && !runsWithoutAsking(owner.permission)) return false;
-          const answer =
-            refusal === null
-              ? { requestID: request.id, reply: "once" as const }
-              : { requestID: request.id, reply: "reject" as const, message: refusal };
-          yield* sdkCall("permission.reply", answer, (signal) =>
-            client.permission.reply(answer, { signal }),
-          ).pipe(
-            Effect.timeout("10 seconds"),
-            // Unanswered, the command would wait forever, so the user gets to see it.
-            Effect.catch(() =>
-              routeRuntimeRequest(request.id, request.sessionID, {
-                type: "permission",
-                value: request,
-              }),
-            ),
-            Effect.forkIn(scope),
-          );
+          const askUser = routeRuntimeRequest(request.id, request.sessionID, {
+            type: "permission",
+            value: request,
+          });
+          const root = owner.nativeSessionId;
+          yield* Effect.gen(function* () {
+            let reason = refusal;
+            // Full access goes above the user's config in the thread itself, not in its subagents.
+            if (reason === null && request.sessionID !== root) {
+              const config = yield* readServerConfig;
+              const action =
+                config === undefined
+                  ? "ask"
+                  : OpenCodeRuntime.configuredCommandAction(config, request.patterns);
+              if (action === "ask") return yield* askUser;
+              if (action === "deny") reason = "The user's OpenCode config denies this command.";
+            }
+            const answer =
+              reason === null
+                ? { requestID: request.id, reply: "once" as const }
+                : { requestID: request.id, reply: "reject" as const, message: reason };
+            yield* sdkCall("permission.reply", answer, (signal) =>
+              client.permission.reply(answer, { signal }),
+            ).pipe(
+              Effect.timeout("10 seconds"),
+              // Unanswered, the command would wait forever, so the user gets to see it.
+              Effect.catch(() => askUser),
+            );
+          }).pipe(Effect.forkIn(scope));
           return true;
         });
 
