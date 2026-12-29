@@ -32,7 +32,8 @@ export function useTimelineItemReveal(input: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list to an ?item= link's row after commit, paging in earlier history until it loads
   useEffect(() => {
     if (itemId === null) {
-      revealRef.current = null;
+      // Settings and Usage drop ?item= while open; only an unfinished reveal may start over.
+      if (revealRef.current?.revealed !== true) revealRef.current = null;
       return;
     }
     if (revealRef.current?.listKey !== listKey || revealRef.current.itemId !== itemId) {
