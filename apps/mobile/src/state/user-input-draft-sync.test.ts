@@ -139,18 +139,28 @@ it("does not take answers from before a lost connection for the server's current
       ),
     );
   };
-  const arrive = () => {
+  const arrive = (value: UserInputDraftsSnapshot = { drafts: [] }) => {
     const answers = link.answers as Atom.Writable<
       AsyncResult.AsyncResult<UserInputDraftsSnapshot, never>
     >;
-    act(() => appAtomRegistry.set(answers, AsyncResult.success({ drafts: [] })));
+    act(() => appAtomRegistry.set(answers, AsyncResult.success(value, { waiting: true })));
   };
 
   render("connected");
   expect(known).toBe(false);
-  arrive();
+  const first = phoneSnapshot({ customAnswer: "from desktop" });
+  arrive(first);
   expect(known).toBe(true);
+  expect(localDraft()?.scope?.customAnswer).toBe("from desktop");
 
+  render("reconnecting");
+  // Refresh can rewrap the last value without a new server emission.
+  arrive(first);
+  expect(known).toBe(false);
+  // The server can legitimately repeat the same content on the new connection.
+  arrive(phoneSnapshot({ customAnswer: "from desktop" }));
+  expect(known).toBe(true);
+  render("connected");
   render("reconnecting");
   expect(known).toBe(false);
   // Opening another screen meanwhile still shows the last answers received.

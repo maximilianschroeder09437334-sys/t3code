@@ -79,14 +79,16 @@ function observeAnswers(environmentId: EnvironmentId) {
   if (!subscription) {
     const atom = userInputDraftAtoms.snapshot({ environmentId, input: {} });
     const cached = appAtomRegistry.get(atom);
-    const previous = AsyncResult.getOrElse(cached, () => null);
+    let previous = AsyncResult.getOrElse(cached, () => null);
     // The stream can outlive its screens. Request a fresh emission even on a quick return.
     if (!AsyncResult.isInitial(cached)) appAtomRegistry.refresh(atom);
     const unsubscribe = appAtomRegistry.subscribe(
       atom,
       (snapshot) => {
-        if (snapshot.waiting || !AsyncResult.isSuccess(snapshot) || snapshot.value === previous)
-          return;
+        // Live streams always wait for the next chunk. Refresh reuses the last value,
+        // whereas a new RPC snapshot has its own identity even when its contents match.
+        if (!AsyncResult.isSuccess(snapshot) || snapshot.value === previous) return;
+        previous = snapshot.value;
         userInputDraftSync.receive(environmentId, snapshot.value);
         appAtomRegistry.set(receivedAtom(environmentId), true);
       },
