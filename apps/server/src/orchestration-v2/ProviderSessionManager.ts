@@ -7,6 +7,7 @@ import {
   CommandId,
   isOrchestrationV2WorkActive,
   ModelSelection,
+  type NodeId,
   type OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderSession,
@@ -2575,9 +2576,24 @@ export const layerWithOptions = (
             (thread.forkedFrom?.type === "node" ? thread.forkedFrom.nodeId : undefined);
           const parentThreadId = thread.lineage.parentThreadId;
           if (parentThreadId === null || taskId === undefined) return undefined;
-          const task = (yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
-            subagentIds: [taskId],
-          })).subagents[0];
+          const readTask = (holderThreadId: ThreadId, id: NodeId) =>
+            projectionStore
+              .getThreadRecords(holderThreadId, ["subagents"], { subagentIds: [id] })
+              .pipe(Effect.map(({ subagents }) => subagents[0]));
+          const ownership = thread.ownership;
+          // A takeover rebinds a live run to the new owner's task, so look up who holds it.
+          const holderThreadId =
+            ownership === undefined
+              ? parentThreadId
+              : yield* projectionStore.findAppOwnedTaskThreadId(taskId);
+          let task = holderThreadId === null ? undefined : yield* readTask(holderThreadId, taskId);
+          if (ownership !== undefined && (task === undefined || task.transferredTo !== undefined)) {
+            // A disposed anchor owes nothing: only the record left behind says who had the result.
+            const anchor = yield* readTask(ownership.ownerThreadId, ownership.anchorTaskId);
+            if (anchor !== undefined && anchor.completionDelivery?.state !== "disposed") {
+              task = anchor;
+            }
+          }
           if (
             task?.origin !== "app_owned" ||
             task.childThreadId !== threadId ||
