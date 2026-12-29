@@ -192,6 +192,47 @@ it("keeps the selection while typing a note without rereading the draft for ever
     .toHaveAttribute("aria-pressed", "true");
 });
 
+it.each([
+  { start: "a space", key: " ", advances: 0 },
+  { start: "a line break", key: "Enter", advances: 0 },
+  { start: "a letter still being composed", key: "Process", advances: 0 },
+  { start: "only a modifier", key: "Alt", advances: 1 },
+])("after picking with Alt+1, $start in the answer box advances $advances times", async (row) => {
+  using _timers = fakeTimers();
+  const onAdvance = vi.fn();
+  await using screen = await render(
+    <>
+      <div contentEditable data-testid="composer-editor" role="textbox" aria-label="Answer" />
+      <ComposerPendingUserInputPanel
+        pendingUserInputs={[singleSelectPrompt]}
+        cwd={undefined}
+        threadRef={threadRef}
+        respondingRequestIds={[]}
+        answers={{}}
+        questionIndex={0}
+        onToggleOption={() => true}
+        onAdvance={onAdvance}
+        onDismiss={vi.fn()}
+        hidden={false}
+        onHiddenChange={vi.fn()}
+      />
+    </>,
+  );
+  const answer = screen.getByLabelText("Answer").element();
+  const press = (init: KeyboardEventInit) =>
+    act(() =>
+      answer.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+      ),
+    );
+  await press({ key: "1", code: "Digit1", altKey: true });
+  // Holding the shortcut repeats it; that is not typing.
+  await press({ key: "1", code: "Digit1", altKey: true, repeat: true });
+  await press({ key: row.key });
+  await act(() => vi.advanceTimersByTime(400));
+  expect(onAdvance).toHaveBeenCalledTimes(row.advances);
+});
+
 const surveyPanel = (overrides: {
   hidden: boolean;
   onHiddenChange?: (hidden: boolean) => void;

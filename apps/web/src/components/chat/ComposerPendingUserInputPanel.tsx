@@ -175,6 +175,21 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   // The panel's own window: a thread pop-out has its own keys and focus.
   const ownerDocument = useOwnerWindow().document;
 
+  // A space, a line break or a letter still being composed is not a note yet, but the user is typing.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a document keydown listener that cancels the pending answer
+  useEffect(() => {
+    const cancelOnTyping = (event: globalThis.KeyboardEvent) => {
+      if (autoAdvanceTimerRef.current === null || !isComposerEditorElement(event.target)) return;
+      if (/^(?:Alt|AltGraph|Control|Meta|Shift)$/.test(event.key)) return;
+      if (!Number.isNaN(answerBoxShortcutDigit(event))) return;
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    };
+    // Capture: the editor may stop the event before it bubbles up here.
+    ownerDocument.addEventListener("keydown", cancelOnTyping, true);
+    return () => ownerDocument.removeEventListener("keydown", cancelOnTyping, true);
+  }, [ownerDocument]);
+
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
     if (activeQuestion?.multiSelect) {
