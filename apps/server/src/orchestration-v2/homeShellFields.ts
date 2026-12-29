@@ -26,6 +26,7 @@ export interface HomeShellInput {
   /** Final answers of the current report run, newest first; empty when no report is current. */
   readonly reportTexts: ReadonlyArray<string>;
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly pendingRequestIds?: ReadonlyArray<string> | undefined;
   /** The pending request card's question or approval prompt, untrimmed. */
   readonly pendingRequestAskText: string | null | undefined;
   /** The newest pending guest message's text, untrimmed. */
@@ -53,6 +54,7 @@ export type HomeShellFields = Pick<
   | "homeNeedsYou"
   | "homeAskText"
   | "homeAskKey"
+  | "homeOtherAskKeys"
   | "homeDoneText"
   | "homeHandedOff"
   | "homeDashboardSection"
@@ -123,6 +125,10 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
         : input.pendingGuestMessageCount > 0 || Boolean(input.guestRequestAskText?.trim())
           ? `guest-${input.pendingGuestMessageCount}`
           : (input.reportRunId ?? null);
+  const otherAskKeys = (input.pendingRequestIds ?? [])
+    .map((id) => `request-${id}`)
+    .filter((scope) => scope !== askScope)
+    .toSorted();
   const waitingOnChild = (input.pendingBackgroundTasks ?? []).some(
     (task) => task.kind === "subagent" && task.awaited === true && task.childThreadId != null,
   );
@@ -162,6 +168,7 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
     homeNeedsYou: needsYou,
     homeAskText: askText,
     homeAskKey: askText === null ? null : homeAskKeyOf(askScope, askText),
+    ...(otherAskKeys.length > 0 ? { homeOtherAskKeys: otherAskKeys } : {}),
     homeDoneText: doneText,
     homeHandedOff: input.handedOff,
     homeDashboardSection: section,

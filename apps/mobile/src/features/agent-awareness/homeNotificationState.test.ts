@@ -3,7 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   classifyHomeThreadNotification,
+  createHomeNotificationTracker,
   isNewHomeNotificationEntry,
+  scheduleHomeNotification,
 } from "./homeNotificationState";
 
 type ThreadOverrides = Omit<
@@ -31,6 +33,96 @@ function thread(overrides: ThreadOverrides = {}): EnvironmentThreadShell {
     ...overrides,
   } as unknown as EnvironmentThreadShell;
 }
+
+const requests = [
+  ["question", "request-first:abc"],
+  ["second", "request-second:abc"],
+  ["approval", "request-approval:abc"],
+  ["guest", "guest-1:abc"],
+  ["handoff", "request-review:abc"],
+  ["report", "run-1:abc"],
+] as const;
+
+function memoryStorage() {
+  let saved: string | null = null;
+  return {
+    getItemSync: () => saved,
+    setItemSync: (_key: string, value: string) => {
+      saved = value;
+    },
+  };
+}
+
+it.each(requests)(
+  "alerts once for %s across card changes and delivery modes",
+  async (kind, key) => {
+    const runtime = key.startsWith("request-");
+    for (const delivery of runtime ? ["local", "direct", "relay"] : ["local", "relay"]) {
+      const stacked = kind === "second" || kind === "approval";
+      const storage = memoryStorage();
+      let collect = createHomeNotificationTracker(storage);
+      const sent: string[] = [];
+      const show = async (ask: string, extra: ThreadOverrides = {}) => {
+        const card = thread({
+          homeNeedsYou: true,
+          homeAskKey: ask,
+          source: {
+            homeOtherAskKeys: stacked && ask !== "request-first:abc" ? ["request-first"] : [],
+          } as unknown as EnvironmentThreadShell["source"],
+          ...extra,
+        });
+        for (const { event } of collect([card], 0)) {
+          await scheduleHomeNotification(
+            event,
+            () => false,
+            async () => ({ granted: true }),
+            async () => {
+              sent.push(ask);
+              return "scheduled";
+            },
+            () =>
+              delivery === "direct" || (delivery === "relay" && !event.followsRequest && runtime),
+          );
+        }
+      };
+      collect([thread()], 0);
+      if (stacked) {
+        await show("request-first:abc");
+        await show("request-first:abc", { homeAskReadKey: "request-first:abc" });
+      }
+      await show(key);
+      if (runtime) await show(key.replace(":abc", ":waiting:def"));
+      await show(key, { homeAskReadKey: key });
+      await show(key);
+      collect = createHomeNotificationTracker(storage);
+      collect([], 0);
+      await show(key);
+      if (stacked) await show("request-first:abc");
+      const remote =
+        delivery === "direct" ? (stacked ? 2 : 1) : delivery === "relay" && runtime ? 1 : 0;
+      expect(sent.length + remote, delivery).toBe(stacked ? 2 : 1);
+      if (stacked) expect(storage.getItemSync()).not.toContain(key.split(":")[0]);
+      collect([thread()], 0);
+      expect(storage.getItemSync()).toBe("[]");
+    }
+  },
+);
+
+it("adopts the initial card quietly and remembers it while an approval covers it", () => {
+  const storage = memoryStorage();
+  const collect = createHomeNotificationTracker(storage);
+  const question = thread({ homeNeedsYou: true, homeAskKey: "request-first:abc" });
+  const approval = thread({
+    homeNeedsYou: true,
+    homeAskKey: "request-approval:abc",
+    source: { homeOtherAskKeys: ["request-first"] } as unknown as EnvironmentThreadShell["source"],
+  });
+  expect(collect([question], 0)).toHaveLength(0);
+  expect(collect([approval], 0)).toHaveLength(1);
+  const restarted = createHomeNotificationTracker(storage);
+  expect(restarted([approval], 0)).toHaveLength(0);
+  expect(restarted([question], 0)).toHaveLength(0);
+});
 
 describe("classifyHomeThreadNotification", () => {
   it("alerts for a current Maxi ask while work continues", () => {

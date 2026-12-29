@@ -7,6 +7,7 @@ export type HomeNotificationEvent = {
   readonly body: string;
   readonly runId: string;
   readonly requestId?: string | null;
+  readonly followsRequest?: boolean;
 };
 
 function requestFromAskKey(key: string | null | undefined) {
@@ -43,6 +44,104 @@ export function isNewHomeNotificationEntry(
       (next.requestId != null && previous.requestId !== next.requestId)
     );
   return previous?.kind !== "done" || previous.runId !== next.runId;
+}
+
+function askIdentity(key: string): string {
+  const request = requestFromAskKey(key);
+  return request === null ? key : `request-${request}`;
+}
+
+const HISTORY_KEY = "t3code.home.open-asks";
+
+/** Save only identities. A reconnect may start with an empty list before any shell arrives. */
+export function createHomeNotificationTracker(storage: {
+  getItemSync(key: string): string | null;
+  setItemSync(key: string, value: string): void;
+}) {
+  const seen = new Map<string, string[]>();
+  try {
+    const saved: unknown = JSON.parse(storage.getItemSync(HISTORY_KEY) ?? "[]");
+    if (Array.isArray(saved)) {
+      for (const row of saved) {
+        if (Array.isArray(row) && typeof row[0] === "string" && Array.isArray(row[1])) {
+          seen.set(
+            row[0],
+            row[1].filter((id): id is string => typeof id === "string"),
+          );
+        }
+      }
+    }
+  } catch {
+    // Continue with in-memory deduplication if device storage is unavailable.
+  }
+  let previous = new Map<string, { event: HomeNotificationEvent | null; waiting: boolean }>();
+  return (threads: ReadonlyArray<EnvironmentThreadShell>, now: number) => {
+    const next: typeof previous = new Map();
+    const alerts: Array<{ thread: EnvironmentThreadShell; event: HomeNotificationEvent }> = [];
+    const environments = new Set<string>();
+    let changed = false;
+    for (const thread of threads) {
+      environments.add(thread.environmentId);
+      const key = `${thread.environmentId}\u0001${thread.id}`;
+      const event = classifyHomeThreadNotification(thread, now);
+      const prior = previous.get(key);
+      const pending = thread.source?.pendingRuntimeRequest;
+      next.set(key, {
+        event,
+        waiting:
+          pending != null
+            ? pending.kind !== "auth_refresh"
+            : requestFromAskKey(thread.homeAskKey) !== null,
+      });
+      const ask =
+        thread.homeNeedsYou && thread.homeAskKey && thread.deletedAt == null
+          ? askIdentity(thread.homeAskKey)
+          : null;
+      const history = seen.get(key);
+      const known = ask !== null && history?.includes(ask);
+      if (ask === null) {
+        if (seen.delete(key)) changed = true;
+      } else {
+        const hidden = thread.source?.homeOtherAskKeys ?? [];
+        const open =
+          history?.filter(
+            (id) =>
+              id === ask ||
+              hidden.some(
+                (other) =>
+                  id ===
+                  (other.startsWith("request-")
+                    ? `request-${surveyRootRequestId(other.slice("request-".length))}`
+                    : other),
+              ),
+          ) ?? [];
+        if (!known) open.push(ask);
+        if (!known || open.length !== history?.length) {
+          seen.set(key, open);
+          changed = true;
+        }
+      }
+      if (event === null || known || !prior) continue;
+      if (ask !== null || isNewHomeNotificationEntry(prior.event, event, true)) {
+        alerts.push({ thread, event: { ...event, followsRequest: prior.waiting } });
+      }
+    }
+    for (const key of seen.keys()) {
+      if (!next.has(key) && environments.has(key.slice(0, key.indexOf("\u0001")))) {
+        seen.delete(key);
+        changed = true;
+      }
+    }
+    previous = next;
+    if (changed) {
+      try {
+        storage.setItemSync(HISTORY_KEY, JSON.stringify([...seen]));
+      } catch {
+        // A failed save must not prevent scheduling.
+      }
+    }
+    return alerts;
+  };
 }
 
 export function classifyHomeThreadNotification(

@@ -3006,6 +3006,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   homeAskText: Schema.optional(Schema.NullOr(Schema.String)),
   /** Stable key of the current "Blocked on your step" ask; null for questions, approvals and the like. */
   homeAskKey: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Other open asks obscured by the current card. Runtime scopes omit the wording hash. */
+  homeOtherAskKeys: Schema.optional(Schema.Array(Schema.String)),
   homeDoneText: Schema.optional(Schema.NullOr(Schema.String)),
   homeHandedOff: Schema.optional(Schema.Boolean),
   homeDashboardSection: Schema.optional(Schema.Literals(["needs", "waiting", "done", "running"])),
@@ -3145,6 +3147,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   homeNeedsYou: OrchestrationV2ThreadShell.fields.homeNeedsYou,
   homeAskText: OrchestrationV2ThreadShell.fields.homeAskText,
   homeAskKey: OrchestrationV2ThreadShell.fields.homeAskKey,
+  homeOtherAskKeys: OrchestrationV2ThreadShell.fields.homeOtherAskKeys,
   homeDoneText: OrchestrationV2ThreadShell.fields.homeDoneText,
   homeHandedOff: OrchestrationV2ThreadShell.fields.homeHandedOff,
   homeDashboardSection: OrchestrationV2ThreadShell.fields.homeDashboardSection,
