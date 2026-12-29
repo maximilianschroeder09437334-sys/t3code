@@ -7477,6 +7477,57 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
       }),
   );
 
+  it.effect("deleting the owner closes earlier waits during a moved subagent's second run", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { predecessor, successor, child } = yield* setup("del-two");
+      const grandchild = yield* delegateGrandchild(child, "del-two");
+      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      yield* endRun(child);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("del-two-follow-up"),
+        threadId: child,
+        messageId: MessageId.make("del-two-follow-up"),
+        text: "One more check.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      } as never);
+      const before = yield* orchestrator.getThreadProjection(child);
+      assert.deepEqual(
+        before.runs.map((run) => run.status),
+        ["completed", "starting"],
+      );
+      assert.equal(before.runs[0]!.delegatedCompletion?.disposition ?? "open", "open");
+      assert.equal(
+        before.subagents.find((task) => task.childThreadId === grandchild)?.runId,
+        before.runs[0]!.id,
+      );
+      yield* deleteThread(successor);
+      const after = yield* orchestrator.getThreadProjection(child);
+      assert.equal(after.runs[0]!.delegatedCompletion?.disposition, "disposed");
+      assert.equal(
+        after.subagents.find((task) => task.childThreadId === grandchild)?.completionDelivery
+          ?.state,
+        "disposed",
+      );
+      assert.deepEqual(
+        after.runs.map((run) => run.status),
+        ["completed", "cancelled"],
+      );
+      assert.deepEqual(after.messages, before.messages);
+      assert.isNull(after.thread.deletedAt);
+      assert.equal(after.thread.worktreePath, before.thread.worktreePath);
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(grandchild)).runs[0]!.status,
+        "cancelled",
+      );
+    }),
+  );
+
   it.effect("deleting the owner leaves an idle moved subagent alone", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
