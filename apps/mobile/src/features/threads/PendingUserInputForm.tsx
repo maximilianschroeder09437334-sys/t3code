@@ -124,7 +124,7 @@ export function PendingUserInputForm(props: PendingUserInputFormProps) {
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
   const responseDisabled = !canRespond || isResponding;
-  const waiting = useSurveySendWait({
+  const { waiting } = useSurveySendWait({
     environmentId: props.environmentId,
     threadId: props.threadId,
     pendingUserInput: props.pendingUserInput,

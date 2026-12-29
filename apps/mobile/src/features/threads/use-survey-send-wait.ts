@@ -19,10 +19,10 @@ export function useSurveySendWait(input: {
   readonly heldText?: boolean;
 }) {
   const { environmentId, threadId, pendingUserInput, connected, answersKnown } = input;
-  const hasRestoredNote =
+  const hasRestoredNote = (heldText = false) =>
     !answersKnown &&
     pendingUserInput !== null &&
-    (input.heldText ||
+    (heldText ||
       pendingUserInput.questions.some(({ id }) =>
         userInputDraftSync.isAwaitingSharedNote({
           environmentId,
@@ -36,8 +36,9 @@ export function useSurveySendWait(input: {
     ? JSON.stringify([environmentId, threadId, surveyRootRequestId(pendingUserInput.requestId)])
     : null;
   // Start only once text appears. Hiding the composer hides its note, not the survey.
-  const [started, setStarted] = useState(hasRestoredNote ? survey : null);
-  const root = hasRestoredNote || started === survey ? survey : null;
+  const awaiting = hasRestoredNote(input.heldText);
+  const [started, setStarted] = useState(awaiting ? survey : null);
+  const root = awaiting || started === survey ? survey : null;
   if (root !== started) setStarted(root);
   const [expired, setExpired] = useState<string | null>(null);
   // The hard limit belongs to the survey. Neither navigation nor connection changes move it.
@@ -56,5 +57,9 @@ export function useSurveySendWait(input: {
     const timer = setTimeout(() => setExpired(root), HELD_TEXT_SEND_DELAY_MS);
     return () => clearTimeout(timer);
   }, [root, connected]);
-  return hasRestoredNote && root !== expired;
+  return {
+    waiting: awaiting && root !== expired,
+    // The tap just replaced any held text. Read the other pending edits from the live store.
+    waitingAfterEdit: () => root !== expired && hasRestoredNote(),
+  };
 }

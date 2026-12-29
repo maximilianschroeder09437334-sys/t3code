@@ -444,6 +444,32 @@ describe("composer text saved before the app restarted", () => {
     expect(sent).toEqual([{ q1: "new", q2: "fresh" }]);
   });
 
+  it("sends a replacement typed in the same tap while waiting", () => {
+    server.answersKnown = false;
+    shareAnswers();
+    const { survey: current, sent } = restart();
+    const tapped = current();
+    act(() => {
+      tapped.onChangeDraftText("replacement");
+      tapped.advance();
+    });
+    expect(sent).toEqual([{ q1: "replacement" }]);
+  });
+
+  it("still waits for an earlier question when typing and tapping Send together", () => {
+    server.answersKnown = false;
+    shareAnswers();
+    const { survey: current, sent } = mount(["q1", "q2"], {}, undefined, "old");
+    act(() => current().advance());
+    const tapped = current();
+    act(() => {
+      tapped.onChangeDraftText("replacement");
+      tapped.advance();
+    });
+    expect(sent).toEqual([]);
+    expect(answerStore.drafts.q2?.customAnswer).toBe("replacement");
+  });
+
   it("releases Send when the user replaces the last restored note after Back", () => {
     server.answersKnown = false;
     shareAnswers();

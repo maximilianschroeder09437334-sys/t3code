@@ -191,7 +191,7 @@ export function usePendingUserInputSurvey(input: {
     open && allowsNote && question && !answersKnown && customAnswer === undefined && draftText
       ? withNote(question, draftText)
       : null;
-  const waiting = useSurveySendWait({
+  const { waiting, waitingAfterEdit } = useSurveySendWait({
     environmentId,
     threadId,
     pendingUserInput,
@@ -199,10 +199,10 @@ export function usePendingUserInputSurvey(input: {
     answersKnown,
     heldText: heldDraft !== null,
   });
-  const canAct = (draft: PendingUserInputDraftAnswer | undefined) => {
+  const canAct = (draft: PendingUserInputDraftAnswer | undefined, typed = false) => {
     if (!canRespond || responding || !question || !pendingUserInput) return false;
     if (!progress.isLastQuestion) return resolvePendingUserInputAnswer(question, draft) !== null;
-    if (!input.canOperateThread || waiting) return false;
+    if (!input.canOperateThread || (typed ? waitingAfterEdit() : waiting)) return false;
     return draft === input.drafts[question.id]
       ? progress.isComplete
       : buildPendingUserInputAnswers(pendingUserInput.questions, {
@@ -218,7 +218,7 @@ export function usePendingUserInputSurvey(input: {
    */
   const takeOverDraftText = (
     confirmed = false,
-  ): { readonly draft?: PendingUserInputDraftAnswer } | null => {
+  ): { readonly draft?: PendingUserInputDraftAnswer; readonly typed?: boolean } | null => {
     const last = synced.current;
     if ((last?.key ?? null) !== (allowsNote ? questionDraftKey : null)) return null;
     if (question === null) return {};
@@ -237,7 +237,7 @@ export function usePendingUserInputSurvey(input: {
         requestId,
         questionId: question.id,
       });
-    return { draft: withNote(question, text) };
+    return { draft: withNote(question, text), typed: !unmoved };
   };
   const setHidden = (hidden: boolean) => {
     if (ui === null || (hidden && takeOverDraftText() === null)) return;
@@ -249,7 +249,7 @@ export function usePendingUserInputSurvey(input: {
   const advance = () => {
     if (!canRespond || responding) return;
     const current = takeOverDraftText(!progress.isLastQuestion || !waiting);
-    if (current === null || !canAct(current.draft)) return;
+    if (current === null || !canAct(current.draft, current.typed)) return;
     if (progress.isLastQuestion) {
       void input.onSubmit();
       return;
