@@ -25,6 +25,7 @@ import type {
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as OpenCodeRuntime from "@t3tools/provider-opencode/server/OpenCodeRuntime";
@@ -59,6 +60,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
+import { isAgentWritten } from "./agentRuleMessages.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import {
@@ -279,7 +281,7 @@ it.effect(
   },
 );
 
-const startRunningTurn = Effect.fn(function* (threadId: ThreadId) {
+const startRunningTurn = Effect.fn(function* (threadId: ThreadId, text = "Running turn") {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const eventSink = yield* EventSink.EventSinkV2;
   yield* orchestrator.dispatch({
@@ -287,7 +289,7 @@ const startRunningTurn = Effect.fn(function* (threadId: ThreadId) {
     commandId: CommandId.make(`${threadId}:first`),
     threadId,
     messageId: MessageId.make(`${threadId}:first`),
-    text: "Running turn",
+    text,
     attachments: [],
     dispatchMode: { type: "start_immediately" },
     createdBy: "user",
@@ -328,6 +330,118 @@ const startRunningTurn = Effect.fn(function* (threadId: ThreadId) {
     ],
   });
   return { run: { ...run, status: "running" as const, startedAt: now }, now };
+});
+
+it.effect("sendToThread refuses an agent's message the agent rules keep from the model", () => {
+  const projectId = ProjectId.make("project:agent-rules");
+  const line = "PLANS ONLY";
+  const layer = makeLayer().pipe(
+    Layer.provide(
+      Layer.succeed(AgentRules, {
+        gameRuleEnabled: Effect.succeed(false),
+        refuseCommand: () => Effect.succeed(null),
+        refuseLaunch: ({ texts }) =>
+          Effect.succeed(texts.some((text) => text?.includes(line)) ? null : "add the line"),
+      }),
+    ),
+  );
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const agent = { createdBy: "agent", creationSource: "mcp" } as const;
+    let sends = 0;
+    const send = (
+      threadId: ThreadId,
+      text: string,
+      from: Pick<Parameters<typeof threads.sendToThread>[0], "createdBy" | "creationSource">,
+      mode: "auto" | "queue" | "steer" = "auto",
+    ) => {
+      sends += 1;
+      return Effect.result(
+        threads.sendToThread({
+          projectId,
+          threadId,
+          commandId: CommandId.make(`${threadId}:send:${sends}`),
+          messageId: MessageId.make(`${threadId}:send:${sends}`),
+          text,
+          attachments: [],
+          mode,
+          ...from,
+        }),
+      );
+    };
+    const refused = (result: Effect.Success<ReturnType<typeof send>>) =>
+      result._tag === "Failure" &&
+      result.failure._tag === "ThreadManagementAgentRuleRefusedError" &&
+      result.failure.message === "add the line";
+
+    // The person started this thread and its turn is running, so a send would steer it.
+    const startThread = Effect.fnUntraced(function* (name: string, first: string) {
+      const threadId = ThreadId.make(`thread:agent-rules:${name}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId,
+        title: name,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* startRunningTurn(threadId, first);
+      return threadId;
+    });
+
+    const plain = yield* startThread("plain", "hello");
+    for (const mode of ["auto", "queue", "steer"] as const)
+      expect(refused(yield* send(plain, "build it", agent, mode))).toBe(true);
+    expect((yield* orchestrator.getThreadProjection(plain)).messages).toHaveLength(1);
+    expect((yield* send(plain, `${line}: plan it`, agent))._tag).toBe("Success");
+    expect(
+      (yield* send(plain, "handoff notice", { ...agent, creationSource: "server" }))._tag,
+    ).toBe("Success");
+    expect(
+      (yield* send(plain, "build it", { createdBy: "user", creationSource: "web" }))._tag,
+    ).toBe("Success");
+
+    const planning = yield* startThread("planning", `${line}: plan it`);
+    expect((yield* send(planning, "and part two", agent))._tag).toBe("Success");
+
+    // Whoever rewrites a queued message is its author from then on.
+    const person = { createdBy: "user", creationSource: "web" } as const;
+    for (const [sender, text] of [
+      [agent, `${line}: plan it`],
+      [person, "my own question"],
+    ] as const) {
+      const sent = yield* send(plain, text, sender, "queue");
+      const messageId = MessageId.make(`${plain}:send:${sends}`);
+      expect(sent._tag).toBe("Success");
+      const queued = (yield* orchestrator.getThreadProjection(plain)).runs.find(
+        (run) => run.userMessageId === messageId,
+      )!;
+      for (const editedBy of ["user", "agent", "user"] as const) {
+        sends += 1;
+        yield* threads.dispatch({
+          type: "queued-run.edit",
+          commandId: CommandId.make(`${plain}:edit:${sends}`),
+          threadId: plain,
+          runId: queued.id,
+          text: `rewritten by ${editedBy}`,
+          ...(editedBy === "agent" ? { editedBy } : {}),
+        });
+        const message = (yield* orchestrator.getThreadProjection(plain)).messages.find(
+          (candidate) => candidate.id === messageId,
+        )!;
+        expect(message.text).toBe(`rewritten by ${editedBy}`);
+        expect(message.createdBy).toBe(sender.createdBy);
+        expect(isAgentWritten(message)).toBe(editedBy === "agent");
+      }
+    }
+  }).pipe(Effect.provide(layer));
 });
 
 it.effect.each([

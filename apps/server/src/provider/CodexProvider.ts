@@ -980,11 +980,15 @@ export const resolveCodexAppServerArgs = Effect.fn("resolveCodexAppServerArgs")(
   readonly launchArgs?: string | undefined;
   readonly cwd: string;
   readonly environment?: NodeJS.ProcessEnv | undefined;
+  /** Whether Codex asks T3 before each shell command. */
+  readonly commandHook?: boolean | undefined;
 }) {
-  const version = codexUsesStrictConfig(input.launchArgs)
-    ? yield* probeCodexCliVersion(input)
-    : undefined;
-  return codexAppServerArgs(input.launchArgs, version);
+  const commandHook = input.commandHook === true;
+  const version =
+    commandHook || codexUsesStrictConfig(input.launchArgs)
+      ? yield* probeCodexCliVersion(input)
+      : undefined;
+  return codexAppServerArgs(input.launchArgs, version, { commandHook });
 });
 
 export const probeCodexSkillsForCwd = Effect.fn("probeCodexSkillsForCwd")(function* (input: {

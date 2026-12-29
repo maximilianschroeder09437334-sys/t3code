@@ -253,6 +253,7 @@ import {
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
@@ -3050,6 +3051,8 @@ const subagentInstructions =
       },
     });
 
+const CLAUDE_SHELL_TOOLS = "Bash|PowerShell|Monitor";
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -3080,6 +3083,8 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
+  /** Asked before every shell command, in subagents too. */
+  readonly onShellCommand?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3260,7 +3265,10 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || browserInstructions || input.onStop !== undefined
+    ...(deviceInstructions ||
+    browserInstructions ||
+    input.onStop !== undefined ||
+    input.onShellCommand !== undefined
       ? {
           hooks: {
             ...(deviceInstructions || browserInstructions
@@ -3282,6 +3290,11 @@ export function makeClaudeQueryOptions(input: {
                 }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+            ...(input.onShellCommand === undefined
+              ? {}
+              : {
+                  PreToolUse: [{ matcher: CLAUDE_SHELL_TOOLS, hooks: [input.onShellCommand] }],
+                }),
           },
         }
       : {}),
@@ -7226,6 +7239,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     );
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const agentRules = yield* AgentRules;
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -16993,6 +17007,30 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
           // re-prompts in a loop while T3 work that will wake this thread is still running.
+          const onShellCommand: HookCallback = (hookInput) => {
+            const input =
+              hookInput.hook_event_name === "PreToolUse" ? hookInput.tool_input : undefined;
+            const command =
+              typeof input === "object" && input !== null && "command" in input
+                ? input.command
+                : undefined;
+            if (typeof command !== "string") return Promise.resolve({});
+            return runPromise(
+              agentRules.refuseCommand(command).pipe(
+                Effect.map((refusal) =>
+                  refusal === null
+                    ? {}
+                    : {
+                        hookSpecificOutput: {
+                          hookEventName: "PreToolUse" as const,
+                          permissionDecision: "deny" as const,
+                          permissionDecisionReason: refusal,
+                        },
+                      },
+                ),
+              ),
+            );
+          };
           const onStop: HookCallback = (hookInput) =>
             runPromise(
               Effect.gen(function* () {
@@ -17351,6 +17389,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onUserDialog,
             onElicitation,
             onStop,
+            onShellCommand,
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),

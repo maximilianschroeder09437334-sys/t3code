@@ -9,6 +9,7 @@ import {
   type ProviderInstanceId,
 } from "@t3tools/contracts/providerInstance";
 import type { CodexSettings } from "@t3tools/contracts/settings";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -184,6 +185,7 @@ export const layerAppServerClientFactory: Layer.Layer<
     const fileSystem = yield* FileSystem.FileSystem;
     const eventLoggers = yield* ProviderEventLoggers.ProviderEventLoggers;
     const agentScope = yield* AgentScope;
+    const agentRules = yield* AgentRules;
     const portDiscovery = yield* PortScanner.PortDiscovery;
 
     return CodexAppServerClientFactory.of({
@@ -203,6 +205,7 @@ export const layerAppServerClientFactory: Layer.Layer<
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(ProviderEventLoggers.ProviderEventLoggers, eventLoggers),
           Effect.provideService(AgentScope, agentScope),
+          Effect.provideService(AgentRules, agentRules),
           Effect.provideService(PortScanner.PortDiscovery, portDiscovery),
         );
       }),

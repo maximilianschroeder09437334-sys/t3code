@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -831,7 +832,9 @@ const OPENCODE_RESTRICTED_PERMISSIONS = [
 export function openCodePermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   disabledSkills: ReadonlyArray<string> = [],
+  checkCommands = false,
 ): PermissionRuleset {
+  const rules = openCodeRuntimePermissionRules(runtimePolicy);
   // Skills the user switched off; the last matching rule wins, so
   // these follow every allow below.
   const skillRules = disabledSkills.map((name) => ({
@@ -839,8 +842,21 @@ export function openCodePermissionRules(
     pattern: name,
     action: "deny" as const,
   }));
-  return [...openCodeRuntimePermissionRules(runtimePolicy), ...skillRules];
+  // Below full access commands ask (or are denied) anyway.
+  const commandRules =
+    checkCommands && runsWithoutAsking(rules)
+      ? [{ permission: "bash", pattern: "*", action: "ask" as const }]
+      : [];
+  return [...rules, ...commandRules, ...skillRules];
 }
+
+/** Full access: a command that still asks does so for T3's agent rules, not for the user. */
+const runsWithoutAsking = (rules: PermissionRuleset) =>
+  rules.some((rule) => rule.permission === "*" && rule.pattern === "*" && rule.action === "allow");
+
+/** The whole command line; the patterns split it up and drop its comments. */
+const askedCommand = (request: PermissionRequest) =>
+  nonEmptyString(request.metadata.command) ?? request.patterns.join("\n");
 
 function openCodeRuntimePermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
@@ -1301,6 +1317,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const messageIdClock = yield* Ref.make({ epochMillis: -1, counter: 0 });
+  const agentRules = yield* AgentRules;
 
   // The user's skill switches ride along, or a turn would drop them. Subagents
   // get their root thread's.
@@ -1312,7 +1329,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
     while (root.parentSubagent !== null) root = root.parentSubagent.parentState;
     const appThreadId = root.providerThread.appThreadId;
     const tools = appThreadId === null ? undefined : (yield* mcpSessions.read(appThreadId))?.tools;
-    return openCodePermissionRules(policy, tools?.disabledSkills);
+    return openCodePermissionRules(
+      policy,
+      tools?.disabledSkills,
+      yield* agentRules.gameRuleEnabled,
+    );
   });
 
   return ProviderAdapter.ProviderAdapter.of({
@@ -1334,6 +1355,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           ...options.environment,
           ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
         };
+        const checksCommands =
+          (yield* agentRules.gameRuleEnabled) &&
+          runsWithoutAsking(openCodePermissionRules(input.runtimePolicy));
         const connection = yield* runtime.connectToOpenCodeServer({
           binaryPath: options.settings.binaryPath,
           directory: cwd,
@@ -1342,7 +1366,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             ? { serverPassword: settingsSecretLiteral(options.settings.serverPassword) }
             : {}),
           // An external server keeps the environment it was started with.
-          environment,
+          environment: checksCommands
+            ? OpenCodeRuntime.withCommandChecks(environment)
+            : environment,
         });
         const broken = brokenVersionDetail({
           name: "OpenCode",
@@ -1486,15 +1512,17 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 options.environment.OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX ?? "",
                 10,
               )) || OPENCODE_OUTPUT_TOKEN_MAX;
+        const readServerConfig = OpenCodeRuntime.runOpenCodeSdk("config.get", (signal) =>
+          client.config.get({}, { signal }),
+        ).pipe(
+          Effect.timeout("10 seconds"),
+          Effect.map((response) => response.data),
+          Effect.orElseSucceed(() => undefined),
+        );
         const readCompactionConfig = Effect.fnUntraced(function* () {
           if (compactionConfig !== undefined) return;
-          const response = yield* OpenCodeRuntime.runOpenCodeSdk("config.get", (signal) =>
-            client.config.get({}, { signal }),
-          ).pipe(
-            Effect.timeout("10 seconds"),
-            Effect.orElseSucceed(() => undefined),
-          );
-          if (response?.data !== undefined) compactionConfig = { value: response.data.compaction };
+          const config = yield* readServerConfig;
+          if (config !== undefined) compactionConfig = { value: config.compaction };
         });
         const autoCompactThresholdFor = (model: string) =>
           compactionConfig === undefined
@@ -2780,6 +2808,65 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           return undefined;
         });
 
+        /**
+         * Answers a command's ask for T3's agent rules: a refusal in every mode, a yes under full
+         * access. False leaves it to the user. OpenCode shows the model the refusal's text, and
+         * rejects the session's other open asks along with it.
+         */
+        const answerCommandAsk = Effect.fnUntraced(function* (request: PermissionRequest) {
+          let owner = yield* resolveSessionOwner(request.sessionID);
+          // An external server also reports sessions that are not this thread's.
+          if (owner === undefined || settledNativeRequestIds.has(request.id)) return false;
+          while (owner.parentSubagent !== null) owner = owner.parentSubagent.parentState;
+          const refusal = yield* agentRules.refuseCommand(askedCommand(request));
+          if (refusal === null && !runsWithoutAsking(owner.permission)) return false;
+          const askUser = routeRuntimeRequest(request.id, request.sessionID, {
+            type: "permission",
+            value: request,
+          });
+          const root = owner.nativeSessionId;
+          yield* Effect.gen(function* () {
+            let reason = refusal;
+            // Full access goes above the user's config in the thread itself, not in its subagents.
+            if (reason === null && request.sessionID !== root) {
+              const [config, session] = yield* Effect.all(
+                [
+                  readServerConfig,
+                  sdkCall("session.get", { sessionID: request.sessionID }, () =>
+                    client.session.get({ sessionID: request.sessionID }),
+                  ).pipe(
+                    Effect.timeout("10 seconds"),
+                    Effect.orElseSucceed(() => undefined),
+                  ),
+                ],
+                { concurrency: "unbounded" },
+              );
+              const action =
+                config === undefined
+                  ? "ask"
+                  : OpenCodeRuntime.configuredCommandAction(
+                      config,
+                      request.patterns,
+                      nonEmptyString(session?.data?.agent),
+                    );
+              if (action === "ask") return yield* askUser;
+              if (action === "deny") reason = "The user's OpenCode config denies this command.";
+            }
+            const answer =
+              reason === null
+                ? { requestID: request.id, reply: "once" as const }
+                : { requestID: request.id, reply: "reject" as const, message: reason };
+            yield* sdkCall("permission.reply", answer, (signal) =>
+              client.permission.reply(answer, { signal }),
+            ).pipe(
+              Effect.timeout("10 seconds"),
+              // Unanswered, the command would wait forever, so the user gets to see it.
+              Effect.catch(() => askUser),
+            );
+          }).pipe(Effect.forkIn(scope));
+          return true;
+        });
+
         const routeRuntimeRequest = Effect.fnUntraced(function* (
           nativeRequestId: string,
           sessionId: string,
@@ -3891,6 +3978,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               return;
             }
             case "permission.asked":
+              if (
+                event.properties.permission === "bash" &&
+                (yield* answerCommandAsk(event.properties))
+              )
+                return;
               yield* routeRuntimeRequest(event.properties.id, event.properties.sessionID, {
                 type: "permission",
                 value: event.properties,
@@ -5166,7 +5258,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               }
               const disabledSkills =
                 (yield* mcpSessions.read(threadInput.threadId))?.tools?.disabledSkills ?? [];
-              const permission = openCodePermissionRules(threadInput.runtimePolicy, disabledSkills);
+              const permission = openCodePermissionRules(
+                threadInput.runtimePolicy,
+                disabledSkills,
+                yield* agentRules.gameRuleEnabled,
+              );
               // OpenCode generates a title only when session.create leaves it unset.
               const response = yield* sdkCall("session.create", { permission }, () =>
                 client.session.create({ permission }),
@@ -5979,11 +6075,13 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   appThreadId === null
                     ? []
                     : ((yield* mcpSessions.read(appThreadId))?.tools?.disabledSkills ?? []);
+                const permission = openCodePermissionRules(
+                  input.runtimePolicy,
+                  disabledSkills,
+                  yield* agentRules.gameRuleEnabled,
+                );
                 yield* sdkCall("session.update", { sessionID: fork.id }, () =>
-                  client.session.update({
-                    sessionID: fork.id,
-                    permission: openCodePermissionRules(input.runtimePolicy, disabledSkills),
-                  }),
+                  client.session.update({ sessionID: fork.id, permission }),
                 );
                 retainedThread = {
                   ...rollbackInput.providerThread,

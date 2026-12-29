@@ -58,6 +58,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { makeProviderEventRoutingState, routeProviderEvent } from "../RunExecutionService.ts";
 import { openCode2ReplayAdapter } from "./OpenCode2Adapter.testkit.ts";
@@ -2427,6 +2428,319 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       yield* turn.respond({ requestId: request.id, decision: "acceptForSession" });
       assert.equal((yield* turn.awaitTerminal()).status, "completed");
     }),
+  );
+
+  const heldBack = (gameRuleEnabled: boolean) =>
+    Effect.provideService(AgentRules, {
+      gameRuleEnabled: Effect.succeed(gameRuleEnabled),
+      refuseLaunch: () => Effect.succeed(null),
+      refuseCommand: (command) =>
+        Effect.succeed(command === "npm test" ? "The user is playing." : null),
+    });
+
+  it.effect("declines a stopped turn's late command instead of allowing it", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["late"]);
+      const { thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          ...promptSeq(),
+          ...req("session.interrupt", { sessionID: SESSION }, "<hang>"),
+          ev("permission.asked", shellAsk, "late"),
+          ...permReply(shellAsk.id, SESSION, "reject"),
+          ev("session.execution.succeeded", { sessionID: SESSION }),
+        ],
+        { replayGate: gate },
+      );
+      const turn = yield* thread.startTurn("hi");
+      const stop = yield* turn.interrupt().pipe(Effect.exit, Effect.forkScoped);
+      yield* TestClock.adjust("11 seconds");
+      yield* Fiber.join(stop);
+      gate.release("late");
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+    }).pipe(heldBack(true)),
+  );
+
+  it.effect("declines commands while Stop is still ending the background children", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["stopping", "declined", "after", "end"]);
+      const ask = (id: string, sessionID: string) => ({ ...shellAsk, id, sessionID });
+      const { harness, thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          ...launchedAndRunning,
+          ...req("session.interrupt", { sessionID: CHILD }, "<hang>"),
+          ev("permission.asked", ask("per_root", SESSION), "stopping"),
+          ...permReply("per_root", SESSION, "reject"),
+          ev("permission.asked", ask("per_child", CHILD)),
+          ...permReply("per_child", CHILD, "reject"),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "declined"),
+          ...interruptSeq(SESSION),
+          execInt(),
+          ev("permission.asked", ask("per_unconfirmed", CHILD), "after"),
+          ...permReply("per_unconfirmed", CHILD, "reject"),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+        ],
+        { replayGate: gate },
+      );
+      const turn = yield* thread.startTurn("hi");
+      yield* harness.awaitEventOf("subagent.updated", (e) => e.subagent.childThreadId !== null);
+      const stop = yield* turn
+        .interrupt({ requestRuntimeRestart: true })
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Effect.promise(() => gate.waitForReached("stopping"));
+      gate.release("stopping");
+      yield* Effect.promise(() => gate.waitForReached("declined"));
+      gate.release("declined");
+      yield* TestClock.adjust("11 seconds");
+      yield* Fiber.join(stop);
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      gate.release("after");
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+      gate.release("end");
+    }).pipe(heldBack(true)),
+  );
+
+  it.effect("declines a stopped but unconfirmed child's command before its call names it", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["after", "end"]);
+      const { harness, thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          // Announced only: no progress event attaches the child to its call.
+          ...bgLaunch(CHILD).slice(0, -1),
+          execStart(CHILD),
+          ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+          ...req("session.interrupt", { sessionID: CHILD }, { status: 500, body: {} }),
+          ...interruptSeq(SESSION),
+          execInt(),
+          ev("permission.asked", { ...shellAsk, id: "per_unnamed", sessionID: CHILD }, "after"),
+          ...permReply("per_unnamed", CHILD, "reject"),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+        ],
+        { replayGate: gate },
+      );
+      const turn = yield* thread.startTurn("hi");
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "command_execution",
+      );
+      yield* turn.interrupt({ requestRuntimeRestart: true });
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      gate.release("after");
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+      gate.release("end");
+    }).pipe(heldBack(true)),
+  );
+
+  it.effect("declines commands of a child whose own report run did not confirm Stop", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["after", "end"]);
+      const { harness, thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          ...promptSeq(),
+          execStart(),
+          ...subagentStart(SESSION, "call-middle", MIDDLE, "Middle", false),
+          execStart(MIDDLE),
+          ...subagentStart(MIDDLE, "call-deep", DEEP, "Deep", true),
+          returnedRunning("call-deep", DEEP, MIDDLE),
+          execStart(DEEP),
+          execOk(MIDDLE),
+          ev(
+            "session.tool.success",
+            {
+              ...toolOf(SESSION, "call-middle"),
+              content: [
+                { type: "text", text: `<subagent sessionID="${MIDDLE}" state="completed">` },
+              ],
+              metadata: { sessionID: MIDDLE, status: "completed", truncated: false },
+              executed: false,
+            },
+            undefined,
+            2,
+          ),
+          execOk(DEEP),
+          subagentReport("msg_deep_report", "DEEP_OK", { child: DEEP, sid: MIDDLE, desc: "Deep" }),
+          execStart(MIDDLE),
+          ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+          ...req("session.interrupt", { sessionID: MIDDLE }, { status: 500, body: {} }),
+          ...interruptSeq(SESSION),
+          execInt(),
+          ev("permission.asked", { ...shellAsk, id: "per_middle", sessionID: MIDDLE }, "after"),
+          ...permReply("per_middle", MIDDLE, "reject"),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+        ],
+        { replayGate: gate },
+      );
+      const turn = yield* thread.startTurn("hi");
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "command_execution",
+      );
+      yield* turn.interrupt({ requestRuntimeRestart: true });
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      gate.release("after");
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+      gate.release("end");
+    }).pipe(heldBack(true)),
+  );
+
+  it.effect(
+    "declines commands of a child that only starts after its Stop found nothing running",
+    () =>
+      Effect.gen(function* () {
+        const gate = makeProviderReplayGate(["after", "end"]);
+        const { harness, thread } = yield* openResumed(
+          [
+            ...req("session.update", {
+              sessionID: SESSION,
+              permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+            }),
+            ...bgLaunch(CHILD).slice(0, -1),
+            ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+            ...interruptSeq(CHILD, false),
+            ...interruptSeq(SESSION),
+            execInt(),
+            ev("session.execution.started", { sessionID: CHILD }, "after"),
+            ev("permission.asked", { ...shellAsk, id: "per_late_start", sessionID: CHILD }),
+            ...permReply("per_late_start", CHILD, "reject"),
+            ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+          ],
+          { replayGate: gate },
+        );
+        const turn = yield* thread.startTurn("hi");
+        yield* harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.type === "command_execution",
+        );
+        yield* turn.interrupt({ requestRuntimeRestart: true });
+        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        gate.release("after");
+        assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+        gate.release("end");
+      }).pipe(heldBack(true)),
+  );
+
+  it.effect("keeps declining a stopped child that a new call only steers, until its run ends", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["after", "end"]);
+      const ask = (id: string) => ev("permission.asked", { ...shellAsk, id, sessionID: CHILD });
+      const { harness, thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          ...launchedAndRunning,
+          ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+          ...req("session.interrupt", { sessionID: CHILD }, { status: 500, body: {} }),
+          ...interruptSeq(SESSION),
+          execInt(),
+          ...req("session.update", { sessionID: CHILD, permissions: "<any>" }),
+          ...promptSeq(),
+          ev("session.execution.started", { sessionID: SESSION }, "after"),
+          // The turn start already wrote the child's rules.
+          ...callAgain().toSpliced(3, 2),
+          ask("per_steered"),
+          ...permReply("per_steered", CHILD, "reject"),
+          execOk(CHILD),
+          ...callAgain("call-third").toSpliced(3, 2),
+          execStart(CHILD),
+          ask("per_new_run"),
+          ...permReply("per_new_run", CHILD),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+        ],
+        { replayGate: gate },
+      );
+      const stopped = yield* thread.startTurn("hi");
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "command_execution",
+      );
+      yield* stopped.interrupt({ requestRuntimeRestart: true });
+      assert.equal((yield* stopped.awaitTerminal()).status, "interrupted");
+      yield* thread.startTurn("again");
+      gate.release("after");
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+      gate.release("end");
+    }).pipe(heldBack(true)),
+  );
+
+  it.effect("ends a background child whose command T3 cannot answer after the parent's turn", () =>
+    Effect.gen(function* () {
+      const fail = { status: 500, body: { _tag: "UnknownError", message: "reply failed" } };
+      const message = "The user is playing.";
+      const answer = {
+        sessionID: CHILD,
+        requestID: shellAsk.id,
+        decision: "reject",
+        message,
+      };
+      const { harness, thread } = yield* openResumed(
+        [
+          ...launchedAndRunning,
+          execOk(),
+          ev("permission.asked", { ...shellAsk, sessionID: CHILD, resources: ["npm test"] }),
+          ...req("session.synthetic", {
+            sessionID: CHILD,
+            text: message,
+            delivery: "steer",
+            resume: false,
+          }),
+          ...req("permission.reply", answer, fail),
+          ...req("permission.reply", answer, fail),
+          ...interruptSeq(CHILD),
+        ],
+        { supervised: true },
+      );
+      const turn = yield* thread.startTurn("hi");
+      yield* turn.awaitTerminal();
+      yield* harness.awaitEventOf("subagent.updated", (e) => e.subagent.status === "failed");
+    }).pipe(heldBack(false)),
+  );
+
+  it.effect("answers full-access commands by T3's agent rules, subagents included", () =>
+    Effect.gen(function* () {
+      const child = "ses_f0e5aa64cffelFnoQRL0DAA9BH";
+      const checkedRules = [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules];
+      const message = "The user is playing.";
+      const refusal = (sessionID: string, requestID: string) => [
+        ...req("session.synthetic", { sessionID, text: message, delivery: "steer", resume: false }),
+        ...req("permission.reply", { sessionID, requestID, decision: "reject", message }),
+      ];
+      const heavy = { ...shellAsk, id: "per_heavy", resources: ["npm test"] };
+      const { harness, thread } = yield* openResumed([
+        ...req("session.update", { sessionID: SESSION, permissions: checkedRules }),
+        ...promptSeq(),
+        ev("permission.asked", heavy),
+        ...refusal(SESSION, heavy.id),
+        ev("permission.asked", shellAsk),
+        ...permReply(shellAsk.id),
+        ev("session.created", childCreated(child, { title: "Echo", permissions: checkedRules })),
+        ev("permission.asked", { ...heavy, sessionID: child }),
+        ...refusal(child, heavy.id),
+        ev("form.created", {
+          form: { ...colorForm, fields: [{ key: "a", type: "external", url: "https://e.com" }] },
+        }),
+        ...req("session.form.cancel", { sessionID: SESSION, formID: colorForm.id }),
+      ]);
+      const turn = yield* thread.startTurn("hi");
+      yield* turn.awaitTerminal();
+      assert.lengthOf(harness.requests(), 0);
+    }).pipe(heldBack(true)),
   );
 
   it.effect("allows a thread's extra roots except ones matching siblings", () =>

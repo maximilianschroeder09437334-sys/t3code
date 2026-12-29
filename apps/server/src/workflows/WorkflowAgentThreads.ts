@@ -41,6 +41,8 @@ import {
   WorkflowAgentError,
   WorkflowAgents,
 } from "./WorkflowAgents.ts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
+import { refuseAgentMessage } from "../orchestration-v2/agentRuleMessages.ts";
 import { noteReference } from "./runReferences.ts";
 import { type IssueAddress, linkedPullRequestReferences, WorkflowForge } from "./WorkflowForge.ts";
 import { withoutRoutineSpans } from "@t3tools/shared/observability";
@@ -74,6 +76,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const linked = yield* WorkflowAgentLinks.make;
   const forge = yield* WorkflowForge;
+  const agentRules = yield* AgentRules;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
   const scope = yield* Effect.scope;
   // The step records its turn only once `start` returns, so a slow or down tracker must not
@@ -160,6 +163,28 @@ const make = Effect.gen(function* () {
     return found.value.id;
   });
 
+  // A workflow's prompts are briefs like any agent's, though T3 sends them.
+  const assertAgentRules = Effect.fn("WorkflowAgentThreads.assertAgentRules")(function* (
+    selection: ModelSelection,
+    text: string,
+    threadId?: ThreadId,
+  ) {
+    const refusal = yield* refuseAgentMessage({
+      rules: agentRules,
+      target: {
+        instanceId: selection.instanceId,
+        driver: (yield* providers.getProviders).find(
+          (candidate) => candidate.instanceId === selection.instanceId,
+        )?.driver,
+        model: selection.model,
+      },
+      text,
+      threadId,
+      getThreadRecords: threads.getThreadRecords,
+    });
+    if (refusal !== null) return yield* new WorkflowAgentError({ reason: refusal });
+  });
+
   const agents = WorkflowAgents.of({
     start: Effect.fn("WorkflowAgentThreads.start")(function* (input) {
       const id = agentMessageId(input.key);
@@ -181,6 +206,7 @@ const make = Effect.gen(function* () {
             reason: `Thread ${input.thread} no longer exists, so it cannot be continued.`,
           });
         }
+        yield* assertAgentRules(shell.modelSelection, input.prompt, threadId);
         const sent = yield* threads
           .sendToThread({
             projectId: shell.projectId,
@@ -234,6 +260,7 @@ const make = Effect.gen(function* () {
           reason: `Project ${input.project} has no default model. Give the agent step a \`model\`.`,
         });
       }
+      yield* assertAgentRules(modelSelection, input.prompt);
       const launched = yield* launches
         .launch({
           commandId,

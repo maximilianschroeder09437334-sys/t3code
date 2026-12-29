@@ -116,6 +116,8 @@ import {
   withInlineContext,
 } from "./ContextHandoffDelivery.ts";
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
+import { isAgentWritten, refuseAgentMessage } from "./agentRuleMessages.ts";
 import { canSuggestPrompt } from "@t3tools/provider-core/server/promptSuggestion";
 import { joinWaitingSteers, restartSteerPrompt } from "./restartSteerPrompt.ts";
 import {
@@ -573,6 +575,7 @@ export const layer: Layer.Layer<
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const hooks = yield* ProviderTurnStartHooks;
+    const agentRules = yield* AgentRules;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
@@ -1522,6 +1525,29 @@ export const layer: Layer.Layer<
             signal: "agent-model-policy",
             title: "Agent model selection blocked",
             error: new Error(modelPolicyError),
+          });
+          return;
+        }
+      }
+      // A backstop for messages stored before the rule was on, or sent past ThreadManagementService.
+      if (isAgentWritten(message)) {
+        const refusal = yield* refuseAgentMessage({
+          rules: agentRules,
+          target: {
+            instanceId: run.modelSelection.instanceId,
+            driver: providerThread.driver,
+            model: run.modelSelection.model,
+          },
+          text: providerMessage.text,
+          threadId: input.threadId,
+          getThreadRecords: projectionStore.getThreadRecords,
+        });
+        if (refusal !== null) {
+          yield* settleStartFailure({
+            signal: "agent-rule-refused-launch",
+            title: "Agent message to a planning model blocked",
+            error: new Error(refusal),
+            message: refusal,
           });
           return;
         }

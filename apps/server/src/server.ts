@@ -122,6 +122,7 @@ import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
+import * as AgentRules from "./hooks/AgentRules.ts";
 import * as HookRegistry from "./hooks/HookRegistry.ts";
 import * as HookScriptRunner from "./hooks/HookScriptRunner.ts";
 import * as McpClientOAuth from "./mcp/McpClientOAuth.ts";
@@ -1064,6 +1065,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provide(NetService.layer),
   Layer.provideMerge(HookRegistry.layer.pipe(Layer.provide(HookScriptRunner.layer))),
+  Layer.provideMerge(AgentRules.layer),
 );
 
 const layerCommandReadiness = HttpRouter.middleware(

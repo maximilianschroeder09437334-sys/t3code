@@ -158,6 +158,8 @@ import {
   delegatedTaskReportRuns,
   monitorUpdateRunIds,
 } from "@t3tools/provider-core/server/subagentProjection";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
+import { readForAgentRules, refuseAgentMessage } from "../orchestration-v2/agentRuleMessages.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
@@ -377,6 +379,7 @@ export function threadManagementFailure(error: unknown): OrchestratorMcpFailure 
     case "ThreadManagementDurableRunProjectionError":
       return failure("orchestration_error", error.message);
     case "ThreadManagementProviderInstanceDisabledError":
+    case "ThreadManagementAgentRuleRefusedError":
       return failure("invalid_request", error.message);
   }
 }
@@ -1849,6 +1852,7 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const agentRules = yield* AgentRules;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
@@ -2328,6 +2332,50 @@ const make = Effect.gen(function* () {
   });
 
   const loadProviders = providerRegistry.getProviders;
+
+  const refuseByAgentRules = Effect.fn("OrchestratorMcpService.refuseByAgentRules")(function* (
+    selection: Pick<ModelSelection, "instanceId" | "model">,
+    provider: { readonly driver: string } | undefined,
+    brief: string | undefined,
+  ) {
+    const refusal = yield* agentRules.refuseLaunch({
+      instanceId: selection.instanceId,
+      driver: provider?.driver,
+      model: selection.model,
+      texts: [brief],
+    });
+    if (refusal !== null) return yield* failure("invalid_request", refusal);
+  });
+
+  /**
+   * A schedule's prompt goes to its thread's model, or to its own when a run starts a thread.
+   * Asked here so the agent hears it at once; each run asks again with the model it then has.
+   */
+  const refuseSchedule = Effect.fn("OrchestratorMcpService.refuseSchedule")(function* (
+    task: Pick<ScheduledTaskUpsertInput, "modelSelection" | "prompt" | "threadId">,
+  ) {
+    const threadId = task.threadId ?? undefined;
+    const bound =
+      threadId === undefined
+        ? null
+        : yield* readForAgentRules(threadManagement.getThreadShell(threadId));
+    // Its thread's model is unknown now; the run asks once it knows.
+    if (threadId !== undefined && bound === null) return;
+    const { instanceId, model } = bound?.modelSelection ?? task.modelSelection;
+    const refusal = yield* refuseAgentMessage({
+      rules: agentRules,
+      target: {
+        instanceId,
+        driver: (yield* loadProviders).find((candidate) => candidate.instanceId === instanceId)
+          ?.driver,
+        model,
+      },
+      text: task.prompt,
+      threadId,
+      getThreadRecords: threadManagement.getThreadRecords,
+    });
+    if (refusal !== null) return yield* failure("invalid_request", refusal);
+  });
 
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
@@ -3383,6 +3431,7 @@ const make = Effect.gen(function* () {
         const replayed = tasks.find((candidate) => candidate.id === replayedId);
         if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
       }
+      yield* refuseSchedule(upsertInput);
       const { task } = yield* scheduledTasks
         .upsert(upsertInput)
         .pipe(
@@ -3486,8 +3535,10 @@ const make = Effect.gen(function* () {
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
-          creationSource: existing.creationSource,
+          creationSource: input.prompt === undefined ? existing.creationSource : "mcp",
         };
+        if (input.prompt !== undefined || threadId !== existing.threadId)
+          yield* refuseSchedule(upsertInput);
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)
           .pipe(
@@ -3983,8 +4034,10 @@ const make = Effect.gen(function* () {
         selection: requestedSelection,
         provider: target.provider,
       });
-      if (!isRetryOfAcceptedDelegation && modelPolicyError !== null)
-        return yield* failure("invalid_request", modelPolicyError);
+      if (!isRetryOfAcceptedDelegation) {
+        if (modelPolicyError !== null) return yield* failure("invalid_request", modelPolicyError);
+        yield* refuseByAgentRules(requestedSelection, target.provider, input.task);
+      }
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,
@@ -4447,7 +4500,15 @@ const make = Effect.gen(function* () {
             },
             provider,
           });
-          if (modelPolicyError === null) continue;
+          const refusal =
+            modelPolicyError ??
+            (yield* agentRules.refuseLaunch({
+              instanceId: request.target!.providerInstanceId!,
+              driver: provider?.driver,
+              model: request.target!.model!,
+              texts: [request.prompt],
+            }));
+          if (refusal === null) continue;
           const commandId = stableCommandId({
             scope,
             requestKey: key,
@@ -4457,7 +4518,7 @@ const make = Effect.gen(function* () {
           if (yield* threadManagement.hasAcceptedReceipt(commandId)) continue;
           if (provider && request.target?.model)
             yield* requireAdvertisedModel(provider, request.target.model);
-          return yield* failure("invalid_request", modelPolicyError);
+          return yield* failure("invalid_request", refusal);
         }
         const cwd = yield* parentWorkspaceCwd(parent);
         const created = yield* Effect.forEach(

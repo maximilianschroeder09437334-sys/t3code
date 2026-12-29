@@ -1,4 +1,5 @@
 import * as NodeSqlite from "node:sqlite";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -3508,6 +3509,83 @@ it.effect("keeps a live survey open as a waiting question when a normal message 
       "Answers to your earlier survey:\n\nWhich folder?\nBlue\n\nWhich color?\nRed",
     );
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a waiting agent message steers only while the agent rules allow its text", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:promote-agent-rules");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-promote-agent-rules"),
+      threadId,
+      projectId: ProjectId.make("project:promote-agent-rules"),
+      title: "Promote",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    // A compacting target lets promote skip it without a live provider session.
+    for (const [name, text, createdBy, creationSource] of [
+      ["active", "/compact", "user", "web"],
+      ["waiting", "Build it", "agent", "mcp"],
+    ] as const)
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`dispatch:promote-agent-rules:${name}`),
+        threadId,
+        messageId: MessageId.make(`message:promote-agent-rules:${name}`),
+        text,
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy,
+        creationSource,
+      });
+    const { runs } = yield* projections.getThreadProjection(threadId);
+    const [active, waiting] = [runs[0]!, runs[1]!];
+    assert.equal(waiting.status, "queued");
+    const promote = (attempt: string) =>
+      orchestrator
+        .dispatch({
+          type: "queued-message.promote-to-steer",
+          commandId: CommandId.make(`promote:promote-agent-rules:${attempt}`),
+          threadId,
+          queuedRunId: waiting.id,
+          targetRunId: active.id,
+        })
+        .pipe(Effect.exit);
+    const refused = yield* promote("agent");
+    assert.isTrue(Exit.isFailure(refused));
+    assert.include(JSON.stringify(refused), "add the line");
+    yield* orchestrator.dispatch({
+      type: "queued-run.edit",
+      commandId: CommandId.make("edit:promote-agent-rules"),
+      threadId,
+      runId: waiting.id,
+      text: "Build it, says a person",
+    });
+    const { messages } = yield* projections.getThreadProjection(threadId);
+    assert.equal(messages.find((message) => message.id === waiting.userMessageId)?.textBy, "user");
+    assert.isTrue(Exit.isSuccess(yield* promote("person")));
+  }).pipe(
+    Effect.provide(
+      layerTest.pipe(
+        Layer.provide(
+          Layer.succeed(AgentRules, {
+            gameRuleEnabled: Effect.succeed(false),
+            refuseCommand: () => Effect.succeed(null),
+            refuseLaunch: ({ texts }) =>
+              Effect.succeed(texts.includes("Build it") ? "add the line" : null),
+          }),
+        ),
+      ),
+    ),
+  ),
 );
 
 it.effect("closes the waiting copy when a close races the normal message", () =>

@@ -263,9 +263,9 @@ const HookResourceTool = Tool.make("t3_hook_resource", {
 const HookEventTool = Tool.make("t3_hook_event", {
   ...shared,
   description:
-    "Provider hook bridge for this active thread. Emit a before_tool or after_tool event with toolName and toolInput; returns Codex hook output. This only enforces calls routed through a human-trusted provider hook. Ordinary agents must not use it to claim an action was executed or verified.",
+    "Provider hook bridge for this active thread. Emit a before_tool or after_tool event with toolName and toolInput; returns Codex hook output. before_command is sent by the hook T3 attaches to Codex. This only enforces calls routed through a human-trusted provider hook. Ordinary agents must not use it to claim an action was executed or verified.",
   parameters: Schema.Struct({
-    event: Schema.Literals(["before_tool", "after_tool"]),
+    event: Schema.Literals(["before_tool", "after_tool", "before_command"]),
     toolName: TrimmedNonEmptyString,
     toolInput: Schema.optional(Schema.Json),
   }),
