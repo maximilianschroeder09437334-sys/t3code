@@ -803,6 +803,7 @@ function directChildTaskIds(
 ): ReadonlyArray<NodeId> {
   const ids = new Set<NodeId>();
   if (target.thread.forkedFrom?.type === "node") ids.add(target.thread.forkedFrom.nodeId);
+  if (target.thread.ownership !== undefined) ids.add(target.thread.ownership.anchorTaskId);
   for (const run of target.runs) {
     if (returnedRunIds.has(run.id) && run.delegatedTaskId !== undefined) {
       ids.add(run.delegatedTaskId);
@@ -829,7 +830,7 @@ function directAppOwnedChildTasks(
   returnedRunIds: ReadonlySet<RunId | null>,
 ): ReadonlyArray<OrchestrationV2Subagent> {
   if (
-    target.thread.lineage.parentThreadId !== parent.thread.id ||
+    displayParentThreadId(target.thread) !== parent.thread.id ||
     target.thread.lineage.relationshipToParent !== "subagent"
   ) {
     return [];
@@ -842,11 +843,10 @@ function directAppOwnedChildTasks(
         (target.thread.forkedFrom?.type === "node" ? target.thread.forkedFrom.nodeId : undefined) &&
       task.childThreadId === target.thread.id,
   );
-  const taskIds = new Set(
-    target.runs
-      .filter((run) => returnedRunIds.has(run.id))
-      .map((run) => run.delegatedTaskId ?? original?.id),
-  );
+  const returnedRuns = target.runs.filter((run) => returnedRunIds.has(run.id));
+  const taskIds = new Set(returnedRuns.map((run) => run.delegatedTaskId ?? original?.id));
+  // A moved child's runs name its former owner's task, or none; its owner holds the anchor.
+  if (returnedRuns.length > 0) taskIds.add(target.thread.ownership?.anchorTaskId);
   return parent.subagents.filter(
     (task) =>
       taskIds.has(task.id) &&
@@ -872,6 +872,18 @@ function taskResultTransfer(
       .map((run) => run.id),
   );
   if (originalRun !== undefined) resultRunIds.add(originalRun.id);
+  // A moved child's result can come from a run that names its former owner's task.
+  const ownResult =
+    task.resultRunId === undefined
+      ? undefined
+      : child.contextTransfers.find(
+          (transfer) =>
+            transfer.type === "subagent_result" &&
+            transfer.sourceThreadId === task.childThreadId &&
+            transfer.targetThreadId === parentThreadId &&
+            transfer.sourcePoint.runId === task.resultRunId,
+        );
+  if (ownResult !== undefined) return ownResult;
   return child.contextTransfers.find(
     (transfer) =>
       transfer.type === "subagent_result" &&
@@ -2059,7 +2071,7 @@ const make = Effect.gen(function* () {
     // Acknowledging a caller's child-task result matches it against every run and transfer.
     if (
       parent !== undefined &&
-      shell.lineage.parentThreadId === parent.thread.id &&
+      displayParentThreadId(shell) === parent.thread.id &&
       shell.lineage.relationshipToParent === "subagent"
     ) {
       const target = yield* threadManagement

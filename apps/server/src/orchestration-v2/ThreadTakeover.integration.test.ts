@@ -6908,6 +6908,90 @@ it.layer(layerMcpTest)("delegated child handoff over MCP", (it) => {
   );
 });
 
+/** `replyOnChild` plus the timeline entry that shows the reply to a reader of C's thread. */
+const showReplyOnChild = (child: ThreadId, text: string) =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const runId = yield* replyOnChild(child, text);
+    const now = yield* DateTime.now;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`reply-item:${runId}`),
+          type: "turn-item.updated",
+          threadId: child,
+          runId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`reply-item:${runId}`),
+            threadId: child,
+            runId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1_000,
+            type: "assistant_message",
+            messageId: MessageId.make(`reply:${runId}`),
+            status: "completed",
+            title: null,
+            text,
+            streaming: false,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        },
+      ],
+    });
+  });
+
+/** The state of the notice about C's result on `holder`, after `reader` read C's thread. */
+const deliveryAfterRead = (reader: ThreadId, holder: ThreadId, child: ThreadId, runId: RunId) =>
+  Effect.gen(function* () {
+    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    yield* service.readThread(parentScope(reader), { threadId: child });
+    const task = yield* recordedTask(holder, child, runId);
+    assert.isDefined(task, "the successor records the child's result");
+    return task?.completionDelivery?.state;
+  });
+
+it.layer(layerMcpTest)("reading a moved child's result", (it) => {
+  it.effect(
+    "a result that arrived after the takeover is acknowledged by the new owner's read",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* setup("read-moved-live");
+        yield* takeover(s.predecessor, s.successor);
+        yield* showReplyOnChild(s.child, "found the cause");
+        const runId = yield* finishChild(s.child);
+        assert.notEqual(
+          yield* deliveryAfterRead(s.predecessor, s.successor, s.child, runId),
+          "acknowledged",
+          "a former owner's read acknowledges nothing for the new one",
+        );
+        assert.equal(
+          yield* deliveryAfterRead(s.successor, s.successor, s.child, runId),
+          "acknowledged",
+        );
+      }),
+  );
+
+  it.effect("a result that waited on the predecessor is acknowledged by the new owner's read", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("read-moved-finished", { completionWake: "settled_only" });
+      yield* showReplyOnChild(s.child, "found the cause");
+      const runId = yield* finishChild(s.child);
+      yield* takeover(s.predecessor, s.successor);
+      assert.equal(
+        yield* deliveryAfterRead(s.successor, s.successor, s.child, runId),
+        "acknowledged",
+      );
+    }),
+  );
+});
+
 /**
  * Holds the old child's result finalization before it takes the parent's lock, starts the parent's
  * wait and ends the old child. Returns once the wait saw the child settle (the gate's probe) or,
