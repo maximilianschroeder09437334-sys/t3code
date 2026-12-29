@@ -185,15 +185,22 @@ const POWERSHELL_ASSIGNMENT = /^[\s(]*\$[\w:]+\s*\+?=\s*/;
 const QUOTED_VALUE = /^[\s(@]*['"]/;
 /** Where a part's first word is quoted, up to that word: `'npm test'`, `& "C:/Program Files/x.exe"`. */
 const QUOTED_START = /^[\s(]*(?:[&.]\s*)?(?=['"])/;
-const PROGRAM_FILE = /\.(?:exe|cmd|bat|com|ps1)$/i;
+/**
+ * One full path to a program and nothing after it, which only `cmd /c "C:/Program Files/npm.cmd" test`
+ * takes as one word. A second drive, an option or an earlier program makes it a command line.
+ */
+const PROGRAM_PATH =
+  /^(?:[a-z]:|[\\/]|%[^%]+%)[\\/](?:(?!\s[-/]|\.(?:exe|cmd|bat|com|ps1)\s)[^:])*\.(?:exe|cmd|bat|com|ps1)$/i;
+const CMD_RUNS = /\/c\s+$/i;
 
 /** Quoted paths with spaces as the one word they are: `"C:/Program Files (x86)/npm.cmd"` is `npm.cmd`. */
 const withPathsAsWords = (part: string) =>
   part.replace(/"[^"]*"|'[^']*'/g, (all: string, at: number, whole: string) => {
     const text = all.slice(1, -1).trim();
     if (!/\s/.test(text) || !/[\\/]/.test(text)) return all;
-    // After `-c` or `/c` it is a command line, unless it only names a program.
-    if (!PROGRAM_FILE.test(text) && COMMAND_OPTION.test(whole.slice(Math.max(0, at - 20), at)))
+    const before = whole.slice(Math.max(0, at - 20), at);
+    // After `-c` or `/c` it is a command line, unless cmd gets only the path of a program.
+    if (COMMAND_OPTION.test(before) && !(CMD_RUNS.test(before) && PROGRAM_PATH.test(text)))
       return all;
     return text
       .split(/[\\/]/)
