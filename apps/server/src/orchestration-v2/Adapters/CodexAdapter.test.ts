@@ -44,6 +44,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
@@ -2581,6 +2582,48 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
         refuseCommand: () => Effect.succeed(null),
         refuseLaunch: () => Effect.succeed(null),
       }),
+      Effect.scoped,
+      Effect.provide(layerAdapterTest),
+    );
+  });
+
+  it.effect.each([
+    { list: "never answers", response: undefined },
+    { list: "lacks T3's hook", response: { data: [] } },
+  ])("starts a thread without the game rule when the hook list $list", ({ list, response }) => {
+    const warnings: Array<string> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(String(Array.isArray(message) ? message[0] : message));
+    });
+    return Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>();
+      const opening = yield* openCodexHarness({
+        scenario: `command-hook-${response === undefined ? "hangs" : "missing"}`,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method !== "hooks/list"
+              ? fallback()
+              : response === undefined
+                ? Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))
+                : Deferred.succeed(asked, undefined).pipe(Effect.as(response)),
+        },
+      }).pipe(Effect.forkScoped);
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("5 seconds");
+      const { controller } = yield* Fiber.join(opening);
+      const start = controller.requests().find((request) => request.method === "thread/start");
+      assert.isDefined(start, list);
+      assert.notProperty((start!.params as { readonly config: object }).config, "hooks.state");
+      assert.lengthOf(
+        warnings.filter((warning) => warning.includes("without the game rule")),
+        1,
+      );
+    }).pipe(
+      Effect.updateService(AgentRules, (rules) => ({
+        ...rules,
+        gameRuleEnabled: Effect.succeed(true),
+      })),
+      Effect.provide(Logger.layer([logger])),
       Effect.scoped,
       Effect.provide(layerAdapterTest),
     );

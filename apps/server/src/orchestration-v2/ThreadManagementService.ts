@@ -92,6 +92,8 @@ import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
+import { isAgentWritten, refuseAgentMessage } from "./agentRuleMessages.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
@@ -422,6 +424,19 @@ export class ThreadManagementProviderInstanceDisabledError extends Schema.Tagged
   }
 }
 
+/** The agent rules keep this agent's message from the thread's model. */
+export class ThreadManagementAgentRuleRefusedError extends Schema.TaggedError<ThreadManagementAgentRuleRefusedError>()(
+  "ThreadManagementAgentRuleRefusedError",
+  {
+    threadId: ThreadId,
+    refusal: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.refusal;
+  }
+}
+
 export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<ThreadManagementBackgroundWaitError>()(
   "ThreadManagementBackgroundWaitError",
   {
@@ -465,6 +480,7 @@ export const ThreadManagementError = Schema.Union([
   ThreadManagementDurableRunProjectionError,
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementWorktreeRestoreError,
+  ThreadManagementAgentRuleRefusedError,
 ]);
 export type ThreadManagementError = typeof ThreadManagementError.Type;
 
@@ -759,6 +775,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
+  const agentRules = yield* AgentRules;
 
   const assertProviderInstanceEnabled: ThreadManagementServiceShape["assertProviderInstanceEnabled"] =
     (input) =>
@@ -1176,6 +1193,33 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         mode: "steer",
       });
+    }
+    // Refused here, the sender hears it at once, and a steer never reaches the running turn.
+    if (isAgentWritten(input)) {
+      const selection =
+        input.modelSelection ??
+        (startsNewTurn ? undefined : steerableRun?.modelSelection) ??
+        target.thread.modelSelection;
+      const driver = yield* serverSettings.getSettings.pipe(
+        Effect.map(({ providerInstances }) => providerInstances[selection.instanceId]?.driver),
+        Effect.orElseSucceed(() => undefined),
+      );
+      const refusal = yield* refuseAgentMessage({
+        rules: agentRules,
+        target: {
+          instanceId: selection.instanceId,
+          driver,
+          model: selection.model,
+        },
+        text: input.text,
+        threadId: input.threadId,
+        getThreadRecords: orchestrator.getThreadRecords,
+      });
+      if (refusal !== null)
+        return yield* new ThreadManagementAgentRuleRefusedError({
+          threadId: input.threadId,
+          refusal,
+        });
     }
     const schemaProblem =
       input.outputSchema === undefined ? null : outputRequestProblem(input.outputSchema, input);

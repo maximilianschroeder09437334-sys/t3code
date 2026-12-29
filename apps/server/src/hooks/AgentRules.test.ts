@@ -2,9 +2,11 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
@@ -23,6 +25,7 @@ const game: Rules.GameRule = {
     cargo: "^(build|test|check|clippy|run|bench|b|t)$",
     dotnet: "^(build|test|publish|run)$",
     cmake: "^--build$",
+    vp: "^(test|build|check|lint|dev|pack|run|install)$",
   },
   scripts:
     "^(test|tests|build|typecheck|type-check|lint|e2e|check|package|dist|dev|start|preview|install|i|ci|add|update)(:|-|$)",
@@ -69,6 +72,22 @@ const HEAVY = [
   "bash <<'EOF'\nnpm test\nEOF",
   "cat > n.md <<'EOF'\nhi\nEOF\nnpm test",
   'echo "a|b" && npm test',
+  "python -m pytest -c pytest.ini",
+  "python -W ignore -m pytest",
+  "cmd /c npm test",
+  'cmd //c "npm test"',
+  "cmd.exe /d /s /c npm test",
+  "pnpm -w test",
+  "npm -w web test",
+  "yarn workspace web test",
+  "vp test run src/a.test.ts",
+  "../../node_modules/.bin/vp test run a.test.ts",
+  "$result = npm test",
+  "$result=npm test",
+  "$out = & npx vitest run",
+  "timeout -k 5 600 npm test",
+  'powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "npm test"',
+  'git commit -m "$(npm test)"',
 ];
 const LIGHT = [
   "git status",
@@ -90,6 +109,15 @@ const LIGHT = [
   'git commit -m "Fix guard\nnpm test is green"',
   "cat > n.md <<'EOF'\nRun:\nnpm test\nEOF",
   "python - <<'EOF'\npytest = 1\nEOF",
+  "rg -F '$(npm test)'",
+  'rg -F "\\$(npm test)" docs',
+  "vp fmt src/hooks/AgentRules.ts",
+  "../../node_modules/.bin/vp fmt a.ts",
+  "$text = Get-Content test.md",
+  "python show.py -c test",
+  "cat <<<'npm test'",
+  "npm -w test view vitest",
+  "cat > a.md <<'A'\nnpm test\nA\ncat > b.md <<'B'\nnpm run build\nB",
   "",
 ];
 
@@ -98,6 +126,19 @@ describe("heavy commands", () => {
     assert.isTrue(Rules.isHeavyCommand(command, game));
   });
   it.each(LIGHT)("leaves %s alone", (command) => {
+    assert.isFalse(Rules.isHeavyCommand(command, game));
+  });
+  it.each([
+    ["quotes", '"x" '.repeat(50_000)],
+    ["quotes under the length limit", '"x" '.repeat(12_400)],
+    ["shell quotes", 'sh -c "" '.repeat(5_500)],
+    ["shell names", `${"sh ".repeat(8_000)}${'""'.repeat(12_000)}`],
+    ["open heredocs", "<<a\n".repeat(12_400)],
+    ["closed heredocs", "<<a\na\n".repeat(8_000)],
+    ["one long line", "node ".repeat(9_900)],
+    ["spaces", `a${" ".repeat(49_000)}b`],
+  ])("reads through a long command of %s", (_name, command) => {
+    // Work that grows with the square of the length would run into the project's timeout.
     assert.isFalse(Rules.isHeavyCommand(command, game));
   });
   it("refuses only during a game and without the user's word", () => {
@@ -183,6 +224,7 @@ describe("rules file", () => {
       assert.isNotNull(yield* rules.refuseLaunch(neon));
       assert.isNull(yield* rules.refuseCommand("npm test"));
       yield* fileSystem.writeFileString(heartbeatFile, "active|2|rustclient");
+      yield* TestClock.adjust("2 seconds");
       assert.include(yield* rules.refuseCommand("npm test"), "rustclient");
       assert.isNull(yield* rules.refuseCommand("git status"));
 
@@ -197,6 +239,50 @@ describe("rules file", () => {
       yield* TestClock.adjust("2 seconds");
       assert.isFalse(yield* rules.gameRuleEnabled);
       assert.isNull(yield* rules.refuseCommand("npm test"));
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("lets work run when a file never answers", () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const real = yield* FileSystem.FileSystem;
+      const stuck = yield* Ref.make("rules");
+      const rulesText = JSON.stringify({
+        game: { ...game, heartbeatFile: "heartbeat", watchStateFile: "watch" },
+        planner,
+      });
+      const rules = yield* Rules.make.pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...real,
+          readFileString: (file: string) =>
+            Effect.flatMap(Ref.get(stuck), (which) => {
+              const isRules = file.startsWith(stateDir);
+              if (which === "defect") return Effect.die("broken");
+              if (which === "rules" ? isRules : !isRules) return Effect.never;
+              return Effect.succeed(isRules ? rulesText : "");
+            }),
+        }),
+      );
+      const settles = Effect.fnUntraced(function* <A>(effect: Effect.Effect<A>) {
+        const fiber = yield* Effect.forkChild(effect);
+        yield* TestClock.adjust("1 second");
+        assert.isDefined(fiber.pollUnsafe());
+        const value = yield* Fiber.join(fiber);
+        yield* TestClock.adjust("2 seconds");
+        return value;
+      });
+      const neon = { instanceId: "antigravity", model: "gemini-4-neon", texts: ["build it"] };
+
+      assert.isFalse(yield* settles(rules.gameRuleEnabled));
+      assert.isNull(yield* settles(rules.refuseCommand("npm test")));
+      assert.isNull(yield* settles(rules.refuseLaunch(neon)));
+      yield* Ref.set(stuck, "state files");
+      assert.isTrue(yield* settles(rules.gameRuleEnabled));
+      assert.isNull(yield* settles(rules.refuseCommand("npm test")));
+      yield* Ref.set(stuck, "defect");
+      assert.isFalse(yield* settles(rules.gameRuleEnabled));
+      assert.isNull(yield* settles(rules.refuseCommand("npm test")));
+      assert.isNull(yield* settles(rules.refuseLaunch(neon)));
     }).pipe(Effect.provide(layerTest)),
   );
 });

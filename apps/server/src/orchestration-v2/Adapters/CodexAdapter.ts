@@ -622,6 +622,7 @@ function codexMcpToolOutput(
 const MCP_APP_CAPTURE_TIMEOUT = "20 seconds";
 // Session setup and turn start requests answer promptly; silence this long means a wedged app-server.
 const CODEX_APP_SERVER_REQUEST_DEADLINE = "2 minutes";
+const CODEX_HOOKS_LIST_DEADLINE = "5 seconds";
 
 class CodexAppServerUnresponsiveError extends Schema.TaggedError<CodexAppServerUnresponsiveError>()(
   "CodexAppServerUnresponsiveError",
@@ -2785,20 +2786,37 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ),
             withAppServerDeadline("config/read"),
           );
+        let warnedWithoutCommandHook = false;
+        const withoutCommandHook = (reason: string, cause?: unknown) =>
+          Effect.suspend(() => {
+            if (warnedWithoutCommandHook) return Effect.succeed<CodexCommandHookTrust>({});
+            warnedWithoutCommandHook = true;
+            return Effect.logWarning(`Codex commands run without the game rule: ${reason}.`, {
+              cause,
+            }).pipe(Effect.as<CodexCommandHookTrust>({}));
+          });
+        // Losing the rule is better than losing the app-server, so an unanswered list only times out.
+        const readCommandHooks = Effect.suspend(() => {
+          const cwd = input.runtimePolicy.cwd;
+          return client.request("hooks/list", cwd == null ? {} : { cwds: [cwd] });
+        }).pipe(
+          Effect.timeout(CODEX_HOOKS_LIST_DEADLINE),
+          Effect.map(codexCommandHookTrust),
+          Effect.filterOrElse(
+            (trust) => Object.keys(trust).length > 0,
+            () =>
+              withoutCommandHook(
+                "T3's hook is missing. A hooks setting in the launch options replaces it, and Codex before 0.179 has none",
+              ),
+          ),
+        );
         const readCommandHookTrust = Effect.gen(function* () {
           if (!(yield* agentRules.gameRuleEnabled)) return {};
           yield* ensureInitialized;
-          const cwd = input.runtimePolicy.cwd;
-          return yield* client
-            .request("hooks/list", cwd == null ? {} : { cwds: [cwd] })
-            .pipe(Effect.map(codexCommandHookTrust));
+          return yield* readCommandHooks;
         }).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Codex commands run without the game rule: hooks/list failed.", {
-              cause,
-            }).pipe(Effect.as({} satisfies CodexCommandHookTrust)),
-          ),
-          withAppServerDeadline("hooks/list"),
+          Effect.catch((cause) => withoutCommandHook("hooks/list failed", cause)),
+          withAppServerDeadline("initialize"),
         );
         const now = yield* DateTime.now;
         const session = providerSession({

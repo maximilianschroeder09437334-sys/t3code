@@ -15,6 +15,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as DateTime from "effect/DateTime";
@@ -238,6 +239,138 @@ it.effect(
   },
 );
 
+/** Stands in for a provider that has taken the thread's first turn. */
+const markFirstRunRunning = Effect.fn("test.markFirstRunRunning")(function* (threadId: ThreadId) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const projection = yield* orchestrator.getThreadProjection(threadId);
+  const run = projection.runs[0]!;
+  const now = yield* DateTime.now;
+  const providerThreadId = run.providerThreadId ?? ProviderThreadId.make(`${threadId}:pt`);
+  yield* eventSink.write({
+    events: [
+      {
+        id: EventId.make(`${threadId}:run-running`),
+        type: "run.updated",
+        threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: { ...run, status: "running", startedAt: now },
+      },
+      {
+        id: EventId.make(`${threadId}:turn-running`),
+        type: "provider-turn.updated",
+        threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: {
+          id: ProviderTurnId.make(`${threadId}:turn`),
+          providerThreadId,
+          nodeId: run.rootNodeId!,
+          runAttemptId: run.activeAttemptId,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "running",
+          startedAt: now,
+          completedAt: null,
+        },
+      },
+    ],
+  });
+});
+
+it.effect("sendToThread refuses an agent's message the agent rules keep from the model", () => {
+  const projectId = ProjectId.make("project:agent-rules");
+  const line = "PLANS ONLY";
+  const layer = makeLayer().pipe(
+    Layer.provide(
+      Layer.succeed(AgentRules, {
+        gameRuleEnabled: Effect.succeed(false),
+        refuseCommand: () => Effect.succeed(null),
+        refuseLaunch: ({ texts }) =>
+          Effect.succeed(texts.some((text) => text?.includes(line)) ? null : "add the line"),
+      }),
+    ),
+  );
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const agent = { createdBy: "agent", creationSource: "mcp" } as const;
+    let sends = 0;
+    const send = (
+      threadId: ThreadId,
+      text: string,
+      from: Pick<Parameters<typeof threads.sendToThread>[0], "createdBy" | "creationSource">,
+      mode: "auto" | "queue" | "steer" = "auto",
+    ) => {
+      sends += 1;
+      return Effect.result(
+        threads.sendToThread({
+          projectId,
+          threadId,
+          commandId: CommandId.make(`${threadId}:send:${sends}`),
+          messageId: MessageId.make(`${threadId}:send:${sends}`),
+          text,
+          attachments: [],
+          mode,
+          ...from,
+        }),
+      );
+    };
+    const refused = (result: Effect.Success<ReturnType<typeof send>>) =>
+      result._tag === "Failure" &&
+      result.failure._tag === "ThreadManagementAgentRuleRefusedError" &&
+      result.failure.message === "add the line";
+
+    // The person started this thread and its turn is running, so a send would steer it.
+    const startThread = Effect.fnUntraced(function* (name: string, first: string) {
+      const threadId = ThreadId.make(`thread:agent-rules:${name}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId,
+        title: name,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${threadId}:first`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:first`),
+        text: first,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* markFirstRunRunning(threadId);
+      return threadId;
+    });
+
+    const plain = yield* startThread("plain", "hello");
+    for (const mode of ["auto", "queue", "steer"] as const)
+      expect(refused(yield* send(plain, "build it", agent, mode))).toBe(true);
+    expect((yield* orchestrator.getThreadProjection(plain)).messages).toHaveLength(1);
+    expect((yield* send(plain, `${line}: plan it`, agent))._tag).toBe("Success");
+    expect(
+      (yield* send(plain, "handoff notice", { ...agent, creationSource: "server" }))._tag,
+    ).toBe("Success");
+    expect(
+      (yield* send(plain, "build it", { createdBy: "user", creationSource: "web" }))._tag,
+    ).toBe("Success");
+
+    const planning = yield* startThread("planning", `${line}: plan it`);
+    expect((yield* send(planning, "and part two", agent))._tag).toBe("Success");
+  }).pipe(Effect.provide(layer));
+});
+
 it.effect.each([
   { label: "fails a send that starts a turn", running: false },
   { label: "still steers a running turn", running: true },
@@ -264,7 +397,6 @@ it.effect.each([
 
   return Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const eventSink = yield* EventSink.EventSinkV2;
     const threads = yield* ThreadManagementService.ThreadManagementService;
 
     yield* orchestrator.dispatch({
@@ -294,40 +426,7 @@ it.effect.each([
         createdBy: "user",
         creationSource: "web",
       });
-      const projection = yield* orchestrator.getThreadProjection(threadId);
-      const run = projection.runs[0]!;
-      const now = yield* DateTime.now;
-      const providerThreadId = run.providerThreadId ?? ProviderThreadId.make(`${threadId}:pt`);
-      yield* eventSink.write({
-        events: [
-          {
-            id: EventId.make(`${threadId}:run-running`),
-            type: "run.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: { ...run, status: "running", startedAt: now },
-          },
-          {
-            id: EventId.make(`${threadId}:turn-running`),
-            type: "provider-turn.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: {
-              id: ProviderTurnId.make(`${threadId}:turn`),
-              providerThreadId,
-              nodeId: run.rootNodeId!,
-              runAttemptId: run.activeAttemptId,
-              nativeTurnRef: null,
-              ordinal: 1,
-              status: "running",
-              startedAt: now,
-              completedAt: null,
-            },
-          },
-        ],
-      });
+      yield* markFirstRunRunning(threadId);
     }
 
     const result = yield* Effect.result(

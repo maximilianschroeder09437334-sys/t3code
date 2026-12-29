@@ -16,6 +16,7 @@ import { type AgentLaunch, AgentRules } from "@t3tools/provider-core/server/Agen
 import * as ServerConfig from "../config.ts";
 
 export const AGENT_RULES_FILE = "agent-rules.json";
+const FILE_READ_DEADLINE = Duration.seconds(1);
 
 const GameRule = Schema.Struct({
   enabled: Schema.Boolean,
@@ -58,19 +59,13 @@ const WatchState = Schema.Struct({
 const decodeWatchState = Schema.decodeUnknownOption(Schema.fromJsonString(WatchState));
 
 const PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun"];
-const MANAGER_VALUE_FLAGS = [
-  "-C",
-  "--prefix",
-  "--dir",
-  "--cwd",
-  "--filter",
-  "-F",
-  "-w",
-  "--workspace",
-];
-/** Programs that only run the program named after them. */
+const MANAGER_VALUE_FLAGS = ["-C", "--prefix", "--dir", "--cwd", "--filter", "-F", "--workspace"];
+const PYTHON = /^(python[\d.]*w?|py)$/;
+/** Programs that only run the program named after them, and the values of their own options. */
 const WRAPPER =
-  /^(python[\d.]*w?|py|node|npx|bunx|bash|sh|powershell|pwsh|cmd|nohup|time|exec|start|env|call|quiet|\/c)$/;
+  /^(python[\d.]*w?|py|node|npx|bunx|bash|sh|powershell|pwsh|cmd|nohup|time|timeout|exec|start|env|call|quiet|bypass|hidden|\d+(\.\d+)?[smhd]?)$/;
+/** `cmd /c`, which Git Bash also takes as `cmd //c`. */
+const CMD_OPTION = /^\/{1,2}[a-z]$/i;
 
 const programName = (word: string) =>
   (word.replace(/\\/g, "/").split("/").pop() ?? "")
@@ -79,14 +74,27 @@ const programName = (word: string) =>
 
 function startsWork(words: ReadonlyArray<string>, rule: GameRule): boolean {
   let index = 0;
+  let python = false;
   while (index < words.length) {
     const word = words[index]!;
-    const name = programName(word);
-    const rest = words.slice(index + 1);
-    if (!word || word === "&" || /^\$?[\w:]+=/.test(word) || word.startsWith("-")) {
+    // `python -c` runs the code given; the same letters after its script belong to the script.
+    if (python && word === "-c") return false;
+    if (python && (word === "-W" || word === "-X")) {
+      index += 2;
+      continue;
+    }
+    if (
+      !word ||
+      word === "&" ||
+      /^\w+=/.test(word) ||
+      word.startsWith("-") ||
+      CMD_OPTION.test(word)
+    ) {
       index += 1;
       continue;
     }
+    const name = programName(word);
+    const rest = words.slice(index + 1);
     if (rule.programs.includes(name))
       return !rest.some((next) => /^(--version|--help|-h)$/.test(next));
     if (/^test_\w+$/.test(name) && /\.py$/i.test(word)) return index > 0;
@@ -97,45 +105,81 @@ function startsWork(words: ReadonlyArray<string>, rule: GameRule): boolean {
     if (PACKAGE_MANAGERS.includes(name)) {
       const args: Array<string> = [];
       for (let next = 0; next < rest.length; next += 1) {
-        if (MANAGER_VALUE_FLAGS.includes(rest[next]!)) next += 1;
+        // npm's `-w` names a workspace; pnpm's only means the root.
+        if (MANAGER_VALUE_FLAGS.includes(rest[next]!) || (name === "npm" && rest[next] === "-w"))
+          next += 1;
         else if (!rest[next]!.startsWith("-")) args.push(rest[next]!);
       }
+      if (name === "yarn" && args[0] === "workspace") args.splice(0, 2);
       if (["run", "run-script"].includes(args[0] ?? "")) args.shift();
       if (["exec", "x", "dlx"].includes(args[0] ?? "")) return startsWork(args.slice(1), rule);
       const script = args[0] ?? "";
       return new RegExp(rule.scripts).test(script) || rule.programs.includes(programName(script));
     }
     if (name === "node" && rest[0] === "--test") return true;
-    if (/^(python[\d.]*w?|py)$/.test(name) && rest.includes("-c")) return false;
-    if (name === "timeout" || (["uv", "poetry"].includes(name) && rest[0] === "run")) {
+    if (["uv", "poetry"].includes(name) && rest[0] === "run") {
       index += 2;
       continue;
     }
     if (!WRAPPER.test(name)) return false;
+    python = PYTHON.test(name);
     index += 1;
   }
   return false;
 }
 
+// This runs on the server's own thread, so its work stays bounded. No shell line comes near this
+// length; a longer text is a file being written, and it runs unchecked rather than stopping an agent.
+const MAX_COMMAND_LENGTH = 50_000;
+const MAX_WORDS = 200;
+const SHELL_LOOKBACK = 200;
+
 // Text a command only searches for, prints or writes is no command: heredoc bodies and separators
 // inside quotes are dropped, except when a shell runs that text (`bash <<EOF`, `powershell -Command "…"`).
-const SHELL = String.raw`(?:^|[\s/\\;&|(])(?:bash|sh|powershell|pwsh|cmd)(?:\.exe)?`;
-const SHELL_LINE = new RegExp(String.raw`${SHELL}\s[^;&|\n]*$`, "i");
-const SHELL_ARGUMENT = new RegExp(String.raw`${SHELL}\s[^;&|\n]*[-/](?:l?c|command)\s+$`, "i");
+const SHELL_LINE = /(?:^|[\s/\\;&|(])(?:bash|sh|powershell|pwsh|cmd)(?:\.exe)?\s[^;&|\n]*$/i;
+const COMMAND_OPTION = /[-/](?:l?c|command)\s+$/i;
+const HEREDOC = /(?<!<)<<-?[ \t]*(['"]?)(\w+)\1/;
+
+const runsInShell = (before: string) => SHELL_LINE.test(before.slice(-SHELL_LOOKBACK));
+
+function withoutHeredocs(command: string): string {
+  if (!command.includes("<<")) return command;
+  const lines = command.split("\n");
+  const trimmed = lines.map((line) => line.trim());
+  const lastLine = new Map(trimmed.map((line, index) => [line, index]));
+  const kept: Array<string> = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    const opener = HEREDOC.exec(line);
+    // Without its closing line it is no heredoc.
+    if (
+      opener === null ||
+      (lastLine.get(opener[2]!) ?? 0) <= index ||
+      runsInShell(line.slice(0, opener.index))
+    ) {
+      kept.push(line);
+      continue;
+    }
+    kept.push(line.replace(HEREDOC, " "));
+    index = trimmed.indexOf(opener[2]!, index + 1);
+  }
+  return kept.join("\n");
+}
 
 const withoutQuotedText = (command: string) =>
-  command
-    .replace(
-      /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)??[ \t]*\2(?=\s|$)/g,
-      (all: string, _quote: string, _tag: string, rest: string, at: number, whole: string) =>
-        SHELL_LINE.test(whole.slice(0, at)) ? all : `${rest}\n`,
-    )
-    .replace(/"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g, (all: string, at: number, whole: string) =>
-      SHELL_ARGUMENT.test(whole.slice(0, at)) ? all : all.replace(/[;|&\n]/g, " "),
-    );
+  withoutHeredocs(command).replace(
+    /"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g,
+    (all: string, at: number, whole: string) => {
+      const before = whole.slice(Math.max(0, at - SHELL_LOOKBACK), at);
+      if (COMMAND_OPTION.test(before.slice(-20)) && runsInShell(before)) return all;
+      // A shell still fills in `$(…)` between double quotes, never between single ones.
+      return all.replace(all.startsWith("'") ? /[;|&\n]|\$\(/g : /[;|&\n]|\\\$\(/g, " ");
+    },
+  );
 
 /** Whether a shell command starts tests, builds, installs, dev servers or video work. */
 export const isHeavyCommand = (command: string, rule: GameRule): boolean =>
+  command.length <= MAX_COMMAND_LENGTH &&
   withoutQuotedText(command)
     .split(/&&|\|\||[;|\n]|\$\(/)
     .some((part) =>
@@ -143,7 +187,9 @@ export const isHeavyCommand = (command: string, rule: GameRule): boolean =>
         part
           .replace(/["'`(){}]/g, " ")
           .trim()
-          .split(/\s+/),
+          // PowerShell keeps a program's output with `$x = program …`.
+          .replace(/^\$[\w:]+\s*\+?=\s*/, "")
+          .split(/\s+/, MAX_WORDS),
         rule,
       ),
     );
@@ -198,11 +244,16 @@ export const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const rulesFile = path.join(stateDir, AGENT_RULES_FILE);
 
+  // A read that hangs must not hold up a command, so it counts as a file with no news.
   const read = (file: string) =>
-    fileSystem.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
+    fileSystem.readFileString(file).pipe(
+      Effect.timeout(FILE_READ_DEADLINE),
+      Effect.orElseSucceed(() => ""),
+    );
 
-  // Agents fire commands in bursts; one read a second is enough for a file a person edits.
+  // Agents fire commands in bursts; one read a second is enough for files that change by the minute.
   const rules = yield* fileSystem.readFileString(rulesFile).pipe(
+    Effect.timeout(FILE_READ_DEADLINE),
     Effect.flatMap(decodeRules),
     Effect.catch((error) =>
       error._tag === "PlatformError" && error.reason._tag === "NotFound"
@@ -215,32 +266,43 @@ export const make = Effect.gen(function* () {
     Effect.cachedWithTTL(Duration.seconds(1)),
   );
 
-  const failOpen = (effect: Effect.Effect<string | null>) =>
-    effect.pipe(
-      Effect.catchDefect((defect) =>
-        Effect.logWarning("Agent rule check failed; the work runs.", { defect }).pipe(
-          Effect.as(null),
-        ),
-      ),
+  const gameNow = yield* Effect.gen(function* () {
+    const rule = (yield* rules).game;
+    if (rule === undefined || !rule.enabled) return null;
+    const [heartbeat, watchState] = yield* Effect.all(
+      [read(rule.heartbeatFile), read(rule.watchStateFile)],
+      { concurrency: "unbounded" },
     );
+    const nowSeconds = DateTime.toEpochMillis(yield* DateTime.now) / 1000;
+    return { rule, game: runningGame({ heartbeat, watchState }, rule.freshSeconds, nowSeconds) };
+  }).pipe(Effect.cachedWithTTL(Duration.seconds(1)));
+
+  const failOpen =
+    <A>(otherwise: A) =>
+    (effect: Effect.Effect<A>) =>
+      effect.pipe(
+        Effect.catchDefect((defect) =>
+          Effect.logWarning("Agent rule check failed; the work runs.", { defect }).pipe(
+            Effect.as(otherwise),
+          ),
+        ),
+      );
 
   return {
-    gameRuleEnabled: rules.pipe(Effect.map((value) => value.game?.enabled === true)),
+    gameRuleEnabled: rules.pipe(
+      Effect.map((value) => value.game?.enabled === true),
+      failOpen(false),
+    ),
     refuseCommand: Effect.fn("AgentRules.refuseCommand")(function* (command: string) {
-      const rule = (yield* rules).game;
-      if (rule === undefined || !rule.enabled) return null;
-      const heartbeat = yield* read(rule.heartbeatFile);
-      const watchState = yield* read(rule.watchStateFile);
-      const nowSeconds = DateTime.toEpochMillis(yield* DateTime.now) / 1000;
-      const game = runningGame({ heartbeat, watchState }, rule.freshSeconds, nowSeconds);
-      return gameRefusal(command, rule, game);
-    }, failOpen),
+      const now = yield* gameNow;
+      return now === null ? null : gameRefusal(command, now.rule, now.game);
+    }, failOpen<string | null>(null)),
     refuseLaunch: (launch: AgentLaunch) =>
       rules.pipe(
         Effect.map((value) =>
           value.planner === undefined ? null : plannerRefusal(launch, value.planner),
         ),
-        failOpen,
+        failOpen<string | null>(null),
       ),
   };
 });

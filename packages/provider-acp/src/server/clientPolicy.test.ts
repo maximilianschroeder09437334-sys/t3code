@@ -10,6 +10,7 @@ import * as NodePath from "node:path";
 import {
   acpClientExecuteDisposition,
   acpMcpToolApprovalElicitationDisposition,
+  acpPermissionCommand,
   acpPermissionDisposition,
   makeAcpClientPolicyGrants,
   type AcpRuntimePolicy,
@@ -29,6 +30,22 @@ function permissionRequest(
     },
   };
 }
+
+describe("acpPermissionCommand", () => {
+  it("reads the command under every name a provider gives it and skips blank ones", () => {
+    const read = (rawInput: unknown) => {
+      const request = permissionRequest("execute");
+      return acpPermissionCommand({ ...request, toolCall: { ...request.toolCall, rawInput } });
+    };
+    for (const field of ["CommandLine", "command_line", "commandLine", "command"])
+      assert.equal(read({ [field]: "npm test" }), "npm test");
+    assert.equal(read({ CommandLine: " ", command_line: "", command: "npm test" }), "npm test");
+    assert.equal(read({ command: ["npm", "test"] }), "npm test");
+    assert.isUndefined(read({ command: [] }));
+    assert.isUndefined(read({ path: "a.ts" }));
+    assert.isUndefined(read(undefined));
+  });
+});
 
 describe("acpPermissionDisposition", () => {
   const cwd = NodePath.resolve(process.cwd(), "acp-permission-workspace");
