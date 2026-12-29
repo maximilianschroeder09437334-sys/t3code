@@ -1418,6 +1418,7 @@ export const layer: Layer.Layer<
                 updatedAt: now,
                 completedAt: null,
                 type: "system_notice",
+                level: "info",
                 title: "Staged files",
                 message: "Installing staged files.",
               } satisfies OrchestrationV2TurnItem;

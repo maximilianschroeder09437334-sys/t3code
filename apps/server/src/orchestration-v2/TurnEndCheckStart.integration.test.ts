@@ -49,6 +49,7 @@ import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
+import { installationNoticeId } from "./runInterruptResult.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const instanceId = ProviderInstanceId.make("codex");
@@ -171,7 +172,12 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     readonly decided: Effect.Effect<void>;
     readonly ended: Effect.Effect<{ readonly status: string; readonly failure: string }>;
     readonly installed: Effect.Effect<string>;
-    readonly history: Effect.Effect<{ status: string; notices: string; stops: string[] }>;
+    readonly history: Effect.Effect<{
+      status: string;
+      notices: string;
+      stops: string[];
+      installing: ReadonlyArray<string | undefined>;
+    }>;
     readonly session: HookStagingManager.HookStageSession;
     readonly disk: typeof HookStagingManager.installFiles;
   }) => Effect.Effect<A, E, R>,
@@ -399,6 +405,13 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
         Effect.orDie,
         Effect.map(({ runs, turnItems }) => ({
           status: runs.find((run) => run.id === runId)!.status,
+          installing: turnItems.flatMap((item) =>
+            item.id === installationNoticeId(startedInput.attemptId) &&
+            item.type === "system_notice" &&
+            item.status === "running"
+              ? [item.level]
+              : [],
+          ),
           notices: turnItems
             .flatMap((item) => (item.type === "system_notice" ? [item.message] : []))
             .join("\n"),
@@ -552,6 +565,7 @@ describe("staged files and a Stop during the turn-end check", () => {
               assert.sameMembers(after.stops, ["run_interrupt_request", "run_interrupt_result"]);
               if (point !== "first hash") {
                 assert.equal(during.status, "running");
+                assert.deepEqual(during.installing, ["info"]);
                 if (point === "second rename") yield* sendNext;
                 yield* drain;
                 assert.deepEqual(interrupts, [{ turn: turnId, starts: 1 }]);
