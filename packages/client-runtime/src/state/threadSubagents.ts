@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import {
+  displayParentThreadId,
   isOrchestrationV2WorkActive,
   type EnvironmentId,
   type NodeId,
@@ -535,7 +536,7 @@ export function filterNonRolledBackSubagentShells(
     while (current !== undefined && !seen.has(current.id)) {
       if (rolledBackOnlyChildThreadIds.has(current.id)) return false;
       seen.add(current.id);
-      const parentId: ThreadId | null = current.lineage.parentThreadId;
+      const parentId: ThreadId | null = displayParentThreadId(current);
       current = parentId === null ? undefined : byId.get(parentId);
     }
     return true;
@@ -595,7 +596,7 @@ export function hasAnyThreadSubagents(input: {
     (shell) =>
       shell.id !== input.currentThreadId &&
       !rolledBackOnlyChildThreadIds.has(shell.id) &&
-      shell.lineage.parentThreadId === input.currentThreadId &&
+      displayParentThreadId(shell) === input.currentThreadId &&
       shell.lineage.relationshipToParent === "subagent" &&
       shell.lineage.sideChat !== true,
   );
@@ -696,7 +697,7 @@ export function deriveThreadSubagentsOverview(input: {
     ) {
       continue;
     }
-    const parentId = shell.lineage.parentThreadId;
+    const parentId = displayParentThreadId(shell);
     if (parentId === null || parentId === shell.id) continue;
     const list = childSubagentsByParentId.get(parentId);
     if (list) list.push(shell);
@@ -710,7 +711,7 @@ export function deriveThreadSubagentsOverview(input: {
     let current: OrchestrationV2ThreadShell | undefined = shell;
     while (current !== undefined && !activeSubtreeThreadIds.has(current.id)) {
       activeSubtreeThreadIds.add(current.id);
-      const parentId: ThreadId | null = current.lineage.parentThreadId;
+      const parentId: ThreadId | null = displayParentThreadId(current);
       if (parentId === null || parentId === input.currentThreadId) break;
       const parentShell = shellsById.get(parentId);
       if (parentShell === undefined) {

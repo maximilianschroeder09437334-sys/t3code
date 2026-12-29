@@ -1405,7 +1405,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       for (const thread of get(quietThreads)) {
         if (thread.lineage.relationshipToParent !== "subagent") continue;
         if (thread.lineage.sideChat === true) continue;
-        const parentId = thread.lineage.parentThreadId;
+        const parentId = displayParentThreadId(thread);
         if (parentId === null || parentId === thread.id) continue;
         const existing = next.get(parentId);
         if (existing) existing.push(thread);

@@ -326,6 +326,39 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  it("gives a moved subagent and its own subagents to the new owner", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const root = v2ThreadShell;
+    const successor = { ...root, id: ThreadId.make("successor") };
+    const moved = {
+      ...root,
+      id: ThreadId.make("moved"),
+      ownerThreadId: successor.id,
+      lineage: {
+        ...root.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    const { ownerThreadId: _owner, ...unowned } = moved;
+    const grandchild = {
+      ...unowned,
+      id: ThreadId.make("grandchild"),
+      lineage: { ...moved.lineage, parentThreadId: moved.id },
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, successor, moved, grandchild],
+    });
+    const listed = (threadId: ThreadId) =>
+      registry
+        .get(threads.descendantSubagentsAtom({ environmentId, threadId }))
+        .map((thread) => thread.id);
+    expect(listed(successor.id)).toEqual([moved.id, grandchild.id]);
+    expect(listed(root.id)).toEqual([]);
+    registry.dispose();
+  });
+
   it("flags a live subagent question once its coordinator stops without answering", () => {
     const { registry, threads, snapshotAtom } = makeHarness();
     const root = {
