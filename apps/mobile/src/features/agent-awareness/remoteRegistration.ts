@@ -444,7 +444,10 @@ const registerDeviceWithRelay = Effect.fn("remoteRegistration.registerDeviceWith
     persisted.signature === signature &&
     !needsAndroidReplay
   ) {
-    setRegistrationStatus("registered", Boolean(payload.pushToken));
+    setRegistrationStatus(
+      "registered",
+      Boolean(payload.pushToken) && payload.preferences.notificationsEnabled,
+    );
     return;
   }
 
@@ -474,7 +477,10 @@ const registerDeviceWithRelay = Effect.fn("remoteRegistration.registerDeviceWith
     return;
   }
   if (body.platform === "android") androidDeviceReplayedAt = yield* Clock.currentTimeMillis;
-  setRegistrationStatus("registered", Boolean(payload.pushToken));
+  setRegistrationStatus(
+    "registered",
+    Boolean(payload.pushToken) && payload.preferences.notificationsEnabled,
+  );
   yield* storage.saveAgentAwarenessRegistrationRecord({ identity, signature }).pipe(
     Effect.catch((error) =>
       Effect.sync(() => {

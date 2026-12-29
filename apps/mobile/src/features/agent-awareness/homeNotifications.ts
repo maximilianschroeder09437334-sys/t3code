@@ -10,7 +10,11 @@ import { hasDirectAndroidPush } from "./androidPushRegistration";
 import { agentAwarenessNotificationsReady } from "./remoteRegistration";
 import { notifyOnCompletionAtom } from "./notifyOnCompletion";
 import { agentNotificationThreadOnScreen } from "./notificationNavigation";
-import { createHomeNotificationTracker, scheduleHomeNotification } from "./homeNotificationState";
+import {
+  createHomeNotificationTracker,
+  relayCoversHomeAsk,
+  scheduleHomeNotification,
+} from "./homeNotificationState";
 
 function deepLink(thread: EnvironmentThreadShell): string {
   return `/threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.id)}`;
@@ -40,10 +44,10 @@ export function installHomeNotifications(registry: AtomRegistry.AtomRegistry): (
             }),
           () =>
             hasDirectAndroidPush(thread.environmentId) ||
-            (!event.followsRequest &&
-              agentAwarenessNotificationsReady() &&
+            (agentAwarenessNotificationsReady() &&
               registry.get(environmentServerConfigsAtom).get(thread.environmentId)?.environment
-                .capabilities.agentActivityPublishing === true),
+                .capabilities.agentActivityPublishing === true &&
+              relayCoversHomeAsk(thread, event, registry.get(notifyOnCompletionAtom))),
         ).catch(() => undefined);
       }
     },

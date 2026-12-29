@@ -717,6 +717,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
           preferences: { notificationsEnabled: false, liveActivitiesEnabled: true },
         });
         expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
+        expect(agentAwarenessNotificationsReady()).toBe(false);
 
         const listener = vi.mocked(Notifications.addPushTokenListener).mock.calls.at(-1)![0];
         listener({ type: "android", data: "rotated-fcm-token" });

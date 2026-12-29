@@ -1,10 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   classifyHomeThreadNotification,
   createHomeNotificationTracker,
+  relayCoversHomeAsk,
   isNewHomeNotificationEntry,
   scheduleHomeNotification,
 } from "./homeNotificationState";
@@ -62,7 +64,7 @@ it.each(requests)(
   "alerts once for %s across card changes and delivery modes",
   async (kind, key) => {
     const runtime = key.startsWith("request-");
-    for (const delivery of runtime ? ["local", "direct", "relay"] : ["local", "relay"]) {
+    for (const delivery of ["local", "direct", "relay"]) {
       const stacked = kind === "second" || kind === "approval";
       const storage = memoryStorage();
       let collect = createHomeNotificationTracker(storage);
@@ -86,7 +88,8 @@ it.each(requests)(
               return "scheduled";
             },
             () =>
-              delivery === "direct" || (delivery === "relay" && !event.followsRequest && runtime),
+              delivery === "direct" ||
+              (delivery === "relay" && relayCoversHomeAsk(card, event, false)),
           );
         }
       };
@@ -112,6 +115,31 @@ it.each(requests)(
     }
   },
 );
+
+it("relies on a Connect completion for a report only when the relay publishes it", () => {
+  const event = { kind: "needs", body: "Review", runId: "run" } as const;
+  const source = {
+    lineage: thread().lineage,
+    id: "thread",
+    modelSelection: { model: "test" },
+    status: "completed",
+    updatedAt: DateTime.makeUnsafe(0),
+    pendingRuntimeRequest: null,
+    latestRunHumanAuthored: true,
+  };
+  const card = (extra = {}) =>
+    thread({
+      homeAskKey: "run:abc",
+      source: { ...source, ...extra } as unknown as EnvironmentThreadShell["source"],
+    });
+  expect(relayCoversHomeAsk(card(), event, true)).toBe(true);
+  expect(relayCoversHomeAsk(card(), event, false)).toBe(false);
+  expect(relayCoversHomeAsk(card({ latestRunQuiet: true }), event, true)).toBe(false);
+  expect(
+    relayCoversHomeAsk(card({ pendingRuntimeRequest: { kind: "user_input" } }), event, true),
+  ).toBe(false);
+  expect(relayCoversHomeAsk({ ...card(), homeAskKey: "guest-1:abc" }, event, true)).toBe(false);
+});
 
 it.each(["guest-message:1", "request-handoff:2"])(
   "announces a report above an old survey, then %s, without repeating either card",

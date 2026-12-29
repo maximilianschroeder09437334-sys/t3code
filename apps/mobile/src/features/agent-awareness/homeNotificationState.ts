@@ -2,6 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { surveyRootRequestId } from "@t3tools/client-runtime/state/pending-user-input";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { workflowInlinePlain } from "@t3tools/client-runtime/workflows";
+import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 
 export type HomeNotificationEvent = {
   readonly kind: "needs" | "done";
@@ -17,6 +18,32 @@ function requestFromAskKey(key: string | null | undefined) {
   return end > "request-".length ? surveyRootRequestId(key.slice("request-".length, end)) : null;
 }
 
+// Connect alerts on entering a wait, not on changing the request within it. A report
+// can be covered by its completion alert, but a guest message has no relay phase.
+export function relayCoversHomeAsk(
+  thread: EnvironmentThreadShell,
+  event: HomeNotificationEvent,
+  notifyOnCompletion: boolean | null,
+): boolean {
+  if (event.requestId != null) return !event.followsRequest;
+  if (
+    notifyOnCompletion !== true ||
+    thread.homeAskKey == null ||
+    thread.homeAskKey.startsWith("guest-") ||
+    thread.pendingSubagentRequest != null ||
+    thread.source?.status !== "completed"
+  )
+    return false;
+  return (
+    projectThreadAwarenessV2({
+      notificationsOnly: true,
+      environmentId: thread.environmentId,
+      thread: thread.source,
+      project: { title: "" },
+    })?.phase === "completed"
+  );
+}
+
 /** Recheck after the OS permission lookup in case quiet mode changed during the request. */
 export async function scheduleHomeNotification(
   event: HomeNotificationEvent,
@@ -26,9 +53,7 @@ export async function scheduleHomeNotification(
   pushCoversRequest: () => boolean = () => false,
 ): Promise<void> {
   const allowed = () =>
-    event.kind === "needs"
-      ? event.requestId == null || !pushCoversRequest()
-      : notifyOnCompletion() === true;
+    event.kind === "needs" ? !pushCoversRequest() : notifyOnCompletion() === true;
   if (!allowed() || !(await getPermission()).granted || !allowed()) return;
   await schedule();
 }
