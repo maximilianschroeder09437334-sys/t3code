@@ -2014,6 +2014,87 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }).pipe(heldBack(true)),
   );
 
+  it.effect(
+    "declines commands of a child that only starts after its Stop found nothing running",
+    () =>
+      Effect.gen(function* () {
+        const gate = makeProviderReplayGate(["after", "end"]);
+        const { harness, thread } = yield* openResumed(
+          [
+            ...req("session.update", {
+              sessionID: SESSION,
+              permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+            }),
+            ...bgLaunch(CHILD).slice(0, -1),
+            ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+            ...interruptSeq(CHILD, false),
+            ...interruptSeq(SESSION),
+            execInt(),
+            ev("session.execution.started", { sessionID: CHILD }, "after"),
+            ev("permission.asked", { ...shellAsk, id: "per_late_start", sessionID: CHILD }),
+            ...permReply("per_late_start", CHILD, "reject"),
+            ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+          ],
+          { replayGate: gate },
+        );
+        const turn = yield* thread.startTurn("hi");
+        yield* harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.type === "command_execution",
+        );
+        yield* turn.interrupt({ requestRuntimeRestart: true });
+        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        gate.release("after");
+        assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+        gate.release("end");
+      }).pipe(heldBack(true)),
+  );
+
+  it.effect("keeps declining a stopped child that a new call only steers, until its run ends", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["after", "end"]);
+      const ask = (id: string) => ev("permission.asked", { ...shellAsk, id, sessionID: CHILD });
+      const { harness, thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          ...launchedAndRunning,
+          ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+          ...req("session.interrupt", { sessionID: CHILD }, { status: 500, body: {} }),
+          ...interruptSeq(SESSION),
+          execInt(),
+          ...req("session.update", { sessionID: CHILD, permissions: "<any>" }),
+          ...promptSeq(),
+          ev("session.execution.started", { sessionID: SESSION }, "after"),
+          // The turn start already wrote the child's rules.
+          ...callAgain().toSpliced(3, 2),
+          ask("per_steered"),
+          ...permReply("per_steered", CHILD, "reject"),
+          execOk(CHILD),
+          ...callAgain("call-third").toSpliced(3, 2),
+          execStart(CHILD),
+          ask("per_new_run"),
+          ...permReply("per_new_run", CHILD),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+        ],
+        { replayGate: gate },
+      );
+      const stopped = yield* thread.startTurn("hi");
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "command_execution",
+      );
+      yield* stopped.interrupt({ requestRuntimeRestart: true });
+      assert.equal((yield* stopped.awaitTerminal()).status, "interrupted");
+      yield* thread.startTurn("again");
+      gate.release("after");
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+      gate.release("end");
+    }).pipe(heldBack(true)),
+  );
+
   it.effect("ends a background child whose command T3 cannot answer after the parent's turn", () =>
     Effect.gen(function* () {
       const fail = { status: 500, body: { _tag: "UnknownError", message: "reply failed" } };

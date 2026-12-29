@@ -1089,8 +1089,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       return calls;
     };
 
-    /** Subagent sessions the user stopped but OpenCode did not confirm, until that run ends. */
+    /**
+     * Subagent sessions the user stopped but OpenCode did not confirm, until that run ends or new
+     * work reaches the idle session. The run may even start after the Stop.
+     */
     const unconfirmedStops = new Set<string>();
+
+    /** New work lifts a Stop, but not while the stopped run goes on: a prompt only steers it. */
+    const liftStop = (sessionId: string) => {
+      if (!busy.has(sessionId)) unconfirmedStops.delete(sessionId);
+    };
 
     /** Whether a Stop covers this session. Background children outlive their turn's own interrupt. */
     const isStopping = (state: ThreadState, sessionId: string) => {
@@ -2434,10 +2442,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       if (call.child !== undefined) return;
       const info = announced.get(childId);
       announced.delete(childId);
-      // A later call prompts a known child again: that is new work, not the stopped run.
-      if (info === undefined && !isStopping(call.state, call.state.sessionId)) {
-        unconfirmedStops.delete(childId);
-      }
+      // A later call prompts a known child again; an announced one is only now getting its name.
+      if (info === undefined && !isStopping(call.state, call.state.sessionId)) liftStop(childId);
       const now = yield* DateTime.now;
       const nodeId = idAllocator.derive.nodeFromProviderItem({
         driver,
@@ -4271,6 +4277,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         running.length === 0 &&
         background.length === 0 &&
         busy.size === 0 &&
+        unconfirmedStops.size === 0 &&
         !marked &&
         strays.size === 0
       ) {
@@ -4278,7 +4285,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       }
       const active = { ...(yield* client.session.active()) };
       for (const sessionId of busy) if (!(sessionId in active)) busy.delete(sessionId);
-      for (const id of unconfirmedStops) if (!(id in active)) unconfirmedStops.delete(id);
+      // Its start may have been missed; without it a new prompt would lift the Stop too early.
+      for (const id of unconfirmedStops) if (id in active) busy.add(id);
       for (const state of threads.values()) {
         if (state.unsettled && !(state.sessionId in active)) state.unsettledStarted = true;
       }
@@ -5315,19 +5323,17 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const stopChild = Effect.fnUntraced(function* (childId: string) {
         // Recorded first: the run's end may arrive before the reply and clears it.
         unconfirmedStops.add(childId);
-        const reached = yield* client.session
-          .interrupt({ sessionID: Session.ID.make(childId) })
-          .pipe(
-            Effect.catchTags({ SessionNotFoundError: () => Effect.void }),
-            Effect.timeout(INTERRUPT_TIMEOUT),
-            Effect.tapCause((cause) =>
-              Effect.logWarning("Could not stop an OpenCode subagent.", cause),
-            ),
-            Effect.exit,
-            Effect.map(Exit.isSuccess),
-          );
-        if (reached) unconfirmedStops.delete(childId);
-        else unreached.add(childId);
+        const reply = yield* client.session.interrupt({ sessionID: Session.ID.make(childId) }).pipe(
+          Effect.catchTags({ SessionNotFoundError: () => Effect.succeed({ interrupted: true }) }),
+          Effect.timeout(INTERRUPT_TIMEOUT),
+          Effect.tapCause((cause) =>
+            Effect.logWarning("Could not stop an OpenCode subagent.", cause),
+          ),
+          Effect.exit,
+        );
+        if (Exit.isFailure(reply)) unreached.add(childId);
+        // "Nothing was running" is no confirmation: a run on its way can still start.
+        else if (reply.value.interrupted) unconfirmedStops.delete(childId);
       });
       for (const [childId, caller] of children) {
         caller.stoppedChildren.add(childId);
@@ -5749,6 +5755,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                   state.unsettled = false;
                 }
               }
+              if (!stillStopping) liftStop(sessionId);
               const begin = beginTurn(state, turnInput, afterUnsettled);
               if (stillStopping) {
                 yield* begin;
