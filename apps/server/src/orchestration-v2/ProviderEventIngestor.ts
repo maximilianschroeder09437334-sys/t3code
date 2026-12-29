@@ -291,6 +291,8 @@ export interface ProviderEventIngestorV2Shape {
     readonly continueWork?: boolean;
     readonly repair?: HookDecision["repair"];
     readonly stageWorkspaceRoot?: string;
+    /** Shown in the thread although the run completed, such as for a check that was skipped. */
+    readonly notice?: string;
   }>;
 }
 
@@ -376,6 +378,7 @@ export const layer: Layer.Layer<
         readonly continueWork?: boolean;
         readonly repair?: HookDecision["repair"];
         readonly stageWorkspaceRoot?: string;
+        readonly notice?: string;
       }
     >();
     const turnHookLocks = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
@@ -395,6 +398,7 @@ export const layer: Layer.Layer<
         readonly continueWork?: boolean;
         readonly repair?: HookDecision["repair"];
         readonly stageWorkspaceRoot?: string;
+        readonly notice?: string;
       },
     ) => {
       completedTurnHookRuns.set(key, result);
@@ -1229,6 +1233,7 @@ export const layer: Layer.Layer<
           readonly action?: "install-staged-files";
           readonly continueWork?: boolean;
           readonly repair?: HookDecision["repair"];
+          readonly skippedChecks?: ReadonlyArray<string>;
         };
         const references = handoffThreadReferences(finalText);
         const handoffThreads = yield* readHandoffThreadStates(
@@ -1437,10 +1442,13 @@ export const layer: Layer.Layer<
             messages: ["The staged workspace could not be recovered; continuation was stopped."],
           });
         }
+        const skippedChecks = decision.skippedChecks ?? [];
+        const notice = skippedChecks.map(HookRegistry.skippedCheckMessage).join("\n");
         HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
         return rememberTurnHookResult(key, {
           allowed: true,
           messages: decision.messages,
+          ...(notice === "" ? {} : { notice }),
           ...(decision.continueWork || agentOwnedUserWait ? { continueWork: true } : {}),
           ...(stageWorkspaceRoot === undefined ? {} : { stageWorkspaceRoot }),
         });

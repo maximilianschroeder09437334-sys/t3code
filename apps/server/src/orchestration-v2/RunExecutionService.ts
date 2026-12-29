@@ -861,6 +861,8 @@ export const layer: Layer.Layer<
         readonly hookDenialMessages?: ReadonlyArray<string>;
         readonly repair?: HookDecision["repair"];
         readonly stageWorkspaceRoot?: string;
+        /** What the person must know about the turn-end checks of a run that completed. */
+        readonly hookNotice?: string;
         readonly completedAt?: DateTime.Utc;
         readonly failureItemPersisted: boolean;
         readonly refreshAfterTurn: Effect.Effect<void>;
@@ -1125,6 +1127,41 @@ export const layer: Layer.Layer<
                       type: "system_notice" as const,
                       level: "warning" as const,
                       message: input.terminal.reason,
+                    },
+                  },
+                ]
+              : []),
+            ...(input.terminal.status === "completed" && input.hookNotice !== undefined
+              ? [
+                  {
+                    id: yield* allocateEventId(),
+                    type: "turn-item.updated" as const,
+                    threadId: input.run.threadId,
+                    runId: input.run.id,
+                    nodeId: input.rootNode.id,
+                    providerInstanceId: input.run.providerInstanceId,
+                    occurredAt: completedAt,
+                    payload: {
+                      id: idAllocator.derive.runSignalTurnItem({
+                        runId: input.run.id,
+                        signal: "hook-check-skipped",
+                      }),
+                      threadId: input.run.threadId,
+                      runId: input.run.id,
+                      nodeId: input.rootNode.id,
+                      providerThreadId: input.providerThread.id,
+                      providerTurnId: input.rootNode.providerTurnId,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: input.run.ordinal * 100 + 98,
+                      status: "completed" as const,
+                      title: "Check skipped",
+                      startedAt: completedAt,
+                      completedAt,
+                      updatedAt: completedAt,
+                      type: "system_notice" as const,
+                      level: "warning" as const,
+                      message: input.hookNotice,
                     },
                   },
                 ]
@@ -1489,6 +1526,7 @@ export const layer: Layer.Layer<
           failureItemPersisted = terminal.status === "failed",
           hookDenialMessages?: ReadonlyArray<string>,
           repair?: HookDecision["repair"],
+          hookNotice?: string,
         ) {
           if (yield* Ref.get(rootRunFinalized)) {
             return;
@@ -1537,6 +1575,7 @@ export const layer: Layer.Layer<
                 ...(hookDenialMessages === undefined ? {} : { hookDenialMessages }),
                 ...(repair === undefined ? {} : { repair }),
                 ...(stageWorkspaceRoot === undefined ? {} : { stageWorkspaceRoot }),
+                ...(hookNotice === undefined ? {} : { hookNotice }),
                 failureItemPersisted:
                   settledTerminal === terminal
                     ? failureItemPersisted
@@ -2349,6 +2388,7 @@ export const layer: Layer.Layer<
             let stageWorkspaceRoot: string | undefined;
             let hookDenialMessages: ReadonlyArray<string> | undefined;
             let repair: HookDecision["repair"];
+            let hookNotice: string | undefined;
             if (typeof providerEventIngestor.finishRootTurn === "function") {
               const finishEffect = providerEventIngestor.finishRootTurn({
                 threadId: input.run.threadId,
@@ -2387,6 +2427,9 @@ export const layer: Layer.Layer<
                 continueWork = decision.continueWork === true;
                 stageWorkspaceRoot = decision.stageWorkspaceRoot;
               }
+              if (decision.allowed && event.status === "completed" && "notice" in decision) {
+                hookNotice = decision.notice;
+              }
             }
             yield* Ref.set(terminalEvent, rootTerminal);
             yield* Ref.set(rootTerminalSeen, true);
@@ -2399,6 +2442,7 @@ export const layer: Layer.Layer<
               event.status === "failed",
               hookDenialMessages,
               repair,
+              hookNotice,
             );
           }
           if (event.type === "background_work.updated") {

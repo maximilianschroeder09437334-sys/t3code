@@ -30,6 +30,10 @@ const TURN_END_RETRY_TIMEOUT_MS = 20_000;
 /** A symbol, so that no value returned by a script can pass as a skipped check. */
 const SKIPPED_CHECK = Symbol("skipped hook check");
 
+/** What the person reads about a check that `runEvent` lists in `skippedChecks`. */
+export const skippedCheckMessage = (name: string) =>
+  `The check "${name}" did not start in time and was skipped. It did not check this reply.`;
+
 /** Older mobile clients use a closed event enum; do not send events they cannot decode. */
 export function hooksVisibleToClient(
   hooks: readonly HookDefinition[],
@@ -97,6 +101,8 @@ export class HookRegistry extends Context.Service<
         readonly enforcement?: "managed-worktree";
         readonly action?: "install-staged-files";
         readonly continueWork?: boolean;
+        /** Names of turn-end checks that never started. `allowed` does not speak for them. */
+        readonly skippedChecks?: ReadonlyArray<string>;
       },
       HookRegistryError,
       never
@@ -325,7 +331,7 @@ const make = Effect.gen(function* () {
       let enforcement: "managed-worktree" | undefined;
       let action: "install-staged-files" | undefined;
       let continueWork = false;
-      let skippedCheck = false;
+      const skippedChecks: Array<string> = [];
       let recovery: HookDecision["recovery"];
       for (const hook of hooks) {
         if (hook.status !== "active" || !hook.enabled || hook.event !== input.event) continue;
@@ -359,8 +365,14 @@ const make = Effect.gen(function* () {
         );
         if (output === SKIPPED_CHECK) {
           // The turn's work is already done, so a slow start must not mark it as failed.
-          skippedCheck = true;
-          messages.push(`The check "${hook.name}" took too long and was skipped.`);
+          skippedChecks.push(hook.name);
+          messages.push(skippedCheckMessage(hook.name));
+          yield* Effect.logWarning("Turn-end check skipped because its script did not start", {
+            projectId: input.projectId,
+            hookId: hook.id,
+            hookName: hook.name,
+            event: input.event,
+          });
           continue;
         }
         if (output === null) {
@@ -426,8 +438,9 @@ const make = Effect.gen(function* () {
         messages,
         ...(enforcement === undefined ? {} : { enforcement }),
         // A skipped check might have blocked these, so neither may happen without it.
-        ...(action === undefined || skippedCheck ? {} : { action }),
-        ...(continueWork && !skippedCheck ? { continueWork: true } : {}),
+        ...(action === undefined || skippedChecks.length > 0 ? {} : { action }),
+        ...(continueWork && skippedChecks.length === 0 ? { continueWork: true } : {}),
+        ...(skippedChecks.length === 0 ? {} : { skippedChecks }),
         ...(recovery === undefined ? {} : { recovery }),
       };
     },

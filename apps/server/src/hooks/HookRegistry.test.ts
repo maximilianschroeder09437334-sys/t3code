@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 
 import { ProjectId } from "@t3tools/contracts";
@@ -611,14 +612,43 @@ describe("slow hook starts", () => {
     }),
   );
 
-  it.effect("keeps a finished turn when its check fails to start twice", () =>
+  it.effect("keeps a finished turn when its check fails to start twice, and logs the skip", () =>
     Effect.gen(function* () {
-      const { result, calls } = yield* setup("turn_end", ["start-timed-out", "start-timed-out"]);
+      const warnings: Array<unknown> = [];
+      const { result, calls } = yield* setup("turn_end", [
+        "start-timed-out",
+        "start-timed-out",
+      ]).pipe(
+        Effect.provide(
+          Logger.layer(
+            [
+              Logger.make(({ logLevel, message }) => {
+                if (logLevel === "Warn") warnings.push(message);
+              }),
+            ],
+            { mergeWithExisting: false },
+          ),
+        ),
+      );
       expect(calls).toHaveLength(2);
       expect(result).toEqual({
         allowed: true,
-        messages: ['The check "Report format 1" took too long and was skipped.'],
+        messages: [
+          'The check "Report format 1" did not start in time and was skipped. It did not check this reply.',
+        ],
+        skippedChecks: ["Report format 1"],
       });
+      expect(warnings).toEqual([
+        [
+          "Turn-end check skipped because its script did not start",
+          {
+            projectId: "slow-hook",
+            hookId: expect.any(String),
+            hookName: "Report format 1",
+            event: "turn_end",
+          },
+        ],
+      ]);
     }),
   );
 
