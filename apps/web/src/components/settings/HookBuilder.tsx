@@ -275,7 +275,8 @@ export function HookBuilder({
           <Button
             key={template.id}
             variant="outline"
-            size="sm"
+            size="sm-multiline"
+            className="max-w-full"
             onClick={() => {
               setRecipe(editableRecipe(template.recipe));
               setName(template.name);
