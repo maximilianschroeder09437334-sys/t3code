@@ -497,6 +497,18 @@ it("lets another device's older answer win over text that was only confirmed, al
   }
 });
 
+it("replaces a restored note even if Back focused the same question again", () => {
+  const { sync, local, pushed } = setup();
+  const restored = { customAnswer: "old" };
+  local.set("note", restored);
+  sync.localEdit(target, restored, "note");
+  sync.yieldToShared(target);
+  sync.setFocused(target, true);
+  sync.receive(environmentId, snapshot("pc", { customAnswer: "" }));
+  expect(local.get("note")).toEqual({ customAnswer: "" });
+  expect(pushed).toEqual([]);
+});
+
 it("shares confirmed text when no other device wrote, and typing afterwards counts as new", () => {
   const { sync, local, pushed, advance } = setup();
   sync.localEdit(target, { customAnswer: "left over" }, "note");

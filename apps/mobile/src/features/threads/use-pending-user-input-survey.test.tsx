@@ -5,15 +5,12 @@ import type {
   UserInputDraftAnswer,
   UserInputDraftsSnapshot,
 } from "@t3tools/contracts";
-import { act, useEffect, useSyncExternalStore } from "react";
+import { act, useEffect } from "react";
+import { RegistryContext } from "@effect/atom-react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  buildPendingUserInputAnswers,
-  setPendingUserInputCustomAnswer,
-  type PendingUserInputDraftAnswer,
-} from "@t3tools/client-runtime/state/pending-user-input";
+import { type PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   createUserInputDraftSync,
   type UserInputDraftSync,
@@ -22,6 +19,7 @@ import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-f
 
 const setFocused = vi.hoisted(() => vi.fn());
 const server = vi.hoisted(() => ({
+  sent: [] as unknown[],
   connected: true,
   answersKnown: true,
   sharedNote: undefined as string | undefined,
@@ -29,7 +27,10 @@ const server = vi.hoisted(() => ({
   sync: null as UserInputDraftSync | null,
 }));
 vi.mock("../../state/user-input-draft-sync", () => ({
+  useUserInputDraftSyncMount: () => {},
   userInputDraftSync: {
+    localEdit: (...args: Parameters<UserInputDraftSync["localEdit"]>) =>
+      server.sync?.localEdit(...args),
     setFocused: (...args: Parameters<UserInputDraftSync["setFocused"]>) => {
       setFocused(...args);
       server.sync?.setFocused(...args);
@@ -38,6 +39,8 @@ vi.mock("../../state/user-input-draft-sync", () => ({
       server.sync ? server.sync.takeSharedNote(target) : server.sharedNote,
     yieldToShared: (target: Parameters<UserInputDraftSync["yieldToShared"]>[0]) =>
       server.sync?.yieldToShared(target),
+    isAwaitingSharedNote: (target: Parameters<UserInputDraftSync["isAwaitingSharedNote"]>[0]) =>
+      server.sync?.isAwaitingSharedNote(target) ?? false,
   },
   useUserInputDraftAnswersKnown: () => server.answersKnown,
 }));
@@ -62,7 +65,11 @@ const store = vi.hoisted(() => {
 
 vi.mock("../../state/use-composer-drafts", async () => {
   const { useSyncExternalStore } = await import("react");
+  const { Atom } = await import("effect/reactivity");
+  const empty = Atom.make({});
   return {
+    composerDraftsAtom: empty,
+    questionAttachmentDraftsAtom: () => empty,
     setComposerDraftText: store.write,
     getComposerDraftSnapshot: (key: string) => ({
       text: store.texts.get(key) ?? "",
@@ -83,7 +90,31 @@ vi.mock("../../state/question-attachment-actions", () => ({
   pickQuestionAttachments: async () => {},
 }));
 
+vi.mock("../../components/ui/Dialog", () => ({}));
+vi.mock("../../state/entities", () => ({ useEnvironmentServerConfig: () => null }));
+vi.mock("../../state/question-attachment-preparation", () => ({}));
+vi.mock("../../state/composer-attachment-uploads", async () => ({
+  composerAttachmentUploadsAtom: (await import("effect/reactivity")).Atom.make({}),
+  composerAttachmentsStillUploading: () => false,
+  composerAttachmentUploadBlockReason: () => null,
+}));
+vi.mock("../../state/threads", () => ({ threadEnvironment: {} }));
+vi.mock("../../state/use-thread-detail", () => ({}));
+vi.mock("../../state/use-thread-selection", () => ({}));
+vi.mock("../../state/session", () => ({ readEnvironmentScope: () => true }));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: () => (command: { input: { answers: unknown } }) => {
+    server.sent.push(command.input.answers);
+    // Keep the response in flight. These tests stop at the transport boundary.
+    return new Promise(() => {});
+  },
+}));
+
+import { useThreadUserInput } from "../../state/use-selected-thread-requests";
 import { questionAttachmentDraftKey } from "../../state/question-attachments";
+import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { userInputDraftsByRequestKeyAtom } from "../../state/user-input-drafts";
 import { usePendingUserInputSurvey } from "./use-pending-user-input-survey";
 
 const environmentId = "env-1" as EnvironmentId;
@@ -107,16 +138,13 @@ function survey(requestId: string, questions: PendingUserInput["questions"]) {
 }
 
 /** The app's answer store, which the survey, the sync and the submit all read. */
+const requestKey = userInputDraftKey(environmentId, threadId, "request-1");
 const answerStore = {
-  drafts: {} as Record<string, PendingUserInputDraftAnswer>,
-  listeners: new Set<() => void>(),
-  subscribe: (listener: () => void) => {
-    answerStore.listeners.add(listener);
-    return () => void answerStore.listeners.delete(listener);
+  get drafts() {
+    return appAtomRegistry.get(userInputDraftsByRequestKeyAtom)[requestKey]!;
   },
   write: (next: Record<string, PendingUserInputDraftAnswer>) => {
-    answerStore.drafts = next;
-    for (const listener of answerStore.listeners) listener();
+    appAtomRegistry.set(userInputDraftsByRequestKeyAtom, { [requestKey]: next });
   },
 };
 
@@ -139,35 +167,34 @@ function mount(
         composerText,
       );
   }
-  answerStore.drafts = Object.fromEntries(
-    Object.entries(saved).map(([id, customAnswer]) => [id, { customAnswer }]),
+  answerStore.write(
+    Object.fromEntries(Object.entries(saved).map(([id, customAnswer]) => [id, { customAnswer }])),
   );
-  const onChangeCustomAnswer = vi.fn((requestId: string, questionId: string, text: string) => {
-    if (server.sync === null) return;
-    const answer = setPendingUserInputCustomAnswer(
-      questions.find((entry) => entry.id === questionId)!,
-      answerStore.drafts[questionId],
-      text,
-    );
-    answerStore.write({ ...answerStore.drafts, [questionId]: answer });
-    server.sync.localEdit({ environmentId, threadId, requestId, questionId }, answer, "note");
-  });
-  const onSubmit = vi.fn(async () => undefined);
+  const onChangeCustomAnswer = vi.fn();
+  const onSubmit = vi.fn();
+  server.sent = [];
   let latest!: ReturnType<typeof usePendingUserInputSurvey>;
   function Probe(props: { readonly requestId: string }) {
-    const drafts = useSyncExternalStore(answerStore.subscribe, () => answerStore.drafts);
+    const pendingUserInput = survey(props.requestId, questions);
+    const requests = useThreadUserInput({ environmentId, id: threadId }, [pendingUserInput]);
     const result = usePendingUserInputSurvey({
       environmentId,
       threadId,
-      pendingUserInput: survey(props.requestId, questions),
-      drafts,
-      answers: buildPendingUserInputAnswers(questions, drafts),
+      pendingUserInput,
+      drafts: requests.activePendingUserInputDrafts,
+      answers: requests.activePendingUserInputAnswers,
       canOperateThread: true,
       connected: server.connected,
-      respondingUserInputId: null,
+      respondingUserInputId: requests.respondingUserInputId,
       maxUploadBytes: undefined,
-      onChangeCustomAnswer,
-      onSubmit,
+      onChangeCustomAnswer: (...args) => {
+        onChangeCustomAnswer(...args);
+        if (server.sync) requests.onChangeUserInputCustomAnswer(...args);
+      },
+      onSubmit: () => {
+        onSubmit();
+        return requests.onSubmitUserInput();
+      },
     });
     useEffect(() => {
       latest = result;
@@ -176,7 +203,14 @@ function mount(
   }
   const root = createRoot(document.createElement("div"));
   roots.push(root);
-  const render = (requestId: string) => act(() => root.render(<Probe requestId={requestId} />));
+  const render = (requestId: string) =>
+    act(() =>
+      root.render(
+        <RegistryContext.Provider value={appAtomRegistry}>
+          <Probe requestId={requestId} />
+        </RegistryContext.Provider>,
+      ),
+    );
   render("request-1");
   return {
     render,
@@ -185,6 +219,7 @@ function mount(
       act(() => answerStore.write(next)),
     onChangeCustomAnswer,
     onSubmit,
+    sent: server.sent,
     survey: () => latest,
     unmount: () => act(() => root.unmount()),
   };
@@ -364,6 +399,107 @@ describe("composer text saved before the app restarted", () => {
     expect(pushed).toEqual(row.sent);
   });
 
+  it.each([
+    { ...question("q1"), required: false },
+    { ...question("q1"), multiSelect: true, options: [{ label: "One", description: "" }] },
+  ])(
+    "includes restored text even when an empty answer is valid (multiSelect=$multiSelect)",
+    (q) => {
+      vi.useFakeTimers();
+      try {
+        server.answersKnown = false;
+        shareAnswers();
+        const { survey: current, sent } = mount(["q1"], {}, [q], "old");
+        act(() => current().advance());
+        expect(sent).toEqual([]);
+        expect(current().composerSurvey?.actionEnabled).toBe(false);
+        act(() => vi.advanceTimersByTime(5_000));
+        expect(current().composerSurvey?.actionEnabled).toBe(true);
+        act(() => current().advance());
+        expect(sent).toEqual([{ q1: "old" }]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([false, true])("waits for the first note after Next (go back=%s)", (back) => {
+    server.answersKnown = false;
+    const { sync } = shareAnswers();
+    const { survey: current, sent, render } = mount(["q1", "q2"], {}, undefined, "old");
+    act(() => current().advance());
+    act(() => current().onChangeDraftText("fresh"));
+    if (back) {
+      act(() => current().composerSurvey!.onPrevious!());
+      act(() => current().advance());
+    }
+    render("request-1:waiting");
+    act(() => current().advance());
+    expect(sent).toEqual([]);
+    expect(current().composerSurvey?.actionEnabled).toBe(false);
+    act(() => sync.receive(environmentId, sharedByPc({ customAnswer: "new" })));
+    server.answersKnown = true;
+    render("request-1:waiting");
+    act(() => current().advance());
+    expect(sent).toEqual([{ q1: "new", q2: "fresh" }]);
+  });
+
+  it("releases Send when the user replaces the last restored note after Back", () => {
+    server.answersKnown = false;
+    shareAnswers();
+    const { survey: current, sent } = mount(["q1", "q2"], {}, undefined, "old");
+    act(() => current().advance());
+    act(() => current().onChangeDraftText("second"));
+    act(() => current().composerSurvey!.onPrevious!());
+    act(() => current().onChangeDraftText("first"));
+    act(() => current().advance());
+    expect(current().composerSurvey?.actionEnabled).toBe(true);
+    act(() => current().advance());
+    expect(sent).toEqual([{ q1: "first", q2: "second" }]);
+  });
+
+  it("counts time spent on the first question toward the final wait", () => {
+    vi.useFakeTimers();
+    try {
+      server.answersKnown = false;
+      shareAnswers();
+      const { survey: current, sent } = mount(["q1", "q2"], {}, undefined, "old");
+      act(() => vi.advanceTimersByTime(4_000));
+      act(() => current().advance());
+      act(() => vi.advanceTimersByTime(1_000));
+      act(() => current().advance());
+      expect(sent).toEqual([{ q1: "old", q2: "old" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a total deadline through short connections, Next and a waiting copy", () => {
+    vi.useFakeTimers();
+    try {
+      server.answersKnown = false;
+      server.connected = false;
+      shareAnswers();
+      const { survey: current, sent, render } = mount(["q1", "q2"], {}, undefined, "old");
+      act(() => vi.advanceTimersByTime(10_000));
+      act(() => current().advance());
+      server.connected = true;
+      render("request-1:waiting");
+      act(() => vi.advanceTimersByTime(4_000));
+      server.connected = false;
+      render("request-1:waiting");
+      act(() => vi.advanceTimersByTime(5_999));
+      expect(current().composerSurvey?.actionEnabled).toBe(false);
+      act(() => vi.advanceTimersByTime(1));
+      server.connected = true;
+      render("request-1:waiting");
+      act(() => current().advance());
+      expect(sent).toEqual([{ q1: "old", q2: "old" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lets Send go on once the server has not been heard for a while", () => {
     vi.useFakeTimers();
     try {
@@ -407,17 +543,10 @@ describe("composer text saved before the app restarted", () => {
       wait(1);
       expect(canSend()).toBe(true);
 
-      // Offline for good: Send does not stay off.
+      // The survey already finished waiting. A reconnect cannot lock Send again.
       connect(false);
-      wait(19_999);
-      expect(canSend()).toBe(false);
-      wait(1);
       expect(canSend()).toBe(true);
-
-      // Back online the server's note may arrive again.
       connect(true);
-      expect(canSend()).toBe(false);
-      wait(5_000);
       expect(canSend()).toBe(true);
     } finally {
       vi.useRealTimers();
