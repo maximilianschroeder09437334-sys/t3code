@@ -1506,6 +1506,7 @@ export const layer: Layer.Layer<
           hookDenialMessages?: ReadonlyArray<string>,
           repair?: HookDecision["repair"],
           installationTurnId?: ProviderTurnId,
+          stopAtCheckpoint = false,
         ) {
           if (yield* Ref.get(rootRunFinalized)) {
             return;
@@ -1542,7 +1543,8 @@ export const layer: Layer.Layer<
                       writeIfRunCurrent: {
                         activeAttemptId: input.attempt.id,
                         expectedStatus: "running" as const,
-                        unlessInterruptRequested: settledTerminal.status !== "interrupted",
+                        unlessInterruptRequested:
+                          settledTerminal.status !== "interrupted" && !stopAtCheckpoint,
                       },
                     }),
                 ...(input.hasUnpairedRunInterruptRequest === undefined
@@ -2378,6 +2380,7 @@ export const layer: Layer.Layer<
             let hookDenialMessages: ReadonlyArray<string> | undefined;
             let repair: HookDecision["repair"];
             let installationTurnId: ProviderTurnId | undefined;
+            let stopAtCheckpoint = false;
             if (typeof providerEventIngestor.finishRootTurn === "function") {
               const finishEffect = providerEventIngestor.finishRootTurn({
                 threadId: input.run.threadId,
@@ -2395,6 +2398,8 @@ export const layer: Layer.Layer<
                 : { allowed: true, messages: [] };
               if ("installationClaimed" in decision && decision.installationClaimed) {
                 installationTurnId = event.providerTurnId;
+              } else if ("stopAtCheckpoint" in decision && decision.stopAtCheckpoint) {
+                stopAtCheckpoint = event.status === "completed";
               }
               if ("stopped" in decision && decision.stopped && event.status === "completed") {
                 rootTerminal = { ...event, status: "interrupted" };
@@ -2435,6 +2440,7 @@ export const layer: Layer.Layer<
               hookDenialMessages,
               repair,
               installationTurnId,
+              stopAtCheckpoint,
             );
           }
           if (event.type === "background_work.updated") {
