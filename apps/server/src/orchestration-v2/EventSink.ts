@@ -286,6 +286,9 @@ export interface EventSinkV2Shape {
     },
     EventSinkV2Error
   >;
+  readonly commitEmptyForceStop: (
+    receipt: CommandReceiptStore.CommandReceiptV2,
+  ) => Effect.Effect<boolean, EventSinkV2Error>;
   readonly commitRejectedCommand: (input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
@@ -373,6 +376,9 @@ const layerBase: Layer.Layer<
   EventSinkV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const cancelAutoWaits = (threadId: ThreadId, at: DateTime.Utc) =>
+      sql`UPDATE home_auto_waits SET status = 'cancelled', updated_at = ${DateTime.toEpochMillis(at)}
+        WHERE waiting_thread_id = ${threadId} AND status IN ('active', 'cycle')`;
     const threadViewers = yield* ThreadViewers.ThreadViewers;
     const commandReceipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
@@ -1485,9 +1491,7 @@ const layerBase: Layer.Layer<
                 cause: "Automatic wait is no longer active.",
               });
           }
-          if (input.cancelAutoWaits)
-            yield* sql`UPDATE home_auto_waits SET status = 'cancelled', updated_at = ${DateTime.toEpochMillis(input.acceptedAt)}
-              WHERE waiting_thread_id = ${input.threadId} AND status IN ('active', 'cycle')`;
+          if (input.cancelAutoWaits) yield* cancelAutoWaits(input.threadId, input.acceptedAt);
 
           if (input.expectedHandoff !== undefined) {
             const { review, request } = input.expectedHandoff;
@@ -2069,6 +2073,21 @@ const layerBase: Layer.Layer<
             (cause) => new EventSinkWriteError({ eventCount: input.events.length, cause }),
           ),
         ),
+      commitEmptyForceStop: (receipt) =>
+        sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const inserted = yield* commandReceipts.insertIfAbsent(receipt);
+              if (inserted) yield* cancelAutoWaits(receipt.threadId, receipt.acceptedAt);
+              return inserted;
+            }),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new EventSinkWriteError({ commandId: receipt.commandId, eventCount: 0, cause }),
+            ),
+          ),
       commitCommand: (input) =>
         commitCommandEffect(input).pipe(
           Effect.mapError(

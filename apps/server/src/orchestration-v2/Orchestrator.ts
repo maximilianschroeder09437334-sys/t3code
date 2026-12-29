@@ -22924,12 +22924,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+    // Worker acknowledgements have no reason and can arrive after a newer report.
+    const forceStop =
+      command.type === "thread.background-work.settle" &&
+      command.subagent === undefined &&
+      command.reason !== undefined;
     if (plan.events.length === 0 && plan.effects.length === 0 && cancelledTask === undefined) {
       // A settle that ended nothing still records its receipt: a replayed Stop
       // effect then finds it instead of settling work that appeared since.
       const { resultSequence, inserted } = yield* Effect.gen(function* () {
         const sequence = yield* eventSink.latestSequence({ threadId: commandThreadId(command) });
-        const inserted = yield* commandReceipts.insertIfAbsent({
+        const insert = forceStop ? eventSink.commitEmptyForceStop : commandReceipts.insertIfAbsent;
+        const inserted = yield* insert({
           commandId: command.commandId,
           threadId: commandThreadId(command),
           commandType: command.type,
@@ -22977,11 +22983,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         acceptedAt,
         autoWaitReportRunId:
           command.type === "message.dispatch" ? command.autoWaitReportRunId : undefined,
-        // Worker acknowledgements have no reason and can arrive after a newer report.
         cancelAutoWaits:
-          (command.type === "thread.background-work.settle" &&
-            command.subagent === undefined &&
-            command.reason !== undefined) ||
+          forceStop ||
           ((command.type === "thread.stop" || command.type === "run.interrupt") &&
             plan.events.some(
               (event) =>
