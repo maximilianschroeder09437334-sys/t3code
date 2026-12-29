@@ -1424,9 +1424,12 @@ export const layer: Layer.Layer<
         }
         // A first step that waits on Maxi without an open survey or a real T3 WAIT belongs to the
         // agent: the continuation tells it to do the work or ask a survey. The continuation
-        // itself rechecks open requests, Stop and its caps.
+        // itself rechecks open requests, Stop and its caps. No run may start by itself on a reply
+        // that a skipped check might have blocked.
+        const skippedChecks = decision.skippedChecks ?? [];
         const agentOwnedUserWait =
           !decision.continueWork &&
+          skippedChecks.length === 0 &&
           handoffFirstStepWaitsOnUser(finalText) &&
           !handoffIsThreadWait(finalText);
         const stageWorkspaceRoot = decision.continueWork
@@ -1442,7 +1445,6 @@ export const layer: Layer.Layer<
             messages: ["The staged workspace could not be recovered; continuation was stopped."],
           });
         }
-        const skippedChecks = decision.skippedChecks ?? [];
         const notice = skippedChecks.map(HookRegistry.skippedCheckMessage).join("\n");
         HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
         return rememberTurnHookResult(key, {

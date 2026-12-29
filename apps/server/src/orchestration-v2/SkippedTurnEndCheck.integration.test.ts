@@ -24,6 +24,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
@@ -33,6 +34,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HookRegistry from "../hooks/HookRegistry.ts";
 import * as HookScriptRunner from "../hooks/HookScriptRunner.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -169,6 +171,7 @@ const finishRun = Effect.fn("finishRun")(function* (input: {
     const registry = yield* HookRegistry.HookRegistry;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
     const draft = yield* registry.createDraft({
       projectId,
       name: "Report format",
@@ -267,13 +270,14 @@ const finishRun = Effect.fn("finishRun")(function* (input: {
       threadDisposition: "reusable",
     });
     yield* Fiber.join(ended);
-    // Runs whatever the ended run queued, such as an automatic continuation.
-    yield* worker.drain();
 
     const projection = yield* orchestrator.getThreadProjection(threadId);
     return {
       run: projection.runs.find((run) => run.id === startedInput.runId)!,
-      continuations: projection.runs.filter((run) => run.hookContinuationOfRunId !== undefined),
+      // The request is what the ended run decides; the orchestrator may still pause or refuse it.
+      requestedAutomaticRun: Option.isSome(
+        yield* outbox.get(`effect:hook.continue:${startedInput.runId}`),
+      ),
       notices: projection.turnItems.flatMap((item) =>
         item.type === "system_notice"
           ? [{ runId: item.runId, level: item.level, title: item.title, message: item.message }]
@@ -291,6 +295,8 @@ const finishRun = Effect.fn("finishRun")(function* (input: {
   );
 });
 
+// A step for Maxi without an open survey belongs to the agent, so T3 starts another run for it.
+const LEFT_TO_MAXI = "**Next steps in order**\n1. Maxi: check the page.";
 const NOTHING_NEEDED = "**Next steps in order**\n1. Maxi: nothing needed right now.";
 
 describe("a turn-end check that never started", () => {
@@ -320,6 +326,39 @@ describe("a turn-end check that never started", () => {
         finalText: NOTHING_NEEDED,
       });
       assert.equal(run.status, "completed");
+      assert.deepEqual(notices, []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("asks for no automatic run after a skipped check", () =>
+    Effect.gen(function* () {
+      const { run, requestedAutomaticRun } = yield* finishRun({
+        outcome: "start-timed-out",
+        finalText: LEFT_TO_MAXI,
+      });
+      assert.equal(run.status, "completed");
+      assert.isFalse(requestedAutomaticRun);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("still asks for the automatic run when the check ran and allowed the reply", () =>
+    Effect.gen(function* () {
+      const { run, requestedAutomaticRun } = yield* finishRun({
+        outcome: { decision: "allow" },
+        finalText: LEFT_TO_MAXI,
+      });
+      assert.equal(run.status, "completed");
+      assert.isTrue(requestedAutomaticRun);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("blocks the run when the check started and then hung", () =>
+    Effect.gen(function* () {
+      const { run, notices } = yield* finishRun({
+        outcome: "timed-out",
+        finalText: NOTHING_NEEDED,
+      });
+      assert.equal(run.status, "failed");
       assert.deepEqual(notices, []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
