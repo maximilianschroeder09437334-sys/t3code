@@ -420,6 +420,37 @@ it.effect("keeps usage reported after a turn settled over the run's older snapsh
         },
       ],
     });
+    const activeAttemptId = RunAttemptId.make("late-usage-attempt");
+    const run = {
+      id: runId,
+      threadId,
+      ordinal: 1,
+      providerInstanceId,
+      modelSelection: { instanceId: providerInstanceId, model: "kimi" },
+      providerThreadId: null,
+      userMessageId: MessageId.make("late-usage-message"),
+      rootNodeId: null,
+      activeAttemptId,
+      status: "running" as const,
+      requestedAt: settledAt,
+      startedAt: settledAt,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    };
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make("late-usage-run-created"),
+          type: "run.created",
+          threadId,
+          runId,
+          providerInstanceId,
+          occurredAt: settledAt,
+          payload: run,
+        },
+      ],
+    });
     const at = (milliseconds: number) => DateTime.add(settledAt, { milliseconds });
     // The run snapshots the thread while active (t=0) and at its close (t=10), both with
     // 22,468 tokens; the agent reports 22,521 at t=11; the run settles at t=15.
@@ -441,6 +472,22 @@ it.effect("keeps usage reported after a turn settled over the run's older snapsh
           events: [
             providerThreadUpdate(
               `${name}-settled`,
+              { ...thread, status: "idle", updatedAt: at(15) },
+              false,
+            ),
+          ],
+        }),
+        // A run's normal end writes only while the run is still current.
+        settleIfCurrent: sink.writeIfRunCurrent({
+          threadId,
+          runId,
+          activeAttemptId,
+          expectedStatus: "running",
+          keepStoredContextUsage: true,
+          effects: [],
+          events: [
+            providerThreadUpdate(
+              `${name}-settled-if-current`,
               { ...thread, status: "idle", updatedAt: at(15) },
               false,
             ),
@@ -473,6 +520,14 @@ it.effect("keeps usage reported after a turn settled over the run's older snapsh
     yield* reportLast.settle;
     yield* reportLast.report;
     assert.equal(yield* reportLast.storedUsage, 22_521);
+
+    // The same order through the write a run's normal end uses.
+    const normalEnd = runTurn("normal-end");
+    yield* normalEnd.report;
+    yield* normalEnd.active;
+    yield* normalEnd.closing;
+    assert.isTrue((yield* normalEnd.settleIfCurrent).committed);
+    assert.equal(yield* normalEnd.storedUsage, 22_521);
 
     // A compaction resets usage in the closing snapshot, in the same tick as the run's last update.
     const compacted = runTurn("compacted");

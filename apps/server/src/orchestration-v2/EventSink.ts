@@ -1246,6 +1246,9 @@ const layerBase: Layer.Layer<
               input.guardPendingRequestCancellations === true
                 ? yield* guardRequestCancellations(input.events)
                 : input.events,
+              false,
+              false,
+              false,
               undefined,
               input.keepStoredContextUsage,
             );
