@@ -1,6 +1,8 @@
 ﻿import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { browsePath, browseResult, browseWith } from "./GitHubBrowse.ts";
+import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 
 const sha = "a".repeat(40);
 const request = { repository: "example/app", revision: sha, page: 2, view: "commits" } as const;
@@ -14,9 +16,18 @@ describe("GitHub repository browser", () => {
       "https://example.com",
       "foo/bar/extra",
       "foo/%2e%2e",
+      "_foo/app",
+      "foo_/app",
+      "foo_bar_baz/app",
+      "foo_b-r/app",
     ]) {
       assert.isNull(browsePath({ ...request, repository }));
     }
+    // Company-managed accounts are named `person_company`.
+    assert.equal(
+      browsePath({ ...request, repository: "jo-doe_acme/my_app", view: "branches" }),
+      "repos/jo-doe_acme/my_app/branches?per_page=30&page=2",
+    );
     assert.isNull(browsePath({ ...request, revision: "main?unexpected=true" }));
     assert.equal(
       browsePath({ ...request, revision: "feature/abc&xyz" }),
@@ -65,6 +76,49 @@ describe("GitHub repository browser", () => {
     assert.equal(result.rows[0]?.kind, "tree");
     assert.equal(result.rows[1]?.kind, "removed");
     assert.equal(result.rows[1]?.patch, "-gone");
+  });
+  it.effect("names the default branch with the branches, and lists them without it", () => {
+    const branches = (info: string) =>
+      browseWith({
+        withRepositoryAccount: (_, effect) => effect,
+        rest: ({ path }) =>
+          Effect.succeed({
+            status: 200,
+            body: path.includes("/branches?")
+              ? JSON.stringify([{ name: "topic", commit: { sha } }])
+              : info,
+            headers: {},
+            truncated: false,
+            invalidUtf8: false,
+          }),
+      })({ ...request, revision: "", view: "branches" });
+    return Effect.gen(function* () {
+      const named = yield* branches(JSON.stringify({ default_branch: "trunk" }));
+      assert.equal(named.defaultBranch, "trunk");
+      const unnamed = yield* branches("{}");
+      assert.isUndefined(unnamed.defaultBranch);
+      assert.equal(unnamed.rows[0]?.name, "topic");
+    });
+  });
+  it.effect("says when GitHub does not have the repository, and fails for everything else", () => {
+    const refused = (failure: GitHubRequestPolicy.GitHubApiError) =>
+      browseWith({
+        withRepositoryAccount: (_, effect) => effect,
+        rest: () => Effect.fail(failure),
+      })({ ...request, revision: "", view: "branches" });
+    const context = { host: "github.com", operation: "browse" };
+    return Effect.gen(function* () {
+      const missing = yield* refused(new GitHubRequestPolicy.GitHubApiNotFoundError(context));
+      assert.deepStrictEqual(missing, {
+        rows: [],
+        more: false,
+        notice: "Not found on GitHub, or no access.",
+      });
+      const failed = yield* Effect.exit(
+        refused(new GitHubRequestPolicy.GitHubApiAuthenticationError(context)),
+      );
+      assert.isTrue(Exit.isFailure(failed));
+    });
   });
   it.effect("routes to the repository account, uses GET and suppresses binary content", () => {
     const browse = browseWith({

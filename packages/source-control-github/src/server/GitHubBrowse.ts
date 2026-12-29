@@ -10,7 +10,7 @@ import { GitHubRest } from "./GitHubRest.ts";
 
 const host = "github.com";
 const hash = /^[a-f0-9]{40}$/;
-const repository = /^[a-z\d][a-z\d-]*\/[a-z\d._-]+$/i;
+const repository = /^[a-z\d][a-z\d-]*(?:_[a-z\d]+)?\/[a-z\d._-]+$/i;
 export function browsePath({ view, repository: repo, revision, page }: GitHubBrowseInput) {
   const paging = `per_page=30&page=${page}`;
   if (view === "repositories") return `user/repos?sort=pushed&${paging}`;
@@ -37,6 +37,9 @@ const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
   schema: S,
   body: string,
 ) => Schema.decodeSync(Schema.fromJsonString(schema))(body);
+const decodeRepositoryInfo = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ default_branch: string })),
+);
 const commit = Schema.Struct({
   sha: string,
   commit: Schema.Struct({
@@ -162,15 +165,35 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
         ? { accept: "application/vnd.github.raw+json", maxResponseBytes: 512 * 1024 }
         : {}),
     });
-    const result = yield* (
+    // The list of branches does not say which one is the default. It still opens without the answer.
+    const defaultBranch =
+      input.view === "branches"
+        ? api
+            .rest({
+              host,
+              path: `repos/${input.repository}`,
+              operation: "browse",
+              allowReserve: false,
+            })
+            .pipe(
+              Effect.flatMap(({ body }) => decodeRepositoryInfo(body)),
+              Effect.map((info) => info.default_branch),
+              Effect.orElseSucceed(() => undefined),
+            )
+        : Effect.undefined;
+    const read = Effect.all([request, defaultBranch], { concurrency: "unbounded" });
+    const answer = yield* (
       input.view === "repositories"
-        ? request
-        : api.withRepositoryAccount({ host, repository: input.repository }, request)
+        ? read
+        : api.withRepositoryAccount({ host, repository: input.repository }, read)
     ).pipe(
+      Effect.catchTags({ GitHubApiNotFoundError: () => Effect.succeed(null) }),
       Effect.mapError(() =>
         error("Could not read GitHub. Check your connection, account access and GitHub limits."),
       ),
     );
+    if (!answer) return { rows: [], more: false, notice: "Not found on GitHub, or no access." };
+    const [result, branch] = answer;
     if (
       result.truncated ||
       result.invalidUtf8 ||
@@ -186,8 +209,14 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
       };
     }
     return yield* Effect.try({
-      try: () =>
-        browseResult(input.view, result.body, result.headers.link?.includes('rel="next"') ?? false),
+      try: () => ({
+        ...browseResult(
+          input.view,
+          result.body,
+          result.headers.link?.includes('rel="next"') ?? false,
+        ),
+        ...(branch === undefined ? {} : { defaultBranch: branch }),
+      }),
       catch: () => error("Unexpected GitHub response."),
     });
   });

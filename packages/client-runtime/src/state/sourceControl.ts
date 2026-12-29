@@ -119,8 +119,16 @@ export function createSourceControlEnvironmentAtoms<R, E>(
 
 export {
   filterGitHubRows,
+  gitHubDefaultBranch,
+  gitHubFileChange,
+  gitHubFilePatch,
   gitHubNextStep,
   gitHubProjects,
-  type GitHubStep,
+  gitHubRepositoryName,
+  gitHubRepositoryOwner,
+  gitHubStepTitle,
+  splitGitHubPath,
+  type GitHubProject,
   type GitHubRow,
+  type GitHubStep,
 } from "../gitHubNavigation.ts";
