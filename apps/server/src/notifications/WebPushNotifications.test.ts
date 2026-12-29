@@ -536,6 +536,50 @@ it.effect("persists one wait for a report and fires once when its target is done
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
+it.effect.each(["before registration", "before delivery", "cancelled"] as const)(
+  "checks Stop before an automatic wait wakes its thread (Stop %s)",
+  (stop) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const target = { ...test.thread, id: targetThreadId, latestRunId: RunId.make("target") };
+      test.shells.set(targetThreadId, target);
+      const waiting = {
+        ...test.thread,
+        status: "completed",
+        activityRunStatus: null,
+        homeDashboardSection: "waiting",
+        latestRunStopRequested: stop === "before registration",
+        homeFirstNextStep:
+          "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+      };
+      test.shells.set(threadId, waiting);
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        const sql = yield* SqlClient.SqlClient;
+        yield* service.publishThread(threadId);
+        // The target finishes before the waiter's checkpoint applies Stop. A cancelled
+        // request is excluded from latestRunStopRequested by the shell projection.
+        test.shells.set(threadId, { ...waiting, latestRunStopRequested: stop !== "cancelled" });
+        test.shells.set(targetThreadId, {
+          ...target,
+          status: "completed",
+          homeDashboardSection: "done",
+          activityRunStatus: null,
+          latestRunCompletedAt: yield* DateTime.now,
+        });
+        yield* service.publishThread(targetThreadId);
+        expect(test.autoWaitMessages).toHaveLength(stop === "cancelled" ? 1 : 0);
+        expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual(
+          stop === "before registration"
+            ? []
+            : [{ status: stop === "cancelled" ? "fired" : "cancelled" }],
+        );
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 it.effect("waits for a newer run when the target already finished at registration", () =>
   Effect.gen(function* () {
     yield* Migration;

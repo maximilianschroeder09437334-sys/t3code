@@ -318,6 +318,7 @@ const make = Effect.gen(function* () {
       !row.report_run_id ||
       waitingShell.latestRunId !== row.report_run_id ||
       waitingShell.status !== "completed" ||
+      waitingShell.latestRunStopRequested ||
       waitingStep?.kind !== "wait" ||
       waitingStep.threadId !== row.target_thread_id ||
       waitingStep.environmentId !== (yield* environment.getEnvironmentId)
@@ -388,6 +389,7 @@ const make = Effect.gen(function* () {
       const step = parseHomeNextStep(shell.homeFirstNextStep ?? "");
       const currentWait =
         shell.status === "completed" &&
+        !shell.latestRunStopRequested &&
         !shell.blockedOnThreadWait &&
         step?.kind === "wait" &&
         step.environmentId === environmentId;
@@ -406,6 +408,7 @@ const make = Effect.gen(function* () {
     if (
       shell === null ||
       shell.status !== "completed" ||
+      shell.latestRunStopRequested ||
       shell.blockedOnThreadWait ||
       shell.archivedAt !== null ||
       shell.deletedAt != null ||
