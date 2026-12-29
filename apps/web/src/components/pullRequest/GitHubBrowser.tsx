@@ -152,6 +152,8 @@ function RepositoryBrowser({
   const atom = sourceControlEnvironment.gitHubBrowse({ environmentId, input });
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
+  const data = result._tag === "Success" ? result.value : null;
+  const loaded = data !== null;
 
   // The filter belongs to one place, so going somewhere else starts without it.
   const [typed, setTyped] = useState({ place, text: "" });
@@ -161,8 +163,10 @@ function RepositoryBrowser({
   const scrollTops = useRef(new Map<string, number>());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the scroll container's DOM position back where this place was left
   useLayoutEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollTops.current.get(place) ?? 0;
-  }, [place, scrollRef, scrollTops]);
+    // The short loading list cannot hold the position, so it waits for the rows.
+    if (scrollRef.current)
+      scrollRef.current.scrollTop = loaded ? (scrollTops.current.get(place) ?? 0) : 0;
+  }, [place, loaded, scrollRef, scrollTops]);
 
   const placeSearch: PlaceSearch = (next) => ({
     browse: true,
@@ -182,7 +186,6 @@ function RepositoryBrowser({
       ]),
     });
 
-  const data = result._tag === "Success" ? result.value : null;
   const tree = view === "changes" ? data?.rows.find((row) => row.kind === "tree") : undefined;
   const listed = data ? data.rows.filter((row) => row !== tree) : [];
   const rows = filterGitHubRows(listed, filter);
@@ -365,7 +368,9 @@ function RepositoryBrowser({
   return (
     <div
       ref={scrollRef}
-      onScroll={(event) => scrollTops.current.set(place, event.currentTarget.scrollTop)}
+      onScroll={(event) => {
+        if (loaded) scrollTops.current.set(place, event.currentTarget.scrollTop);
+      }}
       className="topbar-scroll-fade scrollbar-gutter-both @container/github min-h-0 flex-1 overflow-y-auto"
     >
       <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
