@@ -13,7 +13,6 @@ const HOOK_TIMEOUT_MS = 5_000;
 /** How long a check may take to get started when `waitForStart` is set, before its own time counts. */
 const HOOK_START_TIMEOUT_MS = 60_000;
 const START_SIGNAL = "__T3_HOOK_STARTED__\n";
-const RESULT_MARKER = "__T3_HOOK_RESULT__";
 const JsonString = Schema.fromJsonString(Schema.Json);
 const encodeJson = Schema.encodeUnknownEffect(JsonString);
 const decodeJson = Schema.decodeUnknownEffect(JsonString);
@@ -24,6 +23,9 @@ const BOOTSTRAP = [
   'process.stdin.on("data", (chunk) => raw += chunk);',
   'process.stdin.on("end", () => {',
   "  void (async () => {",
+  "    const reply = process.send.bind(process);",
+  "    delete process.send;",
+  "    const stringify = JSON.stringify;",
   "    const request = JSON.parse(raw);",
   // The first output, delivered before any approved source runs: a script can neither send it
   // early nor hold it back.
@@ -38,9 +40,9 @@ const BOOTSTRAP = [
   "    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;",
   '    const run = new AsyncFunction("input", "\'use strict;\'" + String.fromCharCode(10) + request.script);',
   "    const result = await run(freeze(request.input));",
-  "    const encoded = JSON.stringify(result);",
+  "    const encoded = stringify(result);",
   '    if (encoded === undefined) throw new TypeError("Hook script must return a JSON value");',
-  '    process.stdout.write(String.fromCharCode(10) + "__T3_HOOK_RESULT__" + Buffer.from(encoded).toString("base64url") + String.fromCharCode(10));',
+  `    reply(Buffer.byteLength(encoded) > ${MAX_HOOK_OUTPUT_BYTES} ? null : encoded);`,
   "  })().catch(() => { process.exitCode = 1; });",
   "});",
 ].join(String.fromCharCode(10));
@@ -86,7 +88,7 @@ const startHookProcess = () =>
         // The desktop server itself runs Electron as Node; retain that mode for hooks.
         ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
       },
-      stdio: ["pipe", "pipe", "ignore"],
+      stdio: ["pipe", "pipe", "ignore", "ipc"],
       windowsHide: true,
     },
   );
@@ -135,10 +137,27 @@ const make = Effect.gen(function* () {
     let started = !waitForStart;
     const start = Promise.withResolvers<void>();
     const timedOut = Effect.fail(new HookScriptRunnerError({ reason: "timed-out" }));
+    let cleanup = Effect.void;
     const output = Effect.tryPromise({
-      try: (signal) =>
+      try: () =>
         new Promise<string>((resolve, reject) => {
           const child = startProcess();
+          const close = Promise.withResolvers<void>();
+          let closed = false;
+          cleanup = Effect.gen(function* () {
+            if (closed) return;
+            const killed = yield* Effect.try({
+              try: () => child.kill(),
+              catch: () => "kill-failed" as const,
+            }).pipe(Effect.orElseSucceed(() => false));
+            if (!killed) yield* Effect.logError("Could not terminate the hook process.");
+            yield* Effect.promise(() => close.promise).pipe(
+              Effect.timeoutOrElse({
+                duration: 1_000,
+                orElse: () => Effect.logError("The hook process did not confirm exit."),
+              }),
+            );
+          });
           const fail = (reason: HookScriptRunnerError["reason"], cause?: unknown) =>
             reject(
               new HookScriptRunnerError({
@@ -147,20 +166,29 @@ const make = Effect.gen(function* () {
               }),
             );
           let stdout = "";
+          let answer: string | undefined;
+          let invalidAnswer = false;
           let outputLimitHit = false;
-          const stop = () => child.kill();
-          if (signal.aborted) stop();
-          else signal.addEventListener("abort", stop, { once: true });
 
-          child.stdout.setEncoding("utf8");
-          child.stdout.on("data", (chunk: string) => {
+          // Replies and diagnostic output can arrive in either order. Only accept one
+          // wrapper reply, after both channels close and the process has succeeded.
+          child.on("message", (value: unknown) => {
+            if (value === null) outputLimitHit = true;
+            if (typeof value !== "string" || answer !== undefined) invalidAnswer = true;
+            else answer = value;
+          });
+          // The extra IPC descriptor widens Node's spawn overload despite both pipes above.
+          const diagnostics = child.stdout!;
+          diagnostics.setEncoding("utf8");
+          diagnostics.on("data", (chunk: string) => {
+            if (outputLimitHit || diagnostics.destroyed) return;
             stdout += chunk;
             if (!started) {
               if (!stdout.startsWith(START_SIGNAL)) {
                 // Anything but the beginning of the signal cannot become a start any more.
                 if (!START_SIGNAL.startsWith(stdout)) {
+                  diagnostics.destroy();
                   fail("not-started");
-                  child.kill();
                 }
                 return;
               }
@@ -170,14 +198,18 @@ const make = Effect.gen(function* () {
             }
             if (Buffer.byteLength(stdout, "utf8") > MAX_HOOK_OUTPUT_BYTES) {
               outputLimitHit = true;
-              child.kill();
+              fail("output-limit");
             }
           });
-          child.once("error", (cause) => fail("failed", cause));
-          if (waitForStart) child.stdout.once("error", (cause) => fail("failed", cause));
+          child.on("error", (cause) => fail("failed", cause));
+          diagnostics.once("error", (cause) => fail("failed", cause));
           child.once("close", (code) => {
-            signal.removeEventListener("abort", stop);
-            if (outputLimitHit) {
+            closed = true;
+            close.resolve();
+            if (
+              outputLimitHit ||
+              Buffer.byteLength(stdout) + Buffer.byteLength(answer ?? "") > MAX_HOOK_OUTPUT_BYTES
+            ) {
               fail("output-limit");
               return;
             }
@@ -185,22 +217,20 @@ const make = Effect.gen(function* () {
               fail("failed");
               return;
             }
-            const marker = String.fromCharCode(10) + RESULT_MARKER;
-            const markerIndex = stdout.lastIndexOf(marker);
-            if (markerIndex < 0) {
+            if (!started || invalidAnswer || answer === undefined) {
               fail("invalid-input");
               return;
             }
-            resolve(stdout.slice(markerIndex + marker.length).trim());
+            resolve(answer);
           });
-          child.stdin.once("error", () => undefined);
-          child.stdin.end(request);
+          child.stdin!.once("error", (cause) => fail("failed", cause));
+          child.stdin!.end(request);
         }),
       catch: (cause) =>
         isHookScriptRunnerError(cause)
           ? cause
           : new HookScriptRunnerError({ reason: "failed", cause }),
-    });
+    }).pipe(Effect.ensuring(Effect.suspend(() => cleanup)));
     const encoded = yield* waitForStart
       ? output.pipe(
           Effect.raceFirst(
@@ -216,7 +246,7 @@ const make = Effect.gen(function* () {
         )
       : output.pipe(Effect.timeoutOrElse({ duration: HOOK_TIMEOUT_MS, orElse: () => timedOut }));
 
-    return yield* decodeJson(Buffer.from(encoded, "base64url").toString("utf8")).pipe(
+    return yield* decodeJson(encoded).pipe(
       Effect.mapError((cause) => new HookScriptRunnerError({ reason: "invalid-input", cause })),
     );
   });

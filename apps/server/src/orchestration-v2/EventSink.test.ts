@@ -1947,65 +1947,90 @@ it.layer(layerTest)("EventSinkV2 streaming, guards, and atomicity", (it) => {
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
-  it.effect("refuses a run-current write once an unpaired interrupt request is stored", () =>
-    Effect.gen(function* () {
-      const eventSink = yield* EventSink.EventSinkV2;
-      const now = yield* DateTime.now;
-      const threadId = ThreadId.make("thread:foundation-interrupt-guard");
-      const runId = RunId.make("run:foundation-interrupt-guard");
-      const attemptId = RunAttemptId.make("run-attempt:foundation-interrupt-guard");
-      const requestId = TurnItemId.make("turn-item:foundation-interrupt-guard:request");
-      const resultId = TurnItemId.make("turn-item:foundation-interrupt-guard:result");
-      const run = makeRun(threadId, runId, now, { activeAttemptId: attemptId, status: "running" });
-
-      yield* eventSink.write({
-        events: [
-          threadCreatedEvent("event:foundation-interrupt-guard:thread", makeThread(threadId, now)),
-          runEvent("event:foundation-interrupt-guard:run", "run.created", run),
-        ],
-      });
-      const signalItem = (id: TurnItemId, type: "run_interrupt_request" | "run_interrupt_result") =>
-        turnItemUpdatedEvent(`event:${id}`, {
-          id,
-          threadId,
-          runId,
-          nodeId: null,
-          providerThreadId: null,
-          providerTurnId: null,
-          nativeItemRef: null,
-          parentItemId: null,
-          ordinal: 1,
-          status: "completed",
-          title: "Interrupt",
-          startedAt: now,
-          completedAt: now,
-          updatedAt: now,
-          type,
-          message: "Stopped",
-        });
-      const completeRun = (suffix: string) =>
-        eventSink.writeIfRunCurrent({
-          threadId,
-          runId,
+  it.effect.each(["fresh", "cancelled request only", "before claim", "after claim"] as const)(
+    "refuses a run-current write once an unpaired interrupt request is stored (%s)",
+    (stop) =>
+      Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:foundation-interrupt-guard");
+        const runId = RunId.make("run:foundation-interrupt-guard");
+        const attemptId = RunAttemptId.make("run-attempt:foundation-interrupt-guard");
+        const requestId = TurnItemId.make("turn-item:foundation-interrupt-guard:request");
+        const resultId = TurnItemId.make("turn-item:foundation-interrupt-guard:result");
+        const run = makeRun(threadId, runId, now, {
           activeAttemptId: attemptId,
-          expectedStatus: "running",
-          unlessInterruptRequested: { requestId, resultId },
+          status: "running",
+        });
+
+        yield* eventSink.write({
           events: [
-            runEvent(`event:foundation-interrupt-guard:waiting:${suffix}`, "run.updated", {
-              ...run,
-              status: "waiting",
-            }),
+            threadCreatedEvent(
+              "event:foundation-interrupt-guard:thread",
+              makeThread(threadId, now),
+            ),
+            runEvent("event:foundation-interrupt-guard:run", "run.created", run),
           ],
         });
+        const signalItem = (
+          id: TurnItemId,
+          type: "run_interrupt_request" | "run_interrupt_result",
+          status: "completed" | "cancelled" = "completed",
+        ) =>
+          turnItemUpdatedEvent(`event:${id}:${status}`, {
+            id,
+            threadId,
+            runId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status,
+            title: "Interrupt",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type,
+            message: "Stopped",
+          });
+        const guardedWrite = (suffix: "claim" | "finish" | "paired") =>
+          eventSink.writeIfRunCurrent({
+            threadId,
+            runId,
+            activeAttemptId: attemptId,
+            expectedStatus: "running",
+            unlessInterruptRequested: { requestId, resultId },
+            events: [
+              runEvent(`event:foundation-interrupt-guard:${suffix}`, "run.updated", {
+                ...run,
+                status: suffix === "claim" ? "running" : "waiting",
+              }),
+            ],
+          });
 
-      yield* eventSink.write({ events: [signalItem(requestId, "run_interrupt_request")] });
-      const refused = yield* completeRun("refused");
-      assert.isFalse(refused.committed);
-      assert.deepEqual(refused.storedEvents, []);
+        // Retrying worktree setup reuses both signal ids and cancels the previous pair.
+        if (stop !== "fresh") {
+          yield* eventSink.write({
+            events: [
+              signalItem(requestId, "run_interrupt_request", "cancelled"),
+              ...(stop === "cancelled request only"
+                ? []
+                : [signalItem(resultId, "run_interrupt_result", "cancelled")]),
+            ],
+          });
+        }
+        if (stop !== "before claim") assert.isTrue((yield* guardedWrite("claim")).committed);
+        yield* eventSink.write({ events: [signalItem(requestId, "run_interrupt_request")] });
+        const refused = yield* guardedWrite(stop === "before claim" ? "claim" : "finish");
+        assert.isFalse(refused.committed);
+        assert.isTrue(refused.interruptPending);
+        assert.deepEqual(refused.storedEvents, []);
 
-      yield* eventSink.write({ events: [signalItem(resultId, "run_interrupt_result")] });
-      assert.isTrue((yield* completeRun("paired")).committed);
-    }).pipe(Effect.provide(Layer.fresh(layerTest))),
+        yield* eventSink.write({ events: [signalItem(resultId, "run_interrupt_result")] });
+        assert.isTrue((yield* guardedWrite("paired")).committed);
+      }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
   it.effect("guards post-terminal provider-thread writes by attempt and run ordinal", () =>

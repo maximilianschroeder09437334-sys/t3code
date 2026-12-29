@@ -75,6 +75,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { installationNoticeId } from "./runInterruptResult.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
 
@@ -257,6 +258,19 @@ export interface ProviderEventIngestInput {
   readonly analyticsContext?: ProviderTurnAnalyticsContext;
 }
 
+interface TurnEndResult {
+  readonly allowed: boolean;
+  readonly messages: ReadonlyArray<string>;
+  readonly continueWork?: boolean;
+  readonly repair?: HookDecision["repair"];
+  readonly stageWorkspaceRoot?: string;
+  readonly installationClaimed?: boolean;
+  /** Ordinary completion with a Stop already present before the checks began. */
+  readonly stopAtCheckpoint?: boolean;
+  /** The user stopped the run while its turn-end checks were pending. */
+  readonly stopped?: boolean;
+}
+
 export interface ProviderEventIngestorV2Shape {
   readonly normalize: (
     input: ProviderEventIngestInput,
@@ -286,15 +300,7 @@ export interface ProviderEventIngestorV2Shape {
       ProviderAdapter.ProviderAdapterEvent,
       { readonly type: "turn.terminal" }
     >["status"];
-  }) => Effect.Effect<{
-    readonly allowed: boolean;
-    readonly messages: ReadonlyArray<string>;
-    readonly continueWork?: boolean;
-    readonly repair?: HookDecision["repair"];
-    readonly stageWorkspaceRoot?: string;
-    /** The user stopped the run while its turn-end checks were pending. */
-    readonly stopped?: boolean;
-  }>;
+  }) => Effect.Effect<TurnEndResult>;
 }
 
 /** Optional so isolated ingestion tests and alternate runtimes remain hook-free. */
@@ -371,16 +377,7 @@ export const layer: Layer.Layer<
     const usageLimitResets = yield* UsageLimitResetFallback;
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
-    const completedTurnHookRuns = new Map<
-      string,
-      {
-        readonly allowed: boolean;
-        readonly messages: ReadonlyArray<string>;
-        readonly continueWork?: boolean;
-        readonly repair?: HookDecision["repair"];
-        readonly stageWorkspaceRoot?: string;
-      }
-    >();
+    const completedTurnHookRuns = new Map<string, TurnEndResult>();
     const turnHookLocks = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
     const turnHookKey = (input: {
       readonly threadId: ThreadId;
@@ -390,17 +387,7 @@ export const layer: Layer.Layer<
       [input.threadId, input.runId, input.providerTurnId]
         .map((value) => `${value.length}:${value}`)
         .join("");
-    const rememberTurnHookResult = (
-      key: string,
-      result: {
-        readonly allowed: boolean;
-        readonly messages: ReadonlyArray<string>;
-        readonly continueWork?: boolean;
-        readonly repair?: HookDecision["repair"];
-        readonly stageWorkspaceRoot?: string;
-        readonly stopped?: boolean;
-      },
-    ) => {
+    const rememberTurnHookResult = (key: string, result: TurnEndResult) => {
       completedTurnHookRuns.set(key, result);
       if (completedTurnHookRuns.size > 4096) {
         const oldest = completedTurnHookRuns.keys().next().value;
@@ -1303,7 +1290,11 @@ export const layer: Layer.Layer<
                 item.status !== "cancelled",
             )
           ) {
-            return rememberTurnHookResult(key, { allowed: true, messages: [] });
+            return rememberTurnHookResult(key, {
+              allowed: true,
+              messages: [],
+              stopAtCheckpoint: true,
+            });
           }
           return rememberTurnHookResult(key, stopped);
         }
@@ -1332,6 +1323,7 @@ export const layer: Layer.Layer<
           HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
           return rememberTurnHookResult(key, { allowed: true, messages: decision.messages });
         }
+        let installationClaimed = false;
         if (decision.action === "install-staged-files" && !decision.continueWork) {
           const sourceRun = context.runs.find((run) => run.id === input.runId);
           const visitedRuns = new Set<RunId>();
@@ -1425,14 +1417,67 @@ export const layer: Layer.Layer<
             });
           }
           const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
-          const mayReplace = Effect.gen(function* () {
-            const run = yield* projections.getRun(input.threadId, input.runId);
-            return (
-              run?.status === "running" &&
-              run.activeAttemptId === input.attemptId &&
-              !(yield* stopStored)
-            );
-          });
+          const { threadId, runId, attemptId } = input;
+          const { rootNodeId: nodeId, providerInstanceId } = sourceRun;
+          let claim: Extract<OrchestrationV2TurnItem, { type: "system_notice" }> | undefined;
+          const mayReplace = threadCommands.withLock(
+            threadId,
+            Effect.gen(function* () {
+              const now = yield* DateTime.now;
+              const notice = {
+                id: installationNoticeId(attemptId),
+                threadId,
+                runId,
+                nodeId,
+                providerThreadId: sourceRun.providerThreadId,
+                providerTurnId: input.providerTurnId,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: yield* projections.getNextTurnItemOrdinal(threadId),
+                status: "running",
+                startedAt: now,
+                updatedAt: now,
+                completedAt: null,
+                type: "system_notice",
+                level: "info",
+                title: "Staged files",
+                message: "Installing staged files.",
+              } satisfies OrchestrationV2TurnItem;
+              const result = yield* eventSink
+                .writeIfRunCurrent({
+                  threadId,
+                  runId,
+                  activeAttemptId: attemptId,
+                  expectedStatus: "running",
+                  unlessInterruptRequested: {
+                    requestId: idAllocator.derive.runSignalTurnItem({
+                      runId,
+                      signal: "interrupt-request",
+                    }),
+                    resultId: idAllocator.derive.runSignalTurnItem({
+                      runId,
+                      signal: "interrupt-result",
+                    }),
+                  },
+                  events: [
+                    {
+                      id: yield* idAllocator.allocate.event({ threadId }),
+                      type: "turn-item.updated",
+                      threadId,
+                      runId,
+                      ...(nodeId === null ? {} : { nodeId }),
+                      providerInstanceId,
+                      occurredAt: now,
+                      payload: notice,
+                    },
+                  ],
+                  effects: [],
+                })
+                .pipe(retryLockTimeout);
+              if (result.committed) claim = notice;
+              return result.committed;
+            }),
+          );
           const installResult = yield* Effect.result(
             Effect.tryPromise({
               try: () =>
@@ -1448,6 +1493,40 @@ export const layer: Layer.Layer<
             }),
           );
           HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
+          if (claim !== undefined) {
+            installationClaimed = true;
+            const failed = Result.isFailure(installResult);
+            const now = yield* DateTime.now;
+            const outcome = {
+              ...claim,
+              status: failed ? "failed" : "completed",
+              level: failed ? "error" : "info",
+              message: failed
+                ? installResult.failure.message
+                : `Installed ${installResult.success?.length ?? 0} staged files and verified their contents.`,
+              completedAt: now,
+              updatedAt: now,
+            } satisfies OrchestrationV2TurnItem;
+            yield* threadCommands.withLock(
+              threadId,
+              eventSink
+                .write({
+                  events: [
+                    {
+                      id: yield* idAllocator.allocate.event({ threadId }).pipe(Effect.orDie),
+                      type: "turn-item.updated",
+                      threadId,
+                      runId,
+                      ...(nodeId === null ? {} : { nodeId }),
+                      providerInstanceId,
+                      occurredAt: now,
+                      payload: outcome,
+                    },
+                  ],
+                })
+                .pipe(retryLockTimeout, Effect.orDie),
+            );
+          }
           if (Result.isFailure(installResult)) {
             yield* Effect.logError("Host-side staged file installation failed", {
               threadId: input.threadId,
@@ -1457,6 +1536,7 @@ export const layer: Layer.Layer<
             return rememberTurnHookResult(key, {
               allowed: false,
               messages: [installResult.failure.message],
+              ...(installationClaimed ? { installationClaimed } : {}),
             });
           }
           if (installResult.success === null) return rememberTurnHookResult(key, stopped);
@@ -1490,6 +1570,7 @@ export const layer: Layer.Layer<
         return rememberTurnHookResult(key, {
           allowed: true,
           messages: decision.messages,
+          ...(installationClaimed ? { installationClaimed } : {}),
           ...(decision.continueWork || agentOwnedUserWait ? { continueWork: true } : {}),
           ...(stageWorkspaceRoot === undefined ? {} : { stageWorkspaceRoot }),
         });

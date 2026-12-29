@@ -69,7 +69,7 @@ import {
   makeProviderFailure,
   makeProviderFailureTurnItem,
 } from "@t3tools/provider-core/server/failure";
-import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
+import { installationInterrupt, makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -861,6 +861,10 @@ export const layer: Layer.Layer<
         readonly hookDenialMessages?: ReadonlyArray<string>;
         readonly repair?: HookDecision["repair"];
         readonly stageWorkspaceRoot?: string;
+        readonly interruptAfterInstall?: {
+          readonly providerSessionId: ProviderSessionId;
+          readonly providerTurnId: ProviderTurnId;
+        };
         readonly completedAt?: DateTime.Utc;
         readonly failureItemPersisted: boolean;
         readonly refreshAfterTurn: Effect.Effect<void>;
@@ -1008,6 +1012,17 @@ export const layer: Layer.Layer<
           // after the turn settled may only be in the store.
           keepStoredContextUsage: true,
           effects: [
+            // Commit the interrupt with the stopped run, ahead of any later start on this thread.
+            ...(input.interruptAfterInstall === undefined
+              ? []
+              : [
+                  installationInterrupt({
+                    attemptId: input.attempt.id,
+                    threadId: input.run.threadId,
+                    providerThreadId: input.providerThread.id,
+                    ...input.interruptAfterInstall,
+                  }),
+                ]),
             {
               id: `effect:checkpoint.capture:${input.run.id}`,
               commandId: checkpointCaptureCommandId,
@@ -1233,6 +1248,7 @@ export const layer: Layer.Layer<
             keepStoredContextUsage: true,
           });
           if (!result.committed) {
+            if (result.interruptPending) return "interrupt" as const;
             if (restoredHandoffEvents.length > 0) {
               yield* eventSink.writeWithEffects({
                 effects: [],
@@ -1496,6 +1512,8 @@ export const layer: Layer.Layer<
           failureItemPersisted = terminal.status === "failed",
           hookDenialMessages?: ReadonlyArray<string>,
           repair?: HookDecision["repair"],
+          installationTurnId?: ProviderTurnId,
+          stopAtCheckpoint = false,
         ) {
           if (yield* Ref.get(rootRunFinalized)) {
             return;
@@ -1515,6 +1533,14 @@ export const layer: Layer.Layer<
                 checkpointScope: input.checkpointScope,
                 providerThread,
                 attempt: input.attempt,
+                ...(installationTurnId !== undefined && settledTerminal.status === "interrupted"
+                  ? {
+                      interruptAfterInstall: {
+                        providerSessionId: input.providerSessionId,
+                        providerTurnId: installationTurnId,
+                      },
+                    }
+                  : {}),
                 ...(input.shouldFinalizeRun === undefined
                   ? {}
                   : {
@@ -1524,7 +1550,8 @@ export const layer: Layer.Layer<
                       writeIfRunCurrent: {
                         activeAttemptId: input.attempt.id,
                         expectedStatus: "running" as const,
-                        unlessInterruptRequested: settledTerminal !== terminal,
+                        unlessInterruptRequested:
+                          settledTerminal.status !== "interrupted" && !stopAtCheckpoint,
                       },
                     }),
                 ...(input.hasUnpairedRunInterruptRequest === undefined
@@ -1563,8 +1590,11 @@ export const layer: Layer.Layer<
           // as interrupted. The completed write refuses in the same transaction
           // as a stored Stop request, so a racing Stop stays authoritative.
           const handedOff = terminal.status === "interrupted" && (yield* workspaceHandedOff);
-          if (!handedOff || !(yield* writeTerminal({ ...terminal, status: "completed" }))) {
-            yield* writeTerminal(terminal);
+          const committed = yield* writeTerminal(
+            handedOff ? { ...terminal, status: "completed" } : terminal,
+          );
+          if (committed === "interrupt" || (handedOff && !committed)) {
+            yield* writeTerminal({ ...terminal, status: "interrupted", failure: null });
           }
           if (isRunOwnedSubagentTerminalStatus(terminal.status) && !childTurnsContinue(terminal)) {
             yield* Ref.set(openRunOwnedSubagents, emptyOpenRunOwnedSubagentProjection());
@@ -2356,6 +2386,8 @@ export const layer: Layer.Layer<
             let stageWorkspaceRoot: string | undefined;
             let hookDenialMessages: ReadonlyArray<string> | undefined;
             let repair: HookDecision["repair"];
+            let installationTurnId: ProviderTurnId | undefined;
+            let stopAtCheckpoint = false;
             if (typeof providerEventIngestor.finishRootTurn === "function") {
               const finishEffect = providerEventIngestor.finishRootTurn({
                 threadId: input.run.threadId,
@@ -2371,6 +2403,11 @@ export const layer: Layer.Layer<
                     (value) => value ?? { allowed: true, messages: [] },
                   )
                 : { allowed: true, messages: [] };
+              if ("installationClaimed" in decision && decision.installationClaimed) {
+                installationTurnId = event.providerTurnId;
+              } else if ("stopAtCheckpoint" in decision && decision.stopAtCheckpoint) {
+                stopAtCheckpoint = event.status === "completed";
+              }
               if ("stopped" in decision && decision.stopped && event.status === "completed") {
                 rootTerminal = { ...event, status: "interrupted" };
               } else if (decision.allowed === false && event.status === "completed") {
@@ -2409,6 +2446,8 @@ export const layer: Layer.Layer<
               event.status === "failed",
               hookDenialMessages,
               repair,
+              installationTurnId,
+              stopAtCheckpoint,
             );
           }
           if (event.type === "background_work.updated") {

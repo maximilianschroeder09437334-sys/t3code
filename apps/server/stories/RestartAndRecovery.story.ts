@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { installationNoticeId } from "../src/orchestration-v2/runInterruptResult.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 describe("Spec: Server Restart Continuation & Recovery", () => {
@@ -28,6 +29,40 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
       );
     },
   );
+
+  it.effect("cancels a leftover installation notice without blocking later Stops or runs", () => {
+    const thread = Thread.ref("restart-install");
+    return noContinueStory(
+      Story.runningTurn(thread, "install staged files"),
+      Story.emit({
+        _tag: "ProviderEventBuilder",
+        threadId: thread,
+        label: "installation in progress",
+        build: (turn, ctx) =>
+          Provider.turnItem(thread, {
+            id: installationNoticeId(turn.attemptId),
+            type: "system_notice",
+            level: "info",
+            status: "running",
+            message: "Installing staged files.",
+          }).build(turn, ctx),
+      }),
+      Story.reconcile("startup"),
+      Story.runs(thread, ["cancelled"]),
+      Story.projection(thread, ({ attempts, turnItems }) => {
+        const id = installationNoticeId(attempts[0]!.id);
+        assert.equal(turnItems.find((item) => item.id === id)?.status, "cancelled");
+      }),
+      Story.when(Thread.send(thread, "stop this run")),
+      Story.turnStarts(thread),
+      Story.when(Thread.stop(thread)),
+      Story.turnInterrupts(thread),
+      Story.when(Thread.send(thread, "finish this run")),
+      Story.turnStarts(thread),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.runs(thread, ["cancelled", "interrupted", "completed"]),
+    );
+  });
 
   it.effect("cancels an interrupted turn without continuing when continuation is disabled", () => {
     const t1 = Thread.ref("restart-disabled");

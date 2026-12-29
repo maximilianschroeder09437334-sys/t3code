@@ -196,6 +196,43 @@ it.live("asks right before the first replacement and leaves live files alone on 
   }),
 );
 
+it.live.each([1, 2])("preserves an edit while claiming a batch of %i files", (count) =>
+  Effect.promise(async () => {
+    const workspaceRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-hook-stage-"));
+    const session = makeHookStageSession({
+      workspaceRoot,
+      threadId: "thread-claim",
+      runId: "run-claim",
+    });
+    try {
+      await prepareHookStage(session);
+      const paths = ["first.ts", "second.ts"].slice(0, count);
+      for (const path of paths) {
+        await NodeFSP.writeFile(NodePath.join(workspaceRoot, path), "old");
+        const staged = await stageHookFile(session, { path, create: false });
+        await NodeFSP.writeFile(staged.candidatePath, "new");
+      }
+      await expect(
+        installHookStage(session, async () => {
+          await NodeFSP.writeFile(NodePath.join(workspaceRoot, "first.ts"), "edited");
+          return true;
+        }),
+      ).rejects.toThrow("nothing was installed");
+      for (const path of paths) {
+        expect(await NodeFSP.readFile(NodePath.join(workspaceRoot, path), "utf8")).toBe(
+          path === "first.ts" ? "edited" : "old",
+        );
+      }
+      expect(
+        (await NodeFSP.readdir(workspaceRoot)).filter((name) => name.endsWith(".tmp")),
+      ).toEqual([]);
+    } finally {
+      forgetActiveHookStageSession(session.threadId, session.runId);
+      await NodeFSP.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  }),
+);
+
 it.live("installs only hash-verified staged candidates", () =>
   Effect.promise(async () => {
     const workspaceRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-hook-stage-"));
