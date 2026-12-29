@@ -106,7 +106,7 @@ export function usePendingUserInputSurvey(input: {
     return () => userInputDraftSync.setFocused(target, false);
   }, [editorFocused, environmentId, threadId, requestId, questionId]);
   const draftText = useComposerDraft(allowsNote ? questionDraftKey : null).text;
-  const customAnswer = question ? (input.drafts[question.id]?.customAnswer ?? "") : "";
+  const customAnswer = question ? input.drafts[question.id]?.customAnswer : undefined;
   const synced = useRef<{ readonly key: string; readonly text: string } | null>(null);
   const writeCustomAnswer = (text: string) => {
     if (requestId !== null && question) input.onChangeCustomAnswer(requestId, question.id, text);
