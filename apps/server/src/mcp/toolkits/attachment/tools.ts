@@ -1,26 +1,27 @@
-import { McpAttachmentInput } from "./input.ts";
-import {
-  AgentAttachmentCreateUploadUrlInput,
-  AttachmentCreateUploadUrlResult,
-  AttachmentDeleteInput,
-  MessageId,
-  RunId,
-  ThreadId,
-  OrchestrationV2RunStatus,
-  OrchestratorMcpClientRequestId,
-  OrchestratorMcpFailure,
-  OrchestratorMcpThreadSendInput,
-} from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { McpAttachmentInput } from "./input.ts";
+import {
+  AgentAttachmentCreateUploadUrlInput,
+  AttachmentCreateUploadUrlResult,
+  AttachmentDeleteInput,
+} from "@t3tools/contracts/assets";
+import { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestratorMcpClientRequestId,
+  OrchestratorMcpFailure,
+  OrchestratorMcpThreadSendInput,
+} from "@t3tools/contracts/orchestratorMcp";
 
 const shared = {
   failure: OrchestratorMcpFailure,

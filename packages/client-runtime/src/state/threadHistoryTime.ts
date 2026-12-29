@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- history labels use local calendar days and Intl formatting.
-import { DateTime } from "effect";
+import * as DateTime from "effect/DateTime";
 import { mSource, msg, type M } from "gt-i18n";
 
 import type { EnvironmentThreadShell } from "./models.ts";

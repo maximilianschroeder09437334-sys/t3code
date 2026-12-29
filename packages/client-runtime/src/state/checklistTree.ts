@@ -1,5 +1,4 @@
-import type { ChecklistItem } from "@t3tools/contracts";
-
+import type { ChecklistItem } from "@t3tools/contracts/checklist";
 import { resolveLiveSuccessor, type SupersessionShell } from "./threadSupersession.ts";
 
 export const isFinishedChecklistItem = (item: Pick<ChecklistItem, "status">): boolean =>

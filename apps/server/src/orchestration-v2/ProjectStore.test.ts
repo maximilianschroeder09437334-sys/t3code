@@ -1,6 +1,6 @@
 import * as SqlClient from "effect/sql/SqlClient";
 import { assert, it } from "@effect/vitest";
-import { EventId, ProjectId } from "@t3tools/contracts";
+import { EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

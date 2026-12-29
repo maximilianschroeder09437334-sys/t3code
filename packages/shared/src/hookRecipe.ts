@@ -1,4 +1,4 @@
-import type { HookCondition, HookRecipe } from "@t3tools/contracts";
+import type { HookCondition, HookRecipe } from "@t3tools/contracts/hookAutomation";
 
 export function matchesHookCondition(payload: unknown, condition: HookCondition): boolean {
   let value: unknown = payload;

@@ -1,10 +1,9 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-
 import * as SafeUpdateService from "../../../safeUpdate/SafeUpdateService.ts";
 import type * as SafeUpdateIntent from "../../../safeUpdate/SafeUpdateIntent.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { UpdateToolkit } from "./tools.ts";
 
 const invalid = (error: SafeUpdateIntent.SafeUpdateError) =>

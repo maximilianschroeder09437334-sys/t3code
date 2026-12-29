@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { threadWaitKey, type ResolvedThreadWait } from "@t3tools/client-runtime/state/thread-wait";
 import { makeThreadFixture } from "../../test-fixtures";
 import {

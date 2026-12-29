@@ -1,4 +1,5 @@
-import { AsyncResult } from "effect/reactivity";
+import * as Cause from "effect/Cause";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -180,7 +181,6 @@ it("searches the web for plain text typed in the bar", async () => {
 it("shows the failure inline and in an alert instead of staying silent", async () => {
   reset();
   harness.open = vi.fn(async (_input) => {
-    const { Cause } = await import("effect");
     return AsyncResult.failure(Cause.fail(new Error("preview is unavailable")));
   });
   const { container, unmount } = mount();

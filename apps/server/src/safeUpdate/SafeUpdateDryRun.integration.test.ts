@@ -11,17 +11,7 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
-
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
-import {
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -29,7 +19,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
-
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
@@ -40,6 +29,13 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import type * as Intent from "./SafeUpdateIntent.ts";
 import * as SafeUpdateService from "./SafeUpdateService.ts";
+import { expect, it } from "@effect/vitest";
+import type {
+  OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 const WATCHDOG = process.env.SAFE_UPDATE_DRY_RUN_WATCHDOG ?? "";
 const KEEP = process.env.SAFE_UPDATE_DRY_RUN_KEEP === "1";

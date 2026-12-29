@@ -1,14 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMemo } from "react";
-
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
-import { getThreadListOrderedSection } from "../threads/threadList";
-import { computeThreadMoveAvailability, type ThreadMoveAvailability } from "../threads/threadOrder";
+import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
+import {
+  computeThreadMoveAvailability,
+  type ThreadMoveAvailability,
+} from "@t3tools/client-runtime/state/thread-order";
 
 /** What Home's Pinned section needs to offer Move up / Move down and to show a move at once. */
 export interface HomePinReorder {

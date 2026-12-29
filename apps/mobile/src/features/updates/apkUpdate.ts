@@ -1,5 +1,5 @@
 import type { InstalledApkBuild } from "@t3tools/client-runtime/state/safe-update";
-import type { SafeUpdateReadyApk } from "@t3tools/contracts";
+import type { SafeUpdateReadyApk } from "@t3tools/contracts/safeUpdate";
 import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 

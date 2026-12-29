@@ -1,7 +1,6 @@
 import type { ThreadPredecessorEntry } from "@t3tools/client-runtime/state/thread-predecessors";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
-
 import { render } from "../../../test/render";
 import { ThreadPredecessorList } from "./ThreadPredecessorList";
 

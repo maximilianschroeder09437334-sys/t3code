@@ -1,9 +1,9 @@
-import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { ThreadId } from "@t3tools/contracts";
-import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { describe, expect, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import {
   handoffIsThreadWait,
   handoffThreadReferences,

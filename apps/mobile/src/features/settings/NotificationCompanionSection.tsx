@@ -4,15 +4,14 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createAuthEnvironmentAtoms } from "@t3tools/client-runtime/state/auth";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   notificationCompanionOrigin,
   notificationCompanionPairingUrl,
 } from "@t3tools/shared/notificationCompanion";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { connectionAtomRuntime } from "../../connection/runtime";

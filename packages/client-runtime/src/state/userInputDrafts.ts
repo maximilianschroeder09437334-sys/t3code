@@ -1,6 +1,6 @@
-import { WS_METHODS } from "@t3tools/contracts";
-import type { Atom, AtomRegistry } from "effect/reactivity";
-
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { toServerClock } from "../clock.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {

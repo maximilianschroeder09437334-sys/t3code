@@ -2,7 +2,6 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-
 import {
   ComputeClaimError,
   type ComputeClaimGamingWindow,
@@ -10,7 +9,7 @@ import {
   type ComputeClaimSnapshot,
   type ComputeClaimStopRequest,
   type ComputeClaimWaiter,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/computeClaim";
 
 /**
  * The claim tool's status file is read-only here (times in epoch seconds). The user's Stop and

@@ -4,10 +4,10 @@ import {
   formatClaimTimeLeft,
   pickComputeClaimIndicator,
 } from "@t3tools/client-runtime/state/compute-claim-view";
-import type { ComputeClaimSnapshot, EnvironmentId } from "@t3tools/contracts";
+import type { ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { CpuIcon } from "lucide-react";
 import { useState } from "react";
-
 import { useNowMinute } from "../../hooks/useNowMinute";
 import {
   setComputeGaming,

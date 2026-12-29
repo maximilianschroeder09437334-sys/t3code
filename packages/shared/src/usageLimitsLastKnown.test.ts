@@ -1,16 +1,14 @@
 import "./testing/i18n.ts";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderResetCredits,
-  type ServerProviderUsageLimits,
-  type ServerProviderUsageWindow,
-} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type {
+  ServerProviderResetCredits,
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@t3tools/contracts/providerUsageLimits";
 import { describe, expect, it } from "vite-plus/test";
-
 import {
   collectLimitAccounts,
   collectLimitPools,

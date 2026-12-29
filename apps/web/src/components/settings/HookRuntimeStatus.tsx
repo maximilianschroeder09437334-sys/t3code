@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { hooksRuntime } from "~/state/hooks";
 import { useEnvironmentQuery } from "~/state/query";
 import { Button } from "../ui/button";

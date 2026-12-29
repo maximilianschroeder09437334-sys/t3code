@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 type Subscription = { readonly id: string; readonly notifyOnCompletion: boolean };
 

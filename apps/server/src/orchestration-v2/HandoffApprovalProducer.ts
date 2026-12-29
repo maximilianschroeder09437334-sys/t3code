@@ -1,9 +1,3 @@
-import {
-  automaticHandoffDeclaration,
-  CommandId,
-  type RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -16,6 +10,8 @@ import * as Projects from "./ProjectStore.ts";
 import * as Sessions from "./ProviderSessionManager.ts";
 import * as Outbox from "./EffectOutbox.ts";
 import * as Threads from "./ThreadManagementService.ts";
+import { automaticHandoffDeclaration } from "@t3tools/contracts/orchestrationV2";
+import { CommandId, type RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { HandoffParked } from "./CoreHandoff.ts";
 import { queryHandoffReadiness } from "./CoreHandoffReadiness.ts";
 import { requestHandoffApproval } from "./HandoffApproval.ts";

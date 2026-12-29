@@ -1,4 +1,4 @@
-import type { ThreadNote, ThreadNotesListResult } from "@t3tools/contracts";
+import type { ThreadNote, ThreadNotesListResult } from "@t3tools/contracts/threadNotes";
 
 /** What the notes sheet shows, from the notes query's data and error. */
 export type ThreadNotesPresentation =

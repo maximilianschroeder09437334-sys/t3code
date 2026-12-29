@@ -1,8 +1,8 @@
 // Data rules of the one-page Home. Web and mobile only render what these return.
-import type { ChecklistItem, EnvironmentId } from "@t3tools/contracts";
+import type { ChecklistItem } from "@t3tools/contracts/checklist";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
 import { mSource, msg, type M } from "gt-i18n";
-
 import { scopedThreadKey } from "../environment/index.ts";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 

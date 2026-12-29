@@ -5,10 +5,9 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { ComposerMediaSource } from "../../lib/composerImages";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   pasteQuestionImages,

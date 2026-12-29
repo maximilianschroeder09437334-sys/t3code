@@ -1,6 +1,5 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
-
 import { createWebPushPreferenceSync } from "./webPushPreferenceSync";
 
 it("orders Home Screen alert changes and skips unchanged or removed subscriptions", async () => {

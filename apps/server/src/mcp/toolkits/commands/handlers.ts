@@ -1,8 +1,7 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-
 import * as BatchCommandRunner from "../../../commandRunner/BatchCommandRunner.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { CommandsToolkit } from "./tools.ts";
 
 const handlers = {

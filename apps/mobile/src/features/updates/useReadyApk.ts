@@ -1,15 +1,16 @@
+import Constants from "expo-constants";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Option from "effect/Option";
+import * as Dialog from "../../components/ui/Dialog";
 import { useEffect, useMemo } from "react";
 import { Platform } from "react-native";
-import Constants from "expo-constants";
 import { useAtomValue } from "@effect/atom-react";
 import { readyApkModel } from "@t3tools/client-runtime/state/safe-update";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, SafeUpdateReadyApk } from "@t3tools/contracts";
-import { Atom, AsyncResult } from "effect/reactivity";
-import * as Option from "effect/Option";
-
-import * as Dialog from "../../components/ui/Dialog";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SafeUpdateReadyApk } from "@t3tools/contracts/safeUpdate";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { readyApkDownloadUrl, readyApkOffer } from "../../state/readyApk";
 import { useEnvironmentQuery } from "../../state/query";

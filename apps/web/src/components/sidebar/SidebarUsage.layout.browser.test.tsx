@@ -2,13 +2,12 @@ import { DndContext } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ThreadRuntimeSummary } from "@t3tools/client-runtime/state/models";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createElement, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-
 import { render } from "../../../test/render";
-import "../../index.css";
 import { cn } from "../../lib/utils";
 import { makeThreadFixture } from "../../test-fixtures";
 import type { SidebarThreadSummary } from "../../types";
@@ -22,6 +21,8 @@ import {
 } from "./sidebarLayoutClasses";
 import { SortableThreadRow } from "./SidebarThreadRow";
 import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebarRowLayout";
+
+import "../../index.css";
 
 // Set VITE_T3_PROOF_DIR (a folder inside the repo, which Vite may write to) to also save one PNG
 // per viewport there.
@@ -86,6 +87,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 
 // Feed the real sidebar rows a known running job without a live machine.
 vi.mock("../../state/computeClaim", () => ({
+  useComputeClaimRows: () => ({}),
   useComputeClaimSnapshots: () => [
     {
       snapshot: {

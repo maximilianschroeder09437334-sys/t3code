@@ -1,23 +1,6 @@
-import {
-  AuthClientBuild,
-  BackgroundActivityProfile,
-  BackgroundActivityProfileSelection,
-  ExecutionEnvironmentDescriptor,
-  HostPressureLevel,
-  McpServerName,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
-  ProjectId,
-  ServerSettings,
-  SecretRef,
-  ServerSettingsPatch,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
-import * as SessionStore from "../../../auth/SessionStore.ts";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -27,6 +10,24 @@ import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as SessionStore from "../../../auth/SessionStore.ts";
+import { McpServerName } from "@t3tools/contracts/agentTools";
+import { ProjectId, SecretRef, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts/orchestratorMcp";
+import { HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
+import { AuthClientBuild } from "@t3tools/contracts/auth";
+import {
+  BackgroundActivityProfile,
+  BackgroundActivityProfileSelection,
+  ServerSettings,
+  ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
 
 const PreferenceFields = {
   environmentName: ServerSettings.fields.environmentName,
@@ -141,6 +142,7 @@ const mcpServerFields = <Value extends Schema.Top>(value: Value) =>
     enabled: Schema.optionalKey(Schema.Boolean),
     command: Schema.optionalKey(TrimmedNonEmptyString),
     args: Schema.optionalKey(Schema.Array(Schema.String)),
+    eager: Schema.optionalKey(Schema.Boolean),
     env: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, value)),
     url: Schema.optionalKey(TrimmedNonEmptyString),
     headers: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, value)),
@@ -158,7 +160,7 @@ const mcpShared = {
 const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
   ...mcpShared,
   description:
-    "List the MCP servers this environment gives agents, or with `projectId` that project's own entries. A secret shows as `{ stored }`.",
+    "List the environment's MCP servers, or with `projectId` that project's own. A secret shows as `{ stored }`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
@@ -172,7 +174,7 @@ const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
 const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
   ...mcpShared,
   description:
-    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Live full-access or default caller only. `command` (+ `args`, `env`) or `url` (+ `headers`, `oauth` for a client the user registered with a server that needs one, such as Google's). Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. With `projectId`, that project only; there `{ enabled }` alone switches the environment's server.",
+    "Add, replace or remove (`server: null`) an environment MCP server. Live full-access or default caller only. `command` (+ `args`, `env`) or `url` (+ `headers`, `oauth` for a client the user registered, as Google's need). `eager`: start `command` with every session, not on first use (watchers, ports). A secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. With `projectId`, that project's; `{ enabled }` alone switches the environment's there.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),

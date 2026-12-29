@@ -1,4 +1,4 @@
-import type { ServerProviderUsageWindow } from "@t3tools/contracts";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 import {
   canPlanResetAt,
   formatPacePerHour,
@@ -20,7 +20,6 @@ import {
 import { announcedResetLabel, resetCreditsNote } from "@t3tools/shared/usageLimitsCopy";
 import { providerClients } from "../settings/providerDriverMeta";
 import { useId, useState } from "react";
-
 import { Button } from "../ui/button";
 import { DateTimeFields } from "../ui/date-time-fields";
 import { toastManager } from "../ui/toast";

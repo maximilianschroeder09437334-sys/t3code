@@ -4,7 +4,8 @@
  * window: calibrated from this account's open window, remembered, or a public per-plan figure.
  * Models weigh by API price; providers publish no per-model weights for the shared pools.
  */
-import { type ServerProviderUsageWindow, UsageProviderKind } from "@t3tools/contracts";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import { UsageProviderKind } from "@t3tools/contracts/usage";
 
 export const ESTIMATE_PROVIDERS = ["claude", "codex"] as const;
 export type EstimateProvider = (typeof ESTIMATE_PROVIDERS)[number];

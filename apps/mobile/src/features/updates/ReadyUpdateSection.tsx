@@ -2,9 +2,8 @@ import {
   safeUpdateBannerModel,
   updateVersionLabel,
 } from "@t3tools/client-runtime/state/safe-update";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { View } from "react-native";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { RelativeTime } from "../../components/RelativeTime";

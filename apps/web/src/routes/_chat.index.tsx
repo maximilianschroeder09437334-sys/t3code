@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { HomeView } from "../components/home/HomeView";
 import { HostedEmptyState } from "../components/HostedEmptyState";

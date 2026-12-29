@@ -1,16 +1,3 @@
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
-import { Quiescence } from "@t3tools/shared/Quiescence";
-import {
-  MessageId,
-  type ModelSelection,
-  type NodeId,
-  ProviderSessionId,
-  ProviderThreadId,
-  ProviderTurnId,
-  RunAttemptId,
-  ThreadId,
-  withMessageSenderNote,
-} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -19,16 +6,28 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { contextNoticeOfSteerMessage } from "./ContextRollover.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as EventSink from "./EventSink.ts";
-import { isLaunchCompletion, withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as SteerEnvelopes from "./SteerEnvelopes.ts";
+import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { Quiescence } from "@t3tools/shared/Quiescence";
+import {
+  MessageId,
+  ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
+  ThreadId,
+  type NodeId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
+import { contextNoticeOfSteerMessage } from "./ContextRollover.ts";
+import { isLaunchCompletion, withMessageReferences } from "./NotificationMailbox.ts";
 
 const INTERRUPT_CONFIRMATION_TIMEOUT = "2 seconds";
 
@@ -505,6 +504,9 @@ export const layer: Layer.Layer<
                 attachments: message.attachments,
                 createdBy: message.createdBy,
                 creationSource: message.creationSource,
+                ...(message.delegatedCompletion === undefined
+                  ? {}
+                  : { delegatedCompletion: message.delegatedCompletion }),
                 ...(message.scheduledTaskId === undefined
                   ? {}
                   : { scheduledTaskId: message.scheduledTaskId }),

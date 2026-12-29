@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { UsageSummaryInput } from "@t3tools/contracts";
+import type { UsageSummaryInput } from "@t3tools/contracts/usage";
 import {
   CHAT_USAGE_PREVIEW_ROWS,
   chatUsageHint,
@@ -10,7 +10,6 @@ import {
 } from "@t3tools/client-runtime/state/chat-usage";
 import { formatCount, formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { useState } from "react";
-
 import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";

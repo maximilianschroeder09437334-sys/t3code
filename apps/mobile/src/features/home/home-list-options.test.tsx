@@ -1,7 +1,8 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { HomeListOptionsProvider, useHomeListOptions } from "./home-list-options";
 
 const harness = vi.hoisted(() => ({ saved: [] as unknown[] }));
 
@@ -9,8 +10,6 @@ vi.mock("../../state/preferences", () => ({ saveMobilePreferences: {} }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => (value: unknown) => harness.saved.push(value),
 }));
-
-import { HomeListOptionsProvider, useHomeListOptions } from "./home-list-options";
 
 const ENVIRONMENT = "env-1" as EnvironmentId;
 const AVAILABLE = new Set([ENVIRONMENT]);

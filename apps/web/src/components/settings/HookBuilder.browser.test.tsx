@@ -1,7 +1,9 @@
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { HookBuilder } from "./HookBuilder";
+
 import "../../index.css";
 
 const state = vi.hoisted(() => ({ save: vi.fn(), saved: vi.fn() }));
@@ -11,8 +13,6 @@ vi.mock("@effect/atom-react", async (original) => ({
   ...(await original<typeof import("@effect/atom-react")>()),
   useAtomValue: () => true,
 }));
-
-import { HookBuilder } from "./HookBuilder";
 
 it.each([390, 1280])(
   "saves a reviewable inactive recipe without overflow at %spx",

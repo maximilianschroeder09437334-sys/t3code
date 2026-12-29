@@ -1,10 +1,9 @@
-import type { AuthClientBuild, AuthClientSession } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import type { AuthClientBuild, AuthClientSession } from "@t3tools/contracts/auth";
 import {
   clientBuildFreshness,
   type ClientBuildFreshness,
 } from "@t3tools/shared/clientBuildFreshness";
-import * as DateTime from "effect/DateTime";
-
 import type { ReadyApk } from "./SafeUpdateReadyApk.ts";
 
 /** What an agent reads about one authorized client: the build it reported and whether it is behind. */

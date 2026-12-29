@@ -3,8 +3,6 @@
  * recovery over one database file, opened by the server before the restart and the one after it.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
-import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -14,12 +12,6 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
-
-import {
-  type CapturedTurn,
-  makeCapturingCodexAdapter,
-} from "../../testkit/CapturingCodexAdapter.ts";
-import { TEST_MODEL_SELECTION } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerConfig from "../config.ts";
 import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
@@ -33,6 +25,13 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import * as Intent from "./SafeUpdateIntent.ts";
 import * as SafeUpdateService from "./SafeUpdateService.ts";
+import { expect, it } from "@effect/vitest";
+import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../testkit/CapturingCodexAdapter.ts";
+import { TEST_MODEL_SELECTION } from "../../testkit/PersistenceFixtures.ts";
 
 const TARGET = "9.9.9";
 const UPDATE = "update-1";

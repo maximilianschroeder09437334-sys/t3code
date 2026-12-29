@@ -1,16 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
-import { it, expect, describe } from "@effect/vitest";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-
-import { ProjectId } from "@t3tools/contracts";
 import * as ServerConfig from "../config.ts";
 import * as HookRegistry from "./HookRegistry.ts";
 import * as HookScriptRunner from "./HookScriptRunner.ts";
+import { it, expect, describe } from "@effect/vitest";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 
 const layerTest = HookRegistry.layer.pipe(
   Layer.provide(HookScriptRunner.layer),

@@ -1,11 +1,10 @@
-import { isActiveSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
-import { formatSubagentHistoryTime } from "@t3tools/client-runtime/state/threadHistoryTime";
-import type { OrchestrationV2Subagent } from "@t3tools/contracts";
-import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
-
+import { isActiveSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { mSource } from "gt-react-native";
 import type { MessageResolver } from "../../i18n/messages";
+import { formatSubagentHistoryTime } from "@t3tools/client-runtime/state/threadHistoryTime";
 
 export function subagentCardElapsed(
   agents: ReadonlyArray<Pick<OrchestrationV2Subagent, "status" | "startedAt" | "completedAt">>,

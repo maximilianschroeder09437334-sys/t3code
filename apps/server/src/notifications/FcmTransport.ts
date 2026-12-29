@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Signs the Google service-account assertion with Node's RSA support.
 import * as NodeCrypto from "node:crypto";
-import { WebPushError } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -9,6 +8,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { WebPushError } from "@t3tools/contracts/webPush";
 
 const FCM_HTTP_TIMEOUT = "10 seconds";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";

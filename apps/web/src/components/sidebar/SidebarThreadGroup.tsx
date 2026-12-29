@@ -26,7 +26,8 @@ import { observeResize } from "~/lib/observeResize";
 import { useUiStateStore } from "../../uiStateStore";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
-import type { ProjectIconColor, ScopedProjectRef, ThreadGroup } from "@t3tools/contracts";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type { ProjectIconColor } from "@t3tools/contracts/project";
 import { T, useGT, useMessages } from "gt-react";
 import {
   AlarmClockOffIcon,
@@ -37,7 +38,6 @@ import {
   PencilIcon,
   PinIcon,
   PinOffIcon,
-  SquarePenIcon,
   Undo2Icon,
   UngroupIcon,
 } from "lucide-react";
@@ -49,7 +49,6 @@ import {
   animateSidebarLayoutChanges,
   resolveThreadLastVisitedAt,
   type SidebarSection,
-  type ThreadGroupDestination,
 } from "../Sidebar.logic";
 import {
   SIDEBAR_GROUP_DRAG_OFFSET,
@@ -91,6 +90,7 @@ interface Outline {
 const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
   input: 0,
   approval: 1,
+  action: 2,
   request: 2,
   limited: 2,
   failed: 3,
@@ -258,9 +258,6 @@ export function SidebarThreadGroup(props: {
   onSnooze: (choice: Pick<SnoozePreset, "snoozedUntil">) => void;
   onWake: () => void;
   onEdit: (action: "rename" | "dissolve") => void;
-  /** Read when the menu opens: the projects and machines a new thread in the group can start in. */
-  newThreadDestinations: () => readonly ThreadGroupDestination[];
-  onNewThread: (projectRef: ScopedProjectRef) => void;
   tint: ProjectIconColor | undefined;
 }) {
   const gt = useGT();
@@ -269,7 +266,6 @@ export function SidebarThreadGroup(props: {
   const snoozed = section === "snoozed";
   const m = useMessages();
   const [presets, setPresets] = useState<readonly SnoozePreset[]>([]);
-  const [destinations, setDestinations] = useState<readonly ThreadGroupDestination[]>([]);
   const { environmentId } = members[0]!;
   const [menuOpen, setMenuOpen] = useState(false);
   // Right click opens the menu at the pointer; the ⋯ button opens it under the button.
@@ -306,7 +302,6 @@ export function SidebarThreadGroup(props: {
   const prepareMenu = () => {
     const now = new Date();
     setSnoozeGateNowMs(now.getTime());
-    setDestinations(props.newThreadDestinations());
     if (!snoozed) setPresets(resolveSnoozePresets(now, props.timestampFormat, environmentId, m));
   };
   const sharedWake = props.outline.sharedWakeAt;
@@ -496,37 +491,6 @@ export function SidebarThreadGroup(props: {
               }
             : {})}
         >
-          {destinations.length > 1 ? (
-            <MenuSub>
-              <MenuSubTrigger>
-                <SquarePenIcon />
-                <T>New thread in group</T>
-              </MenuSubTrigger>
-              <MenuSubPopup>
-                {destinations.map(({ projectRef, projectLabel, environmentLabel }) => (
-                  <MenuItem
-                    key={`${projectRef.environmentId}:${projectRef.projectId}`}
-                    onClick={() => props.onNewThread(projectRef)}
-                  >
-                    {projectLabel}
-                    {environmentLabel ? <MenuItemDetail>{environmentLabel}</MenuItemDetail> : null}
-                  </MenuItem>
-                ))}
-              </MenuSubPopup>
-            </MenuSub>
-          ) : (
-            <MenuItem
-              disabled={destinations.length === 0}
-              onClick={() => {
-                const [destination] = destinations;
-                if (destination) props.onNewThread(destination.projectRef);
-              }}
-            >
-              <SquarePenIcon />
-              <T>New thread in group</T>
-            </MenuItem>
-          )}
-          <MenuSeparator />
           {threadGroupPinnable(section) ? (
             <MenuItem disabled={!props.canPin} onClick={() => props.onPin(id)}>
               {section === "pinned" ? <PinOffIcon /> : <PinIcon />}

@@ -1,13 +1,14 @@
+import * as Equal from "effect/Equal";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatNextCheckLabel,
   nextCheckByThread,
 } from "@t3tools/client-runtime/scheduled-task-next-check";
-import type { EnvironmentId, ScheduledTask, ThreadId } from "@t3tools/contracts";
-import * as Equal from "effect/Equal";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { useMessages } from "gt-react-native";
-
 import { useNowMinuteMs } from "../../lib/clock";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { serverEnvironment } from "../../state/server";

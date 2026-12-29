@@ -1,17 +1,17 @@
-import { EventId, RunId, ThreadId, type UsageBudgetStatus } from "@t3tools/contracts";
-import { it, expect } from "@effect/vitest";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-
 import * as HookAutomation from "../hooks/HookAutomation.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageBudgetNotices from "./UsageBudgetNotices.ts";
-import { usageBudgetSummary } from "./UsageBudgetNoticeText.ts";
 import * as UsageBudgetService from "./UsageBudgetService.ts";
+import { EventId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UsageBudgetStatus } from "@t3tools/contracts/usageBudget";
+import { it, expect } from "@effect/vitest";
+import { usageBudgetSummary } from "./UsageBudgetNoticeText.ts";
 
 const HEAD = ThreadId.make("thread-head");
 const MEMBER = ThreadId.make("thread-member");

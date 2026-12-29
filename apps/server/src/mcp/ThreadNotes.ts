@@ -1,14 +1,12 @@
-import {
-  OrchestratorMcpFailure,
-  ThreadNoteAttachmentInput,
-  type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Schema from "effect/Schema";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ThreadNoteAttachmentInput } from "@t3tools/contracts/threadNotes";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   parseThreadSegmentFromAttachmentId,
   toSafeThreadAttachmentSegment,

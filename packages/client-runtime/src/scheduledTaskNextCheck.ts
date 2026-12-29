@@ -1,7 +1,6 @@
-import type { ScheduledTask } from "@t3tools/contracts";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg, type M } from "gt-i18n";
-
 import {
   formatHistoryClockTime,
   formatHistoryDateTime,

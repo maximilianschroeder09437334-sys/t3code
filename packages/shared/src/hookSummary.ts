@@ -1,4 +1,4 @@
-import type { HookDefinition } from "@t3tools/contracts";
+import type { HookDefinition } from "@t3tools/contracts/hooks";
 import { sha256 } from "@noble/hashes/sha2";
 
 // These descriptions apply only to the exact scripts reviewed by the user.

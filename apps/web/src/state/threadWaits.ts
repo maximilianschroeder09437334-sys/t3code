@@ -1,3 +1,4 @@
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue } from "@effect/atom-react";
 import {
   resolveThreadWaits,
@@ -5,9 +6,7 @@ import {
   type ResolvedThreadWait,
   type ResolvedWaitTarget,
 } from "@t3tools/client-runtime/state/thread-wait";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
-
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { liveShellEnvironmentIdsAtom } from "./shell";
 import { environmentThreadShells } from "./threads";
 

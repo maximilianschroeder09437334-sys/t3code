@@ -1,3 +1,5 @@
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue } from "@effect/atom-react";
 import {
   onThreadRequestsResolved,
@@ -5,10 +7,9 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import type { UserInputDraftSyncPorts } from "@t3tools/client-runtime/state/user-input-draft-sync";
 import { createUserInputDraftSyncClient } from "@t3tools/client-runtime/state/user-input-drafts";
-import type { EnvironmentId, UserInputDraftsSnapshot } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UserInputDraftsSnapshot } from "@t3tools/contracts/userInputDrafts";
 import { useEffect } from "react";
-
 import { connectionAtomRuntime } from "../connection/runtime";
 import { isInstalledWebApp } from "../lib/installedWebApp";
 import { randomUUID } from "../lib/utils";

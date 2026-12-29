@@ -1,14 +1,15 @@
+import * as Equal from "effect/Equal";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   formatNextCheckLabel,
   nextCheckByThread,
 } from "@t3tools/client-runtime/scheduled-task-next-check";
-import type { EnvironmentId, ScheduledTask, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import * as Equal from "effect/Equal";
-import { AsyncResult, Atom } from "effect/reactivity";
-
 import type { MessageResolver } from "~/i18n/messages";
 import { serverEnvironment } from "../../state/server";
 

@@ -1,10 +1,10 @@
+import * as Effect from "effect/Effect";
+import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   queryHandoffReadiness,
   summarizeHandoffReadiness,
 } from "../../../orchestration-v2/CoreHandoffReadiness.ts";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as McpToolAccess from "../../McpToolAccess.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { readCaller, unavailable } from "../../threadAccess.ts";
 import { submitHandoff } from "../../../orchestration-v2/CoreHandoff.ts";
 import { requestHandoffApproval } from "../../../orchestration-v2/HandoffApproval.ts";

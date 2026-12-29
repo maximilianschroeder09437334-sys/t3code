@@ -1,19 +1,15 @@
-import { assert, it } from "@effect/vitest";
-import {
-  type OrchestrationV2DomainEvent,
-  ThreadId,
-  type UserInputDraft,
-  type UserInputDraftSetInput,
-} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as UserInputDrafts from "./UserInputDrafts.ts";
+import { assert, it } from "@effect/vitest";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UserInputDraft, UserInputDraftSetInput } from "@t3tools/contracts/userInputDrafts";
 
 const threadId = ThreadId.make("thread:drafts");
 const write = (overrides: Partial<UserInputDraftSetInput> = {}): UserInputDraftSetInput => ({

@@ -1,37 +1,34 @@
-import { describe, expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  EnvironmentId,
-  ProjectId,
-  PreviewTabId,
-  ProviderInstanceId,
-  ThreadId,
-  PreviewAutomationNoAvailableHostError,
-  type PreviewAutomationRequest,
-} from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { flow } from "effect/Function";
+import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-
-import { createPendingAttachmentId } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
-import { claimPreviewRecording, layerStandard } from "./handlers.ts";
 import * as PreviewHandlers from "./handlers.ts";
-import { PreviewStandardToolkit, PreviewSnapshotToolkit } from "./tools.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as HookRegistry from "../../../hooks/HookRegistry.ts";
+import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId, ThreadId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { PreviewTabId } from "@t3tools/contracts/preview";
+import {
+  type PreviewAutomationRequest,
+  PreviewAutomationNoAvailableHostError,
+} from "@t3tools/contracts/previewAutomation";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { createPendingAttachmentId } from "../../../attachmentStore.ts";
+import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
+import { claimPreviewRecording, layerStandard } from "./handlers.ts";
+import { PreviewStandardToolkit, PreviewSnapshotToolkit } from "./tools.ts";
 
-const withPreviewScope = flow(
+const withPreviewScope = Function.flow(
   Effect.provideService(McpInvocationContext.McpInvocationContext, {
     environmentId: EnvironmentId.make("environment-1"),
     requestNamespace: "provider-session-1",

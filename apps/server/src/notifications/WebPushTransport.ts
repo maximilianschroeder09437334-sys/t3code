@@ -3,7 +3,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { WebPushError, type WebPushSubscription } from "@t3tools/contracts";
+import { WebPushError, type WebPushSubscription } from "@t3tools/contracts/webPush";
+
 export const VapidKeys = Schema.Struct({ publicKey: Schema.String, privateKey: Schema.String });
 export type VapidKeys = typeof VapidKeys.Type;
 export class WebPushTransport extends Context.Service<

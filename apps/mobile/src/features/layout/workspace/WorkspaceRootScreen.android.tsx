@@ -67,14 +67,14 @@ function WorkspaceRoot() {
   }, [controls, layout.usesSplitView, floatingTabsEnabled, insets.bottom, fabSize]);
   const selectTab = useSelectWorkspaceTab();
   // Tabs are panes of Home, not routes, so Back has nothing to pop and would leave the app.
-  // An open search keeps Back for itself.
-  useHardwareBack(
-    tab !== "threads" && enabled.includes("threads") && searchResting === true,
-    () => {
-      selectTab("threads");
-      return true;
-    },
-  );
+  // An open search keeps Back for itself. A page inside the tab goes first, asked from here because
+  // this listener re-registers after each search and tab switch, which would put it ahead of its own.
+  useHardwareBack(tab !== "threads" && searchResting === true, () => {
+    if (controls.handleTabBack(tab)) return true;
+    if (!enabled.includes("threads")) return false;
+    selectTab("threads");
+    return true;
+  });
 
   const renderPane = (tab: WorkspaceTab) =>
     tab === "threads" ? (

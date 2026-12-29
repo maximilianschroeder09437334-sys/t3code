@@ -1,4 +1,4 @@
-import { WAITING_SURVEY_ID_SUFFIX } from "@t3tools/contracts";
+import { WAITING_SURVEY_ID_SUFFIX } from "@t3tools/contracts/orchestrationV2";
 
 /** A survey's id before a normal message turned it into a waiting survey, so "hidden" survives that. */
 export function surveyRootRequestId(requestId: string): string {

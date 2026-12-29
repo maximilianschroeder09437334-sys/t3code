@@ -1,6 +1,9 @@
-import { EnvironmentId, ProviderDriverKind, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
+import type { ComposerCommandItem } from "./ComposerCommandMenu";
+import { useComposerMenuItems } from "./useComposerMenuItems";
 
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
@@ -8,9 +11,6 @@ vi.mock("gt-react", async (importOriginal) => {
     String.raw({ raw: strings }, ...values.map((value) => Object.values(value)[0]));
   return { ...gt, useGT: () => plain, useMessages: () => gt.mSource };
 });
-
-import type { ComposerCommandItem } from "./ComposerCommandMenu";
-import { useComposerMenuItems } from "./useComposerMenuItems";
 
 // The slash menu reads none of these; they are stubbed whole so the hook runs without a
 // connected environment.
@@ -31,7 +31,7 @@ vi.mock("~/state/query", () => ({
 vi.mock("~/state/queries", () => ({
   useComposerPathSearch: () => ({ entries: [], searchedTarget: null, isPending: false }),
   useDebouncedValue: (value: unknown) => value,
-  useThreadSearch: () => undefined,
+  useThreadSearch: () => ({ isPending: false }),
 }));
 
 /** The slash menu's labels for what the user typed after `/`. */

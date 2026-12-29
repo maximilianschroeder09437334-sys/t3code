@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { BrowserRecoveryTracker } from "./BrowserRecovery.ts";
 
 describe("BrowserRecoveryTracker", () => {

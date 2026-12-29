@@ -1,7 +1,7 @@
-import { AuthEnvironmentMaintainScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { readyUpdateModel, updateVersionLabel } from "@t3tools/client-runtime/state/safe-update";
 import { useState } from "react";
-
 import { ensureLocalApi } from "../localApi";
 import { useEnvironmentScope } from "../state/session";
 import type { EnvironmentPresentation } from "../state/environments";

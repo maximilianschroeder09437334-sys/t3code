@@ -1,11 +1,10 @@
-import { expect, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
-import { createAttachmentId } from "../attachmentStore.ts";
-
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ThreadNotes from "./ThreadNotes.ts";
+import { expect, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { createAttachmentId } from "../attachmentStore.ts";
 
 const threadId = ThreadId.make("thread:notes-test");
 it("accepts ordinary durable context without a marker and rejects secret-like text locally", () => {

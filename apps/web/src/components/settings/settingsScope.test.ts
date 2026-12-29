@@ -1,6 +1,5 @@
-import { EnvironmentId, ProjectId, type HookDefinition } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
-
 import type {
   SidebarProjectGroupMember,
   SidebarProjectSnapshot,
@@ -12,6 +11,7 @@ import {
   hooksInScope,
   visibleHookProjects,
 } from "./hookProjects";
+import type { HookDefinition } from "@t3tools/contracts/hooks";
 
 const laptopId = EnvironmentId.make("laptop");
 const serverId = EnvironmentId.make("server");

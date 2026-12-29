@@ -2,13 +2,15 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
-  clampManagedRuntimeMode,
-  type EnvironmentId,
-  type UpstreamRollbackPoint,
-  type UpstreamRollbackPoints,
-  type UpstreamUpdateSource,
-  type UpstreamUpdateStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { clampManagedRuntimeMode } from "@t3tools/contracts/managedPolicy";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  UpstreamRollbackPoint,
+  UpstreamRollbackPoints,
+  UpstreamUpdateSource,
+  UpstreamUpdateStatus,
+} from "@t3tools/contracts/upstreamUpdates";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -23,7 +25,6 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useState } from "react";
-
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { m } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";

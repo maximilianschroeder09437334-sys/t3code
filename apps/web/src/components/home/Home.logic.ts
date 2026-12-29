@@ -1,13 +1,15 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  type EnvironmentThreadShell,
+  resolveThreadWorkingStartedAt,
+} from "@t3tools/client-runtime/state/models";
 import {
   scopedProjectKey,
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { threadWaitKey, type ResolvedThreadWait } from "@t3tools/client-runtime/state/thread-wait";
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { resolveSidebarThreadStatus, type SidebarThreadWait } from "../Sidebar.logic";

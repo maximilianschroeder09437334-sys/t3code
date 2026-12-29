@@ -1,9 +1,11 @@
-import type { EnvironmentId, ScopedThreadRef, ThreadContextRecord } from "@t3tools/contracts";
-import { msg, mSource } from "gt-react";
-import type { ComposerSubmissionIntent } from "../../composer-logic";
-import { type MessageResolver } from "../../i18n/messages";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
+import { mSource, msg } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ComposerSubmissionIntent } from "../../composer-logic";
 
 /** Compare user content, including edited image bytes, without treating upload metadata as an edit. */
 export function composerDraftContentChanged(

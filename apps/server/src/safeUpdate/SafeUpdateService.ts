@@ -1,15 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import * as NodeCrypto from "node:crypto";
-
-import {
-  CommandId,
-  MessageId,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadShell,
-  type SafeUpdateFailure,
-  type SafeUpdateStatus,
-  type ThreadId,
-} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -28,17 +18,22 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-
 import * as ServerConfig from "../config.ts";
 import packageJson from "../../package.json" with { type: "json" };
 import * as DispatchHold from "../orchestration-v2/DispatchHold.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import { SAFE_UPDATE_MESSAGE_ID_PREFIX } from "../orchestration-v2/SteerEnvelopes.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SafeUpdateConfig from "./SafeUpdateConfig.ts";
 import * as Intent from "./SafeUpdateIntent.ts";
 import * as ReadyBuild from "./SafeUpdateReadyBuild.ts";
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { SafeUpdateFailure, SafeUpdateStatus } from "@t3tools/contracts/server";
+import { SAFE_UPDATE_MESSAGE_ID_PREFIX } from "../orchestration-v2/SteerEnvelopes.ts";
 import { safeUpdateStatusOf } from "./SafeUpdateStatus.ts";
 import { UPDATE_WATCHDOG_PS1 } from "./watchdogScript.ts";
 

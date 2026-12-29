@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   createUsageLimitHistoryAtom,
   usageCycleGroups,
@@ -15,7 +15,6 @@ import {
   makeWindow,
 } from "@t3tools/shared/usageFormat";
 import { useState } from "react";
-
 import { serverEnvironment } from "../../state/server";
 import { useUsage } from "../../state/usage";
 import { Badge } from "../ui/badge";

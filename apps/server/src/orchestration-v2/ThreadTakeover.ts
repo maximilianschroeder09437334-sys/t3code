@@ -1,21 +1,19 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a synchronous hash keeps admission a pure function.
 import * as NodeCrypto from "node:crypto";
-
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import {
   displayParentThreadId,
   isListedThreadLineage,
   MOVED_REQUEST_ANSWER,
-  type CommandId,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
-  type OrchestratorMcpThreadTakeoverResult,
-  type ThreadId,
-} from "@t3tools/contracts";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
+} from "@t3tools/contracts/orchestrationV2";
+import type { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestratorMcpThreadTakeoverResult } from "@t3tools/contracts/orchestratorMcp";
 
 export type TakeoverRejection =
   | { readonly code: "takeover_unproven"; readonly message: string }

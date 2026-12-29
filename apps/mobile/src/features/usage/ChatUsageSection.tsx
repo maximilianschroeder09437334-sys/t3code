@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { UsageSummaryInput } from "@t3tools/contracts";
+import type { UsageSummaryInput } from "@t3tools/contracts/usage";
 import {
   CHAT_USAGE_PREVIEW_ROWS,
   chatUsageHint,
@@ -11,7 +11,6 @@ import {
 import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { useState } from "react";
 import { View } from "react-native";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";

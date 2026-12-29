@@ -1,15 +1,12 @@
-import {
-  ChatAttachmentId,
-  EnvironmentId,
-  ThreadId,
-  type ThreadNotesListResult,
-} from "@t3tools/contracts";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadNotesListResult } from "@t3tools/contracts/threadNotes";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-
 import { render } from "../../../test/render";
-import "../../index.css";
 import { ThreadNotesDialog } from "./ThreadNotesDialog";
+
+import "../../index.css";
 
 // Set VITE_T3_PROOF_DIR (a folder inside the repo, which Vite may write to) to also save PNGs there.
 const PROOF_DIR: string | undefined = import.meta.env.VITE_T3_PROOF_DIR;

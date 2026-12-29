@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, UsageProviderKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import {
   ESTIMATE_PROVIDERS,
   rememberCalibrations,
@@ -16,7 +17,6 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-
 import { environmentPresentations } from "../../state/presentation";
 import { useUsage } from "../../state/usage";
 import {

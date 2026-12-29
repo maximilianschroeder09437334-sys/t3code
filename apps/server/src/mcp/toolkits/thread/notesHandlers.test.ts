@@ -3,21 +3,15 @@ import * as BuiltInDrivers from "../../../sourceControl/builtInDrivers.ts";
 import * as WorkspacePreviewRevisions from "../../../assets/WorkspacePreviewRevisions.ts";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-// oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import * as NodePath from "node:path";
-import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { HttpServerResponse } from "effect/http";
-import { McpSchema, McpServer } from "effect/ai";
-
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "../../../persistence/Sqlite.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
@@ -27,11 +21,14 @@ import * as AssetSigner from "../../../assets/AssetSigner.ts";
 import * as NativeAppIconResolver from "../../../assets/NativeAppIconResolver.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
-import { assetFileResponse } from "../../../http.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectFaviconResolver from "../../../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../../../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
+import { expect, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { assetFileResponse } from "../../../http.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import { ASSET_ROUTE_PREFIX } from "../../../assets/AssetAccess.ts";
 import { attachmentRelativePath, createAttachmentId } from "../../../attachmentStore.ts";

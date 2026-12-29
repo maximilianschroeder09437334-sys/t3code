@@ -21,6 +21,17 @@ const { Children, data } = vi.hoisted(() => ({
     ]),
   },
 }));
+vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
+vi.mock("./settings-navigation", () => ({ pushSettingsPage: vi.fn() }));
+vi.mock("./providers", () => ({
+  useProviderAccounts: () => ({ environments: [], online: [], rows: [], projectSelected: false }),
+}));
+vi.mock("./components/EnvironmentMatrix", () => ({ EnvironmentMatrix: Children }));
+vi.mock("./AddProviderSheet", () => ({ AddProviderSheet: Children }));
+vi.mock("./TextGeneratorsSection", () => ({ TextGeneratorsSection: Children }));
+vi.mock("./ProvidersAdvancedSection", () => ({ ProvidersAdvancedSection: Children }));
+vi.mock("./UpdateAllProviders", () => ({ UpdateAllProviders: Children }));
+vi.mock("./UsageSourcesSection", () => ({ UsageSourcesSection: Children }));
 vi.mock("react-native", () => ({
   View: Children,
   ScrollView: Children,

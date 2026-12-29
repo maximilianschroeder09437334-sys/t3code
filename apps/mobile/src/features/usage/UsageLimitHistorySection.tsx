@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { UsageSummaryInput } from "@t3tools/contracts";
+import type { UsageSummaryInput } from "@t3tools/contracts/usage";
 import {
   createUsageLimitHistoryAtom,
   USAGE_LIMIT_HISTORY_PREVIEW_ROWS,
@@ -9,7 +9,6 @@ import {
 } from "@t3tools/client-runtime/state/usage-limit-history";
 import { formatDateTimeShort } from "@t3tools/shared/usageFormat";
 import { View } from "react-native";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { serverEnvironment } from "../../state/server";
 import { SettingsSection } from "../settings/components/SettingsSection";

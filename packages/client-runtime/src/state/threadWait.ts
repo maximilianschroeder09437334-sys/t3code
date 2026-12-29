@@ -1,18 +1,15 @@
 import {
   displayParentThreadId,
-  type EnvironmentId,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2WaitPhase,
   type OrchestrationV2WaitTarget,
-  type ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   isPullRequestWatchTask,
   pullRequestWatchTaskId,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { waitEndsByLifecycle } from "@t3tools/shared/orchestrationV2WaitState";
-
 import { type EnvironmentThreadShell, threadRuntimeIsActive } from "./models.ts";
 
 /** The shell fields the wait resolver reads. */

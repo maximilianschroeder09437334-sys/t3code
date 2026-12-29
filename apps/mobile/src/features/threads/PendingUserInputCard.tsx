@@ -1,4 +1,5 @@
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import Animated from "react-native-reanimated";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isPendingUserInputOptionSelected,
@@ -7,8 +8,6 @@ import {
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { Pressable, View } from "react-native";
-import Animated from "react-native-reanimated";
-
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";

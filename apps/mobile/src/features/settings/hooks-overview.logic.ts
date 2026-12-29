@@ -1,4 +1,5 @@
-import type { EnvironmentId, HookDefinition } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { HookDefinition } from "@t3tools/contracts/hooks";
 
 /** One project per environment is enough to load its shared hooks. */
 export function sharedHookTargets<T extends { project: { environmentId: EnvironmentId } }>(

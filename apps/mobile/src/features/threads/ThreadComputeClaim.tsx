@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   createComputeClaimEnvironmentAtoms,
+  createComputeClaimRowsAtom,
   makeComputeClaimEnvironmentKey,
 } from "@t3tools/client-runtime/state/compute-claim";
 import {
@@ -10,28 +11,34 @@ import {
   formatClaimResources,
 } from "@t3tools/client-runtime/state/compute-claim-view";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { ComputeClaimHolder } from "@t3tools/contracts";
+import type { ComputeClaimHolder } from "@t3tools/contracts/computeClaim";
 import { T, Var } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-
 import { UsageMeter } from "../../components/ui/UsageMeter";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useEnvironmentConnection } from "../../state/presentation";
+import { environmentThreadShells } from "../../state/threads";
 import { useNowMinuteMs } from "../../lib/clock";
 
 const compute = createComputeClaimEnvironmentAtoms(connectionAtomRuntime);
+const claimRowsAtom = createComputeClaimRowsAtom({
+  snapshotsAtom: compute.snapshots,
+  threadShellsAtom: environmentThreadShells.quietThreadShellsAtom,
+});
 
 type Row = Pick<EnvironmentThreadShell, "environmentId" | "id" | "connectionPhase">;
 
 export function ThreadComputeClaim({ thread }: { readonly thread: Row }) {
   const { connection } = useEnvironmentConnection(thread.environmentId);
+  // A subagent has no row, so its claim shows on the row that stands for it.
+  const rows = useAtomValue(claimRowsAtom(thread.environmentId));
   const jobs = useAtomValue(
     compute.snapshots(makeComputeClaimEnvironmentKey([thread.environmentId])),
     (entries) => {
-      const matches = claimsForThread(entries[0]?.snapshot ?? null, thread.id);
+      const matches = claimsForThread(entries[0]?.snapshot ?? null, thread.id, rows);
       return matches.length ? matches : null;
     },
   );

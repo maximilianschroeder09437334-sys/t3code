@@ -1,13 +1,12 @@
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue, useAtomSet } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   readyUpdateBannerVisible,
   updateVersionLabel,
 } from "@t3tools/client-runtime/state/safe-update";
-import { Atom } from "effect/reactivity";
 import { T, useGT, Var } from "gt-react";
 import { DownloadIcon } from "lucide-react";
-
 import { useReadyUpdate } from "~/hooks/useReadyUpdate";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { RelativeTime } from "../RelativeTime";

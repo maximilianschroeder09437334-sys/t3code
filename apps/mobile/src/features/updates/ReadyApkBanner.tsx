@@ -1,9 +1,8 @@
+import * as Atom from "effect/reactivity/Atom";
 import { FoldedUpdate, updateSwipeHandlers } from "./UpdateNotice";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Pressable, View } from "react-native";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { apkUpdateLabel } from "./apkUpdateLabel";
 import { useReadyApk } from "./useReadyApk";

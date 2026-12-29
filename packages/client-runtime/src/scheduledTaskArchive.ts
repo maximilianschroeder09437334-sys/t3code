@@ -1,4 +1,4 @@
-import type { ScheduledTask } from "@t3tools/contracts";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { mSource, msg, type M } from "gt-i18n";
 
 type ArchiveFields = Pick<ScheduledTask, "schedule" | "nextRunAt" | "lastRunAt" | "archived">;

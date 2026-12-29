@@ -1,9 +1,9 @@
-import type { UpstreamUpdateStatus } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
+import type { UpstreamUpdateStatus } from "@t3tools/contracts/upstreamUpdates";
 
 /** Wait after server start before the first automatic check, so startup work is not slowed. */
 const AUTO_CHECK_STARTUP_DELAY = Duration.seconds(45);

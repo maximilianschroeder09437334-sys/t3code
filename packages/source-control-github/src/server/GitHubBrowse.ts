@@ -1,10 +1,10 @@
-﻿import {
+﻿import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import {
   type GitHubBrowseInput,
   type GitHubBrowseResult,
   SourceControlRepositoryError,
-} from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+} from "@t3tools/contracts/sourceControl";
 import { definition } from "../shared/definition.ts";
 import { GitHubRest } from "./GitHubRest.ts";
 

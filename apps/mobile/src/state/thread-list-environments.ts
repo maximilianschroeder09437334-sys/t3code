@@ -1,6 +1,7 @@
+import * as Atom from "effect/reactivity/Atom";
 import { createThreadListEnvironmentsAtom as createSharedThreadListEnvironmentsAtom } from "@t3tools/client-runtime/state/thread-list-environments";
-import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerConfig } from "@t3tools/contracts/server";
 
 export type { ThreadListProvider } from "@t3tools/client-runtime/state/thread-list-environments";
 

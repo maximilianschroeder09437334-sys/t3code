@@ -1,11 +1,7 @@
-import {
-  OrchestratorMcpFailure,
-  type ProjectId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as HookAutomation from "./HookAutomation.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 export const runHookedHandoff = Effect.fn("HookHandoffGateway.run")(function* <A, E, R>(
   owner: { readonly projectId: ProjectId; readonly threadId: ThreadId; readonly runId: RunId },

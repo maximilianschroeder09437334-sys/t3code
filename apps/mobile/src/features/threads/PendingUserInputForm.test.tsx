@@ -1,6 +1,5 @@
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import type { ReactNode } from "react";
-import { act } from "react";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ReactNode, act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pending-user-input";
@@ -8,9 +7,14 @@ import {
   seedUserInputDraftAnswers,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
-import { useSyncExternalStore } from "react";
-
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
+import { appAtomRegistry } from "../../state/atom-registry";
+import {
+  setUserInputDraftCustomAnswer,
+  setUserInputDraftOption,
+  userInputDraftsByRequestKeyAtom,
+} from "../../state/user-input-drafts";
+import { PendingUserInputForm } from "./PendingUserInputForm";
 
 const harness = vi.hoisted(() => ({
   navigate: [] as Array<[string, object | undefined]>,
@@ -118,14 +122,6 @@ vi.mock("@react-navigation/native", () => ({
     navigate: (name: string, params?: object) => harness.navigate.push([name, params]),
   }),
 }));
-
-import { appAtomRegistry } from "../../state/atom-registry";
-import {
-  setUserInputDraftCustomAnswer,
-  setUserInputDraftOption,
-  userInputDraftsByRequestKeyAtom,
-} from "../../state/user-input-drafts";
-import { PendingUserInputForm } from "./PendingUserInputForm";
 
 const environmentId = "env-1" as EnvironmentId;
 const threadId = "thread-1" as ThreadId;

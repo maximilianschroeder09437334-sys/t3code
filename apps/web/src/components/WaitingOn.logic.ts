@@ -3,7 +3,9 @@ import type {
   ResolvedWaitTarget,
   WaitTargetKind,
 } from "@t3tools/client-runtime/state/thread-wait";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../i18n/messages";
 
 /** The targets still keeping a thread waiting; ended ones are not listed. */
 export function openWaitTargets(wait: ResolvedThreadWait | undefined): ResolvedWaitTarget[] {
@@ -19,9 +21,6 @@ export function liveWaitTargets(wait: ResolvedThreadWait | undefined): ResolvedW
   if (wait === undefined) return [];
   return wait.targets.filter((target) => target.state !== "ended");
 }
-
-import { msg } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
 
 const WAIT_TARGET_KIND_WORDS: Record<WaitTargetKind, string | null> = {
   subagent: "subagent",

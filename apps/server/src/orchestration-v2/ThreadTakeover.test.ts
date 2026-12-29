@@ -1,8 +1,8 @@
-import { assert, it } from "@effect/vitest";
-import { CommandId, ThreadId, type OrchestrationV2AppThread } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-
 import * as ThreadTakeover from "./ThreadTakeover.ts";
+import { assert, it } from "@effect/vitest";
+import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 
 const now = DateTime.makeUnsafe(60_000);
 const predecessorId = ThreadId.make("thread:predecessor");

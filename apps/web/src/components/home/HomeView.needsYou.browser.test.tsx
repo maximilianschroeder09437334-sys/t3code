@@ -1,11 +1,11 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-
 import { render } from "../../../test/render";
-import "../../index.css";
 import { makeThreadFixture } from "../../test-fixtures";
 import { HomeView } from "./HomeView";
+
+import "../../index.css";
 
 // Set VITE_T3_PROOF_DIR (a folder inside the repo, which Vite may write to) to also save a PNG.
 const PROOF_DIR: string | undefined = import.meta.env.VITE_T3_PROOF_DIR;

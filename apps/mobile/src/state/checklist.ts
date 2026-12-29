@@ -5,8 +5,7 @@ import {
   type ChecklistEnvironmentSnapshot,
 } from "@t3tools/client-runtime/state/checklist";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
-
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";
 

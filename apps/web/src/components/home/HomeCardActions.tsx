@@ -1,6 +1,5 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { CheckIcon } from "lucide-react";
-
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { HomeSnoozeMenu } from "./HomeSnoozeMenu";

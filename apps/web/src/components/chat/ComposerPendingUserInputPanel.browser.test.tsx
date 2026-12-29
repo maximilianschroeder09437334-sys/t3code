@@ -1,15 +1,14 @@
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import { useState, type ReactNode } from "react";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ReactNode, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-
-import "~/index.css";
-
 import { act, fakeTimers, render } from "../../../test/render";
 import type { PendingUserInput } from "../../session-logic";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { useChatShortcuts } from "./useChatShortcuts";
+
+import "~/index.css";
 
 const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
 

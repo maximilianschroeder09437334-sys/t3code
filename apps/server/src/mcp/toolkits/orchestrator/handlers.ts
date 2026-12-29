@@ -1,8 +1,9 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 import { runHookedHandoff } from "../../../hooks/HookHandoffGateway.ts";
 import { followUpOwnerRun } from "../../../orchestration-v2/CommandPolicy.ts";
+import { ACTIVE_RUN_STATUSES } from "../../../orchestration-v2/ThreadManagementService.ts";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
@@ -28,18 +29,23 @@ const gateHandoff = Effect.fn("OrchestratorHandlers.gateHandoff")(function* <A, 
 ) {
   const { caller, threads } = yield* readCaller();
   if (caller === undefined) return yield* delivery;
-  const records = yield* threads.getThreadRecords(caller.id, ["runs"]).pipe(
-    Effect.tapError((cause) =>
-      Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
-    ),
-    Effect.mapError(
-      () =>
-        new OrchestratorMcpFailure({
-          code: "orchestration_error",
-          message: "The handoff owner could not be checked.",
-        }),
-    ),
-  );
+  const records = yield* threads
+    .getThreadRecords(caller.id, ["runs"], {
+      runStatuses: options.endedOwner === "follow-up" ? ACTIVE_RUN_STATUSES : ["running"],
+      ...(options.endedOwner === "follow-up" ? { includeLatestExecutedRun: true } : {}),
+    })
+    .pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("replacing failure with OrchestratorMcpFailure", cause),
+      ),
+      Effect.mapError(
+        () =>
+          new OrchestratorMcpFailure({
+            code: "orchestration_error",
+            message: "The handoff owner could not be checked.",
+          }),
+      ),
+    );
   const run =
     records.runs.findLast((run) => run.status === "running") ??
     (options.endedOwner === "follow-up" ? followUpOwnerRun(records.runs) : null);
@@ -56,15 +62,12 @@ const gateHandoff = Effect.fn("OrchestratorHandlers.gateHandoff")(function* <A, 
 });
 
 // A linked machine with Thread groups on answers with groups; this machine's setting still decides.
-const groupsHidden = Effect.map(
-  McpInvocationContext.McpInvocationContext,
-  (scope) => scope.threadGroups !== true,
-);
 const withoutGroup = <T extends { readonly group?: unknown }>({ group: _, ...thread }: T) => thread;
 
 const UNMATCHED_WAIT_CODES = {
   finished: "task_not_found_finished",
   never_listed: "task_not_found_never_listed",
+  foreground_subagent: "task_owned_by_foreground_subagent",
 } as const;
 
 const handlers = {
@@ -132,14 +135,16 @@ const handlers = {
           Effect.mapError((cause) => {
             const failure = new OrchestratorMcpFailure({
               code:
-                cause.reason === "unmatched"
+                cause.reason === "unmatched" && cause.unmatchedKind !== "foreground_subagent"
                   ? "task_not_found"
-                  : cause.reason === "unsupported" || cause.reason === "user_action_unsupported"
+                  : cause.reason === "unmatched" ||
+                      cause.reason === "unsupported" ||
+                      cause.reason === "user_action_unsupported"
                     ? "invalid_request"
                     : "orchestration_error",
               message: cause.message,
             });
-            // The agent reads one failure; analytics also learns whether the id was ever a task.
+            // Analytics also learns why nothing matched.
             return cause.unmatchedKind === undefined
               ? failure
               : Object.defineProperty(failure, ToolFailures.FailureCode, {
@@ -233,9 +238,13 @@ const handlers = {
       }),
     ),
     (_input, _environmentId, listed) =>
-      Effect.map(groupsHidden, (hidden) =>
-        hidden ? { ...listed, threads: listed.threads.map(withoutGroup) } : listed,
-      ),
+      Effect.map(McpInvocationContext.McpInvocationContext, (scope) => ({
+        ...listed,
+        threads: listed.threads.map((thread) => {
+          const row = OrchestratorMcpService.threadListRowFor(scope, listed.projectId, thread);
+          return scope.threadGroups === true ? row : withoutGroup(row);
+        }),
+      })),
   ),
   t3_thread_read: McpToolAccess.afterForwarding(
     McpToolAccess.readsHistory((input) =>
@@ -245,10 +254,11 @@ const handlers = {
         return yield* service.readThread(scope, input);
       }),
     ),
-    (_input, _environmentId, read) =>
-      Effect.map(groupsHidden, (hidden) =>
-        hidden ? { ...read, thread: withoutGroup(read.thread) } : read,
-      ),
+    (input, _environmentId, read) =>
+      Effect.map(McpInvocationContext.McpInvocationContext, (scope) => {
+        const page = OrchestratorMcpService.threadReadPageFor(scope, input, read);
+        return scope.threadGroups === true ? page : { ...page, thread: withoutGroup(page.thread) };
+      }),
   ),
   t3_thread_update: McpToolAccess.writesThreads(
     (input) => [input.threadId],

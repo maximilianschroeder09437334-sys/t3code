@@ -1,14 +1,11 @@
-import { automaticHandoffDeclaration } from "@t3tools/contracts";
-import {
-  CommandId,
-  RuntimeRequestId,
-  type ThreadId,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { automaticHandoffDeclaration } from "@t3tools/contracts/orchestrationV2";
+import { CommandId, RuntimeRequestId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { queryHandoffReadiness } from "./CoreHandoffReadiness.ts";
 import { ThreadManagementService } from "./ThreadManagementService.ts";
+
 export const requestHandoffApproval = Effect.fn("HandoffApproval.request")(function* (
   sourceThreadId: ThreadId,
   expectedGeneration: string,

@@ -1,33 +1,35 @@
+import * as Atom from "effect/reactivity/Atom";
+import * as DateTime from "effect/DateTime";
+import type { EnvironmentId, ThreadId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2UserInputQuestion,
+  questionMovedToSuccessor,
+  WAITING_SURVEY_ID_SUFFIX,
+} from "@t3tools/contracts/orchestrationV2";
 import type {
-  EnvironmentId,
-  ModelSelection,
-  ScopedThreadRef,
-  ThreadId,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2UserInputQuestion,
   ProviderApprovalFullAccessOverride,
   ProviderApprovalOption,
   ProviderApprovalPushHooks,
   ProviderApprovalDecision,
   ProviderRequestKind,
-  RuntimeRequestId,
-} from "@t3tools/contracts";
-import { questionMovedToSuccessor, WAITING_SURVEY_ID_SUFFIX } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/providerPolicy";
 import { parseThreadKey, threadKey } from "./entities.ts";
-import { surveyRootRequestId } from "./pendingUserInput.ts";
+import { surveyRootRequestId, type PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import {
   getProjectionArrayReplacementIndex,
   replaceProjectionArrayItem,
 } from "./orchestrationV2Projection.ts";
-import type { EnvironmentThreadShell } from "./models.ts";
-import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
-import * as DateTime from "effect/DateTime";
+import type {
+  EnvironmentThreadShell,
+  ThreadStructure,
+  ThreadStructureVisibleTurnItem,
+} from "./models.ts";
 import type { AtomCommandResult } from "./runtime.ts";
-import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 type HandoffThreadDetail = {
   readonly environmentId: EnvironmentId;
@@ -487,6 +489,15 @@ export function unsentCustomAnswers(
   );
 }
 
+/** Typed answer text an option selection replaced, which belongs in the thread's draft; "" when none. */
+export function displacedCustomAnswer(
+  before: PendingUserInputDraftAnswer | undefined,
+  after: PendingUserInputDraftAnswer,
+): string {
+  const text = before?.customAnswer?.trim() ?? "";
+  return text.length > 0 && after.customAnswer !== before?.customAnswer ? text : "";
+}
+
 /** The composer text with unsent answers after it, each in its own paragraph. */
 export function appendUnsentAnswers(draftText: string, answers: ReadonlyArray<string>): string {
   const text = draftText.trimEnd();
@@ -622,6 +633,7 @@ export function makeThreadRequestsResolvedAnnouncer(
     const unanswered = runtimeRequests.flatMap((request) =>
       (request.status === "cancelled" ||
         request.status === "expired" ||
+        (request.status === "resolved" && request.answers === undefined) ||
         questionMovedToSuccessor(request)) &&
       !requestIds.has(`${request.id}${WAITING_SURVEY_ID_SUFFIX}`) &&
       submitOf(request.id)?.accepted !== true

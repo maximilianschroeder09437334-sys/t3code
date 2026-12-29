@@ -1,12 +1,9 @@
-import {
-  EnvironmentId,
-  RuntimeRequestId,
-  ThreadId,
-  type UserInputDraftAnswer,
-  type UserInputDraftsSnapshot,
-} from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  UserInputDraftAnswer,
+  UserInputDraftsSnapshot,
+} from "@t3tools/contracts/userInputDrafts";
 import { describe, expect, it } from "vite-plus/test";
-
 import { makeThreadRequestsResolvedAnnouncer, onThreadRequestsResolved } from "./threadRequests.ts";
 import {
   createUserInputDraftSync,

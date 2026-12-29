@@ -1,8 +1,7 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { deriveParkedHandoffRecovery } from "@t3tools/client-runtime/state/thread-requests";
-import { AsyncResult } from "effect/reactivity";
 import { useRef, useState } from "react";
-
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";

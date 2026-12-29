@@ -1,6 +1,5 @@
-import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
-
 import { Route as ThreadRoute } from "../../routes/_chat.$environmentId.$threadId";
 import { waitTargetRoute } from "../WaitingOn.logic";
 import {

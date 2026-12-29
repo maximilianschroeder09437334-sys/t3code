@@ -1,11 +1,8 @@
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  type ServerProviderUsageWindow,
-} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 import { describe, expect, it } from "vite-plus/test";
-
 import {
   canPlanResetAt,
   resetMarkersFor,

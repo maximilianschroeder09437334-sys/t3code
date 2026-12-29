@@ -1,9 +1,8 @@
-import type { ComputeClaimSnapshot } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-
+import type { ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
 import {
   computeClaimSnapshotKey,
   readComputeClaimSnapshot,

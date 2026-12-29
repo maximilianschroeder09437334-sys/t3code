@@ -1,3 +1,4 @@
+import * as Dialog from "../../components/ui/Dialog";
 import { useThreadRowLayout } from "../threads/thread-row-layout";
 import { useAtomValue } from "@effect/atom-react";
 import { useResolveClassNames } from "uniwind";
@@ -23,14 +24,10 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ProjectId,
-  type ProviderApprovalDecision,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import type { MenuAction } from "@react-native-menu/menu";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { use, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -42,10 +39,8 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import * as Dialog from "../../components/ui/Dialog";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
@@ -104,7 +99,7 @@ import {
   resolveThreadListSnoozeMenuSelection,
   resolveThreadListWokeAt,
   resolveThreadListSnoozePresets,
-} from "../threads/threadList";
+} from "@t3tools/client-runtime/state/thread-list";
 import { olderSettledScopes } from "../threads/useThreadList";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { HomeComposer } from "./HomeComposer";
@@ -512,6 +507,11 @@ export function HomeDashboardScreen(props: {
               rowLayout={rowLayout}
               projectIconFallbacks={undefined}
               pane={sidebarSurface ? "sidebar" : "screen"}
+              projectDisplayName={
+                projectNames.get(
+                  scopedProjectKey(pendingTask.environmentId, pendingTask.projectId),
+                ) ?? null
+              }
               pendingTask={pendingTask}
               selected={
                 activeNewTask?.pendingKey === pendingTask.key ||
@@ -796,15 +796,13 @@ function HomeDashboardRow(props: {
       setCustomSnoozeOpen(true);
       return;
     }
-    const selection = resolveThreadListSnoozeMenuSelection(
-      {
-        event: nativeEvent.event,
-        displayedPresets: snoozePresets,
-        now: new Date(),
-        presets: props.snoozePresets,
-      },
-      resolveMessage,
-    );
+    const selection = resolveThreadListSnoozeMenuSelection({
+      event: nativeEvent.event,
+      displayedPresets: snoozePresets,
+      now: new Date(),
+      presets: props.snoozePresets,
+      resolve: resolveMessage,
+    });
     if (selection._tag === "selected") void props.onSnooze(selection.preset.snoozedUntil);
     else if (selection._tag === "expired") {
       Dialog.alert(

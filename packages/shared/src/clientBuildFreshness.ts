@@ -1,4 +1,5 @@
-import type { AuthClientBuild, SafeUpdateReadyApk } from "@t3tools/contracts";
+import type { AuthClientBuild } from "@t3tools/contracts/auth";
+import type { SafeUpdateReadyApk } from "@t3tools/contracts/safeUpdate";
 
 export type ClientBuildFreshness = "current" | "newer-available" | "unknown";
 

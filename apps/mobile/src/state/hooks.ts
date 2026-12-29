@@ -1,11 +1,11 @@
-import { HookDefinition, WS_METHODS } from "@t3tools/contracts";
-import { persistQuery } from "@t3tools/client-runtime/state/query-persistence";
 import * as Schema from "effect/Schema";
+import { HookDefinition } from "@t3tools/contracts/hooks";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { persistQuery } from "@t3tools/client-runtime/state/query-persistence";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
-
 import { connectionAtomRuntime } from "../connection/runtime";
 
 export const hooksList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {

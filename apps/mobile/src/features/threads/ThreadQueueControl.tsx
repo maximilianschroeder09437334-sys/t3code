@@ -1,3 +1,7 @@
+import * as Atom from "effect/reactivity/Atom";
+import * as Haptics from "expo-haptics";
+import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import * as Dialog from "../../components/ui/Dialog";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
@@ -5,6 +9,7 @@ import {
   makeQueuedRunsAtom,
   queuedRunEditBlockedReason,
 } from "@t3tools/client-runtime/queued-run-edit";
+import { composerModelMentionsToPlainText } from "@t3tools/client-runtime/composer-model-mentions";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   safeUpdateClockLabel,
@@ -19,28 +24,18 @@ import {
   resolveUserMessagePresentation,
   withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
-import {
-  AuthOrchestrationOperateScope,
-  type ChatAttachment,
-  type EnvironmentId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { Image } from "expo-image";
-import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import ReanimatedSwipeable, {
-  type SwipeableMethods,
-} from "react-native-gesture-handler/ReanimatedSwipeable";
+import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -54,6 +49,7 @@ import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
+import { useModelMentions } from "../../state/model-mentions";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
@@ -184,6 +180,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const safeUpdateNote = safeUpdateHeldNote(
     useAtomValue(serverEnvironment.configValueAtom(target.environmentId))?.safeUpdate,
     queuedRuns.map(({ run }) => run),
+  );
+  const mentionedModels = useModelMentions(
+    target.environmentId,
+    queuedRuns.map(({ text }) => text).join("\n"),
   );
   const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
   const movesFor = (index: number) => (canOperate ? queuedRunMoves(queuedRuns, index, m) : []);
@@ -352,7 +352,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           text: withoutVoiceReferences(text, context, attachments),
         });
         const title =
-          controls.displayText || (attachments.length > 0 ? gt`Attachments` : gt`Queued message`);
+          composerModelMentionsToPlainText(
+            controls.displayText,
+            (source) => mentionedModels.find((model) => model.source === source)?.label,
+          ) || (attachments.length > 0 ? gt`Attachments` : gt`Queued message`);
         return (
           <View key={run.id} className="flex-row items-center bg-sheet">
             <QueueRowSwipeable
@@ -439,10 +442,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                       </Text>
                     </View>
                     {controls.isEditing ? (
-                      <Text className="shrink-0 text-2xs uppercase tracking-wide text-primary">
+                      <Text className="shrink-0 text-2xs tracking-wide text-primary-text">
                         {gt({
                           context: "status badge on the queued message being edited",
-                        })`Editing`}
+                        })`Editing`.toUpperCase()}
                       </Text>
                     ) : null}
                   </Pressable>

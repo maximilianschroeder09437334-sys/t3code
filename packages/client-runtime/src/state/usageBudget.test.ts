@@ -1,6 +1,5 @@
-import type { UsageBudgetStatus } from "@t3tools/contracts";
+import type { UsageBudgetStatus } from "@t3tools/contracts/usageBudget";
 import { describe, expect, it } from "vite-plus/test";
-
 import {
   holdsChainBudget,
   pickUsageBudgetStatus,

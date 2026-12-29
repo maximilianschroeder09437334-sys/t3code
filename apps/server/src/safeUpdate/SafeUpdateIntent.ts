@@ -2,18 +2,15 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-
-import { ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-
-import { holdServerOwnershipLock } from "../serverOwnership.ts";
-
 import * as ServerConfig from "../config.ts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { holdServerOwnershipLock } from "../serverOwnership.ts";
 
 export const UpdatePhase = Schema.Literals([
   "queued",

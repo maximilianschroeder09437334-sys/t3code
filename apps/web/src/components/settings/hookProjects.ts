@@ -3,7 +3,7 @@ import type {
   SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import type { ResolvedSettingsScope } from "./settingsScope";
-import type { HookDefinition } from "@t3tools/contracts";
+import type { HookDefinition } from "@t3tools/contracts/hooks";
 
 /** Resolve read targets without widening an unavailable or explicitly selected scope. */
 export function hookProjectsForScope(

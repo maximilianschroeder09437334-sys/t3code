@@ -1,10 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import * as NodeCrypto from "node:crypto";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-
 import * as ActivityLedger from "../../../activity/ActivityLedger.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { readCaller, unavailable } from "../../threadAccess.ts";
 import { ActivityToolkit } from "./tools.ts";
 

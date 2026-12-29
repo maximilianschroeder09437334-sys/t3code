@@ -1,13 +1,4 @@
-import {
-  ActivityEvent,
-  ActivityEventDraft,
-  ActivityLedgerError,
-  type ActivityCheckIn,
-  type ActivityCheckInGetResult,
-  type ActivityListInput,
-  type ActivitySubscribeInput,
-} from "@t3tools/contracts";
-// oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import * as NodeCrypto from "node:crypto";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -19,6 +10,15 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import {
+  ActivityEvent,
+  ActivityEventDraft,
+  ActivityLedgerError,
+  type ActivityCheckIn,
+  type ActivityCheckInGetResult,
+  type ActivityListInput,
+  type ActivitySubscribeInput,
+} from "@t3tools/contracts/activityLedger";
 
 export interface ActivityAppendInput extends ActivityEventDraft {
   /** Same key, same event: replayed effects and retried calls append once. */

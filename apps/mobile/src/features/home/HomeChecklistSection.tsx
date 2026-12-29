@@ -17,10 +17,10 @@ import {
   type ChecklistViewMode,
 } from "@t3tools/client-runtime/state/checklist-view";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { ChecklistSnapshot, ChecklistStatus, EnvironmentId } from "@t3tools/contracts";
+import type { ChecklistSnapshot, ChecklistStatus } from "@t3tools/contracts/checklist";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";

@@ -1,12 +1,10 @@
-import {
-  type MessageId,
-  type OrchestrationV2ConversationMessage,
-  startsWithProviderCommand,
-  type ThreadId,
-} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
-
+import type { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type OrchestrationV2ConversationMessage,
+  startsWithProviderCommand,
+} from "@t3tools/contracts/orchestrationV2";
 import { contextNoticeOfSteerMessage } from "./ContextRollover.ts";
 
 /** Starts the id of every update notice. Its sender builds the id from this, so the two agree. */

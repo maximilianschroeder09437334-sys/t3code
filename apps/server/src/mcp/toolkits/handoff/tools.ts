@@ -1,21 +1,19 @@
 import * as ManagedFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Digest from "effect/crypto/Digest";
-import { HandoffReadiness } from "@t3tools/contracts";
 import * as Git from "../../../git/GitManager.ts";
 import * as Sessions from "../../../orchestration-v2/ProviderSessionManager.ts";
 import * as Projects from "../../../orchestration-v2/ProjectStore.ts";
 import * as Terminals from "../../../terminal/Manager.ts";
-import {
-  HandoffInput,
-  OrchestratorMcpFailure,
-  ThreadId,
-  RuntimeRequestId,
-} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as EffectOutbox from "../../../orchestration-v2/EffectOutbox.ts";
+import { HandoffReadiness, HandoffInput } from "@t3tools/contracts/handoff";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ThreadId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 
 const reasonSummary = Schema.Struct({
   total: Schema.Number,

@@ -4,8 +4,8 @@
  * Tokens and API-equivalent cost come from the daily usage totals, the same source as the Totals
  * and Cost sections, so no second pricing path exists.
  */
-import type { UsageLimitHistoryEntry, UsageProviderKind } from "@t3tools/contracts";
-
+import type { UsageLimitHistoryEntry } from "@t3tools/contracts/usageLimitHistory";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import { remainingPercent } from "./usageLimits.ts";
 import type { DailyTotals } from "./usageMerge.ts";
 

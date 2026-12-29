@@ -1,13 +1,4 @@
-import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
-import {
-  ConnectionBlockedError,
-  ConnectionTransientError,
-  Wakeups,
-} from "@t3tools/client-runtime/connection";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import * as Clock from "effect/Clock";
-import { translatableDetail } from "@t3tools/client-runtime/errors";
-import { msg } from "gt-react-native";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,19 +7,28 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import Constants from "expo-constants";
 import * as Network from "expo-network";
-import { AppState } from "react-native";
-
-import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
 import * as MobileStorage from "../persistence/mobile-storage";
-import { appAtomRegistry } from "../state/atom-registry";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
-import { createMobileNetworkState } from "./network-state";
+import * as ConnectionStorage from "./storage";
+import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+  Wakeups,
+} from "@t3tools/client-runtime/connection";
+import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
+import { translatableDetail } from "@t3tools/client-runtime/errors";
+import { msg } from "gt-react-native";
+import { AppState } from "react-native";
+import { authClientMetadata } from "../lib/authClientMetadata";
+import { appAtomRegistry } from "../state/atom-registry";
 import {
   mobileApplicationActiveWakeup,
   type MobileApplicationActiveWakeup,
 } from "./app-state-wakeups";
-import * as ConnectionStorage from "./storage";
+import { appState } from "./background-activity";
+import { createMobileNetworkState } from "./network-state";
 
 const mobileNetworkState = createMobileNetworkState({
   getNetworkState: () => Network.getNetworkStateAsync(),
@@ -40,6 +40,7 @@ const layerConnectivity = mobileNetworkState.layerConnectivity;
 const networkPathChanges = mobileNetworkState.networkPathChanges;
 
 const layerWakeups = Wakeups.layer({
+  appState,
   changes: Stream.mergeAll(
     [
       Stream.callback<MobileApplicationActiveWakeup | "application-background">((queue) =>

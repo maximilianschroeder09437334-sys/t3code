@@ -1,13 +1,8 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type {
-  EnvironmentId,
-  ThreadId,
-  ThreadNote,
-  ThreadNotesListResult,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadNote, ThreadNotesListResult } from "@t3tools/contracts/threadNotes";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";

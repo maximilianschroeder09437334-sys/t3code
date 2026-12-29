@@ -1,7 +1,7 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useEffect, useState } from "react";
-
 import { useBrowserPointerStore } from "../browser/browserPointerStore";
 import { useThreadPreviewState } from "../previewStateStore";
 import { useRightPanelStore } from "../rightPanelStore";

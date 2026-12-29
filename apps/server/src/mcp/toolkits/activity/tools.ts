@@ -1,10 +1,11 @@
-import { OrchestratorMcpFailure, WorkReportInput } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
-
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ActivityLedger from "../../../activity/ActivityLedger.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { WorkReportInput } from "@t3tools/contracts/activityLedger";
 
 const WORK_REPORT_DESCRIPTION =
   "Record your thread's work status in the activity ledger the owner reads: progress, done, blocked, needs_you (the owner must act), or decision (a choice you made). `summary`: at most 3 lines and 400 characters. The report is always filed for your own thread.";

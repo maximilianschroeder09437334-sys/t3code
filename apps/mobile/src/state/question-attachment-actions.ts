@@ -1,15 +1,11 @@
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Dialog from "../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  type EnvironmentId,
-  type ThreadId,
-  type UserInputQuestion,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UserInputQuestion } from "@t3tools/contracts/providerRuntime";
 import { msg } from "gt-react-native";
-
-import * as Dialog from "../components/ui/Dialog";
 import { m } from "../i18n/messages";
 import { convertPastedImagesToAttachments, type ComposerMediaSource } from "../lib/composerImages";
 import { appAtomRegistry } from "./atom-registry";

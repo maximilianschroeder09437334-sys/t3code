@@ -1,4 +1,9 @@
 import * as ClientState from "@t3tools/client-runtime/state/client-state";
+import * as Layer from "effect/Layer";
+import * as Atom from "effect/reactivity/Atom";
+import * as Runtime from "../lib/runtime";
+import * as BackgroundActivity from "./background-activity";
+import * as ConnectionPlatform from "./platform";
 import { Connection } from "@t3tools/client-runtime/connection";
 import { MOBILE_HEARTBEAT } from "@t3tools/client-runtime/rpc";
 import { ClientCapabilities } from "@t3tools/client-runtime/platform";
@@ -9,15 +14,9 @@ import {
   ThreadHistoryController,
 } from "@t3tools/client-runtime/state/threads";
 import { Platform } from "react-native";
-import * as Layer from "effect/Layer";
-import { Atom } from "effect/reactivity";
-
 import type { FoundationHotModule } from "../lib/foundation-fast-refresh";
 import { hotSwappableAtomRuntime } from "../lib/hot-swappable-atom-runtime";
-import * as Runtime from "../lib/runtime";
 import { appAtomRegistry } from "../state/atom-registry";
-import * as BackgroundActivity from "./background-activity";
-import * as ConnectionPlatform from "./platform";
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
 

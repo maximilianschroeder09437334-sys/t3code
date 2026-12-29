@@ -1,8 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- config runs under Node before the app exists.
 import * as NodeChildProcess from "node:child_process";
-
 import type { ExpoConfig } from "expo/config";
-
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
@@ -21,7 +19,7 @@ const isMaxiBuild = isIosPersonalTeamBuild || isMaxiAndroidBuild;
 const MAXI_IOS_MARKETING_VERSION = "2.2.7";
 const MAXI_ANDROID_MARKETING_VERSION = "2.2.10";
 const MAXI_IOS_BUILD_NUMBER = "11";
-const MAXI_ANDROID_VERSION_CODE = 40;
+const MAXI_ANDROID_VERSION_CODE = 41;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -283,7 +281,7 @@ const config: ExpoConfig = {
   platforms: ["ios", "android"],
   scheme: isMaxiBuild ? ["t3code-maxi", variant.scheme] : variant.scheme,
   // fingerprint.config.js and the production workflow match this exact line; keep the override below it.
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.3",
   ...(isMaxiBuild
     ? { version: isMaxiAndroidBuild ? MAXI_ANDROID_MARKETING_VERSION : MAXI_IOS_MARKETING_VERSION }
     : {}),
@@ -533,6 +531,7 @@ const config: ExpoConfig = {
     // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
     ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
+    "./plugins/withAndroidOptionalHardwareFeatures.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",

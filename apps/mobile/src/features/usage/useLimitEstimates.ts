@@ -1,5 +1,7 @@
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ESTIMATE_PROVIDERS,
   plansMissingOnServer,
@@ -17,9 +19,7 @@ import {
   type AccountLedger,
   type EnvironmentProviders,
 } from "@t3tools/shared/usageLimitCalibration";
-import { AsyncResult } from "effect/reactivity";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-
 import type { UsageEstimatePreferences } from "../../persistence/mobile-preferences";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { environmentPresentations } from "../../state/presentation";

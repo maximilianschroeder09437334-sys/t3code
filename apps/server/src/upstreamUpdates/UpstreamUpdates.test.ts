@@ -1,8 +1,7 @@
-import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { ProjectId } from "@t3tools/contracts";
-
+import { describe, expect, it } from "@effect/vitest";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   findRemoteName,
   makeUpstreamUpdates,

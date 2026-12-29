@@ -1,11 +1,7 @@
-import {
-  EnvironmentId,
-  type ChatUsage,
-  type ChatUsageTotals,
-  type UsageSummaryInput,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ChatUsage, ChatUsageTotals } from "@t3tools/contracts/chatUsage";
+import type { UsageSummaryInput } from "@t3tools/contracts/usage";
 import { describe, expect, it } from "vite-plus/test";
-
 import { chatUsageHint, chatUsageInput, chatUsageRows } from "./chatUsage.ts";
 
 const totals = (totalTokens: number): ChatUsageTotals => ({

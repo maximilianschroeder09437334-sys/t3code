@@ -1,15 +1,15 @@
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
-import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
-import type { ReactNode } from "react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
 import { T, useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";
-
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { UsageBudget } from "../usage/UsageBudget";
 import { AccountLimits, ResetCredits } from "../usage/UsageLimitsSection";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useAccountResetPlan } from "../usage/useAccountResetPlan";
+import type { ReactNode } from "react";
 
 type ReportAccount = UsageLimitsReport["accounts"][number];
 

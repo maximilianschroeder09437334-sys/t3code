@@ -4,23 +4,19 @@ import * as Git from "../../../git/GitManager.ts";
 import * as Sessions from "../../../orchestration-v2/ProviderSessionManager.ts";
 import * as Projects from "../../../orchestration-v2/ProjectStore.ts";
 import * as Terminals from "../../../terminal/Manager.ts";
-import { assert, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { McpSchema, McpServer } from "effect/ai";
-
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as EffectOutbox from "../../../orchestration-v2/EffectOutbox.ts";
 import * as Option from "effect/Option";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "../../../persistence/Sqlite.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { assert, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 
 const callerId = ThreadId.make("thread:reporter");

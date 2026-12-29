@@ -1,4 +1,8 @@
-import type { PreviewEvent, PreviewListResult, PreviewSessionSnapshot } from "@t3tools/contracts";
+import type {
+  PreviewEvent,
+  PreviewListResult,
+  PreviewSessionSnapshot,
+} from "@t3tools/contracts/preview";
 
 export interface ThreadPreviewTabs {
   readonly serverEpoch: string | null;

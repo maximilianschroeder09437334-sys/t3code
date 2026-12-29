@@ -1,6 +1,6 @@
 import * as Notifications from "expo-notifications";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { environmentThreadShells } from "../../state/threads";
 import { isAppActive } from "../../lib/appState";

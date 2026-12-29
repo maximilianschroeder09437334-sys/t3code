@@ -1,26 +1,21 @@
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Dialog from "../../components/ui/Dialog";
 import { cn } from "../../lib/cn";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  ThreadId,
-  type EnvironmentId,
-  type MessageId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts/providerPolicy";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import { ThreadId, type EnvironmentId, type MessageId } from "@t3tools/contracts/baseSchemas";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
-import { AsyncResult } from "effect/reactivity";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dimensions, Platform, View, type ViewInstance } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
-
 import type { ComposerEditorHandle } from "../../components/ComposerEditor";
 import { AppText as Text } from "../../components/ui/AppText";
-import * as Dialog from "../../components/ui/Dialog";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { composerContextSendBlockReason } from "../../lib/composerContext";
 import {

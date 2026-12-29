@@ -1,12 +1,8 @@
-import {
-  CommandId,
-  MessageId,
-  type OrchestrationV2Run,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
+import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import {
   AGENT_STEP_PREFIX,
   handoffFirstStepWaitsOnUser,
@@ -14,7 +10,6 @@ import {
   userRequestedPauseOrWait,
 } from "../hooks/HandoffNextStep.ts";
 import { handoffIsThreadWait } from "../hooks/HandoffThreadRouting.ts";
-import * as ThreadManagementService from "./ThreadManagementService.ts";
 
 const MAX_HOOK_CONTINUATIONS = 2;
 const CONTINUE_PROMPT =

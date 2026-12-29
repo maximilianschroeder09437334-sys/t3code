@@ -1,16 +1,11 @@
-import { assert, it } from "@effect/vitest";
-import {
-  MessageId,
-  NodeId,
-  RunId,
-  ThreadId,
-  ProviderInstanceId,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { continueHookRun } from "./HookContinuation.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { assert, it } from "@effect/vitest";
+import { MessageId, NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { continueHookRun } from "./HookContinuation.ts";
 
 it.effect("dispatches one replay-safe continuation and carries its staged workspace", () =>
   Effect.gen(function* () {

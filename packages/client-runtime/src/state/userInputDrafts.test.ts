@@ -1,10 +1,11 @@
-import { EnvironmentId, ThreadId, type UserInputDraftAnswer } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { AtomRegistry, Atom } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
-
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Atom from "effect/reactivity/Atom";
 import * as EnvironmentRegistry from "../connection/registry.ts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UserInputDraftAnswer } from "@t3tools/contracts/userInputDrafts";
+import { describe, expect, it } from "vite-plus/test";
 import { runAtomCommand } from "./runtime.ts";
 import { createUserInputDraftSyncClient } from "./userInputDrafts.ts";
 

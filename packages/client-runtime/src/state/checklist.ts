@@ -1,6 +1,8 @@
-import { EnvironmentId, WS_METHODS, type ChecklistSnapshot } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
-
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ChecklistSnapshot } from "@t3tools/contracts/checklist";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createAtomCommandScheduler,

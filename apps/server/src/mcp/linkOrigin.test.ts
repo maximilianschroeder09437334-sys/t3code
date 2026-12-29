@@ -1,29 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
-import {
-  CommandId,
-  ContextTransferId,
-  EnvironmentId,
-  EventId,
-  MessageId,
-  NodeId,
-  type OrchestrationV2Run,
-  type OrchestratorMcpThreadListResult,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  type ThreadGroup,
-  TurnItemId,
-  withMessageSenderNote,
-} from "@t3tools/contracts";
-import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -32,14 +9,13 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
-import { McpSchema, McpServer } from "effect/ai";
-
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -51,7 +27,6 @@ import * as ThreadForkService from "../orchestration-v2/ThreadForkService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
-import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
@@ -59,6 +34,32 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  ContextTransferId,
+  EnvironmentId,
+  EventId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  ProviderSessionId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  type OrchestrationV2Run,
+  type ThreadGroup,
+  withMessageSenderNote,
+} from "@t3tools/contracts/orchestrationV2";
+import type { OrchestratorMcpThreadListResult } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 
 // A linked environment's session drives this one's real orchestrator through
 // its real T3 tools. What the link starts carries its origin, and the link
@@ -273,12 +274,13 @@ const call = (
     Effect.provideService(McpSchema.McpServerClient, mcpClient),
   );
 
-const failureCode = (result: McpSchema.CallToolResult) => {
+const failureOf = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
   return result.isError === true && text?.type === "text"
-    ? (JSON.parse(text.text) as { code: string }).code
+    ? (JSON.parse(text.text) as { code: string; message: string })
     : undefined;
 };
+const failureCode = (result: McpSchema.CallToolResult) => failureOf(result)?.code;
 
 const launch = (
   scope: McpInvocationContext.McpInvocationScope,
@@ -353,6 +355,15 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         threadId: id,
       });
       assert.deepEqual(yield* lookup(laptop), []);
+
+      const missing = (threadId: string) =>
+        call(laptop, "t3_thread_read", { threadId }).pipe(
+          Effect.map((result) => failureOf(result)?.message),
+        );
+      assert.equal(yield* missing(id), `Thread ${id} was not found.`);
+      // Handoff sources of every version match this exact text to release a move that never landed.
+      const imported = "thread:import:0123456789abcdef0123456789abcdef";
+      assert.equal(yield* missing(imported), `Thread ${imported} is no longer available.`);
     }),
   );
 
@@ -443,7 +454,11 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         message: "Do the work.",
       });
       const threads = yield* ThreadManagement.ThreadManagementService;
-      const [first] = (yield* threads.getThreadProjection(task)).messages;
+      const delegated = yield* threads.getThreadProjection(task);
+      assert.isUndefined(delegated.thread.launchedFrom);
+      const launched = yield* launch(delegating, "Launched on its own");
+      assert.deepEqual((yield* threads.getThreadProjection(launched)).thread.launchedFrom, sender);
+      const [first] = delegated.messages;
       assert.isDefined(first);
       assert.equal(
         withMessageSenderNote(first!, first!.text),
@@ -887,7 +902,13 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         },
       });
 
-      const answered = yield* call(trusted, "t3_pending_request", {
+      const sender = {
+        environmentId: EnvironmentId.make("environment-laptop"),
+        threadId: ThreadId.make("thread:laptop-asker"),
+        title: "Laptop asker",
+      };
+      const answering = { ...trusted, client: { ...trusted.client!, senderThread: sender } };
+      const answered = yield* call(answering, "t3_pending_request", {
         action: "respond",
         threadId,
         requestId,
@@ -895,9 +916,10 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       });
       assert.equal(answered.isError, false, JSON.stringify(answered.content));
 
-      const reply = (yield* projections.getThreadProjection(threadId)).messages.find(
-        (message) => message.role === "user",
-      );
+      const { messages, turnItems } = yield* projections.getThreadProjection(threadId);
+      const question = turnItems.find((item) => item.type === "user_input_request");
+      assert.deepEqual(question?.answeredBy, sender);
+      const reply = messages.find((message) => message.role === "user");
       assert.equal(reply?.text, "Which colour?\nGreen");
       assert.equal(reply?.createdBy, "agent");
       assert.equal(reply?.creationSource, "mcp");

@@ -7,12 +7,12 @@ import {
   parseHomeNextStep,
   type HomeNextStep,
 } from "@t3tools/shared/homeNextStep";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2PendingRuntimeRequestSummary,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
-import type { ThreadGuestShare } from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ThreadGuestShare } from "@t3tools/contracts/guestShare";
 
 const HOME_TEXT_LIMIT = 280;
 /** A markdown heading, or a line that is only bold text. */

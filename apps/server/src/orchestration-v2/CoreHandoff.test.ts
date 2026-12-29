@@ -1,24 +1,9 @@
-import { assert, it } from "@effect/vitest";
-import {
-  HandoffInput,
-  CommandId,
-  NonNegativeInt,
-  ProjectId,
-  ThreadId,
-  type HandoffRequest,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Projects from "./ProjectStore.ts";
 import * as ManagedFolders from "../project/ManagedProjectFolders.ts";
-import {
-  contextRolloverLimitMessage,
-  contextRolloverInstructions,
-  contextHandoffNudgeMessage,
-} from "./ContextRollover.ts";
 import * as CoreHandoff from "./CoreHandoff.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as Threads from "./ThreadManagementService.ts";
@@ -32,6 +17,15 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { assert, it } from "@effect/vitest";
+import { HandoffInput, type HandoffRequest } from "@t3tools/contracts/handoff";
+import { CommandId, NonNegativeInt, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import {
+  contextRolloverLimitMessage,
+  contextRolloverInstructions,
+  contextHandoffNudgeMessage,
+} from "./ContextRollover.ts";
 
 const isHandoff = Schema.is(HandoffInput);
 const handoff: HandoffInput = {

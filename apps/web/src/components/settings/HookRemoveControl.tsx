@@ -1,4 +1,4 @@
-import type { HookDefinition } from "@t3tools/contracts";
+import type { HookDefinition } from "@t3tools/contracts/hooks";
 import { Button } from "../ui/button";
 import { T, useGT } from "gt-react";
 

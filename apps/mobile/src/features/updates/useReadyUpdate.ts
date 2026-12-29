@@ -1,10 +1,10 @@
-import { AuthEnvironmentMaintainScope, type EnvironmentId } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Dialog from "../../components/ui/Dialog";
+import { AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { readyUpdateModel, updateVersionLabel } from "@t3tools/client-runtime/state/safe-update";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
-
-import * as Dialog from "../../components/ui/Dialog";
 import { readyUpdateBuild, readyUpdateInstall } from "../../state/readyUpdate";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";

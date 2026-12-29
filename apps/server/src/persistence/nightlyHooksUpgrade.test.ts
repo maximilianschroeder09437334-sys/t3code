@@ -1,7 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ScheduledTaskThreadMode } from "@t3tools/contracts";
-import { DATABASE_MIGRATIONS_STARTED_MESSAGE } from "@t3tools/shared/databaseMigrationLog";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -11,10 +8,18 @@ import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
-import { SqlError, SqlSyntaxError } from "effect/sql/SqlError";
-
-import { validateMigrationSchema } from "./migrationSchemaValidation.ts";
 import schemaCatalog from "./migrationSchemaCatalog.json" with { type: "json" };
+import * as SqlitePersistence from "./Sqlite.ts";
+import V2Preview from "./Migrations/055_OrchestrationV2.ts";
+import ThreadNotes from "./Migrations/080_ThreadNotes.ts";
+import ScheduledThreadMode from "./Migrations/081_ScheduledTaskThreadMode.ts";
+import HookAutomation from "./Migrations/082_HookAutomation.ts";
+import WebPushNotifications from "./Migrations/083_WebPushNotifications.ts";
+import { assert, describe, it } from "@effect/vitest";
+import { ScheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
+import { DATABASE_MIGRATIONS_STARTED_MESSAGE } from "@t3tools/shared/databaseMigrationLog";
+import * as SqlError from "effect/sql/SqlError";
+import { validateMigrationSchema } from "./migrationSchemaValidation.ts";
 import {
   ensureCustomMigrationTables,
   legacyCustomPrefix,
@@ -29,12 +34,6 @@ import {
   migrationManifest,
   runMigrations,
 } from "./Migrations.ts";
-import * as SqlitePersistence from "./Sqlite.ts";
-import V2Preview from "./Migrations/055_OrchestrationV2.ts";
-import ThreadNotes from "./Migrations/080_ThreadNotes.ts";
-import ScheduledThreadMode from "./Migrations/081_ScheduledTaskThreadMode.ts";
-import HookAutomation from "./Migrations/082_HookAutomation.ts";
-import WebPushNotifications from "./Migrations/083_WebPushNotifications.ts";
 
 // Fixtures only: in-memory or temp-file databases, no server, hooks, push or scheduler.
 
@@ -47,7 +46,9 @@ const buildNoFts = Effect.gen(function* () {
     apply(target, thisArg, args) {
       if (String(args[0]).includes("CREATE VIRTUAL TABLE orchestration_v2_message_search")) {
         unsupported++;
-        return Effect.fail(new SqlError({ reason: new SqlSyntaxError({ cause: { errcode: 1 } }) }));
+        return Effect.fail(
+          new SqlError.SqlError({ reason: new SqlError.SqlSyntaxError({ cause: { errcode: 1 } }) }),
+        );
       }
       return Reflect.apply(target, thisArg, args);
     },

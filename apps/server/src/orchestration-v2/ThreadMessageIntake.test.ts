@@ -1,11 +1,24 @@
 // oxlint-disable effecttsgo/node-builtin-import -- seeds and reads attachment files synchronously to assert what intake stored
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as ServerConfig from "../config.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as EventSink from "./EventSink.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { expect, it } from "@effect/vitest";
 import {
-  ChatAttachmentId,
   CommandId,
   EventId,
   GuestMessageId,
@@ -14,29 +27,19 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2Command,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as SqlClient from "effect/sql/SqlClient";
-
+} from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   createAttachmentId,
   createPendingAttachmentId,
   resolveAttachmentPath,
 } from "../attachmentStore.ts";
-import * as ServerConfig from "../config.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as EventSink from "./EventSink.ts";
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
-import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ThreadManagementService from "./ThreadManagementService.ts";
-import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import {
   makeMessage,
   makeRun,
@@ -45,7 +48,6 @@ import {
   runEvent,
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
-import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const dispatchCommand = (command: OrchestrationV2Command, sender = { managesProviders: true }) =>
   ThreadMessageIntake.dispatchCommand(command, sender);
@@ -540,4 +542,142 @@ it.effect(
       }
       expect(captured).toHaveLength(4);
     }).pipe(Effect.provide(layerIntakeTest)),
+);
+it.effect("a cancelled replay keeps the accepted attachment and drops only its own copy", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread-replay");
+    const messageId = MessageId.make("replayed");
+    const commandId = CommandId.make("dispatch-replay");
+    const id = ChatAttachmentId.make(createPendingAttachmentId());
+    const upload = {
+      type: "image" as const,
+      id,
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 3,
+    };
+    NodeFS.writeFileSync(
+      NodePath.join(config.attachmentsDir, `${id}.png`),
+      new Uint8Array([1, 2, 3]),
+    );
+    const stored = { ...upload, id: ChatAttachmentId.make(createAttachmentId(threadId)!) };
+    const storedPath = NodePath.join(config.attachmentsDir, `${stored.id}.png`);
+    NodeFS.writeFileSync(storedPath, new Uint8Array([1, 2, 3]));
+    yield* Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({
+        events: [threadCreatedEvent("replay:thread", makeThread(threadId, now), now)],
+      });
+      const command: OrchestrationV2Command = {
+        type: "message.dispatch",
+        commandId,
+        threadId,
+        messageId,
+        text: "photo",
+        attachments: [upload],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      };
+      // Pause after the retry claimed its own copy, then commit the original.
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const claimed = yield* Deferred.make<void>();
+      const retry = yield* dispatchCommand(command).pipe(
+        Effect.provideService(ThreadManagementService.ThreadManagementService, {
+          ...threads,
+          dispatch: () => Deferred.succeed(claimed, undefined).pipe(Effect.andThen(Effect.never)),
+        }),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(claimed);
+      yield* sink.commitCommand({
+        commandId,
+        commandType: "message.dispatch",
+        threadId,
+        acceptedAt: now,
+        effects: [],
+        events: [
+          messageUpdatedEvent(
+            "replay:message",
+            makeMessage(threadId, messageId, now, {
+              role: "user",
+              text: "photo",
+              attachments: [stored],
+            }),
+            now,
+          ),
+        ],
+      });
+      yield* Fiber.interrupt(retry);
+    }).pipe(Effect.provide(makeIntakeRuntime([])));
+    expect(
+      NodeFS.readdirSync(config.attachmentsDir).filter((file) => file.startsWith("thread-replay-")),
+    ).toEqual([NodePath.basename(storedPath)]);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("replays an accepted queued-run.edit receipt even after its pending upload expires", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const thread = makeThread(ThreadId.make("thread-edit-replay"), now);
+    const commandId = CommandId.make("edit-replay-pending");
+    const pendingUpload = {
+      type: "image" as const,
+      id: ChatAttachmentId.make(createPendingAttachmentId()!),
+      name: "expired.png",
+      mimeType: "image/png",
+      sizeBytes: 3,
+    };
+    const { replayed, missing } = yield* Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({
+        events: [threadCreatedEvent("intake:edit-replay:thread", thread, now)],
+      });
+      yield* sink.commitCommand({
+        commandId,
+        commandType: "queued-run.edit",
+        threadId: thread.id,
+        acceptedAt: now,
+        effects: [],
+        events: [
+          {
+            id: EventId.make("intake:edit-replay:event"),
+            type: "thread.metadata-updated",
+            threadId: thread.id,
+            occurredAt: now,
+            payload: thread,
+          },
+        ],
+      });
+      const edit = (id: CommandId) =>
+        dispatchCommand({
+          type: "queued-run.edit",
+          commandId: id,
+          threadId: thread.id,
+          runId: RunId.make("queued-edit-replay"),
+          text: "edited",
+          attachments: [pendingUpload],
+        });
+      return {
+        replayed: yield* edit(commandId),
+        missing: yield* edit(CommandId.make("edit-missing-pending")).pipe(Effect.flip),
+      };
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "thread-message-intake-edit-replay" },
+          ProviderAdapterRegistry.layerFromAdapters([]),
+          { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+        ),
+      ),
+    );
+
+    expect(replayed.replayed).toBe(true);
+    expect(replayed.storedEvents.map((entry) => entry.event.id)).toEqual([
+      EventId.make("intake:edit-replay:event"),
+    ]);
+    expect(missing._tag).toBe("AttachmentClaimError");
+  }).pipe(Effect.provide(layerIntakeTest)),
 );

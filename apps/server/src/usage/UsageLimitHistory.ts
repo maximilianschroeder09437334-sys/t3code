@@ -1,13 +1,3 @@
-import {
-  type ServerProvider,
-  type ServerProviderUsageLimits,
-  type UsageLimitHistory as UsageLimitHistoryResult,
-  type UsageLimitHistoryEntry,
-  type UsageLimitHistoryInput,
-  type UsageLimitSourceSnapshot,
-  UsageLimitHistoryReadError,
-} from "@t3tools/contracts";
-import { limitsNotice } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -15,10 +5,21 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type {
+  ServerProviderUsageLimits,
+  UsageLimitSourceSnapshot,
+} from "@t3tools/contracts/providerUsageLimits";
+import {
+  type UsageLimitHistory as UsageLimitHistoryResult,
+  type UsageLimitHistoryEntry,
+  type UsageLimitHistoryInput,
+  UsageLimitHistoryReadError,
+} from "@t3tools/contracts/usageLimitHistory";
+import { limitsNotice } from "@t3tools/shared/usageLimits";
 
 const MIN_PERCENT_STEP = 1;
 /** Providers derive `resetsAt` from a countdown, so it drifts by seconds between polls. */

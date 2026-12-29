@@ -1,15 +1,16 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { assert, it } from "@effect/vitest";
-import { automaticHandoffDeclaration, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { automaticHandoffAuthority } from "./AutomaticHandoffAuthority.ts";
 import * as Outbox from "./EffectOutbox.ts";
 import * as Producer from "./HandoffApprovalProducer.ts";
 import * as Projects from "./ProjectStore.ts";
 import * as Sessions from "./ProviderSessionManager.ts";
 import * as Threads from "./ThreadManagementService.ts";
+import { assert, it } from "@effect/vitest";
+import { automaticHandoffDeclaration } from "@t3tools/contracts/orchestrationV2";
+import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { automaticHandoffAuthority } from "./AutomaticHandoffAuthority.ts";
 
 const sourceId = ThreadId.make("producer-source");
 const requestId = RuntimeRequestId.make("producer-review");

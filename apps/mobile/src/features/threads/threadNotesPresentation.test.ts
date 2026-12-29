@@ -1,6 +1,6 @@
-import { ThreadId, type ThreadNotesListResult } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadNotesListResult } from "@t3tools/contracts/threadNotes";
 import { describe, expect, it } from "vite-plus/test";
-
 import { formatThreadNoteTime, presentThreadNotes } from "./threadNotesPresentation";
 
 const result = (

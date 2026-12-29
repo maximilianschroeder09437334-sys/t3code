@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { SqlError, SqlSyntaxError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { migrationEntries } from "../src/persistence/Migrations.ts";
 import { normalizeSchemaSql } from "../src/persistence/migrationSchemaValidation.ts";
@@ -101,7 +101,9 @@ const withoutFts = Effect.fn("generateMigrationSchemaCatalog.withoutFts")(functi
   const unsupported = new Proxy(sql, {
     apply(target, thisArg, args) {
       if (String(args[0]).includes(`CREATE VIRTUAL TABLE ${FTS_TABLE}`)) {
-        return Effect.fail(new SqlError({ reason: new SqlSyntaxError({ cause: { errcode: 1 } }) }));
+        return Effect.fail(
+          new SqlError.SqlError({ reason: new SqlError.SqlSyntaxError({ cause: { errcode: 1 } }) }),
+        );
       }
       return Reflect.apply(target, thisArg, args);
     },

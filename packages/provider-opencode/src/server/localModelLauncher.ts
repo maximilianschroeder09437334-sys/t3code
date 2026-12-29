@@ -1,6 +1,3 @@
-import type { OrchestrationV2ProviderFailure } from "@t3tools/contracts";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
-import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -10,6 +7,9 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import type { OrchestrationV2ProviderFailure } from "@t3tools/contracts/orchestrationV2";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 
 // Outlasts the launcher's own waits (its lock, then a model load); only the turn stops waiting.
 const ACQUIRE_WAIT_MINUTES = 45;

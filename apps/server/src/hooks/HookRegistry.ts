@@ -1,17 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous Node builtin outside an Effect context
 import * as NodeCrypto from "node:crypto";
-
-import {
-  HookDecision,
-  HookDefinition,
-  HookEvent,
-  HookScope,
-  HookRegistryError,
-  HookUpdateDraftInput,
-  type HookDeleteInput,
-  ProjectId,
-} from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -21,9 +9,21 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-
 import * as ServerConfig from "../config.ts";
 import * as HookScriptRunner from "./HookScriptRunner.ts";
+import {
+  HookDecision,
+  HookDefinition,
+  HookEvent,
+  HookScope,
+  HookRegistryError,
+  HookUpdateDraftInput,
+  type HookDeleteInput,
+  type HookTestInput,
+  type HookTestResult,
+} from "@t3tools/contracts/hooks";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 
 /** Older mobile clients use a closed event enum; do not send events they cannot decode. */
 export function hooksVisibleToClient(
@@ -436,6 +436,5 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(HookRegistry, make);
-import type { HookTestInput, HookTestResult } from "@t3tools/contracts";
 
 const decodeHookDecision = Schema.decodeUnknownEffect(HookDecision);

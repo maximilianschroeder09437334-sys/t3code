@@ -3,7 +3,7 @@ import type {
   UsageBudgetStatus,
   UsageBudgetStatuses,
   UsageBudgetStatusInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usageBudget";
 import {
   budgetStatus,
   formatBudgetPercent,

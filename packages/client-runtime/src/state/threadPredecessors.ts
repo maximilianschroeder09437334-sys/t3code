@@ -1,8 +1,6 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
-
+import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { parseThreadKey, threadKey } from "./entities.ts";
-
 import { homeChainEntryLabel } from "./homeDashboard.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import {

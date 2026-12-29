@@ -1,8 +1,7 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T } from "gt-react";
 import { ClockIcon } from "lucide-react";
 import { useState } from "react";
-
 import { useClientSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";

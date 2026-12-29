@@ -6,9 +6,9 @@ import {
   type GitHubStep,
   type GitHubRow,
 } from "@t3tools/client-runtime/state/source-control";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -124,6 +124,13 @@ function RepositoryList({
     workspace.cancelSearch("pullRequests");
     setSteps(path);
   }
+  const inside = steps.length > 0;
+  const { registerTabBack } = workspace;
+  const stepBack = useEffectEvent(() => go(steps.slice(0, -1)));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers Android Back for as long as a repository page is open
+  useEffect(() => {
+    if (inside) return registerTabBack("pullRequests", () => stepBack());
+  }, [inside, registerTabBack]);
   function page(delta: number) {
     go([...steps.slice(0, -1), { ...current, input: { ...input, page: input.page + delta } }]);
   }

@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { homeChainEntryText } from "@t3tools/client-runtime/state/homeDashboard";
 import { formatPredecessorTimeLabel } from "@t3tools/client-runtime/state/threadHistoryTime";
 import {
@@ -9,7 +9,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-predecessors";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
-
 import { useNowMinute } from "../../hooks/useNowMinute";
 
 /**

@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+import ChatView from "../ChatView";
 import { ThreadComputeClaim } from "./ThreadComputeClaim";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -11,7 +13,7 @@ import {
 import { statusShowsNextCheck } from "@t3tools/client-runtime/scheduled-task-next-check";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { workflowInlinePlain, workflowOneLine } from "@t3tools/client-runtime/workflows";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useEffect, useRef, useState, type ReactNode, type RefCallback } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
@@ -22,7 +24,6 @@ import {
   toggleAllProjects,
   toggleProjectSelection,
 } from "@t3tools/client-runtime/state/home-project-selection";
-import * as Schema from "effect/Schema";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -122,7 +123,6 @@ import {
   type HomeCounts,
   type HomeSection,
 } from "./Home.logic";
-import ChatView from "../ChatView";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useThreadNextChecks } from "../sidebar/useThreadNextChecks";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";

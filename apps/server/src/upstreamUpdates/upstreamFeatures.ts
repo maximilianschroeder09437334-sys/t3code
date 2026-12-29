@@ -1,4 +1,4 @@
-import type { UpstreamFeature } from "@t3tools/contracts";
+import type { UpstreamFeature } from "@t3tools/contracts/upstreamUpdates";
 
 /** Marks the start of each commit in the `git log` output, so subjects and stat lines stay apart. */
 export const UPSTREAM_LOG_RECORD_MARK = "\u001e";

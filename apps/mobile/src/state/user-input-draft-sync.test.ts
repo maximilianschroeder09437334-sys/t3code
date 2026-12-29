@@ -3,14 +3,9 @@ import {
   userInputDraftKey,
   type ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
-import type {
-  EnvironmentId,
-  RuntimeRequestId,
-  ThreadId,
-  UserInputDraftsSnapshot,
-} from "@t3tools/contracts";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UserInputDraftsSnapshot } from "@t3tools/contracts/userInputDrafts";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
-
 import { appAtomRegistry } from "./atom-registry";
 import {
   setUserInputDraftCustomAnswer,

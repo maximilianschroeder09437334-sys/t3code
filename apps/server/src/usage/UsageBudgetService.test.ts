@@ -1,19 +1,22 @@
-import type { ServerProvider, UsageSummary, UsageSummaryInput } from "@t3tools/contracts";
-import { USAGE_CONTRACT_VERSION } from "@t3tools/contracts";
-import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ChatUsage from "./ChatUsage.ts";
 import * as UsageBudgetService from "./UsageBudgetService.ts";
-import { estimateServerLimits, weeklyLimits } from "./UsageBudgetService.ts";
 import * as UsageService from "./UsageService.ts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import {
+  type UsageSummary,
+  type UsageSummaryInput,
+  USAGE_CONTRACT_VERSION,
+} from "@t3tools/contracts/usage";
+import { assert, it } from "@effect/vitest";
+import { estimateServerLimits, weeklyLimits } from "./UsageBudgetService.ts";
 
 const NOW = Date.parse("2026-12-06T12:00:00.000Z");
 

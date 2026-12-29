@@ -1,19 +1,20 @@
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import {
   DEFAULT_UPSTREAM_ROLLBACK_TAG_PATTERN,
   DEFAULT_UPSTREAM_UPDATE_BRANCH,
   DEFAULT_UPSTREAM_UPDATE_FEATURE_CAP,
   DEFAULT_UPSTREAM_UPDATE_REMOTE_URL,
-  type ProjectId,
-  type UpstreamRollbackPoint,
-  type UpstreamRollbackPoints,
-  type UpstreamUpdateSource,
-  type UpstreamUpdateStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  UpstreamRollbackPoint,
+  UpstreamRollbackPoints,
+  UpstreamUpdateSource,
+  UpstreamUpdateStatus,
+} from "@t3tools/contracts/upstreamUpdates";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { VcsProcess } from "../vcs/VcsProcess.ts";

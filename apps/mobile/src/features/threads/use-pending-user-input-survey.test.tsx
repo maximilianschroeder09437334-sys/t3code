@@ -1,9 +1,9 @@
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
+import { usePendingUserInputSurvey } from "./use-pending-user-input-survey";
 
 const setFocused = vi.hoisted(() => vi.fn());
 vi.mock("../../state/user-input-draft-sync", () => ({
@@ -47,8 +47,6 @@ vi.mock("../../state/question-attachment-actions", () => ({
   pasteQuestionImages: () => {},
   pickQuestionAttachments: async () => {},
 }));
-
-import { usePendingUserInputSurvey } from "./use-pending-user-input-survey";
 
 const environmentId = "env-1" as EnvironmentId;
 const threadId = "thread-1" as ThreadId;

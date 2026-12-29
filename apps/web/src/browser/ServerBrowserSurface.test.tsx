@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ReactElement } from "react";
 import type { PreviewStreamEvents } from "@t3tools/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ServerBrowserSurface } from "./ServerBrowserSurface";
 
 const harness = vi.hoisted(() => ({
   cells: [] as unknown[],
@@ -80,8 +81,6 @@ vi.mock("~/components/ui/button", () => ({ Button: () => null }));
 vi.mock("~/components/ui/input", () => ({ Input: () => null }));
 vi.mock("~/components/ui/toast", () => ({ toastManager: {} }));
 vi.mock("~/lib/utils", () => ({ cn: () => "" }));
-
-import { ServerBrowserSurface } from "./ServerBrowserSurface";
 
 function elements(node: unknown): ReactElement<Record<string, unknown>>[] {
   if (Array.isArray(node)) return node.flatMap(elements);

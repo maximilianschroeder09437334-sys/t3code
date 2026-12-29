@@ -8,7 +8,7 @@ import {
   filterGitHubRows,
   type GitHubStep as Step,
 } from "@t3tools/client-runtime/state/source-control";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BookMarkedIcon,
   ChevronRightIcon,

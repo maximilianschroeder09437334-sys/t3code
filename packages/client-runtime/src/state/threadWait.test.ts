@@ -1,15 +1,11 @@
+import { EnvironmentId, ProjectId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  TurnItemId,
   isLiveSubagentShell,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2WaitTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it } from "vite-plus/test";
-
 import { presentThreadShell } from "./models.ts";
 import { v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";

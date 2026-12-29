@@ -3,12 +3,9 @@ import { HookBuilder } from "./HookBuilder";
 import { HookRemoveControl } from "./HookRemoveControl";
 import { useServerConfigs } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
-import {
-  AuthSettingsWriteScope,
-  HookEvent,
-  type HookDefinition,
-  type ProjectId,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { HookEvent, type HookDefinition } from "@t3tools/contracts/hooks";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

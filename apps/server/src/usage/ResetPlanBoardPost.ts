@@ -1,10 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a detached, hidden one-shot spawn and a sync file check at the config boundary.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-
-import type { UsageResetPlan } from "@t3tools/contracts";
-import { formatResetStamp } from "@t3tools/shared/usageLimits";
 import * as Effect from "effect/Effect";
+import type { UsageResetPlan } from "@t3tools/contracts/settings";
+import { formatResetStamp } from "@t3tools/shared/usageLimits";
 
 /** Who the board shows as the sender of a scheduled-reset notice. */
 const RESET_PLAN_BOARD_FROM = "T3 usage";

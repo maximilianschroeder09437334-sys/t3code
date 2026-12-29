@@ -242,7 +242,6 @@
   "apps/web/src/components/BranchToolbarEnvironmentSelector.browser.test.tsx",
   "apps/web/src/components/ChatMarkdown.browser.test.tsx",
   "apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx",
-  "apps/web/src/components/ChatView.bootstrapThreadModel.browser.test.tsx",
   "apps/web/src/components/ChatView.browser.test.tsx",
   "apps/web/src/components/ChatView.handoffCompaction.browser.test.tsx",
   "apps/web/src/components/ChatView.handoffReturn.browser.test.tsx",

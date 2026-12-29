@@ -1,23 +1,19 @@
 import {
   EnvironmentId,
   NodeId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
-import { makeThreadRequestsResolvedAnnouncer } from "@t3tools/client-runtime/state/thread-requests";
-import type { Editor } from "@tiptap/core";
-import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+} from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import {
+  derivePendingThreadRequests,
+  makeThreadRequestsResolvedAnnouncer,
+} from "@t3tools/client-runtime/state/thread-requests";
+import { useLayoutEffect, useRef, type ComponentProps, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-
-vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  default: (({ text }: { text: string }) => <p>{text}</p>) as never,
-}));
-
 import { act, fakeTimers, render } from "../../../test/render";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
@@ -33,6 +29,12 @@ import {
   type ComposerPromptEditorHandle,
 } from "../ComposerPromptEditorTiptap";
 import { usePendingThreadRequests, usePendingUserInputDraft } from "./usePendingThreadRequests";
+import type { Editor } from "@tiptap/core";
+
+vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  default: (({ text }: { text: string }) => <p>{text}</p>) as never,
+}));
 
 const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
 
@@ -113,6 +115,7 @@ function useProbeRequests({ environmentId, projection, loading = false, draftTar
     environmentId,
     activeThreadId: projection.thread.id,
     serverProjection: loading ? null : projection,
+    pendingRequests: loading ? null : derivePendingThreadRequests(projection),
     supportsQuestionAttachments: false,
     composerDraftTarget: draftTarget ?? { environmentId, threadId: projection.thread.id },
     setComposerDraftPrompt: (target, prompt) =>
@@ -307,6 +310,16 @@ function PanelProbe(props: ProbeProps) {
   return (
     <>
       <button type="button">Elsewhere</button>
+      <input
+        aria-label="Answer"
+        value={state.activePendingProgress?.customAnswer ?? ""}
+        onChange={(event) =>
+          state.onChangeActivePendingUserInputCustomAnswer(
+            `question-${state.activePendingQuestionIndex}`,
+            event.target.value,
+          )
+        }
+      />
       <ComposerPendingUserInputPanel
         hidden={false}
         onHiddenChange={() => {}}
@@ -348,6 +361,27 @@ it("keeps keyboard focus on the options when an answer moves to the next questio
   await act(() => vi.advanceTimersByTime(200));
   await expect.element(screen.getByText("Choose for question 3")).toBeVisible();
   await expect.element(elsewhere).toHaveFocus();
+});
+
+it("stays on the question when an own answer is typed right after picking an option", async () => {
+  await using screen = await render(
+    <PanelProbe
+      environmentId={EnvironmentId.make("typed-after-pick-environment")}
+      projection={questionProjection(threadRef.threadId)}
+    />,
+  );
+  using _timers = fakeTimers();
+  // userEvent.click and type advance fake timers while they run; keyboard does not.
+  screen
+    .getByRole("button", { name: /Incremental/ })
+    .element()
+    .focus();
+  await userEvent.keyboard("{Enter}");
+  screen.getByRole("textbox", { name: "Answer" }).element().focus();
+  await userEvent.keyboard("s");
+  await act(() => vi.advanceTimersByTime(200));
+  await expect.element(screen.getByText("Choose for question 1")).toBeVisible();
+  await expect.element(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("s");
 });
 
 it("isolates drafts by environment, thread and request and discards only resolved requests", async () => {

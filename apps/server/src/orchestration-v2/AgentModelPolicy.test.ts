@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import type { ServerProvider } from "@t3tools/contracts";
-import { ProviderInstanceId, type ModelSelection } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   agentModelPolicy,
   agentSelectionMatchesRun,

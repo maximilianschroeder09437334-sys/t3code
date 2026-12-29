@@ -1,8 +1,7 @@
-import type { AuthClientPresentationMetadata } from "@t3tools/contracts";
-import Constants from "expo-constants";
 import * as Device from "expo-device";
+import Constants from "expo-constants";
+import type { AuthClientPresentationMetadata } from "@t3tools/contracts/auth";
 import { Platform } from "react-native";
-
 import { parseInstalledApkBuild } from "../features/updates/apkUpdate";
 
 export function authClientMetadata(appVersion?: string): AuthClientPresentationMetadata {

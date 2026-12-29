@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { threadKey } from "./entities.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
-
 import {
   countHomeDashboardRows,
   deriveHomeDashboardRows,

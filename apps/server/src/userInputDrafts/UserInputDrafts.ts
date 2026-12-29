@@ -1,9 +1,3 @@
-import type {
-  UserInputDraft,
-  UserInputDraftClearInput,
-  UserInputDraftSetInput,
-  UserInputDraftsSnapshot,
-} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -11,8 +5,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import type {
+  UserInputDraft,
+  UserInputDraftClearInput,
+  UserInputDraftSetInput,
+  UserInputDraftsSnapshot,
+} from "@t3tools/contracts/userInputDrafts";
 import { forkParked } from "../serverActivation.ts";
 
 /** Drafts for requests nobody answers or clears (a closed client) are dropped after this long. */

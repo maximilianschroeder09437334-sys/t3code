@@ -1,11 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Synchronous IDs are shared by projection reads and event creation.
 import * as NodeCrypto from "node:crypto";
-import {
-  CommandId,
-  MessageId,
-  TurnItemId,
-  type OrchestrationV2ProviderThread,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestrationV2";
 
 export const CONTEXT_HANDOFF_NUDGE = 150_000;
 export const CONTEXT_ROLLOVER_LIMIT = 250_000;

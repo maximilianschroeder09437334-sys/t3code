@@ -1,7 +1,18 @@
-import { canRespondToApproval } from "@t3tools/client-runtime/state/thread-requests";
 import * as Dialog from "../components/ui/Dialog";
+import {
+  canRespondToApproval,
+  type PendingThreadRequests,
+  type ThreadUserInputQuestion,
+  appendUnsentAnswers,
+  onThreadRequestsResolved,
+  pruneResolvedUserInputDrafts,
+  questionAnswerModel,
+  resolvedQuestionDraftKeys,
+  seedUserInputDraftAnswers,
+  unsentCustomAnswers,
+  userInputDraftKey,
+} from "@t3tools/client-runtime/state/thread-requests";
 import { useMessages, msg } from "gt-react-native";
-
 import { useEnvironmentServerConfig } from "./entities";
 import {
   questionAttachmentDraftKey,
@@ -28,27 +39,9 @@ import {
 } from "./composer-attachment-uploads";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
-
-import {
-  type EnvironmentId,
-  type ProviderApprovalDecision,
-  type RuntimeRequestId,
-  type ThreadId,
-} from "@t3tools/contracts";
-import {
-  type PendingThreadRequests,
-  type ThreadUserInputQuestion,
-  appendUnsentAnswers,
-  onThreadRequestsResolved,
-  pruneResolvedUserInputDrafts,
-  questionAnswerModel,
-  resolvedQuestionDraftKeys,
-  seedUserInputDraftAnswers,
-  unsentCustomAnswers,
-  userInputDraftKey,
-} from "@t3tools/client-runtime/state/thread-requests";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import { environmentThreadDetails, threadEnvironment } from "./threads";
 import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pending-user-input";
 import {
@@ -105,7 +98,7 @@ function pruneResolvedRequestDrafts(
 }
 
 /**
- * Stop cancels an open question and a provider timeout expires it; neither sent
+ * A question closed by Stop, a provider timeout or a dismissal never sent
  * its typed answers or attachments, so they move to the thread's own draft before pruning.
  */
 function returnUnsentAnswersToThreadDraft(
@@ -136,7 +129,8 @@ function returnUnsentAnswersToThreadDraft(
   const attachments = Object.entries(drafts).flatMap(([key, draft]) =>
     otherRequestKeys.has(key) ? [] : draft.attachments,
   );
-  appendUnsentQuestionAttachments(threadKey, attachments);
+  // Whatever the caps rejected here would be deleted.
+  appendUnsentQuestionAttachments(threadKey, attachments, { uncapped: true });
 }
 
 // Resolution can come from anywhere: another device, an interrupt, the turn
@@ -196,7 +190,7 @@ function shareUserInputDraft(
 type ThreadUserInputOwner = {
   readonly environmentId: EnvironmentId;
   readonly id: ThreadId;
-  readonly modelSelection?: import("@t3tools/contracts").ModelSelection | undefined;
+  readonly modelSelection?: import("@t3tools/contracts/modelSelection").ModelSelection | undefined;
 };
 
 /**
@@ -374,7 +368,7 @@ export function useThreadUserInput(
     if (userInputResponsesInFlight.current.has(responseKey)) return;
     const attachmentsByQuestionId = new Map<
       string,
-      import("@t3tools/contracts").UserInputAttachments[string]
+      import("@t3tools/contracts/providerPolicy").UserInputAttachments[string]
     >();
     for (const question of activePendingUserInput.questions) {
       const key = questionAttachmentDraftKey(
@@ -486,13 +480,6 @@ export function useThreadUserInput(
     setRespondingUserInputId((current) =>
       current === activePendingUserInput.requestId ? null : current,
     );
-    if (result._tag === "Success") {
-      collectAnsweredRequestDrafts(
-        selectedThreadShell.environmentId,
-        selectedThreadShell.id,
-        activePendingUserInput.requestId,
-      );
-    }
     return result;
   };
 

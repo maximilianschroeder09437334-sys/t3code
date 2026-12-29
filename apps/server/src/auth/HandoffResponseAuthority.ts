@@ -1,7 +1,8 @@
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { AuthenticatedSession } from "./EnvironmentAuth.ts";
+
 const Authority = Context.Reference<boolean>("t3/auth/HandoffResponseAuthority", {
   defaultValue: () => false,
 });

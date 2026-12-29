@@ -1,12 +1,10 @@
+import * as Schema from "effect/Schema";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
-  ThreadId,
   UserInputDraftAnswer,
   type UserInputDraftQuestion,
   type UserInputDraftsSnapshot,
-} from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
-
+} from "@t3tools/contracts/userInputDrafts";
 import { surveyRootRequestId } from "./pendingUserInput.ts";
 
 /** Typing is pushed once the field has been quiet this long; option taps go out at once. */

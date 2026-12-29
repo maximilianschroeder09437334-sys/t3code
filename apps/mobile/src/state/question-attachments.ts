@@ -1,7 +1,7 @@
-import { surveyRootRequestId } from "@t3tools/client-runtime/state/pending-user-input";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { appAtomRegistry } from "./atom-registry";
+import { surveyRootRequestId } from "@t3tools/client-runtime/state/pending-user-input";
 
 export function questionAttachmentDraftPrefix(
   environmentId: EnvironmentId,

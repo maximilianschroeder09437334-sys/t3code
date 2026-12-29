@@ -1,19 +1,5 @@
-import { latestNativeContextUsage } from "@t3tools/provider-core/server/handoffBudget";
-import {
-  CONTEXT_ROLLOVER_LIMIT,
-  hasVoluntaryHandoffNudge,
-  reachedContextNotice,
-} from "./ContextRollover.ts";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
-import {
-  HandoffReadiness,
-  HandoffReadinessRecords,
-  type HandoffReadinessFrame,
-  type HandoffProviderObservation,
-  type ThreadId,
-} from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -24,6 +10,21 @@ import * as Sessions from "./ProviderSessionManager.ts";
 import * as Git from "../git/GitManager.ts";
 import * as Terminals from "../terminal/Manager.ts";
 import * as Outbox from "./EffectOutbox.ts";
+import { latestNativeContextUsage } from "@t3tools/provider-core/server/handoffBudget";
+import {
+  CONTEXT_ROLLOVER_LIMIT,
+  hasVoluntaryHandoffNudge,
+  reachedContextNotice,
+} from "./ContextRollover.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import {
+  HandoffReadiness,
+  HandoffReadinessRecords,
+  type HandoffReadinessFrame,
+  type HandoffProviderObservation,
+  HandoffReadinessFrame as HandoffReadinessFrameSchema,
+} from "@t3tools/contracts/handoff";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { contextLimitWorkBarrier, handoffId } from "./CoreHandoff.ts";
 import type {
   ProjectionRecordField,
@@ -538,7 +539,7 @@ export const queryHandoffReadinessWithReaders = Effect.fn("CoreHandoff.observe")
   const snapshot = yield* encodeSnapshot(result).pipe(Effect.flatMap(decodeSnapshot));
   return freeze(snapshot);
 });
-import { HandoffReadinessFrame as HandoffReadinessFrameSchema } from "@t3tools/contracts";
+
 function freeze<A>(value: A): A {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
     for (const child of Object.values(value)) freeze(child);

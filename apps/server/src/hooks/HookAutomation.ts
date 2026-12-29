@@ -1,17 +1,3 @@
-import { userRequestedPauseOrWait } from "./HandoffNextStep.ts";
-import {
-  CommandId,
-  HookEvent,
-  HookResourceLease,
-  MessageId,
-  ProjectId,
-  RunId,
-  ThreadId,
-  type HookResourceInput,
-  type HookRuntimeOverview,
-  type HookWorkInput,
-  type AgentPingInput,
-} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -22,6 +8,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as HookRegistry from "./HookRegistry.ts";
+import { userRequestedPauseOrWait } from "./HandoffNextStep.ts";
+import { CommandId, MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { HookEvent } from "@t3tools/contracts/hooks";
+import {
+  HookResourceLease,
+  type HookResourceInput,
+  type HookRuntimeOverview,
+  type HookWorkInput,
+  type AgentPingInput,
+} from "@t3tools/contracts/hookAutomation";
 
 export class HookAutomationError extends Schema.TaggedError<HookAutomationError>()(
   "HookAutomationError",

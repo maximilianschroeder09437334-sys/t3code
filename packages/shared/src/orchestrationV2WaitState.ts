@@ -1,18 +1,15 @@
-import type {
-  EnvironmentId,
-  OrchestrationV2PendingBackgroundTask,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2Run,
-  OrchestrationV2ShellThreadStatus,
-  OrchestrationV2TurnItem,
-  OrchestrationV2WaitPhase,
-  OrchestrationV2WaitTarget,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
-import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
-
+import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import {
+  type OrchestrationV2PendingBackgroundTask,
+  type OrchestrationV2ProviderSession,
+  type OrchestrationV2Run,
+  type OrchestrationV2ShellThreadStatus,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2WaitPhase,
+  type OrchestrationV2WaitTarget,
+  isOrchestrationV2WorkActive,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,

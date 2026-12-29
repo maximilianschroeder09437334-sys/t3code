@@ -1,12 +1,11 @@
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
+import { render } from "../../../test/render";
+import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 
 vi.mock(import("../ChatMarkdown"), () => ({
   default: (({ text }: { text: string }) => <p>{text}</p>) as never,
 }));
-
-import { render } from "../../../test/render";
-import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 
 type Question = {
   header: string;

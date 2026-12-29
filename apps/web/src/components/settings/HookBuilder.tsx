@@ -1,14 +1,13 @@
+import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
-import * as Schema from "effect/Schema";
 import {
   HOOK_EVENT_COVERAGE,
-  HookEvent,
   HookRecipe,
-  type EnvironmentId,
   type HookCondition,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hookAutomation";
+import { HookEvent } from "@t3tools/contracts/hooks";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { compileHookRecipe, hookRecipeTemplates } from "@t3tools/shared/hookRecipe";
 import { codexHookBridgeConfig } from "@t3tools/shared/hookToolBridge";
 import { randomUUID } from "~/lib/utils";

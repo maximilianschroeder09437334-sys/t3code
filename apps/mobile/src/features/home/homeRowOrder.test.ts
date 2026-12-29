@@ -1,6 +1,5 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
-
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { groupHomeRowsByProject, homeVisibleThreads, orderHomeRows } from "./homeRowOrder";
 

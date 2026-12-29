@@ -1,17 +1,19 @@
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Dialog from "../../components/ui/Dialog";
 import { ThreadScreenOverlay } from "./ThreadScreenHost";
 import { useGT, T, Var, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
+import { useState, useEffect, type ReactNode } from "react";
+import { View, Modal, Platform, Pressable, ScrollView } from "react-native";
+import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   threadTitleSnoozes,
   threadTitleActions,
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
-
-import * as Dialog from "../../components/ui/Dialog";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import {
@@ -24,13 +26,10 @@ import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
-
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { ThreadInspectorMode } from "./thread-inspector-navigation";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
-import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
-import { useEffect, useState, type ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
@@ -41,7 +40,6 @@ import {
   mobileThreadSurfaces,
   runAfterModalDismiss,
 } from "./threadHeader.logic";
-import { ThreadId } from "@t3tools/contracts";
 import { ThreadPredecessorSheetList } from "./ThreadPredecessorSheetList";
 import { useSideChats, useThreadPredecessors } from "../../state/entities";
 import { Menu } from "../../components/ui/Menu";
@@ -57,8 +55,9 @@ import {
   mobileSidePanelThreadLabel,
   mobileSidePanelStore,
   useMobileSidePanelTabs,
+  type MobileSidePanelTabId,
+  type MobileSurfaceTabId,
 } from "./mobileSidePanelStore";
-import type { MobileSidePanelTabId, MobileSurfaceTabId } from "./mobileSidePanelStore";
 import { InlineSidePanelNavigator } from "./InlineSidePanelNavigator";
 import { useOpenHome } from "../home/open-home";
 
@@ -252,7 +251,10 @@ export function ThreadHeader(props: {
           input: { cwd: props.cwd, editor: "devin" },
         });
         if (AsyncResult.isFailure(result)) {
-          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
+          Dialog.alert(
+            gt`Open in ${{ editor: "Devin" }}`,
+            atomCommandFailureMessage(result, resolveMessage),
+          );
         }
       },
     });

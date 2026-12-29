@@ -1,10 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ServerProviderUsageWindow,
-  type UsageResetPlan,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type { UsageResetPlan } from "@t3tools/contracts/settings";
 import {
   canPlanResetAt,
   formatPacePerHour,
@@ -29,7 +27,6 @@ import { announcedResetLabel, resetCreditsNote } from "@t3tools/shared/usageLimi
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { PickerDialog } from "../../components/ui/PickerDialog";
 import { serverEnvironment } from "../../state/server";

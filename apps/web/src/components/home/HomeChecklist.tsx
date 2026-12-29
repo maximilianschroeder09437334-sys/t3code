@@ -17,7 +17,8 @@ import {
   type ChecklistViewMode,
 } from "@t3tools/client-runtime/state/checklist-view";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ChecklistSnapshot, ChecklistStatus, EnvironmentId } from "@t3tools/contracts";
+import type { ChecklistSnapshot, ChecklistStatus } from "@t3tools/contracts/checklist";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -30,7 +31,6 @@ import {
   LoaderCircleIcon,
 } from "lucide-react";
 import { useState } from "react";
-
 import { cn } from "../../lib/utils";
 import { setChecklistItemHidden, useChecklistSnapshots } from "../../state/checklist";
 import { Button } from "../ui/button";

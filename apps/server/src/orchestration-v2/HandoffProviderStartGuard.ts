@@ -1,7 +1,7 @@
-import type { CommandId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 export const CurrentHandoffProviderStart = Context.Reference<
   Effect.Effect<void, ProviderAdapter.ProviderAdapterError> | undefined

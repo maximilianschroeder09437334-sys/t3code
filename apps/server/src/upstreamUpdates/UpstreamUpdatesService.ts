@@ -1,8 +1,7 @@
-import { DEFAULT_UPSTREAM_UPDATE_AUTO_CHECK_HOURS } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-
+import { DEFAULT_UPSTREAM_UPDATE_AUTO_CHECK_HOURS } from "@t3tools/contracts/settings";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { makeUpstreamStatusCache, type UpstreamStatusCache } from "./UpstreamStatusCache.ts";
 import { makeLiveUpstreamUpdates, type UpstreamUpdates } from "./UpstreamUpdates.ts";

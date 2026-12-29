@@ -1,5 +1,4 @@
-import type { ComputeClaimSnapshot } from "@t3tools/contracts";
-
+import type { ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
 import type { ComputeClaimEnvironmentSnapshot } from "./computeClaim.ts";
 
 /** "25 min", "1 h 5 min", "less than 1 min": how long a claim still runs. Past its ETA reads as overdue. */
@@ -40,16 +39,35 @@ export function pickComputeClaimIndicator(
     null
   );
 }
-/** Scope the snapshot to one environment before matching thread IDs. */
-export function claimsForThread(snapshot: ComputeClaimSnapshot | null, threadId: string) {
-  if (snapshot?.state !== "ok" || !threadId) return [];
-  return (snapshot.claims ?? (snapshot.claim ? [snapshot.claim] : [])).filter(
-    (job) => job.threadId === threadId,
+/** Every running claim; older servers send only the first. */
+export function runningClaims(snapshot: ComputeClaimSnapshot | null) {
+  if (snapshot?.state !== "ok") return [];
+  return snapshot.claims ?? (snapshot.claim ? [snapshot.claim] : []);
+}
+
+/** The thread whose list row shows a claim, by claiming thread, for claimers without a row. */
+export type ComputeClaimRows = Readonly<Record<string, string>>;
+
+/**
+ * The claims a thread's row shows: its own, and those of the subagents it stands for (`rows`).
+ * Scope the snapshot to one environment before matching thread IDs.
+ */
+export function claimsForThread(
+  snapshot: ComputeClaimSnapshot | null,
+  threadId: string,
+  rows: ComputeClaimRows = {},
+) {
+  if (!threadId) return [];
+  return runningClaims(snapshot).filter(
+    (job) =>
+      job.threadId !== null && (job.threadId === threadId || rows[job.threadId] === threadId),
   );
 }
 
 // Shared with native clients and follows the English duration formatter above.
-export function formatClaimResources(job: import("@t3tools/contracts").ComputeClaimHolder): string {
+export function formatClaimResources(
+  job: import("@t3tools/contracts/computeClaim").ComputeClaimHolder,
+): string {
   if (job.vramGb) return `GPU · ${job.vramGb} GB VRAM requested`;
   switch (job.kind) {
     case "cpu":

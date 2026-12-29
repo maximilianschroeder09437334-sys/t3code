@@ -1,17 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Reads and writes the compatibility gate's fixtures.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-
+import * as Schema from "effect/Schema";
 import { assert, describe, it } from "vite-plus/test";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ShellStreamItem,
-  ThreadId,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
-
+} from "@t3tools/contracts/orchestrationV2";
 import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
 import {
   v2ShellSnapshot,

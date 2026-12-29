@@ -1,10 +1,6 @@
-import type {
-  SafeUpdateFailure,
-  SafeUpdateReadyApk,
-  SafeUpdateReadyBuild,
-  SafeUpdateStatus,
-} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import type { SafeUpdateFailure, SafeUpdateStatus } from "@t3tools/contracts/server";
+import type { SafeUpdateReadyApk, SafeUpdateReadyBuild } from "@t3tools/contracts/safeUpdate";
 
 /** A run as the queue knows it: its request time is a DateTime in projections, a string on the wire. */
 export interface HeldRunTiming {

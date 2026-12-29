@@ -1,10 +1,5 @@
-import type {
-  EnvironmentId,
-  ThreadId,
-  ThreadNote,
-  ThreadNotesListResult,
-} from "@t3tools/contracts";
-
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadNote, ThreadNotesListResult } from "@t3tools/contracts/threadNotes";
 import { useClientSettings } from "../../hooks/useSettings";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";

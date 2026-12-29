@@ -1,8 +1,8 @@
-import { ThreadId } from "@t3tools/contracts";
-import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
-import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 
 export interface HandoffThreadReference {
   readonly reference: string;

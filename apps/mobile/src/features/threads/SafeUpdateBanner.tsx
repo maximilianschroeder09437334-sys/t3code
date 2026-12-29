@@ -1,5 +1,5 @@
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
 import { FoldedUpdate, updateSwipeHandlers } from "../updates/UpdateNotice";
 import {
   updateNoticeKey,
@@ -12,10 +12,9 @@ import {
   type SafeUpdateStep,
   type SafeUpdateThreadEta,
 } from "@t3tools/client-runtime/state/safe-update";
-import type { SafeUpdateStatus } from "@t3tools/contracts";
+import type { SafeUpdateStatus } from "@t3tools/contracts/server";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";

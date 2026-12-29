@@ -1,6 +1,9 @@
-import type { PreviewEvent, PreviewListResult, PreviewSessionSnapshot } from "@t3tools/contracts";
+import type {
+  PreviewEvent,
+  PreviewListResult,
+  PreviewSessionSnapshot,
+} from "@t3tools/contracts/preview";
 import { expect, it } from "vite-plus/test";
-
 import { createPreviewTabsModel } from "./previewTabsModel";
 
 const snapshot = (tabId: string, url: string, updatedAt = "2026-12-04T10:00:00.000Z") =>

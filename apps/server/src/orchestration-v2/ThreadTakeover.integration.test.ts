@@ -6,37 +6,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { FetchHttpClient } from "effect/http";
-import { assert, describe, it } from "@effect/vitest";
-import {
-  CommandId,
-  EnvironmentId,
-  EventId,
-  MessageId,
-  type UserInputAttachments,
-  ChatAttachmentId,
-  type ModelSelection,
-  NodeId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderThreadId,
-  ProviderTurnId,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  isOrchestratorMcpThreadSendRefused,
-  TurnItemId,
-} from "@t3tools/contracts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
-import { classifyHomeNotification } from "@t3tools/shared/homeNotificationRules";
-import { pullRequestWatchTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -54,13 +24,10 @@ import * as References from "effect/References";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import * as ServerConfig from "../config.ts";
-import { createPendingAttachmentId } from "../attachmentStore.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
-import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -79,9 +46,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
-import { agentSelectionMatchesRun } from "./AgentModelPolicy.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -89,11 +54,46 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ProviderTurnStartServiceTestkit from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
-import { omitIdleSubagentShells } from "./ShellStream.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { isOrchestratorMcpThreadSendRefused } from "@t3tools/contracts/orchestratorMcp";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import { classifyHomeNotification } from "@t3tools/shared/homeNotificationRules";
+import { pullRequestWatchTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { createPendingAttachmentId } from "../attachmentStore.ts";
+import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
+import { agentSelectionMatchesRun } from "./AgentModelPolicy.ts";
+import { omitIdleSubagentShells } from "./ShellStream.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import { makeTestRoot } from "../../testkit/testRoot.ts";
 
@@ -6252,6 +6252,7 @@ it.layer(NodeServices.layer)("automatic takeover after a restart", (it) => {
  * former owner reaches the current owner, also when a takeover commits mid-send.
  */
 const layerMcpTest = OrchestratorMcpService.layer.pipe(
+  Layer.provide(layerServerConfig.pipe(Layer.provide(NodeServices.layer))),
   Layer.provide(
     Layer.mergeAll(
       Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),

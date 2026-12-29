@@ -293,7 +293,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
           Effect.map(SqlClient.SqlClient, (client) =>
             interleave(
               client,
-              (statement) => statement.includes("PRAGMA checkpoint_fullfsync"),
+              (statement) => statement.includes("PRAGMA temp_store = FILE"),
               upgrade,
             ),
           ),

@@ -1,7 +1,6 @@
-import { DEFAULT_SERVER_SETTINGS, ServerSettings } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { DEFAULT_SERVER_SETTINGS, ServerSettings } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
-
 import {
   budgetStatus,
   formatBudgetPercent,

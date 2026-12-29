@@ -1,20 +1,3 @@
-import { automaticHandoffDeclaration } from "@t3tools/contracts";
-import { ProviderTurnStartModels } from "./ProviderTurnStartService.ts";
-import { agentModelPolicy } from "./AgentModelPolicy.ts";
-import {
-  HandoffApprovalCapability,
-  HandoffInput,
-  type HandoffRequest,
-  OrchestrationV2ProviderSession,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2StoredEvent,
-  type ProviderSessionId,
-  ThreadId,
-  type RuntimeRequestId,
-  type RunId,
-  CommandId,
-  EventId,
-} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -33,6 +16,24 @@ import * as Events from "./EventStore.ts";
 import * as Sink from "./EventSink.ts";
 import * as Receipts from "./CommandReceiptStore.ts";
 import * as Executor from "./ThreadCommandExecutor.ts";
+import {
+  automaticHandoffDeclaration,
+  HandoffApprovalCapability,
+  OrchestrationV2ProviderSession,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2StoredEvent,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderTurnStartModels } from "./ProviderTurnStartService.ts";
+import { agentModelPolicy } from "./AgentModelPolicy.ts";
+import { HandoffInput, type HandoffRequest } from "@t3tools/contracts/handoff";
+import {
+  type ProviderSessionId,
+  ThreadId,
+  type RuntimeRequestId,
+  type RunId,
+  CommandId,
+  EventId,
+} from "@t3tools/contracts/baseSchemas";
 import { queryHandoffReadinessWithReaders } from "./CoreHandoffReadiness.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 

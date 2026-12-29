@@ -21,7 +21,7 @@ import {
   resolveThreadListSnoozeGateExpiryMs,
   resolveThreadListSnoozeMenuSelection,
   resolveThreadListSnoozePresets,
-} from "./threadList";
+} from "@t3tools/client-runtime/state/thread-list";
 import { resolveThreadListSwipeActions } from "@t3tools/client-runtime/state/thread-list";
 import type { ThreadMoveDestination } from "./threadOrder";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";

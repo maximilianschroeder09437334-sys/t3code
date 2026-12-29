@@ -1,7 +1,7 @@
-import { AuthSessionId, type AuthClientSession } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import type { AuthClientSession } from "@t3tools/contracts/auth";
 import { describe, expect, it } from "vite-plus/test";
-
 import { clientBuildsReport } from "./ClientBuilds.ts";
 
 const session = (

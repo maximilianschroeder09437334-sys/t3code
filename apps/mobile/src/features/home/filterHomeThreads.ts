@@ -1,10 +1,9 @@
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
-
 import { scopedProjectKey } from "../../lib/scopedEntities";
-import { rankThreadsBySearch } from "../threads/threadList";
+import { searchThreadList } from "@t3tools/client-runtime/state/thread-list";
 
 /**
  * The threads Home shows for the thread list's environment and project filter and its search box:
@@ -51,7 +50,7 @@ export function filterHomeThreadsWithMatches(input: HomeThreadFilterInput): {
         );
   const query = foldSearchQuery(input.searchQuery);
   if (query.length === 0) return { threads: scoped, contentOnlyKeys: new Set() };
-  const titleMatches = new Set(rankThreadsBySearch(scoped, query, input.nowMs));
+  const titleMatches = new Set(searchThreadList(scoped, query, undefined, input.nowMs).results);
   const contentOnlyKeys = new Set<string>();
   const matching = scoped.filter((thread) => {
     if (titleMatches.has(thread)) return true;

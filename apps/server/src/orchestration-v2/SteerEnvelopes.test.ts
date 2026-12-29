@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { MessageId, ThreadId } from "@t3tools/contracts";
-
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { make, steerSender, VERIFIED_TEXT_MAX_LENGTH } from "./SteerEnvelopes.ts";
 
 const threadId = ThreadId.make("thread-a");

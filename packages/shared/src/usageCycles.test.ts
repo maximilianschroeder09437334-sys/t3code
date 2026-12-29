@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Fixed instants keep cycle assertions deterministic.
-import type { UsageLimitHistoryEntry, UsageProviderKind } from "@t3tools/contracts";
+import type { UsageLimitHistoryEntry } from "@t3tools/contracts/usageLimitHistory";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import { describe, expect, it } from "vite-plus/test";
-
 import {
   deriveUsageCycles,
   usageForCycle,

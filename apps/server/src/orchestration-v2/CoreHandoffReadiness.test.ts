@@ -14,18 +14,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { assert, it } from "@effect/vitest";
-import {
-  HandoffReadinessRecords,
-  OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
-  ThreadId,
-  CommandId,
-  GitCommandError,
-  RunId,
-  type HandoffRequest,
-} from "@t3tools/contracts";
-import { derive } from "@t3tools/provider-core/server/IdAllocator";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -43,6 +31,15 @@ import * as Sessions from "./ProviderSessionManager.ts";
 import * as Projects from "./ProjectStore.ts";
 import * as Outbox from "./EffectOutbox.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { assert, it } from "@effect/vitest";
+import { HandoffReadinessRecords, type HandoffRequest } from "@t3tools/contracts/handoff";
+import {
+  OrchestrationV2Run,
+  OrchestrationV2RuntimeRequest,
+} from "@t3tools/contracts/orchestrationV2";
+import { ThreadId, CommandId, RunId } from "@t3tools/contracts/baseSchemas";
+import { GitCommandError } from "@t3tools/contracts/git";
+import { derive } from "@t3tools/provider-core/server/IdAllocator";
 import {
   HANDOFF_READINESS_READ_TIMEOUT,
   queryHandoffReadiness,

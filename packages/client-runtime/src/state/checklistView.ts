@@ -1,6 +1,5 @@
-import type { ChecklistItem, ChecklistStatus } from "@t3tools/contracts";
+import type { ChecklistItem, ChecklistStatus } from "@t3tools/contracts/checklist";
 import { mSource, msg, type M } from "gt-i18n";
-
 import {
   buildChecklistTree,
   flattenChecklistTree,

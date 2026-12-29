@@ -1,15 +1,16 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { it as effectIt } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse, UrlParams } from "effect/http";
-import { describe, expect, it } from "vite-plus/test";
-
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as UrlParams from "effect/http/UrlParams";
 import * as ClaudeResetCredits from "./claudeResetCredits.ts";
+import * as TestClock from "effect/testing/TestClock";
+import { it as effectIt } from "@effect/vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 const NOW = Date.parse("2026-09-22T12:00:00.000Z");
 const grant = (overrides: Record<string, unknown>) => ({

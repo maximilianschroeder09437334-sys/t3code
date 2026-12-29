@@ -1,13 +1,12 @@
-import type { PreviewSessionSnapshot } from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 import {
   isLoopbackHost,
   resolveAddressBarInput,
   resolveSearchUrlTemplate,
 } from "@t3tools/shared/preview";
-import { msg, mSource } from "gt-react-native";
-
+import { mSource, msg } from "gt-react-native";
 import { m, type MessageResolver } from "../../i18n/messages";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
 /**
  * The desktop browser keeps its search engine in per-device client settings that the server

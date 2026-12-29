@@ -1,17 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { use } from "react";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { use, useMemo, useState } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
-import { useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
-
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { useRememberThreadSearch } from "./useThreadSearchHistory";
-
 import { useDelegatedUnderParent, useProjects } from "../../state/entities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
@@ -37,10 +34,11 @@ import {
   useHomeRouteVisible,
 } from "./home-route-visibility";
 import { filterHomeThreadsWithMatches } from "./filterHomeThreads";
-import { requestThreadMessageJump } from "../threads/threadMessageJump";
+import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
+  homeProjectDisplayNamesByKey,
   buildHomeProjectScopes,
   resolveHomeProjectFilterScopes,
   sortHomeProjectScopes,
@@ -246,7 +244,13 @@ export function HomeRouteScreen() {
         (selectedEnvironmentId === null || environment.environmentId === selectedEnvironmentId),
     )
     .map((environment) => environment.environmentId);
+  const projectDisplayNameByKey = useMemo(
+    () => homeProjectDisplayNamesByKey(projects, projectScopes),
+    [projects, projectScopes],
+  );
   const { searchMatches: threadSearchMatchByKey } = useThreadListSearchMatches({
+    projectDisplayNameByKey,
+    selectedThreadKey: null,
     threads,
     projects,
     environmentLabelsById,

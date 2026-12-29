@@ -1,13 +1,12 @@
+import * as Atom from "effect/reactivity/Atom";
 import { FoldedUpdate, updateSwipeHandlers } from "./UpdateNotice";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   readyUpdateBannerVisible,
   updateVersionLabel,
 } from "@t3tools/client-runtime/state/safe-update";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Pressable, View } from "react-native";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { useReadyUpdate } from "./useReadyUpdate";
 import { T, Var, useGT } from "gt-react-native";

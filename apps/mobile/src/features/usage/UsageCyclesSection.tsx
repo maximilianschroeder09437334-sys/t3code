@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   createUsageLimitHistoryAtom,
   usageCycleGroups,
@@ -16,7 +16,6 @@ import {
 } from "@t3tools/shared/usageFormat";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";

@@ -1,5 +1,3 @@
-import { expect, it } from "@effect/vitest";
-import { ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -10,6 +8,8 @@ import * as HookAutomation from "./HookAutomation.ts";
 import * as HookRegistry from "./HookRegistry.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import { expect, it } from "@effect/vitest";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 const owner = {
   projectId: ProjectId.make("automation-project"),

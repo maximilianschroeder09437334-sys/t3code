@@ -1,7 +1,6 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
-
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { filterHomeThreads, filterHomeThreadsWithMatches } from "./filterHomeThreads";
 

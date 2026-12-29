@@ -1,12 +1,10 @@
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ServerProviderUsageWindow,
-  ThreadId,
   UsageLimitsReport,
-  UsageResetPlan,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsageLimits";
 import {
   collectProviderUsageLimits,
   paceOf,
@@ -26,7 +24,6 @@ import {
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
-
 import { useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
@@ -39,6 +36,7 @@ import { ANNOUNCED_RESET_COLOR, PaceTick, useNowMinuteMs } from "../usage/UsageL
 import { ResetCredits } from "../usage/UsageAccountScreen.tsx";
 import { useProviderColors } from "../usage/usageColors.ts";
 import { usageProviderKind } from "../usage/usageProviders.ts";
+import type { UsageResetPlan } from "@t3tools/contracts/settings";
 
 const PACE_LABEL = {
   ahead: msg("ahead of pace"),
@@ -73,7 +71,11 @@ export function ComposerUsageLimits(props: {
       : null;
   const now = Math.max(useNowMinuteMs(), props.openedAt);
   const close = (
-    <Pressable onPress={props.onClose} layout={{ padding: 4 }}>
+    <Pressable
+      onPress={props.onClose}
+      accessibilityTitle={m(msg("Dismiss usage limits"))}
+      layout={{ padding: 4 }}
+    >
       <Icon name="xmark" size={14} color={theme.muted} />
     </Pressable>
   );

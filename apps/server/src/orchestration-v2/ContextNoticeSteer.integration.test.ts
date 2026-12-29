@@ -1,21 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
-import {
-  CommandId,
-  MessageId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderThreadId,
-  ProviderTurnId,
-  type RunId,
-  ThreadId,
-  type TurnItemId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -26,6 +10,32 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as EffectWorker from "./EffectWorker.ts";
+import * as EventSink from "./EventSink.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as SteerEnvelopes from "./SteerEnvelopes.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  MessageId,
+  ProjectId,
+  ProviderThreadId,
+  ProviderTurnId,
+  type RunId,
+  ThreadId,
+  type TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import {
@@ -40,15 +50,7 @@ import {
   contextRolloverNoticeId,
   contextReopenedNudgeText,
 } from "./ContextRollover.ts";
-import * as EffectWorker from "./EffectWorker.ts";
-import * as EventSink from "./EventSink.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { usageBudgetNoticeId, usageBudgetNoticeMessage } from "../usage/UsageBudgetNoticeText.ts";
-import * as Orchestrator from "./Orchestrator.ts";
-import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as SteerEnvelopes from "./SteerEnvelopes.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import {
   ProviderAdapterSteerDeclinedError,
@@ -57,7 +59,6 @@ import {
   type ProviderAdapterSteerInput,
   type ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 // ok: taken in (Claude: pending, then read). unsupported: no steer or restart. restart: ACP-style
 // interrupt and restart (restartFails: the restarted turn fails to start). declined/failed: the steer call fails. cancelled: Claude drops it unread.

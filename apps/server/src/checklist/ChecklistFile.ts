@@ -2,14 +2,13 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-
 import {
   ChecklistError,
   type ChecklistItem,
   type ChecklistSetHiddenInput,
   type ChecklistSnapshot,
   type ChecklistStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/checklist";
 
 /**
  * The shared build checklist is a JSON file the user's agents write with their checklist tool.

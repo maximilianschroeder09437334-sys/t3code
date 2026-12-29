@@ -1,8 +1,8 @@
-import { EnvironmentId, ThreadId, type PreviewSessionSnapshot } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-
 import {
   BROWSER_OPEN_TIMEOUT_MS,
   browserServerOpenInput,

@@ -1,13 +1,9 @@
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthSettingsWriteScope,
-  HookEvent,
-  type EnvironmentId,
-  type HookDefinition,
-  type ProjectId,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { HookEvent, type HookDefinition } from "@t3tools/contracts/hooks";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -17,7 +13,6 @@ import { useEffect, useRef, useState } from "react";
 import { hookSummary } from "@t3tools/shared/hookSummary";
 import { Alert, AppState, Pressable, Switch, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironments } from "../../state/environments";

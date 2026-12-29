@@ -1,22 +1,19 @@
-import {
-  CommandId,
-  ComputeClaimError,
-  MessageId,
-  ThreadId,
-  type ComputeClaimSetGamingInput,
-  type ComputeClaimSnapshot,
-  type ComputeClaimStopInput,
-  type ComputeClaimStopResult,
-} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  ComputeClaimError,
+  type ComputeClaimSetGamingInput,
+  type ComputeClaimSnapshot,
+  type ComputeClaimStopInput,
+  type ComputeClaimStopResult,
+} from "@t3tools/contracts/computeClaim";
 import {
   readComputeClaimSnapshot,
   resolveComputeClaimPaths,

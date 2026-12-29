@@ -1,11 +1,10 @@
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import type { ReactNode } from "react";
-import { act } from "react";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ReactNode, act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
-
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
+import { PendingUserInputCard, type PendingUserInputCardProps } from "./PendingUserInputCard";
 
 const harness = vi.hoisted(() => ({
   navigate: [] as Array<[string, object | undefined]>,
@@ -105,8 +104,6 @@ vi.mock("@react-navigation/native", () => ({
     navigate: (name: string, params?: object) => harness.navigate.push([name, params]),
   }),
 }));
-
-import { PendingUserInputCard, type PendingUserInputCardProps } from "./PendingUserInputCard";
 
 afterEach(() => {
   vi.useRealTimers();

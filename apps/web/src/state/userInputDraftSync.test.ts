@@ -1,7 +1,7 @@
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
-import type { EnvironmentId, ThreadId, UserInputDraftsSnapshot } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UserInputDraftsSnapshot } from "@t3tools/contracts/userInputDrafts";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-
 import { usePendingUserInputAnswers } from "../questionAttachments";
 import { createWebUserInputDraftSyncClient, unsentEditStorage } from "./userInputDraftSync";
 

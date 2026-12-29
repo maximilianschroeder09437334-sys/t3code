@@ -16,7 +16,6 @@ import type { DetailRoutes } from "../../routes.ts";
 import { Platform } from "nitro-ui-core";
 import { useRef } from "react";
 import { Text, View } from "nitro-ui-renderer";
-
 import { useMessages } from "../../i18n/messages.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { ContextMenu, type MenuEntry } from "../../ui/ContextMenu.tsx";
@@ -379,6 +378,7 @@ export function ProjectFolderHeader(props: {
   readonly sidebarPane?: boolean;
 }) {
   const theme = useTheme();
+  const m = useMessages();
   const project = props.scope.representative;
   const sidebarPane = props.sidebarPane === true;
   const titleColor = sidebarPane ? theme.drawerForeground : theme.foreground;
@@ -437,6 +437,11 @@ export function ProjectFolderHeader(props: {
       </Pressable>
       <Pressable
         onPress={props.onToggle}
+        accessibilityTitle={
+          props.collapsed
+            ? m(msg`Open ${{ title: props.scope.title }}`)
+            : m(msg`Close ${{ title: props.scope.title }}`)
+        }
         layout={{ width: 28, height: 40, alignItems: "center", justifyContent: "center" }}
       >
         <Icon

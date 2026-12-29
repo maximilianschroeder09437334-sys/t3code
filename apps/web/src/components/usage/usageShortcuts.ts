@@ -1,5 +1,5 @@
 import { msg } from "gt-react";
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { UsageTab } from "@t3tools/shared/usageEstimate";
 import { resolveShortcutCommand, type ShortcutEventLike } from "../../keybindings";
 

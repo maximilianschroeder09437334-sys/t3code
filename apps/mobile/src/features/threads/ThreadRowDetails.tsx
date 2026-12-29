@@ -5,10 +5,10 @@ import {
   threadHeldLabel,
 } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Platform, Pressable, Text as RNText, useWindowDimensions, View } from "react-native";
-
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import {
   ProviderIcon,
@@ -34,7 +34,7 @@ import {
   resolveThreadListStatus,
   threadHasUnseenCompletion,
   type ThreadListStatus,
-} from "./threadList";
+} from "@t3tools/client-runtime/state/thread-list";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 
 export interface StatusLabel {

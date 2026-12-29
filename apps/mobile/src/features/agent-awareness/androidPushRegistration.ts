@@ -1,10 +1,9 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { AtomRegistry } from "effect/reactivity";
 import { AppState, Platform } from "react-native";
-
 import { loadOrCreateAgentAwarenessDeviceId } from "../../persistence/imperative";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { registerAndroidPush, unregisterAndroidPush } from "../../state/webPush";

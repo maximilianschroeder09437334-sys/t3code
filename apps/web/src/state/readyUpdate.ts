@@ -1,9 +1,8 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
-
 import { connectionAtomRuntime } from "../connection/runtime";
 
 /** The desktop build waiting to be installed on one server, if any. */

@@ -1,8 +1,7 @@
 import type { ResolvedThreadWait } from "@t3tools/client-runtime/state/thread-wait";
-import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
-
 import { render } from "../../test/render";
 import { HomeWaitingOnLine } from "./home/HomeWaitingOnLine";
 import { WaitingOnPopover } from "./WaitingOnPopover";

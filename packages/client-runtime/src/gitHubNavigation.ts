@@ -1,6 +1,8 @@
-import type { EnvironmentId, GitHubBrowseInput, GitHubBrowseResult } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { GitHubBrowseInput, GitHubBrowseResult } from "@t3tools/contracts/sourceControl";
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/models.ts";
+
 export type GitHubStep = { title: string; input: GitHubBrowseInput };
 export type GitHubRow = GitHubBrowseResult["rows"][number];
 

@@ -1,14 +1,9 @@
 import { resolveThreadWaits, threadWaitKey } from "@t3tools/client-runtime/state/thread-wait";
 import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
-import {
-  EnvironmentId,
-  ThreadId,
-  TurnItemId,
-  type OrchestrationV2WaitTarget,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2WaitTarget } from "@t3tools/contracts/orchestrationV2";
 import { deriveThreadWaitState } from "@t3tools/shared/orchestrationV2WaitState";
 import { describe, expect, it } from "vite-plus/test";
-
 import { m } from "../i18n/messages";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
 import type { Thread } from "../types";

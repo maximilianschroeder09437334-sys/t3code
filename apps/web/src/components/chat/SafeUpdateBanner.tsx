@@ -1,7 +1,7 @@
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue, useAtomSet } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
 import { Button } from "../ui/button";
-import type { SafeUpdateStatus } from "@t3tools/contracts";
+import type { SafeUpdateStatus } from "@t3tools/contracts/server";
 import {
   updateNoticeKey,
   safeUpdateBannerModel,
@@ -16,7 +16,6 @@ import {
 import { useGT } from "gt-react";
 import { InfoIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-
 import { cn } from "~/lib/utils";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 

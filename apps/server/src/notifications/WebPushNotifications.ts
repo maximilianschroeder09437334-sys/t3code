@@ -1,25 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Digests identify private subscriptions without returning their endpoints.
 import * as NodeCrypto from "node:crypto";
-import {
-  AndroidPushRegistration,
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-  CommandId,
-  MessageId,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  WebPushError,
-  WebPushSubscription,
-  ThreadId,
-  isListedThreadLineage,
-  type WebPushInfo,
-  type WebPushSubscribeInput,
-} from "@t3tools/contracts";
-import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
-import { classifyHomeNotification } from "@t3tools/shared/homeNotificationRules";
-import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
-import { markdownInlinePlain } from "@t3tools/shared/markdownInlinePlain";
-import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -35,10 +15,34 @@ import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
-import { forkParked } from "../serverActivation.ts";
-import { shouldPublishThreadAttentionEvent } from "./threadAttentionEvents.ts";
 import * as Fcm from "./FcmTransport.ts";
 import * as Transport from "./WebPushTransport.ts";
+import {
+  AndroidPushRegistration,
+  WebPushError,
+  WebPushSubscription,
+  type WebPushInfo,
+  type WebPushSubscribeInput,
+} from "@t3tools/contracts/webPush";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import {
+  AuthSessionId,
+  CommandId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  type OrchestrationV2ThreadShell,
+  isListedThreadLineage,
+} from "@t3tools/contracts/orchestrationV2";
+import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
+import { classifyHomeNotification } from "@t3tools/shared/homeNotificationRules";
+import { parseHomeNextStep } from "@t3tools/shared/homeNextStep";
+import { markdownInlinePlain } from "@t3tools/shared/markdownInlinePlain";
+import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
+import { forkParked } from "../serverActivation.ts";
+import { shouldPublishThreadAttentionEvent } from "./threadAttentionEvents.ts";
 
 const digest = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("base64url");
 export function supportedPushEndpoint(value: string): boolean {

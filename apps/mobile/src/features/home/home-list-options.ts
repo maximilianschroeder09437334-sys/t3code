@@ -1,15 +1,17 @@
-import type { ChecklistViewMode } from "@t3tools/client-runtime/state/checklist-view";
-import type { EnvironmentId, SidebarProjectGroupingMode } from "@t3tools/contracts";
-import { DEFAULT_SIDEBAR_PROJECT_SORT_ORDER } from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  type SidebarProjectGroupingMode,
+  DEFAULT_SIDEBAR_PROJECT_SORT_ORDER,
+} from "@t3tools/contracts/settings";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
 import { createContext, createElement, useContext, useState, type PropsWithChildren } from "react";
-
 import type { ThreadListFilters } from "../../persistence/mobile-preferences";
 import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { DEFAULT_HOME_LAYOUT, type HomeLayout } from "./homeRowAge";
 import type { HomeProjectSortOrder } from "./homeThreadList";
+import type { ChecklistViewMode } from "@t3tools/client-runtime/state/checklist-view";
 
 export interface HomeListOptions {
   readonly selectedEnvironmentId: EnvironmentId | null;

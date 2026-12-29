@@ -1,11 +1,10 @@
-import { describe, expect, it } from "@effect/vitest";
-import type { UpstreamUpdateStatus } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
-import { TestClock } from "effect/testing";
-
+import * as TestClock from "effect/testing/TestClock";
+import { describe, expect, it } from "@effect/vitest";
+import type { UpstreamUpdateStatus } from "@t3tools/contracts/upstreamUpdates";
 import { makeUpstreamStatusCache } from "./UpstreamStatusCache.ts";
 
 const status = (

@@ -79,7 +79,7 @@ it.each([
 });
 
 it.each([
-  [{}, "2.6.2"],
+  [{}, "2.6.3"],
   [{ T3CODE_MOBILE_VERSION: "3.0.0" }, "3.0.0"],
 ])("keeps the ordinary version policy for %j", async (env, version) => {
   const config = await loadConfig("production", env);
@@ -126,10 +126,10 @@ it("keeps the Maxi iOS personal-team restrictions", async () => {
 it("pins the Maxi Android build without touching iOS", async () => {
   const config = await loadConfig("production", { T3CODE_MAXI_ANDROID: "1" });
   expect(config.name).toBe("T3 Code Maxi");
-  expect(config.version).toBe("2.2.9");
+  expect(config.version).toBe("2.2.10");
   expect(config.android).toMatchObject({
     package: "com.maximilian.t3code.mobile",
-    versionCode: 39,
+    versionCode: 41,
   });
   expect(config.ios?.bundleIdentifier).toBe("com.t3tools.t3code");
   expect(config.ios?.buildNumber).toBeUndefined();

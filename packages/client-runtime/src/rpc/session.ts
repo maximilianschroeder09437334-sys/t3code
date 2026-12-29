@@ -1,27 +1,3 @@
-import { msg } from "gt-i18n";
-import { translatableDetail } from "../errors/translatable.ts";
-import {
-  applyServerProviderCheckStamps,
-  applyServerProviderDeltas,
-  applyUsageLimitSourceCheckStamps,
-  expandSnapshotUnchangedConfig,
-  SERVER_SETTINGS_DEFAULTS_DIGEST,
-  serverConfigSnapshotDigest,
-  type ServerConfig,
-  type ServerConfigStreamEvent,
-  type ServerProvider,
-  type UsageLimitSourceSnapshot,
-  WsSubscribeServerConfigRpc,
-  WS_METHODS,
-} from "@t3tools/contracts";
-import { KEYBINDINGS_DEFAULTS_DIGEST } from "@t3tools/shared/keybindings";
-import {
-  DEFAULT_SOCKET_ACK_WINDOW,
-  joinSocketFrameParts,
-  SOCKET_ACK_WINDOW_QUERY_PARAM,
-  SOCKET_BYTE_WINDOWED_STREAMS,
-  SOCKET_FRAME_PARTS_QUERY_PARAM,
-} from "@t3tools/shared/socketFrameParts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -45,16 +21,37 @@ import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
-
+import * as Persistence from "../platform/persistence.ts";
+import { msg } from "gt-i18n";
+import { translatableDetail } from "../errors/translatable.ts";
+import type { UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
+import { WsSubscribeServerConfigRpc, WS_METHODS } from "@t3tools/contracts/rpc";
+import {
+  applyServerProviderCheckStamps,
+  applyServerProviderDeltas,
+  applyUsageLimitSourceCheckStamps,
+  expandSnapshotUnchangedConfig,
+  serverConfigSnapshotDigest,
+  type ServerConfig,
+  type ServerConfigStreamEvent,
+  type ServerProvider,
+} from "@t3tools/contracts/server";
+import { SERVER_SETTINGS_DEFAULTS_DIGEST } from "@t3tools/contracts/settings";
+import { KEYBINDINGS_DEFAULTS_DIGEST } from "@t3tools/shared/keybindings";
+import {
+  DEFAULT_SOCKET_ACK_WINDOW,
+  joinSocketFrameParts,
+  SOCKET_ACK_WINDOW_QUERY_PARAM,
+  SOCKET_BYTE_WINDOWED_STREAMS,
+  SOCKET_FRAME_PARTS_QUERY_PARAM,
+} from "@t3tools/shared/socketFrameParts";
 import { makeWsRpcProtocolClient, PING_TIMEOUT, type WsRpcProtocolClient } from "./protocol.ts";
 import { NETWORK_BLOCKING_HINT, UNRESPONSIVE_HOST_HINT } from "../errors/network.ts";
-import type {
-  ConnectionAttemptError,
-  ConnectionTarget,
-  ConnectionTransientError,
-  PreparedConnection,
-} from "../connection/model.ts";
 import {
+  type ConnectionAttemptError,
+  type ConnectionTarget,
+  type ConnectionTransientError,
+  type PreparedConnection,
   ConnectionBlockedError,
   ConnectionTransientError as ConnectionTransientErrorClass,
 } from "../connection/model.ts";
@@ -66,7 +63,6 @@ import {
 } from "../state/serverConfigProjection.ts";
 import { environmentMismatchError } from "../connection/errors.ts";
 import { recordServerClock } from "../clock.ts";
-import * as Persistence from "../platform/persistence.ts";
 
 const SOCKET_OPEN_TIMEOUT = "15 seconds";
 const DEFAULT_PING_INTERVAL = Duration.seconds(5);
@@ -92,7 +88,7 @@ function withIdleOnlyClientPings(
   options: {
     readonly pingInterval: Duration.Duration;
     readonly pingTimeout: Duration.Duration;
-    readonly onPingTimeout: () => void;
+    readonly onPingTimeout: (silence: Duration.Duration) => void;
     readonly pingCohort: PingCohort;
   },
 ): Socket.Socket {
@@ -102,9 +98,8 @@ function withIdleOnlyClientPings(
     return socket;
   }
   const intervalNanos = Duration.toNanosUnsafe(options.pingInterval);
-  const timeoutNanos = Duration.toNanosUnsafe(options.pingTimeout);
   // A delayed first tick still needs time for a reply, but a longer idle interval
-  // must not extend the 15s silence deadline by another full interval after sleep.
+  // must not extend the silence deadline by another full interval after sleep.
   const probeReplyWindowNanos = minBigInt(intervalNanos, MAX_PING_REPLY_GRACE_NANOS);
   // Sockets that just received a frame stay quiet while other idle sockets share the burst.
   const minCoalescedIdleNanos = minBigInt(intervalNanos / 4n, MIN_COALESCED_PING_IDLE_NANOS);
@@ -115,6 +110,8 @@ function withIdleOnlyClientPings(
       type PullResult = Effect.Success<typeof reader.pull>;
       type PullError = Effect.Error<typeof reader.pull>;
       let lastInboundNanos = clock.monotonicTimeNanosUnsafe();
+      // Until a socket delivers its first frame, a longer timeout would only hold up the next route.
+      let silenceLimit = Duration.min(options.pingTimeout, Duration.fromInputUnsafe(PING_TIMEOUT));
       let firstPingSentNanos: bigint | undefined;
       let lastPingSentNanos: bigint | undefined;
       let closed = false;
@@ -200,14 +197,14 @@ function withIdleOnlyClientPings(
           if (closed) return;
           // An idle host sends its own Pong every 20 s. A reply can clear the probe,
           // but must not shift the next probe into lockstep with that heartbeat.
-          const answersPing =
-            firstPingSentNanos !== undefined &&
-            exit.value.every((frame) => frame === SERVER_PONG_FRAME);
+          lastInboundNanos =
+            lastPingSentNanos !== undefined &&
+            exit.value.every((frame) => frame === SERVER_PONG_FRAME)
+              ? lastPingSentNanos
+              : clock.monotonicTimeNanosUnsafe();
+          silenceLimit = options.pingTimeout;
           firstPingSentNanos = undefined;
-          if (!answersPing) {
-            lastInboundNanos = clock.monotonicTimeNanosUnsafe();
-            lastPingSentNanos = undefined;
-          }
+          lastPingSentNanos = undefined;
           if (consumerWaiter !== undefined) {
             const resume = consumerWaiter;
             consumerWaiter = undefined;
@@ -230,13 +227,13 @@ function withIdleOnlyClientPings(
           coalescedPingRequested = false;
           if (firstPingSentNanos !== undefined) {
             const timeoutAt = maxBigInt(
-              lastInboundNanos + timeoutNanos,
+              lastInboundNanos + Duration.toNanosUnsafe(silenceLimit),
               firstPingSentNanos + probeReplyWindowNanos,
             );
             if (now >= timeoutAt) {
               closed = true;
               readyBatch = undefined;
-              options.onPingTimeout();
+              options.onPingTimeout(silenceLimit);
               failPull(
                 Effect.fail(
                   new Socket.SocketError({
@@ -261,10 +258,9 @@ function withIdleOnlyClientPings(
             continue;
           }
 
-          const idleSince = maxBigInt(lastInboundNanos, lastPingSentNanos ?? 0n);
-          const nextPingAt = idleSince + intervalNanos;
+          const nextPingAt = lastInboundNanos + intervalNanos;
           const due = now >= nextPingAt;
-          if (due || (coalesced && now - idleSince >= minCoalescedIdleNanos)) {
+          if (due || (coalesced && now - lastInboundNanos >= minCoalescedIdleNanos)) {
             firstPingSentNanos = now;
             yield* sendPing(now, due);
             continue;
@@ -322,7 +318,6 @@ export interface RpcSession {
 }
 
 export interface RpcSessionOptions {
-  readonly pingTimeout?: Duration.Input;
   readonly omitKeybindings?: boolean;
   readonly keybindingsOverridesOnly?: boolean;
   readonly sparseSettings?: boolean;
@@ -336,6 +331,8 @@ export interface RpcSessionOptions {
   readonly providerStatusDeltas?: boolean;
   readonly modelCapabilityProfiles?: boolean;
   readonly pingInterval?: Duration.Input;
+  /** Silence that drops the socket once a ping went unanswered. Defaults to `PING_TIMEOUT`. */
+  readonly pingTimeout?: Duration.Input;
   readonly onInitialConfig?: () => void;
 }
 
@@ -423,8 +420,6 @@ function serverConfigReplayEvents(
 }
 
 const isSocketErrorReason = Schema.is(Socket.SocketErrorReason);
-const PING_TIMEOUT_DURATION = Duration.fromInputUnsafe(PING_TIMEOUT);
-const PING_TIMEOUT_SECONDS = Duration.toSeconds(PING_TIMEOUT);
 
 function mapSessionRpcError(
   error: InitialConfigError | ProbeError | ServerConfigSubscriptionError | ConnectionAttemptError,
@@ -523,7 +518,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       : Duration.fromInputUnsafe(options.pingInterval);
   const pingTimeout =
     options.pingTimeout === undefined
-      ? PING_TIMEOUT_DURATION
+      ? Duration.fromInputUnsafe(PING_TIMEOUT)
       : Duration.fromInputUnsafe(options.pingTimeout);
   const pingCohort: PingCohort = new Set();
   const withoutDeltaOptions = (
@@ -560,7 +555,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
 
     const connected = yield* Deferred.make<void>();
     const disconnected = yield* Deferred.make<never, ConnectionTransientError>();
-    let pingTimedOut = false;
+    let pingTimedOutAfter: Duration.Duration | undefined;
     const socketFailure = () =>
       new ConnectionTransientErrorClass({
         reason: "transport",
@@ -572,9 +567,9 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
               msg`${{ host: connection.label }} could not establish a WebSocket connection.`,
               ...(via === "relay" ? [NETWORK_BLOCKING_HINT] : []),
             )
-          : pingTimedOut
+          : pingTimedOutAfter
             ? translatableDetail(
-                msg`${{ host: connection.label }} stopped responding for ${{ seconds: String(PING_TIMEOUT_SECONDS) }}s.`,
+                msg`${{ host: connection.label }} stopped responding for ${{ seconds: String(Duration.toSeconds(pingTimedOutAfter)) }}s.`,
                 UNRESPONSIVE_HOST_HINT,
               )
             : translatableDetail(msg`${{ host: connection.label }} disconnected.`)),
@@ -618,8 +613,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             pingInterval,
             pingTimeout,
             pingCohort,
-            onPingTimeout: () => {
-              pingTimedOut = true;
+            onPingTimeout: (silence) => {
+              pingTimedOutAfter = silence;
             },
           }),
         );
@@ -642,8 +637,9 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         retryTransientErrors: false,
         retryPolicy: Schedule.recurs(0),
       }).pipe(
-        // Teardown sends an interrupt per open stream, and a write to a closed
-        // socket waits out the client's 1s interrupt timeout before reconnecting.
+        // Teardown sends an interrupt per open stream, and a write to a socket that
+        // is closed or not open yet waits out the client's 1s interrupt timeout
+        // before reconnecting. A request canceled before the open was never sent.
         // Requests still go through, so they fail with the protocol error.
         Effect.map((protocol) => ({
           ...protocol,
@@ -687,6 +683,9 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 const id = String(request.requestId);
                 byteWindowedRequests.delete(id);
                 ackedChunksByRequest.delete(id);
+                if (!Deferred.isDoneUnsafe(connected)) {
+                  return Effect.void;
+                }
               }
               if (Deferred.isDoneUnsafe(disconnected)) {
                 return Effect.void;

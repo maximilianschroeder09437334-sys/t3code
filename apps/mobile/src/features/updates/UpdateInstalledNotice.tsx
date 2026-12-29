@@ -3,7 +3,7 @@ import {
   decideUpdateInstalledToast,
   updateVersionLabel,
 } from "@t3tools/client-runtime/state/safe-update";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useRef, useState } from "react";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 

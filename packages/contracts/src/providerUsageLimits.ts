@@ -1,5 +1,4 @@
 import * as Schema from "effect/Schema";
-
 import {
   ForwardCompatibleArray,
   IsoDateTime,
@@ -23,6 +22,8 @@ export const ServerProviderUsageWindow = Schema.Struct({
   announcedReset: Schema.optionalKey(
     Schema.Struct({ deadline: IsoDateTime, validUntil: IsoDateTime }),
   ),
+  /** The account keeps working past this limit, at extra cost. */
+  overageAllowed: Schema.optional(Schema.Boolean),
   windowDurationMins: Schema.optional(NonNegativeInt),
   /**
    * When this window was last read, set when a sparse update kept it from an earlier reading.

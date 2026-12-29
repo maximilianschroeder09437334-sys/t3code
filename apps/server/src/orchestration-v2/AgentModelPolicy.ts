@@ -1,10 +1,10 @@
+import type { AgentExecutionIntent } from "@t3tools/contracts/orchestrationV2";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
-  AgentExecutionIntent,
-  ModelSelection,
   ProviderOptionDescriptor,
   SelectProviderOptionDescriptor,
-  ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/model";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { createModelSelection, modelSelectionsEqual } from "@t3tools/shared/model";
 
 type Selection = {

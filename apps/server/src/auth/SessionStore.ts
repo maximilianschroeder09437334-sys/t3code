@@ -1,16 +1,3 @@
-import {
-  AuthSessionId,
-  AuthAdministrativeClientScopes,
-  AuthStandardClientScopes,
-  AuthEnvironmentScopes,
-  type AuthClientBuild,
-  type AuthClientMetadata,
-  type AuthClientSession,
-  type AuthEnvironmentScope,
-  AuthWebSocketTicketUse,
-  RuntimeMode,
-  type ServerAuthSessionMethod,
-} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -22,16 +9,28 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
-
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
+import * as PayloadSigner from "./PayloadSigner.ts";
+import * as ServerSecretStore from "./ServerSecretStore.ts";
+import {
+  AuthAdministrativeClientScopes,
+  AuthStandardClientScopes,
+  AuthEnvironmentScopes,
+  AuthWebSocketTicketUse,
+  type AuthClientMetadata,
+  type AuthClientSession,
+  type AuthEnvironmentScope,
+  type ServerAuthSessionMethod,
+  type AuthClientBuild,
+} from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type {
   ServerAuthInternalError,
   ServerAuthInvalidCredentialError,
 } from "./EnvironmentAuth.ts";
-import * as PayloadSigner from "./PayloadSigner.ts";
-import * as ServerSecretStore from "./ServerSecretStore.ts";
 import {
   REUSABLE_DEV_SESSION_EXPIRES_AT,
   REUSABLE_DEV_SESSION_PREFIX,
@@ -658,6 +657,9 @@ const make = Effect.gen(function* () {
         lastConnectedAt: row.value.lastConnectedAt,
         connected,
         ...buildOf(row.value.sessionId),
+        ...(row.value.proofKeyThumbprint
+          ? { proofKeyThumbprint: row.value.proofKeyThumbprint }
+          : {}),
       }),
     );
   });
@@ -831,6 +833,7 @@ const make = Effect.gen(function* () {
           lastConnectedAt: null,
           connected: false,
           ...buildOf(sessionId),
+          ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
         }),
       );
 
@@ -1223,6 +1226,7 @@ const make = Effect.gen(function* () {
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
           ...buildOf(row.sessionId),
+          ...(row.proofKeyThumbprint ? { proofKeyThumbprint: row.proofKeyThumbprint } : {}),
         }),
       );
     },

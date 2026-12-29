@@ -1,6 +1,5 @@
-import type { ChecklistItem } from "@t3tools/contracts";
+import type { ChecklistItem } from "@t3tools/contracts/checklist";
 import { describe, expect, it } from "vite-plus/test";
-
 import { buildChecklistTree, flattenChecklistTree, type ChecklistFilter } from "./checklistTree.ts";
 import {
   checklistStatusLabel,

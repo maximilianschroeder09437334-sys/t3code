@@ -1,10 +1,9 @@
-import {
-  EnvironmentId,
-  type UsageLimitHistory,
-  type UsageLimitHistoryEntry,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  UsageLimitHistory,
+  UsageLimitHistoryEntry,
+} from "@t3tools/contracts/usageLimitHistory";
 import { describe, expect, it } from "vite-plus/test";
-
 import { usageCycleGroups, usageLimitHistoryGroups } from "./usageLimitHistory.ts";
 
 const entry = (

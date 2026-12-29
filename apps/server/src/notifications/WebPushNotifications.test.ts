@@ -1,18 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Generates test-only Web Push client keys.
 import * as NodeCrypto from "node:crypto";
-import { describe, expect, it } from "@effect/vitest";
-import {
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-  EnvironmentId,
-  type OrchestrationV2DomainEvent,
-  type WebPushError,
-  type WebPushSubscription,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -34,6 +21,18 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Fcm from "./FcmTransport.ts";
 import * as Notifications from "./WebPushNotifications.ts";
 import * as Transport from "./WebPushTransport.ts";
+import { describe, expect, it } from "@effect/vitest";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import {
+  AuthSessionId,
+  EnvironmentId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import type { WebPushError, WebPushSubscription } from "@t3tools/contracts/webPush";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createEncryptedPushRequest } from "./WebPushTransport.ts";
 
 function isValidVapidSignature(authorization: string, publicKey: string): boolean {

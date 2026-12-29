@@ -1,4 +1,5 @@
-import { TurnItemId, type UsageBudgetStatus } from "@t3tools/contracts";
+import { TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { UsageBudgetStatus } from "@t3tools/contracts/usageBudget";
 import { budgetStatus, formatBudgetPercent } from "@t3tools/shared/usageBudget";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 

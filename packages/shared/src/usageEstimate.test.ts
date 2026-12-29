@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Fixed instants keep window and bucket assertions deterministic.
-import { type ServerProviderUsageWindow, UsageProviderKind } from "@t3tools/contracts";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import { UsageProviderKind } from "@t3tools/contracts/usage";
 import { describe, expect, it } from "vite-plus/test";
-
 import {
   calibrateObservation,
   calibrateWindow,

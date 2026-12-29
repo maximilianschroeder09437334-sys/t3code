@@ -1,12 +1,9 @@
-import {
-  OrchestratorMcpFailure,
-  type ThreadId,
-  type ThreadNoteAttachmentInput,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ThreadNotes from "../../ThreadNotes.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadNoteAttachmentInput } from "@t3tools/contracts/threadNotes";
 import { assertSameLink } from "../../linkOrigin.ts";
 import {
   assertLiveCaller,

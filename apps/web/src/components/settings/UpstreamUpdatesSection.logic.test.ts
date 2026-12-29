@@ -1,12 +1,11 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
-  ProjectId,
   UpstreamFeature,
   UpstreamRollbackPoint,
   UpstreamRollbackPoints,
   UpstreamUpdateStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/upstreamUpdates";
 import { describe, expect, it } from "vite-plus/test";
-
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
   COLLAPSED_FEATURE_COUNT,

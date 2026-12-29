@@ -5,13 +5,14 @@ import {
   formatClaimElapsed,
   formatClaimClock,
 } from "@t3tools/client-runtime/state/compute-claim-view";
-import type { ComputeClaimHolder, EnvironmentId } from "@t3tools/contracts";
+import type { ComputeClaimHolder } from "@t3tools/contracts/computeClaim";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useEffect } from "react";
 import { UsageMeter } from "../ui/UsageMeter";
 import { ArrowRightIcon, CpuIcon } from "lucide-react";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentConnection } from "../../state/presentation";
-import { useComputeClaimSnapshots } from "../../state/computeClaim";
+import { useComputeClaimRows, useComputeClaimSnapshots } from "../../state/computeClaim";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
@@ -79,7 +80,8 @@ export function ThreadComputeClaim({
 }) {
   const { connection } = useEnvironmentConnection(environmentId);
   const [entry] = useComputeClaimSnapshots([environmentId]);
-  const jobs = claimsForThread(entry?.snapshot ?? null, threadId);
+  const rows = useComputeClaimRows(environmentId);
+  const jobs = claimsForThread(entry?.snapshot ?? null, threadId, rows);
   // The job can end while the panel is open. Release the row hover lock on unmount.
   if (connection?.phase !== "connected" || !jobs.length) return null;
   return <ActiveClaim jobs={jobs} onOpenChange={onOpenChange} />;

@@ -1,15 +1,12 @@
 // Slice B WP4 (plan-b-r6 §7, §9 tests 10 and 10b): a child a takeover moved from P to S shows as
 // S's direct subagent, and only S waits on it. `[F]` assertions are red on cc15112571, whose
 // shells and readers know only the lineage parent; `[G]` pass on both.
-import {
-  EnvironmentId,
-  NodeId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2WaitTarget,
-} from "@t3tools/contracts";
+import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadShell,
+  OrchestrationV2WaitTarget,
+} from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it } from "vite-plus/test";
-
 import { presentThreadShell } from "./models.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { deriveThreadRelationshipGraph } from "./threadRelationships.ts";

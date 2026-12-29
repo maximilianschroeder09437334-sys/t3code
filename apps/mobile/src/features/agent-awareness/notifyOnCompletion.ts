@@ -1,5 +1,6 @@
 import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { mobilePreferencesAtom } from "../../state/preferences";
 
 // Avoid announcing or registering for completions before saved preferences have loaded.

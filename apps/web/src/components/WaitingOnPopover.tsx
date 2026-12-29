@@ -2,7 +2,7 @@ import type {
   ResolvedThreadWait,
   ResolvedWaitTarget,
 } from "@t3tools/client-runtime/state/thread-wait";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import {
   useState,
@@ -11,7 +11,6 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
-
 import { cn } from "~/lib/utils";
 import { useThreadWait } from "../state/threadWaits";
 import { Badge } from "./ui/badge";

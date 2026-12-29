@@ -1,8 +1,7 @@
-import { describe, expect, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-
+import { describe, expect, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { defaults } from "./SafeUpdateConfig.ts";
 import type { SafeUpdateIntent, WatchdogStatus } from "./SafeUpdateIntent.ts";
 import { safeUpdateStatusOf } from "./SafeUpdateStatus.ts";

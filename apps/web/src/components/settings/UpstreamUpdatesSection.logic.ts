@@ -3,12 +3,11 @@ import type {
   UpstreamRollbackPoint,
   UpstreamRollbackPoints,
   UpstreamUpdateStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/upstreamUpdates";
 import type {
   UpstreamRollbackPromptInput,
   UpstreamUpdatePromptInput,
 } from "@t3tools/shared/upstreamUpdatePrompt";
-
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { msg, part, plural } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";

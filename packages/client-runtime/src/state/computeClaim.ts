@@ -1,5 +1,8 @@
-import { EnvironmentId, WS_METHODS, type ComputeClaimSnapshot } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
@@ -7,6 +10,9 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
+import { runningClaims, type ComputeClaimRows } from "./computeClaimView.ts";
+import { sameData } from "./sameData.ts";
+import { resolveListedAncestorThreadRef } from "./threadShell.ts";
 
 export interface ComputeClaimEnvironmentSnapshot {
   readonly environmentId: EnvironmentId;
@@ -63,4 +69,37 @@ export function createComputeClaimEnvironmentAtoms<R, E>(
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
   };
+}
+
+/**
+ * Which row shows the claim of a thread that has none, per environment: a subagent's claim shows on
+ * its nearest listed ancestor. One atom per environment, so rows re-render only when that changes.
+ */
+export function createComputeClaimRowsAtom(input: {
+  readonly snapshotsAtom: (
+    environmentKey: string,
+  ) => Atom.Atom<ReadonlyArray<ComputeClaimEnvironmentSnapshot>>;
+  readonly threadShellsAtom: Atom.Atom<Parameters<typeof resolveListedAncestorThreadRef>[1]>;
+}) {
+  return Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): ComputeClaimRows => {
+      const [entry] = get(input.snapshotsAtom(makeComputeClaimEnvironmentKey([environmentId])));
+      const claims = runningClaims(entry?.snapshot ?? null);
+      const rows: Record<string, string> = {};
+      // The thread list is read only while something is claimed.
+      for (const { threadId } of claims) {
+        if (threadId === null) continue;
+        const ref = { environmentId, threadId: ThreadId.make(threadId) };
+        const row = resolveListedAncestorThreadRef(ref, get(input.threadShellsAtom));
+        // A row reads its own machine's claims only.
+        if (row.environmentId === environmentId && row.threadId !== threadId) {
+          rows[threadId] = row.threadId;
+        }
+      }
+      return rows;
+    }).pipe(
+      Atom.withEquality<ComputeClaimRows>(sameData),
+      Atom.withLabel(`environment-data:compute-claim:rows:${environmentId}`),
+    ),
+  );
 }

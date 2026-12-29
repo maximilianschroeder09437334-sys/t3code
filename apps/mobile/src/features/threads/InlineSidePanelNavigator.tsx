@@ -10,8 +10,7 @@ import {
   type NativeStackNavigationProp,
 } from "@react-navigation/native-stack";
 import { createContext, use, type ComponentType, type ElementType, type ReactNode } from "react";
-import type { EnvironmentId } from "@t3tools/contracts";
-
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
 import { useMobileNavigationTheme } from "../../lib/useMobileNavigationTheme";
 

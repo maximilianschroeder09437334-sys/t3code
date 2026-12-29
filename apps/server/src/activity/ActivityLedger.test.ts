@@ -1,18 +1,16 @@
-import { assert, it } from "@effect/vitest";
-import {
-  ProjectId,
-  ThreadId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ActivityLedger from "./ActivityLedger.ts";
+import { assert, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import { reactToDomainEvent } from "./ActivityLedgerReactor.ts";
 
 const projectId = ProjectId.make("project:ledger");

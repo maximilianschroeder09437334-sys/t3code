@@ -1,16 +1,11 @@
-import {
-  DEFAULT_BROWSER_PROFILE_ID,
-  DEFAULT_CLIENT_SETTINGS,
-  type EnvironmentId,
-  type PreviewOpenInput,
-  type PreviewSessionSnapshot,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { DEFAULT_BROWSER_PROFILE_ID } from "@t3tools/contracts/browserProfile";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PreviewOpenInput, PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-
 import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { browserOpenErrorMessage, resolveBrowserAddressDraft } from "./browserTabs";

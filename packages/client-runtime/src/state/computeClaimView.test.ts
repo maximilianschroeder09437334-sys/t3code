@@ -1,6 +1,6 @@
-import { EnvironmentId, type ComputeClaimSnapshot } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
 import { describe, expect, it } from "@effect/vitest";
-
 import {
   claimsForThread,
   formatClaimElapsed,

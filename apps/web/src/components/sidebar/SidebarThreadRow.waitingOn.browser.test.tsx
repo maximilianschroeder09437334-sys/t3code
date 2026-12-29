@@ -4,10 +4,10 @@ import { SortableContext } from "@dnd-kit/sortable";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ThreadRuntimeSummary } from "@t3tools/client-runtime/state/models";
 import type { ResolvedThreadWait } from "@t3tools/client-runtime/state/thread-wait";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-
 import { render } from "../../../test/render";
 import { useThreadWait } from "../../state/threadWaits";
 import { makeThreadFixture } from "../../test-fixtures";
