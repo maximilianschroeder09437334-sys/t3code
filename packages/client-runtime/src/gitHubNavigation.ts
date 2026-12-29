@@ -1,4 +1,5 @@
 import type { EnvironmentId, GitHubBrowseInput, GitHubBrowseResult } from "@t3tools/contracts";
+import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/models.ts";
 export type GitHubStep = { title: string; input: GitHubBrowseInput };
@@ -91,6 +92,12 @@ export function gitHubFileChange(row: GitHubRow) {
   return match
     ? { status: match[1]!, additions: Number(match[2]), deletions: Number(match[3]) }
     : null;
+}
+
+/** GitHub sends bare hunks, so the file header the diff parsers need is added here. */
+export function gitHubFilePatch(path: string, hunks: string) {
+  const [before, after] = [quoteGitPatchPath(`a/${path}`), quoteGitPatchPath(`b/${path}`)];
+  return `diff --git ${before} ${after}\n--- ${before}\n+++ ${after}\n${hunks}\n`;
 }
 
 export function splitGitHubPath(path: string) {

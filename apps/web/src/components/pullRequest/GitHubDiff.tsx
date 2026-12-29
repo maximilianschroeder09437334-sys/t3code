@@ -1,4 +1,5 @@
 import { FileDiff } from "@pierre/diffs/react";
+import { gitHubFilePatch } from "@t3tools/client-runtime/state/source-control";
 import { useMessages } from "gt-react";
 
 import { useClientSettings } from "~/hooks/useSettings";
@@ -9,19 +10,13 @@ import { cn } from "~/lib/utils";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { DIFF_VIEW_UNSAFE_CSS } from "../diffs/StyledDiffCodeView";
 
-/** One changed file of a commit. GitHub sends bare hunks, so the file header is added here. */
+/** One changed file of a commit. */
 export default function GitHubDiff({ path, patch }: { path: string; patch: string }) {
   const m = useMessages();
   const appearance = useRenderedAppearance();
   const wordWrap = useClientSettings((settings) => settings.wordWrap);
   const theme = useDiffThemeName(appearance);
-  const quoted = (side: string) => JSON.stringify(`${side}/${path}`);
-  const parsed = getRenderablePatch(
-    `diff --git ${quoted("a")} ${quoted("b")}\n--- ${quoted("a")}\n+++ ${quoted("b")}\n${patch}\n`,
-    "github-page",
-    undefined,
-    m,
-  );
+  const parsed = getRenderablePatch(gitHubFilePatch(path, patch), "github-page", undefined, m);
   const file = parsed?.kind === "files" ? parsed.files[0] : undefined;
   if (!file) {
     return (

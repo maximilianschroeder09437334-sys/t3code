@@ -120,6 +120,7 @@ export function createSourceControlEnvironmentAtoms<R, E>(
 export {
   filterGitHubRows,
   gitHubFileChange,
+  gitHubFilePatch,
   gitHubNextStep,
   gitHubProjects,
   gitHubRepositoryName,

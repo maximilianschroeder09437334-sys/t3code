@@ -1,4 +1,4 @@
-import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
+import { gitHubFilePatch } from "@t3tools/client-runtime/state/source-control";
 import { useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -11,12 +11,6 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { useAppearanceCodeSurface } from "../settings/appearance/useAppearanceCodeSurface";
 
 const EMPTY_IDS: readonly string[] = [];
-
-/** GitHub sends bare hunks, so the file header the diff parser needs is added here. */
-export function gitHubFilePatch(path: string, hunks: string) {
-  const [before, after] = [quoteGitPatchPath(`a/${path}`), quoteGitPatchPath(`b/${path}`)];
-  return `diff --git ${before} ${after}\n--- ${before}\n+++ ${after}\n${hunks}\n`;
-}
 
 /** One changed file of a commit in the app's own diff view, as tall as its lines. */
 export function GitHubPatch({ path, patch }: { path: string; patch: string }) {
