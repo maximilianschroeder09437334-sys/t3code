@@ -86,6 +86,7 @@ function startsWork(words: ReadonlyArray<string>, rule: GameRule): boolean {
     if (
       !word ||
       word === "&" ||
+      word === "." ||
       /^\w+=/.test(word) ||
       word.startsWith("-") ||
       CMD_OPTION.test(word)
@@ -182,8 +183,24 @@ const SEPARATOR = /&&|\|\||[;|\n]|\$\(|(?<![^\s)&%])\{/;
 /** PowerShell keeps a program's output with `$x = program …`. A quoted value is only text. */
 const POWERSHELL_ASSIGNMENT = /^[\s(]*\$[\w:]+\s*\+?=\s*/;
 const QUOTED_VALUE = /^[\s(@]*['"]/;
-/** A quoted first word with a space in it: a program's path, or text PowerShell only prints. */
-const QUOTED_START = /^([\s(]*(?:[&.]\s*)?)(['"])([^'"]*\s[^'"]*)\2/;
+/** Where a part's first word is quoted, up to that word: `'npm test'`, `& "C:/Program Files/x.exe"`. */
+const QUOTED_START = /^[\s(]*(?:[&.]\s*)?(?=['"])/;
+const PROGRAM_FILE = /\.(?:exe|cmd|bat|com|ps1)$/i;
+
+/** Quoted paths with spaces as the one word they are: `"C:/Program Files (x86)/npm.cmd"` is `npm.cmd`. */
+const withPathsAsWords = (part: string) =>
+  part.replace(/"[^"]*"|'[^']*'/g, (all: string, at: number, whole: string) => {
+    const text = all.slice(1, -1).trim();
+    if (!/\s/.test(text) || !/[\\/]/.test(text)) return all;
+    // After `-c` or `/c` it is a command line, unless it only names a program.
+    if (!PROGRAM_FILE.test(text) && COMMAND_OPTION.test(whole.slice(Math.max(0, at - 20), at)))
+      return all;
+    return text
+      .split(/[\\/]/)
+      .at(-1)!
+      .replace(/[^\w.-]+/g, "_");
+  });
+
 /** `NAME='some words'` in front of a program, or alone. */
 const SHELL_ASSIGNMENTS = /^[\s(]*(?:\w+=(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\s'"])*(?:\s+|$))+/;
 
@@ -191,15 +208,14 @@ function programWords(part: string): ReadonlyArray<string> {
   const assignment = POWERSHELL_ASSIGNMENT.exec(part);
   const rest = assignment === null ? part : part.slice(assignment[0].length);
   if (assignment !== null && QUOTED_VALUE.test(rest)) return [];
-  const command = rest.replace(SHELL_ASSIGNMENTS, "");
-  const quoted = QUOTED_START.exec(command);
-  if (quoted !== null && !/[\\/]/.test(quoted[3]!)) return [];
+  const command = withPathsAsWords(rest.replace(SHELL_ASSIGNMENTS, ""));
+  const start = QUOTED_START.exec(command)?.[0].length;
+  // Still quoted and still with a space: text that PowerShell only prints.
+  if (start !== undefined) {
+    const end = command.indexOf(command[start]!, start + 1);
+    if (/\s/.test(command.slice(start + 1, end))) return [];
+  }
   return command
-    .replace(
-      QUOTED_START,
-      (_all, before: string, _quote, path: string) =>
-        `${before}${path.trim().replace(/\s+/g, "_")}`,
-    )
     .replace(/\$\{(\w+)\}/g, "$$$1")
     .replace(/["'`(){}]/g, " ")
     .trim()

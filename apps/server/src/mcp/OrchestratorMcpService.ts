@@ -2125,6 +2125,8 @@ const make = Effect.gen(function* () {
       threadId === undefined
         ? null
         : yield* readForAgentRules(threadManagement.getThreadShell(threadId));
+    // Its thread's model is unknown now; the run asks once it knows.
+    if (threadId !== undefined && bound === null) return;
     const { instanceId, model } = bound?.modelSelection ?? task.modelSelection;
     const refusal = yield* refuseAgentMessage({
       rules: agentRules,
