@@ -459,18 +459,22 @@ describe("drafts of a survey that arrives while the thread is open", () => {
   });
 });
 
-it("knows a shared note before it is applied, also when it was cleared", () => {
-  const { sync, local } = setup();
-  expect(sync.sharedNote(target)).toBeUndefined();
+it("takes a shared answer over on request, also when it was cleared or the field is focused", () => {
+  const { sync, local, pushed } = setup();
+  expect(sync.takeSharedNote(target)).toBeUndefined();
   sync.receive(environmentId, snapshot("other", { customAnswer: "" }));
   expect(local.has("note")).toBe(false);
-  expect(sync.sharedNote(target)).toBe("");
   const waiting = { ...target, requestId: "request-1:waiting" };
-  expect(sync.sharedNote(waiting)).toBe("");
+  expect(sync.takeSharedNote(waiting)).toBe("");
+  local.clear();
 
   sync.setFocused(target, true);
-  sync.receive(environmentId, snapshot("other", { customAnswer: "new" }));
-  expect(sync.sharedNote(target)).toBe("new");
-  // Never applied to the waiting copy's answers, so nothing may wait for it there.
-  expect(sync.sharedNote(waiting)).toBeUndefined();
+  const answer = { customAnswer: "new", selectedOptionValues: ["Wide"] };
+  sync.receive(environmentId, snapshot("other", answer));
+  expect(local.has("note")).toBe(false);
+  // Text under the survey's other id is not this one's.
+  expect(sync.takeSharedNote(waiting)).toBeUndefined();
+  expect(sync.takeSharedNote(target)).toBe("new");
+  expect(local.get("note")).toEqual(answer);
+  expect(pushed).toEqual([]);
 });

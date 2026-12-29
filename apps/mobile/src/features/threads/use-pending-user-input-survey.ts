@@ -125,9 +125,9 @@ export function usePendingUserInputSurvey(input: {
   };
   const syncCustomAnswer = useEffectEvent(writeCustomAnswer);
   // Not a dependency below: a waiting copy's new id must not count as a change of the note.
-  const readSharedNote = useEffectEvent(() =>
+  const takeSharedNote = useEffectEvent(() =>
     requestId !== null && questionId !== undefined
-      ? userInputDraftSync.sharedNote({ environmentId, threadId, requestId, questionId })
+      ? userInputDraftSync.takeSharedNote({ environmentId, threadId, requestId, questionId })
       : undefined,
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the composer draft and the survey's answer draft level, which live in separate stores
@@ -153,15 +153,10 @@ export function usePendingUserInputSurvey(input: {
         return;
       }
     }
-    const sharedNote = answersKnown && customAnswer === undefined ? readSharedNote() : undefined;
-    // A cleared note never reaches the local answers; a written one does, at the latest on blur.
-    const note = customAnswer ?? (sharedNote === "" ? "" : undefined);
     const unsynced = last === null || last.held;
-    if (
-      unsynced &&
-      note === undefined &&
-      (!answersKnown || !draftsLoaded || sharedNote !== undefined)
-    ) {
+    // Held text is not typing, so the server's note replaces it also while the field is focused.
+    const note = customAnswer ?? (unsynced && answersKnown ? takeSharedNote() : undefined);
+    if (unsynced && note === undefined && (!answersKnown || !draftsLoaded)) {
       remember(draftText, true);
       return;
     }

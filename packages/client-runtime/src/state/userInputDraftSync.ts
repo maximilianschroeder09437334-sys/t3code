@@ -376,14 +376,18 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     },
 
     /**
-     * The note the server holds for a question, also while it is not in the local answers: a
-     * focused field takes it over on blur, and a cleared note equals having no local answer.
+     * Puts the server's answer to a question into the local draft and returns its note, also for
+     * a focused field or a cleared note, which `reconcile` leaves alone. Only for a question
+     * without a local note, so nothing typed here is replaced.
      */
-    sharedNote(target: UserInputDraftTarget): string | undefined {
+    takeSharedNote(target: UserInputDraftTarget): string | undefined {
       const shared = sharedAnswer(target);
       const note = shared?.entry.answer.customAnswer;
-      // Text shared under the survey's other id is never written to this one's answers.
-      return note && shared?.requestId !== target.requestId ? undefined : note;
+      if (!shared || note === undefined) return undefined;
+      // Text shared under the survey's other id is not this one's.
+      if (note !== "" && shared.requestId !== target.requestId) return undefined;
+      ports.writeLocal(target, shared.entry.answer);
+      return note;
     },
 
     /** A focused field keeps its text; its pending edit goes out on blur and remote catches up. */

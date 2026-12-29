@@ -1,18 +1,41 @@
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import { act, useEffect } from "react";
+import type {
+  EnvironmentId,
+  RuntimeRequestId,
+  ThreadId,
+  UserInputDraftAnswer,
+  UserInputDraftsSnapshot,
+} from "@t3tools/contracts";
+import { act, useEffect, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
+import {
+  buildPendingUserInputAnswers,
+  setPendingUserInputCustomAnswer,
+  type PendingUserInputDraftAnswer,
+} from "@t3tools/client-runtime/state/pending-user-input";
+import {
+  createUserInputDraftSync,
+  type UserInputDraftSync,
+} from "@t3tools/client-runtime/state/user-input-draft-sync";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 
 const setFocused = vi.hoisted(() => vi.fn());
 const server = vi.hoisted(() => ({
   answersKnown: true,
   sharedNote: undefined as string | undefined,
+  /** The real sync rules, for the tests that need more than one fixed note. */
+  sync: null as UserInputDraftSync | null,
 }));
 vi.mock("../../state/user-input-draft-sync", () => ({
-  userInputDraftSync: { setFocused, sharedNote: () => server.sharedNote },
+  userInputDraftSync: {
+    setFocused: (...args: Parameters<UserInputDraftSync["setFocused"]>) => {
+      setFocused(...args);
+      server.sync?.setFocused(...args);
+    },
+    takeSharedNote: (target: Parameters<UserInputDraftSync["takeSharedNote"]>[0]) =>
+      server.sync ? server.sync.takeSharedNote(target) : server.sharedNote,
+  },
   useUserInputDraftAnswersKnown: () => server.answersKnown,
 }));
 
@@ -80,6 +103,20 @@ function survey(requestId: string, questions: PendingUserInput["questions"]) {
   } as unknown as PendingUserInput;
 }
 
+/** The app's answer store, which the survey, the sync and the submit all read. */
+const answerStore = {
+  drafts: {} as Record<string, PendingUserInputDraftAnswer>,
+  listeners: new Set<() => void>(),
+  subscribe: (listener: () => void) => {
+    answerStore.listeners.add(listener);
+    return () => void answerStore.listeners.delete(listener);
+  },
+  write: (next: Record<string, PendingUserInputDraftAnswer>) => {
+    answerStore.drafts = next;
+    for (const listener of answerStore.listeners) listener();
+  },
+};
+
 // A screen left mounted would answer the next test's edits: they share the drafts.
 const roots: Root[] = [];
 afterEach(() => act(() => roots.splice(0).forEach((root) => root.unmount())));
@@ -99,19 +136,29 @@ function mount(
         composerText,
       );
   }
-  let drafts: Record<string, PendingUserInputDraftAnswer> = Object.fromEntries(
+  answerStore.drafts = Object.fromEntries(
     Object.entries(saved).map(([id, customAnswer]) => [id, { customAnswer }]),
   );
-  const onChangeCustomAnswer = vi.fn();
+  const onChangeCustomAnswer = vi.fn((requestId: string, questionId: string, text: string) => {
+    if (server.sync === null) return;
+    const answer = setPendingUserInputCustomAnswer(
+      questions.find((entry) => entry.id === questionId)!,
+      answerStore.drafts[questionId],
+      text,
+    );
+    answerStore.write({ ...answerStore.drafts, [questionId]: answer });
+    server.sync.localEdit({ environmentId, threadId, requestId, questionId }, answer, "note");
+  });
   const onSubmit = vi.fn(async () => undefined);
   let latest!: ReturnType<typeof usePendingUserInputSurvey>;
   function Probe(props: { readonly requestId: string }) {
+    const drafts = useSyncExternalStore(answerStore.subscribe, () => answerStore.drafts);
     const result = usePendingUserInputSurvey({
       environmentId,
       threadId,
       pendingUserInput: survey(props.requestId, questions),
       drafts,
-      answers: questionIds.every((id) => id in saved) ? saved : null,
+      answers: buildPendingUserInputAnswers(questions, drafts),
       canOperateThread: true,
       respondingUserInputId: null,
       maxUploadBytes: undefined,
@@ -130,10 +177,8 @@ function mount(
   return {
     render,
     /** The answer store changed: another client's edit, or this device's own write. */
-    setDrafts: (next: Record<string, PendingUserInputDraftAnswer>) => {
-      drafts = next;
-      render("request-1");
-    },
+    setDrafts: (next: Record<string, PendingUserInputDraftAnswer>) =>
+      act(() => answerStore.write(next)),
     onChangeCustomAnswer,
     onSubmit,
     survey: () => latest,
@@ -141,9 +186,47 @@ function mount(
   };
 }
 
+/** Links the survey to the real sync rules. Timers run at once, so writes are pushed directly. */
+function shareAnswers() {
+  const pushed: unknown[] = [];
+  const sync = createUserInputDraftSync({
+    sourceId: "phone",
+    readLocal: (target) => answerStore.drafts[target.questionId],
+    writeLocal: (target, answer) =>
+      answerStore.write({ ...answerStore.drafts, [target.questionId]: answer }),
+    push: async (_target, answer) => void pushed.push(answer),
+    clear: async () => {},
+    schedule: (run) => {
+      run();
+      return () => {};
+    },
+    now: () => Date.parse("2026-12-05T11:00:00.000Z"),
+    toHostTime: (_environmentId, clientMs) => clientMs,
+  });
+  sync.setEnabled(environmentId, true);
+  server.sync = sync;
+  return { sync, pushed };
+}
+
+/** The server's shared answers with one the PC wrote an hour before the phone was opened. */
+const sharedByPc = (answer: UserInputDraftAnswer): UserInputDraftsSnapshot => {
+  const updatedAt = "2026-12-05T10:00:00.000Z";
+  return {
+    drafts: [
+      {
+        threadId,
+        requestId: "request-1",
+        updatedAt,
+        questions: { q1: { answer, sourceId: "pc", updatedAt } },
+      },
+    ],
+  };
+};
+
 beforeEach(() => {
   server.answersKnown = true;
   server.sharedNote = undefined;
+  server.sync = null;
   store.disk.loaded = true;
 });
 
@@ -165,14 +248,28 @@ describe("composer text saved before the app restarted", () => {
     expect(onChangeCustomAnswer).not.toHaveBeenCalled();
   });
 
-  it("waits for a changed note the focused field has not taken over yet", () => {
-    server.sharedNote = "new";
-    const { setDrafts, onChangeCustomAnswer } = restart();
-    expect(onChangeCustomAnswer).not.toHaveBeenCalled();
-    setDrafts({ q1: { customAnswer: "new" } });
-    expect(text()).toBe("new");
-    expect(onChangeCustomAnswer).not.toHaveBeenCalled();
-  });
+  it.each(["old", "new"])(
+    "takes the server's note %j as the answer although the field is focused",
+    (note) => {
+      server.answersKnown = false;
+      const { sync, pushed } = shareAnswers();
+      const { render, survey: current } = restart();
+      act(() => current().onEditorFocusChange(true));
+      expect(current().composerSurvey?.actionEnabled).toBe(false);
+
+      sync.receive(
+        environmentId,
+        sharedByPc({ customAnswer: note, selectedOptionValues: ["One"] }),
+      );
+      server.answersKnown = true;
+      render("request-1");
+      expect(text()).toBe(note);
+      // The PC's pick comes along, and nothing goes back up.
+      expect(answerStore.drafts.q1).toEqual({ customAnswer: note, selectedOptionValues: ["One"] });
+      expect(current().composerSurvey?.actionEnabled).toBe(true);
+      expect(pushed).toEqual([]);
+    },
+  );
 
   it("becomes the note once the server has none", () => {
     server.answersKnown = false;
