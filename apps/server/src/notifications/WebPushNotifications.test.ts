@@ -92,7 +92,12 @@ function fixture(
     status: "running",
     latestRunId: RunId.make("push-run"),
     latestRunHumanAuthored: false,
-    pendingRuntimeRequest: null as { id: string; kind: "command" | "user_input" } | null,
+    pendingRuntimeRequest: null as {
+      id: string;
+      kind: "command" | "user_input";
+      createdAt: DateTime.Utc;
+    } | null,
+    snoozedAt: null as DateTime.Utc | null,
     homeAskKey: null as string | null,
     homeAskReadKey: null as string | null,
     archivedAt: null,
@@ -497,11 +502,44 @@ it.effect("pushes one server-derived Needs you entry with the ask and thread tar
 );
 
 function showRequest(test: ReturnType<typeof fixture>, id: string, kind: "command" | "user_input") {
-  test.thread.pendingRuntimeRequest = { id, kind };
+  test.thread.pendingRuntimeRequest = { id, kind, createdAt: DateTime.makeUnsafe(0) };
   test.thread.homeNeedsYou = true;
   test.thread.homeAskText = kind === "command" ? "Approval needed" : "Answer a question";
   test.thread.homeAskKey = `request-${id}:abc`;
 }
+
+it.effect.each(["user_input", "command"] as const)(
+  "alerts once when a %s wakes a working thread during its snooze",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* TestClock.adjust("2 seconds");
+        test.thread.snoozedAt = DateTime.makeUnsafe(1_000);
+        test.thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+        yield* service.publishThread(threadId);
+        showRequest(test, "old", "user_input");
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(0);
+        showRequest(test, "wake", kind);
+        test.thread.pendingRuntimeRequest!.createdAt = yield* DateTime.now;
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(1);
+        yield* service.publishThread(threadId);
+        test.thread.snoozedUntil = null;
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(1);
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
 
 it.effect.each(["user_input", "command"] as const)(
   "alerts once per distinct %s in the same run across waiting copies and restarts",

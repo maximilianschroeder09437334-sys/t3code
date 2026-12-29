@@ -32,6 +32,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
+import { isSnoozed } from "../orchestration-v2/ProjectionStore.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
@@ -497,8 +498,7 @@ const make = Effect.gen(function* () {
       shell?.homeAskKey != null &&
       (shell.homeAskReadKey === shell.homeAskKey ||
         (requestId !== null && requestId === requestFromAskKey(shell.homeAskReadKey)));
-    const quiet =
-      read || (shell?.snoozedUntil != null && DateTime.toEpochMillis(shell.snoozedUntil) > now);
+    const quiet = read || (shell != null && isSnoozed(shell, now));
     const homeEvent = classifyHomeNotification({
       threadId,
       runId: thread.latestRunId,
