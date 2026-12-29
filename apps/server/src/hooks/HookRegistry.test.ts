@@ -614,7 +614,7 @@ describe("slow hook starts", () => {
       expect(result).toEqual({
         allowed: true,
         messages: [
-          'The check "Report format 1" did not start in time and was skipped. It did not check this reply.',
+          `"Report format 1" didn't start in time, so T3 skipped that check for this reply.`,
         ],
         skippedChecks: ["Report format 1"],
       });

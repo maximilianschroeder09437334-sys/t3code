@@ -328,8 +328,7 @@ describe("a turn-end check that never started", () => {
           runId: run.id,
           level: "warning",
           title: "Check skipped",
-          message:
-            'The check "Report format" did not start in time and was skipped. It did not check this reply.',
+          message: `"Report format" didn't start in time, so T3 skipped that check for this reply.`,
         },
       ]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -379,7 +378,7 @@ describe("a turn-end check that never started", () => {
       assert.deepEqual(
         notices.map((notice) => notice.message),
         [
-          'The check "Report format" did not start in time and was skipped. It did not check this reply.\nThe files staged in this run were not installed.',
+          `"Report format" didn't start in time, so T3 skipped that check for this reply.\nThe files staged in this run were not installed.`,
         ],
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

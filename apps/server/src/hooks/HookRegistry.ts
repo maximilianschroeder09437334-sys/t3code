@@ -36,7 +36,7 @@ const SKIPPED_CHECK = Symbol("skipped hook check");
 
 /** What the person reads about a check that `runEvent` lists in `skippedChecks`. */
 export const skippedCheckMessage = (name: string) =>
-  `The check "${name}" did not start in time and was skipped. It did not check this reply.`;
+  `"${name}" didn't start in time, so T3 skipped that check for this reply.`;
 
 /** Older mobile clients use a closed event enum; do not send events they cannot decode. */
 export function hooksVisibleToClient(
