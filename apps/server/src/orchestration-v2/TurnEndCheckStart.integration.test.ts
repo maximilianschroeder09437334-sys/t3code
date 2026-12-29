@@ -13,6 +13,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
+  RUN_STOPPED_BY_USER_REASON,
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
@@ -170,6 +171,7 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     readonly turnId: ProviderTurnId;
     readonly sendNext: Effect.Effect<void>;
     readonly terminalStatuses: Effect.Effect<ReadonlyArray<string>>;
+    readonly stopOutcome: Effect.Effect<{ status: string; results: string[]; notices: string[] }>;
     /** Runs the queued work, which settles a stored Stop. */
     readonly drain: Effect.Effect<void>;
     /** Waits until the check's decision was acted on. */
@@ -186,6 +188,7 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     readonly disk: typeof HookStagingManager.installFiles;
   }) => Effect.Effect<A, E, R>,
   finish: "complete" | "interrupt" | "handoff" = "complete",
+  provider?: { reason: string; stopBefore: boolean },
 ) {
   const fake = yield* fakeProvider;
   const checks = makeFakeHookProcesses();
@@ -324,6 +327,14 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
       );
     }
     const status = finish === "complete" ? "completed" : "interrupted";
+    if (provider?.stopBefore) {
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("stop-before"),
+        threadId,
+        runId,
+      });
+    }
     yield* Queue.offer(fake.events, {
       type: "provider_turn.updated",
       driver,
@@ -335,6 +346,7 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
       providerThreadId: turn.providerThreadId,
       providerTurnId: turn.id,
       runOrdinal: startedInput.runOrdinal,
+      ...(provider === undefined ? {} : { reason: provider.reason }),
       status,
       failure: null,
       threadDisposition: "reusable",
@@ -380,6 +392,29 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
           process.reply(decision);
           process.exit();
         }),
+      stopOutcome: Effect.gen(function* () {
+        const { runs, turnItems } = yield* orchestrator.getThreadProjection(threadId);
+        // Count writes, since duplicate results with the same id would overwrite each other.
+        const throughSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        const events = yield* orchestrator
+          .streamStoredEventsFrom({ threadId, throughSequence })
+          .pipe(Stream.runCollect);
+        return {
+          status: runs.find((run) => run.id === runId)!.status,
+          results: events.flatMap(({ event }) =>
+            event.type === "turn-item.updated" &&
+            event.runId === runId &&
+            event.payload.type === "run_interrupt_result"
+              ? [event.payload.message]
+              : [],
+          ),
+          notices: turnItems.flatMap((item) =>
+            item.type === "system_notice" && item.title === "Stopped by the provider"
+              ? [item.message]
+              : [],
+          ),
+        };
+      }).pipe(Effect.orDie),
       stop: orchestrator
         .dispatch({
           type: "run.interrupt",
@@ -440,6 +475,29 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
 });
 
 const INSTALL = { decision: "allow", action: "install-staged-files" };
+
+it.effect.each(["before", "during", "both"] as const)(
+  "keeps the provider explanation and one Stop result (timing: %s)",
+  (timing) => {
+    const reason = "Stop hook: missing approval";
+    return whileCheckWaits(
+      ({ decide, stop, ended, drain, stopOutcome }) =>
+        Effect.gen(function* () {
+          if (timing !== "before") yield* stop;
+          yield* decide({ decision: "allow" });
+          yield* ended;
+          yield* drain;
+          assert.deepEqual(yield* stopOutcome, {
+            status: "interrupted",
+            results: [RUN_STOPPED_BY_USER_REASON],
+            notices: [reason],
+          });
+        }),
+      "complete",
+      { reason, stopBefore: timing !== "during" },
+    ).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+  },
+);
 
 describe("a turn-end check on a busy machine", () => {
   it.effect.each(["interrupt", "handoff"] as const)(
