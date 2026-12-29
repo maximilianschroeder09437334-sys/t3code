@@ -89,7 +89,12 @@ export function GitHubRow({
           size={20}
         />
       ) : null}
-      <Text className={`${NAME_CLASS} flex-1`} numberOfLines={1} ellipsizeMode="middle">
+      {/* Long branch names often differ only in the middle, so they get two lines. */}
+      <Text
+        className={`${NAME_CLASS} flex-1`}
+        numberOfLines={entry ? 1 : 2}
+        ellipsizeMode={entry ? "middle" : "tail"}
+      >
         {row.name}
       </Text>
       {row.kind === "branch" || row.kind === "submodule" ? <Sha value={row.sha} /> : null}

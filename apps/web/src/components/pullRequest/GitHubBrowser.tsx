@@ -505,7 +505,14 @@ function GitHubRows({
                   <RepositoryCells row={row} showOwner={showOwner} />
                 ) : row.kind === "branch" ? (
                   <>
-                    <MiddleTruncate value={row.name} className="flex-1" />
+                    {/* Long names often differ only in the middle, so a narrow page shows two lines. */}
+                    <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere @2xl/github:hidden">
+                      {row.name}
+                    </span>
+                    <MiddleTruncate
+                      value={row.name}
+                      className="hidden flex-1 @2xl/github:inline-flex"
+                    />
                     <Sha value={row.sha} />
                   </>
                 ) : row.kind === "commit" ? (
