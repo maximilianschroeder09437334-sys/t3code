@@ -32,6 +32,16 @@ function thread(overrides: ThreadOverrides = {}): EnvironmentThreadShell {
   } as unknown as EnvironmentThreadShell;
 }
 
+it("treats a question and the waiting copy a normal message turns it into as one", () => {
+  const ask = (homeAskKey: string, homeAskReadKey: string | null = null) =>
+    classifyHomeThreadNotification(thread({ homeNeedsYou: true, homeAskKey, homeAskReadKey }), 0);
+  const live = "request-request-1:abc";
+  const waiting = "request-request-1:waiting:abc";
+  expect(isNewHomeNotificationEntry(ask(live), ask(waiting), true)).toBe(false);
+  expect(isNewHomeNotificationEntry(ask(waiting), ask("request-request-2:abc"), true)).toBe(true);
+  expect(ask(waiting, live)).toBeNull();
+});
+
 describe("classifyHomeThreadNotification", () => {
   it("alerts for a current Maxi ask while work continues", () => {
     expect(
