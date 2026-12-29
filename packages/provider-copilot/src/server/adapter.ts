@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationForm";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import {
   makeProviderFailure,
@@ -100,7 +101,12 @@ import {
   type CopilotTodo,
   type CopilotUserInputRequest,
 } from "./sdk.ts";
-import { copilotBackgroundShell, copilotTodoSteps, isHiddenTool } from "./toolItems.ts";
+import {
+  copilotBackgroundShell,
+  copilotShellCommand,
+  copilotTodoSteps,
+  isHiddenTool,
+} from "./toolItems.ts";
 import { copilotUsageLimits } from "./usageLimits.ts";
 import { copilotUserSettings, type CopilotUserSettings } from "./userSettings.ts";
 
@@ -649,6 +655,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const sdk = yield* CopilotSdk;
   const agentScope = yield* AgentScope;
+  const agentRules = yield* AgentRules;
   yield* mcpSessions.showsApprovalRequests(options.instanceId);
 
   const openSession = Effect.fn("CopilotAdapter.openSession")(
@@ -2244,7 +2251,20 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             // It starts whatever command the project's `.github/lsp.json` names.
             ...(config.trusted ? {} : { excludedTools: ["lsp"] }),
           },
-          hooks: { enableRepositoryHooks: config.trusted },
+          hooks: {
+            enableRepositoryHooks: config.trusted,
+            handlers: {
+              // Full access never asks for a permission, so T3's agent rules answer here. Subagents
+              // pass through it too.
+              onPreToolUse: async ({ toolArgs }) => {
+                const command = copilotShellCommand(toolArgs);
+                if (command === undefined) return;
+                const refusal = await runPromise(agentRules.refuseCommand(command));
+                if (refusal === null) return;
+                return { permissionDecision: "deny", permissionDecisionReason: refusal };
+              },
+            },
+          },
           filesystem: {
             additionalDirectories: [...config.extraRoots, host.paths.attachmentsDir],
             // A checkout's own hooks and servers run unasked, so only unrestricted threads load them.

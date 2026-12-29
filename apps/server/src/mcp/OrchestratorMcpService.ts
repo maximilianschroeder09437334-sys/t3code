@@ -4670,6 +4670,14 @@ const make = Effect.gen(function* () {
                     provider: dispatchTarget.provider,
                   });
                   if (policyError !== null) return yield* failure("invalid_request", policyError);
+                  // The accepted creation carried no prompt, so this brief was never checked.
+                  const refusal = yield* agentRules.refuseLaunch({
+                    instanceId: resolvedModelSelection.instanceId,
+                    driver: dispatchTarget.provider?.driver,
+                    model: resolvedModelSelection.model,
+                    texts: [request.prompt],
+                  });
+                  if (refusal !== null) return yield* failure("invalid_request", refusal);
                   yield* resolveRuntimeMode(
                     parent.thread.runtimeMode,
                     request.runtimeMode,

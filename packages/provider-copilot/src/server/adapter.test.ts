@@ -4,10 +4,12 @@ import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { ProviderContinuationRequests } from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -566,6 +568,46 @@ describe("CopilotAdapter", () => {
           yield* turn.respond({ requestId: pending.id, decision: "decline" });
           yield* turn.awaitTerminal();
           assert.equal(result, "refused");
+        }),
+      ),
+    );
+
+    it.effect("refuses a held-back command under full access, in subagents too", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { copilot, thread } = yield* open({ runtimeMode: "full-access" });
+          yield* thread.turn("Hello");
+          const { session } = copilot;
+          const run = (toolArgs: unknown, sessionId = session.sessionId) =>
+            Effect.promise(async () =>
+              session.options.hooks?.handlers?.onPreToolUse?.(
+                {
+                  sessionId,
+                  toolName: "powershell",
+                  toolArgs,
+                  timestamp: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
+                  workingDirectory: CWD,
+                },
+                { sessionId: session.sessionId },
+              ),
+            );
+          const refused = {
+            permissionDecision: "deny",
+            permissionDecisionReason: "The user is playing.",
+          } as const;
+          assert.deepEqual(yield* run({ command: "npm test" }), refused);
+          assert.deepEqual(yield* run({ command: "npm test" }, "child-session"), refused);
+          assert.deepEqual(yield* run('{"command":"npm test"}'), refused);
+          assert.isUndefined(yield* run({ command: "git status" }));
+          assert.isUndefined(yield* run({ path: "a.ts" }));
+          assert.isUndefined(yield* run("not JSON"));
+        }),
+      ).pipe(
+        Effect.provideService(AgentRules, {
+          gameRuleEnabled: Effect.succeed(true),
+          refuseLaunch: () => Effect.succeed(null),
+          refuseCommand: (command) =>
+            Effect.succeed(command === "npm test" ? "The user is playing." : null),
         }),
       ),
     );

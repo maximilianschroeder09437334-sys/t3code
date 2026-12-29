@@ -2542,6 +2542,49 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }).pipe(heldBack(true)),
   );
 
+  it.effect.each(["Stop", "steer"] as const)(
+    "respects %s for an unnamed child when reconnect loses the parent terminal",
+    (action) =>
+      Effect.gen(function* () {
+        const stop = action === "Stop";
+        const childStop = stop
+          ? req("session.interrupt", { sessionID: CHILD }, { status: 500, body: {} })
+          : [];
+        const gate = makeProviderReplayGate(["after", "end"]);
+        const { harness, thread } = yield* openResumed(
+          [
+            ...req("session.update", {
+              sessionID: SESSION,
+              permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+            }),
+            // Announced only: no progress event attaches the child to its call.
+            ...bgLaunch(CHILD).slice(0, -1),
+            execStart(CHILD),
+            ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+            ...interruptSeq(SESSION),
+            // The stream drops before the parent's end arrives; only the child still runs.
+            ...reconnected({ [CHILD]: { type: "running" } }),
+            ...childStop,
+            ...openRequests([], [], CHILD),
+            ev("permission.asked", { ...shellAsk, id: "per_lost", sessionID: CHILD }, "after"),
+            ...permReply("per_lost", CHILD, stop ? "reject" : "once"),
+            ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+          ],
+          { replayGate: gate },
+        );
+        const turn = yield* thread.startTurn("hi");
+        yield* harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.type === "command_execution",
+        );
+        yield* turn.interrupt({ requestRuntimeRestart: stop });
+        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        gate.release("after");
+        assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+        gate.release("end");
+      }).pipe(heldBack(true)),
+  );
+
   it.effect("declines a background child's command when its call names it only after Stop", () =>
     Effect.gen(function* () {
       const gate = makeProviderReplayGate(["window", "end"]);

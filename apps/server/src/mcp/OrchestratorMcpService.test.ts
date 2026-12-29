@@ -3297,6 +3297,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const altInstanceId = ProviderInstanceId.make("codex-alt");
         const driver = ProviderDriverKind.make("codex");
         const cwd = yield* checkpointWorkspace("mcp-create-retry");
+        let plansOnly = false;
         const providers = [
           providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
           providerSnapshot({ instanceId: altInstanceId, driver, model: "gpt-5.5" }),
@@ -3395,6 +3396,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           assert.equal(before.messages.length, 1);
           const emptyRequest = { ...request, clientRequestId: "empty" };
           const empty = yield* service.createThreads(scope, emptyRequest);
+          plansOnly = true;
+          const refusedBrief = yield* service
+            .createThreads(scope, { ...withPrompt, clientRequestId: "empty" })
+            .pipe(Effect.flip);
+          plansOnly = false;
+          assert.equal(refusedBrief.message, "This model only plans.");
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(empty.threads[0]!.threadId)).runs.length,
+            0,
+          );
           const raised = yield* service.createThreads(scope, {
             ...request,
             clientRequestId: "raised",
@@ -3525,7 +3536,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const untouched = yield* orchestrator.getThreadProjection(empty.threads[0]!.threadId);
           assert.equal(untouched.messages.length, 0);
           assert.equal(untouched.runs.length, 0);
-        }).pipe(Effect.provide(layerTest));
+        }).pipe(
+          Effect.provide(layerTest),
+          Effect.provideService(AgentRules, {
+            gameRuleEnabled: Effect.succeed(false),
+            refuseCommand: () => Effect.succeed(null),
+            refuseLaunch: () => Effect.sync(() => (plansOnly ? "This model only plans." : null)),
+          }),
+        );
       }),
   );
 

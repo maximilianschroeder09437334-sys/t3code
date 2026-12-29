@@ -78,7 +78,7 @@ const decodeInlineConfig = Schema.decodeOption(fromLenientJson(Schema.Unknown));
  * Matches OpenCode's "bash" permission without being the user's own `bash` entry, which would lose
  * its denies to ours: the last matching rule wins and one key holds one value.
  */
-export const COMMAND_CHECK_PERMISSION = "bas?";
+const COMMAND_CHECK_PERMISSION = "bas?";
 
 /**
  * Makes the commands of OpenCode's own subagents ask too. A subagent starts with its parent's

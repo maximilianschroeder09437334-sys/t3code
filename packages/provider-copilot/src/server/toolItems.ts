@@ -4,6 +4,8 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import type { CopilotEventOf, CopilotTodo } from "./sdk.ts";
 
@@ -26,6 +28,8 @@ const WEB_TOOLS = new Set(["web_fetch", "web_search"]);
 const HIDDEN_TOOLS = new Set(["ask_user", "exit_plan_mode", "report_intent", "task_complete"]);
 const PLAN_FILE = /[\\/]session-state[\\/][^\\/]+[\\/]plan\.md$/u;
 
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
 const isShellTool = (toolName: string) => SHELL_TOOLS.has(toolName);
 
 const record = (value: unknown): Readonly<Record<string, unknown>> =>
@@ -35,6 +39,12 @@ const record = (value: unknown): Readonly<Record<string, unknown>> =>
 
 const nonBlank = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+
+/** The shell command a tool call is about to run; older runtimes send its arguments as JSON text. */
+export const copilotShellCommand = (toolArgs: unknown): string | undefined => {
+  const args = typeof toolArgs === "string" ? Option.getOrNull(decodeJson(toolArgs)) : toolArgs;
+  return nonBlank(record(args).command);
+};
 
 /** Copilot keeps its todo list in a session database, which T3 shows as a task list instead. */
 const isTodoQuery = (start: ToolStart) =>

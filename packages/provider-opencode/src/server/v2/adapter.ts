@@ -1239,7 +1239,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     };
 
     /** Whether a Stop covers this session. Background children outlive their turn's own interrupt. */
-    const isStopping = (state: ThreadState, sessionId: string) => {
+    const isStopping = (state: ThreadState, sessionId: string, background = false) => {
       // Announced children have no call yet; their parent comes from the announcement.
       for (let id: string | undefined = sessionId; id !== undefined;) {
         if (unconfirmedStops.has(id)) return true;
@@ -1254,6 +1254,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         if (current.stopping > 0 || current.active?.stoppedJobs !== undefined) return true;
       }
       return (
+        !background &&
         rootOf(state).active?.interrupted === true &&
         !callsAbove(sessionId).some((call) => call.background)
       );
@@ -5206,11 +5207,26 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const settleLost = Effect.fnUntraced(function* (state: ThreadState, ending?: ActiveTurn) {
         const roster = state.providerThread.pendingBackgroundTasks ?? [];
         const lost = new Set<string>();
+        const stoppedParents = new Set<string>();
         for (const call of runningCalls(state)) {
           // The ending turn settles its own foreground calls.
           if (!call.background && call.turn === ending) continue;
           const child = call.child?.sessionId;
           if (child === undefined || !(child in active)) {
+            // Settling drops the call, the Stop's only way to a child it has not named yet.
+            const parentId = call.state.sessionId;
+            if (child === undefined && isStopping(call.state, parentId, call.background)) {
+              // All unnamed calls of this parent share the same announcements.
+              if (!stoppedParents.has(parentId)) {
+                stoppedParents.add(parentId);
+                const unnamed = childrenOf(call);
+                for (const id of unnamed) if (id in active) busy.add(id);
+                yield* Effect.forEach(unnamed, (id) => stopChild(call.state, id), {
+                  concurrency: "unbounded",
+                  discard: true,
+                });
+              }
+            }
             lost.add(call.nativeId);
             yield* settleCall(call, "interrupted", LOST_BACKGROUND);
           }
