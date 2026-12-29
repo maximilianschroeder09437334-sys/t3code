@@ -252,6 +252,7 @@ import {
   decideGuestShareCommand,
   type GuestShareCommand,
 } from "./GuestShareDecider.ts";
+import { isAgentWritten } from "./agentRuleMessages.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
@@ -16326,6 +16327,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: withoutGuestAttribution({
         ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
+        ...(isAgentWritten(queuedMessage) === (command.editedBy === "agent")
+          ? {}
+          : { textBy: command.editedBy ?? ("user" as const) }),
         text: command.text,
         ...editedAttachments,
         ...(command.context ? { context: command.context } : {}),

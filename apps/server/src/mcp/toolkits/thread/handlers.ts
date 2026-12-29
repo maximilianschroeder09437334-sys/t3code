@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -31,6 +32,7 @@ import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedT
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import { refuseAgentMessage } from "../../../orchestration-v2/agentRuleMessages.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -513,6 +515,22 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           case "edit": {
             const text = yield* required(input.text, "text");
             const { threads, projection } = yield* readThread(input.threadId);
+            const { runs } = yield* threads
+              .getThreadRecords(projection.thread.id, ["runs"], { runIds: [runId] })
+              .pipe(Effect.mapError(dispatchFailure));
+            const selection = runs[0]?.modelSelection ?? projection.thread.modelSelection;
+            const refusal = yield* refuseAgentMessage({
+              rules: yield* AgentRules,
+              target: { instanceId: selection.instanceId, model: selection.model },
+              text,
+              threadId: projection.thread.id,
+              getThreadRecords: threads.getThreadRecords,
+            });
+            if (refusal !== null)
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: refusal,
+              });
             // An agent must not turn a person's queued message into a provider sign-out.
             const command = yield* ThreadMessageIntake.withQueuedAttachmentsOnSignOutText({
               type: "queued-run.edit",
@@ -520,6 +538,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               threadId: projection.thread.id,
               runId,
               text,
+              editedBy: "agent",
             }).pipe(
               Effect.mapError((error) =>
                 error._tag === "EnvironmentAuthorizationError"

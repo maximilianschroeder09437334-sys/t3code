@@ -61,9 +61,9 @@ const decodeWatchState = Schema.decodeUnknownOption(Schema.fromJsonString(WatchS
 const PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun"];
 const MANAGER_VALUE_FLAGS = ["-C", "--prefix", "--dir", "--cwd", "--filter", "-F", "--workspace"];
 const PYTHON = /^(python[\d.]*w?|py)$/;
-/** Programs that only run the program named after them, and the values of their own options. */
+/** Words and programs that only lead to the program named after them, and values of their options. */
 const WRAPPER =
-  /^(python[\d.]*w?|py|node|npx|bunx|bash|sh|powershell|pwsh|cmd|nohup|time|timeout|exec|start|env|call|quiet|bypass|hidden|\d+(\.\d+)?[smhd]?)$/;
+  /^(!|if|then|elif|elseif|else|while|until|do|python[\d.]*w?|py|node|npx|bunx|bash|sh|powershell|pwsh|cmd|nohup|time|timeout|exec|start|env|call|quiet|bypass|hidden|\d+(\.\d+)?[smhd]?)$/;
 /** `cmd /c`, which Git Bash also takes as `cmd //c`. */
 const CMD_OPTION = /^\/{1,2}[a-z]$/i;
 
@@ -173,26 +173,36 @@ const withoutQuotedText = (command: string) =>
       const before = whole.slice(Math.max(0, at - SHELL_LOOKBACK), at);
       if (COMMAND_OPTION.test(before.slice(-20)) && runsInShell(before)) return all;
       // A shell still fills in `$(…)` between double quotes, never between single ones.
-      return all.replace(all.startsWith("'") ? /[;|&\n]|\$\(/g : /[;|&\n]|\\\$\(/g, " ");
+      return all.replace(all.startsWith("'") ? /[;|&\n{]|\$\(/g : /[;|&\n{]|\\\$\(/g, " ");
     },
   );
+
+/** The `{` of a block, as in `if ($ok) { npm test }`. The one of `${name}` or `x{a,b}` is none. */
+const SEPARATOR = /&&|\|\||[;|\n]|\$\(|(?<![^\s)&%])\{/;
+/** PowerShell keeps a program's output with `$x = program …`. A quoted value is only text. */
+const POWERSHELL_ASSIGNMENT = /^[\s(]*\$[\w:]+\s*\+?=\s*/;
+const QUOTED_VALUE = /^[\s(@]*['"]/;
+/** `NAME='some words'` in front of a program, or alone. */
+const SHELL_ASSIGNMENTS = /^[\s(]*(?:\w+=(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\s'"])*(?:\s+|$))+/;
+
+function programWords(part: string): ReadonlyArray<string> {
+  const assignment = POWERSHELL_ASSIGNMENT.exec(part);
+  const rest = assignment === null ? part : part.slice(assignment[0].length);
+  if (assignment !== null && QUOTED_VALUE.test(rest)) return [];
+  return rest
+    .replace(SHELL_ASSIGNMENTS, "")
+    .replace(/\$\{(\w+)\}/g, "$$$1")
+    .replace(/["'`(){}]/g, " ")
+    .trim()
+    .split(/\s+/, MAX_WORDS);
+}
 
 /** Whether a shell command starts tests, builds, installs, dev servers or video work. */
 export const isHeavyCommand = (command: string, rule: GameRule): boolean =>
   command.length <= MAX_COMMAND_LENGTH &&
   withoutQuotedText(command)
-    .split(/&&|\|\||[;|\n]|\$\(/)
-    .some((part) =>
-      startsWork(
-        part
-          .replace(/["'`(){}]/g, " ")
-          .trim()
-          // PowerShell keeps a program's output with `$x = program …`.
-          .replace(/^\$[\w:]+\s*\+?=\s*/, "")
-          .split(/\s+/, MAX_WORDS),
-        rule,
-      ),
-    );
+    .split(SEPARATOR)
+    .some((part) => startsWork(programWords(part), rule));
 
 /** The game one of the two state files reports, or null when none does or the sign is old. */
 export function runningGame(

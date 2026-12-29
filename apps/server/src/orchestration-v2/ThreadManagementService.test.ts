@@ -36,6 +36,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
+import { isAgentWritten } from "./agentRuleMessages.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -368,6 +369,37 @@ it.effect("sendToThread refuses an agent's message the agent rules keep from the
 
     const planning = yield* startThread("planning", `${line}: plan it`);
     expect((yield* send(planning, "and part two", agent))._tag).toBe("Success");
+
+    // Whoever rewrites a queued message is its author from then on.
+    const person = { createdBy: "user", creationSource: "web" } as const;
+    for (const [sender, text] of [
+      [agent, `${line}: plan it`],
+      [person, "my own question"],
+    ] as const) {
+      const sent = yield* send(plain, text, sender, "queue");
+      const messageId = MessageId.make(`${plain}:send:${sends}`);
+      expect(sent._tag).toBe("Success");
+      const queued = (yield* orchestrator.getThreadProjection(plain)).runs.find(
+        (run) => run.userMessageId === messageId,
+      )!;
+      for (const editedBy of ["user", "agent", "user"] as const) {
+        sends += 1;
+        yield* threads.dispatch({
+          type: "queued-run.edit",
+          commandId: CommandId.make(`${plain}:edit:${sends}`),
+          threadId: plain,
+          runId: queued.id,
+          text: `rewritten by ${editedBy}`,
+          ...(editedBy === "agent" ? { editedBy } : {}),
+        });
+        const message = (yield* orchestrator.getThreadProjection(plain)).messages.find(
+          (candidate) => candidate.id === messageId,
+        )!;
+        expect(message.text).toBe(`rewritten by ${editedBy}`);
+        expect(message.createdBy).toBe(sender.createdBy);
+        expect(isAgentWritten(message)).toBe(editedBy === "agent");
+      }
+    }
   }).pipe(Effect.provide(layer));
 });
 

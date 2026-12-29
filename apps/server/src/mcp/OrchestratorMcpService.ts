@@ -122,6 +122,7 @@ import {
   monitorUpdateRunIds,
 } from "@t3tools/provider-core/server/subagentProjection";
 import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
+import { refuseAgentMessage } from "../orchestration-v2/agentRuleMessages.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
@@ -2112,6 +2113,31 @@ const make = Effect.gen(function* () {
     if (refusal !== null) return yield* failure("invalid_request", refusal);
   });
 
+  /** A schedule's prompt goes to its thread's model, or to its own when a run starts a thread. */
+  const refuseSchedule = Effect.fn("OrchestratorMcpService.refuseSchedule")(function* (
+    task: Pick<ScheduledTaskUpsertInput, "modelSelection" | "prompt" | "threadId">,
+  ) {
+    const threadId = task.threadId ?? undefined;
+    const bound =
+      threadId === undefined
+        ? null
+        : yield* threadManagement.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    const { instanceId, model } = bound?.modelSelection ?? task.modelSelection;
+    const refusal = yield* refuseAgentMessage({
+      rules: agentRules,
+      target: {
+        instanceId,
+        driver: (yield* loadProviders).find((candidate) => candidate.instanceId === instanceId)
+          ?.driver,
+        model,
+      },
+      text: task.prompt,
+      threadId,
+      getThreadRecords: threadManagement.getThreadRecords,
+    });
+    if (refusal !== null) return yield* failure("invalid_request", refusal);
+  });
+
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
     parent.thread.worktreePath
@@ -3137,6 +3163,7 @@ const make = Effect.gen(function* () {
         const replayed = tasks.find((candidate) => candidate.id === replayedId);
         if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
       }
+      yield* refuseSchedule(upsertInput);
       const { task } = yield* scheduledTasks
         .upsert(upsertInput)
         .pipe(
@@ -3242,6 +3269,8 @@ const make = Effect.gen(function* () {
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
         };
+        if (input.prompt !== undefined || threadId !== existing.threadId)
+          yield* refuseSchedule(upsertInput);
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)
           .pipe(

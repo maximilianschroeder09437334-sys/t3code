@@ -1,13 +1,29 @@
 import type { OrchestrationV2ConversationMessage, ThreadId } from "@t3tools/contracts";
 import type { AgentLaunch, AgentRules } from "@t3tools/provider-core/server/AgentRules";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
 
-/** An agent wrote this message: not a person, and not T3's own notice, result or continuation. */
+/**
+ * An agent wrote this text: not a person, and not T3's own notice, result or continuation. A
+ * schedule keeps its creator when a person rewrites its prompt, so its runs say nothing about
+ * the author; the agent that writes a prompt is asked when it saves the schedule.
+ */
 export const isAgentWritten = (
-  message: Pick<OrchestrationV2ConversationMessage, "createdBy" | "creationSource">,
-) => message.createdBy === "agent" && message.creationSource === "mcp";
+  message: Pick<
+    OrchestrationV2ConversationMessage,
+    "createdBy" | "creationSource" | "scheduledTaskId" | "textBy"
+  >,
+) =>
+  message.textBy === undefined
+    ? message.createdBy === "agent" &&
+      message.creationSource === "mcp" &&
+      message.scheduledTaskId === undefined
+    : message.textBy === "agent";
+
+const THREAD_READ_DEADLINE = Duration.seconds(2);
 
 /**
  * Why the agent rules keep this text from a thread's model, or null. The thread's first message
@@ -39,6 +55,14 @@ export const refuseAgentMessage = Effect.fn("refuseAgentMessage")(function* <E>(
     });
     return yield* refuse([input.text, ...messages.map((message) => message.text)]);
   }).pipe(
+    // Detached: a stuck read may not be interruptible, so the deadline waits on the join alone.
+    Effect.forkDetach,
+    Effect.flatMap((read) =>
+      Fiber.join(read).pipe(
+        Effect.timeout(THREAD_READ_DEADLINE),
+        Effect.onError(() => Effect.forkDetach(Fiber.interrupt(read))),
+      ),
+    ),
     Effect.catch((cause) =>
       Effect.logWarning("Agent rule check could not read the thread; the message is sent.", {
         threadId,

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as Effect from "effect/Effect";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -58,5 +59,35 @@ it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
     );
     expect((yield* schedules.list()).tasks).toEqual([]);
     expect(result._tag).toBe("Failure");
+  }).pipe(Effect.provide(layerCore)),
+);
+
+it.effect("asks the agent rules when an agent writes a schedule, not when it renames one", () =>
+  Effect.gen(function* () {
+    const { schedules, id } = yield* fixture;
+    const asked: Array<ReadonlyArray<string | undefined>> = [];
+    yield* Effect.gen(function* () {
+      const mcp = yield* Mcp.OrchestratorMcpService;
+      const update = (input: { readonly title?: string; readonly prompt?: string }) =>
+        Effect.result(mcp.updateScheduledTask(client, { scheduledTaskId: id, ...input }));
+      expect((yield* update({ title: "New name" }))._tag).toBe("Success");
+      expect(asked).toEqual([]);
+      const refused = yield* update({ prompt: "Build it" });
+      expect(refused._tag === "Failure" && refused.failure.message).toBe("add the line");
+      expect((yield* schedules.list()).tasks[0]?.prompt).toBe("Review");
+      expect((yield* update({ prompt: "PLANS ONLY: think" }))._tag).toBe("Success");
+      expect(asked).toEqual([["Build it"], ["PLANS ONLY: think"]]);
+    }).pipe(
+      Effect.provide(Mcp.layer),
+      Effect.provideService(AgentRules, {
+        gameRuleEnabled: Effect.succeed(false),
+        refuseCommand: () => Effect.succeed(null),
+        refuseLaunch: ({ texts }) =>
+          Effect.sync(() => {
+            asked.push(texts);
+            return texts.some((text) => text?.includes("PLANS ONLY")) ? null : "add the line";
+          }),
+      }),
+    );
   }).pipe(Effect.provide(layerCore)),
 );
