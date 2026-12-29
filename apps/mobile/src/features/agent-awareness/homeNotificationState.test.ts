@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -12,7 +13,11 @@ type ThreadOverrides = Omit<
   Partial<EnvironmentThreadShell>,
   "latestRun" | "pendingBackgroundTasks"
 > & {
-  readonly latestRun?: { readonly runId: string; readonly status: string } | null;
+  readonly latestRun?: {
+    readonly runId: string;
+    readonly status: string;
+    readonly completedAt?: string;
+  } | null;
   readonly pendingBackgroundTasks?: ReadonlyArray<unknown>;
 };
 
@@ -142,6 +147,31 @@ it("adopts the initial card quietly and remembers it while an approval covers it
   const restarted = createHomeNotificationTracker(storage);
   expect(restarted([approval], 0)).toHaveLength(0);
   expect(restarted([question], 0)).toHaveLength(0);
+});
+
+it.each(requests)("applies Home snooze and read rules to %s", (kind, key) => {
+  const approval = kind === "approval" || kind === "handoff";
+  const guest = kind === "guest";
+  const question = kind === "question" || kind === "second";
+  const at = (ms: number) => new Date(ms).toISOString();
+  const card: ThreadOverrides = {
+    homeNeedsYou: true,
+    homeAskKey: key,
+    hasPendingUserInput: question,
+    pendingUserInputAt: question ? at(200) : null,
+    hasPendingApprovals: approval,
+    pendingGuestMessageCount: guest ? 1 : 0,
+    snoozedAt: at(100),
+    snoozedUntil: at(1000),
+    latestRun: { runId: "run-1", status: "completed", completedAt: at(200) },
+  };
+  const alerts = (extra: ThreadOverrides) =>
+    classifyHomeThreadNotification(thread({ ...card, ...extra }), 400) !== null;
+  expect(alerts({})).toBe(kind !== "report");
+  expect(alerts({ snoozedUntil: AUTO_SNOOZE_UNTIL })).toBe(true);
+  expect(alerts({ snoozedAt: at(300) })).toBe(approval || guest);
+  expect(alerts({ homeAskReadKey: key })).toBe(false);
+  expect(alerts({ snoozedUntil: at(350) })).toBe(true);
 });
 
 describe("classifyHomeThreadNotification", () => {

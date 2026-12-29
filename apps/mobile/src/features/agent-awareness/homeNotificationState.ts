@@ -1,5 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { surveyRootRequestId } from "@t3tools/client-runtime/state/pending-user-input";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { workflowInlinePlain } from "@t3tools/client-runtime/workflows";
 
 export type HomeNotificationEvent = {
@@ -156,7 +157,8 @@ export function classifyHomeThreadNotification(
     thread.lineage.sideChat === true
   )
     return null;
-  if (thread.snoozedUntil != null && Date.parse(thread.snoozedUntil) > now) return null;
+  if (thread.snoozedUntil != null && effectiveSnoozed(thread, { now: new Date(now).toISOString() }))
+    return null;
   // An ask marked as read stays quiet until the thread posts a new one.
   if (thread.homeAskKey != null && thread.homeAskReadKey === thread.homeAskKey) return null;
   const requestId = requestFromAskKey(thread.homeAskKey);
