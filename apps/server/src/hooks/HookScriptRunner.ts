@@ -66,6 +66,7 @@ export class HookScriptRunner extends Context.Service<
     readonly run: (input: {
       readonly script: string;
       readonly input: unknown;
+      readonly timeoutMs?: number;
     }) => Effect.Effect<Schema.Json, HookScriptRunnerError>;
   }
 >()("t3/hooks/HookScriptRunner") {}
@@ -74,6 +75,7 @@ const make = Effect.sync(() => {
   const run: HookScriptRunner["Service"]["run"] = Effect.fn("HookScriptRunner.run")(function* ({
     script,
     input,
+    timeoutMs = HOOK_TIMEOUT_MS,
   }) {
     if (Buffer.byteLength(script, "utf8") > MAX_HOOK_SCRIPT_BYTES) {
       return yield* new HookScriptRunnerError({ reason: "invalid-input" });
@@ -145,7 +147,7 @@ const make = Effect.sync(() => {
           : new HookScriptRunnerError({ reason: "failed", cause }),
     }).pipe(
       Effect.timeoutOrElse({
-        duration: HOOK_TIMEOUT_MS,
+        duration: timeoutMs,
         orElse: () => Effect.fail(new HookScriptRunnerError({ reason: "timed-out" })),
       }),
     );

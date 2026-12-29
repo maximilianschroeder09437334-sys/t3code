@@ -25,6 +25,11 @@ import * as Semaphore from "effect/Semaphore";
 import * as ServerConfig from "../config.ts";
 import * as HookScriptRunner from "./HookScriptRunner.ts";
 
+/** A busy computer can need more than the normal limit just to start the script's process. */
+const TURN_END_RETRY_TIMEOUT_MS = 20_000;
+/** A symbol, so that no value returned by a script can pass as a skipped check. */
+const SKIPPED_CHECK = Symbol("skipped hook check");
+
 /** Older mobile clients use a closed event enum; do not send events they cannot decode. */
 export function hooksVisibleToClient(
   hooks: readonly HookDefinition[],
@@ -320,6 +325,7 @@ const make = Effect.gen(function* () {
       let enforcement: "managed-worktree" | undefined;
       let action: "install-staged-files" | undefined;
       let continueWork = false;
+      let skippedCheck = false;
       let recovery: HookDecision["recovery"];
       for (const hook of hooks) {
         if (hook.status !== "active" || !hook.enabled || hook.event !== input.event) continue;
@@ -337,9 +343,25 @@ const make = Effect.gen(function* () {
             ],
           };
         }
-        const output = yield* scriptRunner
-          .run({ script: hook.script, input: { event: input.event, payload: input.payload } })
-          .pipe(Effect.orElseSucceed(() => null));
+        const request = {
+          script: hook.script,
+          input: { event: input.event, payload: input.payload },
+        };
+        const isSlowTurnEnd = (error: HookScriptRunner.HookScriptRunnerError) =>
+          input.event === "turn_end" && error.reason === "timed-out";
+        const output = yield* scriptRunner.run(request).pipe(
+          Effect.catchIf(isSlowTurnEnd, () =>
+            scriptRunner.run({ ...request, timeoutMs: TURN_END_RETRY_TIMEOUT_MS }),
+          ),
+          Effect.catchIf(isSlowTurnEnd, () => Effect.succeed(SKIPPED_CHECK)),
+          Effect.orElseSucceed(() => null),
+        );
+        if (output === SKIPPED_CHECK) {
+          // The turn's work is already done, so a slow check must not mark it as failed.
+          skippedCheck = true;
+          messages.push(`The check "${hook.name}" took too long and was skipped.`);
+          continue;
+        }
         if (output === null) {
           return {
             allowed: false,
@@ -402,8 +424,9 @@ const make = Effect.gen(function* () {
         allowed: true,
         messages,
         ...(enforcement === undefined ? {} : { enforcement }),
-        ...(action === undefined ? {} : { action }),
-        ...(continueWork ? { continueWork: true } : {}),
+        // A skipped check might have blocked these, so neither may happen without it.
+        ...(action === undefined || skippedCheck ? {} : { action }),
+        ...(continueWork && !skippedCheck ? { continueWork: true } : {}),
         ...(recovery === undefined ? {} : { recovery }),
       };
     },

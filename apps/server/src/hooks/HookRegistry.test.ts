@@ -339,6 +339,30 @@ describe("HookRegistry", () => {
       }),
     );
 
+    it.effect("does not accept a script result that names itself skipped", () =>
+      Effect.gen(function* () {
+        const registry = yield* HookRegistry.HookRegistry;
+        const projectId = ProjectId.make("hook-project-skipped");
+        const draft = yield* registry.createDraft({
+          projectId,
+          name: "Fake skip",
+          event: "before_file_write",
+          script: 'return "skipped";',
+        });
+        yield* registry.approve({
+          projectId,
+          hookId: draft.id,
+          reviewedSha256: draft.scriptSha256,
+        });
+        const result = yield* registry.runEvent({
+          projectId,
+          event: "before_file_write",
+          payload: {},
+        });
+        expect(result.allowed).toBe(false);
+      }),
+    );
+
     it.effect("fails closed on invalid script decisions", () =>
       Effect.gen(function* () {
         const registry = yield* HookRegistry.HookRegistry;
@@ -523,4 +547,123 @@ describe("HookRegistry", () => {
       }),
     );
   });
+});
+
+describe("slow hook starts", () => {
+  type RunInput = Parameters<HookScriptRunner.HookScriptRunner["Service"]["run"]>[0];
+  const setup = Effect.fn("setupSlowHook")(function* (
+    event: "turn_end" | "before_file_write",
+    outcomes: ReadonlyArray<
+      HookScriptRunner.HookScriptRunnerError["reason"] | Record<string, string | boolean>
+    >,
+    hookCount = 1,
+  ) {
+    const calls: Array<RunInput> = [];
+    const runner = Layer.succeed(
+      HookScriptRunner.HookScriptRunner,
+      HookScriptRunner.HookScriptRunner.of({
+        run: (input) =>
+          Effect.suspend(() => {
+            const outcome = outcomes[calls.length] ?? { decision: "allow" };
+            calls.push(input);
+            return typeof outcome === "string"
+              ? Effect.fail(new HookScriptRunner.HookScriptRunnerError({ reason: outcome }))
+              : Effect.succeed(outcome);
+          }),
+      }),
+    );
+    const layer = HookRegistry.layer.pipe(
+      Layer.provide(runner),
+      Layer.provideMerge(
+        ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-hooks-slow-" }),
+      ),
+      Layer.provideMerge(NodeServices.layer),
+    );
+    const result = yield* Effect.gen(function* () {
+      const registry = yield* HookRegistry.HookRegistry;
+      const projectId = ProjectId.make("slow-hook");
+      for (let index = 0; index < hookCount; index += 1) {
+        const draft = yield* registry.createDraft({
+          projectId,
+          name: `Report format ${index + 1}`,
+          event,
+          script: 'return { decision: "allow" };',
+        });
+        yield* registry.approve({
+          projectId,
+          hookId: draft.id,
+          reviewedSha256: draft.scriptSha256,
+        });
+      }
+      return yield* registry.runEvent({ projectId, event, payload: {} });
+    }).pipe(Effect.provide(layer));
+    return { result, calls };
+  });
+
+  it.effect("tries a timed-out turn-end check once more with a longer limit", () =>
+    Effect.gen(function* () {
+      const { result, calls } = yield* setup("turn_end", [
+        "timed-out",
+        { decision: "block", message: "Fix the report." },
+      ]);
+      expect(calls.map((call) => call.timeoutMs)).toEqual([undefined, 20_000]);
+      expect(result).toEqual({ allowed: false, messages: ["Fix the report."] });
+    }),
+  );
+
+  it.effect("keeps a finished turn when its check times out twice", () =>
+    Effect.gen(function* () {
+      const { result, calls } = yield* setup("turn_end", ["timed-out", "timed-out"]);
+      expect(calls).toHaveLength(2);
+      expect(result).toEqual({
+        allowed: true,
+        messages: ['The check "Report format 1" took too long and was skipped.'],
+      });
+    }),
+  );
+
+  it.effect("installs and continues nothing after a skipped turn-end check", () =>
+    Effect.gen(function* () {
+      const { result } = yield* setup(
+        "turn_end",
+        [
+          { decision: "allow", action: "install-staged-files", continueWork: true },
+          "timed-out",
+          "timed-out",
+        ],
+        2,
+      );
+      expect(result.allowed).toBe(true);
+      expect(result.action).toBeUndefined();
+      expect(result.continueWork).toBeUndefined();
+    }),
+  );
+
+  it.effect("lets a later check still block after an earlier one was skipped", () =>
+    Effect.gen(function* () {
+      const { result } = yield* setup(
+        "turn_end",
+        ["timed-out", "timed-out", { decision: "block", message: "Stop." }],
+        2,
+      );
+      expect(result.allowed).toBe(false);
+      expect(result.messages.at(-1)).toBe("Stop.");
+    }),
+  );
+
+  it.effect("blocks a turn whose check breaks instead of running slowly", () =>
+    Effect.gen(function* () {
+      const { result, calls } = yield* setup("turn_end", ["failed"]);
+      expect(calls).toHaveLength(1);
+      expect(result.allowed).toBe(false);
+    }),
+  );
+
+  it.effect("blocks other events at the first timeout", () =>
+    Effect.gen(function* () {
+      const { result, calls } = yield* setup("before_file_write", ["timed-out"]);
+      expect(calls).toHaveLength(1);
+      expect(result.allowed).toBe(false);
+    }),
+  );
 });

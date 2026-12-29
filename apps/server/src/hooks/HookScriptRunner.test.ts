@@ -69,6 +69,18 @@ describe("HookScriptRunner", () => {
         }),
       );
 
+      it.effect("uses the caller's longer execution limit", () =>
+        Effect.gen(function* () {
+          const runner = yield* HookScriptRunner.HookScriptRunner;
+          const result = yield* runner.run({
+            script: "await new Promise((done) => setTimeout(done, 5_500)); return true;",
+            input: {},
+            timeoutMs: 20_000,
+          });
+          expect(result).toBe(true);
+        }),
+      );
+
       it.effect("rejects oversized scripts before spawning", () =>
         Effect.gen(function* () {
           const runner = yield* HookScriptRunner.HookScriptRunner;
