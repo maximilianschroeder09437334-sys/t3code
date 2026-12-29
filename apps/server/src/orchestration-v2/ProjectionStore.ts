@@ -7573,11 +7573,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
                   )
                 )
-                -- A subagent of a settled, archived or deleted parent is abandoned work.
+                -- A subagent of a settled, archived or deleted parent is abandoned work. After a
+                -- takeover the parent is its current owner.
                 AND NOT EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_threads parent
                   WHERE json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
-                    AND parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
+                    AND parent.thread_id = COALESCE(
+                      json_extract(t.payload_json, '$.ownership.ownerThreadId'),
+                      json_extract(t.payload_json, '$.lineage.parentThreadId')
+                    )
                     AND (
                       json_extract(parent.payload_json, '$.settledOverride') = 'settled'
                       OR json_extract(parent.payload_json, '$.archivedAt') IS NOT NULL

@@ -11568,6 +11568,48 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ),
         );
       }
+      // A moved subagent is abandoned with its current owner, not with its creator.
+      const parents = { creator: "thread:limit-shell:creator", owner: "thread:limit-shell:owner" };
+      for (const id of Object.values(parents)) {
+        yield* store.apply({
+          id: EventId.make(`event:${id}:created`),
+          type: "thread.created",
+          threadId: ThreadId.make(id),
+          occurredAt: now,
+          payload: { ...limitThread, id: ThreadId.make(id) },
+        });
+      }
+      const settleParent = (id: string, settledOverride: "settled" | null) =>
+        sql`UPDATE orchestration_v2_projection_threads
+          SET payload_json = json_set(payload_json, '$.settledOverride', ${settledOverride})
+          WHERE thread_id = ${id}`;
+      const resumes = store
+        .getLimitRecoveryCandidates({ now, autoResume: true, snooze: false })
+        .pipe(Effect.map((candidates) => candidates.some((row) => row.id === threadId)));
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json,
+          '$.lineage.relationshipToParent', 'subagent',
+          '$.lineage.parentThreadId', ${parents.creator})
+        WHERE thread_id = ${threadId}`;
+      assert.isTrue(yield* resumes);
+      yield* settleParent(parents.creator, "settled");
+      assert.isFalse(yield* resumes, "a subagent that never moved goes with its settled creator");
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.ownership', json(${encodeUnknownJsonString({
+          ownerThreadId: parents.owner,
+          transferId: "transfer:limit-shell",
+          anchorTaskId: "node:limit-shell:anchor",
+          at: DateTime.formatIso(now),
+        })}))
+        WHERE thread_id = ${threadId}`;
+      assert.isTrue(yield* resumes, "its new owner is open");
+      yield* settleParent(parents.creator, null);
+      yield* settleParent(parents.owner, "settled");
+      assert.isFalse(yield* resumes, "its new owner is settled");
+      yield* sql`DELETE FROM orchestration_v2_projection_threads
+        WHERE thread_id IN ${sql.in(Object.values(parents))}`;
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
       yield* sql`UPDATE orchestration_v2_projection_threads
         SET payload_json = json_set(payload_json, '$.settledOverride', 'settled')
         WHERE thread_id = ${threadId}`;
