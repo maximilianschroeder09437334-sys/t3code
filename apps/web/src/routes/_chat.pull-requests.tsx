@@ -7,6 +7,7 @@ import {
   boundPullRequestFilterText,
   type PullRequestListSort,
 } from "../components/pullRequest/pullRequestListPreferences";
+import { gitHubPlaceKeys } from "../components/pullRequest/gitHubPlace";
 import { SORT_OPTIONS } from "../components/pullRequest/pullRequestListOptions";
 import { type PullRequestsSearch } from "../components/pullRequest/usePullRequestListView";
 import { PullRequestsPage } from "../components/pullRequest/PullRequestsPage";
@@ -85,6 +86,7 @@ export const Route = createFileRoute("/_chat/pull-requests")({
         ? boundPullRequestFilterText(raw.author.trim()) || undefined
         : undefined,
     labels: pullRequestSearchLabels(raw.labels),
+    ...gitHubPlaceKeys(raw),
   }),
   component: PullRequestsPage,
 });

@@ -1,308 +1,752 @@
-import { T, Var, useGT } from "gt-react";
-import { PullRequestGlyph } from "./pullRequestIcons";
-import { useAtomValue, useAtomRefresh } from "@effect/atom-react";
-import { Link } from "@tanstack/react-router";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
+  filterGitHubRows,
   gitHubNextStep,
   gitHubProjects,
-  filterGitHubRows,
-  type GitHubStep as Step,
+  type GitHubRow,
+  type GitHubStep,
 } from "@t3tools/client-runtime/state/source-control";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
   BookMarkedIcon,
-  ChevronRightIcon,
-  FileIcon,
-  FolderIcon,
-  GitBranchIcon,
-  GitCommitHorizontalIcon,
-  RefreshCwIcon,
+  ChevronDownIcon,
+  FolderTreeIcon,
+  SearchXIcon,
+  ServerIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { Fragment, lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
 import { isElectron } from "~/env";
+import { useRenderedAppearance } from "~/hooks/useTheme";
+import { cn } from "~/lib/utils";
 import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { sourceControlEnvironment } from "~/state/sourceControl";
+import { textDirection } from "~/textDirection";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
+import { PierreEntryIcon } from "../chat/PierreEntryIcon";
+import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
+import { RelativeTime } from "../RelativeTime";
+import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import { MiddleTruncate } from "../ui/middle-truncate";
+import { RefreshIcon } from "../ui/refresh-icon";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SidebarInset } from "../ui/sidebar";
+import {
+  WorkspaceBreadcrumb,
+  WorkspaceBreadcrumbItem,
+  WorkspaceBreadcrumbSeparator,
+} from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { SidebarInset } from "../ui/sidebar";
+import { GitHubProjectsMenu } from "./GitHubProjectsMenu";
+import { gitHubPlaceSteps, gitHubStepsPlace } from "./gitHubPlace";
+import {
+  gitHubFileChange,
+  gitHubRepositoryName,
+  gitHubRepositoryOwner,
+  splitGitHubPath,
+} from "./gitHubRows";
+import { PullRequestCompactFilterMenu } from "./PullRequestCompactFilterMenu";
+import { GhostBar } from "./PullRequestGhosts";
+import { PullRequestSearchInput } from "./PullRequestListFilters";
 import { readPullRequestListPreferences } from "./pullRequestListPreferences";
+import { PULL_REQUEST_PAGE_ROW_CLASS, PULL_REQUEST_ROW_CLASS } from "./PullRequestListRow";
+import { PullRequestDiffStat } from "./pullRequestPresentation";
+import { PullRequestsUnavailableState } from "./PullRequestsUnavailableState";
+import type { PullRequestsSearch } from "./usePullRequestListView";
 
-const action =
-  "inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-muted disabled:opacity-40";
-const control = "min-w-0 rounded-md border bg-background px-2.5 py-1.5 text-sm";
+const GitHubDiff = lazy(() => import("./GitHubDiff"));
+
+type PlaceSearch = (steps: ReadonlyArray<GitHubStep>) => PullRequestsSearch;
+
+const ROW_CLASS = cn(
+  PULL_REQUEST_ROW_CLASS,
+  PULL_REQUEST_PAGE_ROW_CLASS,
+  "gap-3 text-sm hover:bg-accent/60",
+);
+const STATIC_ROW_CLASS = cn(PULL_REQUEST_ROW_CLASS, "min-w-0 gap-3 px-3 py-2.5 text-sm");
+const META_CLASS = "text-xs text-muted-foreground";
+const BRANCH_MAX = 1024;
 
 export function GitHubBrowser() {
   const gt = useGT();
+  const search = useSearch({ from: "/_chat/pull-requests" });
   const { environments } = useEnvironments();
   const primary = usePrimaryEnvironmentId();
-  const [selected, setSelected] = useState<EnvironmentId | null>(null);
-  const environmentId = selected ?? primary;
+  const environmentId =
+    environments.find((e) => e.environmentId === search.environmentId)?.environmentId ?? primary;
+  const projects = gitHubProjects(useProjects(), environmentId ?? ("" as EnvironmentId));
+  const project = projects.find(
+    (p) => p.repository.toLowerCase() === search.repository?.toLowerCase(),
+  );
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden">
-      <WorkspacePageHeader electron={isElectron}>
-        <h1 className="font-medium">GitHub</h1>
-        {environments.length > 1 ? (
-          <select
-            aria-label={gt`Server`}
-            className={control + " no-drag max-w-[32%]"}
-            value={environmentId ?? ""}
-            onChange={(event) =>
-              setSelected(
-                environments.find((e) => e.environmentId === event.target.value)?.environmentId ??
-                  null,
-              )
-            }
-          >
-            {environments.map((e) => (
-              <option key={e.environmentId} value={e.environmentId}>
-                {e.label}
-              </option>
-            ))}
-          </select>
-        ) : null}
+      <WorkspacePageHeader electron={isElectron} className="relative bg-background">
+        <h1 className="shrink-0 px-2 py-1 text-sm font-medium">GitHub</h1>
         <Link
           to="/pull-requests"
-          search={readPullRequestListPreferences()}
-          className={action + " ml-auto"}
+          search={{
+            ...readPullRequestListPreferences(),
+            // Inside a repository, its own pull requests are the ones to look at.
+            ...(project && environmentId ? { projectId: project.id, environmentId } : {}),
+          }}
+          className="-ml-2 shrink-0 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
         >
-          <PullRequestGlyph.pullRequest className="size-4" />
           <T>Pull requests</T>
         </Link>
       </WorkspacePageHeader>
       {environmentId ? (
-        <RepositoryBrowser key={environmentId} environmentId={environmentId} />
+        <RepositoryBrowser
+          key={environmentId}
+          environmentId={environmentId}
+          projects={projects}
+          serverOptions={environments.map((e) => ({
+            value: e.environmentId,
+            label: e.label,
+            Icon: ServerIcon,
+          }))}
+        />
       ) : (
-        <p className="p-5">
-          <T>Connecting…</T>
+        <p role="status" className="px-6 pt-6 text-sm text-muted-foreground">
+          {gt`Connecting…`}
         </p>
       )}
     </SidebarInset>
   );
 }
 
-function RepositoryBrowser({ environmentId }: { environmentId: EnvironmentId }) {
+function RepositoryBrowser({
+  environmentId,
+  projects,
+  serverOptions,
+}: {
+  environmentId: EnvironmentId;
+  projects: ReturnType<typeof gitHubProjects>;
+  serverOptions: ReadonlyArray<{
+    value: EnvironmentId;
+    label: string;
+    Icon: typeof ServerIcon;
+  }>;
+}) {
   const gt = useGT();
-  const root: Step = {
-    title: gt`Repositories`,
-    input: { view: "repositories", repository: "", revision: "", page: 1 },
-  };
-  const [steps, setSteps] = useState<readonly Step[]>([root]);
-  const [filter, setFilter] = useState("");
-  const projects = gitHubProjects(useProjects(), environmentId);
-  const current = steps.at(-1) ?? root;
+  const navigate = useNavigate();
+  const search = useSearch({ from: "/_chat/pull-requests" });
+  const steps = gitHubPlaceSteps(search);
+  const current = steps.at(-1)!;
   const { input } = current;
-  const linkedProject = projects.find((p) => p.repository === input.repository);
+  const { view } = input;
+  const place = JSON.stringify(input);
   const atom = sourceControlEnvironment.gitHubBrowse({ environmentId, input });
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
-  function go(next: readonly Step[]) {
-    setFilter("");
-    setSteps(next);
-  }
-  function page(delta: number) {
-    go([...steps.slice(0, -1), { ...current, input: { ...input, page: input.page + delta } }]);
-  }
+
+  // The filter belongs to one place, so going somewhere else starts without it.
+  const [typed, setTyped] = useState({ place, text: "" });
+  const filter = typed.place === place ? typed.text : "";
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollTops = useRef(new Map<string, number>());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the scroll container's DOM position back where this place was left
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollTops.current.get(place) ?? 0;
+  }, [place, scrollRef, scrollTops]);
+
+  const placeSearch: PlaceSearch = (next) => ({
+    browse: true,
+    involvement: "all",
+    state: "open",
+    ...(search.environmentId ? { environmentId: search.environmentId } : {}),
+    ...gitHubStepsPlace(next),
+  });
+  const pageSearch = (page: number) =>
+    placeSearch([...steps.slice(0, -1), { ...current, input: { ...input, page } }]);
+  const openBranch = (branch: string) =>
+    void navigate({
+      to: "/pull-requests",
+      search: placeSearch([
+        ...steps,
+        { title: branch, input: { ...input, view: "commits", revision: branch, page: 1 } },
+      ]),
+    });
+
   const data = result._tag === "Success" ? result.value : null;
-  const rows = data && filterGitHubRows(data.rows, filter);
-  return (
-    <div key={JSON.stringify(input)} className="min-h-0 flex-1 overflow-y-auto">
-      <WorkspacePageContainer width="wide" className="gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label={gt`Jump to project`}
-            value={linkedProject?.id ?? (input.repository ? "unlinked" : "")}
-            className={control + " max-w-full flex-1"}
-            onChange={(event) => {
-              const project = projects.find((p) => p.id === event.target.value);
-              go(
-                project
-                  ? [
-                      root,
-                      {
-                        title: project.repository,
-                        input: {
-                          view: "branches",
-                          repository: project.repository,
-                          revision: "",
-                          page: 1,
-                        },
-                      },
-                    ]
-                  : [root],
-              );
+  const tree = view === "changes" ? data?.rows.find((row) => row.kind === "tree") : undefined;
+  const listed = data ? data.rows.filter((row) => row !== tree) : [];
+  const rows = filterGitHubRows(listed, filter);
+  const onBranches = view === "branches";
+
+  const path = steps.length > 1 ? <GitHubPath steps={steps} placeSearch={placeSearch} /> : null;
+  const field = (
+    <PullRequestSearchInput
+      key={place}
+      value={filter}
+      label={onBranches ? gt`Branch name` : gt`Filter this page`}
+      placeholder={onBranches ? gt`Branch name` : gt`Filter this page`}
+      onChange={(text) => setTyped({ place, text: text.slice(0, BRANCH_MAX) })}
+      onSubmit={() => {}}
+    />
+  );
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-0 basis-full @lg/github:flex-1 @lg/github:basis-0">
+        {view === "blob" ? (
+          path
+        ) : onBranches ? (
+          <form
+            className="flex min-w-0 items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              openBranch(filter.trim() || "main");
             }}
           >
-            <option value="">
-              <T>All repositories</T>
-            </option>
-            {input.repository && !linkedProject ? (
-              <option value="unlinked" disabled>
-                {input.repository}
-              </option>
-            ) : null}
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.repository}
-              </option>
-            ))}
-          </select>
-          {input.view === "branches" ? (
-            <form
-              className="flex min-w-0 flex-1 items-center gap-1"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const branch = filter.trim() || "main";
-                go([
-                  ...steps,
-                  {
-                    title: branch,
-                    input: { ...input, view: "commits", revision: branch, page: 1 },
-                  },
-                ]);
-              }}
-            >
-              <input
-                aria-label={gt`Branch name`}
-                className={control + " w-full"}
-                placeholder={gt`Branch name`}
-                maxLength={1024}
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              />
-              <button type="submit" className={action + " shrink-0"}>
-                {filter.trim() ? gt`Open` : gt`Open main`}
-              </button>
-            </form>
-          ) : input.view !== "blob" ? (
-            <input
-              type="search"
-              className={control + " flex-1"}
-              value={filter}
-              placeholder={gt`Filter this page`}
-              aria-label={gt`Filter this page`}
-              onChange={(event) => setFilter(event.target.value)}
+            {field}
+            <Button type="submit" variant="outline">
+              {filter.trim() ? gt`Open` : gt`Open main`}
+            </Button>
+          </form>
+        ) : (
+          field
+        )}
+      </div>
+      {tree ? (
+        <Button
+          variant="outline"
+          render={
+            <Link
+              to="/pull-requests"
+              search={placeSearch([
+                ...steps,
+                { title: "", input: { ...input, view: "tree", revision: tree.sha, page: 1 } },
+              ])}
             />
-          ) : null}
-          <button className={action} aria-label={gt`Refresh`} onClick={refresh}>
-            <RefreshCwIcon className={result.waiting ? "size-4 animate-spin" : "size-4"} />
-          </button>
-        </div>
-        <nav
-          className="flex flex-wrap items-center text-muted-foreground"
-          aria-label={gt`Repository path`}
+          }
         >
-          {steps.map((step, i) => (
-            <button
-              type="button"
-              className={action + " max-w-full last:text-foreground"}
-              key={JSON.stringify(step.input)}
-              onClick={() => go(steps.slice(0, i + 1))}
-            >
-              {i > 0 ? <ChevronRightIcon className="size-3 shrink-0" /> : null}
-              <span className="truncate">{step.title}</span>
-            </button>
-          ))}
-        </nav>
-        {result._tag === "Failure" ? (
-          <p role="alert">
-            <T>Couldn’t load GitHub. Check your connection and account access, then refresh.</T>
-          </p>
+          <FolderTreeIcon aria-hidden />
+          <T>Browse files</T>
+        </Button>
+      ) : null}
+      <GitHubProjectsMenu
+        projects={projects}
+        repository={input.repository}
+        onSelect={(repository) =>
+          void navigate({
+            to: "/pull-requests",
+            search: placeSearch(gitHubPlaceSteps(repository ? { repository } : {})),
+          })
+        }
+      />
+      {serverOptions.length > 1 ? (
+        <PullRequestCompactFilterMenu
+          label={gt`Server`}
+          outlined
+          value={environmentId}
+          options={serverOptions}
+          onChange={(next) =>
+            void navigate({
+              to: "/pull-requests",
+              search: { browse: true, involvement: "all", state: "open", environmentId: next },
+            })
+          }
+        />
+      ) : null}
+      <Button
+        size="icon"
+        variant="outline"
+        aria-label={gt`Refresh`}
+        onClick={refresh}
+        disabled={result.waiting}
+      >
+        <RefreshIcon size="md" refreshing={result.waiting} />
+      </Button>
+    </div>
+  );
+
+  const body =
+    result._tag === "Failure" ? (
+      <PullRequestsUnavailableState
+        icon={<BookMarkedIcon />}
+        title={gt`Couldn’t load GitHub`}
+        error={gt`Check your connection and account access, then refresh.`}
+        onRetry={refresh}
+        refreshing={result.waiting}
+      />
+    ) : !data ? (
+      <GitHubGhostRows />
+    ) : view === "blob" && data.text !== undefined ? (
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border/60">
+        <ReadOnlySourcePreview name={current.title} text={data.text} />
+      </div>
+    ) : (
+      <>
+        {data.notice ? (
+          rows.length > 0 ? (
+            <p className={cn("px-3", META_CLASS)}>{data.notice}</p>
+          ) : (
+            <GitHubEmpty>{data.notice}</GitHubEmpty>
+          )
         ) : null}
-        {result._tag === "Initial" ? (
-          <p role="status">
-            <T>Loading…</T>
-          </p>
-        ) : null}
-        {data?.notice ? <p>{data.notice}</p> : null}
-        {data?.text !== undefined ? (
-          <pre className="overflow-x-auto rounded-lg border bg-muted/30 p-4 text-xs leading-5 select-text">
-            {data.text}
-          </pre>
-        ) : null}
-        {rows && input.view !== "blob" && (!data?.notice || rows.length > 0) ? (
-          <section className="divide-y rounded-lg border">
-            <h2 className="px-4 py-2 text-sm font-medium capitalize">
-              {input.view === "tree"
-                ? gt`Files`
-                : input.view === "changes"
-                  ? gt`Changed files`
-                  : input.view}
-            </h2>
-            {rows.length === 0 ? (
-              <p className="p-4 text-sm text-muted-foreground">
-                {filter ? gt`No matches on this page.` : gt`No entries.`}
-              </p>
-            ) : null}
-            {rows.map((row) => {
-              const step = gitHubNextStep(row, input.repository);
-              const Icon =
-                row.kind === "repository"
-                  ? BookMarkedIcon
-                  : row.kind === "branch"
-                    ? GitBranchIcon
-                    : row.kind === "commit"
-                      ? GitCommitHorizontalIcon
-                      : row.kind === "tree"
-                        ? FolderIcon
-                        : FileIcon;
-              return (
-                <div key={row.kind + ":" + row.name + ":" + row.sha}>
-                  <button
-                    disabled={!step}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm enabled:hover:bg-muted/50"
-                    onClick={() => step && go([...steps, step])}
-                  >
-                    <Icon className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 break-words">
-                      {row.name}
-                      <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                        {row.detail ? <span>{row.detail}</span> : null}
-                        {row.date ? (
-                          <time dateTime={row.date}>
-                            {new Date(row.date).toLocaleString(undefined, {
-                              dateStyle: "medium",
-                              timeStyle: "short",
-                              hour12: true,
-                            })}
-                          </time>
-                        ) : null}
-                        {row.sha ? <code>{row.sha.slice(0, 8)}</code> : null}
-                      </span>
-                    </span>
-                    {step ? (
-                      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-                    ) : null}
-                  </button>
-                  {row.patch ? (
-                    <details className="px-4 pb-3 text-xs">
-                      <summary className="cursor-pointer text-muted-foreground">
-                        <T>Show changes</T>
-                      </summary>
-                      <pre className="mt-2 overflow-auto rounded-md bg-muted/30 p-3 leading-5 select-text">
-                        {row.patch}
-                      </pre>
-                    </details>
-                  ) : null}
-                </div>
-              );
-            })}
-          </section>
-        ) : null}
-        {data && (input.page > 1 || data.more) ? (
-          <div className="flex items-center justify-between text-sm">
-            <button className={action} disabled={input.page === 1} onClick={() => page(-1)}>
+        {view === "changes" && data.text ? <CommitMessage text={data.text} /> : null}
+        {rows.length > 0 ? (
+          <GitHubRows rows={rows} listed={listed} steps={steps} placeSearch={placeSearch} />
+        ) : data.notice ? null : filter ? (
+          <GitHubEmpty>{gt`No matches on this page.`}</GitHubEmpty>
+        ) : (
+          <GitHubEmpty>{gt`No entries.`}</GitHubEmpty>
+        )}
+        {input.page > 1 || data.more ? (
+          <div className="flex items-center justify-center gap-3">
+            <PageButton search={input.page > 1 ? pageSearch(input.page - 1) : null}>
               <T>Previous</T>
-            </button>
-            <T>
-              Page <Var>{input.page}</Var>
-            </T>
-            <button className={action} disabled={!data.more} onClick={() => page(1)}>
+            </PageButton>
+            <span className={cn("tabular-nums", META_CLASS)}>
+              <T>
+                Page <Var>{input.page}</Var>
+              </T>
+            </span>
+            <PageButton search={data.more ? pageSearch(input.page + 1) : null}>
               <T>Next</T>
-            </button>
+            </PageButton>
           </div>
         ) : null}
+      </>
+    );
+
+  if (view === "blob") {
+    return (
+      <div className="@container/github flex min-h-0 flex-1 flex-col">
+        <WorkspacePageContainer width="expanded" className="min-h-0 flex-1 gap-4 pb-6">
+          {toolbar}
+          {body}
+        </WorkspacePageContainer>
+      </div>
+    );
+  }
+  return (
+    <div
+      ref={scrollRef}
+      onScroll={(event) => scrollTops.current.set(place, event.currentTarget.scrollTop)}
+      className="topbar-scroll-fade scrollbar-gutter-both @container/github min-h-0 flex-1 overflow-y-auto"
+    >
+      <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
+        <div className="flex flex-col gap-3">
+          {toolbar}
+          {path}
+        </div>
+        {body}
       </WorkspacePageContainer>
+    </div>
+  );
+}
+
+function GitHubPath({
+  steps,
+  placeSearch,
+}: {
+  steps: ReadonlyArray<GitHubStep>;
+  placeSearch: PlaceSearch;
+}) {
+  const gt = useGT();
+  const titleOf = (step: GitHubStep) =>
+    step.input.view === "repositories"
+      ? gt`Repositories`
+      : step.input.view === "branches"
+        ? gitHubRepositoryName(step.title)
+        : step.title === ""
+          ? gt`Files`
+          : splitGitHubPath(step.title).name;
+  const parents = steps.slice(0, -1);
+  const parent = titleOf(parents.at(-1)!);
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Button
+        size="icon-sm"
+        variant="ghost-muted"
+        aria-label={gt`Back to ${{ parent }}`}
+        render={<Link to="/pull-requests" search={placeSearch(parents)} />}
+      >
+        <ArrowLeftIcon aria-hidden />
+      </Button>
+      <WorkspaceBreadcrumb ariaLabel={gt`Repository path`} className="flex-1 overflow-hidden">
+        {steps.map((step, index) => {
+          const last = index === steps.length - 1;
+          // A narrow page keeps the last three levels on one line; the arrow leads to the rest.
+          const far = index < steps.length - 3 ? "hidden @2xl/github:flex" : undefined;
+          return (
+            <Fragment key={JSON.stringify(step.input)}>
+              <WorkspaceBreadcrumbItem
+                current={last}
+                className={cn(last ? "shrink" : "max-w-2/5 shrink", far)}
+              >
+                {last ? (
+                  <SharedTooltipTrigger
+                    render={<span className="truncate" />}
+                    label={step.title}
+                    disabled={step.title === titleOf(step) || step.title === ""}
+                  >
+                    {titleOf(step)}
+                  </SharedTooltipTrigger>
+                ) : (
+                  <Link
+                    to="/pull-requests"
+                    search={placeSearch(steps.slice(0, index + 1))}
+                    className="truncate hover:text-foreground"
+                  >
+                    {titleOf(step)}
+                  </Link>
+                )}
+              </WorkspaceBreadcrumbItem>
+              {last ? null : <WorkspaceBreadcrumbSeparator {...(far ? { className: far } : {})} />}
+            </Fragment>
+          );
+        })}
+      </WorkspaceBreadcrumb>
+    </div>
+  );
+}
+
+function GitHubRows({
+  rows,
+  listed,
+  steps,
+  placeSearch,
+}: {
+  rows: ReadonlyArray<GitHubRow>;
+  /** Every row of the page, so filtering never adds or drops a column. */
+  listed: ReadonlyArray<GitHubRow>;
+  steps: ReadonlyArray<GitHubStep>;
+  placeSearch: PlaceSearch;
+}) {
+  const several = (values: ReadonlyArray<string>) => new Set(values).size > 1;
+  const showOwner = several(
+    listed.flatMap((row) => (row.kind === "repository" ? [gitHubRepositoryOwner(row.name)] : [])),
+  );
+  const showAuthor = several(
+    listed.flatMap((row) => (row.kind === "commit" ? [row.detail ?? ""] : [])),
+  );
+  const { view, repository } = steps.at(-1)!.input;
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {rows.map((row) => {
+        const step = gitHubNextStep(row, repository);
+        const search = step ? placeSearch([...steps, step]) : null;
+        return (
+          <li key={`${row.kind}:${row.name}:${row.sha}`} className="flex min-w-0 flex-col">
+            {view === "changes" ? (
+              <ChangedFileRow row={row} search={search} open={listed.length === 1} />
+            ) : (
+              <PlaceRow search={search}>
+                {row.kind === "repository" ? (
+                  <RepositoryCells row={row} showOwner={showOwner} />
+                ) : row.kind === "branch" ? (
+                  <>
+                    <MiddleTruncate value={row.name} className="flex-1" />
+                    <Sha value={row.sha} />
+                  </>
+                ) : row.kind === "commit" ? (
+                  <CommitCells row={row} showAuthor={showAuthor} />
+                ) : (
+                  <EntryCells row={row} />
+                )}
+              </PlaceRow>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function PlaceRow({
+  search,
+  children,
+}: {
+  search: PullRequestsSearch | null;
+  children: ReactNode;
+}) {
+  return search ? (
+    <Link to="/pull-requests" search={search} className={ROW_CLASS}>
+      {children}
+    </Link>
+  ) : (
+    <div className={STATIC_ROW_CLASS}>{children}</div>
+  );
+}
+
+function RepositoryCells({ row, showOwner }: { row: GitHubRow; showOwner: boolean }) {
+  return (
+    <>
+      <span className="min-w-0 flex-1 truncate">
+        {showOwner ? (
+          <span className="text-muted-foreground">{gitHubRepositoryOwner(row.name)}/</span>
+        ) : null}
+        {gitHubRepositoryName(row.name)}
+      </span>
+      {row.detail && row.detail !== "main" ? (
+        <span className={cn("max-w-2/5 truncate", META_CLASS)}>{row.detail}</span>
+      ) : null}
+      <RowTime date={row.date} />
+    </>
+  );
+}
+
+function CommitCells({ row, showAuthor }: { row: GitHubRow; showAuthor: boolean }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+      <span
+        dir={textDirection(row.name)}
+        className="line-clamp-2 min-w-0 basis-full wrap-anywhere @2xl/github:line-clamp-1 @2xl/github:flex-1 @2xl/github:basis-0"
+      >
+        {row.name}
+      </span>
+      <span className="flex min-w-0 basis-full items-center gap-3 @2xl/github:basis-auto">
+        {showAuthor ? (
+          <span className={cn("min-w-0 truncate @2xl/github:w-36", META_CLASS)}>{row.detail}</span>
+        ) : null}
+        <Sha value={row.sha} />
+        <RowTime date={row.date} author={row.detail} className="ml-auto" />
+      </span>
+    </span>
+  );
+}
+
+function EntryCells({ row }: { row: GitHubRow }) {
+  const theme = useRenderedAppearance();
+  const folder = row.kind !== "blob";
+  return (
+    <>
+      <PierreEntryIcon
+        pathValue={row.name}
+        kind={folder ? "directory" : "file"}
+        theme={theme}
+        className="shrink-0"
+      />
+      <MiddleTruncate value={row.name} className="flex-1" />
+      {row.kind === "submodule" ? <Sha value={row.sha} /> : null}
+    </>
+  );
+}
+
+const FILE_STATUS: Record<string, string> = {
+  added: msg("Added"),
+  removed: msg("Removed"),
+  renamed: msg("Renamed"),
+  copied: msg("Copied"),
+};
+
+function ChangedFileRow({
+  row,
+  search,
+  open,
+}: {
+  row: GitHubRow;
+  search: PullRequestsSearch | null;
+  open: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const theme = useRenderedAppearance();
+  const { folder, name } = splitGitHubPath(row.name);
+  const change = gitHubFileChange(row);
+  const status = change && FILE_STATUS[change.status];
+  const cells = (
+    <>
+      <PierreEntryIcon
+        pathValue={row.name}
+        kind="file"
+        theme={theme}
+        className="mt-0.5 shrink-0 self-start"
+      />
+      <SharedTooltipTrigger
+        render={
+          <span className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-0.5 @2xl/github:flex-row @2xl/github:items-baseline" />
+        }
+        label={row.name}
+        disabled={!folder}
+      >
+        <span className="max-w-full shrink-0 truncate">{name}</span>
+        {status || folder ? (
+          <span className={cn("flex min-w-0 gap-3", META_CLASS)}>
+            {status ? <span className="shrink-0">{m(status)}</span> : null}
+            {folder ? <MiddleTruncate value={folder} showTitle={false} /> : null}
+          </span>
+        ) : null}
+      </SharedTooltipTrigger>
+      {change ? (
+        <PullRequestDiffStat
+          additions={change.additions}
+          deletions={change.deletions}
+          className="shrink-0 justify-end font-mono text-xs"
+        />
+      ) : null}
+    </>
+  );
+  if (!row.patch) {
+    return (
+      <PlaceRow search={search}>
+        {cells}
+        {/* As wide as the arrow and button of the other rows, so the counts line up. */}
+        <span aria-hidden className="w-9 shrink-0" />
+      </PlaceRow>
+    );
+  }
+  return (
+    <Collapsible defaultOpen={open}>
+      <div className="flex items-center rounded-md pr-2 hover:bg-accent/60">
+        <CollapsibleTrigger
+          className="group/file"
+          render={
+            <button
+              type="button"
+              className={cn(
+                PULL_REQUEST_ROW_CLASS,
+                PULL_REQUEST_PAGE_ROW_CLASS,
+                "gap-3 pr-1 text-sm",
+              )}
+            />
+          }
+        >
+          {cells}
+          <ChevronDownIcon
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open/file:rotate-180 motion-reduce:transition-none"
+          />
+        </CollapsibleTrigger>
+        {search ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Open file`}
+                render={<Link to="/pull-requests" search={search} />}
+              />
+            }
+            label={gt`Open file`}
+          >
+            <ArrowUpRightIcon aria-hidden />
+          </SharedTooltipTrigger>
+        ) : (
+          <span aria-hidden className="w-6 shrink-0" />
+        )}
+      </div>
+      <CollapsiblePanel>
+        <div className="mt-1 mb-3 overflow-hidden rounded-lg border border-border/60">
+          <Suspense
+            fallback={
+              <div className="flex flex-col gap-2 p-3">
+                <GhostBar className="w-2/5" />
+                <GhostBar className="w-3/5" />
+              </div>
+            }
+          >
+            <GitHubDiff path={row.name} patch={row.patch} />
+          </Suspense>
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+function CommitMessage({ text }: { text: string }) {
+  const [subject = "", ...rest] = text.split("\n");
+  const details = rest.join("\n").trim();
+  return (
+    <div className="flex flex-col gap-1 px-3 text-sm wrap-anywhere select-text">
+      <p dir={textDirection(subject)} className="font-medium">
+        {subject}
+      </p>
+      {details ? <p className="whitespace-pre-wrap text-muted-foreground">{details}</p> : null}
+    </div>
+  );
+}
+
+function Sha({ value }: { value: string }) {
+  return <code className={cn("shrink-0 font-mono", META_CLASS)}>{value.slice(0, 8)}</code>;
+}
+
+/** Short in the row; the full date, and who wrote it, stay in the tooltip. */
+function RowTime({
+  date,
+  author,
+  className,
+}: {
+  date: string | undefined;
+  author?: string | undefined;
+  className?: string;
+}) {
+  if (!date) return null;
+  const full = formatDateTimeTimestamp(date, "12-hour");
+  return (
+    <SharedTooltipTrigger
+      render={
+        <time
+          dateTime={date}
+          className={cn(
+            "w-20 shrink-0 text-right whitespace-nowrap tabular-nums",
+            META_CLASS,
+            className,
+          )}
+        />
+      }
+      label={author ? `${author}, ${full}` : full}
+    >
+      <RelativeTime timestamp={date} />
+    </SharedTooltipTrigger>
+  );
+}
+
+function PageButton({
+  search,
+  children,
+}: {
+  search: PullRequestsSearch | null;
+  children: ReactNode;
+}) {
+  return search ? (
+    <Button size="sm" variant="outline" render={<Link to="/pull-requests" search={search} />}>
+      {children}
+    </Button>
+  ) : (
+    <Button size="sm" variant="outline" disabled>
+      {children}
+    </Button>
+  );
+}
+
+function GitHubEmpty({ children }: { children: ReactNode }) {
+  return (
+    <Empty size="compact">
+      <EmptyMedia variant="icon">
+        <SearchXIcon />
+      </EmptyMedia>
+      <EmptyHeader>
+        <EmptyTitle>{children}</EmptyTitle>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+const GHOST_WIDTHS = ["w-2/5", "w-1/2", "w-1/3", "w-3/5", "w-1/4", "w-2/3", "w-1/5"];
+
+function GitHubGhostRows() {
+  const gt = useGT();
+  return (
+    <div role="status" aria-label={gt`Loading…`} className="motion-safe:animate-skeleton">
+      {GHOST_WIDTHS.map((width) => (
+        <div key={width} className="flex h-10 items-center gap-3 px-3">
+          <span className="min-w-0 flex-1">
+            <GhostBar className={cn("h-4", width)} />
+          </span>
+          <GhostBar className="w-12" />
+        </div>
+      ))}
     </div>
   );
 }

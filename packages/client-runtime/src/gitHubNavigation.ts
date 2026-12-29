@@ -28,11 +28,21 @@ export function gitHubNextStep(row: GitHubRow, repository: string): GitHubStep |
   };
 }
 
+export interface GitHubProject {
+  readonly id: EnvironmentProject["id"];
+  readonly name: string;
+  readonly repository: string;
+  /** Every T3 project on this repository, the first one included. */
+  readonly names: readonly string[];
+}
+
+/** One entry per repository, however many projects have it checked out. */
 export function gitHubProjects(
   projects: readonly EnvironmentProject[],
   environmentId: EnvironmentId,
-) {
-  return projects.flatMap((project) => {
+): GitHubProject[] {
+  const byRepository = new Map<string, GitHubProject & { readonly names: string[] }>();
+  for (const project of projects) {
     const id = project.repositoryIdentity;
     if (
       project.environmentId !== environmentId ||
@@ -40,11 +50,22 @@ export function gitHubProjects(
       id.provider !== "github" ||
       sourceControlClients.changeRequestHost(id, id.provider) !== "github.com"
     )
-      return [];
+      continue;
     const origin = /^github[.]com\/([^/]+\/[^/]+)$/i.exec(id.origin?.canonicalKey ?? "");
     const repository = origin?.[1] ?? sourceControlClients.repositorySelector(id);
-    return repository ? [{ name: project.title, repository, id: project.id }] : [];
-  });
+    if (!repository) continue;
+    const key = repository.toLowerCase();
+    const known = byRepository.get(key);
+    if (known) known.names.push(project.title);
+    else
+      byRepository.set(key, {
+        id: project.id,
+        name: project.title,
+        repository,
+        names: [project.title],
+      });
+  }
+  return [...byRepository.values()];
 }
 
 export function filterGitHubRows(rows: readonly GitHubRow[], filter: string) {

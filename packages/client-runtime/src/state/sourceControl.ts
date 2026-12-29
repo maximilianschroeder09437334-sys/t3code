@@ -121,6 +121,7 @@ export {
   filterGitHubRows,
   gitHubNextStep,
   gitHubProjects,
+  type GitHubProject,
   type GitHubStep,
   type GitHubRow,
 } from "../gitHubNavigation.ts";
