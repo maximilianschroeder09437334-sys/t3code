@@ -164,7 +164,11 @@ export function GitHubChangedFileRow({
       <View className="flex-row items-center">
         <RowPressable
           accessibilityRole="button"
-          accessibilityLabel={row.name}
+          accessibilityLabel={[
+            row.name,
+            ...(status ? [messages(status)] : []),
+            ...(change ? [`+${change.additions} −${change.deletions}`] : []),
+          ].join(", ")}
           accessibilityState={{ expanded }}
           onPress={() => setExpanded((value) => !value)}
           className={`${ROW_CLASS} min-w-0 flex-1 pr-1 active:bg-row-hover`}
