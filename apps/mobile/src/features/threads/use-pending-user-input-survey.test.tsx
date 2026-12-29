@@ -241,6 +241,17 @@ it("saves the first typed text even when another device wrote a note meanwhile",
   expect(onChangeCustomAnswer.mock.calls).toEqual([["request-1", "q1", "Ada"]]);
 });
 
+it("drops text left on a choice-only question, which nobody could delete or send", () => {
+  const { survey: current, onChangeCustomAnswer } = mount(
+    ["q1"],
+    {},
+    [{ ...question("q1"), allowCustomAnswer: false, options: [{ label: "Ada", description: "" }] }],
+    "left over",
+  );
+  expect(store.texts.get(current().questionDraftKey!)).toBe("");
+  expect(onChangeCustomAnswer).not.toHaveBeenCalled();
+});
+
 it("writes typing into the open question's draft, not the thread's message draft", () => {
   const { survey: current, onChangeCustomAnswer } = mount();
   const key = current().questionDraftKey;

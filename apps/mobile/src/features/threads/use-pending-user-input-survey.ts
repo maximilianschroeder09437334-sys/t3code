@@ -115,7 +115,7 @@ export function usePendingUserInputSurvey(input: {
     userInputDraftSync.setFocused(target, true);
     return () => userInputDraftSync.setFocused(target, false);
   }, [editorFocused, environmentId, threadId, requestId, questionId]);
-  const draftText = useComposerDraft(allowsNote ? questionDraftKey : null).text;
+  const draftText = useComposerDraft(questionDraftKey).text;
   const draftsLoaded = useComposerDraftsLoaded();
   const answersKnown = useUserInputDraftAnswersKnown(environmentId);
   const customAnswer = question ? input.drafts[question.id]?.customAnswer : undefined;
@@ -134,6 +134,8 @@ export function usePendingUserInputSurvey(input: {
   useEffect(() => {
     if (!allowsNote || questionDraftKey === null) {
       synced.current = null;
+      // Text left by an app version that let the user type here can be neither edited nor sent.
+      if (questionDraftKey !== null && draftText !== "") setComposerDraftText(questionDraftKey, "");
       return;
     }
     let last = synced.current?.key === questionDraftKey ? synced.current : null;
