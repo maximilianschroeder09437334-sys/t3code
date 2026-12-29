@@ -251,7 +251,7 @@ export function GitHubRepositoryMenu({
                       <MenuItemLabel>{label}</MenuItemLabel>
                       {detail ? (
                         <MenuItemDetail>
-                          <span className="block max-w-40 truncate">{detail}</span>
+                          <span className="block max-w-36 truncate sm:max-w-52">{detail}</span>
                         </MenuItemDetail>
                       ) : null}
                       <MenuRadioItemIndicator className={detail ? "shrink-0" : "ms-auto"} />
@@ -436,24 +436,49 @@ function GitHubChangeRow({
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span className="truncate text-sm font-medium text-foreground">{base}</span>
           {parsed ? (
-            <Badge size="sm" variant={changeStatusBadgeVariant(parsed.status)}>
+            <Badge
+              size="sm"
+              variant={changeStatusBadgeVariant(parsed.status)}
+              className="hidden @md/gh-browse:inline-flex"
+            >
               {parsed.status}
             </Badge>
           ) : null}
         </span>
-        {dir ? (
-          <span className="mt-0.5 block min-w-0 text-xs text-muted-foreground">
-            <MiddleTruncate value={dir} />
+        {dir || parsed || row.detail ? (
+          <span
+            className={cn(
+              "mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
+              !dir && parsed && "@md/gh-browse:hidden",
+            )}
+          >
+            {dir ? (
+              <span className="min-w-0 flex-1">
+                <MiddleTruncate value={dir} />
+              </span>
+            ) : !parsed && row.detail ? (
+              <span className="min-w-0 flex-1 truncate">{row.detail}</span>
+            ) : null}
+            {parsed ? (
+              <span className="flex shrink-0 items-center gap-1.5 @md/gh-browse:hidden">
+                <Badge size="sm" variant={changeStatusBadgeVariant(parsed.status)}>
+                  {parsed.status}
+                </Badge>
+                <PullRequestDiffStat
+                  additions={parsed.additions}
+                  deletions={parsed.deletions}
+                  className="font-mono text-xs"
+                />
+              </span>
+            ) : null}
           </span>
-        ) : !parsed && row.detail ? (
-          <span className="mt-0.5 block truncate text-xs text-muted-foreground">{row.detail}</span>
         ) : null}
       </span>
       {parsed ? (
         <PullRequestDiffStat
           additions={parsed.additions}
           deletions={parsed.deletions}
-          className="shrink-0 font-mono text-xs"
+          className="hidden shrink-0 font-mono text-xs @md/gh-browse:inline-flex"
         />
       ) : null}
     </>
@@ -628,6 +653,8 @@ function GitHubBreadcrumbBar({
       >
         {trail.map((stop, index) => {
           const isCurrent = index === trail.length - 1;
+          const collapseMiddle = trail.length > 3;
+          const isMiddle = collapseMiddle && index > 0 && index < trail.length - 2;
           const label = labelFor(stop);
           const item = isCurrent ? (
             <span
@@ -652,8 +679,26 @@ function GitHubBreadcrumbBar({
           );
           return (
             <Fragment key={stop.key}>
-              {index > 0 ? <WorkspaceBreadcrumbSeparator /> : null}
-              <WorkspaceBreadcrumbItem current={isCurrent} className="max-w-44 shrink-0">
+              {collapseMiddle && index === 1 ? (
+                <>
+                  <WorkspaceBreadcrumbSeparator className="@md/gh-browse:hidden" />
+                  <WorkspaceBreadcrumbItem className="shrink-0 @md/gh-browse:hidden">
+                    <span aria-hidden>…</span>
+                  </WorkspaceBreadcrumbItem>
+                </>
+              ) : null}
+              {index > 0 ? (
+                <WorkspaceBreadcrumbSeparator
+                  {...(isMiddle ? { className: "hidden @md/gh-browse:flex" } : {})}
+                />
+              ) : null}
+              <WorkspaceBreadcrumbItem
+                current={isCurrent}
+                className={cn(
+                  isCurrent ? "min-w-0" : "max-w-36 shrink-0",
+                  isMiddle && "hidden @md/gh-browse:flex",
+                )}
+              >
                 {stop.fullLabel ? (
                   <SharedTooltipTrigger label={stop.fullLabel} render={item} />
                 ) : (
@@ -988,7 +1033,7 @@ function RepositoryBrowser({
 
         {input.view === "changes" && data ? (
           <div className="flex flex-col gap-2 pb-1">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-col gap-2 @md/gh-browse:flex-row @md/gh-browse:items-start @md/gh-browse:justify-between @md/gh-browse:gap-3">
               <div className="min-w-0 flex-1 space-y-1">
                 {commitSubject ? (
                   <h2 className="wrap-break-word text-base font-medium leading-snug text-foreground">
@@ -1188,7 +1233,7 @@ function RepositoryBrowser({
                         className="mt-0.5 size-4 shrink-0 self-start text-muted-foreground"
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="line-clamp-2 block text-sm text-foreground @md/gh-browse:line-clamp-1">
+                        <span className="line-clamp-2 text-sm text-foreground @md/gh-browse:line-clamp-1">
                           {row.name}
                         </span>
                         <span className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
