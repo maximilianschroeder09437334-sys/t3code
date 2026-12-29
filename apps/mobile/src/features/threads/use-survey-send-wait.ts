@@ -32,9 +32,13 @@ export function useSurveySendWait(input: {
         }),
       ));
 
-  const root = hasRestoredNote
+  const survey = pendingUserInput
     ? JSON.stringify([environmentId, threadId, surveyRootRequestId(pendingUserInput.requestId)])
     : null;
+  // Start only once text appears. Hiding the composer hides its note, not the survey.
+  const [started, setStarted] = useState(hasRestoredNote ? survey : null);
+  const root = hasRestoredNote || started === survey ? survey : null;
+  if (root !== started) setStarted(root);
   const [expired, setExpired] = useState<string | null>(null);
   // The hard limit belongs to the survey. Neither navigation nor connection changes move it.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bounds the wait for a server snapshot
@@ -52,5 +56,5 @@ export function useSurveySendWait(input: {
     const timer = setTimeout(() => setExpired(root), HELD_TEXT_SEND_DELAY_MS);
     return () => clearTimeout(timer);
   }, [root, connected]);
-  return root !== null && root !== expired;
+  return hasRestoredNote && root !== expired;
 }

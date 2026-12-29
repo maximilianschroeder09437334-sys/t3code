@@ -553,13 +553,34 @@ describe("composer text saved before the app restarted", () => {
     }
   });
 
+  it.each([true, false])("keeps the original deadline while hidden (connected=%s)", (connected) => {
+    vi.useFakeTimers();
+    try {
+      server.answersKnown = false;
+      server.connected = connected;
+      const { survey: current } = restart();
+      act(() => vi.advanceTimersByTime((connected ? 5_000 : 20_000) - 1));
+      act(() => current().setHidden(true));
+      act(() => vi.advanceTimersByTime(1));
+      act(() => current().setHidden(false));
+      expect(current().composerSurvey?.actionEnabled).toBe(true);
+      act(() => current().setHidden(true));
+      act(() => current().setHidden(false));
+      expect(current().composerSurvey?.actionEnabled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("counts the wait before Send from when the text shows, not from opening the screen", () => {
     vi.useFakeTimers();
     try {
       server.answersKnown = false;
-      const { survey: current } = restart();
+      const { survey: current } = mount();
+      const key = current().questionDraftKey!;
       act(() => current().setHidden(true));
       act(() => vi.advanceTimersByTime(6_000));
+      act(() => store.write(key, "old"));
       act(() => current().setHidden(false));
       expect(current().composerSurvey?.actionEnabled).toBe(false);
       act(() => vi.advanceTimersByTime(5_000));
