@@ -1,6 +1,9 @@
 import { expect, it } from "vite-plus/test";
 
-import { isNewHomeNotificationEntry, scheduleHomeNotification } from "./homeNotificationState";
+import {
+  isNewHomeNotificationEntry,
+  scheduleHomeNotification,
+} from "@t3tools/client-runtime/state/homeNotificationState";
 
 it.each(["item", null])(
   "leaves covered asks to push even during permission lookup (%s)",

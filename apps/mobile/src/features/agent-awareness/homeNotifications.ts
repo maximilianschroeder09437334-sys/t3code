@@ -15,7 +15,7 @@ import {
   directPushCoversHomeAsk,
   relayCoversHomeAsk,
   scheduleHomeNotification,
-} from "./homeNotificationState";
+} from "@t3tools/client-runtime/state/homeNotificationState";
 
 function deepLink(thread: EnvironmentThreadShell): string {
   return `/threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.id)}`;

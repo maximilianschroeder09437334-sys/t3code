@@ -116,6 +116,10 @@
       "types": "./src/handoff.ts",
       "default": "./src/handoff.ts"
     },
+    "./state/homeNotificationState": {
+      "types": "./src/state/homeNotificationState.ts",
+      "default": "./src/state/homeNotificationState.ts"
+    },
     "./state/homeDashboard": {
       "types": "./src/state/homeDashboard.ts",
       "default": "./src/state/homeDashboard.ts"

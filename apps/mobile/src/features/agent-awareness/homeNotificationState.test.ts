@@ -16,7 +16,7 @@ import {
   relayCoversHomeAsk,
   isNewHomeNotificationEntry,
   scheduleHomeNotification,
-} from "./homeNotificationState";
+} from "@t3tools/client-runtime/state/homeNotificationState";
 
 type ThreadOverrides = Omit<
   Partial<EnvironmentThreadShell>,

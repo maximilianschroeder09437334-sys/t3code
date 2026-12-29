@@ -33,7 +33,7 @@ import {
   createHomeNotificationTracker,
   directPushCoversHomeAsk,
   scheduleHomeNotification,
-} from "../../../mobile/src/features/agent-awareness/homeNotificationState.ts";
+} from "../../../../packages/client-runtime/src/state/homeNotificationState.ts";
 import * as Secrets from "../auth/ServerSecretStore.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
 import { deriveHomeShellFields } from "../orchestration-v2/homeShellFields.ts";
