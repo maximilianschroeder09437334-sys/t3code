@@ -140,13 +140,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const activeQuestion = progress.activeQuestion;
   // A typed note is sent together with the selected options, so it never hides a selection.
   const hasNote = progress.customAnswer.trim().length > 0;
-  // Read before later hooks to preserve the question's compiler cache.
-  const draftSelectedOptions = activeQuestion?.options.map((option) =>
-    isPendingUserInputOptionSelected(
-      activeQuestion,
-      progress.activeDraft,
-      option.value ?? option.label,
-    ),
+  // Progress already validated every selection. Only a suggested answer makes text exclusive.
+  const selectedValues = new Set(
+    activeQuestion?.initialAnswer !== undefined && hasNote ? [] : progress.selectedOptionValues,
   );
 
   if (
@@ -408,7 +404,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   optimisticSingleSelect?.questionId === activeQuestion.id &&
                   optimisticSingleSelect.optionValue === optionValue;
                 const isSelected =
-                  isOptimisticallySelected || draftSelectedOptions?.[index] === true;
+                  isOptimisticallySelected ||
+                  selectedValues.has(option.value ?? option.label.trim());
                 const className = cn(
                   questionTextAlign,
                   "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",

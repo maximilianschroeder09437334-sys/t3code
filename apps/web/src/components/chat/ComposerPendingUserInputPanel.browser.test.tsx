@@ -147,6 +147,51 @@ it.each([
   expect(onAdvance).toHaveBeenCalledTimes(advances);
 });
 
+it("keeps the selection while typing a note without rereading the draft for every option", async () => {
+  let reads = 0;
+  const selected = ["Incremental"];
+  const withNote = (count: number, customAnswer: string) => {
+    const question = prompt.questions[0]!;
+    const options = [
+      ...question.options,
+      ...Array.from({ length: count }, (_, i) => ({ label: `Extra ${i}`, description: "" })),
+    ];
+    return (
+      <ComposerPendingUserInputPanel
+        pendingUserInputs={[{ ...prompt, questions: [{ ...question, options }] }]}
+        cwd={undefined}
+        threadRef={threadRef}
+        respondingRequestIds={[]}
+        answers={{
+          question: {
+            customAnswer,
+            get selectedOptionValues() {
+              reads += 1;
+              return selected;
+            },
+          },
+        }}
+        questionIndex={0}
+        onToggleOption={() => true}
+        onAdvance={vi.fn()}
+        onDismiss={vi.fn()}
+        hidden={false}
+        onHiddenChange={vi.fn()}
+      />
+    );
+  };
+  await using screen = await render(withNote(1, ""));
+  reads = 0;
+  await screen.rerender(withNote(1, "a"));
+  const shortListReads = reads;
+  reads = 0;
+  await screen.rerender(withNote(25, "ab"));
+  expect(reads).toBeLessThanOrEqual(shortListReads);
+  await expect
+    .element(screen.getByRole("button", { name: /Incremental/ }))
+    .toHaveAttribute("aria-pressed", "true");
+});
+
 const surveyPanel = (overrides: {
   hidden: boolean;
   onHiddenChange?: (hidden: boolean) => void;
