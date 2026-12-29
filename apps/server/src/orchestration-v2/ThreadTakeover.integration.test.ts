@@ -7425,3 +7425,72 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
       }),
   );
 });
+
+it.layer(layerForwardTest)("stopping a thread whose subagents moved", (it) => {
+  /** What Stop on a thread runs for its subagents. */
+  const stopSubagentsOf = (threadId: ThreadId) =>
+    Effect.flatMap(ThreadManagement.ThreadManagementService, (management) =>
+      management.stopDelegatedTasks({ threadId, commandId: CommandId.make(`stop:${threadId}`) }),
+    );
+  const runsOf = (threadId: ThreadId) =>
+    Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+      Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) => runs),
+    );
+  const isStopped = (threadId: ThreadId) =>
+    Effect.map(
+      runsOf(threadId),
+      (runs) => runs.at(-1)!.status === "interrupted" || runs.at(-1)!.status === "cancelled",
+    );
+
+  it.effect("the replaced thread stops only the subagents it still owns", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor, child } = yield* setup("stop1");
+      const grandchild = yield* delegateGrandchild(child, "stop1");
+      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      const kept = yield* delegateFrom(predecessor, "stop1-kept");
+      const before = [yield* runsOf(child), yield* runsOf(grandchild)];
+
+      yield* stopSubagentsOf(predecessor);
+
+      assert.deepEqual([yield* runsOf(child), yield* runsOf(grandchild)], before);
+      assert.isTrue(yield* isStopped(kept), "a subagent that did not move is stopped");
+    }),
+  );
+
+  it.effect("the new owner stops the moved subagent and that one's own", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor, child } = yield* setup("stop2");
+      const grandchild = yield* delegateGrandchild(child, "stop2");
+      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      yield* stopSubagentsOf(successor);
+      assert.isTrue(yield* isStopped(child));
+      assert.isTrue(yield* isStopped(grandchild));
+    }),
+  );
+
+  it.effect("a subagent handed on twice is stopped by its last owner only", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("stop3");
+      const last = yield* seedSuccessorOf(s, "stop3");
+      assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+      assert.isTrue((yield* takeover(s.successor, last)).ok);
+      yield* stopSubagentsOf(s.predecessor);
+      yield* stopSubagentsOf(s.successor);
+      assert.isFalse(yield* isStopped(s.child));
+      yield* stopSubagentsOf(last);
+      assert.isTrue(yield* isStopped(s.child));
+    }),
+  );
+
+  it.effect("a thread that took its subagent back stops it again", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor, child } = yield* setup("stop4");
+      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      assert.isTrue((yield* takeover(successor, predecessor)).ok);
+      yield* stopSubagentsOf(successor);
+      assert.isFalse(yield* isStopped(child));
+      yield* stopSubagentsOf(predecessor);
+      assert.isTrue(yield* isStopped(child));
+    }),
+  );
+});
