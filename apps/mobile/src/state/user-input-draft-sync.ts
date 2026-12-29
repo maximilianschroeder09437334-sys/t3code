@@ -10,6 +10,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentServerConfig } from "./entities";
+import { useEnvironmentConnection } from "./presentation";
 import { userInputDraftsByRequestKeyAtom } from "./user-input-drafts";
 
 const NO_SNAPSHOT_ATOM = Atom.make(AsyncResult.initial<UserInputDraftsSnapshot, never>()).pipe(
@@ -59,12 +60,15 @@ const userInputDraftClient = createMobileUserInputDraftSyncClient({
 const userInputDraftAtoms = userInputDraftClient.atoms;
 export const userInputDraftSync = userInputDraftClient.sync;
 
-/** Environments whose shared answers have arrived since the app started. */
+/** Environments whose shared answers have arrived on the current connection. */
 const receivedEnvironmentsAtom = Atom.make<ReadonlySet<EnvironmentId>>(
   new Set<EnvironmentId>(),
 ).pipe(Atom.keepAlive, Atom.withLabel("mobile:user-input-draft-sync:received"));
 
-/** False until the environment's shared answers have arrived, or it is known not to share any. */
+/**
+ * False until the environment's shared answers have arrived, or it is known not to share any.
+ * False again while the connection is lost: another device may have changed them meanwhile.
+ */
 export function useUserInputDraftAnswersKnown(environmentId: EnvironmentId): boolean {
   const config = useEnvironmentServerConfig(environmentId);
   const received = useAtomValue(receivedEnvironmentsAtom).has(environmentId);
@@ -86,6 +90,7 @@ export function useUserInputDraftSyncMount(environmentId: EnvironmentId | null):
       : NO_SNAPSHOT_ATOM,
   );
   const value = AsyncResult.getOrElse(snapshot, () => null);
+  const connected = useEnvironmentConnection(environmentId).connection?.phase === "connected";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies a server stream to local drafts
   useEffect(() => {
     if (environmentId === null) return;
@@ -96,4 +101,15 @@ export function useUserInputDraftSyncMount(environmentId: EnvironmentId | null):
     if (!received.has(environmentId))
       appAtomRegistry.set(receivedEnvironmentsAtom, new Set([...received, environmentId]));
   }, [environmentId, supported, value]);
+  // After the effect above: a screen opened while disconnected starts from the last answers.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new connection sends the answers again
+  useEffect(() => {
+    if (environmentId === null || connected) return;
+    const received = appAtomRegistry.get(receivedEnvironmentsAtom);
+    if (received.has(environmentId))
+      appAtomRegistry.set(
+        receivedEnvironmentsAtom,
+        new Set([...received].filter((id) => id !== environmentId)),
+      );
+  }, [environmentId, connected]);
 }

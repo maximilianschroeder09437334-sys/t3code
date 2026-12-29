@@ -472,8 +472,9 @@ it("takes a shared answer over on request, also when it was cleared or the field
   const answer = { customAnswer: "new", selectedOptionValues: ["Wide"] };
   sync.receive(environmentId, snapshot("other", answer));
   expect(local.has("note")).toBe(false);
-  // Text under the survey's other id is not this one's.
-  expect(sync.takeSharedNote(waiting)).toBeUndefined();
+  // The waiting copy asks the same question, so an answer still under the first id counts.
+  expect(sync.takeSharedNote(waiting)).toBe("new");
+  local.clear();
   expect(sync.takeSharedNote(target)).toBe("new");
   expect(local.get("note")).toEqual(answer);
   expect(pushed).toEqual([]);

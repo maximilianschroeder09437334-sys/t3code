@@ -378,14 +378,13 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     /**
      * Puts the server's answer to a question into the local draft and returns its note, also for
      * a focused field or a cleared note, which `reconcile` leaves alone. Only for a question
-     * without a local note, so nothing typed here is replaced.
+     * without a local note, so nothing typed here is replaced. A survey and its waiting copy ask
+     * the same question, so an answer under either id counts.
      */
     takeSharedNote(target: UserInputDraftTarget): string | undefined {
       const shared = sharedAnswer(target);
       const note = shared?.entry.answer.customAnswer;
       if (!shared || note === undefined) return undefined;
-      // Text shared under the survey's other id is not this one's.
-      if (note !== "" && shared.requestId !== target.requestId) return undefined;
       ports.writeLocal(target, shared.entry.answer);
       return note;
     },

@@ -1,3 +1,4 @@
+import { RegistryContext } from "@effect/atom-react";
 import { USER_INPUT_NOTE_DEBOUNCE_MS } from "@t3tools/client-runtime/state/user-input-draft-sync";
 import {
   userInputDraftKey,
@@ -9,6 +10,9 @@ import type {
   ThreadId,
   UserInputDraftsSnapshot,
 } from "@t3tools/contracts";
+import { AsyncResult, type Atom } from "effect/reactivity";
+import { act, createElement, useEffect } from "react";
+import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "./atom-registry";
@@ -19,10 +23,28 @@ import {
 } from "./user-input-drafts";
 
 vi.mock("../lib/uuid", () => ({ uuidv4: () => "this-device" }));
-vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
-vi.mock("./entities", () => ({ useEnvironmentServerConfig: () => null }));
+/** The connection's state and the server's answer stream, for the hook test at the end. */
+const link = vi.hoisted(() => ({ phase: "connected", answers: null as unknown }));
+vi.mock("../connection/runtime", async () => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const answers = Atom.make(AsyncResult.initial()).pipe(Atom.keepAlive);
+  link.answers = answers;
+  return { connectionAtomRuntime: { atom: () => Atom.make((get) => get(answers)) } };
+});
+vi.mock("./entities", () => ({
+  useEnvironmentServerConfig: () => ({
+    environment: { capabilities: { userInputDraftSync: true } },
+  }),
+}));
+vi.mock("./presentation", () => ({
+  useEnvironmentConnection: () => ({ connection: { phase: link.phase } }),
+}));
 
-const { createMobileUserInputDraftSyncClient } = await import("./user-input-draft-sync");
+const {
+  createMobileUserInputDraftSyncClient,
+  useUserInputDraftAnswersKnown,
+  useUserInputDraftSyncMount,
+} = await import("./user-input-draft-sync");
 
 const environmentId = "env-1" as EnvironmentId;
 const threadId = "thread-1" as ThreadId;
@@ -95,4 +117,57 @@ it("keeps the note being typed on the phone when the desktop edits meanwhile", (
   sync.setFocused(target, true);
   sync.receive(environmentId, phoneSnapshot({ customAnswer: "typed on desktop" }));
   expect(localDraft()?.scope?.customAnswer).toBe("typing on phone");
+});
+
+it("does not take answers from before a lost connection for the server's current ones", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  let known: boolean | undefined;
+  function Probe() {
+    useUserInputDraftSyncMount(environmentId);
+    const value = useUserInputDraftAnswersKnown(environmentId);
+    useEffect(() => {
+      known = value;
+    });
+    return null;
+  }
+  let root = createRoot(document.createElement("div"));
+  const render = (phase: string) => {
+    link.phase = phase;
+    act(() =>
+      root.render(
+        createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe)),
+      ),
+    );
+  };
+  const arrive = () => {
+    const answers = link.answers as Atom.Writable<
+      AsyncResult.AsyncResult<UserInputDraftsSnapshot, never>
+    >;
+    act(() => appAtomRegistry.set(answers, AsyncResult.success({ drafts: [] })));
+  };
+
+  render("connected");
+  expect(known).toBe(false);
+  arrive();
+  expect(known).toBe(true);
+
+  render("reconnecting");
+  expect(known).toBe(false);
+  // Opening another screen meanwhile still shows the last answers received.
+  act(() => root.unmount());
+  root = createRoot(document.createElement("div"));
+  render("reconnecting");
+  expect(known).toBe(false);
+
+  render("connected");
+  expect(known).toBe(false);
+  arrive();
+  expect(known).toBe(true);
+
+  // The answers can be there a moment before the connection shows as up.
+  render("reconnecting");
+  arrive();
+  render("connected");
+  expect(known).toBe(true);
+  act(() => root.unmount());
 });
