@@ -69,6 +69,23 @@ describe("HookScriptRunner", () => {
         }),
       );
 
+      it.effect("runs a script whose start is waited for, whatever the script prints", () =>
+        Effect.gen(function* () {
+          const runner = yield* HookScriptRunner.HookScriptRunner;
+          const text = "\n__T3_HOOK_STARTED__\n__T3_HOOK_STARTED__\n";
+          const finished = yield* runner.run({
+            script: "process.stdout.write(input.text); return { keys: Object.keys(input) };",
+            input: { text },
+            waitForStart: true,
+          });
+          expect(finished).toEqual({ keys: ["text"] });
+          const hanging = yield* runner
+            .run({ script: "while (true) {}", input: {}, waitForStart: true })
+            .pipe(Effect.flip);
+          expect(hanging.reason).toBe("timed-out");
+        }),
+      );
+
       it.effect("rejects oversized scripts before spawning", () =>
         Effect.gen(function* () {
           const runner = yield* HookScriptRunner.HookScriptRunner;
