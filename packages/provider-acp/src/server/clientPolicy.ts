@@ -306,6 +306,20 @@ function isAcpMutationKind(toolKind: string): boolean {
   return toolKind === "edit" || toolKind === "delete" || toolKind === "move";
 }
 
+/** The shell command a permission request would start. Antigravity names the field `CommandLine`. */
+export function acpPermissionCommand(
+  request: EffectAcpSchema.RequestPermissionRequest,
+): string | undefined {
+  if (request.subject?.type === "command" && typeof request.subject.command === "string")
+    return request.subject.command;
+  const input = unknownRecord(request.toolCall.rawInput);
+  const command = input?.CommandLine ?? input?.command;
+  if (typeof command === "string") return command;
+  return Array.isArray(command) && command.every((part) => typeof part === "string")
+    ? command.join(" ")
+    : undefined;
+}
+
 export function acpPermissionDisposition(
   runtimePolicy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,

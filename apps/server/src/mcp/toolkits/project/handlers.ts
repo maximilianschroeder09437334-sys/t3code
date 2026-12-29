@@ -23,6 +23,7 @@ import {
   type ServerProvider,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
@@ -737,6 +738,19 @@ const launchThread = McpToolAccess.startsThreads(
             code: "invalid_request",
             message: modelPolicyError,
           });
+        if (input.modelSelection !== undefined && input.message !== undefined) {
+          const refusal = yield* (yield* AgentRules).refuseLaunch({
+            instanceId: input.modelSelection.instanceId,
+            driver: checkedProvider?.driver,
+            model: input.modelSelection.model,
+            texts: [input.message],
+          });
+          if (refusal !== null)
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: refusal,
+            });
+        }
       }
       const projectSettings =
         replaying || project === undefined

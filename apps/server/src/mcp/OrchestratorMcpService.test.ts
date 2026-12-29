@@ -47,6 +47,7 @@ import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
+import { type AgentLaunch, AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -2984,6 +2985,58 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           );
         }),
       ),
+  );
+
+  it.effect("refuses a delegation the agent rules refuse, with its reason", () =>
+    Effect.gen(function* () {
+      const seen: Array<AgentLaunch> = [];
+      const refusal = yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service
+          .delegateTask(scope, {
+            task: "Build it.",
+            target: { ...waitTarget, providerInstanceId: codexInstanceId },
+            mode: "async",
+            clientRequestId: "delegate-agent-rules-1",
+          })
+          .pipe(Effect.flip);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers: [
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+            ],
+            adapterInstanceIds: [codexInstanceId],
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                hasReceipt: () => Effect.succeed(false),
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(
+                    threadId === parentThreadId ? parentProjection([]) : childProjection,
+                  ),
+                dispatch: () => Effect.die("a refused launch must not be dispatched"),
+              }),
+          }),
+        ),
+        Effect.provideService(AgentRules, {
+          gameRuleEnabled: Effect.succeed(false),
+          refuseCommand: () => Effect.succeed(null),
+          refuseLaunch: (launch) => {
+            seen.push(launch);
+            return Effect.succeed("This model only plans.");
+          },
+        }),
+      );
+      assert.equal(refusal.message, "This model only plans.");
+      assert.deepEqual(seen, [
+        { instanceId: codexInstanceId, driver: "codex", model: "gpt-5.4", texts: ["Build it."] },
+      ]);
+    }),
   );
 
   it.effect("explicit delegation selects the instance enabled by the project", () =>

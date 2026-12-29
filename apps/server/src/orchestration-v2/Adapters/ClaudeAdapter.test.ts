@@ -45,6 +45,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -8239,6 +8240,48 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         assert.lengthOf(h.continuationRequests, 2);
         assert.deepInclude(h.publishedRoster()[0], { taskId, kind: "monitor", awaited: true });
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("a shell command the agent rules refuse is denied with the reason", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Run the tests.");
+      const [matcher] = h.claude.latestOptions()?.hooks?.PreToolUse ?? [];
+      assert.equal(matcher?.matcher, "Bash|PowerShell|Monitor");
+      const ask = (tool_input: unknown) =>
+        Effect.promise((signal) =>
+          matcher!.hooks[0]!(
+            {
+              hook_event_name: "PreToolUse",
+              session_id: NATIVE_SESSION,
+              transcript_path: "/tmp/transcript.jsonl",
+              cwd: "/tmp",
+              tool_name: "Bash",
+              tool_input,
+              tool_use_id: "tool-1",
+            },
+            "tool-1",
+            { signal },
+          ),
+        );
+      assert.deepEqual(yield* ask({ command: "npm test" }), {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: "The user is playing.",
+        },
+      });
+      assert.deepEqual(yield* ask({ command: "git status" }), {});
+      assert.deepEqual(yield* ask({}), {});
+    }).pipe(
+      Effect.provide(layerAdapterTest),
+      Effect.provideService(AgentRules, {
+        gameRuleEnabled: Effect.succeed(true),
+        refuseLaunch: () => Effect.succeed(null),
+        refuseCommand: (command) =>
+          Effect.succeed(command === "npm test" ? "The user is playing." : null),
+      }),
+    ),
   );
 
   it.effect.each([{ exitsDuringTurn: false }, { exitsDuringTurn: true }] as const)(

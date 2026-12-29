@@ -121,6 +121,7 @@ import {
   delegatedTaskReportRuns,
   monitorUpdateRunIds,
 } from "@t3tools/provider-core/server/subagentProjection";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
@@ -1656,6 +1657,7 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const agentRules = yield* AgentRules;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
@@ -2094,6 +2096,20 @@ const make = Effect.gen(function* () {
   });
 
   const loadProviders = providerRegistry.getProviders;
+
+  const refuseByAgentRules = Effect.fn("OrchestratorMcpService.refuseByAgentRules")(function* (
+    selection: Pick<ModelSelection, "instanceId" | "model">,
+    provider: { readonly driver: string } | undefined,
+    brief: string | undefined,
+  ) {
+    const refusal = yield* agentRules.refuseLaunch({
+      instanceId: selection.instanceId,
+      driver: provider?.driver,
+      model: selection.model,
+      texts: [brief],
+    });
+    if (refusal !== null) return yield* failure("invalid_request", refusal);
+  });
 
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
@@ -3718,6 +3734,7 @@ const make = Effect.gen(function* () {
         provider: target.provider,
       });
       if (modelPolicyError !== null) return yield* failure("invalid_request", modelPolicyError);
+      yield* refuseByAgentRules(requestedSelection, target.provider, input.task);
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,
@@ -4179,6 +4196,13 @@ const make = Effect.gen(function* () {
             ),
           });
           if (modelPolicyError !== null) return yield* failure("invalid_request", modelPolicyError);
+          yield* refuseByAgentRules(
+            { instanceId: request.target!.providerInstanceId!, model: request.target!.model! },
+            providers.find(
+              (candidate) => candidate.instanceId === request.target?.providerInstanceId,
+            ),
+            request.prompt,
+          );
         }
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);

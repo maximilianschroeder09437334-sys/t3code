@@ -111,6 +111,7 @@ import {
   withInlineContext,
 } from "./ContextHandoffDelivery.ts";
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import { canSuggestPrompt } from "@t3tools/provider-core/server/promptSuggestion";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -562,6 +563,7 @@ export const layer: Layer.Layer<
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const hooks = yield* ProviderTurnStartHooks;
+    const agentRules = yield* AgentRules;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
@@ -1362,6 +1364,35 @@ export const layer: Layer.Layer<
             error: new Error(modelPolicyError),
           });
           return;
+        }
+        const refuseLaunch = (texts: ReadonlyArray<string>) =>
+          agentRules.refuseLaunch({
+            instanceId: run.modelSelection.instanceId,
+            driver: providerThread.driver,
+            model: run.modelSelection.model,
+            texts,
+          });
+        // The brief may have set the rule for the whole thread, so only a refusal reads it.
+        if ((yield* refuseLaunch([providerMessage.text])) !== null) {
+          const briefId = projection.runs.find(
+            (candidate) => candidate.ordinal === 1,
+          )?.userMessageId;
+          const brief =
+            briefId === undefined
+              ? []
+              : (yield* projectionStore.getThreadRecords(input.threadId, ["messages"], {
+                  messageIds: [briefId],
+                })).messages;
+          const refusal = yield* refuseLaunch(brief.map((candidate) => candidate.text));
+          if (refusal !== null && !(yield* userRanSelection(run.modelSelection))) {
+            yield* settleStartFailure({
+              signal: "agent-rule-refused-launch",
+              title: "Agent message to a planning model blocked",
+              error: new Error(refusal),
+              message: refusal,
+            });
+            return;
+          }
         }
       }
       if (
