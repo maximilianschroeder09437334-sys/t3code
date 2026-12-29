@@ -195,7 +195,9 @@ function RepositoryBrowser({
       ? gt`Filter repositories`
       : view === "commits"
         ? gt`Filter commits`
-        : gt`Filter files`;
+        : view === "changes"
+          ? gt`Filter changed files`
+          : gt`Filter files`;
   const field = (
     <PullRequestSearchInput
       key={place}
@@ -207,8 +209,14 @@ function RepositoryBrowser({
     />
   );
   const toolbar = (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="min-w-0 basis-full @lg/github:flex-1 @lg/github:basis-0">
+    <div className={cn("flex flex-wrap items-center gap-2", view === "blob" && "gap-y-3")}>
+      <div
+        className={cn(
+          "min-w-0 basis-full @lg/github:flex-1 @lg/github:basis-0",
+          // A file has no field, so a narrow page keeps the path below the buttons as everywhere else.
+          view === "blob" && "order-last @lg/github:order-none",
+        )}
+      >
         {view === "blob" ? (
           path
         ) : onBranches ? (
@@ -228,57 +236,60 @@ function RepositoryBrowser({
           field
         )}
       </div>
-      {tree ? (
-        <Button
-          variant="outline"
-          render={
-            <Link
-              to="/pull-requests"
-              activeOptions={EXACT_PLACE}
-              search={placeSearch([
-                ...steps,
-                { title: "", input: { ...input, view: "tree", revision: tree.sha, page: 1 } },
-              ])}
-            />
-          }
-        >
-          <FolderTreeIcon aria-hidden />
-          <T>Browse files</T>
-        </Button>
-      ) : null}
-      <GitHubProjectsMenu
-        projects={projects}
-        repository={input.repository}
-        onSelect={(repository) =>
-          void navigate({
-            to: "/pull-requests",
-            search: placeSearch(gitHubPlaceSteps(repository ? { repository } : {})),
-          })
-        }
-      />
-      {serverOptions.length > 1 ? (
-        <PullRequestCompactFilterMenu
-          label={gt`Server`}
-          outlined
-          value={environmentId}
-          options={serverOptions}
-          onChange={(next) =>
+      {/* One row at every width: a long repository name gives way inside its own button. */}
+      <div className="flex min-w-0 max-w-full items-center gap-2">
+        {tree ? (
+          <Button
+            variant="outline"
+            render={
+              <Link
+                to="/pull-requests"
+                activeOptions={EXACT_PLACE}
+                search={placeSearch([
+                  ...steps,
+                  { title: "", input: { ...input, view: "tree", revision: tree.sha, page: 1 } },
+                ])}
+              />
+            }
+          >
+            <FolderTreeIcon aria-hidden />
+            <T>Browse files</T>
+          </Button>
+        ) : null}
+        <GitHubProjectsMenu
+          projects={projects}
+          repository={input.repository}
+          onSelect={(repository) =>
             void navigate({
               to: "/pull-requests",
-              search: { browse: true, involvement: "all", state: "open", environmentId: next },
+              search: placeSearch(gitHubPlaceSteps(repository ? { repository } : {})),
             })
           }
         />
-      ) : null}
-      <Button
-        size="icon"
-        variant="outline"
-        aria-label={gt`Refresh`}
-        onClick={refresh}
-        disabled={result.waiting}
-      >
-        <RefreshIcon size="md" refreshing={result.waiting} />
-      </Button>
+        {serverOptions.length > 1 ? (
+          <PullRequestCompactFilterMenu
+            label={gt`Server`}
+            outlined
+            value={environmentId}
+            options={serverOptions}
+            onChange={(next) =>
+              void navigate({
+                to: "/pull-requests",
+                search: { browse: true, involvement: "all", state: "open", environmentId: next },
+              })
+            }
+          />
+        ) : null}
+        <Button
+          size="icon"
+          variant="outline"
+          aria-label={gt`Refresh`}
+          onClick={refresh}
+          disabled={result.waiting}
+        >
+          <RefreshIcon size="md" refreshing={result.waiting} />
+        </Button>
+      </div>
     </div>
   );
 
