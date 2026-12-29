@@ -538,7 +538,9 @@ const make = Effect.gen(function* () {
         if (
           homeNeedsYou &&
           (previous[0]?.identity === legacyNeeds ||
-            (requestId === null && previous[0]?.identity?.startsWith(requestPrefix)))
+            (requestId === null &&
+              shell?.pendingRuntimeRequest == null &&
+              previous[0]?.identity?.startsWith(requestPrefix)))
         )
           return;
         const attention =

@@ -113,14 +113,16 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
     askText !== null ||
     (request !== null && request.kind !== "auth_refresh") ||
     input.pendingGuestMessageCount > 0;
-  // Every ask is markable as read. An open request keys on its id and a guest ask on its count, so a
-  // new question or guest message makes the card (and its push) live again.
+  // Match the source of the displayed ask. A report stays the same ask when an
+  // underlying survey closes.
   const askScope =
-    request !== null && request.kind !== "auth_refresh"
-      ? `request-${request.id}`
-      : input.pendingGuestMessageCount > 0 || Boolean(input.guestRequestAskText?.trim())
-        ? `guest-${input.pendingGuestMessageCount}`
-        : (input.reportRunId ?? null);
+    reportAsk !== null
+      ? (input.reportRunId ?? null)
+      : request !== null && request.kind !== "auth_refresh"
+        ? `request-${request.id}`
+        : input.pendingGuestMessageCount > 0 || Boolean(input.guestRequestAskText?.trim())
+          ? `guest-${input.pendingGuestMessageCount}`
+          : (input.reportRunId ?? null);
   const waitingOnChild = (input.pendingBackgroundTasks ?? []).some(
     (task) => task.kind === "subagent" && task.awaited === true && task.childThreadId != null,
   );

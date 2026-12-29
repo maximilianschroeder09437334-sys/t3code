@@ -75,9 +75,10 @@ describe("deriveHomeShellFields homeAskKey", () => {
     );
     expect(key({ pendingGuestMessageCount: 1 })).toMatch(/^guest-1:/u);
     expect(key({ pendingGuestMessageCount: 2 })).not.toBe(key({ pendingGuestMessageCount: 1 }));
-    // A report step next to an open question still goes live again with the next question.
-    const withReport = { reportTexts: [report("review A")], pendingRuntimeRequest: question("q") };
-    expect(key(withReport)).toMatch(/^request-q:/u);
+    const reportTexts = [report("review A")];
+    const withReport = key({ reportTexts, pendingRuntimeRequest: question("q") });
+    expect(withReport).toBe(key({ reportTexts }));
+    expect(withReport).not.toBe(key({ pendingRuntimeRequest: question("q") }));
     expect(deriveHomeShellFields(input()).homeAskKey).toBeNull();
   });
 });

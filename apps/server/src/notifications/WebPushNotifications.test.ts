@@ -25,6 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Secrets from "../auth/ServerSecretStore.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
+import { deriveHomeShellFields } from "../orchestration-v2/homeShellFields.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Sessions from "../persistence/AuthSessions.ts";
 import Migration from "../persistence/Migrations/083_WebPushNotifications.ts";
@@ -589,6 +590,53 @@ it.effect.each(["user_input", "command"] as const)(
         yield* publish;
         expect(test.sent).toHaveLength(2);
       }).pipe(Effect.provide(test.makeLayer()));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each([false, true])(
+  "alerts once for a report over an open survey (survey read: %s), even after it closes",
+  (read) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* service.publishThread(threadId);
+        showRequest(test, "survey", "user_input");
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(1);
+        if (read) test.thread.homeAskReadKey = test.thread.homeAskKey;
+        const publishReport = Effect.gen(function* () {
+          const home = deriveHomeShellFields({
+            reportTexts: ["**Next steps in order**\n1. Maxi: Review the report"],
+            reportRunId: test.thread.latestRunId,
+            pendingRuntimeRequest: test.thread.pendingRuntimeRequest as never,
+            pendingRequestAskText: null,
+            guestRequestAskText: null,
+            pendingGuestMessageCount: 0,
+            hasActivityRun: false,
+            blockedOnThreadWait: false,
+            pendingBackgroundTasks: [],
+            handedOff: false,
+          });
+          test.thread.homeAskKey = home.homeAskKey ?? null;
+          test.thread.homeAskText = home.homeAskText ?? null;
+          yield* service.publishThread(threadId);
+          yield* service.deliverDue();
+        });
+        yield* publishReport;
+        expect(test.sent).toHaveLength(2);
+        expect(test.sent[1]).toContain("Review the report");
+        const reportKey = test.thread.homeAskKey;
+        test.thread.pendingRuntimeRequest = null;
+        yield* publishReport;
+        expect(test.thread.homeAskKey).toBe(reportKey);
+        expect(test.sent).toHaveLength(2);
+      }).pipe(Effect.provide(test.layer));
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
