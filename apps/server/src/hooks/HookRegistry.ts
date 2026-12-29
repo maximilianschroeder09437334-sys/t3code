@@ -337,13 +337,31 @@ const make = Effect.gen(function* () {
             ],
           };
         }
+        let neverStarted = false;
         const output = yield* scriptRunner
-          .run({ script: hook.script, input: { event: input.event, payload: input.payload } })
-          .pipe(Effect.orElseSucceed(() => null));
+          .run({
+            script: hook.script,
+            input: { event: input.event, payload: input.payload },
+            // The turn's work is done by then, so a busy machine must not fail it for a slow start.
+            ...(input.event === "turn_end" ? { waitForStart: true } : {}),
+          })
+          .pipe(
+            Effect.tapError((error) =>
+              Effect.sync(() => {
+                neverStarted = error.reason === "not-started";
+              }),
+            ),
+            Effect.orElseSucceed(() => null),
+          );
         if (output === null) {
           return {
             allowed: false,
-            messages: [...messages, "An active hook failed; the operation was blocked."],
+            messages: [
+              ...messages,
+              neverStarted
+                ? "An active hook never started; the operation was blocked."
+                : "An active hook failed; the operation was blocked.",
+            ],
           };
         }
         const decoded = yield* decodeHookDecision(output).pipe(

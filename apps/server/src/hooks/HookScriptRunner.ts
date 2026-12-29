@@ -10,6 +10,9 @@ const MAX_HOOK_SCRIPT_BYTES = 16 * 1024;
 const MAX_HOOK_INPUT_BYTES = 256 * 1024;
 const MAX_HOOK_OUTPUT_BYTES = 64 * 1024;
 const HOOK_TIMEOUT_MS = 5_000;
+/** How long a check may take to get started when `waitForStart` is set, before its own time counts. */
+const HOOK_START_TIMEOUT_MS = 60_000;
+const START_SIGNAL = "__T3_HOOK_STARTED__\n";
 const RESULT_MARKER = "__T3_HOOK_RESULT__";
 const JsonString = Schema.fromJsonString(Schema.Json);
 const encodeJson = Schema.encodeUnknownEffect(JsonString);
@@ -22,6 +25,9 @@ const BOOTSTRAP = [
   'process.stdin.on("end", () => {',
   "  void (async () => {",
   "    const request = JSON.parse(raw);",
+  // The first output, delivered before any approved source runs: a script can neither send it
+  // early nor hold it back.
+  '    if (request.announceStart) await new Promise((resolve, reject) => process.stdout.write("__T3_HOOK_STARTED__" + String.fromCharCode(10), (error) => error ? reject(error) : resolve()));',
   "    const freeze = (value) => {",
   '      if (value && typeof value === "object" && !Object.isFrozen(value)) {',
   "        for (const child of Object.values(value)) freeze(child);",
@@ -42,7 +48,13 @@ const BOOTSTRAP = [
 export class HookScriptRunnerError extends Schema.TaggedError<HookScriptRunnerError>()(
   "HookScriptRunnerError",
   {
-    reason: Schema.Literals(["invalid-input", "timed-out", "failed", "output-limit"]),
+    reason: Schema.Literals([
+      "invalid-input",
+      "not-started",
+      "timed-out",
+      "failed",
+      "output-limit",
+    ]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -50,6 +62,8 @@ export class HookScriptRunnerError extends Schema.TaggedError<HookScriptRunnerEr
     switch (this.reason) {
       case "invalid-input":
         return "Hook script input or output was invalid.";
+      case "not-started":
+        return "Hook script never started.";
       case "timed-out":
         return "Hook script exceeded its execution time limit.";
       case "failed":
@@ -60,49 +74,78 @@ export class HookScriptRunnerError extends Schema.TaggedError<HookScriptRunnerEr
   }
 }
 
+const startHookProcess = () =>
+  NodeChildProcess.spawn(
+    process.execPath,
+    ["--permission", "--max-old-space-size=64", "--eval", BOOTSTRAP],
+    {
+      cwd: process.cwd(),
+      env: {
+        ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+        ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {}),
+        // The desktop server itself runs Electron as Node; retain that mode for hooks.
+        ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+      },
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    },
+  );
+
+export type HookChildProcess = ReturnType<typeof startHookProcess>;
+
+/** Starts the restricted process. Tests replace it to control when its output arrives. */
+export class HookProcess extends Context.Reference<() => HookChildProcess>(
+  "t3/hooks/HookScriptRunner/HookProcess",
+  { defaultValue: () => startHookProcess },
+) {}
+
 export class HookScriptRunner extends Context.Service<
   HookScriptRunner,
   {
     readonly run: (input: {
       readonly script: string;
       readonly input: unknown;
+      /** Gives getting started its own limit; the script's time counts from its start. */
+      readonly waitForStart?: boolean;
     }) => Effect.Effect<Schema.Json, HookScriptRunnerError>;
   }
 >()("t3/hooks/HookScriptRunner") {}
 
-const make = Effect.sync(() => {
+const make = Effect.gen(function* () {
+  const startProcess = yield* HookProcess;
   const run: HookScriptRunner["Service"]["run"] = Effect.fn("HookScriptRunner.run")(function* ({
     script,
     input,
+    waitForStart = false,
   }) {
     if (Buffer.byteLength(script, "utf8") > MAX_HOOK_SCRIPT_BYTES) {
       return yield* new HookScriptRunnerError({ reason: "invalid-input" });
     }
-    const request = yield* encodeJson({ script, input }).pipe(
+    const request = yield* encodeJson({
+      script,
+      input,
+      ...(waitForStart ? { announceStart: true } : {}),
+    }).pipe(
       Effect.mapError((cause) => new HookScriptRunnerError({ reason: "invalid-input", cause })),
     );
     if (Buffer.byteLength(request, "utf8") > MAX_HOOK_INPUT_BYTES) {
       return yield* new HookScriptRunnerError({ reason: "invalid-input" });
     }
 
-    const encoded = yield* Effect.tryPromise({
+    let started = !waitForStart;
+    const start = Promise.withResolvers<void>();
+    const timedOut = Effect.fail(new HookScriptRunnerError({ reason: "timed-out" }));
+    const output = Effect.tryPromise({
       try: (signal) =>
         new Promise<string>((resolve, reject) => {
-          const child = NodeChildProcess.spawn(
-            process.execPath,
-            ["--permission", "--max-old-space-size=64", "--eval", BOOTSTRAP],
-            {
-              cwd: process.cwd(),
-              env: {
-                ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
-                ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {}),
-                // The desktop server itself runs Electron as Node; retain that mode for hooks.
-                ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
-              },
-              stdio: ["pipe", "pipe", "ignore"],
-              windowsHide: true,
-            },
-          );
+          const child = startProcess();
+          const fail = (reason: HookScriptRunnerError["reason"], cause?: unknown) =>
+            reject(
+              new HookScriptRunnerError({
+                reason: started ? reason : "not-started",
+                ...(cause === undefined ? {} : { cause }),
+              }),
+            );
           let stdout = "";
           let outputLimitHit = false;
           const stop = () => child.kill();
@@ -112,26 +155,40 @@ const make = Effect.sync(() => {
           child.stdout.setEncoding("utf8");
           child.stdout.on("data", (chunk: string) => {
             stdout += chunk;
+            if (!started) {
+              if (!stdout.startsWith(START_SIGNAL)) {
+                // Anything but the beginning of the signal cannot become a start any more.
+                if (!START_SIGNAL.startsWith(stdout)) {
+                  fail("not-started");
+                  child.kill();
+                }
+                return;
+              }
+              started = true;
+              start.resolve();
+              stdout = stdout.slice(START_SIGNAL.length);
+            }
             if (Buffer.byteLength(stdout, "utf8") > MAX_HOOK_OUTPUT_BYTES) {
               outputLimitHit = true;
               child.kill();
             }
           });
-          child.once("error", reject);
+          child.once("error", (cause) => fail("failed", cause));
+          if (waitForStart) child.stdout.once("error", (cause) => fail("failed", cause));
           child.once("close", (code) => {
             signal.removeEventListener("abort", stop);
             if (outputLimitHit) {
-              reject(new HookScriptRunnerError({ reason: "output-limit" }));
+              fail("output-limit");
               return;
             }
             if (code !== 0) {
-              reject(new HookScriptRunnerError({ reason: "failed" }));
+              fail("failed");
               return;
             }
             const marker = String.fromCharCode(10) + RESULT_MARKER;
             const markerIndex = stdout.lastIndexOf(marker);
             if (markerIndex < 0) {
-              reject(new HookScriptRunnerError({ reason: "invalid-input" }));
+              fail("invalid-input");
               return;
             }
             resolve(stdout.slice(markerIndex + marker.length).trim());
@@ -143,12 +200,21 @@ const make = Effect.sync(() => {
         isHookScriptRunnerError(cause)
           ? cause
           : new HookScriptRunnerError({ reason: "failed", cause }),
-    }).pipe(
-      Effect.timeoutOrElse({
-        duration: HOOK_TIMEOUT_MS,
-        orElse: () => Effect.fail(new HookScriptRunnerError({ reason: "timed-out" })),
-      }),
-    );
+    });
+    const encoded = yield* waitForStart
+      ? output.pipe(
+          Effect.raceFirst(
+            Effect.promise(() => start.promise).pipe(
+              Effect.timeoutOrElse({
+                duration: HOOK_START_TIMEOUT_MS,
+                orElse: () => Effect.fail(new HookScriptRunnerError({ reason: "not-started" })),
+              }),
+              Effect.andThen(Effect.sleep(HOOK_TIMEOUT_MS)),
+              Effect.andThen(timedOut),
+            ),
+          ),
+        )
+      : output.pipe(Effect.timeoutOrElse({ duration: HOOK_TIMEOUT_MS, orElse: () => timedOut }));
 
     return yield* decodeJson(Buffer.from(encoded, "base64url").toString("utf8")).pipe(
       Effect.mapError((cause) => new HookScriptRunnerError({ reason: "invalid-input", cause })),
