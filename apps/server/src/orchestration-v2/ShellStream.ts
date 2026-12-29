@@ -970,7 +970,7 @@ function shellValuesEqual(left: unknown, right: unknown): boolean {
 
 /**
  * Computes a sparse field patch between two versions of the same thread shell, or `null` when
- * a key became undefined or too many fields changed (calling for a full `thread.updated` row).
+ * a key cannot be cleared by a patch or too many fields changed (requiring a full row).
  */
 export function diffThreadShell(
   previous: OrchestrationV2ThreadShell,
@@ -979,12 +979,16 @@ export function diffThreadShell(
   if (previous.id !== next.id) return null;
   const prevRecord = previous as Readonly<Record<string, unknown>>;
   const nextRecord = next as Readonly<Record<string, unknown>>;
-  for (const key in prevRecord) {
-    if (key === "id" || !Object.hasOwn(prevRecord, key)) continue;
-    if (prevRecord[key] !== undefined && nextRecord[key] === undefined) return null;
-  }
   const patch: Record<string, unknown> = {};
   let changed = 0;
+  for (const key in prevRecord) {
+    if (key === "id" || !Object.hasOwn(prevRecord, key)) continue;
+    if (prevRecord[key] === undefined || nextRecord[key] !== undefined) continue;
+    // Missing and empty both mean no other asks. The next baseline omits the field.
+    if (key !== "homeOtherAskKeys") return null;
+    patch[key] = [];
+    changed++;
+  }
   for (const key in nextRecord) {
     if (key === "id" || !Object.hasOwn(nextRecord, key)) continue;
     const nextValue = nextRecord[key];

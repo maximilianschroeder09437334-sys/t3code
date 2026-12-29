@@ -112,6 +112,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -5181,6 +5182,110 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
       return { send, runFor, end, startedRunIds, releasedAfter, awaitHeld };
     });
+
+  it.effect.each(["completed", "cancelled"] as const)(
+    "checks Stop before a context rollover starts another run (request: %s)",
+    (status) => {
+      const reactions = Quiescence.makeController();
+      return Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make(`rollover-stop-${status}`);
+        const { now, availability } = yield* configureGuardedHandoffOwners(
+          threadId,
+          process.cwd(),
+          modelSelection,
+        );
+        availability.completeAppOwnedCoverage = true;
+        const thread = yield* queueTestThread(threadId);
+        yield* thread.send("work", "user", true);
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        const run = before.runs[0]!;
+        const provider = {
+          ...before.providerThreads[0]!,
+          status: "idle" as const,
+          nativeThreadRef: { driver, nativeId: threadId, strength: "strong" as const },
+        };
+        const common = { threadId, runId: run.id, occurredAt: now };
+        const item = {
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          providerThreadId: provider.id,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        };
+        yield* sink.write({
+          events: [
+            {
+              ...common,
+              id: EventId.make(`${threadId}:provider`),
+              type: "provider-thread.updated",
+              payload: provider,
+            },
+            {
+              ...common,
+              id: EventId.make(`${threadId}:attempt`),
+              type: "run-attempt.updated",
+              payload: { ...before.attempts[0]!, status: "completed", completedAt: now },
+            },
+            ...before.nodes.map((node) => ({
+              ...common,
+              id: EventId.make(`end-${node.id}`),
+              type: "node.updated" as const,
+              payload: { ...node, status: "completed" as const, completedAt: now },
+            })),
+            {
+              ...common,
+              id: EventId.make(`${threadId}:cap`),
+              type: "turn-item.updated",
+              payload: {
+                ...item,
+                id: contextRolloverNoticeId(provider, 250_000)!,
+                ordinal: 2,
+                type: "system_notice",
+                title: "Context cap",
+                message: "250,000",
+                level: "warning",
+                status: "completed",
+              },
+            },
+            {
+              ...common,
+              id: EventId.make(`${threadId}:stop`),
+              type: "turn-item.updated",
+              payload: {
+                ...item,
+                id: TurnItemId.make(`${threadId}:stop`),
+                ordinal: 3,
+                type: "run_interrupt_request",
+                title: "Interrupt requested",
+                message: "Stop",
+                status,
+              },
+            },
+          ],
+        });
+        yield* thread.end("work", "completed");
+        yield* TestClock.adjust(0);
+        yield* reactions.awaitIdle;
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(after.runs, status === "cancelled" ? 2 : 1);
+        assert.equal(
+          after.turnItems.some((entry) => entry.id === contextRolloverFollowupId(provider)),
+          status === "cancelled",
+        );
+      }).pipe(
+        Effect.provide(Layer.fresh(layerTransferTest)),
+        Effect.provideService(Quiescence.Quiescence, reactions.tracker),
+        Effect.scoped,
+      );
+    },
+  );
 
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {

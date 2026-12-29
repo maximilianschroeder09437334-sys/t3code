@@ -212,14 +212,24 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       .map((task) => task.runId!),
   ]);
   for (const parentRunId of cohortRunIds) {
-    if (input.stopOnly && !activeRunById.has(parentRunId)) continue;
     // Use the projected cancellation so disposing a cohort cannot revive its run.
     const parentRun = current.runs.find((run) => run.id === parentRunId);
     if (parentRun === undefined) continue;
     const cohort = parentRun.delegatedCompletion;
     const tasks = current.subagents.filter(
-      (task) => task.origin === "app_owned" && task.runId === parentRunId,
+      (task) =>
+        task.origin === "app_owned" &&
+        task.runId === parentRunId &&
+        task.completionDelivery?.state !== "acknowledged" &&
+        task.completionDelivery?.state !== "delivered" &&
+        task.completionDelivery?.state !== "disposed",
     );
+    // An earlier turn can still wake the stopped thread when its child finishes.
+    // Leave ended turns with no outstanding delivery alone.
+    if (input.stopOnly && !activeRunById.has(parentRunId)) {
+      if (cohort !== undefined && cohort.disposition !== "open") continue;
+      if (tasks.length === 0 && cohort?.delivery == null) continue;
+    }
     yield* emitEvent({
       type: "run.updated",
       threadId: parentRun.threadId,
@@ -237,13 +247,6 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       },
     });
     for (const task of tasks) {
-      if (
-        task.completionDelivery?.state === "acknowledged" ||
-        task.completionDelivery?.state === "delivered" ||
-        task.completionDelivery?.state === "disposed"
-      ) {
-        continue;
-      }
       yield* emitEvent({
         type: "subagent.updated",
         threadId: parentRun.threadId,

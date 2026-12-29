@@ -125,7 +125,7 @@ import {
 import { isHomeReportCurrent } from "@t3tools/shared/homeNextStep";
 import {
   deriveHomeShellFields,
-  guestRequestAskTextOf,
+  pendingGuestsOf,
   homeShellFieldsOf,
   type HomeShellFields,
 } from "./homeShellFields.ts";
@@ -2530,14 +2530,15 @@ export function threadShellFromProjection(
         null)
       : null;
   const runlessWorkStatus = runlessWorkActivityStatus(runlessWork?.status ?? null);
+  const pendingRequests = projection.runtimeRequests.filter(
+    (request) => request.status === "pending",
+  );
   let pendingRuntimeRequest = pendingRuntimeRequestSummary(
-    projection.runtimeRequests
-      .filter((request) => request.status === "pending")
-      .toSorted(
-        (left, right) =>
-          Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
-          DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
-      )[0] ?? null,
+    pendingRequests.toSorted(
+      (left, right) =>
+        Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
+        DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
+    )[0] ?? null,
   );
 
   const userMessages = projection.messages
@@ -2621,7 +2622,6 @@ export function threadShellFromProjection(
       : pendingRequestItem?.type === "approval_request"
         ? (pendingRequestItem.prompt ?? pendingRequestItem.reason)
         : null;
-  const guestRequestAskText = guestRequestAskTextOf(projection.thread.guestShare);
   let notificationRun = latestRun;
   for (
     let depth = 0;
@@ -2688,9 +2688,11 @@ export function threadShellFromProjection(
     contextTokens: homeUsage?.usedTokens ?? null,
     reportTexts: homeReportTexts,
     reportRunId: latestRun?.id ?? null,
+    pendingRequestIds: pendingRequests.map((request) => request.id),
     pendingRuntimeRequest,
     pendingRequestAskText,
-    guestRequestAskText,
+    pendingGuests: pendingGuestsOf(projection.thread.guestShare),
+    reportCompletedAt: latestRun?.completedAt ?? null,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     hasActivityRun: activityRun !== null,
     blockedOnThreadWait,
@@ -3064,7 +3066,11 @@ type ShellWaitSessionRow = {
 type ShellWaitRows = {
   readonly reportRows: ReadonlyArray<PayloadRow & { readonly run_id: string }>;
   /** Question or approval cards of pending runtime requests, by the request they belong to. */
-  readonly requestCardRows: ReadonlyArray<PayloadRow & { readonly runtime_request_id: string }>;
+  readonly requestCardRows: ReadonlyArray<{
+    readonly thread_id: string;
+    readonly runtime_request_id: string;
+    readonly payload_json: string | null;
+  }>;
   readonly sessionRows: ReadonlyArray<ShellWaitSessionRow>;
   readonly planRows: ReadonlyArray<PayloadRow & { readonly thread_id: string }>;
   readonly usageRows: ReadonlyArray<{
@@ -3080,6 +3086,7 @@ type ShellWaitInputs = {
   readonly reportTextsByRunId: ReadonlyMap<string, ReadonlyArray<string>>;
   /** Question or approval prompt of each pending runtime request, untrimmed. */
   readonly requestAskTextById: ReadonlyMap<string, string>;
+  readonly pendingIdsByThread: ReadonlyMap<string, ReadonlySet<string>>;
   readonly sessionsByThreadId: ReadonlyMap<string, ReadonlyArray<ShellWaitSessionRow>>;
   /** Todo list and context tokens of threads with a running run, for Home's progress. */
   readonly progressByThreadId: ReadonlyMap<
@@ -3130,12 +3137,14 @@ function shellHomeFromRow(input: {
         ? (input.waitInputs.reportTextsByRunId.get(input.latestRunId) ?? [])
         : [],
     reportRunId: input.latestRunId,
+    pendingRequestIds: Array.from(input.waitInputs.pendingIdsByThread.get(input.thread.id) ?? []),
     pendingRuntimeRequest: input.pendingRuntimeRequest,
     pendingRequestAskText:
       input.pendingRuntimeRequest === null
         ? null
         : (input.waitInputs.requestAskTextById.get(input.pendingRuntimeRequest.id) ?? null),
-    guestRequestAskText: guestRequestAskTextOf(input.thread.guestShare),
+    pendingGuests: pendingGuestsOf(input.thread.guestShare),
+    reportCompletedAt: input.latestRunCompletedAt,
     pendingGuestMessageCount: pendingGuestMessageCount(input.thread.guestShare),
     hasActivityRun: input.hasActivityRun,
     blockedOnThreadWait: input.blockedOnThreadWait,
@@ -13679,10 +13688,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const requestCardRows =
         requestThreadIds.length === 0
           ? []
-          : yield* sql<PayloadRow & { readonly runtime_request_id: string }>`
-              SELECT request.runtime_request_id, item.payload_json
+          : yield* sql<ShellWaitRows["requestCardRows"][number]>`
+              SELECT request.thread_id, request.runtime_request_id, item.payload_json
               FROM orchestration_v2_projection_runtime_requests AS request
-              JOIN orchestration_v2_projection_turn_items AS item
+              LEFT JOIN orchestration_v2_projection_turn_items AS item
                 ON item.node_id = request.node_id
                 AND item.type IN ('user_input_request', 'approval_request')
               WHERE request.thread_id IN (SELECT value FROM json_each(${encodeIdList(requestThreadIds)}))
@@ -13767,8 +13776,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       }
       // Newest card first, like the in-memory shell's `requestId` match.
       const requestAskTextById = new Map<string, string>();
+      const pendingIdsByThread = new Map<string, Set<string>>();
       for (const row of rows.requestCardRows) {
-        if (requestAskTextById.has(row.runtime_request_id)) continue;
+        const ids = pendingIdsByThread.get(row.thread_id) ?? new Set<string>();
+        ids.add(row.runtime_request_id);
+        pendingIdsByThread.set(row.thread_id, ids);
+        if (row.payload_json === null || requestAskTextById.has(row.runtime_request_id)) continue;
         const item = yield* decodeTurnItemPayload(row.payload_json).pipe(
           Effect.orElseSucceed(() => null),
         );
@@ -13820,6 +13833,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return {
         reportTextsByRunId,
         requestAskTextById,
+        pendingIdsByThread,
         sessionsByThreadId,
         progressByThreadId,
       } satisfies ShellWaitInputs;

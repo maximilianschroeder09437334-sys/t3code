@@ -13,6 +13,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import type { ThreadGuestShare } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
 const HOME_TEXT_LIMIT = 280;
 /** A markdown heading, or a line that is only bold text. */
@@ -26,10 +27,12 @@ export interface HomeShellInput {
   /** Final answers of the current report run, newest first; empty when no report is current. */
   readonly reportTexts: ReadonlyArray<string>;
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly pendingRequestIds?: ReadonlyArray<string> | undefined;
   /** The pending request card's question or approval prompt, untrimmed. */
   readonly pendingRequestAskText: string | null | undefined;
-  /** The newest pending guest message's text, untrimmed. */
-  readonly guestRequestAskText: string | null | undefined;
+  /** Newest pending message first. */
+  readonly pendingGuests?: ReadonlyArray<{ id: string; text: string; submittedAt: string }>;
+  readonly reportCompletedAt?: DateTime.Utc | null;
   readonly pendingGuestMessageCount: number;
   readonly hasActivityRun: boolean;
   readonly blockedOnThreadWait: boolean;
@@ -53,6 +56,7 @@ export type HomeShellFields = Pick<
   | "homeNeedsYou"
   | "homeAskText"
   | "homeAskKey"
+  | "homeOtherAskKeys"
   | "homeDoneText"
   | "homeHandedOff"
   | "homeDashboardSection"
@@ -97,30 +101,50 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
       0,
       HOME_TEXT_LIMIT,
     ) ?? null;
-  const request = input.pendingRuntimeRequest;
-  const askText =
-    reportAsk ??
-    input.pendingRequestAskText?.trim().slice(0, HOME_TEXT_LIMIT) ??
-    input.guestRequestAskText?.trim().slice(0, HOME_TEXT_LIMIT) ??
-    (request?.kind === "user_input"
-      ? "Answer a question"
-      : request !== null && request.kind !== "auth_refresh"
-        ? "Approval needed"
-        : input.pendingGuestMessageCount > 0
-          ? "Guest request"
-          : null);
-  const needsYou =
-    askText !== null ||
-    (request !== null && request.kind !== "auth_refresh") ||
-    input.pendingGuestMessageCount > 0;
-  // Every ask is markable as read. An open request keys on its id and a guest ask on its count, so a
-  // new question or guest message makes the card (and its push) live again.
-  const askScope =
-    request !== null && request.kind !== "auth_refresh"
+  const request =
+    input.pendingRuntimeRequest?.kind === "auth_refresh" ? null : input.pendingRuntimeRequest;
+  const guest = input.pendingGuests?.[0];
+  const reportAt =
+    input.reportCompletedAt == null ? Infinity : DateTime.toEpochMillis(input.reportCompletedAt);
+  const requestAt =
+    request?.createdAt == null ? -Infinity : DateTime.toEpochMillis(request.createdAt);
+  const guestAt = guest ? Date.parse(guest.submittedAt) : -Infinity;
+  // A report covers older cards. A later request gets both the text and the key.
+  const showReport = reportAsk !== null && requestAt <= reportAt && guestAt <= reportAt;
+  const showGuest =
+    !showReport &&
+    (guest !== undefined || input.pendingGuestMessageCount > 0) &&
+    (request === null ||
+      (request.kind === "user_input" && guestAt > requestAt) ||
+      (reportAsk !== null && requestAt <= reportAt));
+  const askText = showReport
+    ? reportAsk
+    : showGuest
+      ? guest?.text.trim().slice(0, HOME_TEXT_LIMIT) || "Guest request"
+      : request !== null
+        ? input.pendingRequestAskText?.trim().slice(0, HOME_TEXT_LIMIT) ||
+          (request.kind === "user_input" ? "Answer a question" : "Approval needed")
+        : null;
+  const needsYou = askText !== null;
+  const askScope = showGuest
+    ? `guest-${guest?.id ?? input.pendingGuestMessageCount}`
+    : !showReport && request !== null
       ? `request-${request.id}`
-      : input.pendingGuestMessageCount > 0 || Boolean(input.guestRequestAskText?.trim())
-        ? `guest-${input.pendingGuestMessageCount}`
-        : (input.reportRunId ?? null);
+      : (input.reportRunId ?? null);
+  const otherAskKeys = (input.pendingRequestIds ?? [])
+    .map((id) => `request-${id}`)
+    .filter((scope) => scope !== askScope)
+    .toSorted();
+  if (reportAsk !== null && !showReport) {
+    otherAskKeys.push(homeAskKeyOf(input.reportRunId ?? null, reportAsk));
+  }
+  for (const message of input.pendingGuests ?? []) {
+    const scope = `guest-${message.id}`;
+    if (scope !== askScope)
+      otherAskKeys.push(
+        homeAskKeyOf(scope, message.text.trim().slice(0, HOME_TEXT_LIMIT) || "Guest request"),
+      );
+  }
   const waitingOnChild = (input.pendingBackgroundTasks ?? []).some(
     (task) => task.kind === "subagent" && task.awaited === true && task.childThreadId != null,
   );
@@ -160,6 +184,7 @@ export function deriveHomeShellFields(input: HomeShellInput): HomeShellFields {
     homeNeedsYou: needsYou,
     homeAskText: askText,
     homeAskKey: askText === null ? null : homeAskKeyOf(askScope, askText),
+    ...(otherAskKeys.length > 0 ? { homeOtherAskKeys: otherAskKeys } : {}),
     homeDoneText: doneText,
     homeHandedOff: input.handedOff,
     homeDashboardSection: section,
@@ -184,11 +209,8 @@ export function homeShellFieldsOf({
   return fields;
 }
 
-/** Text of the newest pending guest message, untrimmed. */
-export function guestRequestAskTextOf(
-  guestShare: ThreadGuestShare | null | undefined,
-): string | undefined {
-  return guestShare?.messages
+export function pendingGuestsOf(guestShare: ThreadGuestShare | null | undefined) {
+  return (guestShare?.messages ?? [])
     .filter((message) => message.status === "pending")
-    .toSorted((left, right) => right.submittedAt.localeCompare(left.submittedAt))[0]?.text;
+    .toSorted((left, right) => Date.parse(right.submittedAt) - Date.parse(left.submittedAt));
 }

@@ -11,6 +11,7 @@ import {
   WebPushError,
   WebPushSubscription,
   ThreadId,
+  WAITING_SURVEY_ID_SUFFIX,
   isListedThreadLineage,
   type WebPushInfo,
   type WebPushSubscribeInput,
@@ -31,6 +32,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
+import { isSnoozed } from "../orchestration-v2/ProjectionStore.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
@@ -41,6 +43,16 @@ import * as Fcm from "./FcmTransport.ts";
 import * as Transport from "./WebPushTransport.ts";
 
 const digest = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("base64url");
+
+// Home keys end in a wording hash. Request ids can themselves contain colons.
+function requestFromAskKey(key: string | null | undefined) {
+  if (!key?.startsWith("request-")) return null;
+  const end = key.lastIndexOf(":");
+  if (end <= "request-".length) return null;
+  const id = key.slice("request-".length, end);
+  return id.endsWith(WAITING_SURVEY_ID_SUFFIX) ? id.slice(0, -WAITING_SURVEY_ID_SUFFIX.length) : id;
+}
+
 export function supportedPushEndpoint(value: string): boolean {
   try {
     const url = new URL(value);
@@ -71,7 +83,10 @@ export class WebPushNotifications extends Context.Service<
     readonly registerAndroid: (
       sessionId: AuthSessionId,
       registration: AndroidPushRegistration,
-    ) => Effect.Effect<{ readonly id: string }, WebPushError>;
+    ) => Effect.Effect<
+      { readonly id: string; readonly pushConfigured: boolean; readonly sendsUserHash: boolean },
+      WebPushError
+    >;
     // Stops direct pushes to a device that is reached another way (T3 Connect) instead.
     readonly unregisterAndroid: (
       sessionId: AuthSessionId,
@@ -177,6 +192,15 @@ const make = Effect.gen(function* () {
     yield* seedThreadState(now);
     return { id };
   }, Effect.mapError(storage));
+  const readFcmAccount = () =>
+    secrets.get(fcmSecretName).pipe(
+      Effect.flatMap((secret) =>
+        Option.isSome(secret)
+          ? decodeFcmAccount(new TextDecoder().decode(secret.value)).pipe(Effect.option)
+          : Effect.succeedNone,
+      ),
+      Effect.orElseSucceed(() => Option.none<Fcm.FcmServiceAccount>()),
+    );
   const registerAndroid: WebPushNotifications["Service"]["registerAndroid"] = Effect.fn(
     "WebPushNotifications.registerAndroid",
   )(function* (sessionId, registration) {
@@ -187,7 +211,7 @@ const make = Effect.gen(function* () {
     // "events since registration" window, so a re-registration cannot drop a pending push.
     yield* sql`INSERT INTO web_push_subscriptions (id, session_id, subscription_json, label, created_at) VALUES (${id}, ${sessionId}, ${encoded}, ${registration.label ?? "Android device"}, ${now}) ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, created_at = CASE WHEN web_push_subscriptions.subscription_json = excluded.subscription_json AND web_push_subscriptions.enabled = 1 THEN web_push_subscriptions.created_at ELSE excluded.created_at END, subscription_json = excluded.subscription_json, enabled = 1, label = excluded.label`;
     yield* seedThreadState(now);
-    return { id };
+    return { id, pushConfigured: Option.isSome(yield* readFcmAccount()), sendsUserHash: true };
   }, Effect.mapError(storage));
   const unregisterAndroid: WebPushNotifications["Service"]["unregisterAndroid"] = Effect.fn(
     "WebPushNotifications.unregisterAndroid",
@@ -318,6 +342,7 @@ const make = Effect.gen(function* () {
       !row.report_run_id ||
       waitingShell.latestRunId !== row.report_run_id ||
       waitingShell.status !== "completed" ||
+      waitingShell.latestRunStopRequested ||
       waitingStep?.kind !== "wait" ||
       waitingStep.threadId !== row.target_thread_id ||
       waitingStep.environmentId !== (yield* environment.getEnvironmentId)
@@ -359,6 +384,7 @@ const make = Effect.gen(function* () {
       projectId: ProjectId.make(row.waiting_project_id),
       commandId: CommandId.make(`home-auto-wait:${digest(eventKey).slice(0, 32)}`),
       threadId: waitingThreadId,
+      autoWaitReportRunId: waitingShell.latestRunId,
       messageId: MessageId.make(`home-auto-wait:${digest(eventKey).slice(0, 32)}`),
       text: `[Auto-wait] ${targetShell?.title ?? row.target_title} finished (${status}). Its latest report: ${reportSummary}. Continue your work.`,
       attachments: [],
@@ -369,6 +395,15 @@ const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     yield* sql`UPDATE home_auto_waits SET status = 'fired', updated_at = ${now} WHERE waiting_thread_id = ${row.waiting_thread_id} AND report_run_id = ${row.report_run_id} AND status = 'active'`;
   });
+  const tryFireAutoWait = (...args: Parameters<typeof fireAutoWait>) =>
+    fireAutoWait(...args).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("auto-wait.delivery-failed", {
+          threadId: args[0].waiting_thread_id,
+          cause,
+        }),
+      ),
+    );
   const processAutoWaits = Effect.fn("WebPushNotifications.processAutoWaits")(function* (
     threadId: ThreadId,
   ) {
@@ -388,6 +423,7 @@ const make = Effect.gen(function* () {
       const step = parseHomeNextStep(shell.homeFirstNextStep ?? "");
       const currentWait =
         shell.status === "completed" &&
+        !shell.latestRunStopRequested &&
         !shell.blockedOnThreadWait &&
         step?.kind === "wait" &&
         step.environmentId === environmentId;
@@ -402,10 +438,11 @@ const make = Effect.gen(function* () {
       readonly target_title: string;
       readonly created_at: number;
     }>`SELECT waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_title, created_at FROM home_auto_waits WHERE target_thread_id = ${threadId} AND target_environment_id = ${environmentId} AND status = 'active'`;
-    for (const waiter of targetWaiters) yield* fireAutoWait(waiter, shell);
+    for (const waiter of targetWaiters) yield* tryFireAutoWait(waiter, shell);
     if (
       shell === null ||
       shell.status !== "completed" ||
+      shell.latestRunStopRequested ||
       shell.blockedOnThreadWait ||
       shell.archivedAt !== null ||
       shell.deletedAt != null ||
@@ -440,17 +477,19 @@ const make = Effect.gen(function* () {
     }>`SELECT waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_title, created_at FROM home_auto_waits WHERE waiting_thread_id = ${threadId} AND report_run_id = ${reportRunId} AND status = 'active'`;
     const row = inserted[0];
     if (row && (targetShell === null || autoWaitTargetState(targetShell) !== null))
-      yield* fireAutoWait(row, targetShell);
+      yield* tryFireAutoWait(row, targetShell);
   });
-  const publishThread: WebPushNotifications["Service"]["publishThread"] = Effect.fn(
-    "WebPushNotifications.publishThread",
-  )(function* (threadId) {
+  const publishThread = Effect.fn("WebPushNotifications.publishThread")(function* (
+    threadId: ThreadId,
+    newGuestMessageId?: string,
+  ) {
     yield* processAutoWaits(threadId);
     const subscriptions = yield* sql<{
       readonly id: string;
       readonly created_at: number;
       readonly notify_completion: number | null;
-    }>`SELECT id, created_at, coalesce(json_extract(subscription_json, '$.android.notifyOnCompletion'), json_extract(subscription_json, '$.notifyOnCompletion')) AS notify_completion FROM web_push_subscriptions WHERE enabled = 1`;
+      readonly android: number;
+    }>`SELECT id, created_at, json_type(subscription_json, '$.android') IS NOT NULL AS android, coalesce(json_extract(subscription_json, '$.android.notifyOnCompletion'), json_extract(subscription_json, '$.notifyOnCompletion')) AS notify_completion FROM web_push_subscriptions WHERE enabled = 1`;
     if (subscriptions.length === 0) return;
     const thread = (yield* threads.getAgentAwarenessSnapshot(threadId)).threads[0];
     if (thread === undefined) return;
@@ -481,15 +520,19 @@ const make = Effect.gen(function* () {
     const autoWait = yield* sql<{
       readonly active: number;
     }>`SELECT 1 AS active FROM home_auto_waits WHERE waiting_thread_id = ${threadId} AND status = 'active' LIMIT 1`;
+    const requestId = requestFromAskKey(shell?.homeAskKey);
+    const read =
+      shell?.homeAskKey != null &&
+      (shell.homeAskReadKey === shell.homeAskKey ||
+        (requestId !== null && requestId === requestFromAskKey(shell.homeAskReadKey)));
+    const quiet = read || (shell != null && isSnoozed(shell, now));
     const homeEvent = classifyHomeNotification({
       threadId,
       runId: thread.latestRunId,
       isChild: thread.lineage.relationshipToParent === "subagent",
       sideChat: !isListedThreadLineage(thread.lineage),
       // An ask the user marked as read stays quiet until the thread posts a new one.
-      snoozed:
-        (shell?.snoozedUntil != null && DateTime.toEpochMillis(shell.snoozedUntil) > now) ||
-        (shell?.homeAskKey != null && shell.homeAskReadKey === shell.homeAskKey),
+      snoozed: quiet,
       settled: shell?.settledOverride === "settled",
       needsYou: shellNeedsYou,
       askText: homeAsk,
@@ -501,21 +544,44 @@ const make = Effect.gen(function* () {
       doneText: shell?.homeDoneText ?? state?.detail ?? null,
     });
     const homeNeedsYou = homeEvent?.kind === "needs";
-    const notificationIdentity =
-      homeEvent?.kind === "needs"
-        ? `needs:${threadId}:${thread.latestRunId ?? "unknown"}`
-        : (homeEvent?.key ?? `${state?.phase ?? ""}:${thread.agentPing?.id ?? ""}`);
-    const identity =
-      homeEvent !== null
-        ? `${thread.latestRunId}:${notificationIdentity}`
-        : state === null
+    const legacyNeeds = `${thread.latestRunId}:needs:${threadId}:${thread.latestRunId ?? "unknown"}`;
+    const requestPrefix = `needs-request:${threadId}:`;
+    const guestKey = shell?.homeAskKey?.startsWith("guest-") ? shell.homeAskKey : null;
+    // The guest may be the first event since subscription. Never revive a different card.
+    if (
+      newGuestMessageId !== undefined &&
+      (!homeNeedsYou || !guestKey?.startsWith(`guest-${newGuestMessageId}:`))
+    )
+      return;
+    const needsIdentity =
+      requestId !== null
+        ? `${requestPrefix}${digest(requestId)}`
+        : guestKey !== null
+          ? `needs-guest:${threadId}:${digest(guestKey)}`
+          : `${legacyNeeds}:general`;
+    const identity = homeNeedsYou
+      ? needsIdentity
+      : homeEvent !== null
+        ? `${thread.latestRunId}:${homeEvent.key}`
+        : state === null || (quiet && shellNeedsYou && state.phase.startsWith("waiting_"))
           ? null
           : `${thread.latestRunId}:${state.phase}:${thread.agentPing?.id ?? ""}:${state.phase.startsWith("waiting_") ? (thread.pendingRuntimeRequest?.id ?? "") : thread.latestRunCompletedAt == null ? "" : DateTime.formatIso(thread.latestRunCompletedAt)}`;
     if (previous[0]?.identity === identity) return;
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* sql`INSERT INTO web_push_thread_state (thread_id, identity, phase, updated_at) VALUES (${threadId}, ${identity}, ${state?.phase ?? null}, ${now}) ON CONFLICT(thread_id) DO UPDATE SET identity = excluded.identity, phase = excluded.phase, updated_at = excluded.updated_at`;
-        if (previous.length === 0 || identity === null) return;
+        if ((previous.length === 0 && newGuestMessageId === undefined) || identity === null) return;
+        // Adopt pre-upgrade open asks quietly. Returning to the report under a request
+        // is not another question either.
+        if (
+          homeNeedsYou &&
+          ((newGuestMessageId === undefined && previous[0]?.identity === legacyNeeds) ||
+            (requestId === null &&
+              guestKey === null &&
+              shell?.pendingRuntimeRequest == null &&
+              previous[0]?.identity?.startsWith(requestPrefix)))
+        )
+          return;
         const attention =
           homeNeedsYou ||
           state?.phase === "waiting_for_input" ||
@@ -526,7 +592,20 @@ const make = Effect.gen(function* () {
         if (!attention && !terminal) return;
         if (state !== null && Date.parse(state.updatedAt) < now - 120_000) return;
         const completion = homeEvent?.kind === "done" && !attention && state?.phase !== "failed";
+        // Android announces these reports locally at wake. A later metadata event can
+        // refresh updatedAt even long after the delivery window.
+        const completedAt = shell?.latestRunCompletedAt;
+        const localReport =
+          homeNeedsYou &&
+          requestId === null &&
+          guestKey === null &&
+          shell?.status === "completed" &&
+          completedAt != null &&
+          (shell.snoozedAt == null ||
+            DateTime.isGreaterThanOrEqualTo(completedAt, shell.snoozedAt)) &&
+          isSnoozed(shell, DateTime.toEpochMillis(completedAt));
         for (const subscription of subscriptions) {
+          if (localReport && subscription.android === 1) continue;
           if (completion && subscription.notify_completion === 0) continue;
           if (state !== null && Date.parse(state.updatedAt) < subscription.created_at) continue;
           yield* queue(
@@ -574,14 +653,7 @@ const make = Effect.gen(function* () {
   )(
     function* () {
       const key = yield* keys(false);
-      const fcmAccount = yield* secrets.get(fcmSecretName).pipe(
-        Effect.flatMap((secret) =>
-          Option.isSome(secret)
-            ? decodeFcmAccount(new TextDecoder().decode(secret.value)).pipe(Effect.option)
-            : Effect.succeedNone,
-        ),
-        Effect.orElseSucceed(() => Option.none<Fcm.FcmServiceAccount>()),
-      );
+      const fcmAccount = yield* readFcmAccount();
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       // Rows whose transport has no credential wait outside this batch so they cannot starve
       // deliverable rows; they still expire with the push.
@@ -671,7 +743,12 @@ const make = Effect.gen(function* () {
     deliveryLock.withPermits(1),
     Effect.mapError(storage),
   );
-  const worker = yield* makeDrainableWorker(publishThread);
+  const worker = yield* makeDrainableWorker(
+    (item: ThreadId | { threadId: ThreadId; guestMessageId: string }) =>
+      typeof item === "string"
+        ? publishThread(item)
+        : publishThread(item.threadId, item.guestMessageId),
+  );
   yield* scheduler.register("web-push-deliveries", deliverDue());
   const activeAutoWaits = yield* sql<{
     readonly waiting_thread_id: string;
@@ -690,6 +767,13 @@ const make = Effect.gen(function* () {
         event.payload.createdBy === "user"
       )
         return cancelAutoWaits(event.threadId);
+      if (event.type === "thread.guest-share-updated") {
+        const latest = event.payload.guestShare?.messages.at(-1);
+        return latest?.status === "pending" &&
+          latest.submittedAt === DateTime.formatIso(event.occurredAt)
+          ? worker.enqueue({ threadId: event.threadId, guestMessageId: latest.id })
+          : Effect.void;
+      }
       return shouldPublishThreadAttentionEvent(event)
         ? worker.enqueue(event.threadId)
         : Effect.void;
@@ -752,6 +836,9 @@ export function androidPushData(input: {
     t3_kind: "agent_activity",
     device_id: input.registration.deviceId,
     user_id: input.registration.userId,
+    user_hash: NodeCrypto.createHash("sha256")
+      .update(`${input.registration.userId}:${input.registration.deviceId}`)
+      .digest("hex"),
     updated_at: String(input.now),
     alert_id: digest(input.eventKey),
     alert_group: alertPath,

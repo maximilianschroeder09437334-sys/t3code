@@ -1,18 +1,21 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { AuthRelayWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { AtomRegistry } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 import { AppState, Platform } from "react-native";
 
 import { loadOrCreateAgentAwarenessDeviceId } from "../../persistence/imperative";
+import { runtime } from "../../lib/runtime";
+import { missedLiveActivityUpdates, retryLiveActivityPreferences } from "./liveActivityPreferences";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
+import { environmentSession, sessionHasScope } from "../../state/session";
 import { registerAndroidPush, unregisterAndroidPush } from "../../state/webPush";
 import {
   configureAndroidAgentNotifications,
   supportsAndroidAgentNotifications,
 } from "./androidNotifications";
-import { directAndroidRegistration, planAndroidPush } from "./androidPushPlan";
+import { directAndroidRegistration, directPushReady, planAndroidPush } from "./androidPushPlan";
 import { notifyOnCompletionAtom } from "./notifyOnCompletion";
 import {
   currentAgentAwarenessUserId,
@@ -21,6 +24,12 @@ import {
 
 // The native receiver only needs an identity that matches between registration and push.
 const SELF_HOSTED_USER_ID = "self-hosted";
+
+const configuredServers = new Set<string>();
+
+export function hasDirectAndroidPush(environmentId: EnvironmentId): boolean {
+  return currentAgentAwarenessUserId() === null && configuredServers.has(environmentId);
+}
 
 /** Android gets pushes straight from each connected T3 server, so no T3 Connect account is needed. */
 export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegistry): () => void {
@@ -69,6 +78,7 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
               if (result._tag === "Success") {
                 retired.add(environmentId);
                 registered.delete(environmentId);
+                configuredServers.delete(environmentId);
               }
             }),
           );
@@ -113,7 +123,14 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
               },
               { reportFailure: false, reportDefect: false },
             );
-            if (result._tag === "Success") registered.set(environmentId, signature);
+            if (result._tag === "Success") {
+              registered.set(environmentId, signature);
+              if (directPushReady(result.value)) configuredServers.add(environmentId);
+              else configuredServers.delete(environmentId);
+            } else {
+              registered.delete(environmentId);
+              configuredServers.delete(environmentId);
+            }
           }),
         );
       } while (again);
@@ -126,6 +143,22 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
   const stopConnections = registry.subscribe(connectedEnvironmentIdsAtom, () => void sync(false), {
     immediate: true,
   });
+  // The host can confirm write access after the connection itself has come back.
+  const stopRetries = registry.subscribe(
+    Atom.make((get) => {
+      const missed = get(missedLiveActivityUpdates);
+      if (!missed) return [];
+      return get(connectedEnvironmentIdsAtom).filter(
+        (id) =>
+          missed.has(id) &&
+          sessionHasScope(get(environmentSession.sessionStateAtom(id)), AuthRelayWriteScope),
+      );
+    }),
+    (ids) => {
+      if (ids.length && currentAgentAwarenessUserId())
+        void runtime.runPromiseExit(retryLiveActivityPreferences(ids));
+    },
+  );
   const appState = AppState.addEventListener("change", (state) => {
     if (state === "active") void sync(true);
   });
@@ -134,6 +167,8 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
   const tokenListener = Notifications.addPushTokenListener(() => void sync(false));
   return () => {
     stopConnections();
+    stopRetries();
+    configuredServers.clear();
     stopPreferences();
     appState.remove();
     stopRelayStatus();
