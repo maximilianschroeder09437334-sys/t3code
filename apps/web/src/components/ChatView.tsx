@@ -902,9 +902,9 @@ export default function ChatView(props: ChatViewProps) {
     return accepted;
   });
   const [isWorkspaceFileDragActive, setIsWorkspaceFileDragActive] = useState(false);
-  const [optimisticBlobPreviews] = useState(createOptimisticBlobPreviews);
   // A Home composer send that opened this thread hands over its message (see useComposerSend).
   const [routeHandoff] = useState(() => peekOptimisticRouteHandoff(routeThreadKey));
+  const [optimisticBlobPreviews] = useState(() => createOptimisticBlobPreviews(routeHandoff));
   const [heldOptimisticUserMessages, setHeldOptimisticUserMessages] = useState(() =>
     optimisticUserMessagesFromRouteHandoff(routeHandoff, threadId),
   );
