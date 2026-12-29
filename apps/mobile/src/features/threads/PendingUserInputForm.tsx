@@ -1,7 +1,10 @@
 import { Button } from "../../components/ui/Button";
 import { QuestionAttachments } from "./QuestionAttachments";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
+import {
+  userInputDraftKey,
+  type ThreadUserInputQuestion,
+} from "@t3tools/client-runtime/state/thread-requests";
 import {
   markdownProseDirection,
   textDirection,
@@ -24,6 +27,7 @@ import {
 } from "../files/filePath";
 import { useLiveThreadLinkLabels } from "../../state/entities";
 import { useEnvironmentConnection } from "../../state/presentation";
+import { readUserInputDraftCustomAnswer } from "../../state/user-input-drafts";
 import {
   userInputDraftSync,
   useUserInputDraftAnswersKnown,
@@ -254,6 +258,16 @@ export function PendingUserInputForm(props: PendingUserInputFormProps) {
                 questions={props.pendingUserInput.questions}
                 disabled={responseDisabled}
                 value={draft?.customAnswer ?? ""}
+                readCurrentValue={() =>
+                  readUserInputDraftCustomAnswer(
+                    userInputDraftKey(
+                      props.environmentId,
+                      props.threadId,
+                      props.pendingUserInput.requestId,
+                    ),
+                    question,
+                  )
+                }
                 onChangeText={(value) =>
                   props.onChangeCustomAnswer(props.pendingUserInput.requestId, question.id, value)
                 }

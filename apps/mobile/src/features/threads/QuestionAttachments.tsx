@@ -3,8 +3,8 @@ import { AppTextInput as TextInput } from "../../components/ui/AppText";
 import { useNativePaste } from "../../lib/useNativePaste";
 import type { EnvironmentId, ThreadId, UserInputQuestion } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { View, type TextInputInstance } from "react-native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { codegenNativeCommands, View, type TextInputInstance } from "react-native";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import { cn } from "../../lib/cn";
@@ -23,12 +23,24 @@ import {
 } from "../../state/question-attachment-actions";
 import { questionAttachmentDraftKey } from "../../state/question-attachments";
 
+// The same event-count guard as TextInput.clear(): a newer native keystroke wins.
+const inputCommands = codegenNativeCommands<{
+  setTextAndSelection: (
+    field: TextInputInstance,
+    eventCount: number,
+    text: string,
+    start: number,
+    end: number,
+  ) => void;
+}>({ supportedCommands: ["setTextAndSelection"] });
+
 export function QuestionAttachments(props: {
   requestId: string;
   question: UserInputQuestion;
   questions: ReadonlyArray<UserInputQuestion>;
   disabled: boolean;
   value: string;
+  readCurrentValue: () => string;
   onChangeText: (value: string) => void;
   onInputFocusChange?: ((focused: boolean) => void) | undefined;
   /** The thread that owns the request. Defaults to the selected thread (the thread screen). */
@@ -62,18 +74,21 @@ export function QuestionAttachments(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases keyboard ownership on unmount, since an unmounted native input never emits blur
   useEffect(() => () => releaseFocus(), []);
   // A controlled value makes Fabric rebuild the native text on every keystroke, which discards
-  // iOS's pending autocorrection, so the input owns its text. A note survives option selection;
-  // the only outside write is an option replacing a suggested answer, which clears the draft.
+  // iOS's pending autocorrection, so the input owns its text.
   const inputRef = useRef<TextInputInstance>(null);
   const [initialText] = useState(props.value);
   const nativeText = useRef(props.value);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes an option selection's cleared draft into the uncontrolled native input
-  useEffect(() => {
-    if (props.question.initialAnswer === undefined) return;
-    if (props.value !== "" || nativeText.current === "") return;
-    nativeText.current = "";
-    inputRef.current?.clear();
-  }, [props.value, props.question.initialAnswer]);
+  const eventCount = useRef(0);
+  // A render can echo "a" after the field has already stored "ab". Check the live
+  // answer so even a later external change back to "a" is applied correctly.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies external draft changes to the uncontrolled native field before paint
+  useLayoutEffect(() => {
+    const field = inputRef.current;
+    const text = props.value;
+    if (!field || text === nativeText.current || text !== props.readCurrentValue()) return;
+    inputCommands.setTextAndSelection(field, eventCount.current, text, text.length, text.length);
+    nativeText.current = text;
+  });
   const attachmentTarget = (thread: { environmentId: EnvironmentId; id: ThreadId }) => ({
     environmentId: thread.environmentId,
     threadId: thread.id,
@@ -157,9 +172,10 @@ export function QuestionAttachments(props: {
               defaultValue={initialText}
               multiline
               editable={!props.disabled}
-              onChangeText={(text) => {
-                nativeText.current = text;
-                props.onChangeText(text);
+              onChange={({ nativeEvent }) => {
+                eventCount.current = nativeEvent.eventCount;
+                nativeText.current = nativeEvent.text;
+                props.onChangeText(nativeEvent.text);
               }}
               onFocus={() => {
                 focusedRef.current = true;

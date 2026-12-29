@@ -10,7 +10,8 @@ const harness = vi.hoisted(() => ({
 
 type Children = { children?: ReactNode };
 
-vi.mock("react-native", () => ({
+vi.mock("react-native", async () => ({
+  codegenNativeCommands: () => ({ setTextAndSelection }),
   View: ({ children, className }: Children & { className?: string }) => (
     <div className={className}>{children}</div>
   ),
@@ -23,21 +24,7 @@ vi.mock("@effect/atom-react", () => ({ useAtomValue: () => ({}) }));
 vi.mock("expo-paste-input", () => ({
   TextInputWrapper: ({ children }: Children) => <div>{children}</div>,
 }));
-vi.mock("../../components/ui/AppText", () => ({
-  AppTextInput: (props: {
-    multiline?: boolean;
-    placeholder?: string;
-    className?: string;
-    onChangeText?: (text: string) => void;
-  }) => (
-    <textarea
-      data-multiline={String(props.multiline)}
-      placeholder={props.placeholder}
-      className={props.className}
-      onChange={(event) => props.onChangeText?.(event.target.value)}
-    />
-  ),
-}));
+vi.mock("../../components/ui/AppText", () => import("./questionNoteInput.testUtils"));
 vi.mock("../../components/ui/Dialog", () => ({ alert: () => {} }));
 vi.mock("../../lib/useNativePaste", () => ({ useNativePaste: () => () => {} }));
 vi.mock("../../lib/composerImages", () => ({
@@ -74,26 +61,40 @@ vi.mock("../../state/question-attachments", () => ({
   questionAttachmentPreparationAtom: {},
 }));
 
+import { setTextAndSelection, typeNote } from "./questionNoteInput.testUtils";
 import { QuestionAttachments } from "./QuestionAttachments";
 
-function render(question: object) {
+function render(question: object, initial = "") {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   const root = createRoot(container);
-  act(() =>
-    root.render(
-      <QuestionAttachments
-        requestId="request-1"
-        question={question as never}
-        questions={[question as never]}
-        disabled={false}
-        value=""
-        onChangeText={() => {}}
-      />,
-    ),
-  );
+  let stored = initial;
+  const onChangeText = vi.fn((text: string) => {
+    stored = text;
+  });
+  const update = (value: string, next = question) =>
+    act(() =>
+      root.render(
+        <QuestionAttachments
+          requestId="request-1"
+          question={next as never}
+          questions={[next as never]}
+          disabled={false}
+          value={value}
+          readCurrentValue={() => stored}
+          onChangeText={onChangeText}
+        />,
+      ),
+    );
+  update(initial);
   return {
     container,
+    onChangeText,
+    update,
+    outside(value: string, next = question) {
+      stored = value;
+      update(value, next);
+    },
     [Symbol.dispose]() {
       act(() => root.unmount());
     },
@@ -106,6 +107,51 @@ const optionQuestion = {
   question: "How wide?",
   options: [{ label: "A" }, { label: "B" }],
 };
+
+it("shows a replacement and a clear from outside without reporting either as typing", () => {
+  using screen = render(optionQuestion, "old");
+  const field = screen.container.querySelector("textarea")!;
+  expect(field.value).toBe("old");
+  screen.outside("new");
+  expect(field.value).toBe("new");
+  screen.outside("");
+  expect(field.value).toBe("");
+  expect(screen.onChangeText).not.toHaveBeenCalled();
+});
+
+it("never writes typing back, even for delayed and skipped renders", () => {
+  setTextAndSelection.mockClear();
+  using screen = render(optionQuestion);
+  const field = screen.container.querySelector("textarea")!;
+  act(() => {
+    typeNote(field, "a");
+    typeNote(field, "ab");
+  });
+  screen.update("a");
+  expect(field.value).toBe("ab");
+  screen.update("ab");
+  screen.update("a");
+  expect(field.value).toBe("ab");
+  expect(setTextAndSelection).not.toHaveBeenCalled();
+  // An external edit can legitimately equal an earlier keystroke.
+  screen.outside("a");
+  expect(field.value).toBe("a");
+  expect(setTextAndSelection).toHaveBeenCalledOnce();
+  expect(screen.onChangeText).toHaveBeenCalledTimes(2);
+});
+
+it("clears a suggestion on a pick and accepts the next question's suggestion", () => {
+  const first = { ...optionQuestion, initialAnswer: "first" };
+  const next = { ...optionQuestion, id: "q2", initialAnswer: "second" };
+  using screen = render(first, first.initialAnswer);
+  const text = () => screen.container.querySelector("textarea")!.value;
+  screen.outside("");
+  expect(text()).toBe("");
+  screen.outside("second", next);
+  expect(text()).toBe("second");
+  screen.outside("", next);
+  expect(text()).toBe("");
+});
 
 it("always shows a multi-line note field with the optional-note placeholder", () => {
   harness.thread = { environmentId: "env-1", id: "thread-1" };

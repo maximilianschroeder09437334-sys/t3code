@@ -42,6 +42,14 @@ function seededDraft(
   return seedUserInputDraftAnswers([question], drafts ?? {})[question.id];
 }
 
+export function readUserInputDraftCustomAnswer(
+  requestKey: string,
+  question: ThreadUserInputQuestion,
+): string {
+  const drafts = appAtomRegistry.get(userInputDraftsByRequestKeyAtom)[requestKey];
+  return seededDraft(drafts, question)?.customAnswer ?? "";
+}
+
 export function setUserInputDraftOption(
   requestKey: string,
   question: ThreadUserInputQuestion,
