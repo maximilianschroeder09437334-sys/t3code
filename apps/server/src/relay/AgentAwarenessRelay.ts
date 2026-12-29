@@ -1,6 +1,7 @@
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
+  displayParentThreadId,
   isListedThreadLineage,
   ThreadId,
   type EnvironmentId,
@@ -852,12 +853,29 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       current?.lineage.relationshipToParent === "subagent" ||
       current?.lineage.sideChat === true
     ) {
-      const parentId: ThreadId | null = current.lineage.parentThreadId;
+      const parentId: ThreadId | null = displayParentThreadId(current);
       if (parentId === null || seen.has(parentId)) return null;
       seen.add(parentId);
       current = yield* readAwarenessThread(parentId);
     }
     return current?.id ?? null;
+  });
+
+  // A takeover can put a waiting child, or an agent above it, under another top-level thread.
+  // The wait then moves there and alerts anew.
+  const keepsTopLevelThread = Effect.fnUntraced(function* (
+    child: AgentAwarenessThread,
+    entry: WaitingChild,
+  ) {
+    const topLevelThreadId = yield* findTopLevelThreadId(child);
+    if (topLevelThreadId === entry.topLevelThreadId) return true;
+    if (topLevelThreadId === null) {
+      subagentRequests.delete(child.id);
+    } else {
+      subagentRequests.set(child.id, { topLevelThreadId });
+      yield* enqueueTopLevelPublish(topLevelThreadId);
+    }
+    return false;
   });
 
   const trackSubagentRequest = Effect.fnUntraced(function* (
@@ -873,10 +891,15 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       yield* enqueueTopLevelPublish(previous.topLevelThreadId);
       return;
     }
-    const topLevelThreadId =
-      previous?.topLevelThreadId ?? (yield* findTopLevelThreadId(threadShell));
+    if (previous !== undefined) {
+      // Published either way: after a move, the thread that showed the wait so far drops it.
+      yield* keepsTopLevelThread(threadShell, previous);
+      yield* enqueueTopLevelPublish(previous.topLevelThreadId);
+      return;
+    }
+    const topLevelThreadId = yield* findTopLevelThreadId(threadShell);
     if (topLevelThreadId === null) return;
-    if (previous === undefined) subagentRequests.set(threadId, { topLevelThreadId });
+    subagentRequests.set(threadId, { topLevelThreadId });
     yield* enqueueTopLevelPublish(topLevelThreadId);
   });
 
@@ -892,6 +915,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         subagentRequests.delete(childId);
         continue;
       }
+      if (!(yield* keepsTopLevelThread(child, entry))) continue;
       // The newest wait is the one to announce.
       if (pending === null || DateTime.isGreaterThan(child.updatedAt, pending.updatedAt)) {
         pending = {

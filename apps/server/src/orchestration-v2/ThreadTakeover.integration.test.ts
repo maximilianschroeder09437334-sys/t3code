@@ -2540,6 +2540,9 @@ it.layer(layerTest)("thread takeover display (WP4)", (it) => {
           `${read}: P does not wait on C`,
         );
       }
+      // The phone relay's own read names the owner too, so its alert goes to S.
+      const awareness = yield* store.getAgentAwarenessSnapshot(child);
+      assert.equal(shownUnder(awareness.threads[0]!), successor);
       // [N] the former owners the client normalises senders over.
       assert.deepEqual(sqlShell(child).formerOwnerThreadIds, [predecessor]);
       // [F] a trimmed subscriber snapshot keeps C and its owner S, with C shown under S.
