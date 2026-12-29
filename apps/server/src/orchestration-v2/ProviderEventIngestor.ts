@@ -1290,6 +1290,21 @@ export const layer: Layer.Layer<
           )
         ) {
           HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
+          // A Stop already in the snapshot raced the provider, not the checks. Keep
+          // its completion notice and let checkpoint capture settle the Stop.
+          if (
+            decision.allowed &&
+            !decision.continueWork &&
+            decision.action === undefined &&
+            context.turnItems.some(
+              (item) =>
+                item.runId === input.runId &&
+                item.type === "run_interrupt_request" &&
+                item.status !== "cancelled",
+            )
+          ) {
+            return rememberTurnHookResult(key, { allowed: true, messages: [] });
+          }
           return rememberTurnHookResult(key, stopped);
         }
         if (!decision.allowed) {
