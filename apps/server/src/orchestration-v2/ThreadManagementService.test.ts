@@ -628,6 +628,29 @@ it.effect("an empty Force stop cancels a wait once and its replay leaves a later
   }).pipe(Effect.provide(Layer.merge(makeLayer(), SqlitePersistence.layerMemory))),
 );
 
+it.effect("commitEmptyForceStop cancels waits only for a newly inserted receipt", () =>
+  Effect.gen(function* () {
+    const { orchestrator, sql, register, threadId } = yield* completedWait;
+    const sink = yield* EventSink.EventSinkV2;
+    const receipt: CommandReceiptStore.CommandReceiptV2 = {
+      commandId: CommandId.make("empty-force-stop"),
+      threadId,
+      commandType: "thread.background-work.settle",
+      acceptedAt: yield* DateTime.now,
+      resultSequence: yield* orchestrator.getThreadEventSequence(threadId),
+      status: "accepted",
+      error: null,
+    };
+    expect(yield* sink.commitEmptyForceStop(receipt)).toBe(true);
+    expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "cancelled" }]);
+    yield* register("later");
+    expect(yield* sink.commitEmptyForceStop(receipt)).toBe(false);
+    expect(yield* sql`SELECT status FROM home_auto_waits WHERE report_run_id = 'later'`).toEqual([
+      { status: "active" },
+    ]);
+  }).pipe(Effect.provide(Layer.merge(makeLayer(), SqlitePersistence.layerMemory))),
+);
+
 it.effect("sendToThread passes the report ID to the automatic wait commit check", () =>
   Effect.gen(function* () {
     const { threads, sql, projectId, threadId, run } = yield* completedWait;
