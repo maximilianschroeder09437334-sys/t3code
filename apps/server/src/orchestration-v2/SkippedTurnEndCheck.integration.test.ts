@@ -378,7 +378,7 @@ describe("a turn-end check that never started", () => {
       assert.deepEqual(
         notices.map((notice) => notice.message),
         [
-          `"Report format" didn't start in time, so T3 skipped that check for this reply.\nThe files staged in this run were not installed.`,
+          `"Report format" didn't start in time, so T3 skipped that check for this reply.\nT3 didn't install the files prepared for this task.`,
         ],
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

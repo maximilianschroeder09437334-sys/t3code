@@ -1453,7 +1453,7 @@ export const layer: Layer.Layer<
             session !== null &&
             (yield* Effect.promise(() => HookStagingManager.hasStagedFiles(session)))
           )
-            noticeLines.push("The files staged in this run were not installed.");
+            noticeLines.push("T3 didn't install the files prepared for this task.");
         }
         HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
         return rememberTurnHookResult(key, {
