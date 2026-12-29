@@ -600,10 +600,10 @@ describe("slow hook starts", () => {
     return { result, calls };
   });
 
-  it.effect("tries a timed-out turn-end check once more with a longer limit", () =>
+  it.effect("tries a turn-end check that did not start once more with a longer limit", () =>
     Effect.gen(function* () {
       const { result, calls } = yield* setup("turn_end", [
-        "timed-out",
+        "start-timed-out",
         { decision: "block", message: "Fix the report." },
       ]);
       expect(calls.map((call) => call.timeoutMs)).toEqual([undefined, 20_000]);
@@ -611,9 +611,9 @@ describe("slow hook starts", () => {
     }),
   );
 
-  it.effect("keeps a finished turn when its check times out twice", () =>
+  it.effect("keeps a finished turn when its check fails to start twice", () =>
     Effect.gen(function* () {
-      const { result, calls } = yield* setup("turn_end", ["timed-out", "timed-out"]);
+      const { result, calls } = yield* setup("turn_end", ["start-timed-out", "start-timed-out"]);
       expect(calls).toHaveLength(2);
       expect(result).toEqual({
         allowed: true,
@@ -628,8 +628,8 @@ describe("slow hook starts", () => {
         "turn_end",
         [
           { decision: "allow", action: "install-staged-files", continueWork: true },
-          "timed-out",
-          "timed-out",
+          "start-timed-out",
+          "start-timed-out",
         ],
         2,
       );
@@ -643,7 +643,7 @@ describe("slow hook starts", () => {
     Effect.gen(function* () {
       const { result } = yield* setup(
         "turn_end",
-        ["timed-out", "timed-out", { decision: "block", message: "Stop." }],
+        ["start-timed-out", "start-timed-out", { decision: "block", message: "Stop." }],
         2,
       );
       expect(result.allowed).toBe(false);
@@ -659,9 +659,20 @@ describe("slow hook starts", () => {
     }),
   );
 
-  it.effect("blocks other events at the first timeout", () =>
+  it.effect("blocks a turn whose check started and then hung", () =>
     Effect.gen(function* () {
-      const { result, calls } = yield* setup("before_file_write", ["timed-out"]);
+      const first = yield* setup("turn_end", ["timed-out"]);
+      expect(first.calls).toHaveLength(1);
+      expect(first.result.allowed).toBe(false);
+      const second = yield* setup("turn_end", ["start-timed-out", "timed-out"]);
+      expect(second.calls).toHaveLength(2);
+      expect(second.result.allowed).toBe(false);
+    }),
+  );
+
+  it.effect("blocks other events at the first slow start", () =>
+    Effect.gen(function* () {
+      const { result, calls } = yield* setup("before_file_write", ["start-timed-out"]);
       expect(calls).toHaveLength(1);
       expect(result.allowed).toBe(false);
     }),

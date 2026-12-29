@@ -347,17 +347,18 @@ const make = Effect.gen(function* () {
           script: hook.script,
           input: { event: input.event, payload: input.payload },
         };
-        const isSlowTurnEnd = (error: HookScriptRunner.HookScriptRunnerError) =>
-          input.event === "turn_end" && error.reason === "timed-out";
+        // Only a script that never began. One that began and then hung blocks like a broken one.
+        const isSlowStart = (error: HookScriptRunner.HookScriptRunnerError) =>
+          input.event === "turn_end" && error.reason === "start-timed-out";
         const output = yield* scriptRunner.run(request).pipe(
-          Effect.catchIf(isSlowTurnEnd, () =>
+          Effect.catchIf(isSlowStart, () =>
             scriptRunner.run({ ...request, timeoutMs: TURN_END_RETRY_TIMEOUT_MS }),
           ),
-          Effect.catchIf(isSlowTurnEnd, () => Effect.succeed(SKIPPED_CHECK)),
+          Effect.catchIf(isSlowStart, () => Effect.succeed(SKIPPED_CHECK)),
           Effect.orElseSucceed(() => null),
         );
         if (output === SKIPPED_CHECK) {
-          // The turn's work is already done, so a slow check must not mark it as failed.
+          // The turn's work is already done, so a slow start must not mark it as failed.
           skippedCheck = true;
           messages.push(`The check "${hook.name}" took too long and was skipped.`);
           continue;

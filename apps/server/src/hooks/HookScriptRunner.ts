@@ -4,12 +4,16 @@ import * as NodeChildProcess from "node:child_process";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 const MAX_HOOK_SCRIPT_BYTES = 16 * 1024;
 const MAX_HOOK_INPUT_BYTES = 256 * 1024;
 const MAX_HOOK_OUTPUT_BYTES = 64 * 1024;
 const HOOK_TIMEOUT_MS = 5_000;
+/** How long a stopped script's last output may take to arrive before the cause counts as unknown. */
+const STOPPED_OUTPUT_GRACE_MS = 5_000;
+const START_SIGNAL = "__T3_HOOK_STARTED__\n";
 const RESULT_MARKER = "__T3_HOOK_RESULT__";
 const JsonString = Schema.fromJsonString(Schema.Json);
 const encodeJson = Schema.encodeUnknownEffect(JsonString);
@@ -22,6 +26,9 @@ const BOOTSTRAP = [
   'process.stdin.on("end", () => {',
   "  void (async () => {",
   "    const request = JSON.parse(raw);",
+  // The first output, delivered before any approved source runs: a script can neither send it
+  // early nor hold it back, and a script that hangs at once is still known to have started.
+  '    await new Promise((resolve, reject) => process.stdout.write("__T3_HOOK_STARTED__" + String.fromCharCode(10), (error) => error ? reject(error) : resolve()));',
   "    const freeze = (value) => {",
   '      if (value && typeof value === "object" && !Object.isFrozen(value)) {',
   "        for (const child of Object.values(value)) freeze(child);",
@@ -42,7 +49,15 @@ const BOOTSTRAP = [
 export class HookScriptRunnerError extends Schema.TaggedError<HookScriptRunnerError>()(
   "HookScriptRunnerError",
   {
-    reason: Schema.Literals(["invalid-input", "timed-out", "failed", "output-limit"]),
+    // `start-timed-out`: the time ran out before the script began. `timed-out`: it began, or
+    // nobody can tell.
+    reason: Schema.Literals([
+      "invalid-input",
+      "start-timed-out",
+      "timed-out",
+      "failed",
+      "output-limit",
+    ]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -50,6 +65,8 @@ export class HookScriptRunnerError extends Schema.TaggedError<HookScriptRunnerEr
     switch (this.reason) {
       case "invalid-input":
         return "Hook script input or output was invalid.";
+      case "start-timed-out":
+        return "Hook script did not start within its time limit.";
       case "timed-out":
         return "Hook script exceeded its execution time limit.";
       case "failed":
@@ -87,6 +104,8 @@ const make = Effect.sync(() => {
       return yield* new HookScriptRunnerError({ reason: "invalid-input" });
     }
 
+    let started = false;
+    let closed = Promise.resolve();
     const encoded = yield* Effect.tryPromise({
       try: (signal) =>
         new Promise<string>((resolve, reject) => {
@@ -105,6 +124,7 @@ const make = Effect.sync(() => {
               windowsHide: true,
             },
           );
+          closed = new Promise((done) => child.once("close", () => done()));
           let stdout = "";
           let outputLimitHit = false;
           const stop = () => child.kill();
@@ -114,6 +134,10 @@ const make = Effect.sync(() => {
           child.stdout.setEncoding("utf8");
           child.stdout.on("data", (chunk: string) => {
             stdout += chunk;
+            if (!started && stdout.startsWith(START_SIGNAL)) {
+              started = true;
+              stdout = stdout.slice(START_SIGNAL.length);
+            }
             if (Buffer.byteLength(stdout, "utf8") > MAX_HOOK_OUTPUT_BYTES) {
               outputLimitHit = true;
               child.kill();
@@ -148,7 +172,19 @@ const make = Effect.sync(() => {
     }).pipe(
       Effect.timeoutOrElse({
         duration: timeoutMs,
-        orElse: () => Effect.fail(new HookScriptRunnerError({ reason: "timed-out" })),
+        // The process is stopped by now. Its start signal can still be in the pipe when this
+        // server was the slow one, so read the output to its end before calling it a slow start.
+        orElse: () =>
+          Effect.promise(() => closed).pipe(
+            Effect.timeoutOption(STOPPED_OUTPUT_GRACE_MS),
+            Effect.flatMap((readToEnd) =>
+              Effect.fail(
+                new HookScriptRunnerError({
+                  reason: Option.isSome(readToEnd) && !started ? "start-timed-out" : "timed-out",
+                }),
+              ),
+            ),
+          ),
       }),
     );
 

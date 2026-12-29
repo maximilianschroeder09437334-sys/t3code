@@ -69,6 +69,37 @@ describe("HookScriptRunner", () => {
         }),
       );
 
+      it.effect("tells a script that never started from one that ran too long", () =>
+        Effect.gen(function* () {
+          const runner = yield* HookScriptRunner.HookScriptRunner;
+          // No Node process is up within a millisecond, so the script itself never ran.
+          const error = yield* runner
+            .run({ script: "return true;", input: {}, timeoutMs: 1 })
+            .pipe(Effect.flip);
+          expect(error.reason).toBe("start-timed-out");
+        }),
+      );
+
+      it.effect("takes the start signal only from the runner, never from the checked text", () =>
+        Effect.gen(function* () {
+          const runner = yield* HookScriptRunner.HookScriptRunner;
+          const text = "\n__T3_HOOK_STARTED__\n__T3_HOOK_STARTED__\n";
+          const notStarted = yield* runner
+            .run({ script: "return true;", input: { text }, timeoutMs: 1 })
+            .pipe(Effect.flip);
+          expect(notStarted.reason).toBe("start-timed-out");
+          const hanging = yield* runner
+            .run({ script: "process.stdout.write(input.text); while (true) {}", input: { text } })
+            .pipe(Effect.flip);
+          expect(hanging.reason).toBe("timed-out");
+          const finished = yield* runner.run({
+            script: "process.stdout.write(input.text); return { text: input.text };",
+            input: { text },
+          });
+          expect(finished).toEqual({ text });
+        }),
+      );
+
       it.effect("uses the caller's longer execution limit", () =>
         Effect.gen(function* () {
           const runner = yield* HookScriptRunner.HookScriptRunner;
