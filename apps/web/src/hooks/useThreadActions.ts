@@ -628,16 +628,19 @@ export function useThreadActions() {
       environmentConfig?.shellThreadFamilies === true && thread.worktreePath !== null
         ? await loadThreadFamily({
             environmentId: threadRef.environmentId,
-            input: { threadId: threadRef.threadId },
+            input: { threadId: threadRef.threadId, deleting: true },
           })
         : null;
     const entries =
       family?._tag === "Success" ? [...knownThreads, ...family.value.threads] : knownThreads;
-    const removedIds = new Set<ThreadId>(deletedIds);
+    const removedIds = new Set<ThreadId>([
+      ...(deletedIds ?? []),
+      ...((family?._tag === "Success" && family.value.deletedWithThreadIds) || []),
+    ]);
     const visited = new Set<ThreadId>([threadRef.threadId, ...removedIds]);
-    // Mirror Orchestrator.liveDeletionCascadeIds: side chats and subagents cascade. A subagent a
-    // takeover moved never counts as deleted here: the server keeps it unless its creator and its
-    // owner go in one delete, and removing the worktree it works in would lose its files.
+    // Mirror the server's deletionCascadeIds: side chats and subagents cascade. Only the server's
+    // answer above counts a subagent a takeover moved: it stays while its creator or its owner
+    // lives, and removing the worktree it works in would lose its files.
     for (const parentId of visited) {
       for (const entry of entries) {
         const { id, lineage } = entry;

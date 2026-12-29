@@ -310,7 +310,7 @@ import {
   ThreadForkServiceV2,
 } from "./ThreadForkService.ts";
 import { canShareGroup, newGroupFor } from "./threadGroups.ts";
-import { planThreadDeletion } from "./ThreadDeletion.ts";
+import { deletionCascadeIds, planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { latestNativeContextUsage } from "@t3tools/provider-core/server/handoffBudget";
 import {
@@ -705,6 +705,10 @@ export interface OrchestratorV2Shape {
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
+  /** The side chats and subagents that deleting the thread now would delete too. */
+  readonly listDeletionCascadeIds: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<ThreadId>, OrchestratorV2Error>;
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, OrchestratorV2Error>;
@@ -2618,8 +2622,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   /**
    * Deleting a thread also takes its side chats and subagents, nested ones too, parents first.
    * Found by lineage, not the parent's subagent records, which a provider can report after the
-   * child. A moved subagent goes only when its creator and its current owner both go, so deleting
-   * the replaced thread never ends work its successor waits for.
+   * child. `deletionCascadeIds` says when a subagent a takeover moved goes too.
    */
   const liveDeletionCascadeIds = Effect.fn("Orchestrator.liveDeletionCascadeIds")(function* (
     threadId: ThreadId,
@@ -2628,21 +2631,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const nested = yield* projectionStore
       .listLiveNestedThreads(threadId)
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-    const visited = new Set([threadId, ...sideChatIds]);
-    const queue = [threadId, ...sideChatIds];
-    for (let index = 0; index < queue.length; index += 1) {
-      for (const child of nested) {
-        if (
-          visited.has(child.threadId) ||
-          !visited.has(child.parentThreadId) ||
-          !visited.has(child.ownerThreadId)
-        )
-          continue;
-        visited.add(child.threadId);
-        queue.push(child.threadId);
-      }
-    }
-    return queue.slice(1);
+    return [...sideChatIds, ...deletionCascadeIds([threadId, ...sideChatIds], nested)];
   });
 
   const getProjectionWithPendingEvents =
@@ -25987,6 +25976,7 @@ ${message.text}`,
           .pipe(Effect.mapError(shellProjectionError));
       },
     ),
+    listDeletionCascadeIds: liveDeletionCascadeIds,
     getThreadProjection: Effect.fn("OrchestratorV2.getThreadProjection")(function (threadId) {
       return projectionStore
         .getThreadProjection(threadId)

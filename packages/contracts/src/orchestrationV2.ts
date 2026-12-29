@@ -5132,6 +5132,8 @@ export const OrchestrationV2GetThreadFamilyInput = Schema.Struct({
    * snapshot without older settled threads leaves out. Older servers answer with the family.
    */
   predecessorsOnly: Schema.optionalKey(Schema.Boolean),
+  /** Also answer `deletedWithThreadIds`. Older servers ignore it. */
+  deleting: Schema.optionalKey(Schema.Boolean),
   compactShell: Schema.optionalKey(Schema.Boolean),
   compactIds: Schema.optionalKey(Schema.Boolean),
 });
@@ -5146,6 +5148,8 @@ export const OrchestrationV2ThreadFamily = withCompactShellWire(
   Schema.Struct({
     snapshotSequence: NonNegativeInt,
     threads: Schema.Array(OrchestrationV2ThreadShell),
+    /** The side chats and subagents that deleting the requested thread now would delete too. */
+    deletedWithThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
     compactShell: CompactShellMarker,
     idTable: IdTableMarker,
   }),

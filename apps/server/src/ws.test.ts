@@ -3927,6 +3927,8 @@ const seedOmittableShellThread = Effect.fn("test.seedOmittableShellThread")(func
   readonly instanceId: ProviderInstanceId;
   readonly parentThreadId?: ThreadId | null;
   readonly rootThreadId?: ThreadId;
+  /** The thread that took this one over. */
+  readonly ownerThreadId?: ThreadId;
   readonly worktreePath?: string | null;
   readonly archived?: boolean;
   readonly deleted?: boolean;
@@ -3935,6 +3937,16 @@ const seedOmittableShellThread = Effect.fn("test.seedOmittableShellThread")(func
   const now = DateTime.makeUnsafe("2026-10-23T00:00:00.000Z");
   const parentThreadId = input.parentThreadId ?? null;
   const baseThread = makeTestAppThread({
+    ...(input.ownerThreadId === undefined
+      ? {}
+      : {
+          ownership: {
+            ownerThreadId: input.ownerThreadId,
+            transferId: `${input.id}:transfer`,
+            anchorTaskId: NodeId.make(`${input.id}:anchor`),
+            at: now,
+          },
+        }),
     id: input.id,
     projectId: input.projectId,
     title: `Thread ${input.id}`,
@@ -4105,6 +4117,44 @@ it.effect(
         [activeChildId, rootId].toSorted(),
       );
     }).pipe(Effect.provide(Layer.fresh(ReplayTestLayer)), Effect.scoped),
+);
+
+it.effect("getThreadFamily names the threads a deletion takes along only when asked", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:family-deleting");
+    const instanceId = ProviderInstanceId.make("codex-family-instance");
+    const id = (name: string) => ThreadId.make(`thread:family-deleting-${name}`);
+    const seed = (
+      input: Omit<Parameters<typeof seedOmittableShellThread>[0], "projectId" | "instanceId">,
+    ) => seedOmittableShellThread({ projectId, instanceId, ...input });
+    yield* seed({ id: id("owner") });
+    yield* seed({ id: id("own"), parentThreadId: id("owner"), rootThreadId: id("owner") });
+    // Two subagents the owner took over: one creator is deleted, the other lives.
+    for (const [creator, moved, deleted] of [
+      ["gone", "last-thread", true],
+      ["alive", "shared", false],
+    ] as const) {
+      yield* seed({ id: id(creator), deleted });
+      yield* seed({
+        id: id(moved),
+        parentThreadId: id(creator),
+        rootThreadId: id(creator),
+        ownerThreadId: id("owner"),
+      });
+    }
+    const call = yield* makeOmittableShellWireCaller();
+    const read = Effect.fnUntraced(function* (deleting: boolean) {
+      const wire = yield* call(ORCHESTRATION_V2_WS_METHODS.getThreadFamily, {
+        threadId: id("owner"),
+        compactShell: true,
+        compactIds: true,
+        ...(deleting ? { deleting } : {}),
+      });
+      return (yield* decodeWireThreadFamily(wire)).deletedWithThreadIds;
+    });
+    assert.isUndefined(yield* read(false));
+    assert.sameMembers([...((yield* read(true)) ?? [])], [id("own"), id("last-thread")]);
+  }).pipe(Effect.provide(Layer.fresh(ReplayTestLayer)), Effect.scoped),
 );
 
 const serverConfigEventJsonCodec = Schema.toCodecJson(ServerConfigStreamEvent);

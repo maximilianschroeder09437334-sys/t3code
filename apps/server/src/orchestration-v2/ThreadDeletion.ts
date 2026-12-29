@@ -2,6 +2,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
+  ThreadId,
 } from "@t3tools/contracts";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,6 +14,42 @@ export interface ThreadDeletionPlan {
   readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
   readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
 }
+
+/** An undeleted subagent or side chat, its creator and its current owner. */
+export interface LiveNestedThread {
+  readonly threadId: ThreadId;
+  readonly parentThreadId: ThreadId;
+  readonly ownerThreadId: ThreadId;
+  readonly parentDeleted: boolean;
+  readonly ownerDeleted: boolean;
+}
+
+/**
+ * The nested threads that go with `roots`, parents first. A subagent a takeover moved goes with the
+ * last of its two threads: one of them is deleted here and the other here or before. While either
+ * lives it stays, so deleting a replaced thread never ends work its successor waits for.
+ */
+export const deletionCascadeIds = (
+  roots: ReadonlyArray<ThreadId>,
+  nested: ReadonlyArray<LiveNestedThread>,
+): ReadonlyArray<ThreadId> => {
+  const deleting = new Set(roots);
+  const rootCount = deleting.size;
+  // A Set also visits what is added while it is walked.
+  for (const _ of deleting) {
+    for (const child of nested) {
+      const parentGoes = deleting.has(child.parentThreadId);
+      const ownerGoes = deleting.has(child.ownerThreadId);
+      if (
+        (parentGoes || ownerGoes) &&
+        (parentGoes || child.parentDeleted) &&
+        (ownerGoes || child.ownerDeleted)
+      )
+        deleting.add(child.threadId);
+    }
+  }
+  return [...deleting].slice(rootCount);
+};
 
 export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")(function* (input: {
   readonly command: Extract<OrchestrationV2Command, { readonly type: "thread.delete" }>;

@@ -15,6 +15,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
+import type { LiveNestedThread } from "./ThreadDeletion.ts";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { TAKEOVER_OBLIGATIONS_SQL } from "./takeoverRollbackPreflight.ts";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
@@ -912,15 +913,11 @@ export interface ProjectionStoreV2Shape {
   /**
    * Undeleted subagents and side chats in the thread's root family, archived or not, with the
    * thread that created them and the one that owns them now (the same unless a takeover moved them).
+   * Families holding a subagent that moved to a thread of a listed family are listed too.
    */
-  readonly listLiveNestedThreads: (threadId: ThreadId) => Effect.Effect<
-    ReadonlyArray<{
-      readonly threadId: ThreadId;
-      readonly parentThreadId: ThreadId;
-      readonly ownerThreadId: ThreadId;
-    }>,
-    ProjectionStoreV2Error
-  >;
+  readonly listLiveNestedThreads: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<LiveNestedThread>, ProjectionStoreV2Error>;
   readonly hasPendingDelegatedCompletion: (
     childThreadId: ThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
@@ -10131,36 +10128,60 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.map((rows) => [...new Set(rows.map((row) => ThreadId.make(row.child_thread_id)))]),
         Effect.mapError(controlReadError(threadId)),
       );
-    // Subagents and side chats share their parent's root, so the root index bounds the read.
+    // Subagents and side chats share their parent's root, so the root index bounds the read. A
+    // takeover's owner can have another root, so moved subagents are scanned for once.
     const listLiveNestedThreads: ProjectionStoreV2Shape["listLiveNestedThreads"] = (threadId) =>
       sql<{
         readonly thread_id: string;
         readonly parent_thread_id: string;
         readonly owner_thread_id: string;
-      }>`SELECT
-          t.thread_id,
-          json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
-          COALESCE(
-            json_extract(t.payload_json, '$.ownership.ownerThreadId'),
-            json_extract(t.payload_json, '$.lineage.parentThreadId')
-          ) AS owner_thread_id
-        FROM orchestration_v2_projection_threads t
-        WHERE CASE WHEN json_valid(t.payload_json)
-            THEN json_extract(t.payload_json, '$.lineage.rootThreadId') END = (
-            SELECT json_extract(member.payload_json, '$.lineage.rootThreadId')
-            FROM orchestration_v2_projection_threads member
-            WHERE member.thread_id = ${threadId}
-          )
-          AND t.deleted_at IS NULL
-          AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL
-          AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
-            OR json_extract(t.payload_json, '$.lineage.sideChat') = 1)
-        ORDER BY t.thread_id`.pipe(
+        readonly parent_deleted: number;
+        readonly owner_deleted: number;
+      }>`WITH RECURSIVE moved(owner_root, root) AS MATERIALIZED (
+          SELECT DISTINCT ${lineageRootOf("owner")}, ${lineageRootOf("child")}
+          FROM orchestration_v2_projection_threads child
+          JOIN orchestration_v2_projection_threads owner
+            ON owner.thread_id = CASE WHEN json_valid(child.payload_json)
+              THEN json_extract(child.payload_json, '$.ownership.ownerThreadId') END
+          WHERE child.deleted_at IS NULL
+        ),
+        families(root) AS (
+          SELECT ${lineageRootOf("member")}
+          FROM orchestration_v2_projection_threads member
+          WHERE member.thread_id = ${threadId}
+          UNION
+          SELECT moved.root FROM families JOIN moved ON moved.owner_root = families.root
+        ),
+        nested AS (
+          SELECT
+            t.thread_id,
+            json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
+            COALESCE(
+              json_extract(t.payload_json, '$.ownership.ownerThreadId'),
+              json_extract(t.payload_json, '$.lineage.parentThreadId')
+            ) AS owner_thread_id
+          FROM orchestration_v2_projection_threads t
+          WHERE ${lineageRootOf("t")} IN (SELECT root FROM families)
+            AND t.deleted_at IS NULL
+            AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL
+            AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+              OR json_extract(t.payload_json, '$.lineage.sideChat') = 1)
+        )
+        SELECT nested.*,
+          EXISTS (SELECT 1 FROM orchestration_v2_projection_threads parent
+            WHERE parent.thread_id = nested.parent_thread_id
+              AND parent.deleted_at IS NOT NULL) AS parent_deleted,
+          EXISTS (SELECT 1 FROM orchestration_v2_projection_threads owner
+            WHERE owner.thread_id = nested.owner_thread_id
+              AND owner.deleted_at IS NOT NULL) AS owner_deleted
+        FROM nested ORDER BY nested.thread_id`.pipe(
         Effect.map((rows) =>
           rows.map((row) => ({
             threadId: ThreadId.make(row.thread_id),
             parentThreadId: ThreadId.make(row.parent_thread_id),
             ownerThreadId: ThreadId.make(row.owner_thread_id),
+            parentDeleted: row.parent_deleted === 1,
+            ownerDeleted: row.owner_deleted === 1,
           })),
         ),
         Effect.mapError(controlReadError(threadId)),

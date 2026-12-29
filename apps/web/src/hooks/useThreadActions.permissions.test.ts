@@ -52,6 +52,8 @@ const state = vi.hoisted(() => ({
       sideChat?: boolean;
     };
   }[],
+  /** What the server says it deletes together with the thread, when asked. */
+  deletedWithThreadIds: undefined as ThreadId[] | undefined,
   worktreeThreadIds: [] as ThreadId[],
   requests: [] as { action: string; environmentId: string; input: { threadId?: string } }[],
   localEffects: [] as string[],
@@ -106,7 +108,13 @@ vi.mock("../state/use-atom-query-runner", () => ({
     family === "threadFamily"
       ? state.familyLookupFails
         ? AsyncResult.failure(Cause.fail(new Error("Family lookup failed")))
-        : AsyncResult.success({ threads: state.familyThreads })
+        : AsyncResult.success({
+            threads: state.familyThreads,
+            ...(state.deletedWithThreadIds === undefined ||
+            (environmentId as { input?: { deleting?: boolean } }).input?.deleting !== true
+              ? {}
+              : { deletedWithThreadIds: state.deletedWithThreadIds }),
+          })
       : family === "worktreeThreadIds"
         ? AsyncResult.success({ threadIds: state.worktreeThreadIds })
         : family === "archivedShellSnapshot"
@@ -341,6 +349,7 @@ beforeEach(() => {
   state.serverConfig.shellThreadFamilies = false;
   state.familyLookupFails = false;
   state.familyThreads = [];
+  state.deletedWithThreadIds = undefined;
   state.worktreeThreadIds = [];
   state.scopes = new Map([
     [primary, new Set([AuthOrchestrationOperateScope])],
@@ -562,7 +571,7 @@ describe("thread action permissions", () => {
     await expectWorktreeDelete("kept");
   });
 
-  // The server keeps a subagent a takeover moved, whichever of its two threads is deleted.
+  // The server keeps a subagent a takeover moved while one of its two threads lives.
   it.each([
     { deleted: "old thread", creator: target.threadId, owner: ThreadId.make("new-owner") },
     { deleted: "new owner", creator: ThreadId.make("old-thread"), owner: target.threadId },
@@ -586,7 +595,12 @@ describe("thread action permissions", () => {
       // The same without the shell rows, when only the family read knows them.
       state.familyThreads = state.threads.filter((entry) => entry.id !== target.threadId);
       state.threads = state.threads.filter((entry) => entry.id === target.threadId);
+      state.deletedWithThreadIds = [];
       await expectWorktreeDelete("kept");
+
+      // Its other thread is deleted already, which only the server knows: it goes with this one.
+      state.deletedWithThreadIds = [moved, nested];
+      await expectWorktreeDelete("removed");
     },
   );
 
