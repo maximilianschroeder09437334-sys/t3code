@@ -6,7 +6,7 @@ import {
   type GitHubRow as Row,
 } from "@t3tools/client-runtime/state/source-control";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { RelativeTime } from "../../components/RelativeTime";
@@ -105,16 +105,19 @@ export function GitHubRow({
 /** A file of a commit: its changes fold open below, the arrow opens the whole file. */
 export function GitHubChangedFileRow({
   row,
-  initiallyOpen,
+  lines,
+  onToggle,
   onOpen,
 }: {
   row: Row;
-  initiallyOpen: boolean;
+  /** The lines its open patch may take; undefined while it is folded. */
+  lines: number | undefined;
+  onToggle: (patch: string) => void;
   onOpen: (() => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const [expanded, setExpanded] = useState(initiallyOpen);
+  const expanded = lines !== undefined;
   const { folder, name } = splitGitHubPath(row.name);
   const change = gitHubFileChange(row);
   const status = change && FILE_STATUS[change.status];
@@ -145,7 +148,8 @@ export function GitHubChangedFileRow({
       ) : null}
     </>
   );
-  if (!row.patch) {
+  const { patch } = row;
+  if (!patch) {
     return (
       <OpenRow onOpen={onOpen}>
         {cells}
@@ -170,7 +174,7 @@ export function GitHubChangedFileRow({
             ...(change ? [`+${change.additions} −${change.deletions}`] : []),
           ].join(", ")}
           accessibilityState={{ expanded }}
-          onPress={() => setExpanded((value) => !value)}
+          onPress={() => onToggle(patch)}
           className={`${ROW_CLASS} min-w-0 flex-1 pr-1 active:bg-row-hover`}
         >
           {cells}
@@ -195,7 +199,7 @@ export function GitHubChangedFileRow({
       </View>
       {expanded ? (
         <View className="px-4">
-          <GitHubPatch path={row.name} patch={row.patch} />
+          <GitHubPatch path={row.name} patch={patch} lines={lines} onOpen={onOpen} />
         </View>
       ) : null}
     </View>

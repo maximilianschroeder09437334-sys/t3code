@@ -41,6 +41,37 @@ export function gitHubPathParts(steps: GitHubSteps) {
   return { older: steps.slice(0, -3), shown: steps.slice(-3) };
 }
 
+/**
+ * An open patch is one native view as tall as its lines, and iOS draws and keeps all of it at
+ * once, up to 16,384 pixels tall. So a file shows its first lines only and offers the file view.
+ */
+const PATCH_LINES = 120;
+/** All open patches of a commit together: five full ones. */
+const COMMIT_LINES = 600;
+/** Long code wraps on a phone, so its length decides how many lines it takes. */
+const LINE_COLUMNS = 40;
+
+const drawnLines = (code: string) => Math.max(1, Math.ceil(code.length / LINE_COLUMNS));
+
+/** How many of the code lines, from the first on, fit into the given number of drawn lines. */
+export function gitHubLinesThatFit(code: readonly string[], limit: number) {
+  let drawn = 0;
+  const cut = code.findIndex((line) => (drawn += drawnLines(line)) > limit);
+  return cut === -1 ? code.length : cut;
+}
+
+/** The open files of a commit, each with the drawn lines it may take. */
+export type GitHubOpenPatches = ReadonlyMap<string, number>;
+
+/** Folds a file open or closed. Files opened after the room is used up show no lines. */
+export function toggleGitHubPatch(open: GitHubOpenPatches, file: string, patch: string) {
+  const next = new Map(open);
+  if (next.delete(file)) return next;
+  const used = [...open.values()].reduce((sum, lines) => sum + lines, 0);
+  const wanted = patch.split("\n").reduce((sum, line) => sum + drawnLines(line), 0);
+  return next.set(file, Math.min(wanted, PATCH_LINES, COMMIT_LINES - used));
+}
+
 /** One menu entry per repository, the open one checked, and the way back to all of them last. */
 export function gitHubProjectActions(
   projects: readonly GitHubProject[],

@@ -6,6 +6,7 @@ import {
   gitHubProjects,
   gitHubRepositoryName,
   gitHubRepositoryOwner,
+  type GitHubRow as Row,
 } from "@t3tools/client-runtime/state/source-control";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
@@ -38,6 +39,8 @@ import {
   gitHubStepsTo,
   gitHubStepsToPage,
   gitHubStepsUp,
+  toggleGitHubPatch,
+  type GitHubOpenPatches,
   type GitHubSteps,
 } from "./gitHubPage";
 import { GitHubPath } from "./GitHubPath";
@@ -96,6 +99,11 @@ function RepositoryList({
   );
   const typedBranch = query.trim();
   const branch = typedBranch || (view === "branches" ? gitHubDefaultBranch(data) : undefined);
+
+  const openerOf = (row: Row) => {
+    const step = gitHubNextStep(row, input.repository);
+    return step ? () => go([...steps, step]) : undefined;
+  };
 
   const toolbar = (
     <>
@@ -217,29 +225,21 @@ function RepositoryList({
             {query ? gt`No matches on this page.` : gt`No entries.`}
           </Text>
         ) : null}
-        {rows.map((row, index) => {
-          const step = gitHubNextStep(row, input.repository);
-          const onOpen = step ? () => go([...steps, step]) : undefined;
-          return (
+        {view === "changes" && data ? (
+          <ChangedFiles listed={listed} rows={rows} openerOf={openerOf} />
+        ) : (
+          rows.map((row, index) => (
             <Fragment key={`${row.kind}:${row.name}:${row.sha}`}>
-              {index > 0 ? <View className="mx-4 border-b border-border-subtle" /> : null}
-              {view === "changes" ? (
-                <GitHubChangedFileRow
-                  row={row}
-                  initiallyOpen={listed.length === 1}
-                  onOpen={onOpen}
-                />
-              ) : (
-                <GitHubRow
-                  row={row}
-                  showOwner={showOwner}
-                  showAuthor={showAuthor}
-                  onOpen={onOpen}
-                />
-              )}
+              {index > 0 ? <RowLine /> : null}
+              <GitHubRow
+                row={row}
+                showOwner={showOwner}
+                showAuthor={showAuthor}
+                onOpen={openerOf(row)}
+              />
             </Fragment>
-          );
-        })}
+          ))
+        )}
         {data && (data.more || input.page > 1) ? (
           <View className="flex-row items-center justify-between px-4 pt-4">
             <Button
@@ -262,6 +262,40 @@ function RepositoryList({
       </View>
     </NativeScrollView>
   );
+}
+
+/** The files of a commit. They share the room for open patches, so many large ones stay safe. */
+function ChangedFiles({
+  listed,
+  rows,
+  openerOf,
+}: {
+  listed: readonly Row[];
+  rows: readonly Row[];
+  openerOf: (row: Row) => (() => void) | undefined;
+}) {
+  // The only file of a commit starts open.
+  const [open, setOpen] = useState<GitHubOpenPatches>(() => {
+    const [only, second] = listed;
+    return only?.patch && !second
+      ? toggleGitHubPatch(new Map(), only.name, only.patch)
+      : new Map<string, number>();
+  });
+  return rows.map((row, index) => (
+    <Fragment key={`${row.kind}:${row.name}:${row.sha}`}>
+      {index > 0 ? <RowLine /> : null}
+      <GitHubChangedFileRow
+        row={row}
+        lines={open.get(row.name)}
+        onToggle={(patch) => setOpen((current) => toggleGitHubPatch(current, row.name, patch))}
+        onOpen={openerOf(row)}
+      />
+    </Fragment>
+  ));
+}
+
+function RowLine() {
+  return <View className="mx-4 border-b border-border-subtle" />;
 }
 
 function CommitMessage({ text }: { text: string }) {
