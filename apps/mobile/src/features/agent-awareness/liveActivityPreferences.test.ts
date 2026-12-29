@@ -14,7 +14,10 @@ import {
 } from "../../persistence/mobile-preferences";
 import { MobileStorage } from "../../persistence/mobile-storage";
 import { CloudEnvironmentLinkError } from "../cloud/linkEnvironment";
-import { setLiveActivityUpdatesEnabled } from "./liveActivityPreferences";
+import {
+  retryLiveActivityPreferences,
+  setLiveActivityUpdatesEnabled,
+} from "./liveActivityPreferences";
 import { updateAgentAwarenessRegistrationPreferences } from "./remoteRegistration";
 
 vi.mock("expo-secure-store", () => ({
@@ -34,6 +37,7 @@ vi.mock("expo-constants", () => ({
 vi.mock("expo-device", () => ({}));
 
 vi.mock("./remoteRegistration", () => ({
+  currentAgentAwarenessUserId: () => "account",
   updateAgentAwarenessRegistrationPreferences: vi.fn(() => Effect.void),
 }));
 
@@ -80,6 +84,66 @@ describe("liveActivityPreferences", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  it.effect("sends the latest saved card setting once to a returning server", () =>
+    Effect.gen(function* () {
+      const other = { ...connection, environmentId: "env-2" as EnvironmentId };
+      let online = false;
+      const toggle = (enabled: boolean) =>
+        setLiveActivityUpdatesEnabled({
+          updateEnvironment,
+          linkEnvironment,
+          saveLocalPreference,
+          enabled,
+          previousEnabled: !enabled,
+          clerkToken: "fixture",
+          connections: [connection, other],
+          canConfigureEnvironment: () => false,
+          canUpdateEnvironment: (id) => id === other.environmentId || online,
+        });
+      yield* toggle(false);
+      yield* toggle(true);
+      online = true;
+      const connected = [connection.environmentId, other.environmentId];
+      yield* retryLiveActivityPreferences(connected);
+      yield* retryLiveActivityPreferences(connected);
+      expect(updateEnvironment.mock.calls).toEqual([
+        [other.environmentId, false],
+        [other.environmentId, true],
+        [connection.environmentId, true],
+      ]);
+      expect(linkEnvironment).not.toHaveBeenCalled();
+    }).pipe(withRelayClient),
+  );
+
+  it.effect("retries a disconnected link only while writable and until it succeeds", () =>
+    Effect.gen(function* () {
+      let writable = true;
+      updateEnvironment.mockReturnValueOnce(Effect.succeed("disconnected"));
+      yield* setLiveActivityUpdatesEnabled({
+        updateEnvironment,
+        linkEnvironment,
+        saveLocalPreference,
+        enabled: true,
+        previousEnabled: false,
+        clerkToken: "fixture",
+        connections: [connection],
+        canConfigureEnvironment: () => true,
+        canUpdateEnvironment: () => writable,
+      });
+      writable = false;
+      yield* retryLiveActivityPreferences([connection.environmentId]);
+      expect(updateEnvironment).toHaveBeenCalledTimes(1);
+      writable = true;
+      updateEnvironment.mockReturnValueOnce(Effect.succeed("disconnected"));
+      yield* retryLiveActivityPreferences([connection.environmentId]);
+      yield* retryLiveActivityPreferences([connection.environmentId]);
+      yield* retryLiveActivityPreferences([connection.environmentId]);
+      expect(updateEnvironment).toHaveBeenCalledTimes(3);
+      expect(updateEnvironment).toHaveBeenLastCalledWith(connection.environmentId, true);
+      expect(linkEnvironment).not.toHaveBeenCalled();
+    }).pipe(withRelayClient),
+  );
 
   it.effect("restores only the device preference when an environment update fails", () => {
     const otherConnection = { ...connection, environmentId: "env-2" as EnvironmentId };

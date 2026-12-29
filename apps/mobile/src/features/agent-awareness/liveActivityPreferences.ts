@@ -1,11 +1,50 @@
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import { Atom } from "effect/reactivity";
+import { appAtomRegistry } from "../../state/atom-registry";
 import type { EnvironmentId } from "@t3tools/contracts";
 
 import type { SavedRemoteConnection } from "../../lib/connection";
 import type { CloudEnvironmentLinkError } from "../cloud/linkEnvironment";
-import { updateAgentAwarenessRegistrationPreferences } from "./remoteRegistration";
+import {
+  currentAgentAwarenessUserId,
+  updateAgentAwarenessRegistrationPreferences,
+} from "./remoteRegistration";
+
+// Serialize retries with settings writes so a slow reconnect cannot undo a later toggle.
+const preferenceWrites = Semaphore.makeUnsafe(1);
+const pending = Atom.make<{
+  account: string;
+  missed: ReadonlySet<EnvironmentId>;
+  enabled: boolean;
+  canUpdateEnvironment: (id: EnvironmentId) => boolean;
+  updateEnvironment: (
+    id: EnvironmentId,
+    enabled: boolean,
+  ) => Effect.Effect<string, CloudEnvironmentLinkError>;
+} | null>(null).pipe(Atom.keepAlive);
+export const missedLiveActivityUpdates = Atom.make((get) => get(pending)?.missed);
+
+export const retryLiveActivityPreferences = Effect.fn("retryLiveActivityPreferences")(function* (
+  connected: readonly EnvironmentId[],
+) {
+  const saved = appAtomRegistry.get(pending);
+  if (!saved) return;
+  const missed = new Set(saved.missed);
+  for (const id of connected) {
+    if (saved.account !== currentAgentAwarenessUserId()) {
+      appAtomRegistry.set(pending, null);
+      return;
+    }
+    if (!saved.missed.has(id) || !saved.canUpdateEnvironment(id)) continue;
+    const result = yield* saved.updateEnvironment(id, saved.enabled).pipe(Effect.result);
+    if (Result.isSuccess(result) && result.success !== "disconnected") missed.delete(id);
+  }
+  if (missed.size !== saved.missed.size)
+    appAtomRegistry.set(pending, missed.size ? { ...saved, missed } : null);
+}, preferenceWrites.withPermit);
 
 export class LiveActivityEnvironmentUpdateError extends Schema.TaggedError<LiveActivityEnvironmentUpdateError>()(
   "LiveActivityEnvironmentUpdateError",
@@ -37,14 +76,23 @@ export const setLiveActivityUpdatesEnabled = Effect.fn("setLiveActivityUpdatesEn
   readonly canConfigureEnvironment: (environmentId: EnvironmentId) => boolean;
   readonly saveLocalPreference: (enabled: boolean) => Effect.Effect<unknown, SaveError>;
 }) {
+  const account = currentAgentAwarenessUserId();
+  const missed = new Set<EnvironmentId>();
   const updateEnvironmentPreference = Effect.fn("updateEnvironmentPreference")(function* (
     connection: SavedRemoteConnection,
     enabled: boolean,
     clerkToken: string | null,
   ) {
-    const result = input.canUpdateEnvironment(connection.environmentId)
+    const writable = input.canUpdateEnvironment(connection.environmentId);
+    const result = writable
       ? yield* input.updateEnvironment(connection.environmentId, enabled)
       : "unlinked";
+    if (
+      result === "disconnected" ||
+      (!writable && !input.canConfigureEnvironment(connection.environmentId))
+    ) {
+      missed.add(connection.environmentId);
+    }
     if (result === "updated" || result === "disconnected") return result;
     if (!enabled || !clerkToken || !input.canConfigureEnvironment(connection.environmentId)) {
       return result;
@@ -93,7 +141,7 @@ export const setLiveActivityUpdatesEnabled = Effect.fn("setLiveActivityUpdatesEn
     );
   });
 
-  return yield* updateRelayPreference(input.enabled).pipe(
+  const unsupported = yield* updateRelayPreference(input.enabled).pipe(
     // Saved here so a device that cannot keep the setting restores its registration too.
     Effect.tap(() => input.saveLocalPreference(input.enabled)),
     Effect.onError(() =>
@@ -106,4 +154,12 @@ export const setLiveActivityUpdatesEnabled = Effect.fn("setLiveActivityUpdatesEn
       ),
     ),
   );
-});
+  const { enabled, canUpdateEnvironment, updateEnvironment } = input;
+  appAtomRegistry.set(
+    pending,
+    account && missed.size && account === currentAgentAwarenessUserId()
+      ? { account, missed, enabled, canUpdateEnvironment, updateEnvironment }
+      : null,
+  );
+  return unsupported;
+}, preferenceWrites.withPermit);

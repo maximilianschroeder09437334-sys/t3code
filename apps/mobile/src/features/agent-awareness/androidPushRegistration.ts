@@ -1,12 +1,15 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { AuthRelayWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { AtomRegistry } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 import { AppState, Platform } from "react-native";
 
 import { loadOrCreateAgentAwarenessDeviceId } from "../../persistence/imperative";
+import { runtime } from "../../lib/runtime";
+import { missedLiveActivityUpdates, retryLiveActivityPreferences } from "./liveActivityPreferences";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
+import { environmentSession, sessionHasScope } from "../../state/session";
 import { registerAndroidPush, unregisterAndroidPush } from "../../state/webPush";
 import {
   configureAndroidAgentNotifications,
@@ -140,6 +143,22 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
   const stopConnections = registry.subscribe(connectedEnvironmentIdsAtom, () => void sync(false), {
     immediate: true,
   });
+  // The host can confirm write access after the connection itself has come back.
+  const stopRetries = registry.subscribe(
+    Atom.make((get) => {
+      const missed = get(missedLiveActivityUpdates);
+      if (!missed) return [];
+      return get(connectedEnvironmentIdsAtom).filter(
+        (id) =>
+          missed.has(id) &&
+          sessionHasScope(get(environmentSession.sessionStateAtom(id)), AuthRelayWriteScope),
+      );
+    }),
+    (ids) => {
+      if (ids.length && currentAgentAwarenessUserId())
+        void runtime.runPromiseExit(retryLiveActivityPreferences(ids));
+    },
+  );
   const appState = AppState.addEventListener("change", (state) => {
     if (state === "active") void sync(true);
   });
@@ -148,6 +167,7 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
   const tokenListener = Notifications.addPushTokenListener(() => void sync(false));
   return () => {
     stopConnections();
+    stopRetries();
     configuredServers.clear();
     stopPreferences();
     appState.remove();
