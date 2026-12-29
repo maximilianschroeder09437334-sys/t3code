@@ -526,6 +526,23 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     }).pipe(Effect.provide(layerRelayTest));
   });
 
+  it.effect("uses individual iOS alerts until a card is running and again when it ends", () => {
+    stubRelayFetch();
+    Constants.expoConfig!.extra = { relay: { url: "https://relay.example.test/" } };
+    setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-user-a"));
+    return Effect.gen(function* () {
+      yield* runBackgroundOperations();
+      expect(agentAwarenessAlertMode()).toBe("individual");
+      vi.mocked(loadPreferences).mockResolvedValue({ liveActivitiesEnabled: true });
+      yield* refreshAgentAwarenessRegistration();
+      expect(agentAwarenessAlertMode()).toBe("individual");
+      widgetMocks.getInstances.mockReturnValue([{ getId: () => "activity" }] as never);
+      expect(agentAwarenessAlertMode()).toBe("transitions");
+      widgetMocks.getInstances.mockReturnValue([]);
+      expect(agentAwarenessAlertMode()).toBe("individual");
+    }).pipe(Effect.provide(layerRelayTest));
+  });
+
   it.effect("keeps a registered status when a later refresh fails", () => {
     stubRelayFetch();
     Constants.expoConfig!.extra = {

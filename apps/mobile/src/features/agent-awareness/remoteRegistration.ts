@@ -141,11 +141,20 @@ export function agentAwarenessNotificationsReady(): boolean {
 }
 
 export function agentAwarenessAlertMode(): RelayAlertMode | null {
-  return registrationStatus === "registered" ? registeredAlertMode : null;
+  if (registrationStatus !== "registered") return null;
+  if (registeredAlertMode === "transitions" && Platform.OS === "ios") {
+    // APNs falls back to one push per wait while there is no Live Activity.
+    try {
+      if (getAgentLiveActivities().length === 0) return "individual";
+    } catch {
+      return "individual";
+    }
+  }
+  return registeredAlertMode;
 }
 
 function markDeviceRegistered(payload: RelayDeviceRegistrationRequest): void {
-  const individual = payload.platform === "android" && !payload.preferences.liveActivitiesEnabled;
+  const individual = !payload.preferences.liveActivitiesEnabled;
   setRegistrationStatus(
     "registered",
     payload.pushToken && payload.preferences.notificationsEnabled
