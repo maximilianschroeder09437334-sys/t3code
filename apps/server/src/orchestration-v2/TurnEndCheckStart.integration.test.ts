@@ -25,12 +25,14 @@ import type {
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { vi } from "vite-plus/test";
 
 import {
   type FakeHookProcess,
@@ -46,6 +48,7 @@ import * as HookScriptRunner from "../hooks/HookScriptRunner.ts";
 import * as HookStagingManager from "../hooks/HookStagingManager.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
@@ -162,6 +165,7 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     /** The check starts now and returns this decision. */
     readonly decide: (decision: unknown) => Effect.Effect<void>;
     readonly stop: Effect.Effect<void>;
+    readonly sink: EventSink.EventSinkV2["Service"];
     readonly interrupts: ReadonlyArray<{ turn: ProviderTurnId; starts: number }>;
     readonly turnId: ProviderTurnId;
     readonly sendNext: Effect.Effect<void>;
@@ -338,6 +342,7 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
 
     if (finish === "complete") yield* checks.waitFor(0);
     return yield* body({
+      sink: yield* EventSink.EventSinkV2,
       processes: checks.processes,
       interrupts: fake.interrupts,
       turnId: turn.id,
@@ -614,12 +619,92 @@ describe("staged files and a Stop during the turn-end check", () => {
     ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect.each(["before", "after"] as const)(
+    "interrupts only the installing turn when Stop commits %s the final write after the file outcome",
+    (order) =>
+      whileCheckWaits(
+        ({
+          sink,
+          decide,
+          stop,
+          drain,
+          ended,
+          installed,
+          history,
+          sendNext,
+          interrupts,
+          turnId,
+          terminalStatuses,
+        }) =>
+          Effect.gen(function* () {
+            const finishing = yield* Deferred.make<void>();
+            const finish = yield* Deferred.make<void>();
+            const stopping = yield* Deferred.make<void>();
+            const commitStop = yield* Deferred.make<void>();
+            const write = sink.writeIfRunCurrent;
+            const commit = sink.commitCommand;
+            using _finish = vi
+              .spyOn(sink, "writeIfRunCurrent")
+              .mockImplementation((input) =>
+                input.events.some(
+                  (event) => event.type === "run.updated" && event.payload.status === "completed",
+                )
+                  ? Deferred.succeed(finishing, undefined).pipe(
+                      Effect.andThen(Deferred.await(finish)),
+                      Effect.andThen(write(input)),
+                    )
+                  : write(input),
+              );
+            using _stop = vi
+              .spyOn(sink, "commitCommand")
+              .mockImplementation((input) =>
+                input.commandType === "run.interrupt"
+                  ? Deferred.succeed(stopping, undefined).pipe(
+                      Effect.andThen(Deferred.await(commitStop)),
+                      Effect.andThen(commit(input)),
+                    )
+                  : commit(input),
+              );
+            yield* decide(INSTALL);
+            yield* Deferred.await(finishing);
+            assert.include((yield* history).notices, "Installed 1");
+            const pendingStop = yield* Effect.forkChild(stop);
+            yield* Deferred.await(stopping);
+            if (order === "before") {
+              yield* Deferred.succeed(commitStop, undefined);
+              yield* Fiber.join(pendingStop);
+              yield* drain;
+              assert.deepEqual(interrupts, [{ turn: turnId, starts: 1 }]);
+              assert.equal((yield* history).status, "running");
+            }
+            yield* Deferred.succeed(finish, undefined);
+            const result = yield* ended;
+            if (order === "after") {
+              yield* Deferred.succeed(commitStop, undefined);
+              yield* Fiber.join(pendingStop);
+            }
+            yield* drain;
+            assert.deepEqual(interrupts, [{ turn: turnId, starts: 1 }]);
+            assert.equal(result.status, order === "before" ? "interrupted" : "completed");
+            yield* sendNext;
+            yield* drain;
+            assert.deepEqual(interrupts, [{ turn: turnId, starts: 1 }]);
+            // Checkpoint capture pairs a late Stop after an already completed attempt.
+            assert.deepEqual(yield* terminalStatuses, [result.status, "run_interrupt_result"]);
+            assert.equal((yield* history).status, "interrupted");
+            assert.equal(yield* installed, "new");
+          }),
+      ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("installs them when nobody stops the run", () =>
-    whileCheckWaits(({ decide, ended, installed }) =>
+    whileCheckWaits(({ decide, ended, installed, drain, interrupts }) =>
       Effect.gen(function* () {
         yield* decide(INSTALL);
         assert.equal((yield* ended).status, "completed");
         assert.equal(yield* installed, "new");
+        yield* drain;
+        assert.isEmpty(interrupts);
       }),
     ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

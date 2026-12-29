@@ -69,7 +69,7 @@ import {
   makeProviderFailure,
   makeProviderFailureTurnItem,
 } from "@t3tools/provider-core/server/failure";
-import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
+import { installationInterrupt, makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -1016,16 +1016,12 @@ export const layer: Layer.Layer<
             ...(input.interruptAfterInstall === undefined
               ? []
               : [
-                  {
-                    id: `effect:install-interrupt:${input.attempt.id}`,
-                    commandId: CommandId.make(`command:install-interrupt:${input.attempt.id}`),
+                  installationInterrupt({
+                    attemptId: input.attempt.id,
                     threadId: input.run.threadId,
-                    request: {
-                      type: "provider-turn.interrupt" as const,
-                      providerThreadId: input.providerThread.id,
-                      ...input.interruptAfterInstall,
-                    },
-                  },
+                    providerThreadId: input.providerThread.id,
+                    ...input.interruptAfterInstall,
+                  }),
                 ]),
             {
               id: `effect:checkpoint.capture:${input.run.id}`,

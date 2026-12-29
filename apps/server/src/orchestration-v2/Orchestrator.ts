@@ -287,7 +287,11 @@ import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
-import { installationNoticeId, makeInterruptResultTurnItem } from "./runInterruptResult.ts";
+import {
+  installationInterrupt,
+  installationNoticeId,
+  makeInterruptResultTurnItem,
+} from "./runInterruptResult.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
@@ -17632,6 +17636,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const activeInstallation = Effect.fn("Orchestrator.activeInstallation")(function* (
+    run: OrchestrationV2Run,
+  ) {
+    const attemptId = run.activeAttemptId;
+    if (run.status !== "running" || attemptId === null) return;
+    const notice = yield* projectionStore.getTurnItem({
+      threadId: run.threadId,
+      itemId: installationNoticeId(attemptId),
+    });
+    if (
+      notice?.type === "system_notice" &&
+      notice.runId === run.id &&
+      notice.status !== "cancelled"
+    )
+      return { attemptId, notice };
+  });
+
   const dispatchBackgroundWorkSettle = Effect.fn("Orchestrator.dispatchBackgroundWorkSettle")(
     function* (
       command: Extract<
@@ -17737,7 +17758,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       const now = yield* DateTime.now;
       let cancellation;
-      if (stoppedRun.status === "running") {
+      // An interrupt queued by Stop can finish before the installer writes the run result.
+      if (
+        stoppedRun.status === "running" &&
+        (yield* activeInstallation(stoppedRun).pipe(mapDispatchError(command))) === undefined
+      ) {
         const settlement = yield* loadProjectionForCommand(
           command,
           ["messages", "nodes", "runtimeRequests"],
@@ -18094,20 +18119,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
-    // The installer owns the result and provider interrupt until the run settles, including
-    // the gap between recording the file outcome and writing the terminal events.
-    const attemptId = run.activeAttemptId;
-    const installation =
-      run.status === "running" && attemptId !== null
-        ? yield* projectionStore
-            .getTurnItem({ threadId: command.threadId, itemId: installationNoticeId(attemptId) })
-            .pipe(mapDispatchError(command))
-        : undefined;
-    if (
-      installation?.type === "system_notice" &&
-      installation.runId === run.id &&
-      installation.status !== "cancelled"
-    ) {
+    // The installer owns the result until the run settles.
+    const installation = yield* activeInstallation(run).pipe(mapDispatchError(command));
+    if (installation !== undefined) {
+      // Once the file outcome is stored, the run can finish before this Stop commits.
+      const { attemptId, notice } = installation;
+      const sessionId = providerThread.providerSessionId;
+      const installingTurn = providerTurns.find(
+        (turn) =>
+          turn.id === notice.providerTurnId &&
+          turn.runAttemptId === attemptId &&
+          turn.providerThreadId === providerThread.id,
+      );
+      const ownInterrupt =
+        notice.status !== "running" &&
+        sessionId !== null &&
+        notice.providerThreadId === providerThread.id &&
+        installingTurn !== undefined &&
+        (yield* providerSessions.isLive(sessionId))
+          ? [
+              installationInterrupt({
+                attemptId,
+                threadId: command.threadId,
+                providerSessionId: sessionId,
+                providerThreadId: providerThread.id,
+                providerTurnId: installingTurn.id,
+              }),
+            ]
+          : [];
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: command.threadId,
@@ -18118,7 +18157,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: interruptRequestItem,
       });
       yield* stopRemainingWork();
-      yield* Ref.update(effects, (existing) => [...existing, ...otherProviderInterrupts]);
+      yield* Ref.update(effects, (existing) => [
+        ...existing,
+        ...ownInterrupt,
+        ...otherProviderInterrupts,
+      ]);
       return;
     }
 
