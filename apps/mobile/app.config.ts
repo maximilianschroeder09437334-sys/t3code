@@ -546,6 +546,8 @@ const config: ExpoConfig = {
   extra: {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    // Sideloaded fork builds: no store listing to check or review.
+    maxiBuild: isMaxiBuild,
     ...apkBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,

@@ -6,6 +6,7 @@ import {
 import * as Atom from "effect/reactivity/Atom";
 import { requireNativeModule } from "expo";
 import * as Application from "expo-application";
+import Constants from "expo-constants";
 import { Platform } from "react-native";
 
 import { subscribeAppActive } from "../../lib/appState";
@@ -39,7 +40,11 @@ async function readStoreUpdate(): Promise<string | null> {
   });
 }
 
+/** Maxi's sideloaded builds have no store listing; they update through the in-app APK update. */
+export const isSideloadedMaxiBuild = Constants.expoConfig?.extra?.maxiBuild === true;
+
 export function installStoreUpdateChecks(): () => void {
+  if (isSideloadedMaxiBuild) return () => {};
   const check = createHourlyCheck(async () => {
     appAtomRegistry.set(storeUpdateAtom, await readStoreUpdate());
   });
