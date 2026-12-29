@@ -6,11 +6,19 @@ import { expect, it, vi } from "vite-plus/test";
 const harness = vi.hoisted(() => ({
   thread: null as { environmentId: string; id: string } | null,
   configs: new Map<string, unknown>(),
+  color: "black",
+  fontScale: 1,
+  width: 360,
 }));
 
 type Children = { children?: ReactNode };
 
+vi.mock("uniwind", () => ({
+  useResolveClassNames: () => ({ color: harness.color, fontSize: 16 }),
+}));
 vi.mock("react-native", async () => ({
+  Platform: { OS: process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios" },
+  useWindowDimensions: () => ({ width: harness.width, fontScale: harness.fontScale }),
   codegenNativeCommands: () => ({ setTextAndSelection }),
   View: ({ children, className }: Children & { className?: string }) => (
     <div className={className}>{children}</div>
@@ -61,21 +69,23 @@ vi.mock("../../state/question-attachments", () => ({
   questionAttachmentPreparationAtom: {},
 }));
 
-import { setTextAndSelection, typeNote } from "./questionNoteInput.testUtils";
+import { holdNoteChange, setTextAndSelection, typeNote } from "./questionNoteInput.testUtils";
 import { QuestionAttachments } from "./QuestionAttachments";
 
-function render(question: object, initial = "") {
+function render(question: { id: string; allowCustomAnswer?: boolean }, initial = "") {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   const root = createRoot(container);
   let stored = initial;
+  let current = question;
   const onChangeText = vi.fn((text: string) => {
     stored = text;
   });
-  const update = (value: string, next = question) =>
+  const update = (value: string, next = current) =>
     act(() =>
       root.render(
         <QuestionAttachments
+          key={next.id}
           requestId="request-1"
           question={next as never}
           questions={[next as never]}
@@ -91,9 +101,16 @@ function render(question: object, initial = "") {
     container,
     onChangeText,
     update,
-    outside(value: string, next = question) {
+    outside(value: string, next = current) {
       stored = value;
+      current = next;
       update(value, next);
+    },
+    rebuild(change: "theme" | "scale" | "resize", echo = stored) {
+      if (change === "theme") harness.color = harness.color === "black" ? "white" : "black";
+      if (change === "scale") harness.fontScale = harness.fontScale === 1 ? 1.5 : 1;
+      if (change === "resize") harness.width = harness.width === 360 ? 720 : 360;
+      update(echo);
     },
     [Symbol.dispose]() {
       act(() => root.unmount());
@@ -107,6 +124,91 @@ const optionQuestion = {
   question: "How wide?",
   options: [{ label: "A" }, { label: "B" }],
 };
+
+const changes = ["theme", "scale", "resize"] as const;
+it.each(
+  changes.flatMap((change) => ["", "saved", "suggestion"].map((initial) => ({ change, initial }))),
+)(
+  'keeps replacements and clears through a $change change after opening with "$initial"',
+  ({ change, initial }) => {
+    const question =
+      initial === "suggestion" ? { ...optionQuestion, initialAnswer: initial } : optionQuestion;
+    using screen = render(question, initial);
+    const field = screen.container.querySelector("textarea")!;
+    screen.rebuild(change);
+    expect(field.value).toBe(initial);
+    screen.outside("from PC");
+    screen.rebuild(change);
+    expect(field.value).toBe("from PC");
+    screen.outside("");
+    screen.rebuild(change);
+    expect(field.value).toBe("");
+    expect(screen.onChangeText).not.toHaveBeenCalled();
+  },
+);
+
+it.each(changes)(
+  "preserves the latest edit and caret during a %s change with a late echo",
+  (change) => {
+    setTextAndSelection.mockClear();
+    using screen = render(optionQuestion, "saved");
+    const field = screen.container.querySelector("textarea")!;
+    act(() => {
+      typeNote(field, "teh word");
+      typeNote(field, "the word");
+      typeNote(field, "the dictated word");
+    });
+    screen.update("the dictated word");
+    expect(field.dataset.base).toBe("saved");
+    field.setSelectionRange(4, 4);
+    screen.rebuild(change, "teh word");
+    expect(field.value).toBe("the dictated word");
+    expect(field.selectionStart).toBe(4);
+    expect(setTextAndSelection).not.toHaveBeenCalled();
+    screen.outside("outside");
+    screen.rebuild(change);
+    expect(field.value).toBe("outside");
+    act(() => typeNote(field, field.value + "!"));
+    expect(screen.onChangeText).toHaveBeenLastCalledWith("outside!");
+  },
+);
+
+it.each(["replacement", "theme", "scale"] as const)(
+  "keeps native edits still in flight during a %s change",
+  (change) => {
+    using screen = render(optionQuestion, "old");
+    const field = screen.container.querySelector("textarea")!;
+    const deliver = holdNoteChange(field, "old!");
+    const deliverNext = holdNoteChange(field, "old!!");
+    if (change === "replacement") screen.outside("from PC");
+    else screen.rebuild(change);
+    expect(field.value).toBe("old!!");
+    act(deliver);
+    expect(field.value).toBe("old!!");
+    act(deliverNext);
+    screen.update("old!!");
+    expect(field.value).toBe("old!!");
+    expect(screen.onChangeText).toHaveBeenLastCalledWith("old!!");
+    const base = field.dataset.base;
+    act(() => typeNote(field, "typing again"));
+    screen.update("typing again");
+    expect(field.dataset.base).toBe(base);
+  },
+);
+
+it("gives layout the whole PC note and keeps it when the attachment button appears", () => {
+  harness.thread = { environmentId: "env-1", id: "thread-1" };
+  harness.configs.clear();
+  using screen = render(optionQuestion, "short");
+  const field = screen.container.querySelector("textarea")!;
+  const long = "a longer line\n".repeat(12);
+  screen.outside(long);
+  harness.configs.set("env-1", { environment: { capabilities: {} } });
+  screen.update(long);
+  expect(field.value).toBe(long);
+  expect(field.dataset.base).toBe(long);
+  expect(field.selectionStart).toBe(long.length);
+});
 
 it("shows a replacement and a clear from outside without reporting either as typing", () => {
   using screen = render(optionQuestion, "old");
@@ -148,8 +250,10 @@ it("clears a suggestion on a pick and accepts the next question's suggestion", (
   screen.outside("");
   expect(text()).toBe("");
   screen.outside("second", next);
+  screen.rebuild("theme");
   expect(text()).toBe("second");
   screen.outside("", next);
+  screen.rebuild("scale");
   expect(text()).toBe("");
 });
 

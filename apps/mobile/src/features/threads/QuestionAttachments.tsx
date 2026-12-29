@@ -3,8 +3,16 @@ import { AppTextInput as TextInput } from "../../components/ui/AppText";
 import { useNativePaste } from "../../lib/useNativePaste";
 import type { EnvironmentId, ThreadId, UserInputQuestion } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { codegenNativeCommands, View, type TextInputInstance } from "react-native";
+import {
+  codegenNativeCommands,
+  Platform,
+  useWindowDimensions,
+  View,
+  type TextInputInstance,
+} from "react-native";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useResolveClassNames } from "uniwind";
+import { acknowledgeComposerNativeEvent } from "../../native/composerEditorRevision";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import { cn } from "../../lib/cn";
@@ -76,18 +84,47 @@ export function QuestionAttachments(props: {
   // A controlled value makes Fabric rebuild the native text on every keystroke, which discards
   // iOS's pending autocorrection, so the input owns its text.
   const inputRef = useRef<TextInputInstance>(null);
-  const [initialText] = useState(props.value);
+  const { fontScale } = useWindowDimensions();
+  const textStyle = useResolveClassNames("font-sans text-base text-foreground");
+  const { color, fontSize, lineHeight, fontFamily } = textStyle;
+  const [base, setBase] = useState({
+    text: props.value,
+    color,
+    fontSize,
+    lineHeight,
+    fontFamily,
+    fontScale,
+  });
+  // Fabric can restore defaultValue when the text attributes change. Refresh it in
+  // that same render, even when the parent is still echoing an earlier edit.
+  if (
+    base.color !== color ||
+    base.fontSize !== fontSize ||
+    base.lineHeight !== lineHeight ||
+    base.fontFamily !== fontFamily ||
+    base.fontScale !== fontScale
+  ) {
+    setBase({ text: props.readCurrentValue(), color, fontSize, lineHeight, fontFamily, fontScale });
+  }
   const nativeText = useRef(props.value);
   const eventCount = useRef(0);
+  const committedBase = useRef(base);
+  const baseChangedAt = useRef(-1);
   // A render can echo "a" after the field has already stored "ab". Check the live
   // answer so even a later external change back to "a" is applied correctly.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies external draft changes to the uncontrolled native field before paint
   useLayoutEffect(() => {
+    if (Platform.OS === "android" && committedBase.current !== base) {
+      committedBase.current = base;
+      baseChangedAt.current = performance.now();
+    }
     const field = inputRef.current;
     const text = props.value;
     if (!field || text === nativeText.current || text !== props.readCurrentValue()) return;
     inputCommands.setTextAndSelection(field, eventCount.current, text, text.length, text.length);
     nativeText.current = text;
+    // oxlint-disable-next-line react/set-state-in-effect -- Only a validated native command changes the text Android must measure and replay on resize.
+    if (text !== base.text) setBase({ ...base, text });
   });
   const attachmentTarget = (thread: { environmentId: EnvironmentId; id: ThreadId }) => ({
     environmentId: thread.environmentId,
@@ -169,12 +206,24 @@ export function QuestionAttachments(props: {
           <TextInputWrapper onPaste={paste}>
             <TextInput
               ref={inputRef}
-              defaultValue={initialText}
+              defaultValue={base.text}
+              style={textStyle}
               multiline
               editable={!props.disabled}
-              onChange={({ nativeEvent }) => {
-                eventCount.current = nativeEvent.eventCount;
+              onChange={({ nativeEvent, timeStamp }) => {
+                const count = acknowledgeComposerNativeEvent(
+                  eventCount.current,
+                  nativeEvent.eventCount,
+                );
+                if (count === null) return;
+                eventCount.current = count;
                 nativeText.current = nativeEvent.text;
+                // Android can skip a base change while a key is in flight, then retry it
+                // when TextInput acknowledges that key. Use the edit for that retry only.
+                // Fabric stamps events on the same monotonic clock as performance.now().
+                if (Platform.OS === "android" && timeStamp <= baseChangedAt.current) {
+                  setBase((current) => ({ ...current, text: nativeEvent.text }));
+                }
                 props.onChangeText(nativeEvent.text);
               }}
               onFocus={() => {

@@ -17,6 +17,7 @@ import { useSyncExternalStore } from "react";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 
 const harness = vi.hoisted(() => ({
+  color: "black",
   awaiting: false,
   sync: null as UserInputDraftSync | null,
   submit: vi.fn(),
@@ -27,7 +28,11 @@ const harness = vi.hoisted(() => ({
 type Children = { children?: ReactNode };
 type Styled = Children & { className?: string };
 
+vi.mock("uniwind", () => ({
+  useResolveClassNames: () => ({ color: harness.color, fontSize: 16 }),
+}));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 360, fontScale: 1 }),
   codegenNativeCommands: () => ({ setTextAndSelection }),
   // The mobile babel pipeline inlines Platform.OS from T3_MOBILE_TEST_PLATFORM.
   Platform: { OS: process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios" },
@@ -255,6 +260,7 @@ function mountBoth() {
 }
 
 beforeEach(() => {
+  harness.color = "black";
   harness.sync = null;
   harness.submit.mockClear();
   appAtomRegistry.set(userInputDraftsByRequestKeyAtom, {});
@@ -262,10 +268,12 @@ beforeEach(() => {
 
 it("Home displays the stored replacement before sending or continuing to type", async () => {
   setUserInputDraftCustomAnswer(requestKey, questions[0]!, "old");
-  setUserInputDraftOption(requestKey, questions[1]!, "Lint");
   using screen = mountBoth();
   const field = screen.note("home");
   act(() => setUserInputDraftCustomAnswer(requestKey, questions[0]!, "new"));
+  expect(field.value).toBe("new");
+  harness.color = "white";
+  act(() => setUserInputDraftOption(requestKey, questions[1]!, "Lint"));
   expect(field.value).toBe("new");
   await screen.press(screen.submit("home"));
   expect(harness.submit).toHaveBeenCalledWith({ q1: "new", q2: ["Lint"] });
