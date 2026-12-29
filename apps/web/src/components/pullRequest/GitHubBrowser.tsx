@@ -14,6 +14,7 @@ import {
   ArrowUpRightIcon,
   BookMarkedIcon,
   ChevronDownIcon,
+  EllipsisIcon,
   FileXIcon,
   FolderTreeIcon,
   SearchXIcon,
@@ -35,6 +36,7 @@ import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -187,12 +189,19 @@ function RepositoryBrowser({
   const onBranches = view === "branches";
 
   const path = steps.length > 1 ? <GitHubPath steps={steps} placeSearch={placeSearch} /> : null;
+  const fieldLabel = onBranches
+    ? gt`Branch name`
+    : view === "repositories"
+      ? gt`Filter repositories`
+      : view === "commits"
+        ? gt`Filter commits`
+        : gt`Filter files`;
   const field = (
     <PullRequestSearchInput
       key={place}
       value={filter}
-      label={onBranches ? gt`Branch name` : gt`Filter this page`}
-      placeholder={onBranches ? gt`Branch name` : gt`Filter this page`}
+      label={fieldLabel}
+      placeholder={fieldLabel}
       onChange={(text) => setTyped({ place, text: text.slice(0, BRANCH_MAX) })}
       onSubmit={() => {}}
     />
@@ -370,6 +379,8 @@ function GitHubPath({
             : splitGitHubPath(step.title).name;
   const parents = steps.slice(0, -1);
   const parent = titleOf(parents.at(-1)!);
+  // A narrow page keeps the last three levels on one line; the menu leads to the older ones.
+  const older = steps.slice(0, -3);
   return (
     <div className="flex min-w-0 items-center gap-2">
       <Button
@@ -383,10 +394,37 @@ function GitHubPath({
         <ArrowLeftIcon aria-hidden />
       </Button>
       <WorkspaceBreadcrumb ariaLabel={gt`Repository path`} className="flex-1 overflow-hidden">
+        {older.length > 0 ? (
+          <WorkspaceBreadcrumbItem className="@2xl/github:hidden">
+            <Menu>
+              <MenuTrigger
+                aria-label={gt`Show full path`}
+                render={<Button size="icon-sm" variant="ghost-muted" />}
+              >
+                <EllipsisIcon aria-hidden />
+              </MenuTrigger>
+              <MenuPopup align="start" finalFocus={(closeType) => closeType === "keyboard"}>
+                {older.map((step, index) => (
+                  <MenuItem
+                    key={JSON.stringify(step.input)}
+                    render={
+                      <Link
+                        to="/pull-requests"
+                        activeOptions={EXACT_PLACE}
+                        search={placeSearch(steps.slice(0, index + 1))}
+                      />
+                    }
+                  >
+                    <MenuItemLabel>{titleOf(step)}</MenuItemLabel>
+                  </MenuItem>
+                ))}
+              </MenuPopup>
+            </Menu>
+          </WorkspaceBreadcrumbItem>
+        ) : null}
         {steps.map((step, index) => {
           const last = index === steps.length - 1;
-          // A narrow page keeps the last three levels on one line; the arrow leads to the rest.
-          const far = index < steps.length - 3 ? "hidden @2xl/github:flex" : undefined;
+          const far = index < older.length ? "hidden @2xl/github:flex" : undefined;
           return (
             <Fragment key={JSON.stringify(step.input)}>
               <WorkspaceBreadcrumbItem

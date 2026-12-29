@@ -60,7 +60,12 @@ export function GitHubProjectsMenu({
           <T>Projects</T>
           <ChevronDownIcon aria-hidden className="size-3 text-muted-foreground/70" />
         </MenuTrigger>
-        <MenuPopup align="end" className="w-80 sm:w-96">
+        {/* Refocusing the button after a pointer pick would show its focus ring. */}
+        <MenuPopup
+          align="end"
+          className="w-80 sm:w-96"
+          finalFocus={(closeType) => closeType === "keyboard"}
+        >
           <MenuSearchInput
             autoFocus
             render={<MenuPrimitive.Input />}
