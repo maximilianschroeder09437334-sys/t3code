@@ -60,6 +60,7 @@ const threadId = ThreadId.make("thread:check-start");
 const fakeProvider = Effect.gen(function* () {
   const cwd = yield* checkpointWorkspace("turn-end-check-start");
   const events = yield* Queue.unbounded<ProviderAdapterEvent>();
+  const interrupts: Array<{ turn: ProviderTurnId; starts: number }> = [];
   const started: Array<{
     readonly input: ProviderAdapterTurnInput;
     readonly turn: OrchestrationV2ProviderTurn;
@@ -133,7 +134,10 @@ const fakeProvider = Effect.gen(function* () {
               });
             }),
           steerTurn: () => Effect.die("unused"),
-          interruptTurn: () => Effect.void,
+          interruptTurn: ({ providerTurnId }) =>
+            Effect.sync(() => {
+              interrupts.push({ turn: providerTurnId, starts: started.length });
+            }),
           respondToRuntimeRequest: () => Effect.die("unused"),
           readThreadSnapshot: () => Effect.die("unused"),
           rollbackThread: () => Effect.die("unused"),
@@ -141,7 +145,7 @@ const fakeProvider = Effect.gen(function* () {
         };
       }),
   };
-  return { cwd, events, started, adapter };
+  return { cwd, events, started, interrupts, adapter };
 });
 
 const STAGED_FILE = "page.txt";
@@ -157,6 +161,10 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     /** The check starts now and returns this decision. */
     readonly decide: (decision: unknown) => Effect.Effect<void>;
     readonly stop: Effect.Effect<void>;
+    readonly interrupts: ReadonlyArray<{ turn: ProviderTurnId; starts: number }>;
+    readonly turnId: ProviderTurnId;
+    readonly sendNext: Effect.Effect<void>;
+    readonly terminalStatuses: Effect.Effect<ReadonlyArray<string>>;
     /** Runs the queued work, which settles a stored Stop. */
     readonly drain: Effect.Effect<void>;
     /** Waits until the check's decision was acted on. */
@@ -224,17 +232,19 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     const running = yield* watch(
       (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
     );
-    yield* orchestrator.dispatch({
-      type: "message.dispatch",
-      commandId: CommandId.make("send"),
-      threadId,
-      messageId: MessageId.make("message:send"),
-      text: "Build the page.",
-      attachments: [],
-      dispatchMode: { type: "start_immediately" },
-      createdBy: "user",
-      creationSource: "web",
-    });
+    const send = (id: string) =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(id),
+        threadId,
+        messageId: MessageId.make(`message:${id}`),
+        text: "Build the page.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    yield* send("send");
     yield* worker
       .drain()
       .pipe(
@@ -323,6 +333,35 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     if (finish === "complete") yield* checks.waitFor(0);
     return yield* body({
       processes: checks.processes,
+      interrupts: fake.interrupts,
+      turnId: turn.id,
+      sendNext: Effect.gen(function* () {
+        const next = yield* watch(
+          (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+        );
+        yield* send("next");
+        yield* worker.drain();
+        yield* Fiber.join(next);
+        assert.lengthOf(fake.started, 2);
+      }).pipe(Effect.orDie, Effect.scoped),
+      terminalStatuses: Effect.gen(function* () {
+        const throughSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        return yield* orchestrator.streamStoredEventsFrom({ threadId, throughSequence }).pipe(
+          Stream.map(({ event }) => {
+            // Checkpoint capture updates the settled run again without ending its attempt.
+            if (event.type !== "run-attempt.updated" && event.type !== "turn-item.updated")
+              return null;
+            if (event.runId !== runId) return null;
+            if (event.type === "run-attempt.updated" && event.payload.completedAt !== null)
+              return event.payload.status;
+            if (event.type === "turn-item.updated" && event.payload.type === "run_interrupt_result")
+              return event.payload.type;
+            return null;
+          }),
+          Stream.filter((status): status is NonNullable<typeof status> => status !== null),
+          Stream.runCollect,
+        );
+      }).pipe(Effect.orDie),
       decide: (decision) =>
         Effect.sync(() => {
           const process = checks.processes[0]!;
@@ -439,7 +478,21 @@ describe("staged files and a Stop during the turn-end check", () => {
     "records the disk outcome when stopped at the %s",
     (point) =>
       whileCheckWaits(
-        ({ session, disk, decide, stop, drain, ended, history, installed, decided }) =>
+        ({
+          session,
+          disk,
+          decide,
+          stop,
+          drain,
+          ended,
+          history,
+          installed,
+          decided,
+          interrupts,
+          turnId,
+          sendNext,
+          terminalStatuses,
+        }) =>
           Effect.gen(function* () {
             const first = NodePath.join(session.workspaceRoot, STAGED_FILE);
             const second = NodePath.join(session.workspaceRoot, "second.txt");
@@ -483,6 +536,7 @@ describe("staged files and a Stop during the turn-end check", () => {
               yield* stop;
               yield* drain;
               const during = yield* history;
+              if (point !== "first hash") assert.isEmpty(interrupts);
               release.resolve();
               yield* decided;
               assert.equal((yield* ended).status, "interrupted");
@@ -498,6 +552,10 @@ describe("staged files and a Stop during the turn-end check", () => {
               assert.sameMembers(after.stops, ["run_interrupt_request", "run_interrupt_result"]);
               if (point !== "first hash") {
                 assert.equal(during.status, "running");
+                if (point === "second rename") yield* sendNext;
+                yield* drain;
+                assert.deepEqual(interrupts, [{ turn: turnId, starts: 1 }]);
+                assert.deepEqual(yield* terminalStatuses, ["interrupted", "run_interrupt_result"]);
                 assert.include(
                   after.notices,
                   point === "second rename"

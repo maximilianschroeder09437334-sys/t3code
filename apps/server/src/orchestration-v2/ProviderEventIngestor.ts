@@ -258,6 +258,17 @@ export interface ProviderEventIngestInput {
   readonly analyticsContext?: ProviderTurnAnalyticsContext;
 }
 
+interface TurnEndResult {
+  readonly allowed: boolean;
+  readonly messages: ReadonlyArray<string>;
+  readonly continueWork?: boolean;
+  readonly repair?: HookDecision["repair"];
+  readonly stageWorkspaceRoot?: string;
+  readonly installationClaimed?: boolean;
+  /** The user stopped the run while its turn-end checks were pending. */
+  readonly stopped?: boolean;
+}
+
 export interface ProviderEventIngestorV2Shape {
   readonly normalize: (
     input: ProviderEventIngestInput,
@@ -287,15 +298,7 @@ export interface ProviderEventIngestorV2Shape {
       ProviderAdapter.ProviderAdapterEvent,
       { readonly type: "turn.terminal" }
     >["status"];
-  }) => Effect.Effect<{
-    readonly allowed: boolean;
-    readonly messages: ReadonlyArray<string>;
-    readonly continueWork?: boolean;
-    readonly repair?: HookDecision["repair"];
-    readonly stageWorkspaceRoot?: string;
-    /** The user stopped the run while its turn-end checks were pending. */
-    readonly stopped?: boolean;
-  }>;
+  }) => Effect.Effect<TurnEndResult>;
 }
 
 /** Optional so isolated ingestion tests and alternate runtimes remain hook-free. */
@@ -372,16 +375,7 @@ export const layer: Layer.Layer<
     const usageLimitResets = yield* UsageLimitResetFallback;
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
-    const completedTurnHookRuns = new Map<
-      string,
-      {
-        readonly allowed: boolean;
-        readonly messages: ReadonlyArray<string>;
-        readonly continueWork?: boolean;
-        readonly repair?: HookDecision["repair"];
-        readonly stageWorkspaceRoot?: string;
-      }
-    >();
+    const completedTurnHookRuns = new Map<string, TurnEndResult>();
     const turnHookLocks = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
     const turnHookKey = (input: {
       readonly threadId: ThreadId;
@@ -391,17 +385,7 @@ export const layer: Layer.Layer<
       [input.threadId, input.runId, input.providerTurnId]
         .map((value) => `${value.length}:${value}`)
         .join("");
-    const rememberTurnHookResult = (
-      key: string,
-      result: {
-        readonly allowed: boolean;
-        readonly messages: ReadonlyArray<string>;
-        readonly continueWork?: boolean;
-        readonly repair?: HookDecision["repair"];
-        readonly stageWorkspaceRoot?: string;
-        readonly stopped?: boolean;
-      },
-    ) => {
+    const rememberTurnHookResult = (key: string, result: TurnEndResult) => {
       completedTurnHookRuns.set(key, result);
       if (completedTurnHookRuns.size > 4096) {
         const oldest = completedTurnHookRuns.keys().next().value;
@@ -1318,6 +1302,7 @@ export const layer: Layer.Layer<
           HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
           return rememberTurnHookResult(key, { allowed: true, messages: decision.messages });
         }
+        let installationClaimed = false;
         if (decision.action === "install-staged-files" && !decision.continueWork) {
           const sourceRun = context.runs.find((run) => run.id === input.runId);
           const visitedRuns = new Set<RunId>();
@@ -1487,6 +1472,7 @@ export const layer: Layer.Layer<
           );
           HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
           if (claim !== undefined) {
+            installationClaimed = true;
             const failed = Result.isFailure(installResult);
             const now = yield* DateTime.now;
             const outcome = {
@@ -1528,6 +1514,7 @@ export const layer: Layer.Layer<
             return rememberTurnHookResult(key, {
               allowed: false,
               messages: [installResult.failure.message],
+              ...(installationClaimed ? { installationClaimed } : {}),
             });
           }
           if (installResult.success === null) return rememberTurnHookResult(key, stopped);
@@ -1561,6 +1548,7 @@ export const layer: Layer.Layer<
         return rememberTurnHookResult(key, {
           allowed: true,
           messages: decision.messages,
+          ...(installationClaimed ? { installationClaimed } : {}),
           ...(decision.continueWork || agentOwnedUserWait ? { continueWork: true } : {}),
           ...(stageWorkspaceRoot === undefined ? {} : { stageWorkspaceRoot }),
         });

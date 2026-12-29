@@ -861,6 +861,10 @@ export const layer: Layer.Layer<
         readonly hookDenialMessages?: ReadonlyArray<string>;
         readonly repair?: HookDecision["repair"];
         readonly stageWorkspaceRoot?: string;
+        readonly interruptAfterInstall?: {
+          readonly providerSessionId: ProviderSessionId;
+          readonly providerTurnId: ProviderTurnId;
+        };
         readonly completedAt?: DateTime.Utc;
         readonly failureItemPersisted: boolean;
         readonly refreshAfterTurn: Effect.Effect<void>;
@@ -1008,6 +1012,21 @@ export const layer: Layer.Layer<
           // after the turn settled may only be in the store.
           keepStoredContextUsage: true,
           effects: [
+            // Commit the interrupt with the stopped run, ahead of any later start on this thread.
+            ...(input.interruptAfterInstall === undefined
+              ? []
+              : [
+                  {
+                    id: `effect:install-interrupt:${input.attempt.id}`,
+                    commandId: CommandId.make(`command:install-interrupt:${input.attempt.id}`),
+                    threadId: input.run.threadId,
+                    request: {
+                      type: "provider-turn.interrupt" as const,
+                      providerThreadId: input.providerThread.id,
+                      ...input.interruptAfterInstall,
+                    },
+                  },
+                ]),
             {
               id: `effect:checkpoint.capture:${input.run.id}`,
               commandId: checkpointCaptureCommandId,
@@ -1490,6 +1509,7 @@ export const layer: Layer.Layer<
           failureItemPersisted = terminal.status === "failed",
           hookDenialMessages?: ReadonlyArray<string>,
           repair?: HookDecision["repair"],
+          installationTurnId?: ProviderTurnId,
         ) {
           if (yield* Ref.get(rootRunFinalized)) {
             return;
@@ -1509,6 +1529,14 @@ export const layer: Layer.Layer<
                 checkpointScope: input.checkpointScope,
                 providerThread,
                 attempt: input.attempt,
+                ...(installationTurnId !== undefined && settledTerminal.status === "interrupted"
+                  ? {
+                      interruptAfterInstall: {
+                        providerSessionId: input.providerSessionId,
+                        providerTurnId: installationTurnId,
+                      },
+                    }
+                  : {}),
                 ...(input.shouldFinalizeRun === undefined
                   ? {}
                   : {
@@ -2353,6 +2381,7 @@ export const layer: Layer.Layer<
             let stageWorkspaceRoot: string | undefined;
             let hookDenialMessages: ReadonlyArray<string> | undefined;
             let repair: HookDecision["repair"];
+            let installationTurnId: ProviderTurnId | undefined;
             if (typeof providerEventIngestor.finishRootTurn === "function") {
               const finishEffect = providerEventIngestor.finishRootTurn({
                 threadId: input.run.threadId,
@@ -2368,6 +2397,9 @@ export const layer: Layer.Layer<
                     (value) => value ?? { allowed: true, messages: [] },
                   )
                 : { allowed: true, messages: [] };
+              if ("installationClaimed" in decision && decision.installationClaimed) {
+                installationTurnId = event.providerTurnId;
+              }
               if ("stopped" in decision && decision.stopped && event.status === "completed") {
                 rootTerminal = { ...event, status: "interrupted" };
               } else if (decision.allowed === false && event.status === "completed") {
@@ -2406,6 +2438,7 @@ export const layer: Layer.Layer<
               event.status === "failed",
               hookDenialMessages,
               repair,
+              installationTurnId,
             );
           }
           if (event.type === "background_work.updated") {

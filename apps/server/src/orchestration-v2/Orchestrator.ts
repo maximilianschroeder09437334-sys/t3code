@@ -18094,8 +18094,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
-    // The provider is already done. Record Stop now, but leave its result and the checkpoint
-    // to the installer's terminal write. Never wait for file I/O under the command lock.
+    // The installer owns the result and provider interrupt until the run settles, including
+    // the gap between recording the file outcome and writing the terminal events.
     const attemptId = run.activeAttemptId;
     const installation =
       run.status === "running" && attemptId !== null
@@ -18106,7 +18106,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       installation?.type === "system_notice" &&
       installation.runId === run.id &&
-      installation.status === "running"
+      installation.status !== "cancelled"
     ) {
       yield* emitEvent({
         type: "turn-item.updated",
