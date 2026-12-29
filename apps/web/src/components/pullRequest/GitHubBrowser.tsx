@@ -2,8 +2,13 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   filterGitHubRows,
+  gitHubFileChange,
   gitHubNextStep,
   gitHubProjects,
+  gitHubRepositoryName,
+  gitHubRepositoryOwner,
+  gitHubStepTitle,
+  splitGitHubPath,
   type GitHubRow,
   type GitHubStep,
 } from "@t3tools/client-runtime/state/source-control";
@@ -50,12 +55,6 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { GitHubProjectsMenu } from "./GitHubProjectsMenu";
 import { gitHubPlaceSteps, gitHubStepsPlace } from "./gitHubPlace";
-import {
-  gitHubFileChange,
-  gitHubRepositoryName,
-  gitHubRepositoryOwner,
-  splitGitHubPath,
-} from "./gitHubRows";
 import { PullRequestCompactFilterMenu } from "./PullRequestCompactFilterMenu";
 import { GhostBar } from "./PullRequestGhosts";
 import { PullRequestSearchInput } from "./PullRequestListFilters";
@@ -379,15 +378,7 @@ function GitHubPath({
 }) {
   const gt = useGT();
   const titleOf = (step: GitHubStep) =>
-    step.input.view === "repositories"
-      ? gt`Repositories`
-      : step.input.view === "branches"
-        ? gitHubRepositoryName(step.title)
-        : step.input.view === "commits"
-          ? step.title
-          : step.title === ""
-            ? gt`Files`
-            : splitGitHubPath(step.title).name;
+    gitHubStepTitle(step, { repositories: gt`Repositories`, files: gt`Files` });
   const parents = steps.slice(0, -1);
   const parent = titleOf(parents.at(-1)!);
   // A narrow page keeps the last three levels on one line; the menu leads to the older ones.

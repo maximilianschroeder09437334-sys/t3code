@@ -1,5 +1,9 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import type { GitHubProject } from "@t3tools/client-runtime/state/source-control";
+import {
+  gitHubRepositoryName,
+  gitHubRepositoryOwner,
+  type GitHubProject,
+} from "@t3tools/client-runtime/state/source-control";
 import { foldSearchText } from "@t3tools/shared/path";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, FolderGit2Icon } from "lucide-react";
@@ -18,7 +22,6 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
-import { gitHubRepositoryName, gitHubRepositoryOwner } from "./gitHubRows";
 
 const ALL_REPOSITORIES = "";
 

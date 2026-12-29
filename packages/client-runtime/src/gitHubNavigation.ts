@@ -76,3 +76,36 @@ export function filterGitHubRows(rows: readonly GitHubRow[], filter: string) {
       )
     : rows;
 }
+
+export function gitHubRepositoryOwner(repository: string) {
+  return repository.slice(0, Math.max(0, repository.indexOf("/")));
+}
+
+export function gitHubRepositoryName(repository: string) {
+  return repository.slice(repository.indexOf("/") + 1);
+}
+
+/** The server sends a changed file's status and line counts as one text: `modified  +13  −0`. */
+export function gitHubFileChange(row: GitHubRow) {
+  const match = /^(\S+)\s+\+(\d+)\s+[−-](\d+)$/u.exec(row.detail ?? "");
+  return match
+    ? { status: match[1]!, additions: Number(match[2]), deletions: Number(match[3]) }
+    : null;
+}
+
+export function splitGitHubPath(path: string) {
+  const slash = path.lastIndexOf("/");
+  return { folder: path.slice(0, Math.max(0, slash)), name: path.slice(slash + 1) };
+}
+
+/** What the path calls a level: short names, and the given labels for the lists without one. */
+export function gitHubStepTitle(
+  step: GitHubStep,
+  labels: { readonly repositories: string; readonly files: string },
+) {
+  const { view } = step.input;
+  if (view === "repositories") return labels.repositories;
+  if (view === "branches") return gitHubRepositoryName(step.title);
+  if (view === "commits") return step.title;
+  return step.title === "" ? labels.files : splitGitHubPath(step.title).name;
+}

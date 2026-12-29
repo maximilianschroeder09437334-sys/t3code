@@ -1,6 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { gitHubNextStep, gitHubProjects } from "./gitHubNavigation.ts";
+import {
+  gitHubFileChange,
+  gitHubNextStep,
+  gitHubProjects,
+  gitHubStepTitle,
+  type GitHubStep,
+} from "./gitHubNavigation.ts";
 import type { EnvironmentProject } from "./state/models.ts";
 
 it("refreshes the selected branch by name and pins commits and files by object ID", () => {
@@ -51,4 +57,38 @@ it("lists a repository once per server, with every project that uses it", () => 
     { id: "Hooks", name: "Hooks", repository: "user/t3code", names: ["Hooks", "Nightly"] },
     { id: "Site", name: "Site", repository: "user/site", names: ["Site"] },
   ]);
+});
+
+it("names every level of the path in short", () => {
+  const step = (view: GitHubStep["input"]["view"], title: string): GitHubStep => ({
+    title,
+    input: { view, repository: "user/repo", revision: "", page: 1 },
+  });
+  const labels = { repositories: "Repositories", files: "Files" };
+  const path = [
+    step("repositories", ""),
+    step("branches", "user/repo"),
+    step("commits", "feat/one"),
+    step("changes", "abcdef12"),
+    step("tree", ""),
+    step("blob", "src/a/list.ts"),
+  ];
+  expect(path.map((level) => gitHubStepTitle(level, labels))).toEqual([
+    "Repositories",
+    "repo",
+    "feat/one",
+    "abcdef12",
+    "Files",
+    "list.ts",
+  ]);
+});
+
+it("reads a changed file's status and line counts", () => {
+  const change = (detail: string) => gitHubFileChange({ kind: "blob", name: "a", sha: "", detail });
+  expect(change("modified  +13  \u22120")).toEqual({
+    status: "modified",
+    additions: 13,
+    deletions: 0,
+  });
+  expect(change("something else")).toBeNull();
 });
