@@ -116,6 +116,37 @@ it("pressing the selected single-select option again toggles it off without adva
   expect(onAdvance).not.toHaveBeenCalled();
 });
 
+it.each([
+  { action: "typing a note", note: "Wait", hidden: false, advances: 0 },
+  { action: "hiding the survey", note: "", hidden: true, advances: 0 },
+  { action: "leaving the selection alone", note: "", hidden: false, advances: 1 },
+])("respects $action during single-select auto-advance", async ({ note, hidden, advances }) => {
+  using _timers = fakeTimers();
+  const onAdvance = vi.fn();
+  const card = (selected: boolean) => (
+    <ComposerPendingUserInputPanel
+      pendingUserInputs={[singleSelectPrompt]}
+      cwd={undefined}
+      threadRef={threadRef}
+      respondingRequestIds={[]}
+      answers={
+        selected ? { question: { selectedOptionValues: ["Incremental"], customAnswer: note } } : {}
+      }
+      questionIndex={0}
+      onToggleOption={() => true}
+      onAdvance={onAdvance}
+      onDismiss={vi.fn()}
+      hidden={selected && hidden}
+      onHiddenChange={vi.fn()}
+    />
+  );
+  await using screen = await render(card(false));
+  await screen.getByRole("button", { name: /Incremental/ }).click();
+  await screen.rerender(card(true));
+  await act(() => vi.advanceTimersByTime(400));
+  expect(onAdvance).toHaveBeenCalledTimes(advances);
+});
+
 const surveyPanel = (overrides: {
   hidden: boolean;
   onHiddenChange?: (hidden: boolean) => void;
