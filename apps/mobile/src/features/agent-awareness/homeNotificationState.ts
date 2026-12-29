@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { surveyRootRequestId } from "@t3tools/client-runtime/state/pending-user-input";
+import { homeAskComparisonKey, isHomeAskRead } from "@t3tools/client-runtime/state/homeOnePage";
 import { workflowInlinePlain } from "@t3tools/client-runtime/workflows";
 
 export type HomeNotificationEvent = {
@@ -33,13 +33,6 @@ export function isNewHomeNotificationEntry(
   return previous?.kind !== "done" || previous.runId !== next.runId;
 }
 
-/** `<scope>:<text hash>`, where a waiting copy's scope counts as the question it replaced. */
-function rootAskKey(key: string | null | undefined): string | null {
-  if (key == null) return null;
-  const hashAt = key.lastIndexOf(":");
-  return hashAt < 0 ? key : surveyRootRequestId(key.slice(0, hashAt)) + key.slice(hashAt);
-}
-
 export function classifyHomeThreadNotification(
   thread: EnvironmentThreadShell,
   now: number,
@@ -54,13 +47,12 @@ export function classifyHomeThreadNotification(
     return null;
   if (thread.snoozedUntil != null && Date.parse(thread.snoozedUntil) > now) return null;
   // An ask marked as read stays quiet until the thread posts a new one.
-  const askKey = rootAskKey(thread.homeAskKey);
-  if (askKey !== null && rootAskKey(thread.homeAskReadKey) === askKey) return null;
+  if (isHomeAskRead(thread)) return null;
   const runId = thread.latestRun?.runId ?? thread.id;
   if (thread.homeNeedsYou || thread.homeDashboardSection === "needs") {
     return {
       kind: "needs",
-      askKey,
+      askKey: homeAskComparisonKey(thread, thread.homeAskKey),
       body: thread.homeAskText ? workflowInlinePlain(thread.homeAskText) : "Needs you",
       runId,
     };
