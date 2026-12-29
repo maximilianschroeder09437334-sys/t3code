@@ -2520,9 +2520,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ...bgLaunch(CHILD).slice(0, -1),
           execStart(CHILD),
           ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
-          ...req("session.interrupt", { sessionID: CHILD }, { status: 500, body: {} }),
           ...interruptSeq(SESSION),
           execInt(),
+          ...req("session.interrupt", { sessionID: CHILD }, { status: 500, body: {} }),
           ev("permission.asked", { ...shellAsk, id: "per_unnamed", sessionID: CHILD }, "after"),
           ...permReply("per_unnamed", CHILD, "reject"),
           ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
@@ -2537,6 +2537,43 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       yield* turn.interrupt({ requestRuntimeRestart: true });
       assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
       gate.release("after");
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+      gate.release("end");
+    }).pipe(heldBack(true)),
+  );
+
+  it.effect("declines a background child's command when its call names it only after Stop", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["window", "end"]);
+      const { harness, thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          // Announced only: no progress event attaches the child to its call.
+          ...bgLaunch(CHILD).slice(0, -1),
+          execStart(CHILD),
+          ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+          ...interruptSeq(SESSION),
+          ...bgLaunch(CHILD).slice(-1),
+          // This Stop reaches the child only once the turn has ended.
+          ev("permission.asked", { ...shellAsk, id: "per_window", sessionID: CHILD }, "window"),
+          ...permReply("per_window", CHILD, "reject"),
+          execInt(),
+          ...interruptSeq(CHILD),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+        ],
+        { replayGate: gate },
+      );
+      const turn = yield* thread.startTurn("hi");
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "command_execution",
+      );
+      yield* turn.interrupt({ requestRuntimeRestart: true });
+      gate.release("window");
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
       assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
       gate.release("end");
     }).pipe(heldBack(true)),
@@ -2611,9 +2648,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             }),
             ...bgLaunch(CHILD).slice(0, -1),
             ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
-            ...interruptSeq(CHILD, false),
             ...interruptSeq(SESSION),
             execInt(),
+            ...interruptSeq(CHILD, false),
             ev("session.execution.started", { sessionID: CHILD }, "after"),
             ev("permission.asked", { ...shellAsk, id: "per_late_start", sessionID: CHILD }),
             ...permReply("per_late_start", CHILD, "reject"),
@@ -2730,6 +2767,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ev("permission.asked", shellAsk),
         ...permReply(shellAsk.id),
         ev("session.created", childCreated(child, { title: "Echo", permissions: checkedRules })),
+        ...instructionsPut(child),
         ev("permission.asked", { ...heavy, sessionID: child }),
         ...refusal(child, heavy.id),
         ev("form.created", {
