@@ -1,20 +1,28 @@
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import { act, useEffect } from "react";
-import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 
 const setFocused = vi.hoisted(() => vi.fn());
+const server = vi.hoisted(() => ({
+  answersKnown: true,
+  sharedNote: undefined as string | undefined,
+}));
 vi.mock("../../state/user-input-draft-sync", () => ({
-  userInputDraftSync: { setFocused },
+  userInputDraftSync: { setFocused, sharedNote: () => server.sharedNote },
+  useUserInputDraftAnswersKnown: () => server.answersKnown,
 }));
 
 const store = vi.hoisted(() => {
   const texts = new Map<string, string>();
+  const disk = { loaded: true };
   const listeners = new Set<() => void>();
   return {
     texts,
+    disk,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -35,6 +43,7 @@ vi.mock("../../state/use-composer-drafts", async () => {
       attachments: [],
     }),
     removeComposerDraftAttachment: () => {},
+    useComposerDraftsLoaded: () => useSyncExternalStore(store.subscribe, () => store.disk.loaded),
     useComposerDraft: (key: string | null) => ({
       text: useSyncExternalStore(store.subscribe, () =>
         key === null ? "" : (store.texts.get(key) ?? ""),
@@ -48,6 +57,7 @@ vi.mock("../../state/question-attachment-actions", () => ({
   pickQuestionAttachments: async () => {},
 }));
 
+import { questionAttachmentDraftKey } from "../../state/question-attachments";
 import { usePendingUserInputSurvey } from "./use-pending-user-input-survey";
 
 const environmentId = "env-1" as EnvironmentId;
@@ -70,18 +80,30 @@ function survey(requestId: string, questions: PendingUserInput["questions"]) {
   } as unknown as PendingUserInput;
 }
 
+// A screen left mounted would answer the next test's edits: they share the drafts.
+const roots: Root[] = [];
+afterEach(() => act(() => roots.splice(0).forEach((root) => root.unmount())));
+
 function mount(
   questionIds: ReadonlyArray<string> = ["q1"],
   saved: Record<string, string> = {},
   questions: PendingUserInput["questions"] = questionIds.map(question),
+  composerText = "",
 ) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   store.texts.clear();
-  const onChangeCustomAnswer = vi.fn();
-  const onSubmit = vi.fn(async () => undefined);
-  const drafts = Object.fromEntries(
+  for (const id of questionIds) {
+    if (composerText !== "")
+      store.texts.set(
+        questionAttachmentDraftKey(environmentId, threadId, "request-1", id),
+        composerText,
+      );
+  }
+  let drafts: Record<string, PendingUserInputDraftAnswer> = Object.fromEntries(
     Object.entries(saved).map(([id, customAnswer]) => [id, { customAnswer }]),
   );
+  const onChangeCustomAnswer = vi.fn();
+  const onSubmit = vi.fn(async () => undefined);
   let latest!: ReturnType<typeof usePendingUserInputSurvey>;
   function Probe(props: { readonly requestId: string }) {
     const result = usePendingUserInputSurvey({
@@ -102,16 +124,122 @@ function mount(
     return null;
   }
   const root = createRoot(document.createElement("div"));
+  roots.push(root);
   const render = (requestId: string) => act(() => root.render(<Probe requestId={requestId} />));
   render("request-1");
   return {
     render,
+    /** The answer store changed: another client's edit, or this device's own write. */
+    setDrafts: (next: Record<string, PendingUserInputDraftAnswer>) => {
+      drafts = next;
+      render("request-1");
+    },
     onChangeCustomAnswer,
     onSubmit,
     survey: () => latest,
     unmount: () => act(() => root.unmount()),
   };
 }
+
+beforeEach(() => {
+  server.answersKnown = true;
+  server.sharedNote = undefined;
+  store.disk.loaded = true;
+});
+
+describe("composer text saved before the app restarted", () => {
+  const restart = (saved: Record<string, string> = {}) => mount(["q1"], saved, undefined, "old");
+  const text = () => [...store.texts.values()][0];
+
+  it("waits for the server's answers, then gives way to a cleared note", () => {
+    server.answersKnown = false;
+    const { render, onChangeCustomAnswer } = restart();
+    expect(text()).toBe("old");
+    expect(onChangeCustomAnswer).not.toHaveBeenCalled();
+
+    // A cleared note equals no local answer, so the sync has nothing to write into the answers.
+    server.answersKnown = true;
+    server.sharedNote = "";
+    render("request-1");
+    expect(text()).toBe("");
+    expect(onChangeCustomAnswer).not.toHaveBeenCalled();
+  });
+
+  it("waits for a changed note the focused field has not taken over yet", () => {
+    server.sharedNote = "new";
+    const { setDrafts, onChangeCustomAnswer } = restart();
+    expect(onChangeCustomAnswer).not.toHaveBeenCalled();
+    setDrafts({ q1: { customAnswer: "new" } });
+    expect(text()).toBe("new");
+    expect(onChangeCustomAnswer).not.toHaveBeenCalled();
+  });
+
+  it("becomes the note once the server has none", () => {
+    server.answersKnown = false;
+    const { render, onChangeCustomAnswer } = restart();
+    server.answersKnown = true;
+    render("request-1");
+    expect(text()).toBe("old");
+    expect(onChangeCustomAnswer.mock.calls).toEqual([["request-1", "q1", "old"]]);
+  });
+
+  it("stays through hiding and reopening while the server is never heard", () => {
+    server.answersKnown = false;
+    const { survey: current, onChangeCustomAnswer } = restart();
+    act(() => current().setHidden(true));
+    act(() => current().setHidden(false));
+    expect(text()).toBe("old");
+    expect(onChangeCustomAnswer).not.toHaveBeenCalled();
+  });
+
+  it.each(["older", ""])("counts typing %j as an edit without waiting", (typed) => {
+    server.answersKnown = false;
+    const { survey: current, onChangeCustomAnswer } = restart();
+    act(() => current().onChangeDraftText(typed));
+    expect(text()).toBe(typed);
+    expect(onChangeCustomAnswer.mock.calls).toEqual([["request-1", "q1", typed]]);
+  });
+
+  it("stays as the note when an option is picked without waiting", () => {
+    server.answersKnown = false;
+    const { setDrafts, onChangeCustomAnswer } = restart();
+    setDrafts({ q1: { customAnswer: "", selectedOptionValues: ["One"] } });
+    expect(text()).toBe("old");
+    expect(onChangeCustomAnswer.mock.calls).toEqual([["request-1", "q1", "old"]]);
+  });
+
+  it("goes along when the user moves on without waiting", () => {
+    server.answersKnown = false;
+    const { survey: current, onChangeCustomAnswer } = mount(
+      ["q1", "q2"],
+      {},
+      [{ ...question("q1"), required: false } as never, question("q2")],
+      "old",
+    );
+    act(() => current().composerSurvey!.onAction());
+    expect(onChangeCustomAnswer).toHaveBeenCalledWith("request-1", "q1", "old");
+  });
+
+  it.each<{ name: string; saved: Record<string, string>; sharedNote: string; expected: string }>([
+    { name: "no known note", saved: {}, sharedNote: "", expected: "" },
+    { name: "a known note", saved: { q1: "new" }, sharedNote: "new", expected: "new" },
+  ])("is not taken for typing when it loads from disk after $name", (row) => {
+    store.disk.loaded = false;
+    server.sharedNote = row.sharedNote;
+    const { survey: current, onChangeCustomAnswer } = mount(["q1"], row.saved);
+    store.disk.loaded = true;
+    act(() => store.write(current().questionDraftKey!, "old"));
+    expect(text()).toBe(row.expected);
+    expect(onChangeCustomAnswer).not.toHaveBeenCalled();
+  });
+});
+
+it("saves the first typed text even when another device wrote a note meanwhile", () => {
+  const { survey: current, onChangeCustomAnswer } = mount();
+  server.sharedNote = "from the PC";
+  act(() => current().onChangeDraftText("Ada"));
+  expect(onChangeCustomAnswer.mock.calls).toEqual([["request-1", "q1", "Ada"]]);
+});
 
 it("writes typing into the open question's draft, not the thread's message draft", () => {
   const { survey: current, onChangeCustomAnswer } = mount();

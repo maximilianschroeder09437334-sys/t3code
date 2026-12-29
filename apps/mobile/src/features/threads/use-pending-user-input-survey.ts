@@ -15,13 +15,17 @@ import {
   pickQuestionAttachments,
   type QuestionAttachmentTarget,
 } from "../../state/question-attachment-actions";
-import { userInputDraftSync } from "../../state/user-input-draft-sync";
+import {
+  userInputDraftSync,
+  useUserInputDraftAnswersKnown,
+} from "../../state/user-input-draft-sync";
 import { questionAttachmentDraftKey } from "../../state/question-attachments";
 import {
   getComposerDraftSnapshot,
   removeComposerDraftAttachment,
   setComposerDraftText,
   useComposerDraft,
+  useComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
 import {
   derivePendingUserInputSurveyProgress,
@@ -29,6 +33,15 @@ import {
 } from "./pendingUserInputSurvey";
 import type { ThreadComposerSurvey } from "./threadComposerSurvey";
 import { useGT } from "gt-react-native";
+
+interface SyncedNote {
+  readonly key: string;
+  readonly text: string;
+  /** Text from an earlier app run, not an answer until the server's own note is known. */
+  readonly held: boolean;
+  /** Drafts saved on disk had merged in; before that, changed text can come from there. */
+  readonly loaded: boolean;
+}
 
 interface SurveyUiState {
   readonly rootId: string;
@@ -103,31 +116,72 @@ export function usePendingUserInputSurvey(input: {
     return () => userInputDraftSync.setFocused(target, false);
   }, [editorFocused, environmentId, threadId, requestId, questionId]);
   const draftText = useComposerDraft(allowsNote ? questionDraftKey : null).text;
+  const draftsLoaded = useComposerDraftsLoaded();
+  const answersKnown = useUserInputDraftAnswersKnown(environmentId);
   const customAnswer = question ? input.drafts[question.id]?.customAnswer : undefined;
-  const synced = useRef<{ readonly key: string; readonly text: string } | null>(null);
+  const synced = useRef<SyncedNote | null>(null);
   const writeCustomAnswer = (text: string) => {
     if (requestId !== null && question) input.onChangeCustomAnswer(requestId, question.id, text);
   };
   const syncCustomAnswer = useEffectEvent(writeCustomAnswer);
+  // Not a dependency below: a waiting copy's new id must not count as a change of the note.
+  const readSharedNote = useEffectEvent(() =>
+    requestId !== null && questionId !== undefined
+      ? userInputDraftSync.sharedNote({ environmentId, threadId, requestId, questionId })
+      : undefined,
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the composer draft and the survey's answer draft level, which live in separate stores
   useEffect(() => {
     if (!allowsNote || questionDraftKey === null) {
       synced.current = null;
       return;
     }
-    const last = synced.current?.key === questionDraftKey ? synced.current.text : null;
-    const result = resolveSurveyTextSync({ synced: last, draftText, customAnswer });
-    synced.current = { key: questionDraftKey, text: result.synced };
+    let last = synced.current?.key === questionDraftKey ? synced.current : null;
+    if (last && !last.loaded && draftsLoaded && draftText !== last.text) last = null;
+    const remember = (text: string, held = false) => {
+      synced.current = { key: questionDraftKey, text, held, loaded: draftsLoaded };
+    };
+    if (last?.held) {
+      const typed = draftText !== last.text;
+      // Picking an option before the server is heard writes an empty note over the one on screen.
+      const picked = !answersKnown && customAnswer === "" && draftText !== "";
+      if (typed || picked) {
+        remember(draftText);
+        syncCustomAnswer(draftText);
+        return;
+      }
+    }
+    const sharedNote = answersKnown && customAnswer === undefined ? readSharedNote() : undefined;
+    // A cleared note never reaches the local answers; a written one does, at the latest on blur.
+    const note = customAnswer ?? (sharedNote === "" ? "" : undefined);
+    const unsynced = last === null || last.held;
+    if (
+      unsynced &&
+      note === undefined &&
+      (!answersKnown || !draftsLoaded || sharedNote !== undefined)
+    ) {
+      remember(draftText, true);
+      return;
+    }
+    const result = resolveSurveyTextSync({
+      synced: last === null || last.held ? null : last.text,
+      draftText,
+      customAnswer: note,
+    });
+    remember(result.synced);
     if (result.writeDraftText !== undefined)
       setComposerDraftText(questionDraftKey, result.writeDraftText);
     if (result.writeCustomAnswer !== undefined) syncCustomAnswer(result.writeCustomAnswer);
-  }, [allowsNote, questionDraftKey, draftText, customAnswer]);
+  }, [allowsNote, questionDraftKey, draftText, customAnswer, draftsLoaded, answersKnown]);
 
   /**
    * The open question's answer with text typed since the last render, which the effect above has
    * not copied yet. Null once the survey has moved on from the question this render shows.
+   * Moving on (`confirmed`) also takes held text, since the user sees it as the answer.
    */
-  const takeOverDraftText = (): { readonly draft?: PendingUserInputDraftAnswer } | null => {
+  const takeOverDraftText = (
+    confirmed = false,
+  ): { readonly draft?: PendingUserInputDraftAnswer } | null => {
     const last = synced.current;
     if ((last?.key ?? null) !== (allowsNote ? questionDraftKey : null)) return null;
     if (question === null) return {};
@@ -135,8 +189,8 @@ export function usePendingUserInputSurvey(input: {
     if (last === null) return { draft };
     const text = getComposerDraftSnapshot(last.key).text;
     // Unmoved text may be older than the answer: picking an option can replace a note.
-    if (text === last.text) return { draft };
-    synced.current = { key: last.key, text };
+    if (text === last.text && !(confirmed && last.held && text !== "")) return { draft };
+    synced.current = { ...last, text, held: false };
     writeCustomAnswer(text);
     return {
       draft: {
@@ -155,7 +209,7 @@ export function usePendingUserInputSurvey(input: {
   };
   const advance = () => {
     if (!canRespond || responding) return;
-    const current = takeOverDraftText();
+    const current = takeOverDraftText(true);
     if (current === null) return;
     if (progress.isLastQuestion) {
       // Submitting reads the answers again and sends nothing if the new text left one missing.

@@ -59,6 +59,20 @@ const userInputDraftClient = createMobileUserInputDraftSyncClient({
 const userInputDraftAtoms = userInputDraftClient.atoms;
 export const userInputDraftSync = userInputDraftClient.sync;
 
+/** Environments whose shared answers have arrived since the app started. */
+const receivedEnvironmentsAtom = Atom.make<ReadonlySet<EnvironmentId>>(
+  new Set<EnvironmentId>(),
+).pipe(Atom.keepAlive, Atom.withLabel("mobile:user-input-draft-sync:received"));
+
+/** False until the environment's shared answers have arrived, or it is known not to share any. */
+export function useUserInputDraftAnswersKnown(environmentId: EnvironmentId): boolean {
+  const config = useEnvironmentServerConfig(environmentId);
+  const received = useAtomValue(receivedEnvironmentsAtom).has(environmentId);
+  return (
+    received || (config !== null && config.environment.capabilities.userInputDraftSync !== true)
+  );
+}
+
 /**
  * Keeps this device's drafts level with the environment while a surface that shows them is
  * mounted. Servers without the capability are left alone.
@@ -76,6 +90,10 @@ export function useUserInputDraftSyncMount(environmentId: EnvironmentId | null):
   useEffect(() => {
     if (environmentId === null) return;
     userInputDraftSync.setEnabled(environmentId, supported);
-    if (supported && value) userInputDraftSync.receive(environmentId, value);
+    if (!supported || !value) return;
+    userInputDraftSync.receive(environmentId, value);
+    const received = appAtomRegistry.get(receivedEnvironmentsAtom);
+    if (!received.has(environmentId))
+      appAtomRegistry.set(receivedEnvironmentsAtom, new Set([...received, environmentId]));
   }, [environmentId, supported, value]);
 }

@@ -458,3 +458,19 @@ describe("drafts of a survey that arrives while the thread is open", () => {
     }
   });
 });
+
+it("knows a shared note before it is applied, also when it was cleared", () => {
+  const { sync, local } = setup();
+  expect(sync.sharedNote(target)).toBeUndefined();
+  sync.receive(environmentId, snapshot("other", { customAnswer: "" }));
+  expect(local.has("note")).toBe(false);
+  expect(sync.sharedNote(target)).toBe("");
+  const waiting = { ...target, requestId: "request-1:waiting" };
+  expect(sync.sharedNote(waiting)).toBe("");
+
+  sync.setFocused(target, true);
+  sync.receive(environmentId, snapshot("other", { customAnswer: "new" }));
+  expect(sync.sharedNote(target)).toBe("new");
+  // Never applied to the waiting copy's answers, so nothing may wait for it there.
+  expect(sync.sharedNote(waiting)).toBeUndefined();
+});

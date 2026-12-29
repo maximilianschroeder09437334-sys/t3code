@@ -375,6 +375,17 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       }, USER_INPUT_NOTE_DEBOUNCE_MS);
     },
 
+    /**
+     * The note the server holds for a question, also while it is not in the local answers: a
+     * focused field takes it over on blur, and a cleared note equals having no local answer.
+     */
+    sharedNote(target: UserInputDraftTarget): string | undefined {
+      const shared = sharedAnswer(target);
+      const note = shared?.entry.answer.customAnswer;
+      // Text shared under the survey's other id is never written to this one's answers.
+      return note && shared?.requestId !== target.requestId ? undefined : note;
+    },
+
     /** A focused field keeps its text; its pending edit goes out on blur and remote catches up. */
     setFocused(target: UserInputDraftTarget, isFocused: boolean): void {
       const key = fieldKey(target);
