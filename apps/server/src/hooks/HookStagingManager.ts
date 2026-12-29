@@ -483,8 +483,7 @@ async function installHookStageLocked(
         throw stagingError(`Prepared install copy failed SHA-256 verification: ${entry.file.path}`);
     }
     let deadline = performance.now() + disk.timeoutMs;
-    for (const entry of prepared) {
-      // Recheck immediately before replacement to catch edits made after initial preflight.
+    const checkLiveFile = async (entry: (typeof prepared)[number]) => {
       await beforeDeadline(deadline, () =>
         assertNoSymlinkComponents(session.workspaceRoot, entry.source, true),
       );
@@ -500,10 +499,16 @@ async function installHookStageLocked(
       } else if (live !== null) {
         throw stagingError(`A new-file target appeared during installation: ${entry.file.path}`);
       }
-      if (installed.length === 0) {
-        if (!(await mayReplace())) return null;
-        deadline = performance.now() + disk.timeoutMs;
-      }
+    };
+    const first = prepared[0];
+    if (first !== undefined) {
+      await checkLiveFile(first);
+      if (!(await mayReplace())) return null;
+      deadline = performance.now() + disk.timeoutMs;
+    }
+    for (const entry of prepared) {
+      // Even the first target may have changed while waiting for the claim.
+      await checkLiveFile(entry);
       await disk.rename(entry.temporary, entry.source);
       temporaries.delete(entry.temporary);
       installed.push(entry.file.path);
@@ -522,11 +527,13 @@ async function installHookStageLocked(
       );
     }
     const message =
-      rollbackFailures.length === 0
-        ? "Host-side installation failed; any installed changes were rolled back and staged originals were retained."
-        : "Host-side installation failed and rollback needs attention for " +
-          rollbackFailures.join(", ") +
-          ". Staged originals were retained for recovery.";
+      installed.length === 0
+        ? "Host-side installation failed; nothing was installed and staged originals were retained."
+        : rollbackFailures.length === 0
+          ? "Host-side installation failed; any installed changes were rolled back and staged originals were retained."
+          : "Host-side installation failed and rollback needs attention for " +
+            rollbackFailures.join(", ") +
+            ". Staged originals were retained for recovery.";
     throw stagingError(message, cause);
   } finally {
     await Promise.all(

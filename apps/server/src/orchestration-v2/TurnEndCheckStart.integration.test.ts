@@ -519,9 +519,13 @@ describe("staged files and a Stop during the turn-end check", () => {
       Effect.gen(function* () {
         const held = Promise.withResolvers<void>();
         disk.timeoutMs = 500;
-        let reads = 0;
+        let replaced = false;
+        disk.rename = async (source, target) => {
+          await NodeFSP.rename(source, target);
+          replaced = true;
+        };
         disk.sha256 = async (path) => {
-          if (++reads === 2) {
+          if (replaced) {
             held.resolve();
             return new Promise<string>(() => {});
           }
