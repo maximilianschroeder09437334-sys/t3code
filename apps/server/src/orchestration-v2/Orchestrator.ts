@@ -2624,14 +2624,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    * Found by lineage, not the parent's subagent records, which a provider can report after the
    * child. `deletionCascadeIds` says when a subagent a takeover moved goes too.
    */
-  const liveDeletionCascadeIds = Effect.fn("Orchestrator.liveDeletionCascadeIds")(function* (
+  const liveDeletionCascade = Effect.fn("Orchestrator.liveDeletionCascade")(function* (
     threadId: ThreadId,
   ) {
     const sideChatIds = yield* liveSideChatIds(threadId);
     const nested = yield* projectionStore
       .listLiveNestedThreads(threadId)
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-    return [...sideChatIds, ...deletionCascadeIds([threadId, ...sideChatIds], nested)];
+    const cascadeIds = [...sideChatIds, ...deletionCascadeIds([threadId, ...sideChatIds], nested)];
+    // Lock potential workers in owner order. Only the deletion list is exposed for folder cleanup.
+    const owners = new Set([threadId, ...cascadeIds]);
+    const stopIds: ThreadId[] = [];
+    for (const owner of owners) {
+      for (const child of nested) {
+        if (child.ownerThreadId !== owner || owners.has(child.threadId)) continue;
+        owners.add(child.threadId);
+        stopIds.push(child.threadId);
+      }
+    }
+    return { cascadeIds, stopIds };
   });
 
   const getProjectionWithPendingEvents =
@@ -21236,6 +21247,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: DispatchCommand,
     cascadeIds: ReadonlyArray<ThreadId>,
     pendingRestartStop: PendingRestartStop | undefined,
+    stopIds: ReadonlyArray<ThreadId> = [],
   ): Effect.fn.Return<
     {
       readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -21428,8 +21440,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       case "thread.delete": {
         const now = yield* DateTime.now;
+        const stopping = new Set([command.threadId, ...cascadeIds]);
         const planDeletion = Effect.fn("Orchestrator.planDeletion")(function* (
           deletion: typeof command,
+          stopOnly = false,
         ) {
           const projection = yield* projectionStore
             .getThreadRecords(
@@ -21451,15 +21465,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (cause) => new OrchestratorProjectionError({ threadId: deletion.threadId, cause }),
               ),
             );
+          if (stopOnly) {
+            const owner = currentOwnerThreadId(projection.thread);
+            if (owner === undefined || !stopping.has(owner)) return { events: [], effects: [] };
+          }
           return yield* mapDispatchError(command)(
             planThreadDeletion({
               command: deletion,
               projection,
-              attachmentIds: yield* projectionStore
-                .getThreadAttachmentIds(deletion.threadId, {
-                  deletedWith: [command.threadId, ...cascadeIds],
-                })
-                .pipe(mapDispatchError(command)),
+              stopOnly,
+              attachmentIds: stopOnly
+                ? []
+                : yield* projectionStore
+                    .getThreadAttachmentIds(deletion.threadId, {
+                      deletedWith: [command.threadId, ...cascadeIds],
+                    })
+                    .pipe(mapDispatchError(command)),
               now,
               idAllocator,
             }),
@@ -21489,13 +21510,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
           )),
         ];
+        for (const threadId of stopIds) {
+          const plan = yield* planDeletion(
+            {
+              ...command,
+              commandId: CommandId.make(`${command.commandId}:stop:${threadId}`),
+              threadId,
+            },
+            true,
+          );
+          if (plan.events.length === 0) continue;
+          stopping.add(threadId);
+          plans.push(plan);
+        }
         return {
           events: plans.flatMap((plan) => plan.events),
           effects: plans.flatMap((plan) => plan.effects),
           // A continuation would hold off the purge, and a late title would bring text back.
           // A start still opening its session would attach it after the detach above ran.
           cancelUnsettledEffects: {
-            threadIds: [command.threadId, ...cascadeIds],
+            threadIds: [...stopping],
             effectTypes: [
               "provider-runtime.continue",
               "thread-title.generate",
@@ -22606,7 +22640,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    */
   const dispatchCommandWithReceipt = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
     command: DispatchCommand,
-    cascadeIds: ReadonlyArray<ThreadId> = [],
+    {
+      cascadeIds,
+      stopIds,
+    }: {
+      readonly cascadeIds: ReadonlyArray<ThreadId>;
+      readonly stopIds: ReadonlyArray<ThreadId>;
+    } = { cascadeIds: [], stopIds: [] },
     cancelledTask?: OrchestrationV2Subagent,
     pendingRestartStop?: PendingRestartStop,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
@@ -22712,7 +22752,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const composerRoute = command.type === "message.dispatch" ? yield* ComposerRoute : undefined;
     const route = composerRoute?.commandId === command.commandId ? composerRoute : undefined;
 
-    const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop).pipe(
+    const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop, stopIds).pipe(
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
         (planned) =>
@@ -23243,14 +23283,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const cascade = threadDispatch.withLock(
         command.threadId,
         (command.type === "thread.delete"
-          ? liveDeletionCascadeIds(command.threadId)
-          : liveSideChatIds(command.threadId)
+          ? liveDeletionCascade(command.threadId)
+          : liveSideChatIds(command.threadId).pipe(
+              Effect.map((cascadeIds) => ({ cascadeIds, stopIds: [] })),
+            )
         ).pipe(
-          Effect.flatMap((cascadeIds) =>
+          Effect.flatMap((cascade) =>
             // reduceRight takes the first id's lock first, so ancestors lock before descendants.
-            cascadeIds.reduceRight(
+            [...cascade.cascadeIds, ...cascade.stopIds].reduceRight(
               (locked, cascadeId) => threadDispatch.withLock(cascadeId, locked),
-              dispatchWithReceiptEffect(command, cascadeIds),
+              dispatchWithReceiptEffect(command, cascade),
             ),
           ),
         ),
@@ -23329,7 +23371,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               cause: `Run ${run.id} is not interruptible.`,
             });
           }
-          const dispatch = yield* dispatchWithReceiptEffect(target, [], undefined, {
+          const dispatch = yield* dispatchWithReceiptEffect(target, undefined, undefined, {
             thread: projection.thread,
             run,
           });
@@ -24204,7 +24246,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ? { ...task, cancelledRunId: cancelledRun.id, updatedAt: now }
                 : undefined;
             // The marker, Stop receipt and interrupt outbox commit together under both locks.
-            yield* dispatchWithReceiptEffect(command, [], cancelledTask);
+            yield* dispatchWithReceiptEffect(command, undefined, cancelledTask);
           }),
         );
         yield* finalizeAppOwnedSubagent(command.threadId, input.parentThreadId).pipe(
@@ -25976,7 +26018,9 @@ ${message.text}`,
           .pipe(Effect.mapError(shellProjectionError));
       },
     ),
-    listDeletionCascadeIds: liveDeletionCascadeIds,
+    listDeletionCascadeIds: Effect.fn("OrchestratorV2.listDeletionCascadeIds")((threadId) =>
+      liveDeletionCascade(threadId).pipe(Effect.map(({ cascadeIds }) => cascadeIds)),
+    ),
     getThreadProjection: Effect.fn("OrchestratorV2.getThreadProjection")(function (threadId) {
       return projectionStore
         .getThreadProjection(threadId)

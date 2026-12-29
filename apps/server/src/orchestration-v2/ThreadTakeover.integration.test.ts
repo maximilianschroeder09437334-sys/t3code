@@ -7440,7 +7440,12 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
         yield* deleteThread(first);
         assert.isTrue(yield* isLive(child), "one of its two threads still lives");
         assert.isTrue(yield* isLive(grandchild));
-        assert.isNotEmpty(yield* activeRuns(child), "it keeps running");
+        if (first === predecessor) {
+          assert.isNotEmpty(yield* activeRuns(child), "its owner still lives");
+        } else {
+          assert.isEmpty(yield* activeRuns(child), "its owner is gone");
+          assert.isEmpty(yield* activeRuns(grandchild), "its own work stops too");
+        }
         assert.equal(yield* isLive(own), first === predecessor, "an own subagent never waits");
 
         yield* deleteThread(last);
@@ -7450,6 +7455,38 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
         assert.isEmpty(yield* activeRuns(child), "its run is stopped");
         assert.isEmpty(yield* activeRuns(grandchild));
       }),
+  );
+
+  it.effect.each(["user_input", "command"] as const)(
+    "deleting the owner cancels a moved subagent's pending %s without losing history",
+    (kind) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const s = yield* setup(`del-wait-${kind}`);
+        assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+        yield* openRequestOn(s.child, `del-request-${kind}`, kind);
+        const before = yield* orchestrator.getThreadProjection(s.child);
+        assert.equal(before.runtimeRequests[0]!.status, "pending");
+        yield* deleteThread(s.successor);
+        const after = yield* orchestrator.getThreadProjection(s.child);
+        assert.equal(after.runtimeRequests[0]!.status, "cancelled");
+        assert.equal(after.runs[0]!.status, "cancelled");
+        assert.isNull(after.thread.deletedAt);
+        assert.deepEqual(after.messages, before.messages);
+        assert.equal(after.thread.worktreePath, before.thread.worktreePath);
+      }),
+  );
+
+  it.effect("deleting the owner leaves an idle moved subagent alone", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const s = yield* setup("del-idle");
+      assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+      yield* finishChild(s.child);
+      const before = yield* orchestrator.getThreadProjection(s.child);
+      yield* deleteThread(s.successor);
+      assert.deepEqual(yield* orchestrator.getThreadProjection(s.child), before);
+    }),
   );
 
   it.effect("deleting an owner leaves moved subagents of other threads alone", () =>
@@ -7485,10 +7522,12 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
     Effect.gen(function* () {
       const s = yield* setup("del8");
       const last = yield* seedSuccessorOf(s, "del8");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
       assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
       assert.isTrue((yield* takeover(s.successor, last)).ok);
       yield* deleteThread(last);
       assert.isTrue(yield* isLive(s.child), "its creator still lives");
+      assert.equal((yield* orchestrator.getThreadProjection(s.child)).runs[0]!.status, "cancelled");
       yield* deleteThread(s.predecessor);
       assert.isFalse(yield* isLive(s.child));
       assert.isTrue(yield* isLive(s.successor));

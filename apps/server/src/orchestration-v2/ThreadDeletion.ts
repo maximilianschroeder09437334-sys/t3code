@@ -65,6 +65,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     | "providerSessions"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
+  readonly stopOnly?: boolean;
   readonly now: DateTime.Utc;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
 }): Effect.fn.Return<ThreadDeletionPlan, IdAllocator.IdAllocatorV2Error> {
@@ -97,22 +98,25 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     }
   });
 
-  yield* emitEvent({
-    type: "thread.deleted",
-    threadId: command.threadId,
-    providerInstanceId: projection.thread.providerInstanceId,
-    occurredAt: now,
-    payload: {
-      ...projection.thread,
-      deletedAt: projection.thread.deletedAt ?? now,
-      titleRegeneration: null,
-      updatedAt: now,
-    },
-  });
-
   const activeRuns = projection.runs.filter((run) =>
     ["preparing", "queued", "starting", "running", "waiting"].includes(run.status),
   );
+  if (input.stopOnly && activeRuns.length === 0) return { events, effects };
+  const reason = input.stopOnly ? "Subagent owner stopped or deleted." : "Thread deleted.";
+  if (!input.stopOnly) {
+    yield* emitEvent({
+      type: "thread.deleted",
+      threadId: command.threadId,
+      providerInstanceId: projection.thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...projection.thread,
+        deletedAt: projection.thread.deletedAt ?? now,
+        titleRegeneration: null,
+        updatedAt: now,
+      },
+    });
+  }
   const activeRunById = new Map(activeRuns.map((run) => [run.id, run]));
   for (const run of activeRuns) {
     yield* emitEvent({
@@ -192,7 +196,10 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       payload: {
         ...request,
         status: "cancelled",
-        responseCapability: { type: "not_resumable", reason: "The thread was deleted." },
+        responseCapability: {
+          type: "not_resumable",
+          reason: input.stopOnly ? reason : "The thread was deleted.",
+        },
         resolvedAt: now,
       },
     });
@@ -205,6 +212,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       .map((task) => task.runId!),
   ]);
   for (const parentRunId of cohortRunIds) {
+    if (input.stopOnly && !activeRunById.has(parentRunId)) continue;
     // Use the projected cancellation so disposing a cohort cannot revive its run.
     const parentRun = current.runs.find((run) => run.id === parentRunId);
     if (parentRun === undefined) continue;
@@ -265,7 +273,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       payload: {
         providerSessionId: session.id,
         detachedAt: now,
-        reason: "Thread deleted.",
+        reason,
       },
     });
     effects.push({
@@ -275,11 +283,12 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       request: {
         type: "provider-session.detach",
         providerSessionId: session.id,
-        detail: "Thread deleted.",
+        detail: reason,
         revokeMcpCredential: true,
       },
     });
   }
+  if (input.stopOnly) return { events, effects };
   effects.push({
     id: `effect:${command.commandId}:scheduled-tasks.cleanup`,
     commandId: command.commandId,
