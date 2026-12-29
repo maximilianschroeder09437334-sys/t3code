@@ -1846,6 +1846,73 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  const heldBack = (gameRuleEnabled: boolean) =>
+    Effect.provideService(AgentRules, {
+      gameRuleEnabled: Effect.succeed(gameRuleEnabled),
+      refuseLaunch: () => Effect.succeed(null),
+      refuseCommand: (command) =>
+        Effect.succeed(command === "npm test" ? "The user is playing." : null),
+    });
+
+  it.effect("declines a stopped turn's late command instead of allowing it", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["late"]);
+      const { thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          ...promptSeq(),
+          ...req("session.interrupt", { sessionID: SESSION }, "<hang>"),
+          ev("permission.asked", shellAsk, "late"),
+          ...permReply(shellAsk.id, SESSION, "reject"),
+          ev("session.execution.succeeded", { sessionID: SESSION }),
+        ],
+        { replayGate: gate },
+      );
+      const turn = yield* thread.startTurn("hi");
+      const stop = yield* turn.interrupt().pipe(Effect.exit, Effect.forkScoped);
+      yield* TestClock.adjust("11 seconds");
+      yield* Fiber.join(stop);
+      gate.release("late");
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+    }).pipe(heldBack(true)),
+  );
+
+  it.effect("ends a background child whose command T3 cannot answer after the parent's turn", () =>
+    Effect.gen(function* () {
+      const fail = { status: 500, body: { _tag: "UnknownError", message: "reply failed" } };
+      const message = "The user is playing.";
+      const answer = {
+        sessionID: CHILD,
+        requestID: shellAsk.id,
+        decision: "reject",
+        message,
+      };
+      const { harness, thread } = yield* openResumed(
+        [
+          ...launchedAndRunning,
+          execOk(),
+          ev("permission.asked", { ...shellAsk, sessionID: CHILD, resources: ["npm test"] }),
+          ...req("session.synthetic", {
+            sessionID: CHILD,
+            text: message,
+            delivery: "steer",
+            resume: false,
+          }),
+          ...req("permission.reply", answer, fail),
+          ...req("permission.reply", answer, fail),
+          ...interruptSeq(CHILD),
+        ],
+        { supervised: true },
+      );
+      const turn = yield* thread.startTurn("hi");
+      yield* turn.awaitTerminal();
+      yield* harness.awaitEventOf("subagent.updated", (e) => e.subagent.status === "failed");
+    }).pipe(heldBack(false)),
+  );
+
   it.effect("answers full-access commands by T3's agent rules, subagents included", () =>
     Effect.gen(function* () {
       const child = "ses_f0e5aa64cffelFnoQRL0DAA9BH";
@@ -1874,14 +1941,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       const turn = yield* thread.startTurn("hi");
       yield* turn.awaitTerminal();
       assert.lengthOf(harness.requests(), 0);
-    }).pipe(
-      Effect.provideService(AgentRules, {
-        gameRuleEnabled: Effect.succeed(true),
-        refuseLaunch: () => Effect.succeed(null),
-        refuseCommand: (command) =>
-          Effect.succeed(command === "npm test" ? "The user is playing." : null),
-      }),
-    ),
+    }).pipe(heldBack(true)),
   );
 
   it.effect("allows a thread's extra roots except ones matching siblings", () =>

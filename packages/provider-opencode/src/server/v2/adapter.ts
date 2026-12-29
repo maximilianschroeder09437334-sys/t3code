@@ -3082,7 +3082,18 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         stringField(tool?.input, "command") ??
         request.resources.join("\n");
       const refusal = yield* t3AgentRules.refuseCommand(command);
-      if (refusal === null && rootOf(state).policy.runtimeMode !== "full-access") return false;
+      const answersForUser =
+        rootOf(state).policy.runtimeMode === "full-access" && (yield* t3AgentRules.gameRuleEnabled);
+      if (refusal === null && !answersForUser) return false;
+      // A Stop still on its way: nothing new starts. Background children outlive their turn.
+      if (
+        refusal === null &&
+        rootOf(state).active?.interrupted === true &&
+        !callsAbove(sessionID).some((call) => call.background)
+      ) {
+        yield* stopStaleRequest(sessionID, { type: "permission", id: requestID });
+        return true;
+      }
       if (refusal !== null) {
         // As with a decline: the model may not see the reply's own message.
         yield* client.session
@@ -3100,7 +3111,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           })
           .pipe(Effect.catchTags(permissionGone)),
       );
-      if (!delivered) yield* abandonRequest(state, "command check reply failed");
+      if (delivered) return true;
+      const asker = threads.get(sessionID);
+      if (asker?.active !== undefined) {
+        yield* abandonRequest(asker, "command check reply failed");
+      } else {
+        // No turn to end, yet the command would wait forever.
+        yield* client.session
+          .interrupt({ sessionID })
+          .pipe(Effect.timeout("2 seconds"), Effect.ignore({ log: true }));
+      }
       return true;
     });
 
@@ -3120,18 +3140,21 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       }
       const state = ownerOf(asking);
       if (state === undefined) return;
+      const target = requestTurn(asking);
+      const live = target !== undefined && !target.turn.awaitingStart;
+      const stale = !live && (state.unsettled || state.active?.awaitingStart === true);
       if (
+        !stale &&
         asked.type === "permission" &&
         asked.request.action === "shell" &&
         (yield* answerCommandAsk(state, asked.request))
       )
         return;
-      const target = requestTurn(asking);
-      if (target !== undefined && !target.turn.awaitingStart) {
+      if (live) {
         if (asked.type === "permission") return yield* onPermissionAsked(asked.request);
         return yield* onFormCreated(asked.form);
       }
-      if (state.unsettled || state.active?.awaitingStart === true) {
+      if (stale) {
         yield* stopStaleRequest(
           asking,
           asked.type === "permission"

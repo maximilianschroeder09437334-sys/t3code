@@ -1,3 +1,5 @@
+import * as NodeOS from "node:os";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -45,9 +47,29 @@ describe("withCommandChecks", () => {
     ],
     ["an ask", { permission: { bash: { "git push*": "ask" } } }, ["git push"], "ask"],
     ["another tool's deny", { permission: { edit: "deny" } }, ["ls"], "allow"],
-    ["an agent's ask", { agent: { a: { permission: { bash: "ask" } }, b: {} } }, ["ls"], "ask"],
+    [
+      "a home folder",
+      { permission: { bash: { "~/bin/report *": "deny" } } },
+      [`${NodeOS.homedir()}/bin/report all`],
+      "deny",
+    ],
   ])("reads the user's own rules: %s", (_name, config, commands, action) => {
-    expect(OpenCodeRuntime.configuredCommandAction(config, commands)).toBe(action);
+    expect(OpenCodeRuntime.configuredCommandAction(config, commands, undefined)).toBe(action);
+  });
+
+  it("puts the asking agent's own rules above the general ones", () => {
+    const config = {
+      permission: { bash: { "git push *": "deny" } },
+      agent: { reviewer: { permission: { bash: "ask" } }, plain: {} },
+    };
+    const action = (command: string, agent?: string) =>
+      OpenCodeRuntime.configuredCommandAction(config, [command], agent);
+    expect(action("git push origin", "reviewer")).toBe("ask");
+    expect(action("git push origin", "plain")).toBe("deny");
+    expect(action("ls", "general")).toBe("allow");
+    // Unknown agent: never less than the general deny, and any agent's ask counts.
+    expect(action("git push origin")).toBe("deny");
+    expect(action("ls")).toBe("ask");
   });
 
   it("leaves an unreadable inline config alone", () => {

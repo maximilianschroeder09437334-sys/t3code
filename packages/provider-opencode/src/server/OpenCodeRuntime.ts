@@ -1,4 +1,5 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
+import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
 
 import type { ChatAttachment, ModelSelection, ProviderApprovalDecision } from "@t3tools/contracts";
@@ -117,6 +118,14 @@ function matchesOpenCodePattern(value: string, pattern: string) {
   return new RegExp(`^${source}$`, "si").test(value.replaceAll("\\", "/"));
 }
 
+/** OpenCode expands a leading home folder in its config's patterns. */
+const expandHome = (pattern: string) =>
+  pattern === "~" || pattern.startsWith("~/")
+    ? NodeOS.homedir() + pattern.slice(1)
+    : pattern.startsWith("$HOME")
+      ? NodeOS.homedir() + pattern.slice("$HOME".length)
+      : pattern;
+
 /** A rule config's entries; a plain action stands for every pattern. */
 const ruleEntries = (rules: unknown): ReadonlyArray<readonly [string, unknown]> =>
   P.isReadonlyObject(rules) ? Object.entries(rules) : [["*", rules]];
@@ -126,28 +135,33 @@ const configuredAction = (permission: unknown, command: string) =>
   ruleEntries(permission)
     .filter(([name]) => name !== COMMAND_CHECK_PERMISSION && matchesOpenCodePattern("bash", name))
     .flatMap(([, rules]) => ruleEntries(rules))
-    .findLast(([pattern]) => matchesOpenCodePattern(command, pattern))?.[1];
+    .findLast(([pattern]) => matchesOpenCodePattern(command, expandHome(pattern)))?.[1];
 
 /**
  * What the user's config says about a subagent's command that asks because of `withCommandChecks`.
- * OpenCode applies an agent's own rules after ours, so of those only an "ask" gets here; which
- * agent it is stays unknown, so any agent's ask counts.
+ * An agent's own rules go above the general ones. While the agent is unknown, a general deny
+ * holds and any agent's ask counts.
  */
 export function configuredCommandAction(
   config: { readonly permission?: unknown; readonly agent?: unknown },
   commands: ReadonlyArray<string>,
+  agentName: string | undefined,
 ): "allow" | "ask" | "deny" {
-  const agents = P.isReadonlyObject(config.agent) ? Object.values(config.agent) : [];
-  const agentAsks = agents.some(
-    (agent) =>
-      P.isReadonlyObject(agent) &&
-      commands.some(
-        (command) =>
-          configuredAction((agent as Record<string, unknown>).permission, command) === "ask",
-      ),
+  const agents = Object.entries(P.isReadonlyObject(config.agent) ? config.agent : {}).map(
+    ([name, agent]): readonly [string, unknown] => [
+      name,
+      P.isReadonlyObject(agent) ? (agent as Record<string, unknown>).permission : undefined,
+    ],
   );
-  if (agentAsks) return "ask";
-  const actions = commands.map((command) => configuredAction(config.permission, command));
+  const own = agents.find(([name]) => name === agentName)?.[1];
+  const actions = commands.map((command) => {
+    const general = configuredAction(config.permission, command);
+    if (agentName !== undefined) return configuredAction(own, command) ?? general;
+    return general !== "deny" &&
+      agents.some(([, permission]) => configuredAction(permission, command) === "ask")
+      ? "ask"
+      : general;
+  });
   return actions.includes("deny") ? "deny" : actions.includes("ask") ? "ask" : "allow";
 }
 

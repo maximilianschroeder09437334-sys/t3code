@@ -2592,11 +2592,26 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             let reason = refusal;
             // Full access goes above the user's config in the thread itself, not in its subagents.
             if (reason === null && request.sessionID !== root) {
-              const config = yield* readServerConfig;
+              const [config, session] = yield* Effect.all(
+                [
+                  readServerConfig,
+                  sdkCall("session.get", { sessionID: request.sessionID }, () =>
+                    client.session.get({ sessionID: request.sessionID }),
+                  ).pipe(
+                    Effect.timeout("10 seconds"),
+                    Effect.orElseSucceed(() => undefined),
+                  ),
+                ],
+                { concurrency: "unbounded" },
+              );
               const action =
                 config === undefined
                   ? "ask"
-                  : OpenCodeRuntime.configuredCommandAction(config, request.patterns);
+                  : OpenCodeRuntime.configuredCommandAction(
+                      config,
+                      request.patterns,
+                      nonEmptyString(session?.data?.agent),
+                    );
               if (action === "ask") return yield* askUser;
               if (action === "deny") reason = "The user's OpenCode config denies this command.";
             }
