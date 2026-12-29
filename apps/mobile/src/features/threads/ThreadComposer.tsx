@@ -623,7 +623,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       { onDismiss: dismiss },
     );
   };
-  const isEditorLocked = composerLocked || voiceInput.freezesEditor;
+  const isEditorLocked =
+    composerLocked || voiceInput.freezesEditor || props.survey?.allowsNote === false;
   const isSubmissionLocked = composerLocked || voiceInput.blocksSubmission;
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,

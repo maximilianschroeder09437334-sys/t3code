@@ -176,7 +176,7 @@ export function usePendingUserInputSurvey(input: {
     };
   }, []);
   const attachmentTarget = (): QuestionAttachmentTarget | null =>
-    open && question && requestId !== null && pendingUserInput
+    open && allowsNote && question && requestId !== null && pendingUserInput
       ? {
           environmentId: input.environmentId,
           threadId: input.threadId,
@@ -189,6 +189,7 @@ export function usePendingUserInputSurvey(input: {
 
   const composerSurvey: ThreadComposerSurvey | null = open
     ? {
+        allowsNote,
         actionLabel: progress.isLastQuestion ? gt`Submit` : gt`Next`,
         actionEnabled:
           canRespond &&
@@ -235,11 +236,11 @@ export function usePendingUserInputSurvey(input: {
     },
     // Typing, voice and short pastes in the composer edit the open question's note, not the thread's draft.
     onChangeDraftText: (text: string) => {
-      if (questionDraftKey !== null) setComposerDraftText(questionDraftKey, text);
+      if (allowsNote && questionDraftKey !== null) setComposerDraftText(questionDraftKey, text);
     },
     // A note is plain text, so a long paste stays in the field instead of becoming a file.
     onNativePasteText: async (paste: ComposerTextPaste) => {
-      if (questionDraftKey === null) return false;
+      if (!allowsNote || questionDraftKey === null) return false;
       setComposerDraftText(
         questionDraftKey,
         paste.value.slice(0, paste.selection.start) +

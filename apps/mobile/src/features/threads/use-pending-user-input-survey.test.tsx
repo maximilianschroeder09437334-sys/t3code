@@ -61,16 +61,20 @@ const question = (id: string) => ({
   options: [],
 });
 
-function survey(requestId: string, questionIds: ReadonlyArray<string>) {
+function survey(requestId: string, questions: PendingUserInput["questions"]) {
   return {
     requestId: requestId as RuntimeRequestId,
     responseCapability: "message",
     dismissible: true,
-    questions: questionIds.map(question),
+    questions,
   } as unknown as PendingUserInput;
 }
 
-function mount(questionIds: ReadonlyArray<string> = ["q1"], saved: Record<string, string> = {}) {
+function mount(
+  questionIds: ReadonlyArray<string> = ["q1"],
+  saved: Record<string, string> = {},
+  questions: PendingUserInput["questions"] = questionIds.map(question),
+) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   store.texts.clear();
   const onChangeCustomAnswer = vi.fn();
@@ -83,7 +87,7 @@ function mount(questionIds: ReadonlyArray<string> = ["q1"], saved: Record<string
     const result = usePendingUserInputSurvey({
       environmentId,
       threadId,
-      pendingUserInput: survey(props.requestId, questionIds),
+      pendingUserInput: survey(props.requestId, questions),
       drafts,
       answers: questionIds.every((id) => id in saved) ? saved : null,
       canOperateThread: true,
@@ -119,6 +123,32 @@ it("writes typing into the open question's draft, not the thread's message draft
   expect(store.texts.get(key!)).toBe("Ada");
   expect([...store.texts.keys()]).toEqual([key]);
   expect(onChangeCustomAnswer).toHaveBeenLastCalledWith("request-1", "q1", "Ada");
+});
+
+it("rejects typing and paste that a choice-only answer would discard", async () => {
+  const { survey: current, onChangeCustomAnswer } = mount(["q1"], {}, [
+    {
+      ...question("q1"),
+      allowCustomAnswer: false,
+      options: [{ label: "Ada", description: "Use Ada" }],
+    },
+  ]);
+  const key = current().questionDraftKey!;
+  act(() => current().onChangeDraftText("Grace"));
+  expect(store.texts.has(key)).toBe(false);
+  expect(current().composerSurvey?.allowsNote).toBe(false);
+  await act(async () => {
+    expect(
+      await current().onNativePasteText({
+        eventCount: 1,
+        value: "",
+        text: "Grace",
+        selection: { start: 0, end: 0 },
+      }),
+    ).toBe(false);
+  });
+  expect(store.texts.has(key)).toBe(false);
+  expect(onChangeCustomAnswer).not.toHaveBeenCalled();
 });
 
 it("keeps the question's draft when a normal message swaps the survey for its waiting copy", () => {
