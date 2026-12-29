@@ -161,6 +161,15 @@ it("does not take answers from before a lost connection for the server's current
 
   render("connected");
   expect(known).toBe(false);
+  // Opening a second card must not turn a cached snapshot into a new answer.
+  const second = createRoot(document.createElement("div"));
+  act(() =>
+    second.render(
+      createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe)),
+    ),
+  );
+  expect(known).toBe(false);
+  act(() => second.unmount());
   arrive();
   expect(known).toBe(true);
 
@@ -168,6 +177,24 @@ it("does not take answers from before a lost connection for the server's current
   render("reconnecting");
   arrive();
   render("connected");
+  expect(known).toBe(true);
+  // Home and the thread can overlap. Closing either must leave the other ready.
+  const home = createRoot(document.createElement("div"));
+  act(() =>
+    home.render(
+      createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe)),
+    ),
+  );
+  act(() => home.unmount());
+  render("connected");
+  expect(known).toBe(true);
+
+  // No observer saw the disconnect. A cached value on remount is not a fresh emission.
+  act(() => root.unmount());
+  root = createRoot(document.createElement("div"));
+  render("connected");
+  expect(known).toBe(false);
+  arrive();
   expect(known).toBe(true);
   act(() => root.unmount());
 });

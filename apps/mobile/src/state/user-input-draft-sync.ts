@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { userInputDraftKey } from "@t3tools/client-runtime/state/thread-requests";
 import { createUserInputDraftSyncClient } from "@t3tools/client-runtime/state/user-input-drafts";
 import type { UserInputDraftSyncPorts } from "@t3tools/client-runtime/state/user-input-draft-sync";
-import type { EnvironmentId, UserInputDraftsSnapshot } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect } from "react";
 
@@ -12,10 +12,6 @@ import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentServerConfig } from "./entities";
 import { useEnvironmentConnection } from "./presentation";
 import { userInputDraftsByRequestKeyAtom } from "./user-input-drafts";
-
-const NO_SNAPSHOT_ATOM = Atom.make(AsyncResult.initial<UserInputDraftsSnapshot, never>()).pipe(
-  Atom.withLabel("mobile:user-input-draft-sync:no-snapshot"),
-);
 
 const requestKeyOf = (target: {
   readonly environmentId: string;
@@ -60,10 +56,54 @@ const userInputDraftClient = createMobileUserInputDraftSyncClient({
 const userInputDraftAtoms = userInputDraftClient.atoms;
 export const userInputDraftSync = userInputDraftClient.sync;
 
-/** Environments whose shared answers have arrived on the current connection. */
-const receivedEnvironmentsAtom = Atom.make<ReadonlySet<EnvironmentId>>(
-  new Set<EnvironmentId>(),
-).pipe(Atom.keepAlive, Atom.withLabel("mobile:user-input-draft-sync:received"));
+const receivedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(false).pipe(
+    Atom.keepAlive,
+    Atom.withLabel(`mobile:user-input-draft-sync:received:${environmentId}`),
+  ),
+);
+
+// Home cards and the thread can all observe the same stream. Only the first observer starts
+// a subscription and only the last one invalidates it on leaving.
+const subscriptions = new Map<
+  EnvironmentId,
+  {
+    observers: number;
+    connected: boolean;
+    unsubscribe: () => void;
+  }
+>();
+
+function observeAnswers(environmentId: EnvironmentId) {
+  let subscription = subscriptions.get(environmentId);
+  if (!subscription) {
+    const atom = userInputDraftAtoms.snapshot({ environmentId, input: {} });
+    const cached = appAtomRegistry.get(atom);
+    const previous = AsyncResult.getOrElse(cached, () => null);
+    // The stream can outlive its screens. Request a fresh emission even on a quick return.
+    if (!AsyncResult.isInitial(cached)) appAtomRegistry.refresh(atom);
+    const unsubscribe = appAtomRegistry.subscribe(
+      atom,
+      (snapshot) => {
+        if (snapshot.waiting || !AsyncResult.isSuccess(snapshot) || snapshot.value === previous)
+          return;
+        userInputDraftSync.receive(environmentId, snapshot.value);
+        appAtomRegistry.set(receivedAtom(environmentId), true);
+      },
+      { immediate: true },
+    );
+    subscription = { observers: 0, connected: false, unsubscribe };
+    subscriptions.set(environmentId, subscription);
+  }
+  const active = subscription;
+  active.observers++;
+  return () => {
+    if (--active.observers > 0) return;
+    active.unsubscribe();
+    subscriptions.delete(environmentId);
+    appAtomRegistry.set(receivedAtom(environmentId), false);
+  };
+}
 
 /**
  * False until the environment's shared answers have arrived, or it is known not to share any.
@@ -71,7 +111,7 @@ const receivedEnvironmentsAtom = Atom.make<ReadonlySet<EnvironmentId>>(
  */
 export function useUserInputDraftAnswersKnown(environmentId: EnvironmentId): boolean {
   const config = useEnvironmentServerConfig(environmentId);
-  const received = useAtomValue(receivedEnvironmentsAtom).has(environmentId);
+  const received = useAtomValue(receivedAtom(environmentId));
   return (
     received || (config !== null && config.environment.capabilities.userInputDraftSync !== true)
   );
@@ -84,32 +124,20 @@ export function useUserInputDraftAnswersKnown(environmentId: EnvironmentId): boo
 export function useUserInputDraftSyncMount(environmentId: EnvironmentId | null): void {
   const supported =
     useEnvironmentServerConfig(environmentId)?.environment.capabilities.userInputDraftSync === true;
-  const snapshot = useAtomValue(
-    supported && environmentId !== null
-      ? userInputDraftAtoms.snapshot({ environmentId, input: {} })
-      : NO_SNAPSHOT_ATOM,
-  );
-  const value = AsyncResult.getOrElse(snapshot, () => null);
   const connected = useEnvironmentConnection(environmentId).connection?.phase === "connected";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies a server stream to local drafts
   useEffect(() => {
     if (environmentId === null) return;
     userInputDraftSync.setEnabled(environmentId, supported);
-    if (!supported || !value) return;
-    userInputDraftSync.receive(environmentId, value);
-    const received = appAtomRegistry.get(receivedEnvironmentsAtom);
-    if (!received.has(environmentId))
-      appAtomRegistry.set(receivedEnvironmentsAtom, new Set([...received, environmentId]));
-  }, [environmentId, supported, value]);
-  // After the effect above: a screen opened while disconnected starts from the last answers.
+    if (supported) return observeAnswers(environmentId);
+  }, [environmentId, supported]);
+  // Invalidate once per disconnect. A fresh snapshot can precede the connected phase.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new connection sends the answers again
   useEffect(() => {
-    if (environmentId === null || connected) return;
-    const received = appAtomRegistry.get(receivedEnvironmentsAtom);
-    if (received.has(environmentId))
-      appAtomRegistry.set(
-        receivedEnvironmentsAtom,
-        new Set([...received].filter((id) => id !== environmentId)),
-      );
-  }, [environmentId, connected]);
+    if (environmentId === null || !supported) return;
+    const active = subscriptions.get(environmentId);
+    if (!active || active.connected === connected) return;
+    active.connected = connected;
+    if (!connected) appAtomRegistry.set(receivedAtom(environmentId), false);
+  }, [environmentId, supported, connected]);
 }
