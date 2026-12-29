@@ -72,6 +72,11 @@ export function toggleGitHubPatch(open: GitHubOpenPatches, file: string, patch: 
   return next.set(file, Math.min(wanted, PATCH_LINES, COMMIT_LINES - used));
 }
 
+/** Inside a repository the button names it. */
+export function gitHubProjectsLabel(repository: string, projects: string) {
+  return gitHubRepositoryName(repository) || projects;
+}
+
 /** One menu entry per repository, the open one checked, and the way back to all of them last. */
 export function gitHubProjectActions(
   projects: readonly GitHubProject[],

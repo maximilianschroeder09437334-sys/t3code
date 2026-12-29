@@ -35,6 +35,7 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import {
   GITHUB_ROOT,
   gitHubProjectActions,
+  gitHubProjectsLabel,
   gitHubRepositorySteps,
   gitHubStepsTo,
   gitHubStepsToPage,
@@ -117,7 +118,7 @@ function RepositoryList({
         >
           {server}
           <ListFilterMenu
-            label={inside ? gitHubRepositoryName(input.repository) : gt`Projects`}
+            label={gitHubProjectsLabel(input.repository, gt`Projects`)}
             active={inside}
             accessibilityLabel={
               inside

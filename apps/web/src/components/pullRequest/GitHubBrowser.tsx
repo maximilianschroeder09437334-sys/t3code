@@ -55,6 +55,7 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { GitHubProjectsMenu } from "./GitHubProjectsMenu";
+import { GITHUB_FIELD_LABEL, GitHubToolbar } from "./GitHubToolbar";
 import { gitHubPlaceSteps, gitHubStepsPlace } from "./gitHubPlace";
 import { PullRequestCompactFilterMenu } from "./PullRequestCompactFilterMenu";
 import { GhostBar } from "./PullRequestGhosts";
@@ -142,6 +143,7 @@ function RepositoryBrowser({
   }>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const search = useSearch({ from: "/_chat/pull-requests" });
   const steps = gitHubPlaceSteps(search);
@@ -194,16 +196,8 @@ function RepositoryBrowser({
   const branch = typedBranch || (onBranches ? gitHubDefaultBranch(data) : undefined);
 
   const path = steps.length > 1 ? <GitHubPath steps={steps} placeSearch={placeSearch} /> : null;
-  const fieldLabel = onBranches
-    ? gt`Branch name`
-    : view === "repositories"
-      ? gt`Filter repositories`
-      : view === "commits"
-        ? gt`Filter commits`
-        : view === "changes"
-          ? gt`Filter changed files`
-          : gt`Filter files`;
-  const field = (
+  const fieldLabel = view === "blob" ? "" : m(GITHUB_FIELD_LABEL[view]);
+  const searchField = (
     <PullRequestSearchInput
       key={place}
       value={filter}
@@ -213,96 +207,79 @@ function RepositoryBrowser({
       onSubmit={() => {}}
     />
   );
-  const toolbar = (
-    <div className={cn("flex flex-wrap items-center gap-2", view === "blob" && "gap-y-3")}>
-      <div
-        className={cn(
-          "min-w-0 basis-full @lg/github:flex-1 @lg/github:basis-0",
-          // A file has no field, so a narrow page keeps the path below the buttons as everywhere else.
-          view === "blob" && "order-last @lg/github:order-none",
-        )}
+  const field =
+    view === "blob" ? null : onBranches ? (
+      <form
+        className="flex min-w-0 items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (branch) openBranch(branch);
+        }}
       >
-        {view === "blob" ? (
-          path
-        ) : onBranches ? (
-          <form
-            className="flex min-w-0 items-center gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (branch) openBranch(branch);
-            }}
-          >
-            {field}
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={!branch}
-              className="max-w-1/2 min-w-0"
-            >
-              <span className="truncate">
-                {typedBranch || !branch ? gt`Open` : gt`Open ${{ branch }}`}
-              </span>
-            </Button>
-          </form>
-        ) : (
-          field
-        )}
-      </div>
-      {/* One row at every width: a long repository name gives way inside its own button. */}
-      <div className="flex min-w-0 max-w-full items-center gap-2">
-        {tree ? (
-          <Button
-            variant="outline"
-            render={
-              <Link
-                to="/pull-requests"
-                activeOptions={EXACT_PLACE}
-                search={placeSearch([
-                  ...steps,
-                  { title: "", input: { ...input, view: "tree", revision: tree.sha, page: 1 } },
-                ])}
-              />
-            }
-          >
-            <FolderTreeIcon aria-hidden />
-            <T>Browse files</T>
-          </Button>
-        ) : null}
-        <GitHubProjectsMenu
-          projects={projects}
-          repository={input.repository}
-          onSelect={(repository) =>
+        {searchField}
+        <Button type="submit" variant="outline" disabled={!branch} className="max-w-1/2 min-w-0">
+          <span className="truncate">
+            {typedBranch || !branch ? gt`Open` : gt`Open ${{ branch }}`}
+          </span>
+        </Button>
+      </form>
+    ) : (
+      searchField
+    );
+  const toolbar = (
+    <GitHubToolbar field={field} path={path}>
+      {tree ? (
+        <Button
+          variant="outline"
+          render={
+            <Link
+              to="/pull-requests"
+              activeOptions={EXACT_PLACE}
+              search={placeSearch([
+                ...steps,
+                { title: "", input: { ...input, view: "tree", revision: tree.sha, page: 1 } },
+              ])}
+            />
+          }
+        >
+          <FolderTreeIcon aria-hidden />
+          <T>Browse files</T>
+        </Button>
+      ) : null}
+      <GitHubProjectsMenu
+        projects={projects}
+        repository={input.repository}
+        onSelect={(repository) =>
+          void navigate({
+            to: "/pull-requests",
+            search: placeSearch(gitHubPlaceSteps(repository ? { repository } : {})),
+          })
+        }
+      />
+      {serverOptions.length > 1 ? (
+        <PullRequestCompactFilterMenu
+          label={gt`Server`}
+          outlined
+          value={environmentId}
+          options={serverOptions}
+          onChange={(next) =>
             void navigate({
               to: "/pull-requests",
-              search: placeSearch(gitHubPlaceSteps(repository ? { repository } : {})),
+              search: { browse: true, involvement: "all", state: "open", environmentId: next },
             })
           }
         />
-        {serverOptions.length > 1 ? (
-          <PullRequestCompactFilterMenu
-            label={gt`Server`}
-            outlined
-            value={environmentId}
-            options={serverOptions}
-            onChange={(next) =>
-              void navigate({
-                to: "/pull-requests",
-                search: { browse: true, involvement: "all", state: "open", environmentId: next },
-              })
-            }
-          />
-        ) : null}
-        <Button
-          size="icon"
-          variant="outline"
-          aria-label={gt`Refresh`}
-          onClick={refresh}
-          disabled={result.waiting}
-        >
-          <RefreshIcon size="md" refreshing={result.waiting} />
-        </Button>
-      </div>
-    </div>
+      ) : null}
+      <Button
+        size="icon"
+        variant="outline"
+        aria-label={gt`Refresh`}
+        onClick={refresh}
+        disabled={result.waiting}
+      >
+        <RefreshIcon size="md" refreshing={result.waiting} />
+      </Button>
+    </GitHubToolbar>
   );
 
   const body =
@@ -374,10 +351,7 @@ function RepositoryBrowser({
       className="topbar-scroll-fade scrollbar-gutter-both @container/github min-h-0 flex-1 overflow-y-auto"
     >
       <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
-        <div className="flex flex-col gap-3">
-          {toolbar}
-          {path}
-        </div>
+        {toolbar}
         {body}
       </WorkspacePageContainer>
     </div>
