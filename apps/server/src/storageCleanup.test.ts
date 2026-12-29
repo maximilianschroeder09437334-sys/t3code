@@ -2569,16 +2569,24 @@ describe("deleted thread worktrees", () => {
       const owner = parent(fixture.worktree);
       fixture.setDeletedThreads([owner]);
       const moved = subagent(owner, { ownerThreadId: ThreadId.make("successor") });
-      fixture.setThreads([
-        moved,
-        subagent(owner, {
-          id: ThreadId.make("grandchild"),
-          lineage: { ...moved.lineage, parentThreadId: moved.id },
-        }),
-      ]);
+      const grandchild = subagent(owner, {
+        id: ThreadId.make("grandchild"),
+        lineage: { ...moved.lineage, parentThreadId: moved.id },
+      });
+      fixture.setThreads([moved, grandchild]);
       const report = yield* fixture.service.runNow;
       expect(report.entries.filter((entry) => entry.outcome === "removed")).toEqual([]);
       expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
+
+      // Deleting the successor takes both along; then nobody works in the folder any more.
+      fixture.setThreads([]);
+      fixture.setDeletedThreads([
+        owner,
+        { ...moved, deletedAt: at(-DAY_MS) },
+        { ...grandchild, deletedAt: at(-DAY_MS) },
+      ]);
+      yield* fixture.service.runNow;
+      expect(yield* fixture.fs.exists(fixture.worktree)).toBe(false);
     }).pipe(Effect.provide(cleanupTestLayer)),
   );
 
