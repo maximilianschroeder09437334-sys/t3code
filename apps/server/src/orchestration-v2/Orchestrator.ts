@@ -17430,18 +17430,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
-  const holdStoppedThread = Effect.fn("Orchestrator.holdStoppedThread")(function* (input: {
-    readonly command: Extract<
-      OrchestrationV2ServerCommand,
-      { readonly type: "run.interrupt" | "thread.stop" }
-    >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "subagents">;
-    readonly cohortRunIds: ReadonlyArray<RunId>;
+  const disarmLimitRecovery = Effect.fn("Orchestrator.disarmLimitRecovery")(function* (input: {
+    readonly command: OrchestrationV2ServerCommand;
+    readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">;
     readonly now: DateTime.Utc;
   }) {
-    const emitEvent = emit(input.events, input.command);
-    const { runs, subagents } = input.projection;
+    const { runs } = input.projection;
     let { thread } = input.projection;
     let recovery = thread.limitRecovery;
     const latest = latestExecutedRun(runs);
@@ -17480,13 +17474,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
         updatedAt: input.now,
       };
-      yield* emitEvent({
+      return yield* makeEvent<
+        Extract<OrchestrationV2DomainEvent, { payload: OrchestrationV2AppThread }>
+      >(input.command, {
         type: "thread.metadata-updated",
         threadId: thread.id,
         occurredAt: input.now,
         payload: thread,
       });
     }
+    return null;
+  });
+
+  const holdStoppedThread = Effect.fn("Orchestrator.holdStoppedThread")(function* (input: {
+    readonly command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "run.interrupt" | "thread.stop" }
+    >;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "subagents">;
+    readonly cohortRunIds: ReadonlyArray<RunId>;
+    readonly now: DateTime.Utc;
+  }) {
+    const emitEvent = emit(input.events, input.command);
+    const { runs, subagents } = input.projection;
+    const disarmed = yield* disarmLimitRecovery(input);
+    if (disarmed !== null) yield* Ref.update(input.events, (events) => [...events, disarmed]);
+    const thread = disarmed?.payload ?? input.projection.thread;
     const queuedRuns = runs.filter((run) => run.status === "queued");
     const queuedMessages =
       queuedRuns.length === 0
@@ -21497,7 +21511,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               return { events: yield* Ref.get(stopEvents), effects: yield* Ref.get(stopEffects) };
             }
           }
-          return yield* mapDispatchError(command)(
+          // A cancelled queue never counts as a started run. The previous failure
+          // still qualifies for automatic resume unless Stop records the opt-out.
+          const disarmed = stopOnly
+            ? yield* disarmLimitRecovery({ command: deletion, projection, now })
+            : null;
+          const plan = yield* mapDispatchError(command)(
             planThreadDeletion({
               command: deletion,
               projection,
@@ -21513,6 +21532,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               idAllocator,
             }),
           );
+          return disarmed === null ? plan : { ...plan, events: [disarmed, ...plan.events] };
         });
         // Checked under the thread lock: a message sent since the client looked keeps the thread.
         if (command.onlyIfUnused === true) {

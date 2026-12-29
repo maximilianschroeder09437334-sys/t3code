@@ -86,6 +86,7 @@ import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ProviderTurnStartServiceTestkit from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
@@ -7526,6 +7527,107 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
         "cancelled",
       );
     }),
+  );
+
+  it.effect.each(["thread", "global", "living owner"] as const)(
+    "deletion respects ownership at a queued worker's usage reset: %s",
+    (mode) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const { predecessor, successor, child } = yield* setup(`del-queue-${mode}`);
+        assert.isTrue((yield* takeover(predecessor, successor)).ok);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`queue-after-limit-${mode}`),
+          threadId: child,
+          messageId: MessageId.make(`queue-after-limit-${mode}`),
+          text: "Next check",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        } as never);
+        const before = yield* orchestrator.getThreadProjection(child);
+        const run = before.runs[0]!;
+        assert.equal(before.runs[1]?.status, "queued");
+        const now = yield* DateTime.now;
+        const resetAt = DateTime.formatIso(DateTime.add(now, { minutes: 1 }));
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make(`limit-failure-${mode}`),
+              type: "run.updated",
+              threadId: child,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: "failed", completedAt: now },
+            },
+            {
+              id: EventId.make(`limit-error-${mode}`),
+              type: "turn-item.updated",
+              threadId: child,
+              runId: run.id,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make(`limit-error-${mode}`),
+                type: "error",
+                threadId: child,
+                runId: run.id,
+                nodeId: run.rootNodeId,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 2,
+                status: "failed",
+                title: "Usage limit reached",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                failure: {
+                  class: "usage_limit",
+                  message: "Limit reached",
+                  code: "usageLimitExceeded",
+                  retryable: null,
+                  resetAt,
+                },
+              },
+            },
+          ],
+        });
+        if (mode !== "global") {
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`limit-arm-${mode}`),
+                type: "thread.metadata-updated",
+                threadId: child,
+                occurredAt: now,
+                payload: {
+                  ...(yield* thread(child)),
+                  limitRecovery: { runId: run.id, resetAt, autoResume: true },
+                },
+              },
+            ],
+          });
+        }
+        yield* deleteThread(mode === "living owner" ? predecessor : successor);
+        const after = yield* orchestrator.getThreadProjection(child);
+        assert.isNull(after.thread.deletedAt);
+        assert.equal(after.runs[0]?.status, "failed");
+        if (mode === "living owner") {
+          assert.isTrue(after.thread.limitRecovery?.autoResume);
+          assert.equal(after.runs[1]?.status, "queued");
+          return;
+        }
+        assert.equal(after.runs[1]?.status, "cancelled");
+        const shell = ProjectionStore.threadShellFromProjection(after);
+        assert.equal(shell.lastErrorClass, "usage_limit");
+        assert.isNull(limitRecoveryCommand(shell, true, Date.parse(resetAt)));
+        assert.isFalse(after.thread.limitRecovery?.autoResume);
+      }),
   );
 
   it.effect("deleting the owner between runs stops a moved worker and its pending child", () =>
