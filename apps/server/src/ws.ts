@@ -3226,19 +3226,31 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
       },
     );
     return OrchestrationReadWsRpcGroup.of({
-      [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input) =>
-        readOmittableShellRows(
+      [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: Effect.fnUntraced(function* (input) {
+        const message = "Failed to load the thread family";
+        const family = yield* readOmittableShellRows(
           input.predecessorsOnly === true
             ? { location: "active", predecessorsOf: input.threadId }
             : { location: "active", familyOf: input.threadId },
-          "Failed to load the thread family",
-        ).pipe(
-          Effect.map((family) => ({
-            ...family,
-            ...(input.compactShell === true ? { compactShell: true as const } : {}),
-            ...(input.compactIds === true ? { idTable: true as const } : {}),
-          })),
-        ),
+          message,
+        );
+        const deletedWithThreadIds =
+          input.deleting === true
+            ? yield* threadManagement
+                .listDeletionCascadeIds(input.threadId)
+                .pipe(
+                  Effect.mapError(
+                    (cause) => new OrchestrationV2GetShellSnapshotError({ message, cause }),
+                  ),
+                )
+            : undefined;
+        return {
+          ...family,
+          ...(deletedWithThreadIds === undefined ? {} : { deletedWithThreadIds }),
+          ...(input.compactShell === true ? { compactShell: true as const } : {}),
+          ...(input.compactIds === true ? { idTable: true as const } : {}),
+        };
+      }),
       [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) => {
         const pruneOffWindowMessages = input.acceptPrunedOffWindowMessages === true;
         const omitCheckpointFiles = input.omitCheckpointFiles === true;

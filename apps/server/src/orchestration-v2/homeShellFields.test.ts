@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import * as DateTime from "effect/DateTime";
 
 import { deriveHomeShellFields, type HomeShellInput } from "./homeShellFields.ts";
 
@@ -6,7 +7,6 @@ const input = (overrides: Partial<HomeShellInput> = {}): HomeShellInput => ({
   reportTexts: [],
   pendingRuntimeRequest: null,
   pendingRequestAskText: null,
-  guestRequestAskText: null,
   pendingGuestMessageCount: 0,
   hasActivityRun: true,
   blockedOnThreadWait: false,
@@ -65,6 +65,27 @@ describe("deriveHomeShellFields homeAskKey", () => {
     ).not.toBe(a.homeAskKey);
   });
 
+  it("compares the guest and the survey with report completion before choosing the card", () => {
+    const ask = (submittedAt: string) =>
+      deriveHomeShellFields(
+        input({
+          reportTexts: [report("Review")],
+          reportRunId: "run",
+          reportCompletedAt: DateTime.makeUnsafe(100),
+          pendingRuntimeRequest: {
+            id: "old",
+            kind: "user_input",
+            createdAt: DateTime.makeUnsafe(10),
+          } as never,
+          pendingRequestAskText: "Earlier survey",
+          pendingGuests: [{ id: "guest", text: "Later message", submittedAt }],
+          pendingGuestMessageCount: 1,
+        }),
+      );
+    expect(ask("1970-01-01T00:00:00.090Z").homeAskText).toBe("Review");
+    expect(ask("1970-01-01T00:00:00.110Z").homeAskText).toBe("Later message");
+  });
+
   it("keys open questions by request id and guest asks by count, so a new one is unread", () => {
     const key = (overrides: Partial<HomeShellInput>) =>
       deriveHomeShellFields(input({ reportRunId: "run-1", ...overrides })).homeAskKey;
@@ -75,9 +96,10 @@ describe("deriveHomeShellFields homeAskKey", () => {
     );
     expect(key({ pendingGuestMessageCount: 1 })).toMatch(/^guest-1:/u);
     expect(key({ pendingGuestMessageCount: 2 })).not.toBe(key({ pendingGuestMessageCount: 1 }));
-    // A report step next to an open question still goes live again with the next question.
-    const withReport = { reportTexts: [report("review A")], pendingRuntimeRequest: question("q") };
-    expect(key(withReport)).toMatch(/^request-q:/u);
+    const reportTexts = [report("review A")];
+    const withReport = key({ reportTexts, pendingRuntimeRequest: question("q") });
+    expect(withReport).toBe(key({ reportTexts }));
+    expect(withReport).not.toBe(key({ pendingRuntimeRequest: question("q") }));
     expect(deriveHomeShellFields(input()).homeAskKey).toBeNull();
   });
 });

@@ -36,6 +36,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -126,6 +127,7 @@ import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   type OrchestrationV2Run,
+  type OrchestrationV2SecretRequestStatus,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
   OrchestrationV2DispatchCommandError,
@@ -3644,6 +3646,153 @@ const writeHtmlRenderRun = Effect.fn("test.writeHtmlRenderRun")(function* (input
 });
 
 it.layer(Layer.fresh(layerTest))("hook continuations", (it) => {
+  const cards = [
+    ["declined", false],
+    ["cancelled", false],
+    ["pending", false],
+    ["saved", true],
+    ["none", true],
+    ["older-declined", true],
+  ] as const;
+  it.effect.each(
+    (["correction", "staged"] as const).flatMap((path) =>
+      cards.map(([card, admits]) => [path, card, admits] as const),
+    ),
+  )("hook secret card: %s with %s", ([path, card, admits]) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make(`hook-card-${path}-${card}`);
+      const projectId = ProjectId.make(`${threadId}-project`);
+      const workspace = "/tmp/hook-workspace";
+      yield* seedProject({
+        projectId,
+        title: "Hook secret card",
+        workspaceRoot: process.cwd(),
+        defaultModelSelection: modelSelection,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}-create`),
+        threadId,
+        projectId,
+        title: "Hook secret card",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: path === "staged" ? workspace : null,
+      });
+      const runTurn = Effect.fnUntraced(function* (
+        turn: "older" | "source",
+        status: OrchestrationV2SecretRequestStatus | "none",
+      ) {
+        const key = `${threadId}-${turn}`;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(key),
+          threadId,
+          messageId: MessageId.make(key),
+          text: "Write the report.",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+        if (status !== "none") {
+          const record = (secretStatus: OrchestrationV2SecretRequestStatus) =>
+            orchestrator.dispatch({
+              type: "secret_request.record",
+              commandId: CommandId.make(`${key}-${secretStatus}`),
+              threadId,
+              runId: run.id,
+              nodeId: run.rootNodeId!,
+              turnItemId: TurnItemId.make(`${key}-card`),
+              label: "Test credential",
+              reason: "Read the report.",
+              secretStatus,
+            });
+          yield* record("pending");
+          if (status !== "pending") yield* record(status);
+        }
+        const now = yield* DateTime.now;
+        const blocked = turn === "source" && path === "correction";
+        yield* eventSink.commitCommand({
+          commandId: CommandId.make(`${key}-finish`),
+          threadId,
+          commandType: "provider-runtime.reconcile",
+          acceptedAt: now,
+          events: [
+            {
+              id: EventId.make(`${key}-run`),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: blocked ? "failed" : "completed", completedAt: now },
+            },
+            ...(blocked
+              ? [
+                  {
+                    id: EventId.make(`${key}-failure`),
+                    type: "turn-item.updated" as const,
+                    threadId,
+                    runId: run.id,
+                    nodeId: run.rootNodeId!,
+                    providerInstanceId: run.providerInstanceId,
+                    occurredAt: now,
+                    payload: makeProviderFailureTurnItem({
+                      driver,
+                      threadId,
+                      runId: run.id,
+                      nodeId: run.rootNodeId,
+                      providerThreadId: ProviderThreadId.make(`${key}-thread`),
+                      providerTurnId: ProviderTurnId.make(`${key}-turn`),
+                      itemOrdinal: 100,
+                      failure: {
+                        code: "hook_blocked",
+                        class: "unknown",
+                        message: "Add the missing heading.",
+                        retryable: false,
+                      },
+                      occurredAt: now,
+                    }),
+                  },
+                ]
+              : []),
+          ],
+          effects: [],
+        });
+        return run;
+      });
+      if (card === "older-declined") yield* runTurn("older", "declined");
+      const source = yield* runTurn("source", card === "older-declined" ? "none" : card);
+      const before = (yield* orchestrator.getThreadProjection(threadId)).runs.length;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "server",
+        commandId: CommandId.make(`${threadId}-auto`),
+        threadId,
+        messageId: MessageId.make(`${threadId}-auto`),
+        text: "Continue the report.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        hookContinuationOfRunId: source.id,
+        ...(path === "staged" ? { hookStageWorkspaceRoot: workspace } : {}),
+      });
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(runs, before + (admits ? 1 : 0));
+      if (admits) assert.equal(runs.at(-1)?.hookContinuationOfRunId, source.id);
+    }),
+  );
+
   it.effect("admits a hook continuation once and rejects stale replay after newer work", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -5586,6 +5735,110 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
       return { send, runFor, end, startedRunIds, releasedAfter, awaitHeld };
     });
+
+  it.effect.each(["completed", "cancelled"] as const)(
+    "checks Stop before a context rollover starts another run (request: %s)",
+    (status) => {
+      const reactions = Quiescence.makeController();
+      return Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make(`rollover-stop-${status}`);
+        const { now, availability } = yield* configureGuardedHandoffOwners(
+          threadId,
+          process.cwd(),
+          modelSelection,
+        );
+        availability.completeAppOwnedCoverage = true;
+        const thread = yield* queueTestThread(threadId);
+        yield* thread.send("work", "user", true);
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        const run = before.runs[0]!;
+        const provider = {
+          ...before.providerThreads[0]!,
+          status: "idle" as const,
+          nativeThreadRef: { driver, nativeId: threadId, strength: "strong" as const },
+        };
+        const common = { threadId, runId: run.id, occurredAt: now };
+        const item = {
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          providerThreadId: provider.id,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        };
+        yield* sink.write({
+          events: [
+            {
+              ...common,
+              id: EventId.make(`${threadId}:provider`),
+              type: "provider-thread.updated",
+              payload: provider,
+            },
+            {
+              ...common,
+              id: EventId.make(`${threadId}:attempt`),
+              type: "run-attempt.updated",
+              payload: { ...before.attempts[0]!, status: "completed", completedAt: now },
+            },
+            ...before.nodes.map((node) => ({
+              ...common,
+              id: EventId.make(`end-${node.id}`),
+              type: "node.updated" as const,
+              payload: { ...node, status: "completed" as const, completedAt: now },
+            })),
+            {
+              ...common,
+              id: EventId.make(`${threadId}:cap`),
+              type: "turn-item.updated",
+              payload: {
+                ...item,
+                id: contextRolloverNoticeId(provider, 250_000)!,
+                ordinal: 2,
+                type: "system_notice",
+                title: "Context cap",
+                message: "250,000",
+                level: "warning",
+                status: "completed",
+              },
+            },
+            {
+              ...common,
+              id: EventId.make(`${threadId}:stop`),
+              type: "turn-item.updated",
+              payload: {
+                ...item,
+                id: TurnItemId.make(`${threadId}:stop`),
+                ordinal: 3,
+                type: "run_interrupt_request",
+                title: "Interrupt requested",
+                message: "Stop",
+                status,
+              },
+            },
+          ],
+        });
+        yield* thread.end("work", "completed");
+        yield* TestClock.adjust(0);
+        yield* reactions.awaitIdle;
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(after.runs, status === "cancelled" ? 2 : 1);
+        assert.equal(
+          after.turnItems.some((entry) => entry.id === contextRolloverFollowupId(provider)),
+          status === "cancelled",
+        );
+      }).pipe(
+        Effect.provide(Layer.fresh(layerTransferTest)),
+        Effect.provideService(Quiescence.Quiescence, reactions.tracker),
+        Effect.scoped,
+      );
+    },
+  );
 
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {

@@ -3,6 +3,7 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -13,6 +14,42 @@ export interface ThreadDeletionPlan {
   readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
   readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
 }
+
+/** An undeleted subagent or side chat, its creator and its current owner. */
+export interface LiveNestedThread {
+  readonly threadId: ThreadId;
+  readonly parentThreadId: ThreadId;
+  readonly ownerThreadId: ThreadId;
+  readonly parentDeleted: boolean;
+  readonly ownerDeleted: boolean;
+}
+
+/**
+ * The nested threads that go with `roots`, parents first. A subagent a takeover moved goes with the
+ * last of its two threads: one of them is deleted here and the other here or before. While either
+ * lives it stays, so deleting a replaced thread never ends work its successor waits for.
+ */
+export const deletionCascadeIds = (
+  roots: ReadonlyArray<ThreadId>,
+  nested: ReadonlyArray<LiveNestedThread>,
+): ReadonlyArray<ThreadId> => {
+  const deleting = new Set(roots);
+  const rootCount = deleting.size;
+  // A Set also visits what is added while it is walked.
+  for (const _ of deleting) {
+    for (const child of nested) {
+      const parentGoes = deleting.has(child.parentThreadId);
+      const ownerGoes = deleting.has(child.ownerThreadId);
+      if (
+        (parentGoes || ownerGoes) &&
+        (parentGoes || child.parentDeleted) &&
+        (ownerGoes || child.ownerDeleted)
+      )
+        deleting.add(child.threadId);
+    }
+  }
+  return [...deleting].slice(rootCount);
+};
 
 export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")(function* (input: {
   readonly command: Extract<OrchestrationV2Command, { readonly type: "thread.delete" }>;
@@ -29,6 +66,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     | "providerThreads"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
+  readonly stopOnly?: boolean;
   readonly now: DateTime.Utc;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
 }): Effect.fn.Return<ThreadDeletionPlan, IdAllocator.IdAllocatorV2Error> {
@@ -61,22 +99,25 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     }
   });
 
-  yield* emitEvent({
-    type: "thread.deleted",
-    threadId: command.threadId,
-    providerInstanceId: projection.thread.providerInstanceId,
-    occurredAt: now,
-    payload: {
-      ...projection.thread,
-      deletedAt: projection.thread.deletedAt ?? now,
-      titleRegeneration: null,
-      updatedAt: now,
-    },
-  });
-
   const activeRuns = projection.runs.filter((run) =>
     ["preparing", "queued", "starting", "running", "waiting"].includes(run.status),
   );
+  if (input.stopOnly && activeRuns.length === 0) return { events, effects };
+  const reason = input.stopOnly ? "Subagent owner stopped or deleted." : "Thread deleted.";
+  if (!input.stopOnly) {
+    yield* emitEvent({
+      type: "thread.deleted",
+      threadId: command.threadId,
+      providerInstanceId: projection.thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...projection.thread,
+        deletedAt: projection.thread.deletedAt ?? now,
+        titleRegeneration: null,
+        updatedAt: now,
+      },
+    });
+  }
   const activeRunById = new Map(activeRuns.map((run) => [run.id, run]));
   for (const run of activeRuns) {
     yield* emitEvent({
@@ -170,7 +211,10 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       payload: {
         ...request,
         status: "cancelled",
-        responseCapability: { type: "not_resumable", reason: "The thread was deleted." },
+        responseCapability: {
+          type: "not_resumable",
+          reason: input.stopOnly ? reason : "The thread was deleted.",
+        },
         resolvedAt: now,
       },
     });
@@ -188,8 +232,19 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     if (parentRun === undefined) continue;
     const cohort = parentRun.delegatedCompletion;
     const tasks = current.subagents.filter(
-      (task) => task.origin === "app_owned" && task.runId === parentRunId,
+      (task) =>
+        task.origin === "app_owned" &&
+        task.runId === parentRunId &&
+        task.completionDelivery?.state !== "acknowledged" &&
+        task.completionDelivery?.state !== "delivered" &&
+        task.completionDelivery?.state !== "disposed",
     );
+    // An earlier turn can still wake the stopped thread when its child finishes.
+    // Leave ended turns with no outstanding delivery alone.
+    if (input.stopOnly && !activeRunById.has(parentRunId)) {
+      if (cohort !== undefined && cohort.disposition !== "open") continue;
+      if (tasks.length === 0 && cohort?.delivery == null) continue;
+    }
     yield* emitEvent({
       type: "run.updated",
       threadId: parentRun.threadId,
@@ -207,13 +262,6 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       },
     });
     for (const task of tasks) {
-      if (
-        task.completionDelivery?.state === "acknowledged" ||
-        task.completionDelivery?.state === "delivered" ||
-        task.completionDelivery?.state === "disposed"
-      ) {
-        continue;
-      }
       yield* emitEvent({
         type: "subagent.updated",
         threadId: parentRun.threadId,
@@ -243,7 +291,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       payload: {
         providerSessionId: session.id,
         detachedAt: now,
-        reason: "Thread deleted.",
+        reason,
       },
     });
     effects.push({
@@ -253,11 +301,12 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       request: {
         type: "provider-session.detach",
         providerSessionId: session.id,
-        detail: "Thread deleted.",
+        detail: reason,
         revokeMcpCredential: true,
       },
     });
   }
+  if (input.stopOnly) return { events, effects };
   effects.push({
     id: `effect:${command.commandId}:scheduled-tasks.cleanup`,
     commandId: command.commandId,

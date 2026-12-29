@@ -146,7 +146,8 @@ export function Host() {
         closesOnBack={options?.cancelable ?? cancelAction !== undefined}
         closesOnOutsideTap={options?.cancelable ?? false}
         onAlertAction={(action) => {
-          dismiss(presented.id);
+          // A second tap can arrive before the native dialog closes.
+          if (!dismiss(presented.id)) return;
           action.onPress?.();
         }}
         onCancel={() => {

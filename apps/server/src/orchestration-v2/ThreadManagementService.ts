@@ -83,10 +83,8 @@ import {
   delegatedTaskProgress,
   delegatedTaskReportRuns,
 } from "@t3tools/provider-core/server/subagentProjection";
-import {
-  derivePendingBackgroundWork,
-  turnItemUpdateCanEndBackgroundWork,
-} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { childNeedsStop } from "./ChildStop.ts";
 import { latestUnheldRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -223,6 +221,7 @@ export type ThreadManagementTerminalRunStatus = Extract<
 >;
 
 export interface ThreadManagementSendInput {
+  readonly autoWaitReportRunId?: RunId;
   /** Internal timer delivery must stay bound to the run that owned the work. */
   readonly expectedRunId?: RunId;
   /** Internal idle recovery uses the orchestrator's atomic Stop/queue/source guard. */
@@ -612,6 +611,7 @@ export interface ThreadManagementServiceShape {
   readonly getThreadShell: Orchestrator.OrchestratorV2["Service"]["getThreadShell"];
   readonly listAppOwnedChildThreadIds: Orchestrator.OrchestratorV2["Service"]["listAppOwnedChildThreadIds"];
   readonly findAppOwnedTaskThreadId: Orchestrator.OrchestratorV2["Service"]["findAppOwnedTaskThreadId"];
+  readonly listDeletionCascadeIds: Orchestrator.OrchestratorV2["Service"]["listDeletionCascadeIds"];
   readonly getThreadLinkMetadata: Orchestrator.OrchestratorV2["Service"]["getThreadLinkMetadata"];
   readonly getThreadTitles: Orchestrator.OrchestratorV2["Service"]["getThreadTitles"];
   /** Omit `projectId` to list every project's threads. Side chats and workflow steps are never listed. */
@@ -1363,6 +1363,9 @@ const make = Effect.gen(function* () {
             : input.commandId,
         threadId: input.threadId,
         messageId: input.messageId,
+        ...(input.autoWaitReportRunId === undefined
+          ? {}
+          : { autoWaitReportRunId: input.autoWaitReportRunId }),
         ...(input.hookContinuationOfRunId === undefined
           ? {}
           : { hookContinuationOfRunId: input.hookContinuationOfRunId }),
@@ -3020,58 +3023,6 @@ const make = Effect.gen(function* () {
     return { matched, unmatched: input.taskIds.filter((taskId) => !matchedIds.has(taskId)) };
   });
 
-  // Mirrors what Orchestrator's thread.stop would change; a clause missing here leaves that work running.
-  const childNeedsStop = (
-    child: ProjectionRecords<"runs" | "providerThreads" | "turnItems" | "subagents">,
-  ): boolean => {
-    if (child.thread.deletedAt !== null) return false;
-    const latestRun = child.runs.findLast((run) => run.status !== "queued");
-    const hasStoppableRun = child.runs.some(
-      (run) =>
-        run.status === "preparing" ||
-        run.status === "starting" ||
-        run.status === "running" ||
-        run.status === "queued" ||
-        run.delegatedCompletion?.delivery != null,
-    );
-    const hasPendingRecovery =
-      latestRun !== undefined &&
-      (latestRun.status === "cancelled" ||
-        (latestRun.status === "failed" &&
-          (latestRun.restartContinuationOfRunId !== undefined ||
-            child.thread.limitRecovery?.runId !== latestRun.id ||
-            child.thread.limitRecovery.autoResume !== false)));
-    const hasPendingSubagent = child.subagents.some(
-      (task) =>
-        (task.origin === "provider_native" &&
-          task.runId !== null &&
-          isOrchestrationV2WorkActive(task.status)) ||
-        (task.origin === "app_owned" &&
-          (isOrchestrationV2WorkActive(task.status) ||
-            (task.runId !== null &&
-              task.completionDelivery?.state !== "acknowledged" &&
-              task.completionDelivery?.state !== "delivered" &&
-              task.completionDelivery?.state !== "disposed"))),
-    );
-    return (
-      hasStoppableRun ||
-      hasPendingRecovery ||
-      child.thread.limitRecovery?.autoResume === true ||
-      (child.thread.pullRequests ?? []).some((link) => link.watch !== undefined) ||
-      derivePendingBackgroundWork({
-        latestRun,
-        providerThreads: child.providerThreads,
-        turnItems: child.turnItems,
-        activeProviderThreadId: child.thread.activeProviderThreadId,
-        runs: child.runs,
-      }).length > 0 ||
-      child.turnItems.some(
-        (item) => item.type === "link_request" && item.linkStatus === "pending",
-      ) ||
-      hasPendingSubagent
-    );
-  };
-
   type StopDelegatedTasksInput = Parameters<ThreadManagementServiceShape["stopDelegatedTasks"]>[0];
   type StopDelegatedTasksError = Effect.Error<
     ReturnType<ThreadManagementServiceShape["stopDelegatedTasks"]>
@@ -3112,6 +3063,8 @@ const make = Effect.gen(function* () {
     const stoppedChildThreadIds = new Set<ThreadId>();
     for (const task of subagents) {
       if (task.origin !== "app_owned") continue;
+      // Its subagent works for the thread that took over, which stops it.
+      if (task.transferredTo !== undefined) continue;
       if (task.childThreadId === null) {
         // A task in a linked environment ends here; its follower then stops it there.
         // One with its result keeps it, but its thread there may run follow-up work.
@@ -3345,6 +3298,7 @@ const make = Effect.gen(function* () {
     readShellSnapshot: orchestrator.readShellSnapshot,
     getThreadShell: orchestrator.getThreadShell,
     findAppOwnedTaskThreadId: orchestrator.findAppOwnedTaskThreadId,
+    listDeletionCascadeIds: orchestrator.listDeletionCascadeIds,
     listAppOwnedChildThreadIds: Effect.fn("ThreadManagementService.listAppOwnedChildThreadIds")(
       function (threadId) {
         return ensureProjectionTranscript(threadId).pipe(

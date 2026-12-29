@@ -139,12 +139,19 @@ export function formatHistoryDateTime(
   if (!Number.isFinite(nowMs)) {
     return `${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", ...zone }).format(date)}, ${clock}`;
   }
-  const day = (value: number) => new Intl.DateTimeFormat("en-CA", zone).format(new Date(value));
-  const dayOf = day(ms);
-  if (dayOf === day(nowMs)) return resolve(msg`Today ${{ clock }}`);
-  if (dayOf === day(nowMs - DAY_MS)) return resolve(msg`Yesterday ${{ clock }}`);
-  if (dayOf === day(nowMs + DAY_MS)) return resolve(msg`Tomorrow ${{ clock }}`);
-  if (Math.abs(nowMs - ms) < 6 * DAY_MS) {
+  // Local calendar days can have 23 or 25 hours across a clock change.
+  const calendar = new Intl.DateTimeFormat("en-US", zone);
+  const day = (value: number) => {
+    const parts = new Map(
+      calendar.formatToParts(value).map((part) => [part.type, Number(part.value)]),
+    );
+    return Date.UTC(parts.get("year")!, parts.get("month")! - 1, parts.get("day")!);
+  };
+  const daysApart = (day(ms) - day(nowMs)) / DAY_MS;
+  if (daysApart === 0) return resolve(msg`Today ${{ clock }}`);
+  if (daysApart === -1) return resolve(msg`Yesterday ${{ clock }}`);
+  if (daysApart === 1) return resolve(msg`Tomorrow ${{ clock }}`);
+  if (Math.abs(daysApart) < 6) {
     const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", ...zone }).format(date);
     return `${weekday} ${clock}`;
   }

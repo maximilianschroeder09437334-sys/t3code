@@ -1,4 +1,13 @@
 import {
+  CommandId,
+  type ProviderSessionId,
+  type ProviderThreadId,
+  type ProviderTurnId,
+  type RunAttemptId,
+  type ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -7,6 +16,30 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
+
+export const installationNoticeId = (attemptId: RunAttemptId) =>
+  TurnItemId.make(`turn-item:staged-install:${attemptId}`);
+
+// Stop and finalization can both enqueue this interrupt. The outbox keeps one per attempt.
+export function installationInterrupt({
+  attemptId,
+  threadId,
+  ...target
+}: {
+  readonly attemptId: RunAttemptId;
+  readonly threadId: ThreadId;
+  readonly providerSessionId: ProviderSessionId;
+  readonly providerThreadId: ProviderThreadId;
+  readonly providerTurnId: ProviderTurnId;
+}): PendingOrchestrationEffectV2 {
+  return {
+    id: `effect:install-interrupt:${attemptId}`,
+    commandId: CommandId.make(`command:install-interrupt:${attemptId}`),
+    threadId,
+    request: { type: "provider-turn.interrupt", ...target },
+  };
+}
 
 export function makeInterruptResultTurnItem(input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];

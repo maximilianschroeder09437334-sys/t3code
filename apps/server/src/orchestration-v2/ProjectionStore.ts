@@ -1,3 +1,4 @@
+import type { LiveNestedThread } from "./ThreadDeletion.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -135,7 +136,7 @@ import {
 import { isHomeReportCurrent } from "@t3tools/shared/homeNextStep";
 import {
   deriveHomeShellFields,
-  guestRequestAskTextOf,
+  pendingGuestsOf,
   homeShellFieldsOf,
   type HomeShellFields,
 } from "./homeShellFields.ts";
@@ -1042,13 +1043,14 @@ export interface ProjectionStoreV2Shape {
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
-  /** Undeleted subagents and side chats in the thread's root family, archived or not, with their parent. */
+  /**
+   * Undeleted subagents and side chats in the thread's root family, archived or not, with the
+   * thread that created them and the one that owns them now (the same unless a takeover moved them).
+   * Families holding a subagent that moved to a thread of a listed family are listed too.
+   */
   readonly listLiveNestedThreads: (
     threadId: ThreadId,
-  ) => Effect.Effect<
-    ReadonlyArray<{ readonly threadId: ThreadId; readonly parentThreadId: ThreadId }>,
-    ProjectionStoreV2Error
-  >;
+  ) => Effect.Effect<ReadonlyArray<LiveNestedThread>, ProjectionStoreV2Error>;
   readonly hasPendingDelegatedCompletion: (
     childThreadId: ThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
@@ -2003,6 +2005,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "latestRunId"
     | "hasActionableProposedPlan"
     | "runningSubagentCount"
+    | "ownerThreadId"
   >;
 
 type ShellThreadRow = {
@@ -2774,14 +2777,15 @@ export function threadShellFromProjection(
         null)
       : null;
   const runlessWorkStatus = runlessWorkActivityStatus(runlessWork?.status ?? null);
+  const pendingRequests = projection.runtimeRequests.filter(
+    (request) => request.status === "pending",
+  );
   let pendingRuntimeRequest = pendingRuntimeRequestSummary(
-    projection.runtimeRequests
-      .filter((request) => request.status === "pending")
-      .toSorted(
-        (left, right) =>
-          Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
-          DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
-      )[0] ?? null,
+    pendingRequests.toSorted(
+      (left, right) =>
+        Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
+        DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
+    )[0] ?? null,
   );
 
   const userMessages = projection.messages
@@ -2865,7 +2869,6 @@ export function threadShellFromProjection(
       : pendingRequestItem?.type === "approval_request"
         ? (pendingRequestItem.prompt ?? pendingRequestItem.reason)
         : null;
-  const guestRequestAskText = guestRequestAskTextOf(projection.thread.guestShare);
   let notificationRun = latestRun;
   for (
     let depth = 0;
@@ -2932,9 +2935,11 @@ export function threadShellFromProjection(
     contextTokens: homeUsage?.usedTokens ?? null,
     reportTexts: homeReportTexts,
     reportRunId: latestRun?.id ?? null,
+    pendingRequestIds: pendingRequests.map((request) => request.id),
     pendingRuntimeRequest,
     pendingRequestAskText,
-    guestRequestAskText,
+    pendingGuests: pendingGuestsOf(projection.thread.guestShare),
+    reportCompletedAt: latestRun?.completedAt ?? null,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     hasActivityRun: activityRun !== null,
     blockedOnThreadWait,
@@ -3314,7 +3319,11 @@ type ShellWaitSessionRow = {
 type ShellWaitRows = {
   readonly reportRows: ReadonlyArray<PayloadRow & { readonly run_id: string }>;
   /** Question or approval cards of pending runtime requests, by the request they belong to. */
-  readonly requestCardRows: ReadonlyArray<PayloadRow & { readonly runtime_request_id: string }>;
+  readonly requestCardRows: ReadonlyArray<{
+    readonly thread_id: string;
+    readonly runtime_request_id: string;
+    readonly payload_json: string | null;
+  }>;
   readonly sessionRows: ReadonlyArray<ShellWaitSessionRow>;
   readonly planRows: ReadonlyArray<PayloadRow & { readonly thread_id: string }>;
   readonly usageRows: ReadonlyArray<{
@@ -3330,6 +3339,7 @@ type ShellWaitInputs = {
   readonly reportTextsByRunId: ReadonlyMap<string, ReadonlyArray<string>>;
   /** Question or approval prompt of each pending runtime request, untrimmed. */
   readonly requestAskTextById: ReadonlyMap<string, string>;
+  readonly pendingIdsByThread: ReadonlyMap<string, ReadonlySet<string>>;
   readonly sessionsByThreadId: ReadonlyMap<string, ReadonlyArray<ShellWaitSessionRow>>;
   /** Todo list and context tokens of threads with a running run, for Home's progress. */
   readonly progressByThreadId: ReadonlyMap<
@@ -3380,12 +3390,14 @@ function shellHomeFromRow(input: {
         ? (input.waitInputs.reportTextsByRunId.get(input.latestRunId) ?? [])
         : [],
     reportRunId: input.latestRunId,
+    pendingRequestIds: Array.from(input.waitInputs.pendingIdsByThread.get(input.thread.id) ?? []),
     pendingRuntimeRequest: input.pendingRuntimeRequest,
     pendingRequestAskText:
       input.pendingRuntimeRequest === null
         ? null
         : (input.waitInputs.requestAskTextById.get(input.pendingRuntimeRequest.id) ?? null),
-    guestRequestAskText: guestRequestAskTextOf(input.thread.guestShare),
+    pendingGuests: pendingGuestsOf(input.thread.guestShare),
+    reportCompletedAt: input.latestRunCompletedAt,
     pendingGuestMessageCount: pendingGuestMessageCount(input.thread.guestShare),
     hasActivityRun: input.hasActivityRun,
     blockedOnThreadWait: input.blockedOnThreadWait,
@@ -8272,11 +8284,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
                   )
                 )
-                -- A subagent of a settled, archived or deleted parent is abandoned work.
+                -- A subagent of a settled, archived or deleted parent is abandoned work. After a
+                -- takeover the parent is its current owner.
                 AND NOT EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_threads parent
                   WHERE json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
-                    AND parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
+                    AND parent.thread_id = COALESCE(
+                      json_extract(t.payload_json, '$.ownership.ownerThreadId'),
+                      json_extract(t.payload_json, '$.lineage.parentThreadId')
+                    )
                     AND (
                       json_extract(parent.payload_json, '$.settledOverride') = 'settled'
                       OR json_extract(parent.payload_json, '$.archivedAt') IS NOT NULL
@@ -11078,27 +11094,60 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           Effect.map((rows) => rows.map((row) => ThreadId.make(row.thread_id))),
           Effect.mapError(controlReadError(threadId)),
         );
-    // Subagents and side chats share their parent's root, so the root index bounds the read.
+    // Subagents and side chats share their parent's root, so the root index bounds the read. A
+    // takeover's owner can have another root, so moved subagents are scanned for once.
     const listLiveNestedThreads: ProjectionStoreV2Shape["listLiveNestedThreads"] = (threadId) =>
-      sql<{ readonly thread_id: string; readonly parent_thread_id: string }>`SELECT
-          t.thread_id,
-          json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id
-        FROM orchestration_v2_projection_threads t
-        WHERE CASE WHEN json_valid(t.payload_json)
-            THEN json_extract(t.payload_json, '$.lineage.rootThreadId') END = (
-            SELECT json_extract(member.payload_json, '$.lineage.rootThreadId')
-            FROM orchestration_v2_projection_threads member
-            WHERE member.thread_id = ${threadId}
-          )
-          AND t.deleted_at IS NULL
-          AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL
-          AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
-            OR json_extract(t.payload_json, '$.lineage.sideChat') = 1)
-        ORDER BY t.thread_id`.pipe(
+      sql<{
+        readonly thread_id: string;
+        readonly parent_thread_id: string;
+        readonly owner_thread_id: string;
+        readonly parent_deleted: number;
+        readonly owner_deleted: number;
+      }>`WITH RECURSIVE moved(owner_root, root) AS MATERIALIZED (
+          SELECT DISTINCT ${lineageRootOf("owner")}, ${lineageRootOf("child")}
+          FROM orchestration_v2_projection_threads child
+          JOIN orchestration_v2_projection_threads owner
+            ON owner.thread_id = CASE WHEN json_valid(child.payload_json)
+              THEN json_extract(child.payload_json, '$.ownership.ownerThreadId') END
+          WHERE child.deleted_at IS NULL
+        ),
+        families(root) AS (
+          SELECT ${lineageRootOf("member")}
+          FROM orchestration_v2_projection_threads member
+          WHERE member.thread_id = ${threadId}
+          UNION
+          SELECT moved.root FROM families JOIN moved ON moved.owner_root = families.root
+        ),
+        nested AS (
+          SELECT
+            t.thread_id,
+            json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
+            COALESCE(
+              json_extract(t.payload_json, '$.ownership.ownerThreadId'),
+              json_extract(t.payload_json, '$.lineage.parentThreadId')
+            ) AS owner_thread_id
+          FROM orchestration_v2_projection_threads t
+          WHERE ${lineageRootOf("t")} IN (SELECT root FROM families)
+            AND t.deleted_at IS NULL
+            AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL
+            AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+              OR json_extract(t.payload_json, '$.lineage.sideChat') = 1)
+        )
+        SELECT nested.*,
+          EXISTS (SELECT 1 FROM orchestration_v2_projection_threads parent
+            WHERE parent.thread_id = nested.parent_thread_id
+              AND parent.deleted_at IS NOT NULL) AS parent_deleted,
+          EXISTS (SELECT 1 FROM orchestration_v2_projection_threads owner
+            WHERE owner.thread_id = nested.owner_thread_id
+              AND owner.deleted_at IS NOT NULL) AS owner_deleted
+        FROM nested ORDER BY nested.thread_id`.pipe(
         Effect.map((rows) =>
           rows.map((row) => ({
             threadId: ThreadId.make(row.thread_id),
             parentThreadId: ThreadId.make(row.parent_thread_id),
+            ownerThreadId: ThreadId.make(row.owner_thread_id),
+            parentDeleted: row.parent_deleted === 1,
+            ownerDeleted: row.owner_deleted === 1,
           })),
         ),
         Effect.mapError(controlReadError(threadId)),
@@ -14713,10 +14762,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const requestCardRows =
         requestThreadIds.length === 0
           ? []
-          : yield* sql<PayloadRow & { readonly runtime_request_id: string }>`
-              SELECT request.runtime_request_id, item.payload_json
+          : yield* sql<ShellWaitRows["requestCardRows"][number]>`
+              SELECT request.thread_id, request.runtime_request_id, item.payload_json
               FROM orchestration_v2_projection_runtime_requests AS request
-              JOIN orchestration_v2_projection_turn_items AS item
+              LEFT JOIN orchestration_v2_projection_turn_items AS item
                 ON item.node_id = request.node_id
                 AND item.type IN ('user_input_request', 'approval_request')
               WHERE request.thread_id IN (SELECT value FROM json_each(${encodeIdList(requestThreadIds)}))
@@ -14801,8 +14850,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       }
       // Newest card first, like the in-memory shell's `requestId` match.
       const requestAskTextById = new Map<string, string>();
+      const pendingIdsByThread = new Map<string, Set<string>>();
       for (const row of rows.requestCardRows) {
-        if (requestAskTextById.has(row.runtime_request_id)) continue;
+        const ids = pendingIdsByThread.get(row.thread_id) ?? new Set<string>();
+        ids.add(row.runtime_request_id);
+        pendingIdsByThread.set(row.thread_id, ids);
+        if (row.payload_json === null || requestAskTextById.has(row.runtime_request_id)) continue;
         const item = yield* decodeTurnItemPayload(row.payload_json).pipe(
           Effect.orElseSucceed(() => null),
         );
@@ -14854,6 +14907,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return {
         reportTextsByRunId,
         requestAskTextById,
+        pendingIdsByThread,
         sessionsByThreadId,
         progressByThreadId,
       } satisfies ShellWaitInputs;
@@ -14985,10 +15039,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
         0
       )`;
+      // After a takeover the owner holds the result; the creating thread is usually settled by then.
       const subagentParentOpen = sql`json_extract(t.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
         AND EXISTS (
           SELECT 1 FROM orchestration_v2_projection_threads parent
-          WHERE parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
+          WHERE parent.thread_id = COALESCE(
+              json_extract(t.payload_json, '$.ownership.ownerThreadId'),
+              json_extract(t.payload_json, '$.lineage.parentThreadId')
+            )
             AND parent.deleted_at IS NULL
             AND json_extract(parent.payload_json, '$.archivedAt') IS NULL
             AND json_extract(parent.payload_json, '$.settledOverride') IS NOT 'settled'
@@ -15987,6 +16045,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               hasActionableProposedPlan: state.hasActionableProposedPlan,
               title: state.thread.title,
               lineage: state.thread.lineage,
+              ...(state.thread.ownership === undefined
+                ? {}
+                : { ownerThreadId: state.thread.ownership.ownerThreadId }),
               ...(state.thread.delegatedFrom == null
                 ? {}
                 : { delegatedFrom: state.thread.delegatedFrom }),

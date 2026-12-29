@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   HOOK_EVENT_COVERAGE,
@@ -19,10 +19,28 @@ import { hookCreateDraft } from "~/state/hooks";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import {
+  NumberField,
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+} from "../ui/number-field";
 import { Textarea } from "../ui/textarea";
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { HookFold } from "./HookFold";
+import { HOOK_EVENT_LABELS } from "./hookEventLabels";
 import { T, Var, useGT } from "gt-react";
+
+const COMPARISON_LABELS = {
+  equals: "equals",
+  "not-equals": "not equals",
+  includes: "includes",
+  exists: "exists",
+  "at-least": "at least",
+  "at-most": "at most",
+} satisfies Record<HookCondition["operator"], string>;
 
 type EditableCondition = HookCondition & { readonly uiId: string };
 type EditableRecipe = Omit<HookRecipe, "when" | "check"> & {
@@ -86,6 +104,7 @@ function Conditions({
           </div>
           <Select
             value={condition.operator}
+            items={COMPARISON_LABELS}
             onValueChange={(operator) => {
               if (operator !== null) update(index, { operator });
             }}
@@ -94,13 +113,11 @@ function Conditions({
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
-              {["equals", "not-equals", "includes", "exists", "at-least", "at-most"].map(
-                (value) => (
-                  <SelectItem key={value} value={value}>
-                    {value.replaceAll("-", " ")}
-                  </SelectItem>
-                ),
-              )}
+              {Object.entries(COMPARISON_LABELS).map(([value, text]) => (
+                <SelectItem key={value} value={value}>
+                  {text}
+                </SelectItem>
+              ))}
             </SelectPopup>
           </Select>
           <div className="min-w-24 flex-1">
@@ -141,6 +158,57 @@ function Conditions({
         </Button>
       </div>
     </fieldset>
+  );
+}
+
+function RepairLimitField({
+  label,
+  max,
+  step,
+  value,
+  onChange,
+}: {
+  readonly label: string;
+  readonly max: number;
+  readonly step: number;
+  readonly value: number;
+  readonly onChange: (value: number) => void;
+}) {
+  const gt = useGT();
+  const id = useId();
+  const [empty, setEmpty] = useState(false);
+  // Clearing the box passes through shorter numbers (300, 30, 3). An emptied box
+  // goes back to the number it had before the edit, never to a leftover digit.
+  const beforeEdit = useRef(value);
+  return (
+    <NumberField
+      id={id}
+      className="w-auto"
+      min={1}
+      max={max}
+      step={step}
+      smallStep={1}
+      value={empty ? null : value}
+      onValueChange={(next) => {
+        setEmpty(next === null);
+        onChange(next ?? beforeEdit.current);
+      }}
+      onValueCommitted={(next) => {
+        setEmpty(false);
+        if (next !== null) beforeEdit.current = next;
+      }}
+    >
+      <label htmlFor={id}>{label}</label>
+      <NumberFieldGroup className="w-36">
+        <NumberFieldDecrement aria-label={gt`Decrease ${{ label }}`} />
+        <NumberFieldInput
+          onFocus={() => {
+            beforeEdit.current = value;
+          }}
+        />
+        <NumberFieldIncrement aria-label={gt`Increase ${{ label }}`} />
+      </NumberFieldGroup>
+    </NumberField>
   );
 }
 
@@ -206,7 +274,8 @@ export function HookBuilder({
           <Button
             key={template.id}
             variant="outline"
-            size="sm"
+            size="sm-multiline"
+            className="max-w-full"
             onClick={() => {
               setRecipe(editableRecipe(template.recipe));
               setName(template.name);
@@ -226,6 +295,7 @@ export function HookBuilder({
         <T>Event</T>
         <Select
           value={recipe.event}
+          items={HOOK_EVENT_LABELS}
           onValueChange={(event) => {
             if (isHookEvent(event)) setRecipe({ ...recipe, event });
           }}
@@ -236,7 +306,7 @@ export function HookBuilder({
           <SelectPopup>
             {HookEvent.literals.map((event) => (
               <SelectItem key={event} value={event}>
-                {event.replaceAll("_", " ")}
+                {HOOK_EVENT_LABELS[event]}
               </SelectItem>
             ))}
           </SelectPopup>
@@ -251,10 +321,7 @@ export function HookBuilder({
       {recipe.event === "before_tool" ||
       recipe.event === "after_tool" ||
       recipe.event.startsWith("resource_") ? (
-        <details>
-          <summary className="cursor-pointer text-sm">
-            <T>Provider bridge setup and limits</T>
-          </summary>
+        <HookFold label={<T>Provider bridge setup and limits</T>}>
           <p className="mt-3 text-sm text-muted-foreground">
             <T>
               Codex must load and trust this exact bridge separately. Merge it with existing hooks;
@@ -265,7 +332,7 @@ export function HookBuilder({
           <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words text-xs">
             {JSON.stringify(codexHookBridgeConfig(), null, 2)}
           </pre>
-        </details>
+        </HookFold>
       ) : null}
       <label className="flex items-center justify-between gap-3 text-sm">
         <T>Expert JavaScript</T>
@@ -310,6 +377,11 @@ export function HookBuilder({
             <T>If a check fails</T>
             <Select
               value={recipe.onFailure}
+              items={{
+                block: gt`Block this action`,
+                warn: gt`Warn and continue`,
+                repair: gt`Repair and verify within limits`,
+              }}
               onValueChange={(onFailure) => {
                 if (onFailure !== null)
                   setRecipe({
@@ -367,36 +439,24 @@ export function HookBuilder({
                   }
                 />
               </label>
-              <label className="flex flex-col gap-2">
-                <T>Maximum attempts</T>
-                <Input
-                  type="number"
-                  min={1}
-                  max={2}
-                  value={recipe.repair.maxAttempts}
-                  onChange={(event) =>
-                    setRecipe({
-                      ...recipe,
-                      repair: { ...recipe.repair!, maxAttempts: Number(event.target.value) },
-                    })
-                  }
-                />
-              </label>
-              <label className="flex flex-col gap-2">
-                <T>Time limit in seconds</T>
-                <Input
-                  type="number"
-                  min={1}
-                  max={300}
-                  value={recipe.repair.deadlineSeconds}
-                  onChange={(event) =>
-                    setRecipe({
-                      ...recipe,
-                      repair: { ...recipe.repair!, deadlineSeconds: Number(event.target.value) },
-                    })
-                  }
-                />
-              </label>
+              <RepairLimitField
+                label={gt`Maximum attempts`}
+                max={2}
+                step={1}
+                value={recipe.repair.maxAttempts}
+                onChange={(maxAttempts) =>
+                  setRecipe({ ...recipe, repair: { ...recipe.repair!, maxAttempts } })
+                }
+              />
+              <RepairLimitField
+                label={gt`Time limit in seconds`}
+                max={300}
+                step={10}
+                value={recipe.repair.deadlineSeconds}
+                onChange={(deadlineSeconds) =>
+                  setRecipe({ ...recipe, repair: { ...recipe.repair!, deadlineSeconds } })
+                }
+              />
               {recipe.event === "thread_stalled" ? (
                 <label className="flex items-center justify-between gap-3">
                   <T>Resume idle unfinished work</T>
@@ -413,14 +473,11 @@ export function HookBuilder({
               </span>
             </div>
           ) : null}
-          <details>
-            <summary className="cursor-pointer text-sm">
-              <T>Review generated script</T>
-            </summary>
+          <HookFold label={<T>Review generated script</T>}>
             <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words text-xs">
               {generated}
             </pre>
-          </details>
+          </HookFold>
         </>
       )}
       {invalid !== null && !expert ? (

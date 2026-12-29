@@ -6,6 +6,8 @@ import type { ThreadToolOverrides, McpServerProjectOverrides } from "@t3tools/co
 import {
   EnvironmentId,
   EventId,
+  MessageId,
+  NodeId,
   ProjectId,
   ThreadId,
   type ProviderSessionId,
@@ -16,6 +18,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2Subagent,
   missingWorkspaceMessage,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -3581,6 +3584,210 @@ it.effect(
         });
         assert.equal(yield* archivesOfChild, 1);
         assert.equal(yield* archivesOfChild, 0);
+      }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000, unloads })), Effect.scoped);
+    }),
+);
+
+type MovedTaskRecord = Pick<OrchestrationV2Subagent, "completionDelivery">;
+
+/** A finished child whose thread a takeover moved from its creator to a new owner, idling. */
+const idleMovedChild = Effect.fn("idleMovedChild")(function* (input: {
+  readonly name: string;
+  /** Which task the child's last run reports to: a takeover rebinds only a live run. */
+  readonly runReportsTo: "creator" | "anchor";
+  /** Undefined once the old thread's content is gone. */
+  readonly creatorRecord: MovedTaskRecord | undefined;
+  readonly anchorRecord: MovedTaskRecord;
+}) {
+  const eventSink = yield* EventSink.EventSinkV2;
+  const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const now = yield* DateTime.now;
+  const creatorId = ThreadId.make(`thread-moved-${input.name}-creator`);
+  const ownerId = ThreadId.make(`thread-moved-${input.name}-owner`);
+  const childThreadId = ThreadId.make(`thread-moved-${input.name}-child`);
+  const childRunId = idAllocator.derive.run({ threadId: childThreadId, ordinal: 1 });
+  const taskId = NodeId.make(`task-moved-${input.name}`);
+  const anchorTaskId = NodeId.make(`anchor-moved-${input.name}`);
+  const transferId = `transfer-${input.name}`;
+  const providerSessionId = idAllocator.derive.providerSession({
+    providerInstanceId: modelSelection.instanceId,
+  });
+  const providerThread = makeProviderThread({
+    idAllocator,
+    threadId: childThreadId,
+    providerSessionId,
+    now,
+    nativeThreadId: `native-${input.name}`,
+  });
+  const writeTask = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    id: NodeId,
+    record: MovedTaskRecord & Pick<OrchestrationV2Subagent, "transferredTo">,
+  ) {
+    const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+    yield* eventSink.write({
+      events: [
+        {
+          id: yield* idAllocator.allocate.event({ threadId }),
+          type: "subagent.updated",
+          threadId,
+          nodeId: id,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: {
+            id,
+            threadId,
+            runId,
+            parentNodeId: idAllocator.derive.rootNode({ runId }),
+            origin: "app_owned",
+            createdBy: "agent",
+            driver: CODEX_DRIVER,
+            providerInstanceId: modelSelection.instanceId,
+            providerThreadId: providerThread.id,
+            childThreadId,
+            nativeTaskRef: null,
+            prompt: "Delegated work",
+            title: null,
+            model: null,
+            status: "completed",
+            result: "Done.",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            ...record,
+          },
+        },
+      ],
+    });
+  });
+  const childCreated = yield* makeThreadCreatedEvent({
+    idAllocator,
+    threadId: childThreadId,
+    now,
+    delegatedBy: creatorId,
+  });
+  yield* eventSink.write({
+    events: [
+      yield* makeThreadCreatedEvent({ idAllocator, threadId: creatorId, now }),
+      yield* makeThreadCreatedEvent({ idAllocator, threadId: ownerId, now }),
+      {
+        ...childCreated,
+        payload: {
+          ...childCreated.payload,
+          forkedFrom: { type: "node", nodeId: taskId },
+          ownership: { ownerThreadId: ownerId, transferId, anchorTaskId, at: now },
+        },
+      },
+      {
+        id: yield* idAllocator.allocate.event({ threadId: childThreadId }),
+        type: "run.created",
+        threadId: childThreadId,
+        runId: childRunId,
+        driver: CODEX_DRIVER,
+        providerInstanceId: modelSelection.instanceId,
+        occurredAt: now,
+        payload: {
+          id: childRunId,
+          threadId: childThreadId,
+          ordinal: 1,
+          providerInstanceId: modelSelection.instanceId,
+          modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make(`message-moved-${input.name}`),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "completed",
+          requestedAt: now,
+          startedAt: now,
+          completedAt: now,
+          checkpointId: null,
+          contextHandoffId: null,
+          ...(input.runReportsTo === "anchor" ? { delegatedTaskId: anchorTaskId } : {}),
+        },
+      },
+    ],
+  });
+  if (input.creatorRecord !== undefined) {
+    yield* writeTask(creatorId, taskId, {
+      ...input.creatorRecord,
+      transferredTo: { threadId: ownerId, taskId: anchorTaskId, transferId },
+    });
+  }
+  yield* writeTask(ownerId, anchorTaskId, input.anchorRecord);
+
+  const runtime = yield* manager.open({
+    threadId: childThreadId,
+    providerSessionId,
+    modelSelection,
+    runtimePolicy,
+  });
+  yield* runtime.resumeThread({ providerThread });
+  yield* manager.holdForTurnStart(
+    { providerSessionId, providerThreadId: providerThread.id, runOrdinal: 1 },
+    Effect.void,
+  );
+  return {
+    updateAnchor: (record: MovedTaskRecord) => writeTask(ownerId, anchorTaskId, record),
+  };
+});
+
+const taskDelivery = (
+  state: NonNullable<OrchestrationV2Subagent["completionDelivery"]>["state"],
+): MovedTaskRecord => ({ completionDelivery: { state, observedByRunId: null } });
+
+it.effect.each([
+  {
+    title: "moved while running, once its new owner has the result",
+    name: "running",
+    runReportsTo: "anchor",
+    creatorRecord: taskDelivery("disposed"),
+    anchorRecord: taskDelivery("delivered"),
+  },
+  {
+    title: "whose creator had the result before the move",
+    name: "finished",
+    runReportsTo: "creator",
+    creatorRecord: taskDelivery("delivered"),
+    anchorRecord: taskDelivery("disposed"),
+  },
+  {
+    title: "whose creator's records are gone",
+    name: "orphaned",
+    runReportsTo: "creator",
+    creatorRecord: undefined,
+    anchorRecord: taskDelivery("acknowledged"),
+  },
+] as const)("ProviderSessionManagerV2 archives a moved child $title", (scenario) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const unloads = yield* Queue.unbounded<string>();
+    yield* Effect.gen(function* () {
+      yield* idleMovedChild(scenario);
+      yield* TestClock.adjust("1 second");
+      assert.equal(yield* Queue.take(unloads), `archive:native-${scenario.name}`);
+    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000, unloads })), Effect.scoped);
+  }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 keeps a moved child loaded while its new owner is owed the result",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const unloads = yield* Queue.unbounded<string>();
+      yield* Effect.gen(function* () {
+        const child = yield* idleMovedChild({
+          name: "owed",
+          runReportsTo: "creator",
+          creatorRecord: taskDelivery("disposed"),
+          anchorRecord: taskDelivery("pending"),
+        });
+        for (let check = 0; check < 3; check += 1) yield* TestClock.adjust("1 second");
+        yield* child.updateAnchor(taskDelivery("delivered"));
+        yield* TestClock.adjust("1 second");
+        // An earlier unload would be first in the queue.
+        assert.equal(yield* Queue.take(unloads), "archive:native-owed");
       }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000, unloads })), Effect.scoped);
     }),
 );

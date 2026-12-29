@@ -1138,6 +1138,56 @@ it.effect("uses message creation time for conversation age across edits and wake
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("reports Stop on the presented run until the request is cancelled", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addRolledBackRecoveryCandidate("shell-stop");
+    const projection = yield* store.getThreadProjection(threadId);
+    const run = projection.runs[0]!;
+    const now = yield* DateTime.now;
+    yield* store.apply({
+      id: EventId.make("shell-stop:completed"),
+      type: "run.updated",
+      threadId,
+      occurredAt: now,
+      payload: { ...run, status: "completed", completedAt: now },
+    });
+    for (const status of ["completed", "cancelled"] as const) {
+      yield* store.apply({
+        id: EventId.make(`shell-stop:request:${status}`),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make("shell-stop:request"),
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId!,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          startedAt: now,
+          updatedAt: now,
+          ordinal: 2,
+          type: "run_interrupt_request",
+          title: "Interrupt requested",
+          message: "Stop",
+          status,
+          completedAt: now,
+        },
+      });
+      for (const shell of [
+        yield* store.getThreadShell(threadId),
+        ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId)),
+      ]) {
+        expect(shell?.latestRunId).toBe(run.id);
+        expect(shell?.latestRunStopRequested).toBe(status === "completed");
+      }
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps mute settings and exact human-run origin in shell and relay projections", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -10658,6 +10708,48 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ),
         );
       }
+      // A moved subagent is abandoned with its current owner, not with its creator.
+      const parents = { creator: "thread:limit-shell:creator", owner: "thread:limit-shell:owner" };
+      for (const id of Object.values(parents)) {
+        yield* store.apply({
+          id: EventId.make(`event:${id}:created`),
+          type: "thread.created",
+          threadId: ThreadId.make(id),
+          occurredAt: now,
+          payload: { ...limitThread, id: ThreadId.make(id) },
+        });
+      }
+      const settleParent = (id: string, settledOverride: "settled" | null) =>
+        sql`UPDATE orchestration_v2_projection_threads
+          SET payload_json = json_set(payload_json, '$.settledOverride', ${settledOverride})
+          WHERE thread_id = ${id}`;
+      const resumes = store
+        .getLimitRecoveryCandidates({ now, autoResume: true, snooze: false })
+        .pipe(Effect.map((candidates) => candidates.some((row) => row.id === threadId)));
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json,
+          '$.lineage.relationshipToParent', 'subagent',
+          '$.lineage.parentThreadId', ${parents.creator})
+        WHERE thread_id = ${threadId}`;
+      assert.isTrue(yield* resumes);
+      yield* settleParent(parents.creator, "settled");
+      assert.isFalse(yield* resumes, "a subagent that never moved goes with its settled creator");
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.ownership', json(${encodeUnknownJsonString({
+          ownerThreadId: parents.owner,
+          transferId: "transfer:limit-shell",
+          anchorTaskId: "node:limit-shell:anchor",
+          at: DateTime.formatIso(now),
+        })}))
+        WHERE thread_id = ${threadId}`;
+      assert.isTrue(yield* resumes, "its new owner is open");
+      yield* settleParent(parents.creator, null);
+      yield* settleParent(parents.owner, "settled");
+      assert.isFalse(yield* resumes, "its new owner is settled");
+      yield* sql`DELETE FROM orchestration_v2_projection_threads
+        WHERE thread_id IN ${sql.in(Object.values(parents))}`;
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
       yield* sql`UPDATE orchestration_v2_projection_threads
         SET payload_json = json_set(payload_json, '$.settledOverride', 'settled')
         WHERE thread_id = ${threadId}`;

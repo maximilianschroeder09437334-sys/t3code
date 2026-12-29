@@ -641,7 +641,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       { onDismiss: dismiss },
     );
   };
-  const isEditorLocked = composerLocked || voiceInput.freezesEditor;
+  const isDraftFrozen = composerLocked || voiceInput.freezesEditor;
+  const isEditorLocked = isDraftFrozen || props.survey?.allowsNote === false;
   const isSubmissionLocked = composerLocked || voiceInput.blocksSubmission;
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
@@ -946,7 +947,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             environmentId={props.environmentId}
             attachments={stripAttachments}
             pendingImageCount={pendingNativeImageCount}
-            onRemove={isEditorLocked ? () => undefined : props.onRemoveDraftImage}
+            // A picture left on a choice-only question can still be taken off.
+            onRemove={isDraftFrozen ? () => undefined : props.onRemoveDraftImage}
             onPressPreview={isEditorLocked ? undefined : onPressPreview}
             onPressVideo={isEditorLocked ? undefined : onPressVideo}
             onPressDocument={

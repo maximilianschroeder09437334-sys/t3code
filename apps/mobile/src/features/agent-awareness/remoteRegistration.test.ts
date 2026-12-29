@@ -35,6 +35,7 @@ import { MobileSecureStorageError } from "../../persistence/mobile-secure-storag
 import * as MobileStorage from "../../persistence/mobile-storage";
 import {
   __resetAgentAwarenessRemoteRegistrationForTest,
+  agentAwarenessAlertMode,
   agentAwarenessNotificationsReady,
   getAgentAwarenessRegistrationStatus,
   refreshActiveLiveActivityRemoteRegistration,
@@ -525,6 +526,23 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     }).pipe(Effect.provide(layerRelayTest));
   });
 
+  it.effect("uses individual iOS alerts until a card is running and again when it ends", () => {
+    stubRelayFetch();
+    Constants.expoConfig!.extra = { relay: { url: "https://relay.example.test/" } };
+    setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-user-a"));
+    return Effect.gen(function* () {
+      yield* runBackgroundOperations();
+      expect(agentAwarenessAlertMode()).toBe("individual");
+      vi.mocked(loadPreferences).mockResolvedValue({ liveActivitiesEnabled: true });
+      yield* refreshAgentAwarenessRegistration();
+      expect(agentAwarenessAlertMode()).toBe("individual");
+      widgetMocks.getInstances.mockReturnValue([{ getId: () => "activity" }] as never);
+      expect(agentAwarenessAlertMode()).toBe("transitions");
+      widgetMocks.getInstances.mockReturnValue([]);
+      expect(agentAwarenessAlertMode()).toBe("individual");
+    }).pipe(Effect.provide(layerRelayTest));
+  });
+
   it.effect("keeps a registered status when a later refresh fails", () => {
     stubRelayFetch();
     Constants.expoConfig!.extra = {
@@ -641,6 +659,10 @@ describe("makeRelayDeviceRegistrationRequest", () => {
 
       expect(registrations).toMatchObject([{ preferences: { notificationsEnabled: true } }]);
       expect(agentAwarenessNotificationsReady()).toBe(true);
+      expect(agentAwarenessAlertMode()).toBe("individual");
+      vi.mocked(loadPreferences).mockResolvedValue({ liveActivitiesEnabled: true });
+      yield* refreshAgentAwarenessRegistration();
+      expect(agentAwarenessAlertMode()).toBe("transitions");
 
       // A lookup that started before a rotation must not replace the rotated token.
       let resolveStaleLookup: (token: { type: "android"; data: string }) => void = () => {};
@@ -717,6 +739,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
           preferences: { notificationsEnabled: false, liveActivitiesEnabled: true },
         });
         expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
+        expect(agentAwarenessNotificationsReady()).toBe(false);
 
         const listener = vi.mocked(Notifications.addPushTokenListener).mock.calls.at(-1)![0];
         listener({ type: "android", data: "rotated-fcm-token" });

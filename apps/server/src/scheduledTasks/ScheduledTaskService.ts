@@ -2608,7 +2608,6 @@ export const layer = Layer.effect(
         return yield* taskError("Schedule task not found.", { taskId: input.id });
       }
       if (input.enabled) yield* clearArchived(input.id);
-      yield* notifyChanged;
       const { archived: _archived, ...rest } = existing;
       return {
         task: {
@@ -2617,6 +2616,7 @@ export const layer = Layer.effect(
           nextRunAt: next,
           updatedAt: iso(now),
         },
+        changed: true,
       };
     });
 

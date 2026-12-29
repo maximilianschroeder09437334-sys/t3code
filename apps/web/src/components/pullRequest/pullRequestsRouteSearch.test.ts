@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
+import { gitHubPlaceSteps, gitHubStepsPlace } from "./gitHubPlace";
 import { Route as PullRequestsRoute } from "../../routes/_chat.pull-requests";
 
 function matchedSearch(url: string) {
@@ -49,5 +50,55 @@ describe("pull requests route search", () => {
       selectedProjectId: "proj-2",
       selectedEnvironmentId: "env-2",
     });
+  });
+
+  const commit = "a".repeat(40);
+  const folder = `tree:${"b".repeat(40)}:`;
+  const file = `blob:${"c".repeat(40)}:src/a: b.ts`;
+
+  it("keeps a place on the GitHub page through the address and back", () => {
+    const place = {
+      repository: "user/t3code",
+      branch: "123",
+      commit,
+      files: [folder, file],
+      pages: [1, 1, 3],
+    };
+    const query = Object.entries(place)
+      .map(([key, value]) => {
+        const text = key === "repository" || key === "commit" ? value : JSON.stringify(value);
+        return `${key}=${encodeURIComponent(String(text))}`;
+      })
+      .join("&");
+    const search = matchedSearch(`/pull-requests?browse=true&${query}`)!;
+    expect(search).toMatchObject(place);
+    const steps = gitHubPlaceSteps(search);
+    expect(steps.map((step) => [step.input.view, step.title, step.input.page])).toEqual([
+      ["repositories", "", 1],
+      ["branches", "user/t3code", 1],
+      ["commits", "123", 3],
+      ["changes", "aaaaaaaa", 1],
+      ["tree", "", 1],
+      ["blob", "src/a: b.ts", 1],
+    ]);
+    expect(gitHubStepsPlace(steps)).toEqual(place);
+  });
+
+  it("falls back to the nearest valid place when the address is broken", () => {
+    const last = (place: Parameters<typeof gitHubPlaceSteps>[0]) =>
+      gitHubPlaceSteps(place).at(-1)?.input;
+    expect(last({ repository: "not a repository", branch: "main" })?.view).toBe("repositories");
+    expect(last({ repository: "user/t3code", commit })?.view).toBe("branches");
+    expect(last({ repository: "user/t3code", branch: "main", commit: "HEAD" })?.view).toBe(
+      "commits",
+    );
+    expect(
+      last({ repository: "user/t3code", branch: "main", commit, files: [file, folder] })?.view,
+    ).toBe("changes");
+    expect(last({ pages: [-1] })?.page).toBe(1);
+    // Company-managed accounts are named `person_company`; other underscores are no owner.
+    expect(last({ repository: "jo-doe_acme/app" })?.view).toBe("branches");
+    for (const repository of ["_acme/app", "jo_/app", "jo_a_b/app", "jo_a-b/app", "../app"])
+      expect(last({ repository })?.view).toBe("repositories");
   });
 });

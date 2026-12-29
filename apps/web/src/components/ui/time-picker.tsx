@@ -13,7 +13,9 @@ import {
   type ClockStep,
   type ClockTime,
 } from "~/lib/dateTimeFields";
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatTimeOfDay as formatTimeLabel } from "~/timestampFormat";
 
 import { Button } from "./button";
 import { Popover, PopoverPopup, PopoverTrigger } from "./popover";
@@ -281,15 +283,6 @@ export function TimePicker(props: {
   );
 }
 
-export function formatTimeFieldLabel(value: string): string | null {
-  const minutes = parseTimeOfDay(value);
-  if (minutes === null) return null;
-  return new Date(2000, 0, 1, Math.floor(minutes / 60), minutes % 60).toLocaleTimeString(
-    undefined,
-    { hour: "numeric", minute: "2-digit" },
-  );
-}
-
 /** Field that opens the clock popover: same trigger style as the date field next to it. */
 export function TimeField(props: {
   readonly id?: string;
@@ -305,12 +298,17 @@ export function TimeField(props: {
   const gt = useGT();
   const fallbackId = useId();
   const [open, setOpen] = useState(false);
-  const label = formatTimeFieldLabel(props.value);
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const minutes = parseTimeOfDay(props.value);
+  const label = minutes === null ? null : formatTimeLabel(props.value, timestampFormat);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     const delta = (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 60 : 1);
+    if (props.onQuickAdd) {
+      props.onQuickAdd(delta);
+      return;
+    }
     const base = minutes ?? currentMinutesOfDay();
     props.onChange(formatTimeOfDay(addMinutesToTimeOfDay(base, delta).minutes));
   };

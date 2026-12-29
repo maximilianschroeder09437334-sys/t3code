@@ -209,7 +209,7 @@ export function deriveHomeDashboardRows(input: {
   const waitingTargets = new Map(
     active.map((thread) => [
       `${thread.environmentId}\u0001${thread.id}`,
-      sectionFor(thread) === "waiting" ? parsedWait(thread) : undefined,
+      sectionFor(thread) === "waiting" ? (thread.homeWaitingOn ?? parsedWait(thread)) : undefined,
     ]),
   );
   const waitingCounts = new Map<string, number>();
@@ -257,10 +257,8 @@ export function deriveHomeDashboardRows(input: {
             waitingOnNeedsYou: sectionFor(waitingThread) === "needs",
           }
         : {}),
-      waitingCount:
-        thread.homeWaitingCount ??
-        waitingCounts.get(`${thread.environmentId}\u0001${thread.id}`) ??
-        0,
+      // Replay can change only the waiter, leaving the target's snapshot count behind.
+      waitingCount: waitingCounts.get(`${thread.environmentId}\u0001${thread.id}`) ?? 0,
     };
   });
   const sectionOrder: Record<HomeDashboardSection, number> = {

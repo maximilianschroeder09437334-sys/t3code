@@ -2092,6 +2092,143 @@ it.effect("a background wait does not read the provider threads of the thread's 
   );
 });
 
+const completedWait = Effect.gen(function* () {
+  const projectId = ProjectId.make("wait-project");
+  const threadId = ThreadId.make("wait-thread");
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const sink = yield* EventSink.EventSinkV2;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* DateTime.now;
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make("wait-create"),
+    threadId,
+    projectId,
+    title: "Waiting",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  yield* orchestrator.dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make("wait-report"),
+    threadId,
+    messageId: MessageId.make("wait-report"),
+    text: "Report",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+  yield* sink.write({
+    events: [
+      {
+        id: EventId.make("wait-turn"),
+        type: "provider-turn.updated",
+        threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: {
+          id: ProviderTurnId.make("wait-turn"),
+          providerThreadId: run.providerThreadId!,
+          nodeId: run.rootNodeId!,
+          runAttemptId: run.activeAttemptId,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "completed",
+          startedAt: now,
+          completedAt: now,
+        },
+      },
+      {
+        id: EventId.make("wait-completed"),
+        type: "run.updated",
+        threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: { ...run, status: "completed", completedAt: now },
+      },
+    ],
+  });
+  const register = (report: string) =>
+    sql`INSERT INTO home_auto_waits (waiting_thread_id, waiting_project_id, report_run_id,
+      target_thread_id, target_environment_id, target_title, status, created_at, updated_at)
+      VALUES (${threadId}, ${projectId}, ${report}, 'target', 'environment', 'Target', 'active', 0, 0)`;
+  yield* register(run.id);
+  return { threads, orchestrator, sql, register, projectId, threadId, run };
+});
+
+it.effect("an empty Force stop cancels a wait once and its replay leaves a later wait active", () =>
+  Effect.gen(function* () {
+    const { threads, orchestrator, sql, register, threadId, run } = yield* completedWait;
+    const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+    const stop = threads.forceStopThread({ threadId, runId: run.id });
+    yield* stop;
+    expect(yield* orchestrator.getThreadEventSequence(threadId)).toBe(sequence);
+    expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "cancelled" }]);
+    yield* register("later");
+    // The test clock hasn't advanced, so Force stop reuses the same command ID.
+    yield* stop;
+    expect(yield* sql`SELECT status FROM home_auto_waits WHERE report_run_id = 'later'`).toEqual([
+      { status: "active" },
+    ]);
+  }).pipe(Effect.provide(Layer.merge(makeLayer(), SqlitePersistence.layerMemory))),
+);
+
+it.effect("commitEmptyForceStop cancels waits only for a newly inserted receipt", () =>
+  Effect.gen(function* () {
+    const { orchestrator, sql, register, threadId } = yield* completedWait;
+    const sink = yield* EventSink.EventSinkV2;
+    const receipt: CommandReceiptStore.CommandReceiptV2 = {
+      commandId: CommandId.make("empty-force-stop"),
+      threadId,
+      commandType: "thread.background-work.settle",
+      acceptedAt: yield* DateTime.now,
+      resultSequence: yield* orchestrator.getThreadEventSequence(threadId),
+      status: "accepted",
+      error: null,
+    };
+    expect(yield* sink.commitEmptyForceStop(receipt)).toBe(true);
+    expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "cancelled" }]);
+    yield* register("later");
+    expect(yield* sink.commitEmptyForceStop(receipt)).toBe(false);
+    expect(yield* sql`SELECT status FROM home_auto_waits WHERE report_run_id = 'later'`).toEqual([
+      { status: "active" },
+    ]);
+  }).pipe(Effect.provide(Layer.merge(makeLayer(), SqlitePersistence.layerMemory))),
+);
+
+it.effect("sendToThread passes the report ID to the automatic wait commit check", () =>
+  Effect.gen(function* () {
+    const { threads, sql, projectId, threadId, run } = yield* completedWait;
+    yield* sql`UPDATE home_auto_waits SET status = 'cancelled' WHERE report_run_id = ${run.id}`;
+    const error = yield* Effect.flip(
+      threads.sendToThread({
+        projectId,
+        threadId,
+        commandId: CommandId.make("wait-delivery"),
+        messageId: MessageId.make("wait-delivery"),
+        autoWaitReportRunId: run.id,
+        text: "Wake",
+        attachments: [],
+        mode: "queue",
+        createdBy: "system",
+        creationSource: "server",
+      }),
+    );
+    expect(error).toMatchObject({
+      _tag: "OrchestratorDispatchError",
+      cause: { cause: { cause: "Automatic wait is no longer active." } },
+    });
+  }).pipe(Effect.provide(Layer.merge(makeLayer(), SqlitePersistence.layerMemory))),
+);
+
 it.effect("forceStopThread refuses once a newer run has started without killing anything", () => {
   const projectId = ProjectId.make("project:thread-management:force-stop");
   const threadId = ThreadId.make("thread:thread-management:force-stop");

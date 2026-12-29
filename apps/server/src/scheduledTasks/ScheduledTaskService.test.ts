@@ -1,6 +1,7 @@
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as NodeUtil from "node:util";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -23,9 +24,12 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -1981,4 +1985,71 @@ it.effect(
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("switching a task off and on shows subscribers the saved state, not the old one", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sched-switch-" });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const shown = yield* Queue.unbounded<boolean | undefined>();
+      const holdCommit = yield* Ref.make(false);
+      // Lists are read on another connection than the switch writes on. Keep the finished write
+      // uncommitted until a list arrives, so an announcement before the commit always reads the
+      // old state. Without one, commit after a real second.
+      const heldSql = new Proxy(sql, {
+        get: (target, property, receiver) =>
+          property === "withTransaction"
+            ? <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+                target.withTransaction(
+                  effect.pipe(
+                    Effect.tap(() =>
+                      Ref.get(holdCommit).pipe(
+                        Effect.flatMap((hold) =>
+                          hold
+                            ? Queue.peek(shown).pipe(
+                                Effect.timeoutOption("1 second"),
+                                TestClock.withLive,
+                              )
+                            : Effect.void,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+            : Reflect.get(target, property, receiver),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const { task } = yield* service.upsert({
+          id: ScheduledTaskId.make("task:switched"),
+          title: "Check progress",
+          prompt: "Check progress",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          projectId: ProjectId.make("project:test"),
+          threadId: null,
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        });
+        yield* service.subscribeList().pipe(
+          Stream.runForEach(({ tasks }) =>
+            Queue.offer(shown, tasks.find((candidate) => candidate.id === task.id)?.enabled),
+          ),
+          Effect.forkScoped,
+        );
+        assert.isTrue(yield* Queue.take(shown));
+
+        yield* Ref.set(holdCommit, true);
+        for (const enabled of [false, true]) {
+          yield* service.setEnabled({ id: task.id, enabled });
+          assert.equal(yield* Queue.take(shown), enabled);
+        }
+      }).pipe(Effect.provide(makeScheduledTaskServiceLayer({ sql: heldSql })));
+    }).pipe(Effect.provide(SqlitePersistence.layerFromPath(path.join(directory, "state.sqlite"))));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

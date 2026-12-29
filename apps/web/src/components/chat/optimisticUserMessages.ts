@@ -131,8 +131,16 @@ export interface OptimisticBlobPreviews {
   readonly revokeThread: (threadId: ThreadId) => void;
 }
 
-export function createOptimisticBlobPreviews(): OptimisticBlobPreviews {
+export function createOptimisticBlobPreviews(
+  handoff?: OptimisticRouteHandoff | null,
+): OptimisticBlobPreviews {
   const ownedByThread = new Map<ThreadId, Set<string>>();
+  if (handoff) {
+    ownedByThread.set(
+      handoff.threadId,
+      new Set(handoff.messages.flatMap(collectUserMessageBlobPreviewUrls)),
+    );
+  }
   const handedOff = new Set<string>();
   const revoke = (threadId: ThreadId, previewUrls: ReadonlyArray<string>) => {
     const owned = ownedByThread.get(threadId);

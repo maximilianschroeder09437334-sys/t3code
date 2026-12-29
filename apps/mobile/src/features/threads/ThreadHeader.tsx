@@ -3,7 +3,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ThreadScreenOverlay } from "./ThreadScreenHost";
 import { useGT, T, Var, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useRef, useEffect, type ReactNode } from "react";
 import { View, Modal, Platform, Pressable, ScrollView } from "react-native";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -21,6 +21,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
+import { useHardwareBack } from "../../lib/backHandler";
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
@@ -58,8 +59,13 @@ import {
   type MobileSidePanelTabId,
   type MobileSurfaceTabId,
 } from "./mobileSidePanelStore";
-import { InlineSidePanelNavigator } from "./InlineSidePanelNavigator";
+import {
+  InlineSidePanelNavigator,
+  type InlineSidePanelNavigation,
+} from "./InlineSidePanelNavigator";
 import { useOpenHome } from "../home/open-home";
+
+type ThreadSheet = "details" | "surfaces" | "surface-list" | "predecessors";
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -91,9 +97,22 @@ export function ThreadHeader(props: {
   const openHome = useOpenHome();
   const insets = useSafeAreaInsets();
   const isAndroid = Platform.OS === "android";
-  const [sheet, setSheet] = useState<
-    "details" | "surfaces" | "surface-list" | "predecessors" | null
-  >(null);
+  const [sheets, setSheets] = useState<ReadonlyArray<ThreadSheet>>([]);
+  const sheet = sheets.at(-1) ?? null;
+  const setSheet = (next: ThreadSheet | null) => setSheets(next === null ? [] : [next]);
+  const pushSheet = (next: ThreadSheet) =>
+    setSheets((current) => (current.at(-1) === next ? current : [...current, next]));
+  const backInSheet = () => setSheets((current) => current.slice(0, -1));
+  const panelNavigation = useRef<InlineSidePanelNavigation>(null);
+  useHardwareBack(isAndroid && sheet !== null, () => {
+    // The panel's own listener is only the newer one until the thread regains focus.
+    if (panelNavigation.current?.canGoBack()) {
+      panelNavigation.current.goBack();
+      return true;
+    }
+    backInSheet();
+    return true;
+  });
   const [skipDismissAnimation, setSkipDismissAnimation] = useState(false);
   const [pendingDismissedAction, setPendingDismissedAction] = useState<(() => void) | null>(null);
   const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
@@ -417,7 +436,10 @@ export function ThreadHeader(props: {
                   accessibilityState={{ selected: surfaceTabs.activeTab === tab }}
                   onPress={() => {
                     mobileSidePanelStore.select(surfaceKey, tab);
-                    if (isAndroid) return;
+                    if (isAndroid) {
+                      setSheet("surfaces");
+                      return;
+                    }
                     dismiss();
                     if (isMobileSideChatTab(tab)) {
                       const sideChat = sideChats.find((chat) => `side-chat:${chat.id}` === tab);
@@ -457,7 +479,7 @@ export function ThreadHeader(props: {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Add a surface`}
-            onPress={() => setSheet("surface-list")}
+            onPress={() => pushSheet("surface-list")}
             className="h-9 w-9 items-center justify-center rounded-full bg-subtle active:opacity-70"
           >
             <SymbolView name="plus" size={17} tintColorClassName="accent-icon-muted" />
@@ -497,6 +519,7 @@ export function ThreadHeader(props: {
       {sheet === "surfaces" && isAndroid && surfaceTabs.activeTab ? (
         <View className="flex-1">
           <InlineSidePanelNavigator
+            navigationRef={panelNavigation}
             identity={`${surfaceKey}:${surfaceTabs.activeTab}`}
             environmentId={String(props.gitControls.environmentId)}
             threadId={String(props.gitControls.threadId)}
@@ -571,7 +594,7 @@ export function ThreadHeader(props: {
                 ? surfaceRow(
                     `Show predecessors · ${predecessors.length}`,
                     "bubble.left",
-                    () => setSheet("predecessors"),
+                    () => pushSheet("predecessors"),
                     "Earlier threads this one continues",
                   )
                 : null}
@@ -628,7 +651,7 @@ export function ThreadHeader(props: {
             />
           ) : sheet === "surface-list" ? (
             <>
-              {surfaceRow("Thread details", "list.number", () => setSheet("details"))}
+              {surfaceRow("Thread details", "list.number", () => pushSheet("details"))}
               {surfaceAvailability.map((item) =>
                 surfaceRow(
                   item.label,
@@ -722,7 +745,7 @@ export function ThreadHeader(props: {
         titleContent={titleContent}
         subtitle={props.subtitle}
         subtitleAccent={props.subtitleAccent}
-        onBackToList={goBack}
+        onBackToList={isAndroid && sheet !== null ? backInSheet : goBack}
         backInSplitView={
           props.onReturnToThread
             ? {

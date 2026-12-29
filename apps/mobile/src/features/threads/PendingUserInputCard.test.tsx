@@ -90,6 +90,7 @@ vi.mock("../../native/SelectableMarkdownText", () => ({
 vi.mock("../../state/entities", () => ({
   useLiveThreadLinkLabels: (markdown: string) => markdown,
 }));
+vi.mock("../../state/presentation", () => ({}));
 vi.mock("../../state/user-input-draft-sync", () => ({
   userInputDraftSync: { setFocused: () => {} },
 }));

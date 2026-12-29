@@ -89,6 +89,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   homeNeedsYou: "keep",
   homeAskText: "keep",
   homeAskKey: "keep",
+  homeOtherAskKeys: "keep",
   homeDoneText: "keep",
   homeHandedOff: "keep",
   homeDashboardSection: "keep",

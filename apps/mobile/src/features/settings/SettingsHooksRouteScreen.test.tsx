@@ -25,8 +25,6 @@ vi.mock("react-native", () => ({
   View: Children,
   ScrollView: Children,
   TextInput: ({ value }: { value: string }) => <pre>{value}</pre>,
-  Switch: () => null,
-  Alert: { alert: mocks.alert },
   AppState: {
     addEventListener: (_event: string, callback: (state: string) => void) => {
       mocks.listeners.push(callback);
@@ -56,6 +54,8 @@ vi.mock("react-native", () => ({
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => true }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
+vi.mock("../../components/ui/Dialog", () => ({ alert: mocks.alert }));
+vi.mock("../../components/ui/ThemedSwitch", () => ({ ThemedSwitch: () => null }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({
     label,

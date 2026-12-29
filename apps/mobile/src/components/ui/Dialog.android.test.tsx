@@ -93,3 +93,19 @@ it("answers Back like the Cancel button, unless the dialog must stay", () => {
   expect(container.textContent).toContain("Enter this code");
   expect(cancel).toHaveBeenCalledTimes(1);
 });
+
+it("runs an alert action once when a second tap arrives before the dialog closes", () => {
+  mountHost();
+  const approve = vi.fn();
+  act(() =>
+    Dialog.alert("Approve this exact script?", undefined, [{ text: "Approve", onPress: approve }]),
+  );
+  const tap = renderedClicks.at(-1)!;
+
+  act(() => {
+    tap();
+    tap();
+  });
+
+  expect(approve).toHaveBeenCalledOnce();
+});

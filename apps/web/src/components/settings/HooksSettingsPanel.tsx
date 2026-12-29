@@ -1,5 +1,7 @@
 import { HookRuntimeStatus } from "./HookRuntimeStatus";
 import { HookBuilder } from "./HookBuilder";
+import { HookFold } from "./HookFold";
+import { HOOK_EVENT_LABELS } from "./hookEventLabels";
 import { HookRemoveControl } from "./HookRemoveControl";
 import { useServerConfigs } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -45,25 +47,6 @@ import { m } from "~/i18n/messages";
 
 const hookSetupPrompt = (scope: "all-projects" | "project") =>
   `Help create a hook using t3-hook-authoring when available. Ask only missing behavior and scope decisions. Default scope: ${scope}. First read t3_hook_capabilities for actual host events, coverage and provider requirements. Use the builder's When, Check, Repair, Verify and Limits structure, or expert JavaScript. T3-managed file writes, provider starts, branch pushes, browser mutations and agent t3_thread_send handoffs have specific managed boundaries. Registered work obligations and resource estimates have durable host timers; Stop, questions, queues, permissions and usage limits win. Native tools require a separately human-trusted provider bridge, with coverage gaps and fail-open provider errors. Do not claim actual backend release from an agent's attestation. Reserved unavailable events never run. Test the exact script with t3_hook_test for allowed, denied and invalid-input cases, then use t3_hook_draft to save an inactive version. Start with // Description:. Present the full script, event, scope, test limits and SHA-256. Ask the human to review and approve the exact version in Hooks and safeguards. Never approve, enable, disable or replace live hooks for them. Routine agent communication stays muted; t3_user_ping is for important human attention, subject to device settings.`;
-
-const EVENT_LABELS: Readonly<Record<HookDefinition["event"], string>> = {
-  before_file_write: "Before T3 file write",
-  before_provider_turn_start: "Before provider starts",
-  turn_end: "After agent turn",
-  before_github_push: "Before T3 branch push",
-  before_browser_action: "Before T3 browser mutation",
-  before_tool: "Before provider tool",
-  after_tool: "After provider tool",
-  resource_start: "Before managed resource use",
-  resource_expired: "Resource estimate expired",
-  resource_end: "Resource released",
-  thread_stalled: "Work obligation stalled",
-  usage_updated: "Reported usage changed",
-  before_app_launch: "Before registered app launch",
-  after_app_launch: "After registered app launch",
-  before_handoff: "Before structured handoff",
-  handoff_completed: "After verified handoff",
-};
 
 export function HooksSettingsPanel() {
   const gt = useGT();
@@ -396,7 +379,7 @@ export function HookProjectPanel({
       needle.length === 0 ||
       hook.name.toLowerCase().includes(needle) ||
       (hookSummary(hook)?.toLowerCase().includes(needle) ?? false) ||
-      EVENT_LABELS[hook.event].toLowerCase().includes(needle) ||
+      HOOK_EVENT_LABELS[hook.event].toLowerCase().includes(needle) ||
       hook.status.includes(needle) ||
       hook.scriptSha256.includes(needle)
     );
@@ -478,11 +461,11 @@ export function HookProjectPanel({
         <div className="divide-y divide-border/50 rounded-xl border border-border/60">
           {hooks.map((hook) => (
             <article key={hook.id} className="space-y-3 p-4">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
                 <div className="min-w-0 flex-1 space-y-1">
                   <h3 className="font-medium">{hook.name}</h3>
                   <p className="text-sm text-muted-foreground">
-                    {EVENT_LABELS[hook.event]} ·{" "}
+                    {HOOK_EVENT_LABELS[hook.event]} ·{" "}
                     {hook.scope === "all-projects" ? gt`All projects` : gt`This project`} ·{" "}
                     {hook.status === "draft"
                       ? gt`Needs review`
@@ -578,14 +561,20 @@ export function HookProjectPanel({
                   className="min-h-56"
                 />
               ) : (
-                <details open={hook.status === "draft" ? true : undefined}>
-                  <summary className="cursor-pointer text-sm text-muted-foreground">
-                    <T>View script</T>
-                  </summary>
+                // Keyed by status: a draft starts open for review and folds up once approved.
+                <HookFold
+                  key={hook.status}
+                  defaultOpen={hook.status === "draft"}
+                  label={
+                    <span className="text-muted-foreground group-hover:text-foreground">
+                      <T>View script</T>
+                    </span>
+                  }
+                >
                   <pre className="mt-2 max-h-72 overflow-auto rounded-md border border-border/60 bg-muted/30 p-3 font-mono text-xs leading-relaxed">
                     <code>{hook.script}</code>
                   </pre>
-                </details>
+                </HookFold>
               )}
             </article>
           ))}

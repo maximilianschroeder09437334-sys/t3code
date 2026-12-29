@@ -10,7 +10,10 @@ import * as DateTime from "effect/DateTime";
 import {
   deriveThreadSubagentsOverview,
   deriveThreadTurnSubagents,
+  filterNonRolledBackSubagentShells,
   hasAnyThreadSubagents,
+  hasSettledDelegatedChild,
+  partitionProjectionSubagents,
   resolveSubagentPillSegment,
   resolveSubagentStopTarget,
 } from "./threadSubagents.ts";
@@ -288,6 +291,26 @@ describe("deriveThreadTurnSubagents", () => {
     const pillChildIds = pill === null ? [] : (turn?.subagents ?? []).map((s) => s.childThreadId);
     expect(pillChildIds.filter((id) => !sheetChildIds.includes(id))).toEqual([]);
   });
+
+  it("leaves out the closed record of an agent a takeover moved to another thread", () => {
+    const moved = subagent({
+      id: "moved",
+      status: "completed",
+      result: "Moved to Successor",
+      transferredTo: {
+        threadId: ThreadId.make("thread-successor"),
+        taskId: NodeId.make("anchor"),
+        transferId: "transfer-1",
+      },
+    });
+    const label = (subagents: ReadonlyArray<OrchestrationV2Subagent>) =>
+      resolveSubagentPillSegment(
+        deriveThreadTurnSubagents({ runs: [activeRun], subagents: [...subagents] }),
+      )?.label;
+
+    expect(label([moved])).toBeUndefined();
+    expect(label([moved, subagent({ id: "kept" })])).toBe(label([subagent({ id: "kept" })]));
+  });
 });
 
 const stopAgent = {
@@ -420,6 +443,101 @@ describe("deriveThreadSubagentsOverview", () => {
     expect(settled.totalCount).toBe(2);
     // A family read still pending or failed cannot prove the child is gone.
     expect(derive(false).totalCount).toBe(3);
+  });
+
+  it("lists a moved child and its own subagent under the new owner, not the old one", () => {
+    const ownerId = ThreadId.make("thread-successor");
+    const movedId = ThreadId.make("child-moved");
+    const grandchildId = ThreadId.make("grandchild");
+    const shell = (id: ThreadId, parent: ThreadId, ownerThreadId?: ThreadId) => ({
+      id,
+      status: "idle",
+      activityRunStatus: null,
+      lineage: {
+        rootThreadId: parentId,
+        parentThreadId: parent,
+        relationshipToParent: "subagent",
+      },
+      ...(ownerThreadId === undefined ? {} : { ownerThreadId }),
+      updatedAt: at("2026-06-20T00:00:10.000Z"),
+      createdAt: at("2026-06-20T00:00:00.000Z"),
+    });
+    const shells = [
+      shell(movedId, parentId, ownerId),
+      shell(grandchildId, movedId),
+    ] as unknown as ReadonlyArray<OrchestrationV2ThreadShell>;
+    const listed = (currentThreadId: ThreadId) =>
+      deriveThreadSubagentsOverview({
+        currentThreadId,
+        projection: { runs: [], subagents: [] },
+        shells,
+        childShellsComplete: true,
+      }).rows.map((row) => row.childThreadId);
+    expect(listed(ownerId)).toEqual([movedId, grandchildId]);
+    expect(listed(parentId)).toEqual([]);
+    const hasAny = (currentThreadId: ThreadId) =>
+      hasAnyThreadSubagents({
+        currentThreadId,
+        projection: { runs: [], subagents: [] },
+        shells,
+      });
+    expect(hasAny(ownerId)).toBe(true);
+    expect(hasAny(parentId)).toBe(false);
+    // A child only rolled-back runs name takes its own subagents along, but not one that moved on.
+    const rolledBackId = ThreadId.make("child-rolled-back");
+    const kept = filterNonRolledBackSubagentShells(
+      [
+        shell(rolledBackId, parentId),
+        shell(ThreadId.make("stayed"), rolledBackId),
+        shell(movedId, rolledBackId, ownerId),
+      ] as unknown as ReadonlyArray<OrchestrationV2ThreadShell>,
+      new Set([rolledBackId]),
+    );
+    expect(kept.map((row) => row.id)).toEqual([movedId]);
+  });
+
+  it("drops the closed record a takeover leaves on the old owner, before any family read", () => {
+    const ownerId = ThreadId.make("thread-successor");
+    const movedId = ThreadId.make("child-moved");
+    const moved = subagent({
+      id: "moved",
+      childThreadId: movedId,
+      status: "completed",
+      result: "Moved to Successor",
+      transferredTo: {
+        threadId: ownerId,
+        taskId: NodeId.make("anchor"),
+        transferId: "transfer-1",
+      },
+    });
+    const kept = subagent({ id: "kept" });
+    const input = (subagents: ReadonlyArray<OrchestrationV2Subagent>) => ({
+      currentThreadId: parentId,
+      projection: { runs: [activeRun], subagents: [...subagents] },
+      shells: [],
+      childShellsComplete: false,
+    });
+    const listed = (subagents: ReadonlyArray<OrchestrationV2Subagent>) =>
+      deriveThreadSubagentsOverview(input(subagents)).rows.map((row) => row.childThreadId);
+    expect(listed([moved])).toEqual([]);
+    expect(listed([moved, kept])).toEqual([kept.childThreadId]);
+    expect(hasAnyThreadSubagents(input([moved]))).toBe(false);
+    expect(hasAnyThreadSubagents(input([moved, kept]))).toBe(true);
+    // Nothing of the old owner's is left for a family read to prove gone.
+    expect(hasSettledDelegatedChild(input([moved]).projection)).toBe(false);
+    // Taken back, the child has a record without the mark again.
+    const takenBack = subagent({ id: "taken-back", childThreadId: movedId });
+    expect(listed([moved, takenBack])).toEqual([movedId]);
+    // Only rolled-back runs decide what a rollback hides.
+    expect(
+      partitionProjectionSubagents({
+        runs: [run("run-0", "rolled_back"), activeRun],
+        subagents: [
+          subagent({ id: "undone", runId: RunId.make("run-0"), childThreadId: movedId }),
+          moved,
+        ],
+      }).rolledBackOnlyChildThreadIds,
+    ).toEqual(new Set());
   });
 
   it("keeps an active grandchild under its settled parent", () => {

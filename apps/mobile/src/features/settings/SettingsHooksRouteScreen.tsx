@@ -11,9 +11,11 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useEffect, useRef, useState } from "react";
 import { hookSummary } from "@t3tools/shared/hookSummary";
-import { Alert, AppState, Pressable, Switch, TextInput, View } from "react-native";
+import { AppState, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironments } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -367,7 +369,7 @@ function HookCard(props: {
 
   const showFailure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      Alert.alert(title, String(squashAtomCommandFailure(result)));
+      Dialog.alert(title, String(squashAtomCommandFailure(result)));
     }
   };
 
@@ -401,7 +403,7 @@ function HookCard(props: {
       !scriptExpanded
     )
       return;
-    Alert.alert(
+    Dialog.alert(
       m(msg("Approve this exact script?")),
       hook.scope === "all-projects"
         ? m(
@@ -419,7 +421,7 @@ function HookCard(props: {
               !mounted.current ||
               !readEnvironmentScope(props.environmentId, AuthSettingsWriteScope)
             ) {
-              Alert.alert(
+              Dialog.alert(
                 m(msg("Could not approve hook")),
                 m(msg("This connection no longer grants settings write access.")),
               );
@@ -454,7 +456,7 @@ function HookCard(props: {
       !readEnvironmentScope(props.environmentId, AuthSettingsWriteScope)
     )
       return;
-    Alert.alert(
+    Dialog.alert(
       m(msg("Remove disabled hook?")),
       m(msg`Remove "${{ name: hook.name }}"? A recovery copy of this exact version will be kept.`),
       [
@@ -515,7 +517,7 @@ function HookCard(props: {
           </Text>
         </View>
         {hook.status === "active" ? (
-          <Switch
+          <ThemedSwitch
             value={hook.enabled}
             disabled={!canToggle || pending}
             onValueChange={(value) => void toggle(value)}

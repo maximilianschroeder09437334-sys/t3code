@@ -1,21 +1,44 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Generates test-only Web Push client keys.
 import * as NodeCrypto from "node:crypto";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import { makeRun, makeThread } from "../../testkit/PersistenceFixtures.ts";
 import * as WebPush from "web-push";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
+import {
+  createHomeNotificationTracker,
+  directPushCoversHomeAsk,
+  scheduleHomeNotification,
+} from "../../../../packages/client-runtime/src/state/homeNotificationState.ts";
 import * as Secrets from "../auth/ServerSecretStore.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
+import { deriveHomeShellFields } from "../orchestration-v2/homeShellFields.ts";
+import * as Ref from "effect/Ref";
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../testkit/CapturingCodexAdapter.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Sessions from "../persistence/AuthSessions.ts";
 import Migration from "../persistence/Migrations/083_WebPushNotifications.ts";
 import HomeAutoWaitsMigration from "../persistence/Migrations/097_HomeAutoWaits.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Fcm from "./FcmTransport.ts";
@@ -25,12 +48,17 @@ import { describe, expect, it } from "@effect/vitest";
 import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
   AuthSessionId,
+  CommandId,
+  EventId,
+  MessageId,
+  ProviderTurnId,
+  TurnItemId,
   EnvironmentId,
   ProjectId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import type { WebPushError, WebPushSubscription } from "@t3tools/contracts/webPush";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createEncryptedPushRequest } from "./WebPushTransport.ts";
@@ -72,6 +100,9 @@ function fixture(
     input: Parameters<Transport.WebPushTransport["Service"]["send"]>[0],
   ) => Effect.Effect<number, WebPushError>,
   vapidKeys = { publicKey: "vapid-public", privateKey: "vapid-private" },
+  beforeWake?: (
+    input: Threads.ThreadManagementSendInput,
+  ) => Effect.Effect<void, Orchestrator.OrchestratorDispatchError>,
 ) {
   let savedKeys: Uint8Array | undefined;
   let fcmAccount: Uint8Array | undefined;
@@ -91,7 +122,14 @@ function fixture(
     status: "running",
     latestRunId: RunId.make("push-run"),
     latestRunHumanAuthored: false,
-    pendingRuntimeRequest: null,
+    pendingRuntimeRequest: null as {
+      id: string;
+      kind: "command" | "user_input" | "permission";
+      createdAt: DateTime.Utc;
+    } | null,
+    snoozedAt: null as DateTime.Utc | null,
+    homeAskKey: null as string | null,
+    homeAskReadKey: null as string | null,
     archivedAt: null,
     settledOverride: null,
     updatedAt: DateTime.makeUnsafe(0),
@@ -105,7 +143,7 @@ function fixture(
     blockedOnThreadWait: false,
     activityRunStatus: "running" as "preparing" | "running" | "starting" | "waiting" | null,
     pendingBackgroundTasks: [] as ReadonlyArray<never>,
-    snoozedUntil: null,
+    snoozedUntil: null as DateTime.Utc | null,
     deletedAt: null,
   };
   const shells = new Map<string, typeof thread | Record<string, unknown>>([[threadId, thread]]);
@@ -136,7 +174,8 @@ function fixture(
       getThreadShell: (id) => Effect.succeed((shells.get(id) ?? null) as never),
       getThreadProjection: () => Effect.succeed({ turnItems: [] } as never),
       sendToThread: (input) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          if (beforeWake) yield* beforeWake(input);
           autoWaitMessages.push({ text: input.text, threadId: input.threadId });
           return {} as never;
         }),
@@ -247,19 +286,31 @@ it.effect("delivers to a registered Android device only once an FCM credential e
     yield* Effect.gen(function* () {
       const service = yield* Notifications.WebPushNotifications;
       const first = yield* service.registerAndroid(sessionId, androidDevice);
+      expect(first.pushConfigured).toBe(false);
       expect((yield* service.registerAndroid(sessionId, androidDevice)).id).toBe(first.id);
       expect((yield* service.info(sessionId)).subscriptions).toHaveLength(1);
       yield* service.test(sessionId, first.id);
       yield* service.deliverDue();
       expect(test.fcmSent).toHaveLength(0);
       test.setFcmAccount({ project_id: "p", client_email: "e@p.iam", private_key: "key" });
+      expect(yield* service.registerAndroid(sessionId, androidDevice)).toMatchObject({
+        pushConfigured: true,
+        sendsUserHash: true,
+      });
       yield* service.deliverDue();
       expect(test.fcmSent).toHaveLength(1);
       expect(test.sent).toHaveLength(0);
       expect(test.fcmSent[0]).toMatchObject({
         token: "fcm-token",
         packageName: "com.example.t3",
-        data: { t3_kind: "agent_activity", device_id: "android-device", user_id: "self-hosted" },
+        data: {
+          t3_kind: "agent_activity",
+          device_id: "android-device",
+          user_id: "self-hosted",
+          user_hash: NodeCrypto.createHash("sha256")
+            .update("self-hosted:android-device")
+            .digest("hex"),
+        },
       });
       yield* TestClock.adjust("61 seconds");
       yield* service.test(sessionId, first.id);
@@ -429,6 +480,7 @@ it("shapes the Android push for the native receiver", () => {
     t3_kind: "agent_activity",
     device_id: "d",
     user_id: "u",
+    user_hash: NodeCrypto.createHash("sha256").update("u:d").digest("hex"),
     updated_at: "1234",
     alert_path: "/threads/env/thread",
     alert_title: "Done",
@@ -493,6 +545,886 @@ it.effect("pushes one server-derived Needs you entry with the ask and thread tar
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
+const decodeEvent = Schema.decodeUnknownEffect(Schema.toType(OrchestrationV2DomainEvent));
+const directAlerts = Effect.gen(function* () {
+  yield* Migration;
+  yield* HomeAutoWaitsMigration;
+  const events = yield* Queue.unbounded<Stream.Stream<OrchestrationV2DomainEvent>>();
+  const test = fixture(Stream.fromQueue(events).pipe(Stream.flatten));
+  test.setFcmAccount({ project_id: "p", client_email: "fixture", private_key: "key" });
+  const service = Context.get(yield* Layer.build(test.layer), Notifications.WebPushNotifications);
+  yield* service.registerAndroid(sessionId, { ...androidDevice, notifyOnCompletion: false });
+  const thread = Object.assign(test.thread, {
+    latestRunHumanAuthored: true,
+    latestUserMessageAt: null,
+    settledAt: null,
+    createdAt: DateTime.makeUnsafe(0),
+    pendingGuestMessageCount: 0,
+    homeOtherAskKeys: [] as readonly string[],
+  });
+  let saved: string | null = null;
+  const storage = {
+    getItemSync: () => saved,
+    setItemSync: (_key: string, value: string) => {
+      saved = value;
+    },
+  };
+  let collect = createHomeNotificationTracker(storage);
+  let child: "approval" | "user_input" | null = null;
+  let local = 0;
+  const refresh = Effect.gen(function* () {
+    const row = presentThreadShell(pushEnvironmentId, { ...thread } as never, child);
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    for (const { event } of collect([row], now)) {
+      yield* Effect.promise(() =>
+        scheduleHomeNotification(
+          event,
+          () => false,
+          async () => ({ granted: true }),
+          async () => String(++local),
+          () => directPushCoversHomeAsk(row, event),
+        ),
+      );
+    }
+  });
+  let sequence = 0;
+  const share = {
+    id: "share",
+    host: "fixture",
+    createdAt: DateTime.formatIso(thread.createdAt),
+    expiresAt: DateTime.formatIso(DateTime.makeUnsafe(86_400_000)),
+  };
+  const emit = Effect.fnUntraced(function* (
+    type: OrchestrationV2DomainEvent["type"],
+    fields: object = {},
+  ) {
+    const occurredAt = yield* DateTime.now;
+    thread.updatedAt = occurredAt;
+    const payload =
+      type === "run.updated" || type === "run.created"
+        ? makeRun(threadId, thread.latestRunId, thread.createdAt, {
+            status: thread.status === "completed" ? "completed" : "running",
+            completedAt: thread.latestRunCompletedAt,
+          })
+        : type === "runtime-request.updated"
+          ? {
+              nodeId: "node",
+              providerTurnId: null,
+              nativeRequestRef: null,
+              responseCapability: { type: "message" },
+              status: "pending",
+              resolvedAt: null,
+              ...thread.pendingRuntimeRequest,
+              ...fields,
+            }
+          : { ...makeThread(threadId, thread.createdAt), ...thread, ...fields };
+    const event = yield* decodeEvent({
+      id: String(++sequence),
+      type,
+      threadId,
+      occurredAt,
+      payload,
+    });
+    const consumed = yield* Deferred.make<void>();
+    // The next pull proves the subscriber has handled even an ignored event.
+    yield* Queue.offer(
+      events,
+      Stream.concat(
+        Stream.succeed(event),
+        Stream.fromEffectDrain(Deferred.succeed(consumed, undefined)),
+      ),
+    );
+    yield* Deferred.await(consumed);
+    yield* service.drain;
+    yield* service.deliverDue();
+    yield* refresh;
+  });
+  const complete = Effect.gen(function* () {
+    thread.status = "completed";
+    thread.activityRunStatus = null;
+    thread.latestRunCompletedAt = yield* DateTime.now;
+  });
+  const report = Effect.gen(function* () {
+    yield* complete;
+    thread.homeFirstNextStep = "Maxi: Review the report";
+    project([]);
+    yield* emit("run.updated");
+  });
+  const request = Effect.fnUntraced(function* (
+    id: string | null,
+    kind: "command" | "permission" | "user_input" = "user_input",
+    others: readonly string[] = [],
+  ) {
+    const previous = thread.pendingRuntimeRequest;
+    thread.pendingRuntimeRequest =
+      id === null ? null : { id, kind, createdAt: yield* DateTime.now };
+    project([], others);
+    yield* emit(
+      "runtime-request.updated",
+      thread.pendingRuntimeRequest ?? {
+        ...previous,
+        status: "resolved",
+        resolvedAt: yield* DateTime.now,
+      },
+    );
+  });
+  function project(
+    messages: Array<{ id: string; text: string; submittedAt: string }>,
+    others: readonly string[] = [],
+  ) {
+    thread.pendingGuestMessageCount = messages.length;
+    thread.homeOtherAskKeys = [];
+    Object.assign(
+      thread,
+      deriveHomeShellFields({
+        reportTexts: thread.homeFirstNextStep
+          ? ["**Next steps in order**\n1. " + thread.homeFirstNextStep]
+          : [],
+        reportRunId: thread.latestRunId,
+        reportCompletedAt: thread.latestRunCompletedAt,
+        pendingRuntimeRequest: thread.pendingRuntimeRequest as never,
+        pendingRequestIds: others,
+        pendingRequestAskText: null,
+        pendingGuests: messages,
+        pendingGuestMessageCount: messages.length,
+        hasActivityRun: thread.activityRunStatus !== null,
+        blockedOnThreadWait: false,
+        pendingBackgroundTasks: [],
+        handedOff: false,
+      }),
+    );
+  }
+  const guest = Effect.fnUntraced(function* (id: string | null, joined = true) {
+    const submittedAt = DateTime.formatIso(yield* DateTime.now);
+    const messages = id ? [{ id, text: "Guest asks", status: "pending", submittedAt }] : [];
+    project(messages);
+    yield* emit("thread.guest-share-updated", {
+      guestShare: { ...share, guestName: joined ? "guest" : null, messages },
+    });
+  });
+  return {
+    test,
+    thread,
+    emit,
+    refresh,
+    complete,
+    report,
+    request,
+    guest,
+    share,
+    service,
+    setChild: (kind: typeof child) => {
+      child = kind;
+    },
+    restart: () => {
+      collect = createHomeNotificationTracker(storage);
+    },
+    count: () => test.fcmSent.length + local,
+  };
+});
+
+const directDatabase = NodeSqliteClient.layer({ filename: ":memory:" });
+
+it.effect.each([true, false])(
+  "only new guest messages alert on a long-idle human run (baseline: %s)",
+  (baseline) =>
+    Effect.gen(function* () {
+      const { guest, share, complete, emit, count, test, service, refresh } = yield* directAlerts;
+      yield* complete;
+      if (baseline) yield* emit("run.updated");
+      else yield* refresh;
+      yield* TestClock.adjust("5 minutes");
+      yield* guest(null, false);
+      yield* guest(null);
+      expect(count()).toBe(0);
+      yield* guest("one");
+      expect(count()).toBe(1);
+      expect(test.fcmSent[0]?.data.alert_body).toContain("Guest asks");
+      yield* TestClock.adjust("1 second");
+      yield* emit("thread.guest-share-updated", {
+        guestShare: {
+          ...share,
+          guestName: "renamed",
+          messages: [
+            {
+              id: "one",
+              text: "Guest asks",
+              status: "pending",
+              submittedAt: DateTime.formatIso(DateTime.makeUnsafe(300_000)),
+            },
+          ],
+        },
+      });
+      expect(count()).toBe(1);
+      yield* guest("two");
+      expect(count()).toBe(2);
+      yield* guest(null);
+      yield* emit("thread.guest-share-updated", { guestShare: null });
+      yield* TestClock.adjust("6 seconds");
+      yield* service.deliverDue();
+      expect(count()).toBe(2);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each([60_000, 300_000])(
+  "direct report wakes once after %i ms, even with late server events",
+  (deadline) =>
+    Effect.gen(function* () {
+      const { thread, emit, refresh, report, count, test, restart } = yield* directAlerts;
+      yield* emit("run.created");
+      thread.snoozedAt = yield* DateTime.now;
+      thread.snoozedUntil = DateTime.makeUnsafe(deadline);
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(1000);
+      yield* report;
+      yield* TestClock.adjust(deadline - 1001);
+      yield* refresh;
+      expect(count()).toBe(0);
+      yield* TestClock.adjust(1);
+      yield* refresh;
+      expect(count()).toBe(1);
+      expect(test.fcmSent).toHaveLength(0);
+      yield* emit("thread.metadata-updated");
+      restart();
+      yield* emit("run.updated");
+      expect(count()).toBe(1);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each(["user_input", "command", "permission", "guest"] as const)(
+  "direct stream delivers a report, newer %s and no repeat on return",
+  (kind) =>
+    Effect.gen(function* () {
+      const { emit, request, report, count, guest } = yield* directAlerts;
+      yield* emit("run.created");
+      yield* report;
+      expect(count()).toBe(1);
+      yield* TestClock.adjust(1000);
+      if (kind === "guest") yield* guest("new");
+      else yield* request("new", kind);
+      expect(count()).toBe(2);
+      if (kind === "guest") yield* guest(null);
+      else yield* request(null);
+      yield* emit("thread.metadata-updated");
+      expect(count()).toBe(2);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each([true, false])("direct stream reports over an older survey (read: %s)", (read) =>
+  Effect.gen(function* () {
+    const { emit, request, report, count, thread, service } = yield* directAlerts;
+    if (read)
+      yield* service.registerAndroid(sessionId, { ...androidDevice, notifyOnCompletion: true });
+    yield* emit("run.created");
+    yield* request("survey");
+    expect(count()).toBe(1);
+    if (read) {
+      thread.homeAskReadKey = thread.homeAskKey;
+      yield* emit("thread.ask-read-updated");
+    }
+    yield* TestClock.adjust(1000);
+    yield* report;
+    expect(count()).toBe(2);
+    yield* request(null);
+    yield* TestClock.adjust(6000);
+    yield* service.deliverDue();
+    expect(count()).toBe(2);
+  }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each(["user_input", "command", "permission"] as const)(
+  "direct stream wakes for %s and stays quiet on read, waiting copy and replay",
+  (kind) =>
+    Effect.gen(function* () {
+      const { emit, request, count, thread, restart } = yield* directAlerts;
+      yield* emit("run.created");
+      thread.snoozedAt = yield* DateTime.now;
+      thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(1000);
+      yield* request("first", kind);
+      expect(count()).toBe(1);
+      thread.homeAskReadKey = thread.homeAskKey;
+      yield* emit("thread.ask-read-updated");
+      thread.homeAskText = "Updated wording";
+      thread.homeAskKey = "request-first:changed";
+      yield* emit("runtime-request.updated");
+      yield* request("first:waiting", kind);
+      expect(count()).toBe(1);
+      yield* request("next", kind, ["first"]);
+      expect(count()).toBe(2);
+      restart();
+      yield* emit("thread.metadata-updated");
+      yield* request("first", kind);
+      thread.snoozedAt = yield* DateTime.now;
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(60_000);
+      yield* emit("thread.metadata-updated");
+      expect(count()).toBe(2);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each(["user_input", "command"] as const)(
+  "direct stream adds a second %s without repeating the older unread question",
+  (kind) =>
+    Effect.gen(function* () {
+      const { emit, request, restart, count } = yield* directAlerts;
+      yield* emit("run.created");
+      yield* request("older");
+      expect(count()).toBe(1);
+      yield* request("newer", kind, ["older"]);
+      expect(count()).toBe(2);
+      restart();
+      yield* emit("thread.metadata-updated");
+      yield* request("older");
+      expect(count()).toBe(2);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect("direct stream quietly adopts an open pre-update ask", () =>
+  Effect.gen(function* () {
+    const { request, count } = yield* directAlerts;
+    const sql = yield* SqlClient.SqlClient;
+    const legacy = `push-run:needs:${threadId}:push-run`;
+    yield* sql`UPDATE web_push_thread_state SET identity = ${legacy} WHERE thread_id = ${threadId}`;
+    yield* request("old");
+    expect(count()).toBe(0);
+    yield* request("next", "command");
+    expect(count()).toBe(1);
+  }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each(["unread ping", "read ping", "approval", "user_input", "background"] as const)(
+  "direct stream adds one question after %s",
+  (prior) =>
+    Effect.gen(function* () {
+      const { thread, request, emit, count, setChild } = yield* directAlerts;
+      yield* emit("run.created");
+      if (prior === "approval" || prior === "user_input") setChild(prior);
+      else if (prior === "background")
+        Object.assign(thread, { pendingBackgroundTasks: [{ needsUserAction: true }] });
+      else
+        Object.assign(thread, {
+          agentPing: { id: "ping", at: 1, title: "Check", message: "Ready" },
+          lastVisitedAt: prior === "read ping" ? DateTime.makeUnsafe(2) : null,
+        });
+      yield* emit("thread.metadata-updated");
+      const before = count();
+      yield* request("question");
+      expect(count()).toBe(before + 1);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect(
+  "direct stream wakes for an automatic snooze and never repeats after a later snooze",
+  () =>
+    Effect.gen(function* () {
+      const { thread, emit, report, count, test, refresh } = yield* directAlerts;
+      yield* emit("run.created");
+      thread.snoozedAt = yield* DateTime.now;
+      thread.snoozedUntil = DateTime.makeUnsafe(AUTO_SNOOZE_UNTIL);
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(1000);
+      yield* report;
+      expect(test.fcmSent).toHaveLength(1);
+      expect(count()).toBe(1);
+      yield* TestClock.adjust(1000);
+      thread.snoozedAt = yield* DateTime.now;
+      thread.snoozedUntil = DateTime.makeUnsafe(60000);
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(60000);
+      yield* refresh;
+      yield* emit("thread.metadata-updated");
+      expect(count()).toBe(1);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each(["question", "second", "approval", "guest", "handoff", "report"] as const)(
+  "direct Android delivery across a restart and card changes: %s",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const { thread } = test;
+      test.setFcmAccount({ project_id: "p", client_email: "e@p.iam", private_key: "key" });
+      const publish = Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+      });
+      const stacked = kind === "second" || kind === "approval";
+      const runtime = kind !== "guest" && kind !== "report";
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.registerAndroid(sessionId, androidDevice);
+        yield* publish;
+        if (stacked) {
+          showRequest(test, "first", "user_input");
+          yield* publish;
+          thread.homeAskReadKey = thread.homeAskKey;
+        }
+        if (runtime) showRequest(test, kind, kind === "approval" ? "command" : "user_input");
+        else {
+          thread.homeAskKey = kind === "guest" ? "guest-1:abc" : "push-run:abc";
+          thread.homeAskText = kind;
+          thread.homeNeedsYou = true;
+        }
+        yield* publish;
+        if (runtime)
+          showRequest(test, `${kind}:waiting`, kind === "approval" ? "command" : "user_input");
+        thread.homeAskText = "Updated wording";
+        yield* publish;
+      }).pipe(Effect.provide(test.layer));
+      yield* Effect.gen(function* () {
+        yield* publish;
+        thread.snoozedAt = DateTime.makeUnsafe(1);
+        thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+        yield* publish;
+        thread.snoozedUntil = null;
+        thread.homeAskReadKey = null;
+        if (stacked) showRequest(test, "first", "user_input");
+        yield* publish;
+        expect(test.fcmSent).toHaveLength(stacked ? 2 : 1);
+        for (const push of test.fcmSent) {
+          expect(push.data.user_hash).toBe(
+            NodeCrypto.createHash("sha256").update("self-hosted:android-device").digest("hex"),
+          );
+        }
+      }).pipe(Effect.provide(test.makeLayer()));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("pushes a report once on the first update after a timed snooze", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      yield* service.publishThread(threadId);
+      yield* TestClock.adjust("2 seconds");
+      Object.assign(test.thread, {
+        status: "completed",
+        activityRunStatus: null,
+        homeNeedsYou: true,
+        homeAskText: "Review",
+        homeAskKey: "push-run:abc",
+        latestRunCompletedAt: DateTime.makeUnsafe(2000),
+        snoozedAt: DateTime.makeUnsafe(1000),
+        snoozedUntil: DateTime.makeUnsafe(60000),
+      });
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(0);
+      yield* TestClock.adjust("60 seconds");
+      yield* service.publishThread(threadId);
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+function showRequest(test: ReturnType<typeof fixture>, id: string, kind: "command" | "user_input") {
+  test.thread.pendingRuntimeRequest = { id, kind, createdAt: DateTime.makeUnsafe(0) };
+  test.thread.homeNeedsYou = true;
+  test.thread.homeAskText = kind === "command" ? "Approval needed" : "Answer a question";
+  test.thread.homeAskKey = `request-${id}:abc`;
+}
+
+it.effect.each(["user_input", "command"] as const)(
+  "alerts once when a %s wakes a working thread during its snooze",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* TestClock.adjust("2 seconds");
+        test.thread.snoozedAt = DateTime.makeUnsafe(1_000);
+        test.thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+        yield* service.publishThread(threadId);
+        showRequest(test, "old", "user_input");
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(0);
+        showRequest(test, "wake", kind);
+        test.thread.pendingRuntimeRequest!.createdAt = yield* DateTime.now;
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(1);
+        yield* service.publishThread(threadId);
+        test.thread.snoozedUntil = null;
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(1);
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["user_input", "command"] as const)(
+  "alerts once per distinct %s in the same run across waiting copies and restarts",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const publish = Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* publish;
+        showRequest(test, "item:1", kind);
+        yield* publish;
+        expect(test.sent).toHaveLength(1);
+        test.thread.title = "Renamed";
+        test.thread.homeAskKey = "request-item:1:def";
+        yield* publish;
+        test.thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+        yield* publish;
+        test.thread.snoozedUntil = null;
+        yield* publish;
+        showRequest(test, "item:1:waiting", kind);
+        yield* publish;
+        expect(test.sent).toHaveLength(1);
+      }).pipe(Effect.provide(test.layer));
+      yield* Effect.gen(function* () {
+        yield* publish;
+        expect(test.sent).toHaveLength(1);
+        showRequest(test, "item:2", kind);
+        yield* publish;
+        yield* publish;
+        expect(test.sent).toHaveLength(2);
+        test.thread.latestRunId = RunId.make("follow-up");
+        showRequest(test, "item:2:waiting", kind);
+        yield* publish;
+        expect(test.sent).toHaveLength(2);
+        test.thread.pendingRuntimeRequest = null;
+        test.thread.homeAskKey = "follow-up:abc";
+        test.thread.homeAskText = "Review the report";
+        yield* publish;
+        expect(test.sent).toHaveLength(2);
+      }).pipe(Effect.provide(test.makeLayer()));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each([false, true])(
+  "alerts once for a report over an open survey (survey read: %s), even after it closes",
+  (read) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* service.publishThread(threadId);
+        showRequest(test, "survey", "user_input");
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(1);
+        if (read) test.thread.homeAskReadKey = test.thread.homeAskKey;
+        const publishReport = Effect.gen(function* () {
+          const home = deriveHomeShellFields({
+            reportTexts: ["**Next steps in order**\n1. Maxi: Review the report"],
+            reportRunId: test.thread.latestRunId,
+            pendingRuntimeRequest: test.thread.pendingRuntimeRequest as never,
+            pendingRequestAskText: null,
+            reportCompletedAt: DateTime.makeUnsafe(100),
+            pendingGuestMessageCount: 0,
+            hasActivityRun: false,
+            blockedOnThreadWait: false,
+            pendingBackgroundTasks: [],
+            handedOff: false,
+          });
+          test.thread.homeAskKey = home.homeAskKey ?? null;
+          test.thread.homeAskText = home.homeAskText ?? null;
+          yield* service.publishThread(threadId);
+          yield* service.deliverDue();
+        });
+        yield* publishReport;
+        expect(test.sent).toHaveLength(2);
+        expect(test.sent[1]).toContain("Review the report");
+        const reportKey = test.thread.homeAskKey;
+        test.thread.pendingRuntimeRequest = null;
+        yield* publishReport;
+        expect(test.thread.homeAskKey).toBe(reportKey);
+        expect(test.sent).toHaveLength(2);
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["guest", "permission", "user_input", "command"] as const)(
+  "alerts for a newer %s above a report and restores the report quietly",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const { thread } = test;
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* service.publishThread(threadId);
+        const publish = Effect.fnUntraced(function* (id: string | null) {
+          thread.pendingRuntimeRequest =
+            id === null || kind === "guest"
+              ? null
+              : { id, kind, createdAt: DateTime.makeUnsafe(200) };
+          const guests =
+            kind === "guest" && id !== null
+              ? [{ id, text: "Guest asks", submittedAt: "1970-01-01T00:00:00.200Z" }]
+              : [];
+          const home = deriveHomeShellFields({
+            reportTexts: ["**Next steps in order**\n1. Maxi: Review the report"],
+            reportRunId: thread.latestRunId,
+            reportCompletedAt: DateTime.makeUnsafe(100),
+            pendingRuntimeRequest: thread.pendingRuntimeRequest as never,
+            pendingRequestAskText: null,
+            pendingGuests: guests,
+            pendingGuestMessageCount: guests.length,
+            hasActivityRun: false,
+            blockedOnThreadWait: false,
+            pendingBackgroundTasks: [],
+            handedOff: false,
+          });
+          thread.homeNeedsYou = true;
+          thread.homeAskKey = home.homeAskKey ?? null;
+          thread.homeAskText = home.homeAskText ?? null;
+          yield* service.publishThread(threadId);
+          yield* service.deliverDue();
+          return home;
+        });
+        const report = yield* publish(null);
+        if (kind === "guest") thread.homeAskReadKey = thread.homeAskKey;
+        const newer = yield* publish("new");
+        expect(test.sent).toHaveLength(2);
+        expect(newer.homeAskKey).not.toEqual(report.homeAskKey);
+        expect(newer.homeOtherAskKeys).toContain(report.homeAskKey);
+        expect(newer.homeAskText).not.toBe(report.homeAskText);
+        yield* publish("new");
+        if (kind === "guest") yield* publish("same-wording");
+        expect((yield* publish(null)).homeAskKey).toBe(report.homeAskKey);
+        expect(test.sent).toHaveLength(kind === "guest" ? 3 : 2);
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("a read question stays quiet even in the waiting phase and on its waiting copy", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      yield* service.publishThread(threadId);
+      showRequest(test, "first", "user_input");
+      yield* service.publishThread(threadId);
+      test.thread.homeAskReadKey = test.thread.homeAskKey;
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(0);
+      showRequest(test, "first:waiting", "user_input");
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(0);
+      showRequest(test, "second", "user_input");
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("adopts old run-only needs identities silently before alerting on the next request", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      showRequest(test, "open", "user_input");
+      test.shells.set(targetThreadId, { ...test.thread, id: targetThreadId });
+      for (const id of [threadId, targetThreadId]) {
+        const legacy = `push-run:needs:${id}:push-run`;
+        yield* sql`INSERT OR REPLACE INTO web_push_thread_state (thread_id, identity, updated_at) VALUES (${id}, ${legacy}, 0)`;
+        yield* service.publishThread(id);
+        yield* service.publishThread(id);
+      }
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(0);
+      showRequest(test, "next", "command");
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["stopped", "retryable"] as const)(
+  "keeps the other wake and the target notification when a wake is refused (%s)",
+  (failure) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const sql = yield* SqlClient.SqlClient;
+      const other = ThreadId.make("other-waiter");
+      const attempts: ThreadId[] = [];
+      const test = fixture(undefined, undefined, undefined, (input) =>
+        Effect.gen(function* () {
+          attempts.push(input.threadId);
+          if (input.threadId !== threadId || attempts.length > 1) return;
+          if (failure === "stopped")
+            yield* sql`UPDATE home_auto_waits SET status = 'cancelled'
+              WHERE waiting_thread_id = ${threadId}`.pipe(Effect.orDie);
+          return yield* new Orchestrator.OrchestratorDispatchError({
+            commandId: input.commandId,
+            commandType: "message.dispatch",
+            cause: failure,
+          });
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, { ...subscription, notifyOnCompletion: true });
+        const target = { ...test.thread, id: targetThreadId, latestRunId: RunId.make("target") };
+        test.shells.set(targetThreadId, target);
+        yield* service.publishThread(targetThreadId);
+        for (const id of [threadId, other]) {
+          test.shells.set(id, {
+            ...test.thread,
+            id,
+            status: "completed",
+            activityRunStatus: null,
+            homeDashboardSection: "waiting",
+            homeFirstNextStep:
+              "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+          });
+          yield* service.publishThread(id);
+        }
+        yield* TestClock.adjust("1 second");
+        test.shells.set(targetThreadId, {
+          ...target,
+          status: "completed",
+          activityRunStatus: null,
+          homeDashboardSection: "done",
+          homeDoneText: "Build complete",
+          latestRunCompletedAt: yield* DateTime.now,
+          updatedAt: yield* DateTime.now,
+        });
+        yield* service.publishThread(targetThreadId);
+        expect(attempts).toEqual([threadId, other]);
+        expect(test.autoWaitMessages.map((message) => message.threadId)).toEqual([other]);
+        yield* TestClock.adjust("6 seconds");
+        yield* service.deliverDue();
+        expect(test.sent).toHaveLength(1);
+        expect(JSON.parse(test.sent[0]!)).toMatchObject({ path: "/push-environment/push-target" });
+        yield* service.publishThread(targetThreadId);
+        expect(test.autoWaitMessages.map((message) => message.threadId)).toEqual(
+          failure === "stopped" ? [other] : [other, threadId],
+        );
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("continues publication when an immediate wake is refused at registration", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const sql = yield* SqlClient.SqlClient;
+    let attempts = 0;
+    const test = fixture(undefined, undefined, undefined, (input) =>
+      Effect.gen(function* () {
+        attempts++;
+        if (attempts === 1)
+          return yield* new Orchestrator.OrchestratorDispatchError({
+            commandId: input.commandId,
+            commandType: "message.dispatch",
+            cause: "Temporary refusal",
+          });
+      }),
+    );
+    Object.assign(test.thread, {
+      status: "completed",
+      activityRunStatus: null,
+      homeDashboardSection: "waiting",
+      homeFirstNextStep:
+        "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+    });
+    test.shells.set(targetThreadId, {
+      ...test.thread,
+      id: targetThreadId,
+      latestRunId: RunId.make("finished-target"),
+      homeFirstNextStep: null,
+      homeDashboardSection: "done",
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      yield* service.publishThread(threadId);
+      expect(attempts).toBe(1);
+      expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "active" }]);
+      expect(yield* sql`SELECT thread_id FROM web_push_thread_state`).toEqual([
+        { thread_id: threadId },
+      ]);
+      yield* service.publishThread(threadId);
+      expect(test.autoWaitMessages).toHaveLength(1);
+      expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "fired" }]);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("passes the waiting report ID when its target is already done", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const reports: Array<RunId | undefined> = [];
+    const test = fixture(undefined, undefined, undefined, (input) =>
+      Effect.sync(() => {
+        reports.push(input.autoWaitReportRunId);
+      }),
+    );
+    Object.assign(test.thread, {
+      status: "completed",
+      activityRunStatus: null,
+      homeDashboardSection: "waiting",
+      homeFirstNextStep:
+        "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+    });
+    test.shells.set(targetThreadId, {
+      ...test.thread,
+      id: targetThreadId,
+      latestRunId: RunId.make("different-target-run"),
+      homeFirstNextStep: null,
+      homeDashboardSection: "done",
+    });
+    yield* Notifications.WebPushNotifications.use((service) =>
+      service.publishThread(threadId),
+    ).pipe(Effect.provide(test.layer));
+    expect(reports).toEqual([test.thread.latestRunId]);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 it.effect("persists one wait for a report and fires once when its target is done", () =>
   Effect.gen(function* () {
     yield* Migration;
@@ -533,6 +1465,260 @@ it.effect("persists one wait for a report and fires once when its target is done
       expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "fired" }]);
     }).pipe(Effect.provide(test.layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["Force stop", "worker settlement", "Stop during compact", "compact"] as const)(
+  "delivers an automatic wait only if the user did not stop the thread (%s)",
+  (action) =>
+    Effect.gen(function* () {
+      const test = fixture();
+      const { projectId, modelSelection } = test.thread;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const adapter = makeCapturingCodexAdapter(turns, { modelSelection, response: "" });
+      const database = SqlitePersistence.layerMemory;
+      const runtime = ProviderReplayHarness.layerWithRegistry(
+        { name: "auto-wait-stop" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { databaseLayer: database, runEffectWorker: false },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const sql = yield* SqlClient.SqlClient;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("wait:create"),
+          threadId,
+          projectId,
+          title: "Waiting",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const send = (text: string) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`wait:send:${text}`),
+            messageId: MessageId.make(`wait:message:${text}`),
+            threadId,
+            text,
+            attachments: [],
+            createdBy: "agent",
+            creationSource: "server",
+            dispatchMode: { type: "start_immediately" },
+          });
+        yield* send("report");
+        const before = yield* store.getThreadProjection(threadId);
+        const report = before.runs[0]!;
+        const now = yield* DateTime.now;
+        const common = { threadId, runId: report.id, occurredAt: now };
+        const providerThreadId = report.providerThreadId!;
+        const providerTurnId = ProviderTurnId.make("wait:turn");
+        const background = action === "Force stop" || action === "worker settlement";
+        if (background) {
+          yield* sink.write({
+            events: [
+              {
+                ...common,
+                id: EventId.make("wait:turn"),
+                type: "provider-turn.updated",
+                payload: {
+                  id: providerTurnId,
+                  providerThreadId,
+                  nodeId: report.rootNodeId!,
+                  runAttemptId: report.activeAttemptId,
+                  nativeTurnRef: null,
+                  ordinal: 1,
+                  status: "completed",
+                  startedAt: now,
+                  completedAt: now,
+                },
+              },
+              {
+                ...common,
+                id: EventId.make("wait:command"),
+                type: "turn-item.updated",
+                payload: {
+                  id: TurnItemId.make("wait:command"),
+                  threadId,
+                  runId: report.id,
+                  nodeId: report.rootNodeId!,
+                  providerThreadId,
+                  providerTurnId,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 2,
+                  status: "running",
+                  title: "Background command",
+                  startedAt: now,
+                  completedAt: null,
+                  updatedAt: now,
+                  type: "command_execution",
+                  input: "sleep 30",
+                },
+              },
+            ],
+          });
+        }
+        yield* sink.write({
+          events: [
+            {
+              ...common,
+              id: EventId.make("wait:completed"),
+              type: "run.updated",
+              payload: { ...report, status: "completed", completedAt: now },
+            },
+          ],
+        });
+        const publishReport = Effect.gen(function* () {
+          const shell = yield* store.getThreadShell(threadId);
+          expect(shell?.latestRunId).toBe(report.id);
+          expect(shell?.status).toBe("completed");
+          test.shells.set(threadId, {
+            ...shell,
+            homeFirstNextStep:
+              "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+          });
+          yield* service.publishThread(threadId);
+        });
+        const target = { ...test.thread, id: targetThreadId, latestRunId: RunId.make("target") };
+        test.shells.set(targetThreadId, target);
+        yield* publishReport;
+        expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "active" }]);
+        if (background) {
+          yield* orchestrator.dispatch({
+            type: "thread.background-work.settle",
+            commandId: CommandId.make("wait:settle"),
+            threadId,
+            providerThreadId,
+            providerTurnId,
+            ...(action === "Force stop" ? { reason: "Force stopped by user" } : {}),
+          });
+          const after = yield* store.getThreadProjection(threadId);
+          expect(after.turnItems.find((item) => item.type === "command_execution")?.status).toBe(
+            "interrupted",
+          );
+        } else {
+          yield* send("/compact");
+          const compact = (yield* store.getThreadProjection(threadId)).runs.at(-1)!;
+          expect(compact.id).not.toBe(report.id);
+          if (action === "Stop during compact") {
+            yield* orchestrator.dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make("wait:stop"),
+              threadId,
+            });
+            expect(yield* store.hasRunInterruptRequest(threadId, compact.id)).toBe(true);
+          } else {
+            yield* sink.write({
+              events: [
+                {
+                  ...common,
+                  id: EventId.make("wait:compacted"),
+                  type: "run.updated",
+                  runId: compact.id,
+                  payload: { ...compact, status: "completed", completedAt: now },
+                },
+              ],
+            });
+          }
+        }
+        yield* publishReport;
+        test.shells.set(targetThreadId, {
+          ...target,
+          status: "completed",
+          homeDashboardSection: "done",
+          activityRunStatus: null,
+          latestRunCompletedAt: now,
+        });
+        yield* service.publishThread(targetThreadId);
+        const stopped = action === "Force stop" || action === "Stop during compact";
+        expect(test.autoWaitMessages).toHaveLength(stopped ? 0 : 1);
+        expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([
+          { status: stopped ? "cancelled" : "fired" },
+        ]);
+        if (stopped) {
+          // A target worker already holding the old row must lose at command commit, too.
+          const late = yield* Effect.flip(
+            orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make("wait:late"),
+              messageId: MessageId.make("wait:late"),
+              threadId,
+              autoWaitReportRunId: report.id,
+              text: "Late wake",
+              attachments: [],
+              createdBy: "system",
+              creationSource: "server",
+              dispatchMode: { type: "start_immediately" },
+            }),
+          );
+          expect(late).toMatchObject({
+            _tag: "OrchestratorDispatchError",
+            cause: { cause: { cause: "Automatic wait is no longer active." } },
+          });
+          const waiting = test.shells.get(threadId)!;
+          test.shells.set(threadId, { ...waiting, latestRunId: RunId.make("next-report") });
+          test.shells.set(targetThreadId, target);
+          yield* service.publishThread(threadId);
+          expect(
+            yield* sql`SELECT status FROM home_auto_waits WHERE report_run_id = 'next-report'`,
+          ).toEqual([{ status: "active" }]);
+        }
+      }).pipe(
+        Effect.provide(Layer.mergeAll(runtime, database, test.layer.pipe(Layer.provide(database)))),
+      );
+    }),
+);
+
+it.effect.each(["before registration", "before delivery", "cancelled"] as const)(
+  "checks Stop before an automatic wait wakes its thread (Stop %s)",
+  (stop) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const target = { ...test.thread, id: targetThreadId, latestRunId: RunId.make("target") };
+      test.shells.set(targetThreadId, target);
+      const waiting = {
+        ...test.thread,
+        status: "completed",
+        activityRunStatus: null,
+        homeDashboardSection: "waiting",
+        latestRunStopRequested: stop === "before registration",
+        homeFirstNextStep:
+          "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+      };
+      test.shells.set(threadId, waiting);
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        const sql = yield* SqlClient.SqlClient;
+        yield* service.publishThread(threadId);
+        // The target finishes before the waiter's checkpoint applies Stop. A cancelled
+        // request is excluded from latestRunStopRequested by the shell projection.
+        test.shells.set(threadId, { ...waiting, latestRunStopRequested: stop !== "cancelled" });
+        test.shells.set(targetThreadId, {
+          ...target,
+          status: "completed",
+          homeDashboardSection: "done",
+          activityRunStatus: null,
+          latestRunCompletedAt: yield* DateTime.now,
+        });
+        yield* service.publishThread(targetThreadId);
+        expect(test.autoWaitMessages).toHaveLength(stop === "cancelled" ? 1 : 0);
+        expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual(
+          stop === "before registration"
+            ? []
+            : [{ status: stop === "cancelled" ? "fired" : "cancelled" }],
+        );
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
 it.effect("waits for a newer run when the target already finished at registration", () =>

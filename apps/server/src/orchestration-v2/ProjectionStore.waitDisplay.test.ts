@@ -1103,6 +1103,34 @@ it.effect(
         homeWaitingOn: null,
       });
 
+      // An approval hides the question without answering it, even without its own turn item.
+      const approval = {
+        id: RuntimeRequestId.make("approval"),
+        nodeId: NodeId.make("approval-node"),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        responseCapability: { type: "message" },
+        createdAt: h.at,
+      };
+      for (const status of ["pending", "resolved"]) {
+        yield* h.store.apply({
+          id: EventId.make(`event:approval:${status}`),
+          type: "runtime-request.updated",
+          threadId: h.id("question"),
+          runId: h.runId("question", 1),
+          occurredAt: h.at,
+          payload: { ...approval, status, resolvedAt: status === "pending" ? null : h.at },
+        } as never);
+        const shells = yield* h.shells("question");
+        for (const shell of [shells.memory, shells.single, shells.listed]) {
+          assert.deepEqual(
+            shell?.homeOtherAskKeys ?? [],
+            status === "pending" ? [`request-${requestId}`] : [],
+          );
+        }
+      }
+
       // Answering the question clears the ask on every shell path.
       yield* h.store.apply({
         id: EventId.make("event:home-fields:request-resolved"),

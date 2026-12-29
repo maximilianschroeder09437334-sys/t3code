@@ -180,9 +180,65 @@ it.effect("the server clears a draft once its request stops pending", () =>
           Layer.merge(
             Layer.mock(Orchestrator.OrchestratorV2)({
               streamDomainEvents: Stream.fromQueue(events),
+              getThreadRecords: () => Effect.succeed({ runtimeRequests: [] } as never),
             }),
           ),
         ),
+      ),
+    );
+  }),
+);
+
+it.effect("a survey's drafts move to the waiting copy that replaces it, newest answer first", () =>
+  Effect.gen(function* () {
+    const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+    const engine = {
+      streamDomainEvents: Stream.fromQueue(events),
+      getThreadRecords: () =>
+        Effect.succeed({
+          runtimeRequests: [{ id: "request-1:waiting", status: "pending" }],
+        } as never),
+    };
+    yield* Effect.gen(function* () {
+      const drafts = yield* UserInputDrafts.UserInputDrafts;
+      const note = (customAnswer: string, overrides: Partial<UserInputDraftSetInput> = {}) =>
+        write({ questionId: "note", answer: { customAnswer }, sourceId: "pc", ...overrides });
+      yield* UserInputDrafts.clearResolvedDrafts;
+      yield* drafts.set(write());
+      yield* drafts.set(note("typed on the PC"));
+      const before = (yield* readSnapshot)[0]!;
+      yield* TestClock.adjust(1_000);
+      yield* Queue.offer(events, {
+        type: "runtime-request.updated",
+        threadId,
+        payload: { id: "request-1", kind: "user_input", status: "cancelled" },
+      } as unknown as OrchestrationV2DomainEvent);
+      const [moved] = yield* drafts.changes.pipe(
+        Stream.filter((snapshot) => !snapshot.drafts.some((d) => d.requestId === "request-1")),
+        Stream.take(1),
+        Stream.runCollect,
+      );
+      // Same writer and time, so no client takes the move for a new edit.
+      assert.deepStrictEqual(moved?.drafts, [{ ...before, requestId: "request-1:waiting" }]);
+
+      // A write that was still on its way to the old id follows when a client clears that id.
+      yield* drafts.set(note("late", { requestId: "request-1" }));
+      yield* TestClock.adjust(1_000);
+      yield* drafts.set(
+        write({ requestId: "request-1:waiting", answer: { selectedOptionValues: ["Wide"] } }),
+      );
+      yield* drafts.set(write({ requestId: "request-1", questionId: "third" }));
+      yield* UserInputDrafts.clearFromClient(engine, { threadId, requestId: "request-1" });
+      const [draft, ...others] = yield* readSnapshot;
+      assert.deepStrictEqual(others, []);
+      assert.strictEqual(draft?.requestId, "request-1:waiting");
+      assert.strictEqual(draft?.questions.note?.answer.customAnswer, "late");
+      assert.deepStrictEqual(draft?.questions.scope?.answer.selectedOptionValues, ["Wide"]);
+      assert.deepStrictEqual(draft?.questions.third?.answer.selectedOptionValues, ["Narrow"]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        UserInputDrafts.layer.pipe(Layer.merge(Layer.mock(Orchestrator.OrchestratorV2)(engine))),
       ),
     );
   }),

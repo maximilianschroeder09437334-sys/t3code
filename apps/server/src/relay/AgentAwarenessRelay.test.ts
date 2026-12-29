@@ -398,6 +398,130 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  describe("a subagent that moved to a successor", () => {
+    const SUCCESSOR_ID = ThreadId.make("relay-successor");
+    const NESTED_ID = ThreadId.make("relay-nested-thread");
+    const successor = shell({ id: SUCCESSOR_ID, title: "Successor", status: "running" });
+    const settled = shell({
+      title: "Old thread",
+      status: "completed",
+      settledOverride: "settled",
+      settledAt: DateTime.makeUnsafe(NOW),
+    });
+    /** A relay over the given threads, fed by the metadata updates a takeover writes. */
+    const makeFamilyRelay = Effect.fnUntraced(function* (
+      initial: ReadonlyArray<OrchestrationV2ThreadShell>,
+    ) {
+      const shells = yield* Ref.make(new Map(initial.map((entry) => [entry.id, entry])));
+      const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+      const pulls = yield* Queue.unbounded<void>();
+      const { relay, publications } = yield* makeTestRelay({
+        readShell: (threadId) =>
+          Ref.get(shells).pipe(Effect.map((current) => current.get(threadId) ?? null)),
+        domainEvents: Stream.fromEffectRepeat(
+          Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
+        ),
+      });
+      yield* relay.start();
+      yield* Queue.take(pulls);
+      /** Stores every thread at once, then reports each one, as one takeover commit does. */
+      const update = Effect.fnUntraced(function* (next: ReadonlyArray<OrchestrationV2ThreadShell>) {
+        yield* Ref.update(
+          shells,
+          (current) => new Map([...current, ...next.map((entry) => [entry.id, entry] as const)]),
+        );
+        for (const entry of next) {
+          yield* Queue.offer(events, {
+            id: EventId.make(`event:${entry.id}:metadata`),
+            type: "thread.metadata-updated",
+            threadId: entry.id,
+            occurredAt: yield* DateTime.now,
+            payload: { ...entry, lastVisitedAt: null },
+          });
+          yield* Queue.take(pulls);
+        }
+        yield* relay.drain;
+        // A removal is held for five seconds before it is sent.
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+      });
+      const phaseOf = (threadId: ThreadId) =>
+        publications.findLast((entry) => entry.url.includes(`/threads/${threadId}/`))?.state?.phase;
+      const titleOf = (threadId: ThreadId) =>
+        publications.findLast((entry) => entry.url.includes(`/threads/${threadId}/`))?.state
+          ?.threadTitle;
+      return { relay, publications, update, phaseOf, titleOf };
+    });
+
+    it.effect.each([
+      ["settled", settled],
+      ["archived", { ...settled, archivedAt: DateTime.makeUnsafe(NOW) }],
+    ] as const)("alerts for the successor while the old thread is %s", ([, old]) =>
+      Effect.gen(function* () {
+        const moved = waitingChild({ ownerThreadId: SUCCESSOR_ID, pendingRuntimeRequest: null });
+        const { update, phaseOf, titleOf, publications } = yield* makeFamilyRelay([
+          old,
+          successor,
+          moved,
+        ]);
+        yield* update([waitingChild({ ownerThreadId: SUCCESSOR_ID })]);
+        assert.equal(phaseOf(SUCCESSOR_ID), "waiting_for_approval");
+        assert.equal(titleOf(SUCCESSOR_ID), "Successor");
+        assert.isFalse(publications.some((entry) => entry.url.includes(`/threads/${THREAD_ID}/`)));
+      }),
+    );
+
+    it.effect("moves an alert that was open before the takeover and clears the old one", () =>
+      Effect.gen(function* () {
+        const { update, phaseOf, publications } = yield* makeFamilyRelay([
+          shell({ status: "completed" }),
+          successor,
+          waitingChild({ pendingRuntimeRequest: null }),
+        ]);
+        yield* update([waitingChild()]);
+        assert.equal(phaseOf(THREAD_ID), "waiting_for_approval");
+        assert.isUndefined(phaseOf(SUCCESSOR_ID));
+
+        yield* update([waitingChild({ ownerThreadId: SUCCESSOR_ID }), settled, successor]);
+        assert.equal(phaseOf(SUCCESSOR_ID), "waiting_for_approval");
+        assert.equal(
+          publications.findLast((entry) => entry.url.includes(`/threads/${THREAD_ID}/`))?.state,
+          null,
+        );
+      }),
+    );
+
+    it.effect("moves the alert of a moved subagent's own subagent", () =>
+      Effect.gen(function* () {
+        const child = waitingChild({ pendingRuntimeRequest: null });
+        const nested = waitingChild({
+          id: NESTED_ID,
+          lineage: {
+            rootThreadId: THREAD_ID,
+            parentThreadId: CHILD_THREAD_ID,
+            relationshipToParent: "subagent",
+          },
+        });
+        const { update, phaseOf } = yield* makeFamilyRelay([
+          shell({ status: "running" }),
+          successor,
+          child,
+        ]);
+        yield* update([nested]);
+        assert.equal(phaseOf(THREAD_ID), "waiting_for_approval");
+
+        // The takeover reports the moved child and both owners, not the nested subagent.
+        yield* update([
+          { ...child, ownerThreadId: SUCCESSOR_ID },
+          shell({ status: "running" }),
+          successor,
+        ]);
+        assert.equal(phaseOf(SUCCESSOR_ID), "waiting_for_approval");
+        assert.equal(phaseOf(THREAD_ID), "running");
+      }),
+    );
+  });
+
   it.effect("alerts once while a finished subagent waits on the user to act", () =>
     Effect.gen(function* () {
       const login = { taskId: "login", kind: "command" as const, awaited: true as const };
@@ -788,6 +912,30 @@ describe("AgentAwarenessRelay", () => {
       yield* relay.drain;
       assert.equal(publications.length, 3);
       assert.equal(publications[2]?.state, null);
+    }),
+  );
+
+  it.effect("withholds a snoozed completion even when checked after the deadline", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(
+        currentShell,
+        shell({
+          status: "completed",
+          snoozedAt: DateTime.makeUnsafe(100),
+          latestRunCompletedAt: DateTime.makeUnsafe(200),
+          snoozedUntil: DateTime.makeUnsafe(1000),
+        }),
+      );
+      yield* TestClock.adjust("2 seconds");
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((item) => item.state?.phase),
+        ["running", undefined],
+      );
     }),
   );
 

@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { GitCommandError } from "@t3tools/contracts/git";
 import {
+  displayParentThreadId,
   OrchestrationV2AppThreadJson,
   OrchestrationV2ProviderSessionJson,
   type OrchestrationV2ThreadShell,
@@ -306,6 +307,19 @@ function worktreeOwner<T extends Pick<OrchestrationV2ThreadShell, "id" | "lineag
     }
   }
   return owner;
+}
+
+/**
+ * The deleted thread, while it still owns the worktree its remaining subagents share. Its deletion
+ * keeps the subagents a takeover moved to another owner, and the worktree they work in with them.
+ */
+function deletedWorktreeOwner<
+  Deleted extends Pick<OrchestrationV2ThreadShell, "id" | "lineage">,
+  Live extends Pick<OrchestrationV2ThreadShell, "id" | "lineage" | "ownerThreadId">,
+>(deleted: Deleted, live: ReadonlyArray<Live>) {
+  return live.some((thread) => displayParentThreadId(thread) !== thread.lineage.parentThreadId)
+    ? undefined
+    : worktreeOwner<Deleted | Live>([deleted, ...live]);
 }
 
 function worktreeSettlementChain(
@@ -2025,7 +2039,7 @@ const make = Effect.gen(function* () {
             ?.find(
               (deleted) =>
                 resolveWorktreeCleanup(serverSettings, deleted.projectId).worktreeOnDelete &&
-                worktreeOwner([deleted, ...group]) === deleted,
+                deletedWorktreeOwner(deleted, group) === deleted,
             ) ??
           worktreeOwner(group) ??
           group[0]!,
@@ -2227,7 +2241,9 @@ const make = Effect.gen(function* () {
             const latestKeys = yield* Effect.forEach(latestGroup, (shell) =>
               shell.worktreePath === null ? Effect.succeed(null) : canonical(shell.worktreePath),
             );
-            const latestOwner = worktreeOwner(deleted ? [thread, ...latestGroup] : latestGroup);
+            const latestOwner = deleted
+              ? deletedWorktreeOwner(thread, latestGroup)
+              : worktreeOwner(latestGroup);
             if (
               latestGroup.length !== group.length ||
               latestOwner?.id !== thread.id ||

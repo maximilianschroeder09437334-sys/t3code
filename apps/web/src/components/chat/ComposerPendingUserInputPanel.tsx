@@ -141,13 +141,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   const activeQuestion = progress.activeQuestion;
   // A typed note is sent together with the selected options, so it never hides a selection.
   const hasNote = progress.customAnswer.trim().length > 0;
-  // Read before later hooks to preserve the question's compiler cache.
-  const draftSelectedOptions = activeQuestion?.options.map((option) =>
-    isPendingUserInputOptionSelected(
-      activeQuestion,
-      progress.activeDraft,
-      option.value ?? option.label,
-    ),
+  // Progress already validated every selection. Only a suggested answer makes text exclusive.
+  const selectedValues = new Set(
+    activeQuestion?.initialAnswer !== undefined && hasNote ? [] : progress.selectedOptionValues,
   );
 
   if (
@@ -164,7 +160,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     setOptimisticSingleSelect(null);
   }
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the auto-advance timer when the question changes, input is disabled, or the panel unmounts
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the pending answer when the question changes, is hidden, or gains a note
   useEffect(() => {
     const clearAutoAdvance = () => {
       if (autoAdvanceTimerRef.current !== null) {
@@ -172,9 +168,10 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         autoAdvanceTimerRef.current = null;
       }
     };
-    if (disabled || activeQuestion?.id === undefined) clearAutoAdvance();
+    if (responseDisabled || isCollapsed || hasNote || activeQuestion?.id === undefined)
+      clearAutoAdvance();
     return clearAutoAdvance;
-  }, [activeQuestion?.id, disabled]);
+  }, [activeQuestion?.id, responseDisabled, isCollapsed, hasNote]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- typing replaces the picked option, so it stops that option's auto-advance timer
   useEffect(() => {
@@ -185,6 +182,21 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   // The panel's own window: a thread pop-out has its own keys and focus.
   const ownerDocument = useOwnerWindow().document;
+
+  // A space, a line break or a letter still being composed is not a note yet, but the user is typing.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a document keydown listener that cancels the pending answer
+  useEffect(() => {
+    const cancelOnTyping = (event: globalThis.KeyboardEvent) => {
+      if (autoAdvanceTimerRef.current === null || !isComposerEditorElement(event.target)) return;
+      if (/^(?:Alt|AltGraph|Control|Meta|Shift)$/.test(event.key)) return;
+      if (!Number.isNaN(answerBoxShortcutDigit(event))) return;
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    };
+    // Capture: the editor may stop the event before it bubbles up here.
+    ownerDocument.addEventListener("keydown", cancelOnTyping, true);
+    return () => ownerDocument.removeEventListener("keydown", cancelOnTyping, true);
+  }, [ownerDocument]);
 
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
@@ -415,7 +427,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   optimisticSingleSelect?.questionId === activeQuestion.id &&
                   optimisticSingleSelect.optionValue === optionValue;
                 const isSelected =
-                  isOptimisticallySelected || draftSelectedOptions?.[index] === true;
+                  isOptimisticallySelected ||
+                  selectedValues.has(option.value ?? option.label.trim());
                 const className = cn(
                   questionTextAlign,
                   "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",

@@ -1,19 +1,23 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   filterGitHubRows,
+  gitHubDefaultBranch,
   gitHubNextStep,
   gitHubProjects,
-  type GitHubStep,
-  type GitHubRow,
+  gitHubRepositoryName,
+  gitHubRepositoryOwner,
+  type GitHubRow as Row,
 } from "@t3tools/client-runtime/state/source-control";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
+import { Chip } from "../../components/ui/Chip";
+import { EmptyState } from "../../components/ui/EmptyState";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
@@ -21,75 +25,29 @@ import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics
 import { useProjects } from "../../state/entities";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useWorkspaceState } from "../../state/workspace";
+import { SourceFileSurface } from "../files/SourceFileSurface";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import {
+  GITHUB_ROOT,
+  gitHubProjectActions,
+  gitHubProjectsLabel,
+  gitHubRepositorySteps,
+  gitHubStepsTo,
+  gitHubStepsToPage,
+  gitHubStepsUp,
+  toggleGitHubPatch,
+  type GitHubOpenPatches,
+  type GitHubSteps,
+} from "./gitHubPage";
+import { GitHubPath } from "./GitHubPath";
+import { GitHubChangedFileRow, GitHubRow } from "./GitHubRow";
 
-function Code({ text }: { text: string }) {
-  return (
-    <ScrollView horizontal>
-      <Text selectable className="font-mono text-xs text-foreground">
-        {text}
-      </Text>
-    </ScrollView>
-  );
-}
-
-function Entry({
-  row,
-  step,
-  open,
-}: {
-  row: GitHubRow;
-  step: GitHubStep | null;
-  open: (next: GitHubStep) => void;
-}) {
-  const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
-  const detail = [
-    row.detail,
-    row.date &&
-      new Date(row.date).toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-        hour12: true,
-      }),
-    row.sha.slice(0, 8),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <View className="border-b border-border-subtle py-2.5">
-      <Pressable
-        disabled={!step}
-        accessibilityRole={step ? "button" : "text"}
-        onPress={() => step && open(step)}
-        className="min-h-11 flex-row items-center gap-2 active:opacity-70"
-      >
-        <View className="flex-1 gap-1">
-          <Text className="font-t3-medium text-foreground">{row.name}</Text>
-          {detail ? <Text className="text-xs text-foreground-muted">{detail}</Text> : null}
-        </View>
-        {step ? (
-          <SymbolView name="chevron.right" size={14} tintColorClassName="accent-icon-muted" />
-        ) : null}
-      </Pressable>
-      {row.patch ? (
-        <>
-          <Button
-            tone="text"
-            size="compact"
-            label={expanded ? gt`Hide changes` : gt`Show changes`}
-            onPress={() => setExpanded(!expanded)}
-          />
-          {expanded ? <Code text={row.patch} /> : null}
-        </>
-      ) : null}
-    </View>
-  );
-}
+const BRANCH_MAX = 1024;
 
 function RepositoryList({
   environmentId,
@@ -102,156 +60,275 @@ function RepositoryList({
 }) {
   const gt = useGT();
   const workspace = useWorkspaceTabControls()!;
+  const { themeAppearance } = useAppearancePreferences();
   const query = useWorkspaceTabsSelector((s) => s.tabs.pullRequests.query) ?? "";
   const projects = gitHubProjects(useProjects(), environmentId);
-  const root: GitHubStep = {
-    title: gt`Repositories`,
-    input: { repository: "", view: "repositories", revision: "", page: 1 },
-  };
-  const [steps, setSteps] = useState<readonly GitHubStep[]>([]);
-  const current = steps.at(-1) ?? root;
+  const [steps, setSteps] = useState<GitHubSteps>(GITHUB_ROOT);
+  const current = steps.at(-1)!;
   const { input } = current;
-  const selected = projects.find((p) => p.repository === input.repository);
+  const { view } = input;
   const atom = sourceControlEnvironment.gitHubBrowse({ environmentId, input });
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
-  const data = result._tag === "Success" ? result.value : null;
-  const rows = filterGitHubRows(data?.rows ?? [], query);
   const insets = useSafeAreaInsets();
   const top = useContentTopInset();
-  const bottom = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
-  function go(path: readonly GitHubStep[]) {
+  const safeBottom = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
+  const bottom = Math.max(safeBottom, workspace.bottomClearance);
+  function go(path: GitHubSteps) {
     workspace.cancelSearch("pullRequests");
     setSteps(path);
   }
-  const inside = steps.length > 0;
+  const up = gitHubStepsUp(steps);
+  const inside = up !== null;
   const { registerTabBack } = workspace;
-  const stepBack = useEffectEvent(() => go(steps.slice(0, -1)));
+  const stepBack = useEffectEvent(() => up && go(up));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers Android Back for as long as a repository page is open
   useEffect(() => {
     if (inside) return registerTabBack("pullRequests", () => stepBack());
   }, [inside, registerTabBack]);
-  function page(delta: number) {
-    go([...steps.slice(0, -1), { ...current, input: { ...input, page: input.page + delta } }]);
+
+  const data = result._tag === "Success" ? result.value : null;
+  const tree = view === "changes" ? data?.rows.find((row) => row.kind === "tree") : undefined;
+  const listed = data ? data.rows.filter((row) => row !== tree) : [];
+  const rows = filterGitHubRows(listed, query);
+  const several = (values: readonly string[]) => new Set(values).size > 1;
+  const showOwner = several(
+    listed.flatMap((row) => (row.kind === "repository" ? [gitHubRepositoryOwner(row.name)] : [])),
+  );
+  const showAuthor = several(
+    listed.flatMap((row) => (row.kind === "commit" ? [row.detail ?? ""] : [])),
+  );
+  const typedBranch = query.trim();
+  const branch = typedBranch || (view === "branches" ? gitHubDefaultBranch(data) : undefined);
+
+  const openerOf = (row: Row) => {
+    const step = gitHubNextStep(row, input.repository);
+    return step ? () => go([...steps, step]) : undefined;
+  };
+
+  const toolbar = (
+    <>
+      {header}
+      <View className="flex-row items-center px-4">
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          className="min-w-0 flex-1"
+          contentContainerClassName="items-center gap-2"
+        >
+          {server}
+          <ListFilterMenu
+            label={gitHubProjectsLabel(input.repository, gt`Projects`)}
+            active={inside}
+            accessibilityLabel={
+              inside
+                ? gt`${{ label: gt`Projects` }}: ${{ value: gitHubRepositoryName(input.repository) }}`
+                : gt`Projects`
+            }
+            actions={gitHubProjectActions(projects, input.repository, gt`All repositories`)}
+            onSelect={(id) => {
+              const project = projects.find((p) => p.id === id);
+              go(project ? gitHubRepositorySteps(project.repository) : GITHUB_ROOT);
+            }}
+          />
+          {branch && view === "branches" ? (
+            <Chip
+              label={typedBranch ? gt`Open branch` : gt`Open ${{ branch }}`}
+              disabled={branch.length > BRANCH_MAX}
+              glass
+              colorScheme={themeAppearance}
+              onPress={() =>
+                go([
+                  ...steps,
+                  {
+                    title: branch,
+                    input: { ...input, view: "commits", revision: branch, page: 1 },
+                  },
+                ])
+              }
+            />
+          ) : null}
+          {tree ? (
+            <Chip
+              label={gt`Browse files`}
+              icon="folder"
+              glass
+              colorScheme={themeAppearance}
+              onPress={() =>
+                go([
+                  ...steps,
+                  { title: "", input: { ...input, view: "tree", revision: tree.sha, page: 1 } },
+                ])
+              }
+            />
+          ) : null}
+        </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Refresh`}
+          onPress={refresh}
+          className="-mr-3 size-11 items-center justify-center active:opacity-70"
+        >
+          <SymbolView name="arrow.clockwise" size={18} tintColorClassName="accent-icon-muted" />
+        </Pressable>
+      </View>
+      {inside ? (
+        <View className="px-4">
+          <GitHubPath steps={steps} onOpen={(level) => go(gitHubStepsTo(steps, level))} />
+        </View>
+      ) : null}
+    </>
+  );
+
+  if (view === "blob" && data?.text !== undefined) {
+    // The file scrolls by itself, so only its lines near the screen are drawn.
+    return (
+      <View className="flex-1" style={{ paddingTop: top, paddingBottom: bottom }}>
+        {toolbar}
+        <View className="mx-4 mt-2 flex-1 overflow-hidden rounded-lg border border-border-subtle">
+          <SourceFileSurface
+            embedded
+            contents={data.text}
+            path={current.title}
+            onRefresh={refresh}
+          />
+        </View>
+      </View>
+    );
   }
-  const branch = query.trim() || "main";
   return (
     <NativeScrollView
       key={JSON.stringify(input)}
       contentInsetAdjustmentBehavior="never"
       contentInset={Platform.OS === "ios" ? { top } : undefined}
       contentOffset={Platform.OS === "ios" ? { x: 0, y: -top } : undefined}
-      contentContainerStyle={{ paddingBottom: Math.max(bottom, workspace.bottomClearance) }}
+      contentContainerStyle={{ paddingBottom: bottom }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       refreshControl={<RefreshControl refreshing={result.waiting} onRefresh={refresh} />}
     >
-      {header}
-      <View className="gap-2 px-4 pb-4">
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerClassName="items-center gap-2"
-        >
-          {server}
-          <ListFilterMenu
-            label={selected?.name ?? (input.repository || gt`All repositories`)}
-            active={Boolean(input.repository)}
-            accessibilityLabel={gt`Jump to project`}
-            actions={[
-              { id: "all", title: gt`All repositories` },
-              ...projects.map((p) => ({ id: p.id, title: p.name + " · " + p.repository })),
-            ]}
-            onSelect={(id) => {
-              const p = projects.find((p) => p.id === id);
-              go(
-                p
-                  ? [
-                      {
-                        title: p.repository,
-                        input: {
-                          view: "branches",
-                          repository: p.repository,
-                          revision: "",
-                          page: 1,
-                        },
-                      },
-                    ]
-                  : [],
-              );
-            }}
-          />
-        </ScrollView>
-        <View className="flex-row items-center gap-2">
-          {steps.length ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt`Back`}
-              className="min-h-11 min-w-11 items-center justify-center"
-              onPress={() => go(steps.slice(0, -1))}
-            >
-              <SymbolView name="chevron.left" size={16} tintColorClassName="accent-icon-muted" />
-            </Pressable>
-          ) : null}
-          <Text numberOfLines={2} className="flex-1 font-t3-medium text-foreground">
-            {current.title}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Refresh`}
-            onPress={refresh}
-            className="min-h-11 min-w-11 items-center justify-center"
-          >
-            <SymbolView name="arrow.clockwise" size={18} tintColorClassName="accent-icon-muted" />
-          </Pressable>
-        </View>
-        {input.view === "branches" ? (
-          <Button
-            size="compact"
-            label={query.trim() ? gt`Open branch` : gt`Open main`}
-            disabled={branch.length > 1024}
-            onPress={() =>
-              go([
-                ...steps,
-                { title: branch, input: { ...input, view: "commits", revision: branch, page: 1 } },
-              ])
-            }
-          />
-        ) : null}
+      {toolbar}
+      <View className="pt-2 pb-4">
         {result._tag === "Failure" ? (
-          <Text className="text-foreground-muted">{gt`Couldn’t load GitHub. Check your connection and account access, then refresh.`}</Text>
+          <EmptyState
+            variant="plain"
+            title={gt`Couldn’t load GitHub`}
+            detail={gt`Check your connection and account access, then refresh.`}
+          />
         ) : null}
-        {result._tag === "Initial" ? (
-          <Text className="text-foreground-muted">{gt`Loading…`}</Text>
+        {result._tag === "Initial" ? <LoadingRows /> : null}
+        {data?.notice ? (
+          <Text className="px-4 py-2 text-sm text-foreground-muted">{data.notice}</Text>
         ) : null}
-        {data?.notice ? <Text className="text-foreground-muted">{data.notice}</Text> : null}
-        {data?.text !== undefined ? <Code text={data.text} /> : null}
-        {data && !data.notice && input.view !== "blob" && !rows.length ? (
-          <Text className="text-foreground-muted">
+        {view === "changes" && data?.text ? <CommitMessage text={data.text} /> : null}
+        {data && !data.notice && !rows.length ? (
+          <Text className="px-4 py-8 text-center text-foreground-muted">
             {query ? gt`No matches on this page.` : gt`No entries.`}
           </Text>
         ) : null}
-        {rows.map((row) => (
-          <Entry
-            key={row.kind + ":" + row.name + ":" + row.sha}
-            row={row}
-            step={gitHubNextStep(row, input.repository)}
-            open={(next) => go([...steps, next])}
-          />
-        ))}
+        {view === "changes" && data ? (
+          <ChangedFiles listed={listed} rows={rows} openerOf={openerOf} />
+        ) : (
+          rows.map((row, index) => (
+            <Fragment key={`${row.kind}:${row.name}:${row.sha}`}>
+              {index > 0 ? <RowLine /> : null}
+              <GitHubRow
+                row={row}
+                showOwner={showOwner}
+                showAuthor={showAuthor}
+                onOpen={openerOf(row)}
+              />
+            </Fragment>
+          ))
+        )}
         {data && (data.more || input.page > 1) ? (
-          <View className="flex-row justify-between">
+          <View className="flex-row items-center justify-between px-4 pt-4">
             <Button
               size="compact"
               label={gt`Previous`}
               disabled={input.page === 1}
-              onPress={() => page(-1)}
+              onPress={() => go(gitHubStepsToPage(steps, input.page - 1))}
             />
-            <Button size="compact" label={gt`Next`} disabled={!data.more} onPress={() => page(1)} />
+            <Text className="text-xs tabular-nums text-foreground-muted">
+              {gt`Page ${{ page: input.page }}`}
+            </Text>
+            <Button
+              size="compact"
+              label={gt`Next`}
+              disabled={!data.more}
+              onPress={() => go(gitHubStepsToPage(steps, input.page + 1))}
+            />
           </View>
         ) : null}
       </View>
     </NativeScrollView>
+  );
+}
+
+/** The files of a commit. They share the room for open patches, so many large ones stay safe. */
+function ChangedFiles({
+  listed,
+  rows,
+  openerOf,
+}: {
+  listed: readonly Row[];
+  rows: readonly Row[];
+  openerOf: (row: Row) => (() => void) | undefined;
+}) {
+  // The only file of a commit starts open.
+  const [open, setOpen] = useState<GitHubOpenPatches>(() => {
+    const [only, second] = listed;
+    return only?.patch && !second
+      ? toggleGitHubPatch(new Map(), only.name, only.patch)
+      : new Map<string, number>();
+  });
+  return rows.map((row, index) => (
+    <Fragment key={`${row.kind}:${row.name}:${row.sha}`}>
+      {index > 0 ? <RowLine /> : null}
+      <GitHubChangedFileRow
+        row={row}
+        lines={open.get(row.name)}
+        onToggle={(patch) => setOpen((current) => toggleGitHubPatch(current, row.name, patch))}
+        onOpen={openerOf(row)}
+      />
+    </Fragment>
+  ));
+}
+
+function RowLine() {
+  return <View className="mx-4 border-b border-border-subtle" />;
+}
+
+function CommitMessage({ text }: { text: string }) {
+  const [subject = "", ...rest] = text.split("\n");
+  const details = rest.join("\n").trim();
+  return (
+    <View className="gap-1 px-4 pb-3">
+      <Text selectable className="font-t3-medium text-foreground">
+        {subject}
+      </Text>
+      {details ? (
+        <Text selectable className="text-sm text-foreground-muted">
+          {details}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+const LOADING_WIDTHS = ["40%", "55%", "35%", "60%", "30%", "65%"] as const;
+
+function LoadingRows() {
+  const gt = useGT();
+  return (
+    <View accessibilityLabel={gt`Loading…`} accessibilityState={{ busy: true }}>
+      {LOADING_WIDTHS.map((width) => (
+        <View key={width} className="min-h-11 flex-row items-center px-4">
+          <View className="h-3.5 rounded bg-subtle-strong" style={{ width }} />
+          <View className="ml-auto h-2.5 w-10 rounded bg-subtle-strong" />
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -279,7 +356,11 @@ export function GitHubBrowser({ header }: { header: ReactNode }) {
           <ListFilterMenu
             label={active.environmentLabel}
             accessibilityLabel={gt`Server`}
-            actions={environments.map((e) => ({ id: e.environmentId, title: e.environmentLabel }))}
+            actions={environments.map((e) => ({
+              id: e.environmentId,
+              title: e.environmentLabel,
+              state: e.environmentId === active.environmentId ? "on" : "off",
+            }))}
             onSelect={(id) => {
               workspace.cancelSearch("pullRequests");
               setSelected(environments.find((e) => e.environmentId === id)?.environmentId ?? null);

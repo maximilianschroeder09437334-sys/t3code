@@ -220,6 +220,7 @@ export interface EventSinkV2Shape {
   }) => Effect.Effect<
     {
       readonly committed: boolean;
+      readonly interruptPending?: true;
       readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
     },
     EventSinkV2Error
@@ -278,6 +279,8 @@ export interface EventSinkV2Shape {
     EventSinkV2Error
   >;
   readonly commitCommand: (input: {
+    readonly cancelAutoWaits?: boolean;
+    readonly autoWaitReportRunId?: RunId | undefined;
     readonly expectedHandoff?: HandoffCommitExpectation;
     readonly expectedThreadSequences?: ReadonlyArray<{
       readonly threadId: ThreadId;
@@ -304,6 +307,9 @@ export interface EventSinkV2Shape {
     },
     EventSinkV2Error
   >;
+  readonly commitEmptyForceStop: (
+    receipt: CommandReceiptStore.CommandReceiptV2,
+  ) => Effect.Effect<boolean, EventSinkV2Error>;
   readonly commitRejectedCommand: (input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
@@ -415,6 +421,9 @@ const layerBase: Layer.Layer<
   EventSinkV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const cancelAutoWaits = (threadId: ThreadId, at: DateTime.Utc) =>
+      sql`UPDATE home_auto_waits SET status = 'cancelled', updated_at = ${DateTime.toEpochMillis(at)}
+        WHERE waiting_thread_id = ${threadId} AND status IN ('active', 'cycle')`;
     const threadViewers = yield* ThreadViewers.ThreadViewers;
     const commandReceipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
@@ -1381,14 +1390,17 @@ const layerBase: Layer.Layer<
                 SELECT EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_turn_items
                   WHERE thread_id = ${input.threadId} AND turn_item_id = ${requestId}
+                    AND status <> 'cancelled'
                 ) AND NOT EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_turn_items
                   WHERE thread_id = ${input.threadId} AND turn_item_id = ${resultId}
+                    AND status <> 'cancelled'
                 ) AS pending
               `;
               if (pending[0]?.pending === 1) {
                 return {
                   committed: false as const,
+                  interruptPending: true as const,
                   storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
                 };
               }
@@ -1433,6 +1445,9 @@ const layerBase: Layer.Layer<
               input.guardPendingRequestCancellations === true
                 ? yield* guardRequestCancellations(events)
                 : events,
+              false,
+              false,
+              false,
               undefined,
               input.keepStoredContextUsage,
             );
@@ -1710,6 +1725,19 @@ const layerBase: Layer.Layer<
             const existing = yield* existingCommandResult(input.commandId);
             return { ...existing, committed: false as const, cancelledEffectIds: [] };
           }
+
+          // A target may have finished and read the wait before Stop committed.
+          if (input.autoWaitReportRunId !== undefined) {
+            const active = yield* sql`SELECT 1 FROM home_auto_waits
+              WHERE waiting_thread_id = ${input.threadId} AND report_run_id = ${input.autoWaitReportRunId}
+                AND status = 'active'`;
+            if (active.length === 0)
+              return yield* new EventSinkWriteError({
+                eventCount: input.events.length,
+                cause: "Automatic wait is no longer active.",
+              });
+          }
+          if (input.cancelAutoWaits) yield* cancelAutoWaits(input.threadId, input.acceptedAt);
 
           if (input.expectedHandoff !== undefined) {
             const { review, request } = input.expectedHandoff;
@@ -2295,6 +2323,21 @@ const layerBase: Layer.Layer<
             (cause) => new EventSinkWriteError({ eventCount: input.events.length, cause }),
           ),
         ),
+      commitEmptyForceStop: (receipt) =>
+        sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const inserted = yield* commandReceipts.insertIfAbsent(receipt);
+              if (inserted) yield* cancelAutoWaits(receipt.threadId, receipt.acceptedAt);
+              return inserted;
+            }),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new EventSinkWriteError({ commandId: receipt.commandId, eventCount: 0, cause }),
+            ),
+          ),
       commitCommand: (input) =>
         commitCommandEffect(input).pipe(
           Effect.mapError(

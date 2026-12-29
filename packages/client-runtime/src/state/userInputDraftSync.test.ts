@@ -249,7 +249,9 @@ describe("writes that fail without a connection", () => {
     await editOffline(storage);
     const next = setup(storage);
     expect(next.local.get("note")).toEqual(typed);
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(true);
     next.sync.receive(environmentId, snapshot("pc", older));
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(false);
     expect(next.local.get("note")).toEqual(typed);
     expect(next.pushed.map((write) => write.answer)).toEqual([typed]);
     await next.acknowledge();
@@ -268,16 +270,28 @@ describe("writes that fail without a connection", () => {
     expect(storage.size).toBe(0);
   });
 
-  it("respects a later edit on the other device across reload", async () => {
+  it("stops waiting when typing replaces a restored edit before the first snapshot", async () => {
+    const storage = new Map<string, string>();
+    await editOffline(storage);
+    const next = setup(storage);
+    const copy = { ...target, requestId: "request-1:waiting" };
+    expect(next.sync.isAwaitingSharedNote(copy)).toBe(true);
+    next.sync.localEdit(copy, { customAnswer: "just typed" }, "note");
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(false);
+  });
+
+  it("respects a later edit on the other device across reload even on focus", async () => {
     const storage = new Map<string, string>();
     await editOffline(storage);
     const next = setup(storage);
     const later = { customAnswer: "later" };
+    next.sync.setFocused(target, true);
     next.sync.receive(
       environmentId,
       snapshot("pc", later, "note", "request-1", "2026-12-05T11:01:00.000Z"),
     );
     expect(next.local.get("note")).toEqual(later);
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(false);
     expect(next.pushed).toEqual([]);
     expect(storage.size).toBe(0);
   });
@@ -454,4 +468,71 @@ describe("drafts of a survey that arrives while the thread is open", () => {
       expect(client.cleared).toEqual(["request-1"]);
     }
   });
+});
+
+it("takes a shared answer over on request, also when it was cleared or the field is focused", () => {
+  const { sync, local, pushed } = setup();
+  expect(sync.takeSharedNote(target)).toBeUndefined();
+  sync.receive(environmentId, snapshot("other", { customAnswer: "" }));
+  expect(local.has("note")).toBe(false);
+  const waiting = { ...target, requestId: "request-1:waiting" };
+  expect(sync.takeSharedNote(waiting)).toBe("");
+  local.clear();
+
+  sync.setFocused(target, true);
+  const answer = { customAnswer: "new", selectedOptionValues: ["Wide"] };
+  sync.receive(environmentId, snapshot("other", answer));
+  expect(local.has("note")).toBe(false);
+  // The waiting copy asks the same question, so an answer still under the first id counts.
+  expect(sync.takeSharedNote(waiting)).toBe("new");
+  local.clear();
+  expect(sync.takeSharedNote(target)).toBe("new");
+  expect(local.get("note")).toEqual(answer);
+  expect(pushed).toEqual([]);
+});
+
+it("lets another device's older answer win over text that was only confirmed, also after a restart", async () => {
+  for (const restarted of [false, true]) {
+    const storage = new Map<string, string>();
+    const first = setup(storage);
+    first.sync.localEdit(target, { customAnswer: "left over" }, "note");
+    first.sync.yieldToShared(target);
+    first.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    expect(first.pushed).toEqual([]);
+
+    const client = restarted ? setup(storage) : first;
+    client.sync.receive(environmentId, snapshot("pc", { customAnswer: "new" }));
+    expect(client.local.get("note")).toEqual({ customAnswer: "new" });
+    expect(client.pushed).toEqual([]);
+    expect(storage.size).toBe(0);
+  }
+});
+
+it("replaces a restored note even if Back focused the same question again", () => {
+  const { sync, local, pushed } = setup();
+  const restored = { customAnswer: "old" };
+  local.set("note", restored);
+  sync.localEdit(target, restored, "note");
+  sync.yieldToShared(target);
+  sync.setFocused(target, true);
+  sync.receive(environmentId, snapshot("pc", { customAnswer: "" }));
+  expect(local.get("note")).toEqual({ customAnswer: "" });
+  expect(pushed).toEqual([]);
+});
+
+it("shares confirmed text when no other device wrote, and typing afterwards counts as new", () => {
+  const { sync, local, pushed, advance } = setup();
+  sync.localEdit(target, { customAnswer: "left over" }, "note");
+  sync.yieldToShared(target);
+  sync.receive(environmentId, { drafts: [] });
+  expect(pushed.map((write) => write.answer)).toEqual([{ customAnswer: "left over" }]);
+
+  const typed = { customAnswer: "typed" };
+  sync.yieldToShared(target);
+  local.set("note", typed);
+  sync.localEdit(target, typed, "note");
+  advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+  sync.receive(environmentId, snapshot("pc", { customAnswer: "new" }));
+  expect(local.get("note")).toEqual(typed);
+  expect(pushed.at(-1)?.answer).toEqual(typed);
 });

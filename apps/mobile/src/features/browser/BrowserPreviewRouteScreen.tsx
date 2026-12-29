@@ -128,7 +128,7 @@ function BrowserPreviewScreen({
   const [streaming, setStreaming] = useState(false);
   // Hides the browser bar so the page fills the screen.
   const [fullScreen, setFullScreen] = useState(false);
-  const [canControl, setCanControl] = useState(false);
+  const [controlledTabId, setControlledTabId] = useState<string | null>(null);
   const streamRef = useRef<PreviewStreamRef>(null);
   const openPreview = useAtomCommand(previewEnvironment.open, "open browser tab");
   const [openingTab, setOpeningTab] = useState(false);
@@ -162,8 +162,9 @@ function BrowserPreviewScreen({
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
   const tabId = tab?.tabId ?? null;
+  const canControl = tabId !== null && controlledTabId === tabId;
   // A closed tab ends full screen, so the next tab does not open in it.
-  if (tab === null && fullScreen) setFullScreen(false);
+  if (fullScreen && (tabId === null || tabId !== selectedTabId)) setFullScreen(false);
   if (tabId !== null && tabId !== selectedTabId) {
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
@@ -276,7 +277,9 @@ function BrowserPreviewScreen({
         onPictureInPicture={onPictureInPicture}
         onStreamingChange={setStreaming}
         onScrollDirection={onScrollDirection}
-        onControl={(control) => setCanControl(control?.controller === "you")}
+        onControl={(control) =>
+          setControlledTabId(control?.controller === "you" ? tab.tabId : null)
+        }
       />
     ) : null;
 

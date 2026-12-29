@@ -1303,6 +1303,41 @@ describe("diffThreadShell and applyShellStreamWireOptions", () => {
       }),
   );
 
+  it.effect("clears covered asks in one patch without growing later updates", () =>
+    Effect.gen(function* () {
+      const covered = fullShell("ask", { homeOtherAskKeys: ["request-first"] });
+      const closed = fullShell("ask");
+      const renamed = fullShell("ask", { title: "Renamed" });
+      const emitted = yield* runWithOptions(
+        [
+          {
+            kind: "snapshot",
+            snapshot: { ...emptyShellSnapshot, snapshotSequence: 1, threads: [covered] },
+          },
+          { kind: "thread.updated", sequence: 2, location: "active", thread: closed },
+          { kind: "thread.updated", sequence: 3, location: "active", thread: renamed },
+        ],
+        { compactShell: true, compactIds: true, acceptShellDeltas: true },
+      );
+      expect(emitted.slice(1)).toEqual([
+        {
+          kind: "thread.patched",
+          sequence: 2,
+          location: "active",
+          threadId: closed.id,
+          patch: { homeOtherAskKeys: [] },
+        },
+        {
+          kind: "thread.patched",
+          sequence: 3,
+          location: "active",
+          threadId: closed.id,
+          patch: { title: "Renamed" },
+        },
+      ]);
+    }),
+  );
+
   it.effect(
     "patches runningSubagentCount transitions and falls back to full compact thread.updated when cleared",
     () =>

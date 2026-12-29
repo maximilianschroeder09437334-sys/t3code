@@ -310,6 +310,7 @@
     "./composer-editor/selection": "./src/composerEditor/selection.ts",
     "./composer-editor/attachment-insertion": "./src/composerEditor/attachmentInsertion.ts",
     "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
+    "./state/homeNotificationState": "./src/state/homeNotificationState.ts",
     "./state/homeDashboard": "./src/state/homeDashboard.ts",
     "./state/threadHistoryTime": "./src/state/threadHistoryTime.ts",
     "./state/homeOnePage": "./src/state/homeOnePage.ts",

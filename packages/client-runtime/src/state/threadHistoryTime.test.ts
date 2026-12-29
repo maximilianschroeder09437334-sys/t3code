@@ -76,6 +76,12 @@ describe("threadHistoryTime", () => {
     expect(formatHistoryDateTime("2025-11-28T13:36:00.000Z", now, zone)).toBe(
       "Nov 28, 2025, 2:36 PM",
     );
+    expect(
+      formatHistoryDateTime("2026-03-29T10:00:00.000Z", "2026-03-29T22:15:00.000Z", zone),
+    ).toBe("Yesterday 12:00 PM");
+    expect(
+      formatHistoryDateTime("2026-10-26T07:00:00.000Z", "2026-10-24T22:15:00.000Z", zone),
+    ).toBe("Tomorrow 8:00 AM");
   });
 
   it("labels an already resolved history time", () => {

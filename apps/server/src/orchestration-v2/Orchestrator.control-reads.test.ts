@@ -17,6 +17,7 @@ import * as Statement from "effect/sql/Statement";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as UserInputDrafts from "../userInputDrafts/UserInputDrafts.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -3508,6 +3509,70 @@ it.effect("keeps a live survey open as a waiting question when a normal message 
       "Answers to your earlier survey:\n\nWhich folder?\nBlue\n\nWhich color?\nRed",
     );
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("moves the shared answers to the waiting copy a normal message leaves open", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projections, threadId, requestId } =
+      yield* seedLiveSurvey("survey-drafts");
+    const drafts = yield* UserInputDrafts.UserInputDrafts;
+    const eventSink = yield* EventSink.EventSinkV2;
+    yield* drafts.set({
+      threadId,
+      requestId,
+      questionId: "folder",
+      answer: { customAnswer: "typed on the PC" },
+      sourceId: "pc",
+    });
+    // The server's own listener, on the real events. It gets its start here, because by itself it
+    // reads that only once its fiber runs, which could be after the message below.
+    const afterSequence = yield* eventSink.latestSequence();
+    yield* UserInputDrafts.clearResolvedDrafts.pipe(
+      Effect.provideService(Orchestrator.OrchestratorV2, {
+        ...orchestrator,
+        streamDomainEvents: orchestrator.streamDomainEventsFrom(afterSequence),
+      }),
+    );
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("message:survey-drafts"),
+      threadId,
+      messageId: MessageId.make("message:survey-drafts"),
+      text: "Use the blue folder",
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const moved = yield* drafts.changes.pipe(
+      Stream.filter((snapshot) => !snapshot.drafts.some((draft) => draft.requestId === requestId)),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    const waitingId = RuntimeRequestId.make(`${requestId}:waiting`);
+    assert.deepEqual(
+      moved.drafts.map((draft) => [
+        draft.threadId,
+        draft.requestId,
+        draft.questions.folder?.answer.customAnswer,
+      ]),
+      [[threadId, waitingId, "typed on the PC"]],
+    );
+
+    // Once the copy is answered too, nothing is left behind.
+    yield* orchestrator.dispatch({
+      type: "runtime-request.respond",
+      commandId: CommandId.make("answer:survey-drafts"),
+      threadId,
+      requestId: waitingId,
+      answers: { folder: "Blue", color: "Red" },
+    });
+    assert.equal((yield* projections.getRuntimeRequest(threadId, waitingId))?.status, "resolved");
+    yield* drafts.changes.pipe(
+      Stream.filter((snapshot) => snapshot.drafts.length === 0),
+      Stream.runHead,
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerTest, UserInputDrafts.layer))),
 );
 
 it.effect("closes the waiting copy when a close races the normal message", () =>

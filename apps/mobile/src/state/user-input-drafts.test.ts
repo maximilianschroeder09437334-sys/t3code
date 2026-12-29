@@ -11,6 +11,7 @@ import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contrac
 import { beforeEach, expect, it } from "vite-plus/test";
 import { appAtomRegistry } from "./atom-registry";
 import {
+  readUserInputDraftCustomAnswer,
   setUserInputDraftCustomAnswer,
   setUserInputDraftOption,
   userInputDraftAtom,
@@ -47,6 +48,19 @@ function draftsSeenBySurface(key: string) {
 }
 
 beforeEach(() => appAtomRegistry.set(userInputDraftsByRequestKeyAtom, {}));
+
+it("reads the current suggestion until an option replaces it, separately per question", () => {
+  const first = { ...single, initialAnswer: "first" };
+  const second = { ...single, id: "another", initialAnswer: "second" };
+  expect(readUserInputDraftCustomAnswer(requestKey, first)).toBe("first");
+  setUserInputDraftOption(requestKey, first, "Wide");
+  expect(readUserInputDraftCustomAnswer(requestKey, first)).toBe("");
+  expect(readUserInputDraftCustomAnswer(requestKey, second)).toBe("second");
+  setUserInputDraftCustomAnswer(requestKey, second, "edited");
+  expect(readUserInputDraftCustomAnswer(requestKey, second)).toBe("edited");
+  setUserInputDraftOption(requestKey, second, "Narrow");
+  expect(readUserInputDraftCustomAnswer(requestKey, second)).toBe("");
+});
 
 it("picks and notes made on one surface show up on the other", () => {
   // Home card taps an option and types a note.

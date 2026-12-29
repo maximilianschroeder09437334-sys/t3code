@@ -2,6 +2,7 @@ import * as DateTime from "effect/DateTime";
 import type { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   canStopNativeSubagent,
+  displayParentThreadId,
   isOrchestrationV2WorkActive,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
@@ -88,8 +89,10 @@ export function deriveThreadTurnSubagents(
   );
   const shellIds =
     family?.childShellsComplete === true ? new Set(family.shells.map((shell) => shell.id)) : null;
+  // A task a takeover moved counts for its new owner, not here.
   const eligible = projection.subagents.filter(
     (subagent) =>
+      subagent.transferredTo === undefined &&
       (subagent.runId === null || !rolledBackRunIds.has(subagent.runId)) &&
       (shellIds === null || !isGoneChildSubagent(subagent, shellIds)),
   );
@@ -516,7 +519,8 @@ export function partitionProjectionSubagents(
       collectSubagentThreadIds(subagent, rolledBackOnly);
       continue;
     }
-    eligible.push(subagent);
+    // A task a takeover moved shows under its new owner, not here.
+    if (subagent.transferredTo === undefined) eligible.push(subagent);
     collectSubagentThreadIds(subagent, kept);
   }
   for (const threadId of kept) rolledBackOnly.delete(threadId);
@@ -536,7 +540,7 @@ export function filterNonRolledBackSubagentShells(
     while (current !== undefined && !seen.has(current.id)) {
       if (rolledBackOnlyChildThreadIds.has(current.id)) return false;
       seen.add(current.id);
-      const parentId: ThreadId | null = current.lineage.parentThreadId;
+      const parentId: ThreadId | null = displayParentThreadId(current);
       current = parentId === null ? undefined : byId.get(parentId);
     }
     return true;
@@ -574,6 +578,7 @@ export function hasAnyThreadSubagents(input: {
     let shellIds: Set<ThreadId> | null = null;
     for (const subagent of projection.subagents) {
       if (subagent.runId !== null && rolledBackRunIds?.has(subagent.runId) === true) continue;
+      if (subagent.transferredTo !== undefined) continue;
       // Matches deriveThreadSubagentsOverview.
       if (input.childShellsComplete === true) {
         shellIds ??= new Set(input.shells.map((shell) => shell.id));
@@ -591,7 +596,7 @@ export function hasAnyThreadSubagents(input: {
     (shell) =>
       shell.id !== input.currentThreadId &&
       !rolledBackOnlyChildThreadIds.has(shell.id) &&
-      shell.lineage.parentThreadId === input.currentThreadId &&
+      displayParentThreadId(shell) === input.currentThreadId &&
       shell.lineage.relationshipToParent === "subagent" &&
       shell.lineage.sideChat !== true,
   );
@@ -677,7 +682,7 @@ export function deriveThreadSubagentsOverview(input: {
     ) {
       continue;
     }
-    const parentId = shell.lineage.parentThreadId;
+    const parentId = displayParentThreadId(shell);
     if (parentId === null || parentId === shell.id) continue;
     const list = childSubagentsByParentId.get(parentId);
     if (list) list.push(shell);
@@ -690,7 +695,7 @@ export function deriveThreadSubagentsOverview(input: {
     let current: OrchestrationV2ThreadShell | undefined = shell;
     while (current !== undefined && !activeSubtreeThreadIds.has(current.id)) {
       activeSubtreeThreadIds.add(current.id);
-      const parentId: ThreadId | null = current.lineage.parentThreadId;
+      const parentId: ThreadId | null = displayParentThreadId(current);
       if (parentId === null || parentId === input.currentThreadId) break;
       const parentShell = shellsById.get(parentId);
       if (parentShell === undefined) {

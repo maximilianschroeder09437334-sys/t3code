@@ -1340,7 +1340,11 @@ const WsWebPushTestRpc = Rpc.make(WS_METHODS.webPushTest, {
 });
 const WsWebPushRegisterAndroidRpc = Rpc.make(WS_METHODS.webPushRegisterAndroid, {
   payload: AndroidPushRegistration,
-  success: Schema.Struct({ id: Schema.String }),
+  success: Schema.Struct({
+    id: Schema.String,
+    pushConfigured: Schema.optional(Schema.Boolean),
+    sendsUserHash: Schema.optional(Schema.Boolean),
+  }),
   error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
 });
 

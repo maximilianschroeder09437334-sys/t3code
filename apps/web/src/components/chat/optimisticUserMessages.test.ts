@@ -91,8 +91,15 @@ describe("optimistic user messages", () => {
     previews.track(threadA, message("m2", "blob:m2"));
 
     previews.forget(threadA, sent);
+    const receiving = createOptimisticBlobPreviews({
+      threadKey: "env:thread-a",
+      threadId: threadA,
+      messages: [sent],
+    });
     previews.revokeThread(threadA);
     expect(revoke.mock.calls.map(([url]) => url)).toEqual(["blob:m2"]);
+    receiving.revokeThread(threadA);
+    expect(revoke.mock.calls.map(([url]) => url)).toEqual(["blob:m2", "blob:m1"]);
   });
 });
 

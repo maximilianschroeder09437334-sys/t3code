@@ -196,6 +196,16 @@ describe("marking a blocked ask as read", () => {
 
   it("offers Mark as read on an open survey or approval, still without Settle", () => {
     const survey = { hasPendingUserInput: true, homeAskKey: "request-q:abc" };
+    expect(
+      homeCardActionsVariant(
+        "needs",
+        thread({
+          ...survey,
+          homeAskKey: "request-q:waiting:abc",
+          homeAskReadKey: survey.homeAskKey,
+        }),
+      ),
+    ).toBe("ask-read");
     expect(homeCardActionsVariant("needs", thread(survey))).toBe("ask-unread");
     expect(
       homeCardActionsVariant("needs", thread({ ...survey, homeAskReadKey: "request-q:abc" })),

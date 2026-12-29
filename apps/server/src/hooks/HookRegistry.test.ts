@@ -523,3 +523,64 @@ describe("HookRegistry", () => {
     );
   });
 });
+
+describe("a hook that fails to run", () => {
+  const runFailing = Effect.fn("runFailing")(function* (
+    event: "turn_end" | "before_file_write",
+    reason: HookScriptRunner.HookScriptRunnerError["reason"],
+  ) {
+    const waits: Array<boolean | undefined> = [];
+    const layer = HookRegistry.layer.pipe(
+      Layer.provide(
+        Layer.succeed(HookScriptRunner.HookScriptRunner, {
+          run: ({ waitForStart }) => {
+            waits.push(waitForStart);
+            return Effect.fail(new HookScriptRunner.HookScriptRunnerError({ reason }));
+          },
+        }),
+      ),
+      Layer.provideMerge(
+        ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-hooks-failing-" }),
+      ),
+      Layer.provideMerge(NodeServices.layer),
+    );
+    const result = yield* Effect.gen(function* () {
+      const registry = yield* HookRegistry.HookRegistry;
+      const projectId = ProjectId.make("failing-hook");
+      const draft = yield* registry.createDraft({
+        projectId,
+        name: "Report format",
+        event,
+        script: 'return { decision: "allow" };',
+      });
+      yield* registry.approve({
+        projectId,
+        hookId: draft.id,
+        reviewedSha256: draft.scriptSha256,
+      });
+      return yield* registry.runEvent({ projectId, event, payload: {} });
+    }).pipe(Effect.provide(layer));
+    return { result, waits };
+  });
+
+  it.effect("waits for the start of a turn-end check only, and says when it never came", () =>
+    Effect.gen(function* () {
+      expect(yield* runFailing("turn_end", "not-started")).toEqual({
+        result: {
+          allowed: false,
+          messages: ["An active hook never started; the operation was blocked."],
+        },
+        waits: [true],
+      });
+      const failed = {
+        allowed: false,
+        messages: ["An active hook failed; the operation was blocked."],
+      };
+      expect(yield* runFailing("turn_end", "timed-out")).toEqual({ result: failed, waits: [true] });
+      expect(yield* runFailing("before_file_write", "timed-out")).toEqual({
+        result: failed,
+        waits: [undefined],
+      });
+    }),
+  );
+});

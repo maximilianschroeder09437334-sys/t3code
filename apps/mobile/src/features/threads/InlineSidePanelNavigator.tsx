@@ -1,6 +1,7 @@
 import {
   NavigationContainer,
   NavigationIndependentTree,
+  type NavigationContainerRef,
   type RootNavigator,
   type StaticParamList,
   useNavigation,
@@ -9,7 +10,14 @@ import {
   createNativeStackNavigator,
   type NativeStackNavigationProp,
 } from "@react-navigation/native-stack";
-import { createContext, use, type ComponentType, type ElementType, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  type ComponentType,
+  type ElementType,
+  type ReactNode,
+  type Ref,
+} from "react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
 import { useMobileNavigationTheme } from "../../lib/useMobileNavigationTheme";
@@ -22,6 +30,9 @@ export const InlineRouteScreens = createContext<Readonly<
   Record<string, { screen: ElementType }>
 > | null>(null);
 
+/** The panel's own page history, for the header's Android Back. */
+export type InlineSidePanelNavigation = NavigationContainerRef<InlineRoutes>;
+
 const Stack = createNativeStackNavigator<InlineRoutes>();
 
 /** A thread's Files/Git/PR details stay in the inline surface's navigation history. */
@@ -30,13 +41,14 @@ export function InlineSidePanelNavigator(props: {
   readonly identity: string;
   readonly environmentId: string;
   readonly threadId: string;
+  readonly navigationRef?: Ref<InlineSidePanelNavigation>;
 }) {
   const theme = useMobileNavigationTheme();
   const screens = use(InlineRouteScreens);
   if (!screens) throw new Error("Missing inline route screens");
   return (
     <NavigationIndependentTree>
-      <NavigationContainer theme={theme}>
+      <NavigationContainer ref={props.navigationRef} theme={theme}>
         <Stack.Navigator
           key={props.identity}
           initialRouteName="Root"

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { render } from "../../../test/render";
 import { DateTimeFields } from "./date-time-fields";
 import { TimeField } from "./time-picker";
@@ -30,6 +31,25 @@ const openClock = () => page.getByRole("button", { name: "Pick time" }).click();
 const chip = (label: string) => page.getByRole("button", { name: label, exact: true });
 
 describe("clock face time picker", () => {
+  it.each([
+    { timestampFormat: "12-hour", label: "7:15 PM" },
+    { timestampFormat: "24-hour", label: "19:15" },
+  ] as const)(
+    "uses the $timestampFormat preference on the time field",
+    async ({ timestampFormat, label }) => {
+      const previous = getClientSettings();
+      __setClientSettingsForTests({ ...previous, timestampFormat });
+      try {
+        await using screen = await render(<TimeHarness initial="19:15" />);
+        await expect
+          .element(screen.getByRole("button", { name: "Pick time" }))
+          .toHaveTextContent(label);
+      } finally {
+        __setClientSettingsForTests(previous);
+      }
+    },
+  );
+
   it("offers exactly three quick chips under the dial", async () => {
     await using _screen = await render(<TimeHarness initial="09:00" />);
     await openClock();
@@ -77,6 +97,15 @@ describe("date and time fields", () => {
     await openClock();
     await expect.element(chip("+8 h")).toBeVisible();
     await expect.element(page.getByRole("grid")).not.toBeInTheDocument();
+  });
+
+  it("steps the selected date with the keyboard across midnight in both directions", async () => {
+    await using _screen = await render(<DateTimeHarness initial="2026-12-31T23:59" />);
+    page.getByRole("button", { name: "Pick time" }).element().focus();
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(page.getByTestId("value")).toHaveTextContent("2027-01-01T00:00");
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    await expect.element(page.getByTestId("value")).toHaveTextContent("2026-12-31T23:00");
   });
 
   it("moves chips from the selected date and rolls it over midnight", async () => {

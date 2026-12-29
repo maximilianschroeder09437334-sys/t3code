@@ -310,6 +310,43 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
   }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
+it.effect("stopping a retained worker detaches the provider without purging its resources", () =>
+  Effect.gen(function* () {
+    const projection = makeProjection();
+    const plan = yield* planThreadDeletion({
+      command,
+      stopOnly: true,
+      projection: {
+        ...projection,
+        providerSessions: [
+          {
+            id: ProviderSessionId.make("retained-session"),
+            driver,
+            providerInstanceId,
+            status: "running",
+            cwd: "/workspace/feature",
+            model: null,
+            capabilities: CodexProviderCapabilities,
+            createdAt,
+            updatedAt: createdAt,
+            lastError: null,
+          },
+        ],
+      },
+      attachmentIds: ["retained-file"],
+      now: deletedAt,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+    });
+    const stopped = plan.events.reduce(applyToProjection, projection);
+    assert.isNull(stopped.thread.deletedAt);
+    assert.equal(stopped.runs.find((run) => run.id.endsWith(":waiting"))!.status, "cancelled");
+    assert.deepEqual(
+      plan.effects.map((effect) => effect.request.type),
+      ["provider-session.detach"],
+    );
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
+);
+
 it.effect("ends the running provider turn and thread of a run it cancels", () =>
   Effect.gen(function* () {
     const base = makeProjection();

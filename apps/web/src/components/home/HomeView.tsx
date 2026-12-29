@@ -4,6 +4,7 @@ import { ThreadComputeClaim } from "./ThreadComputeClaim";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { surveyRootRequestId } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -1329,9 +1330,26 @@ function HomeNeedsPanel({
   const [otherOpen, setOtherOpen] = useState<Record<string, boolean>>({});
   const [rejectReason, setRejectReason] = useState("");
   const [rejecting, setRejecting] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [sentRequestId, setSentRequestId] = useState<string | null>(null);
   const approval = pending?.approvals[0];
   const userInput = pending?.userInputs[0];
+  // One thread can have several requests open, and this panel outlives each of them. Input typed
+  // for one request never carries over to the next of its kind.
+  const [approvalDraftId, setApprovalDraftId] = useState(approval?.requestId);
+  if (approval && approval.requestId !== approvalDraftId) {
+    setApprovalDraftId(approval.requestId);
+    setRejecting(false);
+    setRejectReason("");
+  }
+  // A normal message keeps the open survey under a waiting id: the same survey, so its answer stays.
+  const surveyRootId = userInput ? surveyRootRequestId(userInput.requestId) : undefined;
+  const [answerDraftId, setAnswerDraftId] = useState(surveyRootId);
+  if (surveyRootId !== undefined && surveyRootId !== answerDraftId) {
+    setAnswerDraftId(surveyRootId);
+    setAnswers({});
+    setOtherOpen({});
+  }
+  const openRequestId = (approval ?? userInput)?.requestId;
 
   const answerQuestion = (
     question: NonNullable<typeof userInput>["questions"][number],
@@ -1361,7 +1379,7 @@ function HomeNeedsPanel({
       environmentId: thread.environmentId,
       input: { threadId: thread.id, requestId: userInput.requestId, answers: completed },
     });
-    if (result._tag === "Success") setSent(true);
+    if (result._tag === "Success") setSentRequestId(userInput.requestId);
   };
   const decideApproval = async (decision: "accept" | "decline") => {
     if (!approval) return;
@@ -1375,10 +1393,7 @@ function HomeNeedsPanel({
         ...(reason ? { feedback: reason } : {}),
       },
     });
-    if (result._tag !== "Success") return;
-    setRejecting(false);
-    setRejectReason("");
-    setSent(true);
+    if (result._tag === "Success") setSentRequestId(approval.requestId);
   };
   const detailsToggle = (
     <Button
@@ -1440,7 +1455,8 @@ function HomeNeedsPanel({
     </dl>
   ) : null;
 
-  if (sent)
+  // Another open request replaces the note, so it can be answered here too.
+  if (sentRequestId !== null && (openRequestId === undefined || openRequestId === sentRequestId))
     return (
       <p className="mt-2 text-xs text-success">
         <T>Sent to thread</T>

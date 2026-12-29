@@ -1,3 +1,4 @@
+import { displayParentThreadId } from "@t3tools/contracts/orchestrationV2";
 import {
   gitCommandErrorDetail,
   markedTextEnglish,
@@ -644,17 +645,25 @@ export function useThreadActions() {
       environmentConfig?.shellThreadFamilies === true && thread.worktreePath !== null
         ? await loadThreadFamily({
             environmentId: threadRef.environmentId,
-            input: { threadId: threadRef.threadId },
+            input: { threadId: threadRef.threadId, deleting: true },
           })
         : null;
     const entries =
       family?._tag === "Success" ? [...knownThreads, ...family.value.threads] : knownThreads;
-    const removedIds = new Set<ThreadId>(deletedIds);
+    const removedIds = new Set<ThreadId>([
+      ...(deletedIds ?? []),
+      ...((family?._tag === "Success" && family.value.deletedWithThreadIds) || []),
+    ]);
     const visited = new Set<ThreadId>([threadRef.threadId, ...removedIds]);
-    // Mirror Orchestrator.liveDeletionCascadeIds: side chats and subagents cascade.
+    // Mirror the server's deletionCascadeIds: side chats and subagents cascade. Only the server's
+    // answer above counts a subagent a takeover moved: it stays while its creator or its owner
+    // lives, and removing the worktree it works in would lose its files.
     for (const parentId of visited) {
-      for (const { id, lineage } of entries) {
-        if (lineage.parentThreadId !== parentId) continue;
+      for (const entry of entries) {
+        const { id, lineage } = entry;
+        if (lineage.parentThreadId !== parentId || displayParentThreadId(entry) !== parentId) {
+          continue;
+        }
         if (lineage.sideChat === true || lineage.relationshipToParent === "subagent") {
           visited.add(id);
           removedIds.add(id);

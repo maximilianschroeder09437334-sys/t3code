@@ -42,8 +42,8 @@ export interface SurveyTextSync {
   readonly synced: string | null;
   /** The composer's draft text for the open question. */
   readonly draftText: string;
-  /** The question's note in the answer drafts. */
-  readonly customAnswer: string;
+  /** An empty string explicitly clears the note. Only an absent note can recover local text. */
+  readonly customAnswer: string | undefined;
 }
 
 export interface SurveyTextSyncResult {
@@ -61,10 +61,10 @@ export interface SurveyTextSyncResult {
  * note win over stale draft text.
  */
 export function resolveSurveyTextSync(input: SurveyTextSync): SurveyTextSyncResult {
-  const { synced, draftText, customAnswer } = input;
+  const { synced, draftText, customAnswer = "" } = input;
   if (synced === null) {
     if (draftText === customAnswer) return { synced: customAnswer };
-    return customAnswer !== ""
+    return input.customAnswer !== undefined
       ? { synced: customAnswer, writeDraftText: customAnswer }
       : { synced: draftText, writeCustomAnswer: draftText };
   }

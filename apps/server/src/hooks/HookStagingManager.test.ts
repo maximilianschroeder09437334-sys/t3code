@@ -85,7 +85,7 @@ it.live("keeps every file in the manifest when staging concurrently", () =>
       await Promise.all(
         paths.map((path) => writeHookStagedFile(session, { path, contents: `${path}\n` })),
       );
-      expect((await installHookStage(session)).sort()).toEqual(paths);
+      expect((await installHookStage(session))?.sort()).toEqual(paths);
       for (const path of paths)
         expect(await NodeFSP.readFile(NodePath.join(workspaceRoot, path), "utf8")).toBe(
           `${path}\n`,
@@ -150,6 +150,84 @@ it.live("writes only a manifest-listed staged candidate", () =>
       ).rejects.toThrow("not eligible");
     } finally {
       forgetActiveHookStageSession("thread-write", "run-write");
+      await NodeFSP.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  }),
+);
+
+it.live("asks right before the first replacement and leaves live files alone on no", () =>
+  Effect.promise(async () => {
+    const workspaceRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-hook-stage-"));
+    try {
+      const live = NodePath.join(workspaceRoot, "app.ts");
+      await NodeFSP.writeFile(live, "old\n");
+      const session = makeHookStageSession({
+        workspaceRoot,
+        threadId: "thread-refused",
+        runId: "run-refused",
+      });
+      await prepareHookStage(session);
+      const staged = await stageHookFile(session, { path: "app.ts", create: false });
+      await NodeFSP.writeFile(staged.candidatePath, "new\n");
+      const isPreparedCopy = (name: string) => name.endsWith(".tmp");
+      let preparedWhenAsked = 0;
+
+      expect(
+        await installHookStage(session, async () => {
+          preparedWhenAsked = (await NodeFSP.readdir(workspaceRoot)).filter(isPreparedCopy).length;
+          return false;
+        }),
+      ).toBe(null);
+      expect(preparedWhenAsked).toBe(1);
+      expect(await NodeFSP.readFile(live, "utf8")).toBe("old\n");
+      expect((await NodeFSP.readdir(workspaceRoot)).filter(isPreparedCopy)).toEqual([]);
+
+      await expect(
+        installHookStage(session, () => Promise.reject(new Error("unreadable"))),
+      ).rejects.toThrow("Host-side installation failed");
+      expect(await NodeFSP.readFile(live, "utf8")).toBe("old\n");
+
+      expect(await installHookStage(session, async () => true)).toEqual(["app.ts"]);
+      expect(await NodeFSP.readFile(live, "utf8")).toBe("new\n");
+      forgetActiveHookStageSession(session.threadId, session.runId);
+    } finally {
+      await NodeFSP.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  }),
+);
+
+it.live.each([1, 2])("preserves an edit while claiming a batch of %i files", (count) =>
+  Effect.promise(async () => {
+    const workspaceRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-hook-stage-"));
+    const session = makeHookStageSession({
+      workspaceRoot,
+      threadId: "thread-claim",
+      runId: "run-claim",
+    });
+    try {
+      await prepareHookStage(session);
+      const paths = ["first.ts", "second.ts"].slice(0, count);
+      for (const path of paths) {
+        await NodeFSP.writeFile(NodePath.join(workspaceRoot, path), "old");
+        const staged = await stageHookFile(session, { path, create: false });
+        await NodeFSP.writeFile(staged.candidatePath, "new");
+      }
+      await expect(
+        installHookStage(session, async () => {
+          await NodeFSP.writeFile(NodePath.join(workspaceRoot, "first.ts"), "edited");
+          return true;
+        }),
+      ).rejects.toThrow("nothing was installed");
+      for (const path of paths) {
+        expect(await NodeFSP.readFile(NodePath.join(workspaceRoot, path), "utf8")).toBe(
+          path === "first.ts" ? "edited" : "old",
+        );
+      }
+      expect(
+        (await NodeFSP.readdir(workspaceRoot)).filter((name) => name.endsWith(".tmp")),
+      ).toEqual([]);
+    } finally {
+      forgetActiveHookStageSession(session.threadId, session.runId);
       await NodeFSP.rm(workspaceRoot, { recursive: true, force: true });
     }
   }),

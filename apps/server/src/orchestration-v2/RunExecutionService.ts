@@ -74,7 +74,7 @@ import {
   makeProviderFailure,
   makeProviderFailureTurnItem,
 } from "@t3tools/provider-core/server/failure";
-import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
+import { installationInterrupt, makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { userFacingDatabaseErrorMessage } from "./UserFacingErrors.ts";
 
 export interface ProviderEventRoutingState {
@@ -916,6 +916,10 @@ export const layer: Layer.Layer<
         readonly hookDenialMessages?: ReadonlyArray<string>;
         readonly repair?: HookDecision["repair"];
         readonly stageWorkspaceRoot?: string;
+        readonly interruptAfterInstall?: {
+          readonly providerSessionId: ProviderSessionId;
+          readonly providerTurnId: ProviderTurnId;
+        };
         readonly completedAt?: DateTime.Utc;
         readonly failureItemPersisted: boolean;
         readonly refreshAfterTurn: Effect.Effect<void>;
@@ -1094,6 +1098,17 @@ export const layer: Layer.Layer<
           // after the turn settled may only be in the store.
           keepStoredContextUsage: true,
           effects: [
+            // Commit the interrupt with the stopped run, ahead of any later start on this thread.
+            ...(input.interruptAfterInstall === undefined
+              ? []
+              : [
+                  installationInterrupt({
+                    attemptId: input.attempt.id,
+                    threadId: input.run.threadId,
+                    providerThreadId: input.providerThread.id,
+                    ...input.interruptAfterInstall,
+                  }),
+                ]),
             {
               id: `effect:checkpoint.capture:${input.run.id}`,
               commandId: checkpointCaptureCommandId,
@@ -1180,8 +1195,12 @@ export const layer: Layer.Layer<
                   },
                 ]
               : []),
-            // Codex reports a hook that stops the turn as completed; keep its reason visible.
-            ...(input.terminal.status === "completed" && input.terminal.reason !== undefined
+            // A user Stop can interrupt a hook-stopped turn. Keep a distinct provider
+            // explanation without making it the Stop reason in delegated results.
+            ...((input.terminal.status === "completed" ||
+              input.terminal.status === "interrupted") &&
+            input.terminal.reason !== undefined &&
+            input.terminal.reason !== reason
               ? [
                   {
                     id: yield* allocateEventId(),
@@ -1194,7 +1213,10 @@ export const layer: Layer.Layer<
                     payload: {
                       id: idAllocator.derive.runSignalTurnItem({
                         runId: input.run.id,
-                        signal: PROVIDER_STOP_REASON_SIGNAL,
+                        signal:
+                          input.terminal.status === "completed"
+                            ? PROVIDER_STOP_REASON_SIGNAL
+                            : "provider-stop-explanation",
                       }),
                       threadId: input.run.threadId,
                       runId: input.run.id,
@@ -1313,6 +1335,7 @@ export const layer: Layer.Layer<
             keepStoredContextUsage: true,
           });
           if (!result.committed) {
+            if (result.interruptPending) return "interrupt" as const;
             if (restoredHandoffEvents.length > 0) {
               yield* eventSink.writeWithEffects({
                 effects: [],
@@ -1631,6 +1654,8 @@ export const layer: Layer.Layer<
           failureItemPersisted = terminal.status === "failed",
           hookDenialMessages?: ReadonlyArray<string>,
           repair?: HookDecision["repair"],
+          installationTurnId?: ProviderTurnId,
+          stopAtCheckpoint = false,
         ) {
           if (yield* Ref.get(rootRunFinalized)) {
             return;
@@ -1656,6 +1681,14 @@ export const layer: Layer.Layer<
                 checkpointScope: input.checkpointScope,
                 providerThread,
                 attempt: input.attempt,
+                ...(installationTurnId !== undefined && settledTerminal.status === "interrupted"
+                  ? {
+                      interruptAfterInstall: {
+                        providerSessionId: input.providerSessionId,
+                        providerTurnId: installationTurnId,
+                      },
+                    }
+                  : {}),
                 ...(input.shouldFinalizeRun === undefined
                   ? {}
                   : {
@@ -1665,7 +1698,8 @@ export const layer: Layer.Layer<
                       writeIfRunCurrent: {
                         activeAttemptId: input.attempt.id,
                         expectedStatus: "running" as const,
-                        unlessInterruptRequested: completingHandoff,
+                        unlessInterruptRequested:
+                          settledTerminal.status !== "interrupted" && !stopAtCheckpoint,
                       },
                     }),
                 ...(input.hasUnpairedRunInterruptRequest === undefined
@@ -1707,8 +1741,11 @@ export const layer: Layer.Layer<
           // as a stored Stop request, so a racing Stop stays authoritative.
           const settle = Effect.gen(function* () {
             const handedOff = terminal.status === "interrupted" && (yield* workspaceHandedOff);
-            if (!handedOff || !(yield* writeTerminal({ ...terminal, status: "completed" }))) {
-              yield* writeTerminal(terminal);
+            const committed = yield* writeTerminal(
+              handedOff ? { ...terminal, status: "completed" } : terminal,
+            );
+            if (committed === "interrupt" || (handedOff && !committed)) {
+              yield* writeTerminal({ ...terminal, status: "interrupted", failure: null });
             }
           });
           yield* retryStorageUnavailable(
@@ -2579,10 +2616,13 @@ export const layer: Layer.Layer<
             let stageWorkspaceRoot: string | undefined;
             let hookDenialMessages: ReadonlyArray<string> | undefined;
             let repair: HookDecision["repair"];
+            let installationTurnId: ProviderTurnId | undefined;
+            let stopAtCheckpoint = false;
             if (typeof providerEventIngestor.finishRootTurn === "function") {
               const finishEffect = providerEventIngestor.finishRootTurn({
                 threadId: input.run.threadId,
                 runId: input.run.id,
+                attemptId: input.attempt.id,
                 providerTurnId: event.providerTurnId,
                 driver: event.driver,
                 status: event.status,
@@ -2593,7 +2633,14 @@ export const layer: Layer.Layer<
                     (value) => value ?? { allowed: true, messages: [] },
                   )
                 : { allowed: true, messages: [] };
-              if (decision.allowed === false && event.status === "completed") {
+              if ("installationClaimed" in decision && decision.installationClaimed) {
+                installationTurnId = event.providerTurnId;
+              } else if ("stopAtCheckpoint" in decision && decision.stopAtCheckpoint) {
+                stopAtCheckpoint = event.status === "completed";
+              }
+              if ("stopped" in decision && decision.stopped && event.status === "completed") {
+                rootTerminal = { ...event, status: "interrupted" };
+              } else if (decision.allowed === false && event.status === "completed") {
                 hookDenialMessages = decision.messages;
                 repair = decision.repair;
                 const latestItemOrdinal = yield* Ref.get(latestTurnItemOrdinal);
@@ -2630,6 +2677,8 @@ export const layer: Layer.Layer<
               event.status === "failed",
               hookDenialMessages,
               repair,
+              installationTurnId,
+              stopAtCheckpoint,
             );
           }
           if (event.type === "background_work.updated") {

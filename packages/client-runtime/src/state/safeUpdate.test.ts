@@ -127,8 +127,18 @@ describe("safeUpdateBannerModel", () => {
     expect(safeUpdateCountdownLabel(back, back - 75_000)).toBe("1:15");
     expect(safeUpdateCountdownLabel(back, back + 5_000)).toBe("0:00");
     expect(safeUpdateCountdownLabel(null, back)).toBeNull();
-    // The device's own time zone, so only the shape is fixed.
-    expect(safeUpdateClockLabel(back)).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it("shows the local clock in 12-hour format", () => {
+    for (const [hour, clock] of [
+      [0, "12:05 AM"],
+      [9, "9:05 AM"],
+      [12, "12:05 PM"],
+      [19, "7:05 PM"],
+    ] as const) {
+      // oxlint-disable-next-line effecttsgo/global-date -- local wall time in the host time zone
+      expect(safeUpdateClockLabel(new Date(2026, 11, 6, hour, 5).getTime())).toBe(clock);
+    }
   });
 
   describe("the notice that a watched update did not install", () => {

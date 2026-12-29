@@ -8004,12 +8004,7 @@
   "9f0207a9a4379719": "this week",
   "a1185540a40093ec": ["Across ", { "i": 1, "v": "v" }, " sessions"],
   "a3bbbf319e38df99": "Choose an option above",
-  "ae9586d021d67a5b": "Hide changes",
-  "a9d3e5f88063c2f4": "Show changes",
-  "482838040b26eeaf": "Jump to project",
   "1c8f90013623c087": "Open branch",
-  "3caf2a90ab388615": "Open main",
-  "106b88394ff0fb0f": "Couldn’t load GitHub. Check your connection and account access, then refresh.",
   "97e5bc39c9079e11": "No matches on this page.",
   "d311e61cda45f329": "No entries.",
   "a70a7f0c11b49661": "Nothing to show here.",
@@ -8165,5 +8160,14 @@
   "f9f3f5a213e56730": "Never",
   "fa9f7f538b97854d": [["share"], " of tokens · no known rates"],
   "fb07353d1526c555": ["Install ", ["updateVersionLabel"], "?"],
-  "fb68b159fbe3fbd6": "Not available in this view"
+  "fb68b159fbe3fbd6": "Not available in this view",
+  "c8cdd05d0f5c777c": ["Open ", ["branch"]],
+  "5796d94c638231e7": "Renamed",
+  "956adcc722552806": "Removed",
+  "9a7af8ef952570a1": "Show full path",
+  "10ca1500d2b7202b": ["Back to ", ["parent"]],
+  "e1098af0c9312081": ["Page ", ["page"]],
+  "4ee9c99c55697093": "Check your connection and account access, then refresh.",
+  "e1a6619221c29204": "Couldn’t load GitHub",
+  "4facca5bdfaf5323": "Browse files"
 }
