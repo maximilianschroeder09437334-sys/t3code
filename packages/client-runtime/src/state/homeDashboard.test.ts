@@ -144,6 +144,31 @@ describe("Home dashboard helpers", () => {
     expect(count([{ ...target, homeWaitingCount: 1 }])).toBe(0);
   });
 
+  it("counts a remote waiter only for the target environment despite a saved zero", () => {
+    const remote = EnvironmentId.make("remote");
+    const target = thread("target", { homeWaitingCount: 0 });
+    const rows = deriveHomeDashboardRows({
+      projects: [project, { ...project, environmentId: remote }],
+      now: "2026-11-21T12:00:00.000Z",
+      threads: [
+        target,
+        { ...target, environmentId: remote },
+        thread("waiting", {
+          environmentId: remote,
+          homeDashboardSection: "waiting",
+          homeWaitingOn: { title: target.title, environmentId, threadId: target.id },
+        }),
+      ],
+    });
+    const targets = rows.filter((row) => row.thread.id === target.id);
+    expect(targets.map(({ thread, waitingCount }) => [thread.environmentId, waitingCount])).toEqual(
+      expect.arrayContaining([
+        [environmentId, 1],
+        [remote, 0],
+      ]),
+    );
+  });
+
   it("groups completed Maxi actions and report waits, and links waiting counts to the target", () => {
     const needs = thread("needs", { homeFirstNextStep: "Maxi: Review this result" });
     const waiting = thread("waiting", {
