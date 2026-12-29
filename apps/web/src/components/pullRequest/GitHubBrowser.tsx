@@ -410,7 +410,11 @@ function GitHubPath({
       >
         <ArrowLeftIcon aria-hidden />
       </Button>
-      <WorkspaceBreadcrumb ariaLabel={gt`Repository path`} className="flex-1 overflow-hidden">
+      <WorkspaceBreadcrumb
+        ariaLabel={gt`Repository path`}
+        // The menu button brings its own room, which would double the gap after the arrow.
+        className={cn("flex-1 overflow-hidden", older.length > 0 && "-ml-2.5 @2xl/github:ml-0")}
+      >
         {older.length > 0 ? (
           <WorkspaceBreadcrumbItem className="@2xl/github:hidden">
             <Menu>

@@ -41,7 +41,7 @@ export function GitHubPath({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt`Show full path`}
-              className="h-11 w-9 items-center justify-center active:opacity-70"
+              className="-ml-2 h-11 w-9 items-center justify-center active:opacity-70"
             >
               <SymbolView name="ellipsis" size={16} tintColorClassName="accent-icon-muted" />
             </Pressable>
