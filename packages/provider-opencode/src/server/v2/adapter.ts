@@ -1089,13 +1089,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       return calls;
     };
 
-    /** Background calls the user stopped but OpenCode did not confirm; they may still run. */
-    const unconfirmedStops = new WeakSet<SubagentCall>();
+    /** Subagent sessions the user stopped but OpenCode did not confirm, until that run ends. */
+    const unconfirmedStops = new Set<string>();
 
     /** Whether a Stop covers this session. Background children outlive their turn's own interrupt. */
     const isStopping = (state: ThreadState, sessionId: string) => {
-      const above = callsAbove(sessionId);
-      if (above.some((call) => unconfirmedStops.has(call))) return true;
+      // Announced children have no call yet; their parent comes from the announcement.
+      for (let id: string | undefined = sessionId; id !== undefined;) {
+        if (unconfirmedStops.has(id)) return true;
+        id = threads.get(id)?.subagent?.call.state.sessionId ?? announced.get(id)?.parentID;
+      }
       for (
         let current: ThreadState | undefined = threads.get(sessionId) ?? state;
         current !== undefined;
@@ -1103,7 +1106,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       ) {
         if (current.stopping > 0) return true;
       }
-      return rootOf(state).active?.interrupted === true && !above.some((call) => call.background);
+      return (
+        rootOf(state).active?.interrupted === true &&
+        !callsAbove(sessionId).some((call) => call.background)
+      );
     };
 
     const requestTurn = (sessionId: string) => {
@@ -2428,6 +2434,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       if (call.child !== undefined) return;
       const info = announced.get(childId);
       announced.delete(childId);
+      // A later call prompts a known child again: that is new work, not the stopped run.
+      if (info === undefined && !isStopping(call.state, call.state.sessionId)) {
+        unconfirmedStops.delete(childId);
+      }
       const now = yield* DateTime.now;
       const nodeId = idAllocator.derive.nodeFromProviderItem({
         driver,
@@ -3840,6 +3850,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           if (commandStart !== undefined) yield* Deferred.succeed(commandStart, undefined);
         } else if (event.type === "unreadable.execution.ended" || executionEnd(event.type)) {
           busy.delete(sessionId);
+          unconfirmedStops.delete(sessionId);
         }
       }
       if (event.type === "session.created" && event.data.parentID !== undefined) {
@@ -4267,6 +4278,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       }
       const active = { ...(yield* client.session.active()) };
       for (const sessionId of busy) if (!(sessionId in active)) busy.delete(sessionId);
+      for (const id of unconfirmedStops) if (!(id in active)) unconfirmedStops.delete(id);
       for (const state of threads.values()) {
         if (state.unsettled && !(state.sessionId in active)) state.unsettledStarted = true;
       }
@@ -5300,8 +5312,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         calls.flatMap((call) => childrenOf(call).map((childId) => [childId, call.state] as const)),
       );
       const unreached = new Set<string>();
-      for (const [childId, caller] of children) {
-        caller.stoppedChildren.add(childId);
+      const stopChild = Effect.fnUntraced(function* (childId: string) {
+        // Recorded first: the run's end may arrive before the reply and clears it.
+        unconfirmedStops.add(childId);
         const reached = yield* client.session
           .interrupt({ sessionID: Session.ID.make(childId) })
           .pipe(
@@ -5313,24 +5326,18 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             Effect.exit,
             Effect.map(Exit.isSuccess),
           );
-        if (!reached) unreached.add(childId);
+        if (reached) unconfirmedStops.delete(childId);
+        else unreached.add(childId);
+      });
+      for (const [childId, caller] of children) {
+        caller.stoppedChildren.add(childId);
+        yield* stopChild(childId);
       }
-      for (const followUp of followUps) {
-        yield* client.session
-          .interrupt({ sessionID: Session.ID.make(followUp.sessionId) })
-          .pipe(
-            Effect.catchTags({ SessionNotFoundError: () => Effect.void }),
-            Effect.timeout(INTERRUPT_TIMEOUT),
-            Effect.ignore({ log: true }),
-          );
-      }
+      for (const followUp of followUps) yield* stopChild(followUp.sessionId);
       yield* lock.withPermit(
         Effect.gen(function* () {
           for (const call of calls) {
-            if (childrenOf(call).some((childId) => unreached.has(childId))) {
-              unconfirmedStops.add(call);
-              continue;
-            }
+            if (childrenOf(call).some((childId) => unreached.has(childId))) continue;
             yield* settleCall(call, "interrupted");
           }
           for (const caller of callers) {

@@ -1923,6 +1923,97 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }).pipe(heldBack(true)),
   );
 
+  it.effect("declines a stopped but unconfirmed child's command before its call names it", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["after", "end"]);
+      const { harness, thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          // Announced only: no progress event attaches the child to its call.
+          ...bgLaunch(CHILD).slice(0, -1),
+          execStart(CHILD),
+          ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+          ...req("session.interrupt", { sessionID: CHILD }, { status: 500, body: {} }),
+          ...interruptSeq(SESSION),
+          execInt(),
+          ev("permission.asked", { ...shellAsk, id: "per_unnamed", sessionID: CHILD }, "after"),
+          ...permReply("per_unnamed", CHILD, "reject"),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+        ],
+        { replayGate: gate },
+      );
+      const turn = yield* thread.startTurn("hi");
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "command_execution",
+      );
+      yield* turn.interrupt({ requestRuntimeRestart: true });
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      gate.release("after");
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+      gate.release("end");
+    }).pipe(heldBack(true)),
+  );
+
+  it.effect("declines commands of a child whose own report run did not confirm Stop", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["after", "end"]);
+      const { harness, thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          ...promptSeq(),
+          execStart(),
+          ...subagentStart(SESSION, "call-middle", MIDDLE, "Middle", false),
+          execStart(MIDDLE),
+          ...subagentStart(MIDDLE, "call-deep", DEEP, "Deep", true),
+          returnedRunning("call-deep", DEEP, MIDDLE),
+          execStart(DEEP),
+          execOk(MIDDLE),
+          ev(
+            "session.tool.success",
+            {
+              ...toolOf(SESSION, "call-middle"),
+              content: [
+                { type: "text", text: `<subagent sessionID="${MIDDLE}" state="completed">` },
+              ],
+              metadata: { sessionID: MIDDLE, status: "completed", truncated: false },
+              executed: false,
+            },
+            undefined,
+            2,
+          ),
+          execOk(DEEP),
+          subagentReport("msg_deep_report", "DEEP_OK", { child: DEEP, sid: MIDDLE, desc: "Deep" }),
+          execStart(MIDDLE),
+          ...toolOk("call-marker", "shell", { command: "echo marker" }, []),
+          ...req("session.interrupt", { sessionID: MIDDLE }, { status: 500, body: {} }),
+          ...interruptSeq(SESSION),
+          execInt(),
+          ev("permission.asked", { ...shellAsk, id: "per_middle", sessionID: MIDDLE }, "after"),
+          ...permReply("per_middle", MIDDLE, "reject"),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+        ],
+        { replayGate: gate },
+      );
+      const turn = yield* thread.startTurn("hi");
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (e) => e.turnItem.type === "command_execution",
+      );
+      yield* turn.interrupt({ requestRuntimeRestart: true });
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      gate.release("after");
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+      gate.release("end");
+    }).pipe(heldBack(true)),
+  );
+
   it.effect("ends a background child whose command T3 cannot answer after the parent's turn", () =>
     Effect.gen(function* () {
       const fail = { status: 500, body: { _tag: "UnknownError", message: "reply failed" } };
