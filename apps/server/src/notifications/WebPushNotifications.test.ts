@@ -571,6 +571,39 @@ it.effect.each(["question", "second", "approval", "guest", "handoff", "report"] 
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
+it.effect("pushes a report once on the first update after a timed snooze", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      yield* service.publishThread(threadId);
+      yield* TestClock.adjust("2 seconds");
+      Object.assign(test.thread, {
+        status: "completed",
+        activityRunStatus: null,
+        homeNeedsYou: true,
+        homeAskText: "Review",
+        homeAskKey: "push-run:abc",
+        latestRunCompletedAt: DateTime.makeUnsafe(2000),
+        snoozedAt: DateTime.makeUnsafe(1000),
+        snoozedUntil: DateTime.makeUnsafe(60000),
+      });
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(0);
+      yield* TestClock.adjust("60 seconds");
+      yield* service.publishThread(threadId);
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 function showRequest(test: ReturnType<typeof fixture>, id: string, kind: "command" | "user_input") {
   test.thread.pendingRuntimeRequest = { id, kind, createdAt: DateTime.makeUnsafe(0) };
   test.thread.homeNeedsYou = true;

@@ -54,6 +54,14 @@ export function relayCoversHomeAsk(
     thread.source?.status !== "completed"
   )
     return false;
+  // The relay checks snooze at completion time, even if the list refreshes after wake.
+  const completedAt = thread.latestRun?.completedAt;
+  if (
+    completedAt != null &&
+    (thread.snoozedAt == null || Date.parse(completedAt) >= Date.parse(thread.snoozedAt)) &&
+    effectiveSnoozed(thread, { now: completedAt })
+  )
+    return false;
   return relayPhase(thread) === "completed";
 }
 
@@ -88,6 +96,14 @@ export function isNewHomeNotificationEntry(
 function askIdentity(key: string): string {
   const request = requestFromAskKey(key);
   return request === null ? key : `request-${request}`;
+}
+
+function askWasRead(thread: EnvironmentThreadShell) {
+  return (
+    thread.homeAskKey != null &&
+    thread.homeAskReadKey != null &&
+    askIdentity(thread.homeAskKey) === askIdentity(thread.homeAskReadKey)
+  );
 }
 
 const HISTORY_KEY = "t3code.home.open-asks";
@@ -150,9 +166,11 @@ export function createHomeNotificationTracker(storage: {
                     : other),
               ),
           ) ?? [];
-        if (!known) open.push(ask);
-        if (!known || open.length !== history?.length) {
-          seen.set(key, open);
+        const remember = !known && (!prior || event !== null || askWasRead(thread));
+        if (remember) open.push(ask);
+        if (remember || open.length !== (history?.length ?? 0)) {
+          if (open.length === 0) seen.delete(key);
+          else seen.set(key, open);
           changed = true;
         }
       }
@@ -200,9 +218,8 @@ export function classifyHomeThreadNotification(
   if (thread.snoozedUntil != null && effectiveSnoozed(thread, { now: new Date(now).toISOString() }))
     return null;
   // An ask marked as read stays quiet until the thread posts a new one.
-  if (thread.homeAskKey != null && thread.homeAskReadKey === thread.homeAskKey) return null;
+  if (askWasRead(thread)) return null;
   const requestId = requestFromAskKey(thread.homeAskKey);
-  if (requestId !== null && requestId === requestFromAskKey(thread.homeAskReadKey)) return null;
   const runId = thread.latestRun?.runId ?? thread.id;
   if (thread.homeNeedsYou || thread.homeDashboardSection === "needs") {
     return {

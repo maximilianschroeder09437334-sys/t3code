@@ -253,6 +253,12 @@ it("relies on a Connect completion for a report only when the relay publishes it
       source: { ...source, ...extra } as unknown as EnvironmentThreadShell["source"],
     });
   expect(relayCoversHomeAsk(card(), event, true)).toBe(true);
+  for (const enabled of [true, false]) {
+    for (const completion of [true, false]) {
+      const local = Number(!relayCoversHomeAsk(card(), event, completion, enabled));
+      expect(local + connectAlerts(enabled, "running", "completed", completion)).toBe(1);
+    }
+  }
   expect(relayCoversHomeAsk(card(), event, false)).toBe(false);
   expect(relayCoversHomeAsk(card({ latestRunQuiet: true }), event, true)).toBe(false);
   expect(
@@ -280,6 +286,71 @@ it.each(["guest-message:1", "request-handoff:2"])(
     expect(collect([card("run:abc")], 0)).toHaveLength(0);
   },
 );
+
+const delayedReport = {
+  homeNeedsYou: true,
+  homeAskKey: "run-1:abc",
+  snoozedAt: new Date(100).toISOString(),
+  snoozedUntil: new Date(1000).toISOString(),
+  latestRun: { runId: "run-1", status: "completed", completedAt: new Date(200).toISOString() },
+  source: { status: "completed", latestRunHumanAuthored: true } as EnvironmentThreadShell["source"],
+};
+
+it.each(["local", "card-on", "card-off"])(
+  "alerts once when a timed snooze ends (%s)",
+  async (mode) => {
+    const storage = memoryStorage();
+    const collect = createHomeNotificationTracker(storage);
+    const report = thread(delayedReport);
+    collect([thread()], 0);
+    expect(collect([report], 200)).toEqual([]);
+    expect(collect([report], 999)).toEqual([]);
+    expect(storage.getItemSync()).toBeNull();
+    // The server withholds snoozed completions, even after the clock passes the deadline.
+    let sent = 0;
+    for (const { event } of collect([report], 1000)) {
+      await scheduleHomeNotification(
+        event,
+        () => true,
+        async () => ({ granted: true }),
+        async () => String(++sent),
+        () => mode !== "local" && relayCoversHomeAsk(report, event, true, mode === "card-on"),
+      );
+    }
+    expect(sent).toBe(1);
+    expect(collect([report], 1001)).toEqual([]);
+    expect(
+      collect([thread({ ...delayedReport, snoozedUntil: new Date(1100).toISOString() })], 1050),
+    ).toEqual([]);
+    expect(collect([report], 1100)).toEqual([]);
+  },
+);
+
+it("alerts once when a new ask first seen on a settled thread becomes visible", () => {
+  const collect = createHomeNotificationTracker(memoryStorage());
+  const ask = { homeNeedsYou: true, homeAskKey: "guest-1:abc" };
+  collect([thread()], 0);
+  expect(collect([thread({ ...ask, settledOverride: "settled" })], 1)).toEqual([]);
+  expect(collect([thread(ask)], 2)).toHaveLength(1);
+  expect(collect([thread(ask)], 3)).toEqual([]);
+});
+
+it.each(["initial", "read"])("keeps an %s snoozed report quiet on wake", (mode) => {
+  const collect = createHomeNotificationTracker(memoryStorage());
+  if (mode === "read") collect([thread()], 0);
+  expect(
+    collect(
+      [
+        thread({
+          ...delayedReport,
+          homeAskReadKey: mode === "read" ? delayedReport.homeAskKey : null,
+        }),
+      ],
+      200,
+    ),
+  ).toEqual([]);
+  expect(collect([thread(delayedReport)], 1000)).toEqual([]);
+});
 
 it("adopts the initial card quietly and remembers it while an approval covers it", () => {
   const storage = memoryStorage();

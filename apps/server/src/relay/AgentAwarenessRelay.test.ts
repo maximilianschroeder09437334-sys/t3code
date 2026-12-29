@@ -913,6 +913,30 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("withholds a snoozed completion even when checked after the deadline", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(
+        currentShell,
+        shell({
+          status: "completed",
+          snoozedAt: DateTime.makeUnsafe(100),
+          latestRunCompletedAt: DateTime.makeUnsafe(200),
+          snoozedUntil: DateTime.makeUnsafe(1000),
+        }),
+      );
+      yield* TestClock.adjust("2 seconds");
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((item) => item.state?.phase),
+        ["running", undefined],
+      );
+    }),
+  );
+
   it.effect("holds a completion through a continuation gap, then publishes it once", () =>
     Effect.gen(function* () {
       const { relay, currentShell, publications } = yield* makeTestRelay();
