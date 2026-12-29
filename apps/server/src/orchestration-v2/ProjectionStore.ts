@@ -909,11 +909,16 @@ export interface ProjectionStoreV2Shape {
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
-  /** Undeleted subagents and side chats in the thread's root family, archived or not, with their parent. */
-  readonly listLiveNestedThreads: (
-    threadId: ThreadId,
-  ) => Effect.Effect<
-    ReadonlyArray<{ readonly threadId: ThreadId; readonly parentThreadId: ThreadId }>,
+  /**
+   * Undeleted subagents and side chats in the thread's root family, archived or not, with the
+   * thread that created them and the one that owns them now (the same unless a takeover moved them).
+   */
+  readonly listLiveNestedThreads: (threadId: ThreadId) => Effect.Effect<
+    ReadonlyArray<{
+      readonly threadId: ThreadId;
+      readonly parentThreadId: ThreadId;
+      readonly ownerThreadId: ThreadId;
+    }>,
     ProjectionStoreV2Error
   >;
   readonly hasPendingDelegatedCompletion: (
@@ -10123,9 +10128,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       );
     // Subagents and side chats share their parent's root, so the root index bounds the read.
     const listLiveNestedThreads: ProjectionStoreV2Shape["listLiveNestedThreads"] = (threadId) =>
-      sql<{ readonly thread_id: string; readonly parent_thread_id: string }>`SELECT
+      sql<{
+        readonly thread_id: string;
+        readonly parent_thread_id: string;
+        readonly owner_thread_id: string;
+      }>`SELECT
           t.thread_id,
-          json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id
+          json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
+          COALESCE(
+            json_extract(t.payload_json, '$.ownership.ownerThreadId'),
+            json_extract(t.payload_json, '$.lineage.parentThreadId')
+          ) AS owner_thread_id
         FROM orchestration_v2_projection_threads t
         WHERE CASE WHEN json_valid(t.payload_json)
             THEN json_extract(t.payload_json, '$.lineage.rootThreadId') END = (
@@ -10142,6 +10155,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           rows.map((row) => ({
             threadId: ThreadId.make(row.thread_id),
             parentThreadId: ThreadId.make(row.parent_thread_id),
+            ownerThreadId: ThreadId.make(row.owner_thread_id),
           })),
         ),
         Effect.mapError(controlReadError(threadId)),

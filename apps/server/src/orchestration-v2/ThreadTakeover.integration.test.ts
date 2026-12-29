@@ -7277,3 +7277,151 @@ it.layer(NodeServices.layer)("delegated child handoff across a real restart", (i
     }).pipe(Effect.scoped),
   );
 });
+
+/** Deletes one thread as the thread menu does. */
+const deleteThread = (threadId: ThreadId) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "thread.delete",
+      commandId: CommandId.make(`delete:${threadId}`),
+      threadId,
+    }),
+  );
+const isLive = (threadId: ThreadId) =>
+  Effect.map(thread(threadId), ({ deletedAt }) => deletedAt === null);
+
+/** A provider's own subagent of `parent`; a takeover leaves it with its creator. */
+const seedNativeSubagent = (parent: ThreadId, threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const {
+      ownership: _ownership,
+      continuedBy: _continuedBy,
+      supersededBy: _supersededBy,
+      ...creator
+    } = yield* thread(parent);
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`seed-native:${threadId}`),
+          type: "thread.created",
+          threadId,
+          occurredAt: yield* DateTime.now,
+          payload: {
+            ...creator,
+            id: threadId,
+            creationSource: "provider",
+            lineage: {
+              parentThreadId: parent,
+              rootThreadId: creator.lineage.rootThreadId,
+              relationshipToParent: "subagent",
+            },
+          },
+        },
+      ],
+    });
+    return threadId;
+  });
+
+it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
+  it.effect("the replaced thread's deletion keeps moved subagents running, not the others", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { predecessor, successor, child } = yield* setup("del1");
+      const grandchild = yield* delegateGrandchild(child, "del1");
+      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      const native = yield* seedNativeSubagent(predecessor, ThreadId.make("del1-native"));
+      const nested = yield* seedNativeSubagent(native, ThreadId.make("del1-native-nested"));
+      const runsOf = (id: ThreadId) =>
+        Effect.map(orchestrator.getThreadProjection(id), ({ runs }) =>
+          runs.map(({ id: runId, status }) => [runId, status]),
+        );
+      const before = [yield* runsOf(child), yield* runsOf(grandchild)];
+
+      yield* deleteThread(predecessor);
+
+      assert.isFalse(yield* isLive(predecessor));
+      assert.isTrue(yield* isLive(child), "the moved subagent stays");
+      assert.isTrue(yield* isLive(grandchild), "and so does its own subagent");
+      assert.deepEqual([yield* runsOf(child), yield* runsOf(grandchild)], before, "still running");
+      assert.isFalse(yield* isLive(native), "a subagent that did not move goes with its creator");
+      assert.isFalse(yield* isLive(nested));
+    }),
+  );
+
+  it.effect("a moved subagent still reports to its new owner once the old thread is deleted", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor, child } = yield* setup("del6");
+      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      yield* deleteThread(predecessor);
+      const runId = yield* finishChild(child);
+      assert.isTrue(notifiable(yield* recordedTask(successor, child, runId)));
+    }),
+  );
+
+  it.effect(
+    "the new owner's deletion keeps the moved subagents, and so does the old thread's after it",
+    () =>
+      Effect.gen(function* () {
+        const { predecessor, successor, child } = yield* setup("del2");
+        const own = yield* delegateFrom(successor, "del2-own");
+        assert.isTrue((yield* takeover(predecessor, successor)).ok);
+        yield* deleteThread(successor);
+        assert.isTrue(yield* isLive(child));
+        assert.isFalse(yield* isLive(own), "the successor's own subagent goes with it");
+        // Its owner is gone already: the old thread's deletion does not take it either.
+        yield* deleteThread(predecessor);
+        assert.isTrue(yield* isLive(child));
+      }),
+  );
+
+  it.effect("a subagent handed on twice survives both earlier owners", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("del3");
+      const last = yield* seedSuccessorOf(s, "del3");
+      assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+      assert.isTrue((yield* takeover(s.successor, last)).ok);
+      yield* deleteThread(s.successor);
+      yield* deleteThread(s.predecessor);
+      assert.isTrue(yield* isLive(s.child));
+      assert.equal(ownerOf(yield* thread(s.child)), last);
+    }),
+  );
+
+  it.effect("a subagent its creator took back goes with the creator", () =>
+    Effect.gen(function* () {
+      const { predecessor, successor, child } = yield* setup("del4");
+      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      assert.isTrue((yield* takeover(successor, predecessor)).ok);
+      assert.equal(ownerOf(yield* thread(child)), predecessor);
+      yield* deleteThread(predecessor);
+      assert.isFalse(yield* isLive(child));
+    }),
+  );
+
+  // Old and new owner share a root here, so the family read lists the moved subagent for both.
+  it.effect.each(["successor", "predecessor", "parent of both"] as const)(
+    "between two subagents of one thread: deleting the %s",
+    (deleted) =>
+      Effect.gen(function* () {
+        const name = `del5-${deleted.replaceAll(" ", "-")}`;
+        const s = yield* setup(name);
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const moved = yield* delegateGrandchild(s.child, name);
+        const next = (yield* handOff(s.predecessor, s.taskId, s.child, `${name}-handoff`))
+          .childThreadId!;
+        assert.notEqual(next, s.child);
+        if (ownerOf(yield* thread(moved)) !== next)
+          assert.isTrue((yield* takeover(s.child, next)).ok);
+        assert.equal(ownerOf(yield* thread(moved)), next);
+        const root = (id: ThreadId) =>
+          Effect.map(thread(id), ({ lineage }) => lineage.rootThreadId);
+        assert.equal(yield* root(next), yield* root(moved));
+        yield* deleteThread(
+          deleted === "successor" ? next : deleted === "predecessor" ? s.child : s.predecessor,
+        );
+        assert.equal(yield* isLive(moved), deleted !== "parent of both");
+        assert.equal((yield* orchestrator.getThreadProjection(moved)).thread.id, moved);
+      }),
+  );
+});

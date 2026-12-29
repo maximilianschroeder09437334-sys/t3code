@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
     projectId: ProjectId;
     title: string;
     worktreePath: string | null;
+    ownerThreadId?: ThreadId;
     lineage: {
       parentThreadId: ThreadId | null;
       relationshipToParent: "fork" | "subagent" | null;
@@ -478,6 +479,8 @@ describe("thread action permissions", () => {
     children: ReadonlyArray<{
       id: ThreadId;
       parentId?: ThreadId;
+      /** The current owner, as a shell carries it after a takeover. */
+      ownerId?: ThreadId;
       relationship: "fork" | "subagent";
       sideChat?: boolean;
     }> = [],
@@ -491,6 +494,7 @@ describe("thread action permissions", () => {
       state.threads.push({
         ...state.threads[0]!,
         id: child.id,
+        ...(child.ownerId === undefined ? {} : { ownerThreadId: child.ownerId }),
         lineage: {
           parentThreadId: child.parentId ?? target.threadId,
           relationshipToParent: child.relationship,
@@ -556,6 +560,41 @@ describe("thread action permissions", () => {
 
     state.familyLookupFails = true;
     await expectWorktreeDelete("kept");
+  });
+
+  // The server keeps a subagent a takeover moved, whichever of its two threads is deleted.
+  it.each([
+    { deleted: "old thread", creator: target.threadId, owner: ThreadId.make("new-owner") },
+    { deleted: "new owner", creator: ThreadId.make("old-thread"), owner: target.threadId },
+  ])(
+    "keeps the worktree a moved subagent works in when its $deleted is deleted",
+    async ({ creator, owner }) => {
+      const moved = ThreadId.make("moved-subagent");
+      const nested = ThreadId.make("moved-nested-subagent");
+      seedWorktreeThread([
+        { id: moved, parentId: creator, ownerId: owner, relationship: "subagent" },
+        { id: nested, parentId: moved, relationship: "subagent" },
+      ]);
+      await expectWorktreeDelete("kept");
+
+      // The server names the occupants; the moved ones must not count as deleted there either.
+      state.serverConfig.shellThreadFamilies = true;
+      state.familyThreads = [];
+      state.worktreeThreadIds = [target.threadId, moved, nested];
+      await expectWorktreeDelete("kept");
+
+      // The same without the shell rows, when only the family read knows them.
+      state.familyThreads = state.threads.filter((entry) => entry.id !== target.threadId);
+      state.threads = state.threads.filter((entry) => entry.id === target.threadId);
+      await expectWorktreeDelete("kept");
+    },
+  );
+
+  it("offers to delete the worktree of a subagent its creator took back", async () => {
+    seedWorktreeThread([
+      { id: ThreadId.make("returned"), ownerId: target.threadId, relationship: "subagent" },
+    ]);
+    await expectWorktreeDelete("removed");
   });
 
   it("keeps the worktree when a regular fork child shares it", async () => {

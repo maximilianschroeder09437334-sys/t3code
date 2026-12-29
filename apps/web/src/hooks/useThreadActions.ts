@@ -17,6 +17,7 @@ import {
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  displayParentThreadId,
   type ScopedThreadRef,
   ThreadId,
   sessionGrantsScope,
@@ -634,10 +635,15 @@ export function useThreadActions() {
       family?._tag === "Success" ? [...knownThreads, ...family.value.threads] : knownThreads;
     const removedIds = new Set<ThreadId>(deletedIds);
     const visited = new Set<ThreadId>([threadRef.threadId, ...removedIds]);
-    // Mirror Orchestrator.liveDeletionCascadeIds: side chats and subagents cascade.
+    // Mirror Orchestrator.liveDeletionCascadeIds: side chats and subagents cascade. A subagent a
+    // takeover moved never counts as deleted here: the server keeps it unless its creator and its
+    // owner go in one delete, and removing the worktree it works in would lose its files.
     for (const parentId of visited) {
-      for (const { id, lineage } of entries) {
-        if (lineage.parentThreadId !== parentId) continue;
+      for (const entry of entries) {
+        const { id, lineage } = entry;
+        if (lineage.parentThreadId !== parentId || displayParentThreadId(entry) !== parentId) {
+          continue;
+        }
         if (lineage.sideChat === true || lineage.relationshipToParent === "subagent") {
           visited.add(id);
           removedIds.add(id);

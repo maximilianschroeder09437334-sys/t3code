@@ -2616,9 +2616,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   /**
-   * Deleting a thread also takes its side chats and the subagents working for it, nested ones too.
+   * Deleting a thread also takes its side chats and subagents, nested ones too, parents first.
    * Found by lineage, not the parent's subagent records, which a provider can report after the
-   * child. Parents come before their children.
+   * child. A moved subagent goes only when its creator and its current owner both go, so deleting
+   * the replaced thread never ends work its successor waits for.
    */
   const liveDeletionCascadeIds = Effect.fn("Orchestrator.liveDeletionCascadeIds")(function* (
     threadId: ThreadId,
@@ -2631,7 +2632,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const queue = [threadId, ...sideChatIds];
     for (let index = 0; index < queue.length; index += 1) {
       for (const child of nested) {
-        if (child.parentThreadId !== queue[index] || visited.has(child.threadId)) continue;
+        if (
+          visited.has(child.threadId) ||
+          !visited.has(child.parentThreadId) ||
+          !visited.has(child.ownerThreadId)
+        )
+          continue;
         visited.add(child.threadId);
         queue.push(child.threadId);
       }
