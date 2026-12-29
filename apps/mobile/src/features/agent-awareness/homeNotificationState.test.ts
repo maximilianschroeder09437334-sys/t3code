@@ -31,11 +31,12 @@ type ThreadOverrides = Omit<
 };
 
 function thread(overrides: ThreadOverrides = {}): EnvironmentThreadShell {
+  const lineage = { rootThreadId: "thread-1", parentThreadId: null, relationshipToParent: null };
   return {
     id: "thread-1",
     environmentId: "environment-1",
     title: "Build thread",
-    lineage: { rootThreadId: "thread-1", parentThreadId: null, relationshipToParent: null },
+    lineage,
     archivedAt: null,
     deletedAt: null,
     settledOverride: null,
@@ -45,6 +46,15 @@ function thread(overrides: ThreadOverrides = {}): EnvironmentThreadShell {
     homeDashboardSection: "running",
     pendingBackgroundTasks: [],
     ...overrides,
+    source: {
+      id: "thread-1",
+      lineage,
+      modelSelection: { model: "test" },
+      status: "running",
+      updatedAt: DateTime.makeUnsafe(0),
+      pendingRuntimeRequest: null,
+      ...overrides.source,
+    },
   } as unknown as EnvironmentThreadShell;
 }
 
@@ -123,6 +133,7 @@ it.each(requests)(
           homeNeedsYou: true,
           homeAskKey: ask,
           source: {
+            pendingRuntimeRequest: ask.startsWith("request-") ? { kind: "user_input" } : null,
             homeOtherAskKeys: stacked && ask !== "request-first:abc" ? ["request-first"] : [],
           } as unknown as EnvironmentThreadShell["source"],
           ...extra,
@@ -175,6 +186,52 @@ it.each(requests)(
       if (stacked) expect(storage.getItemSync()).not.toContain(key.split(":")[0]);
       collect([thread()], 0);
       expect(storage.getItemSync()).toBe("[]");
+    }
+  },
+);
+
+it.each([
+  [
+    "unread ping",
+    { agentPing: { at: 1, title: "Check", message: "Ready" } },
+    null,
+    "waiting_for_input",
+  ],
+  ["child approval", {}, "approval", "waiting_for_approval"],
+  ["child question", {}, "user_input", "waiting_for_input"],
+  [
+    "background work",
+    { pendingBackgroundTasks: [{ needsUserAction: true }] },
+    null,
+    "waiting_for_input",
+  ],
+  ["read ping", { agentPing: { at: 1 }, lastVisitedAt: DateTime.makeUnsafe(2) }, null, "running"],
+] as const)(
+  "alerts once for a question after %s",
+  async (_, source, pendingSubagentRequest, phase) => {
+    const collect = createHomeNotificationTracker(memoryStorage());
+    collect(
+      [thread({ source: source as EnvironmentThreadShell["source"], pendingSubagentRequest })],
+      0,
+    );
+    const question = thread({
+      homeAskKey: "request-question:abc",
+      homeNeedsYou: true,
+      source: { pendingRuntimeRequest: { kind: "user_input" } } as EnvironmentThreadShell["source"],
+    });
+    const alerts = collect([question], 1);
+    for (const card of [true, false]) {
+      let count = connectAlerts(card, phase, "waiting_for_input");
+      for (const { event } of alerts) {
+        await scheduleHomeNotification(
+          event,
+          () => false,
+          async () => ({ granted: true }),
+          async () => String(++count),
+          () => relayCoversHomeAsk(question, event, false, card),
+        );
+      }
+      expect(count, card ? "card on" : "card off").toBe(1);
     }
   },
 );

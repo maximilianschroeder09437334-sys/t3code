@@ -9,13 +9,33 @@ export type HomeNotificationEvent = {
   readonly body: string;
   readonly runId: string;
   readonly requestId?: string | null;
-  readonly followsRequest?: boolean;
+  readonly followsWait?: boolean;
 };
 
 function requestFromAskKey(key: string | null | undefined) {
   if (!key?.startsWith("request-")) return null;
   const end = key.lastIndexOf(":");
   return end > "request-".length ? surveyRootRequestId(key.slice("request-".length, end)) : null;
+}
+
+function relayPhase(thread: EnvironmentThreadShell) {
+  // The phone only receives the child's wait kind. Either kind holds the card
+  // in attention regardless of the parent's own phase.
+  if (thread.pendingSubagentRequest != null)
+    return thread.pendingSubagentRequest === "user_input"
+      ? "waiting_for_input"
+      : "waiting_for_approval";
+  return projectThreadAwarenessV2({
+    notificationsOnly: true,
+    environmentId: thread.environmentId,
+    thread: thread.source,
+    project: { title: "" },
+  })?.phase;
+}
+
+function relayWasWaiting(thread: EnvironmentThreadShell) {
+  const phase = relayPhase(thread);
+  return phase === "waiting_for_input" || phase === "waiting_for_approval";
 }
 
 // With the card enabled Connect only alerts on entering a wait. A report
@@ -26,23 +46,15 @@ export function relayCoversHomeAsk(
   notifyOnCompletion: boolean | null,
   transitionsOnly = true,
 ): boolean {
-  if (event.requestId != null) return !transitionsOnly || !event.followsRequest;
+  if (event.requestId != null) return !transitionsOnly || !event.followsWait;
   if (
     notifyOnCompletion !== true ||
     thread.homeAskKey == null ||
     thread.homeAskKey.startsWith("guest-") ||
-    thread.pendingSubagentRequest != null ||
     thread.source?.status !== "completed"
   )
     return false;
-  return (
-    projectThreadAwarenessV2({
-      notificationsOnly: true,
-      environmentId: thread.environmentId,
-      thread: thread.source,
-      project: { title: "" },
-    })?.phase === "completed"
-  );
+  return relayPhase(thread) === "completed";
 }
 
 /** Recheck after the OS permission lookup in case quiet mode changed during the request. */
@@ -101,7 +113,10 @@ export function createHomeNotificationTracker(storage: {
   } catch {
     // Continue with in-memory deduplication if device storage is unavailable.
   }
-  let previous = new Map<string, { event: HomeNotificationEvent | null; waiting: boolean }>();
+  let previous = new Map<
+    string,
+    { event: HomeNotificationEvent | null; thread: EnvironmentThreadShell }
+  >();
   return (threads: ReadonlyArray<EnvironmentThreadShell>, now: number) => {
     const next: typeof previous = new Map();
     const alerts: Array<{ thread: EnvironmentThreadShell; event: HomeNotificationEvent }> = [];
@@ -112,14 +127,7 @@ export function createHomeNotificationTracker(storage: {
       const key = `${thread.environmentId}\u0001${thread.id}`;
       const event = classifyHomeThreadNotification(thread, now);
       const prior = previous.get(key);
-      const pending = thread.source?.pendingRuntimeRequest;
-      next.set(key, {
-        event,
-        waiting:
-          pending != null
-            ? pending.kind !== "auth_refresh"
-            : requestFromAskKey(thread.homeAskKey) !== null,
-      });
+      next.set(key, { event, thread });
       const ask =
         thread.homeNeedsYou && thread.homeAskKey && thread.deletedAt == null
           ? askIdentity(thread.homeAskKey)
@@ -150,7 +158,13 @@ export function createHomeNotificationTracker(storage: {
       }
       if (event === null || known || !prior) continue;
       if (ask !== null || isNewHomeNotificationEntry(prior.event, event, true)) {
-        alerts.push({ thread, event: { ...event, followsRequest: prior.waiting } });
+        alerts.push({
+          thread,
+          event:
+            event.requestId == null
+              ? event
+              : { ...event, followsWait: relayWasWaiting(prior.thread) },
+        });
       }
     }
     for (const key of seen.keys()) {
