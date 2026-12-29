@@ -1,6 +1,6 @@
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, useLayoutEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
@@ -9,6 +9,7 @@ type Children = { children?: ReactNode };
 const harness = vi.hoisted(() => ({
   open: undefined as unknown as (input: { input: Record<string, unknown> }) => Promise<unknown>,
   refresh: undefined as unknown as (...args: unknown[]) => void,
+  listeners: new Set<() => void>(),
   tabs: { tabs: [] as unknown[], loaded: true, listError: null as string | null },
   alerts: [] as Array<[string, string?]>,
 }));
@@ -73,7 +74,16 @@ vi.mock("../../state/session", () => ({
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => harness.open }));
 vi.mock("../../state/preview", () => ({
   previewEnvironment: { open: {} },
-  useThreadServerBrowserTabs: () => harness.tabs,
+  useThreadServerBrowserTabs: () =>
+    useSyncExternalStore(
+      (listener) => {
+        harness.listeners.add(listener);
+        return () => {
+          harness.listeners.delete(listener);
+        };
+      },
+      () => harness.tabs,
+    ),
   refreshThreadServerBrowserTabs: (...args: unknown[]) => harness.refresh(...args),
 }));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
@@ -113,7 +123,29 @@ vi.mock("./BrowserBar", () => ({
   ),
 }));
 vi.mock("./PreviewStreamWebView", () => ({
-  PreviewStreamWebView: () => <i data-stream="" />,
+  PreviewStreamWebView: (props: {
+    tabId: string;
+    onStreamingChange: (streaming: boolean) => void;
+    onControl: (control: { controller: string } | null) => void;
+  }) => {
+    const { onStreamingChange, onControl } = props;
+    useLayoutEffect(
+      () => () => {
+        onStreamingChange(false);
+        onControl(null);
+      },
+      [],
+    );
+    return (
+      <button
+        data-stream={props.tabId}
+        onClick={() => {
+          onStreamingChange(true);
+          onControl({ controller: "you" });
+        }}
+      />
+    );
+  },
 }));
 
 import { BrowserPreviewInline } from "./BrowserPreviewRouteScreen";
@@ -244,5 +276,26 @@ it("full screen moves the page into a modal with an exit button, and exiting ret
   act(() => container.querySelector<HTMLElement>('[aria-label="Exit full screen"]')!.click());
   expect(container.querySelector("[data-modal]")).toBeNull();
   expect(streams()).toBe(1);
+  unmount();
+});
+
+it("waits for control of the replacement tab before resizing it", () => {
+  reset();
+  const tab = (tabId: string) => ({
+    tabId,
+    navStatus: { _tag: "Idle" },
+    viewport: { _tag: "freeform", width: 1280, height: 800 },
+  });
+  harness.tabs.tabs = [tab("first")];
+  const { container, unmount } = mount();
+  act(() => container.querySelector<HTMLButtonElement>("[data-stream]")!.click());
+  const resized = () => vi.mocked(harness.open).mock.calls.map(([request]) => request.input.tabId);
+  expect(resized()).toContain("first");
+  harness.tabs = { ...harness.tabs, tabs: [tab("second")] };
+  act(() => harness.listeners.forEach((listener) => listener()));
+  expect(container.querySelector("[data-stream]")?.getAttribute("data-stream")).toBe("second");
+  expect(resized()).not.toContain("second");
+  act(() => container.querySelector<HTMLButtonElement>("[data-stream]")!.click());
+  expect(resized()).toContain("second");
   unmount();
 });
