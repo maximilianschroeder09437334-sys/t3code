@@ -84,7 +84,7 @@ switch ($PSCmdlet.ParameterSetName) {
       while ($true) {
         $exe = Get-T3Exe
         if ($exe -and -not (Test-Held) -and -not (Test-T3Running $exe.FullName)) {
-          Start-Process -FilePath $exe.FullName -WorkingDirectory $InstallDir -WindowStyle Hidden
+          Start-Process -FilePath $exe.FullName -WorkingDirectory $InstallDir
         }
         Start-Sleep -Seconds $IntervalSeconds
       }
