@@ -119,6 +119,9 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   const unsent = new Map<string, PendingWrite>();
   // Keep the latest edit through debounce, transport failure and reload, until acknowledged.
   const pending = new Map<string, PendingWrite>();
+  // Moving to a waiting copy preserves the answer object. A new edit replaces it.
+  // Keep the original edit time for conflict resolution and the marker off disk.
+  const restored = new WeakSet<UserInputDraftAnswer>();
   function persist() {
     if (!ports.storage) return;
     try {
@@ -155,6 +158,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     for (const edit of edits) {
       if (!isStoredEdit(edit)) continue;
       const write = { ...edit, cancel: null };
+      restored.add(write.answer);
       const key = rootFieldKey(write.target);
       pending.set(key, write);
       unsent.set(key, write);
@@ -208,6 +212,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     const { environmentId } = write.target;
     if (!enabled.has(environmentId)) return;
     unsent.delete(rootFieldKey(write.target));
+    const fromDisk = restored.delete(write.answer);
     const shared = sharedAnswer(write.target);
     if (shared && write.editedAt === RESTORED_NOTE_TIME) {
       // Going back can focus the field again. Focus protects typing, not restored text.
@@ -223,6 +228,8 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       Date.parse(shared.entry.updatedAt) >
         ports.toHostTime(environmentId, write.editedAt) + USER_INPUT_CLOCK_MARGIN_MS
     ) {
+      // Focusing a restored field before the first snapshot is not a new edit.
+      if (fromDisk) ports.writeLocal(write.target, shared.entry.answer);
       return forget(write);
     }
     // A waiting copy the thread has not announced yet already shows in its drafts.
@@ -416,7 +423,10 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
 
     /** Also follows a waiting copy, a remount or an app restart until receive or a real edit. */
     isAwaitingSharedNote(target: UserInputDraftTarget): boolean {
-      return unsent.get(rootFieldKey(target))?.editedAt === RESTORED_NOTE_TIME;
+      const write = unsent.get(rootFieldKey(target));
+      return (
+        write !== undefined && (write.editedAt === RESTORED_NOTE_TIME || restored.has(write.answer))
+      );
     },
 
     /** A focused field keeps its text; its pending edit goes out on blur and remote catches up. */

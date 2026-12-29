@@ -252,7 +252,9 @@ describe("writes that fail without a connection", () => {
     await editOffline(storage);
     const next = setup(storage);
     expect(next.local.get("note")).toEqual(typed);
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(true);
     next.sync.receive(environmentId, snapshot("pc", older));
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(false);
     expect(next.local.get("note")).toEqual(typed);
     expect(next.pushed.map((write) => write.answer)).toEqual([typed]);
     await next.acknowledge();
@@ -271,16 +273,28 @@ describe("writes that fail without a connection", () => {
     expect(storage.size).toBe(0);
   });
 
-  it("respects a later edit on the other device across reload", async () => {
+  it("stops waiting when typing replaces a restored edit before the first snapshot", async () => {
+    const storage = new Map<string, string>();
+    await editOffline(storage);
+    const next = setup(storage);
+    const copy = { ...target, requestId: "request-1:waiting" };
+    expect(next.sync.isAwaitingSharedNote(copy)).toBe(true);
+    next.sync.localEdit(copy, { customAnswer: "just typed" }, "note");
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(false);
+  });
+
+  it("respects a later edit on the other device across reload even on focus", async () => {
     const storage = new Map<string, string>();
     await editOffline(storage);
     const next = setup(storage);
     const later = { customAnswer: "later" };
+    next.sync.setFocused(target, true);
     next.sync.receive(
       environmentId,
       snapshot("pc", later, "note", "request-1", "2026-12-05T11:01:00.000Z"),
     );
     expect(next.local.get("note")).toEqual(later);
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(false);
     expect(next.pushed).toEqual([]);
     expect(storage.size).toBe(0);
   });
