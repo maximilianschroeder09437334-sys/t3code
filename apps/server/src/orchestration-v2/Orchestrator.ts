@@ -9500,7 +9500,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (node) => node.id === request.nodeId && node.runId === hookSource.id,
               )),
         ) ||
-        projection.turnItems.some(
+        // The command projection omits secret cards. Only the source run can veto this hook.
+        (yield* projectionStore
+          .getThreadRecords(command.threadId, ["turnItems"], {
+            turnItemTypes: ["secret_request"],
+            turnItemRunId: hookSource.id,
+          })
+          .pipe(mapDispatchError(command))).turnItems.some(
           (item) =>
             item.runId === hookSource.id &&
             item.type === "secret_request" &&
