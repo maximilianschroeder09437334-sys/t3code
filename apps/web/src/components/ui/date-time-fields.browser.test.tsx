@@ -2,6 +2,7 @@ import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { render } from "../../../test/render";
 import { DateTimeFields } from "./date-time-fields";
 import { TimeField } from "./time-picker";
@@ -30,6 +31,25 @@ const openClock = () => page.getByRole("button", { name: "Pick time" }).click();
 const chip = (label: string) => page.getByRole("button", { name: label, exact: true });
 
 describe("clock face time picker", () => {
+  it.each([
+    { timestampFormat: "12-hour", label: "7:15 PM" },
+    { timestampFormat: "24-hour", label: "19:15" },
+  ] as const)(
+    "uses the $timestampFormat preference on the time field",
+    async ({ timestampFormat, label }) => {
+      const previous = getClientSettings();
+      __setClientSettingsForTests({ ...previous, timestampFormat });
+      try {
+        await using screen = await render(<TimeHarness initial="19:15" />);
+        await expect
+          .element(screen.getByRole("button", { name: "Pick time" }))
+          .toHaveTextContent(label);
+      } finally {
+        __setClientSettingsForTests(previous);
+      }
+    },
+  );
+
   it("offers exactly three quick chips under the dial", async () => {
     await using _screen = await render(<TimeHarness initial="09:00" />);
     await openClock();
