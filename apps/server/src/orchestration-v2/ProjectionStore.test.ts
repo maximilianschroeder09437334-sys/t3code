@@ -1270,6 +1270,56 @@ it.effect("uses message creation time for conversation age across edits and wake
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("reports Stop on the presented run until the request is cancelled", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addRolledBackRecoveryCandidate("shell-stop");
+    const projection = yield* store.getThreadProjection(threadId);
+    const run = projection.runs[0]!;
+    const now = yield* DateTime.now;
+    yield* store.apply({
+      id: EventId.make("shell-stop:completed"),
+      type: "run.updated",
+      threadId,
+      occurredAt: now,
+      payload: { ...run, status: "completed", completedAt: now },
+    });
+    for (const status of ["completed", "cancelled"] as const) {
+      yield* store.apply({
+        id: EventId.make(`shell-stop:request:${status}`),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make("shell-stop:request"),
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId!,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          startedAt: now,
+          updatedAt: now,
+          ordinal: 2,
+          type: "run_interrupt_request",
+          title: "Interrupt requested",
+          message: "Stop",
+          status,
+          completedAt: now,
+        },
+      });
+      for (const shell of [
+        yield* store.getThreadShell(threadId),
+        ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId)),
+      ]) {
+        expect(shell?.latestRunId).toBe(run.id);
+        expect(shell?.latestRunStopRequested).toBe(status === "completed");
+      }
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps mute settings and exact human-run origin in shell and relay projections", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

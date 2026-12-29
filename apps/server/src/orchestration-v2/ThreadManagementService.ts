@@ -180,6 +180,7 @@ export type ThreadManagementTerminalRunStatus = Extract<
 >;
 
 export interface ThreadManagementSendInput {
+  readonly autoWaitReportRunId?: RunId;
   /** Internal timer delivery must stay bound to the run that owned the work. */
   readonly expectedRunId?: RunId;
   /** Internal idle recovery uses the orchestrator's atomic Stop/queue/source guard. */
@@ -1271,6 +1272,9 @@ const make = Effect.gen(function* () {
             : input.commandId,
         threadId: input.threadId,
         messageId: input.messageId,
+        ...(input.autoWaitReportRunId === undefined
+          ? {}
+          : { autoWaitReportRunId: input.autoWaitReportRunId }),
         ...(input.hookContinuationOfRunId === undefined
           ? {}
           : { hookContinuationOfRunId: input.hookContinuationOfRunId }),

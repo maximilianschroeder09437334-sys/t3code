@@ -342,6 +342,7 @@ const make = Effect.gen(function* () {
       !row.report_run_id ||
       waitingShell.latestRunId !== row.report_run_id ||
       waitingShell.status !== "completed" ||
+      waitingShell.latestRunStopRequested ||
       waitingStep?.kind !== "wait" ||
       waitingStep.threadId !== row.target_thread_id ||
       waitingStep.environmentId !== (yield* environment.getEnvironmentId)
@@ -383,6 +384,7 @@ const make = Effect.gen(function* () {
       projectId: ProjectId.make(row.waiting_project_id),
       commandId: CommandId.make(`home-auto-wait:${digest(eventKey).slice(0, 32)}`),
       threadId: waitingThreadId,
+      autoWaitReportRunId: waitingShell.latestRunId,
       messageId: MessageId.make(`home-auto-wait:${digest(eventKey).slice(0, 32)}`),
       text: `[Auto-wait] ${targetShell?.title ?? row.target_title} finished (${status}). Its latest report: ${reportSummary}. Continue your work.`,
       attachments: [],
@@ -412,6 +414,7 @@ const make = Effect.gen(function* () {
       const step = parseHomeNextStep(shell.homeFirstNextStep ?? "");
       const currentWait =
         shell.status === "completed" &&
+        !shell.latestRunStopRequested &&
         !shell.blockedOnThreadWait &&
         step?.kind === "wait" &&
         step.environmentId === environmentId;
@@ -430,6 +433,7 @@ const make = Effect.gen(function* () {
     if (
       shell === null ||
       shell.status !== "completed" ||
+      shell.latestRunStopRequested ||
       shell.blockedOnThreadWait ||
       shell.archivedAt !== null ||
       shell.deletedAt != null ||
