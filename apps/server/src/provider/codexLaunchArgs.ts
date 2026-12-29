@@ -16,15 +16,34 @@ const codexLaunchArgv = (launchArgs?: string): ReadonlyArray<string> => tokenize
 export const codexUsesStrictConfig = (launchArgs?: string) =>
   codexLaunchArgv(launchArgs).includes("--strict-config");
 
-export const codexAppServerArgs = (launchArgs?: string, strictConfigVersion?: string | null) => {
+const isAtLeast = (version: string | null | undefined, minimum: string) =>
+  version != null && parseSemver(version) !== null && compareSemverVersions(version, minimum) >= 0;
+
+/** Marks the hook as T3's own, so T3 never trusts one that a user or project wrote. */
+export const CODEX_COMMAND_HOOK_STATUS = "T3 Code: may this command start now?";
+
+// Codex asks T3 before each shell command. Untrusted it is skipped, and so is one T3 does not answer.
+const CODEX_COMMAND_HOOK = `hooks.PreToolUse=[{matcher="^Bash$",hooks=[{type="mcp_tool",server="t3-code",tool="t3_hook_event",input={event="before_command",toolName="\${tool_name}",toolInput="\${tool_input}"},timeout=5,statusMessage="${CODEX_COMMAND_HOOK_STATUS}"}]}]`;
+
+/** The first version this hook was checked with. An older one may refuse to start on it. */
+const CODEX_COMMAND_HOOK_VERSION = "0.179.0";
+
+export const codexAppServerArgs = (
+  launchArgs?: string,
+  version?: string | null,
+  options: { readonly commandHook?: boolean } = {},
+) => {
   const args = codexLaunchArgv(launchArgs);
   // Strict config rejects this key before Codex 0.154. Leave unknown versions untouched.
-  const setUnloadDelay =
-    !args.includes("--strict-config") ||
-    (strictConfigVersion != null &&
-      parseSemver(strictConfigVersion) !== null &&
-      compareSemverVersions(strictConfigVersion, "0.154.0") >= 0);
-  return ["app-server", ...(setUnloadDelay ? ["-c", "thread_unload_delay_secs=0"] : []), ...args];
+  const setUnloadDelay = !args.includes("--strict-config") || isAtLeast(version, "0.154.0");
+  const setCommandHook =
+    options.commandHook === true && isAtLeast(version, CODEX_COMMAND_HOOK_VERSION);
+  return [
+    "app-server",
+    ...(setUnloadDelay ? ["-c", "thread_unload_delay_secs=0"] : []),
+    ...(setCommandHook ? ["-c", CODEX_COMMAND_HOOK] : []),
+    ...args,
+  ];
 };
 
 interface LaunchArgFilter {

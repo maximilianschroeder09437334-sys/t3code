@@ -7,6 +7,7 @@ import {
   type ProviderInstanceId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -178,6 +179,7 @@ export const layerAppServerClientFactory: Layer.Layer<
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const eventLoggers = yield* ProviderEventLoggers.ProviderEventLoggers;
     const agentScope = yield* AgentScope;
+    const agentRules = yield* AgentRules;
     const portDiscovery = yield* PortScanner.PortDiscovery;
 
     return CodexAppServerClientFactory.of({
@@ -196,6 +198,7 @@ export const layerAppServerClientFactory: Layer.Layer<
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(ProviderEventLoggers.ProviderEventLoggers, eventLoggers),
           Effect.provideService(AgentScope, agentScope),
+          Effect.provideService(AgentRules, agentRules),
           Effect.provideService(PortScanner.PortDiscovery, portDiscovery),
         );
       }),

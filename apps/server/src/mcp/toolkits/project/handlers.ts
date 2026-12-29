@@ -86,6 +86,7 @@ import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
+const decodeHookCommand = Schema.decodeUnknownOption(Schema.Struct({ command: Schema.String }));
 
 function projectFailure(error: Project.ProjectServiceError) {
   if (error._tag === "ProjectOperationError") return unavailable();
@@ -1308,6 +1309,21 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           code: "invalid_request",
           message: "An active provider thread is required for hook events.",
         });
+      // T3's own rule, not a person's hook: answered here, so no approved hook runs through it.
+      if (input.event === "before_command") {
+        const command = Option.getOrUndefined(decodeHookCommand(input.toolInput))?.command;
+        const refusal =
+          command === undefined ? null : yield* (yield* AgentRules).refuseCommand(command);
+        return refusal === null
+          ? {}
+          : {
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                permissionDecision: "deny",
+                permissionDecisionReason: refusal,
+              },
+            };
+      }
       const projection = yield* threads
         .getThreadRecords(caller.id, ["runs"])
         .pipe(Effect.mapError(unavailable));

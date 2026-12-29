@@ -61,6 +61,26 @@ describe("codexAppServerArgs", () => {
   });
 });
 
+describe("codexAppServerArgs with the command hook", () => {
+  const hooks = (launchArgs: string, version: string | null | undefined, commandHook: boolean) =>
+    codexAppServerArgs(launchArgs, version, { commandHook }).filter((arg) =>
+      arg.startsWith("hooks."),
+    );
+
+  it("asks T3 before each shell command, ahead of the user's own options", () => {
+    const [hook, ...rest] = hooks("-c hooks.PreToolUse=[]", "0.179.0", true);
+    NodeAssert.match(hook ?? "", /tool="t3_hook_event".*event="before_command"/);
+    NodeAssert.ok(hook?.includes('toolInput="${tool_input}"'));
+    NodeAssert.deepStrictEqual(rest, ["hooks.PreToolUse=[]"]);
+  });
+
+  it("leaves the hook out when it is off or Codex may not know it", () => {
+    NodeAssert.deepStrictEqual(hooks("", "0.179.0", false), []);
+    for (const version of ["0.178.9", "nonsense", null, undefined])
+      NodeAssert.deepStrictEqual(hooks("", version, true), []);
+  });
+});
+
 describe("codexExecLaunchArgs", () => {
   it("keeps shared codex flags and omits app-server-only flags", () => {
     NodeAssert.deepStrictEqual(
