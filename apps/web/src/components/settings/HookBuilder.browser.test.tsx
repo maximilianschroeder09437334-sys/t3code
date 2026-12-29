@@ -52,3 +52,29 @@ it.each([390, 1280])(
     });
   },
 );
+
+it("keeps a valid repair limit while its number box is empty and folds the script", async () => {
+  vi.clearAllMocks();
+  state.save.mockResolvedValue({ _tag: "Success", value: {} });
+  await page.viewport(1280, 900);
+  await using screen = await render(
+    <HookBuilder
+      environmentId={EnvironmentId.make("test-environment")}
+      projectId={ProjectId.make("test-project")}
+      scope="project"
+      onSaved={state.saved}
+    />,
+    { router: false },
+  );
+  const seconds = screen.getByRole("textbox", { name: "Time limit in seconds" });
+  await seconds.fill("");
+  await expect.element(seconds).toHaveValue("");
+  await expect.element(screen.getByRole("button", { name: "Save inactive draft" })).toBeEnabled();
+  await seconds.fill("120");
+  await screen.getByRole("button", { name: "Decrease Time limit in seconds" }).click();
+  await expect.element(seconds).toHaveValue("90");
+  const fold = screen.getByRole("button", { name: "Review generated script" });
+  await expect.element(fold).toHaveAttribute("aria-expanded", "false");
+  await fold.click();
+  await expect.element(screen.getByText(/"deadlineSeconds":90/)).toBeVisible();
+});

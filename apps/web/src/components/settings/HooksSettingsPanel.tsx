@@ -1,5 +1,6 @@
 import { HookRuntimeStatus } from "./HookRuntimeStatus";
 import { HookBuilder } from "./HookBuilder";
+import { HookFold } from "./HookFold";
 import { HookRemoveControl } from "./HookRemoveControl";
 import { useServerConfigs } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -481,7 +482,7 @@ export function HookProjectPanel({
         <div className="divide-y divide-border/50 rounded-xl border border-border/60">
           {hooks.map((hook) => (
             <article key={hook.id} className="space-y-3 p-4">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
                 <div className="min-w-0 flex-1 space-y-1">
                   <h3 className="font-medium">{hook.name}</h3>
                   <p className="text-sm text-muted-foreground">
@@ -581,14 +582,20 @@ export function HookProjectPanel({
                   className="min-h-56"
                 />
               ) : (
-                <details open={hook.status === "draft" ? true : undefined}>
-                  <summary className="cursor-pointer text-sm text-muted-foreground">
-                    <T>View script</T>
-                  </summary>
+                // Keyed by status: a draft starts open for review and folds up once approved.
+                <HookFold
+                  key={hook.status}
+                  defaultOpen={hook.status === "draft"}
+                  label={
+                    <span className="text-muted-foreground group-hover:text-foreground">
+                      <T>View script</T>
+                    </span>
+                  }
+                >
                   <pre className="mt-2 max-h-72 overflow-auto rounded-md border border-border/60 bg-muted/30 p-3 font-mono text-xs leading-relaxed">
                     <code>{hook.script}</code>
                   </pre>
-                </details>
+                </HookFold>
               )}
             </article>
           ))}
