@@ -382,11 +382,21 @@ export async function rollbackInstalledHookFile(
   }
 }
 
-export function installHookStage(session: HookStageSession) {
-  return withStageLock(session, () => installHookStageLocked(session));
+/**
+ * Replaces the live files with the staged ones. `mayReplace` is asked once everything is prepared,
+ * right before the first live file changes; on false nothing is installed and the result is null.
+ */
+export function installHookStage(
+  session: HookStageSession,
+  mayReplace: () => Promise<boolean> = async () => true,
+) {
+  return withStageLock(session, () => installHookStageLocked(session, mayReplace));
 }
 
-async function installHookStageLocked(session: HookStageSession) {
+async function installHookStageLocked(
+  session: HookStageSession,
+  mayReplace: () => Promise<boolean>,
+) {
   const files = await readManifest(session);
   const candidates = await listFiles(session.newRoot);
   const expected = new Set(files.map((file) => file.path));
@@ -448,6 +458,7 @@ async function installHookStageLocked(session: HookStageSession) {
       if ((await sha256(entry.temporary)) !== entry.candidateSha256)
         throw stagingError(`Prepared install copy failed SHA-256 verification: ${entry.file.path}`);
     }
+    if (!(await mayReplace())) return null;
     for (const entry of prepared) {
       // Recheck immediately before replacement to catch edits made after initial preflight.
       await assertNoSymlinkComponents(session.workspaceRoot, entry.source, true);

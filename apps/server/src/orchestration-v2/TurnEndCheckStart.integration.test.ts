@@ -164,6 +164,7 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     readonly decided: Effect.Effect<void>;
     readonly ended: Effect.Effect<{ readonly status: string; readonly failure: string }>;
     readonly installed: Effect.Effect<string>;
+    readonly session: HookStagingManager.HookStageSession;
   }) => Effect.Effect<A, E, R>,
 ) {
   const fake = yield* fakeProvider;
@@ -334,6 +335,7 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
         })),
       ),
       installed: Effect.promise(() => NodeFSP.readFile(destination, "utf8")),
+      session,
     });
   }).pipe(
     Effect.provide(
@@ -345,6 +347,8 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     ),
   );
 });
+
+const INSTALL = { decision: "allow", action: "install-staged-files" };
 
 describe("a turn-end check on a busy machine", () => {
   it.effect("completes a run whose check starts late and allows it", () =>
@@ -377,6 +381,74 @@ describe("a turn-end check on a busy machine", () => {
         });
         assert.isTrue(process.killed);
         assert.equal(yield* installed, "old");
+      }),
+    ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("staged files and a Stop during the turn-end check", () => {
+  it.effect("installs them when nobody stops the run", () =>
+    whileCheckWaits(({ decide, ended, installed }) =>
+      Effect.gen(function* () {
+        yield* decide(INSTALL);
+        assert.equal((yield* ended).status, "completed");
+        assert.equal(yield* installed, "new");
+      }),
+    ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("installs nothing after a stored Stop and ends the run as stopped", () =>
+    whileCheckWaits(({ decide, stop, decided, ended, installed }) =>
+      Effect.gen(function* () {
+        yield* stop;
+        yield* decide(INSTALL);
+        yield* decided;
+        assert.equal(yield* installed, "old");
+        assert.equal((yield* ended).status, "interrupted");
+      }),
+    ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("installs nothing when the Stop was settled before the check answered", () =>
+    whileCheckWaits(({ decide, stop, drain, decided, ended, installed }) =>
+      Effect.gen(function* () {
+        yield* stop;
+        yield* drain;
+        assert.equal((yield* ended).status, "interrupted");
+        yield* decide(INSTALL);
+        yield* decided;
+        assert.equal(yield* installed, "old");
+        assert.equal((yield* ended).status, "interrupted");
+      }),
+    ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("installs nothing when the Stop comes while the installation is being prepared", () =>
+    whileCheckWaits(({ decide, stop, decided, ended, installed, session }) =>
+      Effect.gen(function* () {
+        // Holds the staging folder, so the run's own installation has to wait behind it.
+        const release = Promise.withResolvers<void>();
+        const holding = HookStagingManager.installHookStage(session, () =>
+          release.promise.then(() => false),
+        );
+        yield* decide(INSTALL);
+        for (let round = 0; round < 20; round += 1) yield* settle;
+        yield* stop;
+        release.resolve();
+        assert.equal(yield* Effect.promise(() => holding), null);
+        yield* decided;
+        assert.equal(yield* installed, "old");
+        assert.equal((yield* ended).status, "interrupted");
+      }),
+    ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("ends a run as stopped when a denial arrives after the Stop", () =>
+    whileCheckWaits(({ decide, stop, ended }) =>
+      Effect.gen(function* () {
+        yield* stop;
+        yield* decide({ decision: "block", message: "Fix the report." });
+        assert.deepEqual(yield* ended, { status: "interrupted", failure: "" });
       }),
     ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

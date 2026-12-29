@@ -2353,6 +2353,7 @@ export const layer: Layer.Layer<
               const finishEffect = providerEventIngestor.finishRootTurn({
                 threadId: input.run.threadId,
                 runId: input.run.id,
+                attemptId: input.attempt.id,
                 providerTurnId: event.providerTurnId,
                 driver: event.driver,
                 status: event.status,
@@ -2363,7 +2364,9 @@ export const layer: Layer.Layer<
                     (value) => value ?? { allowed: true, messages: [] },
                   )
                 : { allowed: true, messages: [] };
-              if (decision.allowed === false && event.status === "completed") {
+              if ("stopped" in decision && decision.stopped && event.status === "completed") {
+                rootTerminal = { ...event, status: "interrupted" };
+              } else if (decision.allowed === false && event.status === "completed") {
                 hookDenialMessages = decision.messages;
                 repair = decision.repair;
                 const latestItemOrdinal = yield* Ref.get(latestTurnItemOrdinal);

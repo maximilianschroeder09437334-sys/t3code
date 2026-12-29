@@ -279,6 +279,7 @@ export interface ProviderEventIngestorV2Shape {
   readonly finishRootTurn?: (input: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
+    readonly attemptId: RunAttemptId;
     readonly providerTurnId: ProviderTurnId;
     readonly driver: ProviderAdapter.ProviderAdapterEvent["driver"];
     readonly status: Extract<
@@ -291,6 +292,8 @@ export interface ProviderEventIngestorV2Shape {
     readonly continueWork?: boolean;
     readonly repair?: HookDecision["repair"];
     readonly stageWorkspaceRoot?: string;
+    /** The user stopped the run while its turn-end checks were pending. */
+    readonly stopped?: boolean;
   }>;
 }
 
@@ -395,6 +398,7 @@ export const layer: Layer.Layer<
         readonly continueWork?: boolean;
         readonly repair?: HookDecision["repair"];
         readonly stageWorkspaceRoot?: string;
+        readonly stopped?: boolean;
       },
     ) => {
       completedTurnHookRuns.set(key, result);
@@ -1269,6 +1273,25 @@ export const layer: Layer.Layer<
               ),
             ),
           );
+        // The checks can take a while, so a Stop may have come in since the snapshot above.
+        const stopStored = Effect.suspend(() =>
+          projections.hasRunInterruptRequest(input.threadId, input.runId),
+        );
+        const stopped = { allowed: false, messages: [], stopped: true };
+        if (
+          yield* stopStored.pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A Stop during the turn-end checks could not be looked up", {
+                threadId: input.threadId,
+                runId: input.runId,
+                cause,
+              }).pipe(Effect.as(false)),
+            ),
+          )
+        ) {
+          HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
+          return rememberTurnHookResult(key, stopped);
+        }
         if (!decision.allowed) {
           HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
           return rememberTurnHookResult(key, {
@@ -1386,9 +1409,19 @@ export const layer: Layer.Layer<
               messages: ["Staged installation has no prepared workspace for this run."],
             });
           }
+          const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+          const mayReplace = Effect.gen(function* () {
+            const run = yield* projections.getRun(input.threadId, input.runId);
+            return (
+              run?.status === "running" &&
+              run.activeAttemptId === input.attemptId &&
+              !(yield* stopStored)
+            );
+          });
           const installResult = yield* Effect.result(
             Effect.tryPromise({
-              try: () => HookStagingManager.installHookStage(stageSession),
+              try: () =>
+                HookStagingManager.installHookStage(stageSession, () => runPromise(mayReplace)),
               catch: (cause) =>
                 isHookStagingError(cause)
                   ? cause
@@ -1411,6 +1444,7 @@ export const layer: Layer.Layer<
               messages: [installResult.failure.message],
             });
           }
+          if (installResult.success === null) return rememberTurnHookResult(key, stopped);
           yield* Effect.logInfo("Host-side staged files installed and hash-verified", {
             threadId: input.threadId,
             runId: input.runId,
