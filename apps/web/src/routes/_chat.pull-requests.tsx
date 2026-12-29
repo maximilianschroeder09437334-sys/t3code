@@ -1,3 +1,8 @@
+import {
+  GITHUB_BROWSE_VIEWS,
+  isGitHubCommitSha,
+  type GitHubBrowseView,
+} from "@t3tools/client-runtime/state/source-control";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -12,6 +17,7 @@ import { type PullRequestsSearch } from "../components/pullRequest/usePullReques
 import { PullRequestsPage } from "../components/pullRequest/PullRequestsPage";
 
 const MAX_SEARCH_LABEL_CANDIDATES = 100;
+const MAX_BROWSE_TREE_DEPTH = 32;
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeProjectId = Schema.decodeUnknownOption(ProjectId);
 
@@ -19,6 +25,27 @@ function searchString(value: unknown, maxLength: number) {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed ? trimmed.slice(0, maxLength) : undefined;
+}
+
+function browseView(raw: unknown): GitHubBrowseView | undefined {
+  return typeof raw === "string" && (GITHUB_BROWSE_VIEWS as readonly string[]).includes(raw)
+    ? (raw as GitHubBrowseView)
+    : undefined;
+}
+
+function browseTrees(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const entries = raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(isGitHubCommitSha)
+    .slice(0, MAX_BROWSE_TREE_DEPTH);
+  return entries.length > 0 ? entries.join(",") : undefined;
+}
+
+function browsePage(raw: unknown): number | undefined {
+  if (typeof raw === "number" && Number.isInteger(raw) && raw > 1) return raw;
+  return undefined;
 }
 
 function pullRequestSearchLabels(raw: unknown): PullRequestsSearch["labels"] {
@@ -43,48 +70,64 @@ function pullRequestSearchLabels(raw: unknown): PullRequestsSearch["labels"] {
 export const Route = createFileRoute("/_chat/pull-requests")({
   // Include every optional key as explicit undefined when invalid so raw parent search values do
   // not survive the router's search merge.
-  validateSearch: (raw: Record<string, unknown>): PullRequestsSearch => ({
-    browse: raw.browse === true ? true : undefined,
-    selectedUrl: searchString(raw.selectedUrl, 4096),
-    involvement:
-      raw.involvement === "reviewing" || raw.involvement === "authored" ? raw.involvement : "all",
-    state:
-      raw.state === "closed" || raw.state === "merged" || raw.state === "all" ? raw.state : "open",
-    sort: SORT_OPTIONS.some((option) => option.value === raw.sort)
-      ? (raw.sort as PullRequestListSort)
-      : undefined,
-    repository: searchString(raw.repository, 200),
-    number:
-      typeof raw.number === "number" && Number.isInteger(raw.number) && raw.number > 0
-        ? raw.number
+  validateSearch: (raw: Record<string, unknown>): PullRequestsSearch => {
+    const browse = raw.browse === true ? true : undefined;
+    const commit =
+      browse && typeof raw.commit === "string" && isGitHubCommitSha(raw.commit.trim())
+        ? raw.commit.trim()
+        : undefined;
+    return {
+      browse,
+      view: browse ? browseView(raw.view) : undefined,
+      revision: browse ? searchString(raw.revision, 1024) : undefined,
+      page: browse ? browsePage(raw.page) : undefined,
+      branch: browse ? searchString(raw.branch, 1024) : undefined,
+      commit,
+      path: browse ? searchString(raw.path, 1024) : undefined,
+      trees: browse ? browseTrees(raw.trees) : undefined,
+      selectedUrl: searchString(raw.selectedUrl, 4096),
+      involvement:
+        raw.involvement === "reviewing" || raw.involvement === "authored" ? raw.involvement : "all",
+      state:
+        raw.state === "closed" || raw.state === "merged" || raw.state === "all"
+          ? raw.state
+          : "open",
+      sort: SORT_OPTIONS.some((option) => option.value === raw.sort)
+        ? (raw.sort as PullRequestListSort)
         : undefined,
-    projectId: Option.getOrUndefined(decodeProjectId(raw.projectId)),
-    environmentId: Option.getOrUndefined(decodeEnvironmentId(raw.environmentId)),
-    host:
-      typeof raw.host === "string"
-        ? boundPullRequestFilterText(raw.host.trim()) || undefined
-        : undefined,
-    selectedProjectId: Option.getOrUndefined(decodeProjectId(raw.selectedProjectId)),
-    selectedHost: searchString(raw.selectedHost, 200),
-    selectedEnvironmentId: Option.getOrUndefined(decodeEnvironmentId(raw.selectedEnvironmentId)),
-    q:
-      typeof raw.q === "string" && raw.q
-        ? boundPullRequestFilterText(raw.q) || undefined
-        : undefined,
-    draft: raw.draft === "only" || raw.draft === "hide" ? raw.draft : undefined,
-    review:
-      raw.review === "approved" ||
-      raw.review === "changes-requested" ||
-      raw.review === "review-required" ||
-      raw.review === "none"
-        ? raw.review
-        : undefined,
-    checks: raw.checks === "passing" || raw.checks === "failing" ? raw.checks : undefined,
-    author:
-      typeof raw.author === "string"
-        ? boundPullRequestFilterText(raw.author.trim()) || undefined
-        : undefined,
-    labels: pullRequestSearchLabels(raw.labels),
-  }),
+      repository: searchString(raw.repository, 200),
+      number:
+        typeof raw.number === "number" && Number.isInteger(raw.number) && raw.number > 0
+          ? raw.number
+          : undefined,
+      projectId: Option.getOrUndefined(decodeProjectId(raw.projectId)),
+      environmentId: Option.getOrUndefined(decodeEnvironmentId(raw.environmentId)),
+      host:
+        typeof raw.host === "string"
+          ? boundPullRequestFilterText(raw.host.trim()) || undefined
+          : undefined,
+      selectedProjectId: Option.getOrUndefined(decodeProjectId(raw.selectedProjectId)),
+      selectedHost: searchString(raw.selectedHost, 200),
+      selectedEnvironmentId: Option.getOrUndefined(decodeEnvironmentId(raw.selectedEnvironmentId)),
+      q:
+        typeof raw.q === "string" && raw.q
+          ? boundPullRequestFilterText(raw.q) || undefined
+          : undefined,
+      draft: raw.draft === "only" || raw.draft === "hide" ? raw.draft : undefined,
+      review:
+        raw.review === "approved" ||
+        raw.review === "changes-requested" ||
+        raw.review === "review-required" ||
+        raw.review === "none"
+          ? raw.review
+          : undefined,
+      checks: raw.checks === "passing" || raw.checks === "failing" ? raw.checks : undefined,
+      author:
+        typeof raw.author === "string"
+          ? boundPullRequestFilterText(raw.author.trim()) || undefined
+          : undefined,
+      labels: pullRequestSearchLabels(raw.labels),
+    };
+  },
   component: PullRequestsPage,
 });

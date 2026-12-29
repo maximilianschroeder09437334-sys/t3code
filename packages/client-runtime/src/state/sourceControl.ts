@@ -118,9 +118,22 @@ export function createSourceControlEnvironmentAtoms<R, E>(
 }
 
 export {
+  buildGitHubUnifiedPatch,
   filterGitHubRows,
+  GITHUB_BROWSE_VIEWS,
   gitHubNextStep,
+  gitHubNextUrlState,
   gitHubProjects,
-  type GitHubStep,
+  isGitHubCommitSha,
+  isValidGitHubRepository,
+  parseGitHubChangeDetail,
+  resolveGitHubBrowseLocation,
+  splitGitHubRepository,
+  type GitHubBreadcrumbStop,
+  type GitHubBrowseUrlState,
+  type GitHubBrowseView,
+  type GitHubChangeDetail,
+  type GitHubProjectEntry,
   type GitHubRow,
+  type GitHubStep,
 } from "../gitHubNavigation.ts";

@@ -50,4 +50,44 @@ describe("pull requests route search", () => {
       selectedEnvironmentId: "env-2",
     });
   });
+
+  it("validates GitHub browse search values and drops them outside browse mode", () => {
+    const commit = "a".repeat(40);
+    const tree = "b".repeat(40);
+    expect(
+      matchedSearch(
+        `/pull-requests?browse=true&view=blob&repository=owner%2Ft3code&revision=${commit}&page=2&branch=main&commit=${commit}&path=src%2Fapp.ts&trees=${tree},notasha`,
+      ),
+    ).toMatchObject({
+      browse: true,
+      view: "blob",
+      repository: "owner/t3code",
+      revision: commit,
+      page: 2,
+      branch: "main",
+      commit,
+      path: "src/app.ts",
+      trees: tree,
+    });
+
+    const invalid = matchedSearch(
+      "/pull-requests?browse=true&view=bogus&page=1&commit=short&trees=bad",
+    );
+    expect(invalid?.view).toBeUndefined();
+    expect(invalid?.page).toBeUndefined();
+    expect(invalid?.commit).toBeUndefined();
+    expect(invalid?.trees).toBeUndefined();
+
+    const prMode = matchedSearch(
+      `/pull-requests?view=commits&revision=main&page=3&branch=main&commit=${commit}&path=a.ts&trees=${tree}`,
+    );
+    expect(prMode?.browse).toBeUndefined();
+    expect(prMode?.view).toBeUndefined();
+    expect(prMode?.revision).toBeUndefined();
+    expect(prMode?.page).toBeUndefined();
+    expect(prMode?.branch).toBeUndefined();
+    expect(prMode?.commit).toBeUndefined();
+    expect(prMode?.path).toBeUndefined();
+    expect(prMode?.trees).toBeUndefined();
+  });
 });

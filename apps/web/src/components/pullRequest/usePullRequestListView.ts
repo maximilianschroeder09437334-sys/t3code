@@ -1,3 +1,4 @@
+import type { GitHubBrowseView } from "@t3tools/client-runtime/state/source-control";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import {
   pullRequestProjectRefKey,
@@ -50,6 +51,13 @@ import { pullRequestListEntryId } from "./pullRequestListGroups.logic";
 
 export interface PullRequestsSearch extends PullRequestListPreferences {
   readonly browse?: boolean | undefined;
+  readonly view?: GitHubBrowseView | undefined;
+  readonly revision?: string | undefined;
+  readonly page?: number | undefined;
+  readonly branch?: string | undefined;
+  readonly commit?: string | undefined;
+  readonly path?: string | undefined;
+  readonly trees?: string | undefined;
   readonly selectedUrl?: string | undefined;
   readonly environmentId?: EnvironmentId | undefined;
   readonly projectId?: ProjectId | undefined;
