@@ -222,6 +222,9 @@ export const make = Effect.gen(function* () {
   const baseDescriptor: Omit<ExecutionEnvironmentDescriptor, "label" | "platform"> = {
     environmentId,
     serverVersion: packageJson.version,
+    // A restore can reuse the environment id, migration and event sequence. Scope shell
+    // resumes to this server lifetime without writing an id into the backup itself.
+    shellHistoryId: yield* (yield* SecureRandom.SecureRandom).uuidV4(),
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     ...(databaseMigration === undefined ? {} : { databaseMigration }),
     capabilities: {

@@ -920,15 +920,16 @@ describe("message.dispatch across versions", () => {
 
 const encodedJsonAst = Schema.toEncoded(Schema.Json).ast;
 
-/** Paths whose encoded side is still a class instance, which JSON text cannot carry back. */
+/** Paths with a declaration other than Schema.Json on the encoded side. */
 function nonJsonPaths(schema: Schema.Top): ReadonlyArray<string> {
   const found: Array<string> = [];
   const visit = (ast: SchemaAST.AST, path: string, parents: ReadonlyArray<SchemaAST.AST>) => {
-    // Schema.Json is a declaration too, but its values are plain JSON.
-    if (ast === encodedJsonAst || parents.includes(ast)) return;
+    if (parents.includes(ast)) return;
     const next = [...parents, ast];
     switch (ast._tag) {
       case "Declaration":
+        // optionalKey copies the declaration with field context but keeps its decoder.
+        if (encodedJsonAst._tag === "Declaration" && ast.run === encodedJsonAst.run) return;
         found.push(path);
         return;
       case "Objects":
@@ -956,7 +957,19 @@ describe("schemas stored as JSON text", () => {
     expect(nonJsonPaths(OrchestrationV2ThreadShell)).toContain(".supersededBy.at");
   });
 
-  it("the cached thread list and thread snapshots hold only JSON values", () => {
+  it("allows optional JSON fields without overlooking optional dates", () => {
+    expect(
+      nonJsonPaths(
+        Schema.Struct({
+          metadata: Schema.optionalKey(Schema.Json),
+          extra: Schema.optional(Schema.Json),
+          at: Schema.optionalKey(Schema.DateTimeUtc),
+        }),
+      ),
+    ).toEqual([".at"]);
+  });
+
+  it("cached shell and thread projections have no encoded declarations besides Schema.Json", () => {
     expect(nonJsonPaths(OrchestrationV2ShellSnapshotJson)).toEqual([]);
     expect(nonJsonPaths(OrchestrationV2ThreadProjectionJson)).toEqual([]);
   });

@@ -21,6 +21,7 @@ export const ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION = 7 as const;
  */
 export const ShellCacheOrigin = Schema.Struct({
   serverVersion: Schema.String,
+  shellHistoryId: Schema.optionalKey(Schema.String),
   databaseMigration: Schema.NullOr(Schema.Int),
   omitIdleSubagents: Schema.Boolean,
   omitOlderSettled: Schema.Boolean,

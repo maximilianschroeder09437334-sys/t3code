@@ -429,7 +429,7 @@ describe("decodeShellSnapshotDeferringPullRequests with compact wire", () => {
         expect(reusedDeferred.threads[0]).toBe(previousLinked);
         expect(reusedDeferred.threads[0]?.pullRequests).toEqual([link]);
 
-        const filled = yield* decoded.loadPullRequests!;
+        const { linksByThreadId: filled } = yield* decoded.loadPullRequests!;
         expect(filled.get(v2ThreadShell.id)).toEqual([link]);
         expect(filled.get(plainId)).toEqual([]);
         expect(filled.has(omittedId)).toBe(false);

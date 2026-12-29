@@ -1,20 +1,25 @@
 import {
+  OrchestrationProjectShell,
+  OrchestrationV2ThreadShellJson,
   OrchestrationV2ShellHttpSnapshot,
   type OrchestrationV2ShellSnapshot,
   type ThreadId,
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
+import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { StoredOrchestrationShellSnapshot } from "../platform/orchestrationCache.ts";
 
 export interface DeferredShellSnapshot extends OrchestrationV2ShellSnapshot {
-  readonly loadPullRequests?: Effect.Effect<
-    ReadonlyMap<ThreadId, ReadonlyArray<ThreadPullRequestLink>>
-  >;
+  readonly loadPullRequests?: Effect.Effect<{
+    readonly linksByThreadId: ReadonlyMap<ThreadId, ReadonlyArray<ThreadPullRequestLink>>;
+    readonly incomplete: boolean;
+  }>;
 }
 
 // A zero sleep is a microtask yield, which on React Native runs before the next frame.
@@ -24,6 +29,12 @@ const yieldToHost = Effect.sleep("1 millis");
 const decodeThreadLinks = Schema.decodeUnknownEffect(
   Schema.UndefinedOr(Schema.toCodecJson(Schema.Array(ThreadPullRequestLink))),
 );
+function recoverLinks(raw: unknown) {
+  if (!Array.isArray(raw)) return undefined;
+  const decodeLink = Schema.decodeUnknownResult(Schema.toCodecJson(ThreadPullRequestLink));
+  return Arr.filterMap(raw, (link) => decodeLink(link));
+}
+
 const LINKS_PER_BATCH = 400;
 const DECODE_SLICE_NS = 4_000_000n;
 
@@ -51,6 +62,7 @@ function deferPullRequests<S extends OrchestrationV2ShellSnapshot>(
   // Schema decoding runs when called, so each thread's decode is built after a yield.
   const loadPullRequests = Effect.gen(function* () {
     const linksByThreadId = new Map<ThreadId, ReadonlyArray<ThreadPullRequestLink>>();
+    let incomplete = false;
     let batchSize = LINKS_PER_BATCH;
     let deadline = 0n;
     for (const [index, threadId] of threadIds.entries()) {
@@ -64,16 +76,16 @@ function deferPullRequests<S extends OrchestrationV2ShellSnapshot>(
       }
       batchSize += size;
       const links = yield* decodeThreadLinks(raw).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Discarding unreadable shell pull request links.", {
+        Effect.catch(() => {
+          incomplete = true;
+          return Effect.logWarning("Discarding unreadable shell pull request links.", {
             threadId,
-            cause: String(cause),
-          }).pipe(Effect.as(undefined)),
-        ),
+          }).pipe(Effect.as(recoverLinks(raw)));
+        }),
       );
       if (links !== undefined) linksByThreadId.set(threadId, links);
     }
-    return linksByThreadId as ReadonlyMap<ThreadId, ReadonlyArray<ThreadPullRequestLink>>;
+    return { linksByThreadId, incomplete };
   });
   return { ...snapshot, loadPullRequests };
 }
@@ -96,10 +108,61 @@ export const decodeShellSnapshotDeferringPullRequests = Effect.fnUntraced(functi
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeStoredShell = Schema.decodeUnknownEffect(StoredOrchestrationShellSnapshot);
 
+type StoredShell = typeof StoredOrchestrationShellSnapshot.Type;
+
+function withDeferredLinks(stored: StoredShell, rawLinks: ReadonlyArray<unknown>) {
+  const snapshot: DeferredShellSnapshot = rawLinks.some((links) => links !== undefined)
+    ? deferPullRequests(stored.snapshot, rawLinks)
+    : stored.snapshot;
+  return { ...stored, snapshot };
+}
+
+// Keep the envelope strict. Only a failed cache read pays for per-row recovery.
+const recoverStoredShell = Effect.fnUntraced(function* (
+  parsed: unknown,
+  rawLinks: ReadonlyArray<unknown>,
+) {
+  const rows = Schema.Array(Schema.Unknown);
+  const decodeEnvelope = Schema.decodeUnknownEffect(
+    StoredOrchestrationShellSnapshot.mapFields((fields) => ({
+      ...fields,
+      snapshot: fields.snapshot.mapFields((snapshot) => ({
+        ...snapshot,
+        threads: rows,
+        archivedThreads: rows,
+        projects: rows,
+      })),
+    })),
+  );
+  // No origin: a cursor replay might never mention a row we skipped.
+  const { origin: _origin, snapshot, ...envelope } = yield* decodeEnvelope(parsed);
+  const decodeThread = Schema.decodeUnknownResult(OrchestrationV2ThreadShellJson);
+  const decodeProject = Schema.decodeUnknownResult(OrchestrationProjectShell);
+  const keptLinks: Array<unknown> = [];
+  const threads = Arr.filterMap(snapshot.threads, (row, index) => {
+    const thread = decodeThread(row);
+    if (Result.isSuccess(thread)) keptLinks.push(rawLinks[index]);
+    return thread;
+  });
+  const archivedThreads = Arr.filterMap(snapshot.archivedThreads, (row) => {
+    if (!Predicate.isObject(row) || row.pullRequests === undefined) return decodeThread(row);
+    return decodeThread({ ...row, pullRequests: recoverLinks(row.pullRequests) });
+  });
+  const projects = Arr.filterMap(snapshot.projects, (project) => decodeProject(project));
+  return withDeferredLinks(
+    {
+      ...envelope,
+      snapshot: { ...snapshot, threads, archivedThreads, projects },
+    },
+    keptLinks,
+  );
+});
+
 export const decodeStoredShellSnapshot = Effect.fnUntraced(function* (raw: string) {
   const parsed = yield* decodeJson(raw);
   const rawLinks = Predicate.isObject(parsed) ? detachPullRequests(parsed.snapshot) : [];
-  const stored = yield* decodeStoredShell(parsed);
-  if (!rawLinks.some((links) => links !== undefined)) return stored;
-  return { ...stored, snapshot: deferPullRequests(stored.snapshot, rawLinks) };
+  return yield* decodeStoredShell(parsed).pipe(
+    Effect.map((stored) => withDeferredLinks(stored, rawLinks)),
+    Effect.catch(() => recoverStoredShell(parsed, rawLinks)),
+  );
 });
