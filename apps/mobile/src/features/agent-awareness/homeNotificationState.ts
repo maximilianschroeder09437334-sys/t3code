@@ -18,14 +18,15 @@ function requestFromAskKey(key: string | null | undefined) {
   return end > "request-".length ? surveyRootRequestId(key.slice("request-".length, end)) : null;
 }
 
-// Connect alerts on entering a wait, not on changing the request within it. A report
+// With the card enabled Connect only alerts on entering a wait. A report
 // can be covered by its completion alert, but a guest message has no relay phase.
 export function relayCoversHomeAsk(
   thread: EnvironmentThreadShell,
   event: HomeNotificationEvent,
   notifyOnCompletion: boolean | null,
+  transitionsOnly = true,
 ): boolean {
-  if (event.requestId != null) return !event.followsRequest;
+  if (event.requestId != null) return !transitionsOnly || !event.followsRequest;
   if (
     notifyOnCompletion !== true ||
     thread.homeAskKey == null ||

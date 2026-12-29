@@ -102,7 +102,8 @@ const registeredActivityPushTokens = new Map<string, number>();
 let widgetSnapshotReads = 0;
 let androidDeviceReplayedAt: number | null = null;
 let lastNativePushToken: string | null = null;
-let registeredWithPushToken = false;
+type RelayAlertMode = "individual" | "transitions";
+let registeredAlertMode: RelayAlertMode | null = null;
 let nativePushTokenRotations = 0;
 let pushTokenSubscription: { remove: () => void } | null = null;
 let appStateSubscription: { remove: () => void } | null = null;
@@ -113,13 +114,13 @@ const registrationStatusListeners = new Set<() => void>();
 
 function setRegistrationStatus(
   next: AgentAwarenessRegistrationStatus,
-  withPushToken = registeredWithPushToken,
+  alertMode = registeredAlertMode,
 ): void {
-  if (registrationStatus === next && registeredWithPushToken === withPushToken) {
+  if (registrationStatus === next && registeredAlertMode === alertMode) {
     return;
   }
   registrationStatus = next;
-  registeredWithPushToken = withPushToken;
+  registeredAlertMode = alertMode;
   for (const listener of registrationStatusListeners) {
     listener();
   }
@@ -136,7 +137,23 @@ export function getAgentAwarenessRegistrationStatus(): AgentAwarenessRegistratio
 // Live Activities use their own push tokens, so device registration alone does not mean
 // the relay can deliver notifications.
 export function agentAwarenessNotificationsReady(): boolean {
-  return registrationStatus === "registered" && registeredWithPushToken;
+  return agentAwarenessAlertMode() !== null;
+}
+
+export function agentAwarenessAlertMode(): RelayAlertMode | null {
+  return registrationStatus === "registered" ? registeredAlertMode : null;
+}
+
+function markDeviceRegistered(payload: RelayDeviceRegistrationRequest): void {
+  const individual = payload.platform === "android" && !payload.preferences.liveActivitiesEnabled;
+  setRegistrationStatus(
+    "registered",
+    payload.pushToken && payload.preferences.notificationsEnabled
+      ? individual
+        ? "individual"
+        : "transitions"
+      : null,
+  );
 }
 
 export function subscribeAgentAwarenessRegistrationStatus(listener: () => void): () => void {
@@ -444,10 +461,7 @@ const registerDeviceWithRelay = Effect.fn("remoteRegistration.registerDeviceWith
     persisted.signature === signature &&
     !needsAndroidReplay
   ) {
-    setRegistrationStatus(
-      "registered",
-      Boolean(payload.pushToken) && payload.preferences.notificationsEnabled,
-    );
+    markDeviceRegistered(payload);
     return;
   }
 
@@ -477,10 +491,7 @@ const registerDeviceWithRelay = Effect.fn("remoteRegistration.registerDeviceWith
     return;
   }
   if (body.platform === "android") androidDeviceReplayedAt = yield* Clock.currentTimeMillis;
-  setRegistrationStatus(
-    "registered",
-    Boolean(payload.pushToken) && payload.preferences.notificationsEnabled,
-  );
+  markDeviceRegistered(payload);
   yield* storage.saveAgentAwarenessRegistrationRecord({ identity, signature }).pipe(
     Effect.catch((error) =>
       Effect.sync(() => {
@@ -926,7 +937,7 @@ export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
   activeDeviceRegistration = null;
   pendingDeviceRegistration = null;
   registrationStatus = "unknown";
-  registeredWithPushToken = false;
+  registeredAlertMode = null;
   androidDeviceReplayedAt = null;
   lastNativePushToken = null;
   nativePushTokenRotations = 0;

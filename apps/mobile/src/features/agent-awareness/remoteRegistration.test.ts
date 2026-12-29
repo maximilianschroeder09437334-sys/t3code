@@ -35,6 +35,7 @@ import { MobileSecureStorageError } from "../../persistence/mobile-secure-storag
 import * as MobileStorage from "../../persistence/mobile-storage";
 import {
   __resetAgentAwarenessRemoteRegistrationForTest,
+  agentAwarenessAlertMode,
   agentAwarenessNotificationsReady,
   getAgentAwarenessRegistrationStatus,
   refreshActiveLiveActivityRemoteRegistration,
@@ -641,6 +642,10 @@ describe("makeRelayDeviceRegistrationRequest", () => {
 
       expect(registrations).toMatchObject([{ preferences: { notificationsEnabled: true } }]);
       expect(agentAwarenessNotificationsReady()).toBe(true);
+      expect(agentAwarenessAlertMode()).toBe("individual");
+      vi.mocked(loadPreferences).mockResolvedValue({ liveActivitiesEnabled: true });
+      yield* refreshAgentAwarenessRegistration();
+      expect(agentAwarenessAlertMode()).toBe("transitions");
 
       // A lookup that started before a rotation must not replace the rotated token.
       let resolveStaleLookup: (token: { type: "android"; data: string }) => void = () => {};

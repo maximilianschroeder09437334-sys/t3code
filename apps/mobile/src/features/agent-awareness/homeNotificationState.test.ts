@@ -1,7 +1,14 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
+import type { RelayAgentActivityState } from "@t3tools/contracts/relay";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
+import { makeAggregateState } from "../../../../../infra/relay/src/agentActivity/agentActivityAggregate";
+import {
+  attentionTransitionRows,
+  shouldAlertForActivity,
+  terminalTransitionRows,
+} from "../../../../../infra/relay/src/agentActivity/agentActivityAlerts";
 
 import {
   classifyHomeThreadNotification,
@@ -60,11 +67,53 @@ function memoryStorage() {
   };
 }
 
+type Phase = RelayAgentActivityState["phase"];
+
+// Count one published update through the same two policies as FcmDeliveries.
+function connectAlerts(card: boolean, previous: Phase, phase: Phase, completion = false) {
+  const preferences = {
+    notificationsEnabled: true,
+    liveActivitiesEnabled: card,
+    notifyOnApproval: true,
+    notifyOnInput: true,
+    notifyOnCompletion: completion,
+    notifyOnFailure: true,
+  };
+  const state = (value: Phase, ms: number): RelayAgentActivityState => ({
+    environmentId: thread().environmentId,
+    threadId: thread().id,
+    threadTitle: "Thread",
+    projectTitle: "Project",
+    modelTitle: "Model",
+    headline: "Activity",
+    deepLink: "/threads/test/thread",
+    updatedAt: new Date(ms).toISOString(),
+    phase: value,
+  });
+  const nowMs = 2;
+  const next = state(phase, nowMs);
+  if (!card) return Number(shouldAlertForActivity({ ...next, preferences, nowMs }));
+  const aggregate = (row: RelayAgentActivityState) =>
+    makeAggregateState({ activeStates: [row], terminalState: null, nowMs })!;
+  const input = {
+    previousAggregate: aggregate(state(previous, 1)),
+    nextAggregate: aggregate(next),
+    preferences,
+    nowMs,
+  };
+  return (
+    attentionTransitionRows(input).length ||
+    terminalTransitionRows({ ...input, includeUnobserved: true }).length
+  );
+}
+
 it.each(requests)(
   "alerts once for %s across card changes and delivery modes",
   async (kind, key) => {
     const runtime = key.startsWith("request-");
-    for (const delivery of ["local", "direct", "relay"]) {
+    for (const delivery of ["local", "direct", "card-on", "card-off"]) {
+      const connect = delivery.startsWith("card-");
+      const cardEnabled = delivery === "card-on";
       const stacked = kind === "second" || kind === "approval";
       const storage = memoryStorage();
       let collect = createHomeNotificationTracker(storage);
@@ -89,7 +138,7 @@ it.each(requests)(
             },
             () =>
               delivery === "direct" ||
-              (delivery === "relay" && relayCoversHomeAsk(card, event, false)),
+              (connect && relayCoversHomeAsk(card, event, false, cardEnabled)),
           );
         }
       };
@@ -106,8 +155,22 @@ it.each(requests)(
       collect([], 0);
       await show(key);
       if (stacked) await show("request-first:abc");
-      const remote =
-        delivery === "direct" ? (stacked ? 2 : 1) : delivery === "relay" && runtime ? 1 : 0;
+      const phase =
+        kind === "approval" || kind === "handoff"
+          ? "waiting_for_approval"
+          : runtime
+            ? "waiting_for_input"
+            : kind === "report"
+              ? "completed"
+              : "running";
+      const remote = connect
+        ? (stacked ? connectAlerts(cardEnabled, "running", "waiting_for_input") : 0) +
+          connectAlerts(cardEnabled, stacked ? "waiting_for_input" : "running", phase)
+        : delivery === "direct"
+          ? stacked
+            ? 2
+            : 1
+          : 0;
       expect(sent.length + remote, delivery).toBe(stacked ? 2 : 1);
       if (stacked) expect(storage.getItemSync()).not.toContain(key.split(":")[0]);
       collect([thread()], 0);
