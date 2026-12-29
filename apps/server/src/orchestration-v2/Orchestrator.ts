@@ -23563,7 +23563,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           itemId !== undefined &&
           capId !== undefined &&
           (yield* projectionStore.getTurnItem({ threadId, itemId: capId })) !== null &&
-          (yield* projectionStore.getTurnItem({ threadId, itemId })) === null
+          (yield* projectionStore.getTurnItem({ threadId, itemId })) === null &&
+          // A completed turn can still have a Stop awaiting checkpoint capture.
+          !(yield* projectionStore.hasRunInterruptRequest(threadId, run.id))
         )
           yield* dispatchWithReceipt({
             type: "message.dispatch",
