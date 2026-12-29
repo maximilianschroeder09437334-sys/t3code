@@ -92,7 +92,9 @@ function fixture(
     status: "running",
     latestRunId: RunId.make("push-run"),
     latestRunHumanAuthored: false,
-    pendingRuntimeRequest: null,
+    pendingRuntimeRequest: null as { id: string; kind: "command" | "user_input" } | null,
+    homeAskKey: null as string | null,
+    homeAskReadKey: null as string | null,
     archivedAt: null,
     settledOverride: null,
     updatedAt: DateTime.makeUnsafe(0),
@@ -106,7 +108,7 @@ function fixture(
     blockedOnThreadWait: false,
     activityRunStatus: "running" as "preparing" | "running" | "starting" | "waiting" | null,
     pendingBackgroundTasks: [] as ReadonlyArray<never>,
-    snoozedUntil: null,
+    snoozedUntil: null as DateTime.Utc | null,
     deletedAt: null,
   };
   const shells = new Map<string, typeof thread | Record<string, unknown>>([[threadId, thread]]);
@@ -490,6 +492,120 @@ it.effect("pushes one server-derived Needs you entry with the ask and thread tar
         body: "Quiet thread: Review the new build",
         path: "/push-environment/push-thread",
       });
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+function showRequest(test: ReturnType<typeof fixture>, id: string, kind: "command" | "user_input") {
+  test.thread.pendingRuntimeRequest = { id, kind };
+  test.thread.homeNeedsYou = true;
+  test.thread.homeAskText = kind === "command" ? "Approval needed" : "Answer a question";
+  test.thread.homeAskKey = `request-${id}:abc`;
+}
+
+it.effect.each(["user_input", "command"] as const)(
+  "alerts once per distinct %s in the same run across waiting copies and restarts",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const publish = Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* publish;
+        showRequest(test, "item:1", kind);
+        yield* publish;
+        expect(test.sent).toHaveLength(1);
+        test.thread.title = "Renamed";
+        test.thread.homeAskKey = "request-item:1:def";
+        yield* publish;
+        test.thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+        yield* publish;
+        test.thread.snoozedUntil = null;
+        yield* publish;
+        showRequest(test, "item:1:waiting", kind);
+        yield* publish;
+        expect(test.sent).toHaveLength(1);
+      }).pipe(Effect.provide(test.layer));
+      yield* Effect.gen(function* () {
+        yield* publish;
+        expect(test.sent).toHaveLength(1);
+        showRequest(test, "item:2", kind);
+        yield* publish;
+        yield* publish;
+        expect(test.sent).toHaveLength(2);
+        test.thread.latestRunId = RunId.make("follow-up");
+        showRequest(test, "item:2:waiting", kind);
+        yield* publish;
+        expect(test.sent).toHaveLength(2);
+        test.thread.pendingRuntimeRequest = null;
+        test.thread.homeAskKey = "follow-up:abc";
+        test.thread.homeAskText = "Review the report";
+        yield* publish;
+        expect(test.sent).toHaveLength(2);
+      }).pipe(Effect.provide(test.makeLayer()));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("a read question stays quiet even in the waiting phase and on its waiting copy", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      yield* service.publishThread(threadId);
+      showRequest(test, "first", "user_input");
+      yield* service.publishThread(threadId);
+      test.thread.homeAskReadKey = test.thread.homeAskKey;
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(0);
+      showRequest(test, "first:waiting", "user_input");
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(0);
+      showRequest(test, "second", "user_input");
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("adopts old run-only needs identities silently before alerting on the next request", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      showRequest(test, "open", "user_input");
+      test.shells.set(targetThreadId, { ...test.thread, id: targetThreadId });
+      for (const id of [threadId, targetThreadId]) {
+        const legacy = `push-run:needs:${id}:push-run`;
+        yield* sql`INSERT OR REPLACE INTO web_push_thread_state (thread_id, identity, updated_at) VALUES (${id}, ${legacy}, 0)`;
+        yield* service.publishThread(id);
+        yield* service.publishThread(id);
+      }
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(0);
+      showRequest(test, "next", "command");
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
     }).pipe(Effect.provide(test.layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

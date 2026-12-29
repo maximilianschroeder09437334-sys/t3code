@@ -11,6 +11,7 @@ import {
   WebPushError,
   WebPushSubscription,
   ThreadId,
+  WAITING_SURVEY_ID_SUFFIX,
   isListedThreadLineage,
   type WebPushInfo,
   type WebPushSubscribeInput,
@@ -41,6 +42,16 @@ import * as Fcm from "./FcmTransport.ts";
 import * as Transport from "./WebPushTransport.ts";
 
 const digest = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("base64url");
+
+// Home keys end in a wording hash. Request ids can themselves contain colons.
+function requestFromAskKey(key: string | null | undefined) {
+  if (!key?.startsWith("request-")) return null;
+  const end = key.lastIndexOf(":");
+  if (end <= "request-".length) return null;
+  const id = key.slice("request-".length, end);
+  return id.endsWith(WAITING_SURVEY_ID_SUFFIX) ? id.slice(0, -WAITING_SURVEY_ID_SUFFIX.length) : id;
+}
+
 export function supportedPushEndpoint(value: string): boolean {
   try {
     const url = new URL(value);
@@ -481,15 +492,20 @@ const make = Effect.gen(function* () {
     const autoWait = yield* sql<{
       readonly active: number;
     }>`SELECT 1 AS active FROM home_auto_waits WHERE waiting_thread_id = ${threadId} AND status = 'active' LIMIT 1`;
+    const requestId = requestFromAskKey(shell?.homeAskKey);
+    const read =
+      shell?.homeAskKey != null &&
+      (shell.homeAskReadKey === shell.homeAskKey ||
+        (requestId !== null && requestId === requestFromAskKey(shell.homeAskReadKey)));
+    const quiet =
+      read || (shell?.snoozedUntil != null && DateTime.toEpochMillis(shell.snoozedUntil) > now);
     const homeEvent = classifyHomeNotification({
       threadId,
       runId: thread.latestRunId,
       isChild: thread.lineage.relationshipToParent === "subagent",
       sideChat: !isListedThreadLineage(thread.lineage),
       // An ask the user marked as read stays quiet until the thread posts a new one.
-      snoozed:
-        (shell?.snoozedUntil != null && DateTime.toEpochMillis(shell.snoozedUntil) > now) ||
-        (shell?.homeAskKey != null && shell.homeAskReadKey === shell.homeAskKey),
+      snoozed: quiet,
       settled: shell?.settledOverride === "settled",
       needsYou: shellNeedsYou,
       askText: homeAsk,
@@ -501,14 +517,15 @@ const make = Effect.gen(function* () {
       doneText: shell?.homeDoneText ?? state?.detail ?? null,
     });
     const homeNeedsYou = homeEvent?.kind === "needs";
-    const notificationIdentity =
-      homeEvent?.kind === "needs"
-        ? `needs:${threadId}:${thread.latestRunId ?? "unknown"}`
-        : (homeEvent?.key ?? `${state?.phase ?? ""}:${thread.agentPing?.id ?? ""}`);
-    const identity =
-      homeEvent !== null
-        ? `${thread.latestRunId}:${notificationIdentity}`
-        : state === null
+    const legacyNeeds = `${thread.latestRunId}:needs:${threadId}:${thread.latestRunId ?? "unknown"}`;
+    const requestPrefix = `needs-request:${threadId}:`;
+    const needsIdentity =
+      requestId === null ? `${legacyNeeds}:general` : `${requestPrefix}${digest(requestId)}`;
+    const identity = homeNeedsYou
+      ? needsIdentity
+      : homeEvent !== null
+        ? `${thread.latestRunId}:${homeEvent.key}`
+        : state === null || (quiet && shellNeedsYou && state.phase.startsWith("waiting_"))
           ? null
           : `${thread.latestRunId}:${state.phase}:${thread.agentPing?.id ?? ""}:${state.phase.startsWith("waiting_") ? (thread.pendingRuntimeRequest?.id ?? "") : thread.latestRunCompletedAt == null ? "" : DateTime.formatIso(thread.latestRunCompletedAt)}`;
     if (previous[0]?.identity === identity) return;
@@ -516,6 +533,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* sql`INSERT INTO web_push_thread_state (thread_id, identity, phase, updated_at) VALUES (${threadId}, ${identity}, ${state?.phase ?? null}, ${now}) ON CONFLICT(thread_id) DO UPDATE SET identity = excluded.identity, phase = excluded.phase, updated_at = excluded.updated_at`;
         if (previous.length === 0 || identity === null) return;
+        // Adopt pre-upgrade open asks quietly. Returning to the report under a request
+        // is not another question either.
+        if (
+          homeNeedsYou &&
+          (previous[0]?.identity === legacyNeeds ||
+            (requestId === null && previous[0]?.identity?.startsWith(requestPrefix)))
+        )
+          return;
         const attention =
           homeNeedsYou ||
           state?.phase === "waiting_for_input" ||
