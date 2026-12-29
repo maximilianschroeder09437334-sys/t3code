@@ -1347,6 +1347,54 @@ it.effect.each(["stopped", "retryable"] as const)(
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
+it.effect("continues publication when an immediate wake is refused at registration", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const sql = yield* SqlClient.SqlClient;
+    let attempts = 0;
+    const test = fixture(undefined, undefined, undefined, (input) =>
+      Effect.gen(function* () {
+        attempts++;
+        if (attempts === 1)
+          return yield* new Orchestrator.OrchestratorDispatchError({
+            commandId: input.commandId,
+            commandType: "message.dispatch",
+            cause: "Temporary refusal",
+          });
+      }),
+    );
+    Object.assign(test.thread, {
+      status: "completed",
+      activityRunStatus: null,
+      homeDashboardSection: "waiting",
+      homeFirstNextStep:
+        "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+    });
+    test.shells.set(targetThreadId, {
+      ...test.thread,
+      id: targetThreadId,
+      latestRunId: RunId.make("finished-target"),
+      homeFirstNextStep: null,
+      homeDashboardSection: "done",
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      yield* service.publishThread(threadId);
+      expect(attempts).toBe(1);
+      expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "active" }]);
+      expect(yield* sql`SELECT thread_id FROM web_push_thread_state`).toEqual([
+        { thread_id: threadId },
+      ]);
+      yield* service.publishThread(threadId);
+      expect(test.autoWaitMessages).toHaveLength(1);
+      expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "fired" }]);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 it.effect("passes the waiting report ID when its target is already done", () =>
   Effect.gen(function* () {
     yield* Migration;
