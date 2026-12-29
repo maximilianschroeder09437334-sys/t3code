@@ -33,6 +33,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HookRegistry from "../hooks/HookRegistry.ts";
 import * as HookScriptRunner from "../hooks/HookScriptRunner.ts";
+import * as HookStagingManager from "../hooks/HookStagingManager.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -145,6 +146,8 @@ type CheckOutcome =
 const finishRun = Effect.fn("finishRun")(function* (input: {
   readonly outcome: CheckOutcome;
   readonly finalText: string;
+  /** Prepares a staging folder for the run, with these new files in it. */
+  readonly staged?: ReadonlyArray<string>;
 }) {
   const fake = yield* fakeProvider;
   const layerRegistry = HookRegistry.layer.pipe(
@@ -224,6 +227,19 @@ const finishRun = Effect.fn("finishRun")(function* (input: {
     yield* Fiber.join(running);
 
     const { input: startedInput, turn } = fake.started[0]!;
+    if (input.staged !== undefined) {
+      const { staged } = input;
+      const session = HookStagingManager.makeHookStageSession({
+        workspaceRoot: fake.cwd,
+        threadId,
+        runId: startedInput.runId,
+      });
+      yield* Effect.promise(async () => {
+        await HookStagingManager.prepareHookStage(session);
+        for (const path of staged)
+          await HookStagingManager.stageHookFile(session, { path, create: true });
+      });
+    }
     const now = yield* DateTime.now;
     const ended = yield* watch(
       (event) =>
@@ -349,6 +365,35 @@ describe("a turn-end check that never started", () => {
       });
       assert.equal(run.status, "completed");
       assert.isTrue(requestedAutomaticRun);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("says when the skip left staged files uninstalled", () =>
+    Effect.gen(function* () {
+      const { run, notices } = yield* finishRun({
+        outcome: "start-timed-out",
+        finalText: NOTHING_NEEDED,
+        staged: ["src/new.ts"],
+      });
+      assert.equal(run.status, "completed");
+      assert.deepEqual(
+        notices.map((notice) => notice.message),
+        [
+          'The check "Report format" did not start in time and was skipped. It did not check this reply.\nThe files staged in this run were not installed.',
+        ],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("does not mention staged files when the staging folder is empty", () =>
+    Effect.gen(function* () {
+      const { notices } = yield* finishRun({
+        outcome: "start-timed-out",
+        finalText: NOTHING_NEEDED,
+        staged: [],
+      });
+      assert.lengthOf(notices, 1);
+      assert.notInclude(notices[0]!.message, "staged");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

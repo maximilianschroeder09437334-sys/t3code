@@ -251,6 +251,16 @@ async function prepareHookStageLocked(session: HookStageSession) {
   activeHookStageSessions.set(hookStageSessionKey(session.threadId, session.runId), session);
 }
 
+/** Whether the run has files waiting for installation. A list that cannot be read counts as yes. */
+export function hasStagedFiles(session: HookStageSession): Promise<boolean> {
+  return withStageLock(session, () =>
+    readManifest(session).then(
+      (files) => files.length > 0,
+      () => true,
+    ),
+  );
+}
+
 export function stageHookFile(
   session: HookStageSession,
   input: { readonly path: string; readonly create: boolean },

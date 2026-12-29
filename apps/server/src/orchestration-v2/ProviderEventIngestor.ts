@@ -1445,12 +1445,21 @@ export const layer: Layer.Layer<
             messages: ["The staged workspace could not be recovered; continuation was stopped."],
           });
         }
-        const notice = skippedChecks.map(HookRegistry.skippedCheckMessage).join("\n");
+        const noticeLines = skippedChecks.map(HookRegistry.skippedCheckMessage);
+        if (skippedChecks.length > 0) {
+          // The skipped check may be the one that installs them, so any staged file is worth a word.
+          const session = HookStagingManager.getActiveHookStageSession(input.threadId, input.runId);
+          if (
+            session !== null &&
+            (yield* Effect.promise(() => HookStagingManager.hasStagedFiles(session)))
+          )
+            noticeLines.push("The files staged in this run were not installed.");
+        }
         HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
         return rememberTurnHookResult(key, {
           allowed: true,
           messages: decision.messages,
-          ...(notice === "" ? {} : { notice }),
+          ...(noticeLines.length === 0 ? {} : { notice: noticeLines.join("\n") }),
           ...(decision.continueWork || agentOwnedUserWait ? { continueWork: true } : {}),
           ...(stageWorkspaceRoot === undefined ? {} : { stageWorkspaceRoot }),
         });
