@@ -89,10 +89,10 @@ export function GitHubRow({
           size={20}
         />
       ) : null}
-      {/* Long branch names often differ only in the middle, so they get two lines. */}
+      {/* Long branch names often differ only at the end, so they get up to three lines. */}
       <Text
         className={`${NAME_CLASS} flex-1`}
-        numberOfLines={entry ? 1 : 2}
+        numberOfLines={entry ? 1 : 3}
         ellipsizeMode={entry ? "middle" : "tail"}
       >
         {row.name}

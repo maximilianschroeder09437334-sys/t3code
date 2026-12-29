@@ -483,8 +483,8 @@ function GitHubRows({
                   <RepositoryCells row={row} showOwner={showOwner} />
                 ) : row.kind === "branch" ? (
                   <>
-                    {/* Long names often differ only in the middle, so a narrow page shows two lines. */}
-                    <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere @2xl/github:hidden">
+                    {/* Long names often differ only at the end, so a narrow page shows up to three lines. */}
+                    <span className="line-clamp-3 min-w-0 flex-1 wrap-anywhere @2xl/github:hidden">
                       {row.name}
                     </span>
                     <MiddleTruncate
