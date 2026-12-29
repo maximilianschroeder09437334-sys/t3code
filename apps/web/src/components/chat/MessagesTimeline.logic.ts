@@ -3533,6 +3533,8 @@ export function timelineRowIndexForItem(
   return rows.findIndex((row) => {
     if (row.id === itemId) return true;
     switch (row.kind) {
+      case "event":
+        return row.subagents?.some(({ item }) => item.id === itemId) ?? false;
       case "work":
         return row.groupedEntries.some((entry) => entry.id === itemId);
       case "work-live":

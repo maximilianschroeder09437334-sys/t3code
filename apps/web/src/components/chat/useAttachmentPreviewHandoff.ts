@@ -1,6 +1,6 @@
 import { type EnvironmentId, type MessageId, type ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { type Dispatch, type SetStateAction, useEffect } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
 import { selectHandoffImageResources } from "../../session-logic";
 import type { useQuietThreadVisibleTurnItems } from "../../state/entities";
 import { useAssetUrls } from "../../assets/assetUrls";
@@ -36,9 +36,18 @@ export function useAttachmentPreviewHandoff(input: AttachmentPreviewHandoffInput
   } = input;
   const handoffByMessageId = input.handoff;
 
-  // Blob URLs are a browser resource owned per thread; leaving the thread or the view ends them.
+  // StrictMode replays cleanup on mount while the incoming Home previews are still in use.
+  const mountedThread = useRef<ThreadId | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- revokes the thread's blob preview URLs when the thread changes or the view unmounts
-  useEffect(() => () => blobPreviews.revokeThread(threadId), [blobPreviews, threadId]);
+  useEffect(() => {
+    mountedThread.current = threadId;
+    return () => {
+      mountedThread.current = null;
+      queueMicrotask(() => {
+        if (mountedThread.current !== threadId) blobPreviews.revokeThread(threadId);
+      });
+    };
+  }, [blobPreviews, threadId]);
 
   const serverAttachmentResources = selectHandoffImageResources(
     Object.keys(handoffByMessageId).length === 0
