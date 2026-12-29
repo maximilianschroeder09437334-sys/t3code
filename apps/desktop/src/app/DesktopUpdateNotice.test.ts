@@ -150,14 +150,19 @@ describe("DesktopUpdateNotice", () => {
     }),
   );
 
-  it("words the notice the same as the banner and the toast", () => {
-    // oxlint-disable-next-line effecttsgo/global-date -- the expected local clock time of a fixed instant
-    const back = new Date(Date.parse(BACK_AT));
-    const clock = `${String(back.getHours()).padStart(2, "0")}:${String(back.getMinutes()).padStart(2, "0")}`;
-    assert.strictEqual(
-      DesktopUpdateNotice.updateNoticeMessage({ backAtMs: back.getTime() }),
-      `T3 is updating, back ~${clock}. It reopens by itself.`,
-    );
+  it("shows the local return time in 12-hour format", () => {
+    for (const [hour, clock] of [
+      [0, "12:05 AM"],
+      [12, "12:05 PM"],
+      [19, "7:05 PM"],
+    ] as const) {
+      // oxlint-disable-next-line effecttsgo/global-date -- local wall time in the host time zone
+      const backAtMs = new Date(2026, 11, 6, hour, 5).getTime();
+      assert.strictEqual(
+        DesktopUpdateNotice.updateNoticeMessage({ backAtMs }),
+        `T3 is updating, back ~${clock}. It reopens by itself.`,
+      );
+    }
     assert.strictEqual(
       DesktopUpdateNotice.updateNoticeMessage({ backAtMs: null }),
       "T3 is updating. It reopens by itself.",

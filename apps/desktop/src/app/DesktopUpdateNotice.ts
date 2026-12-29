@@ -89,8 +89,6 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
   return Option.some<UpdateNotice>({ backAtMs: Option.getOrNull(backAt) });
 });
 
-const pad = (value: number) => String(value).padStart(2, "0");
-
 /** Dialog buttons: "OK" leaves; "Open anyway" starts T3 when the notice is wrong (a stuck lock). */
 export const UPDATE_NOTICE_BUTTONS = ["OK", "Open anyway"] as const;
 export const OPEN_ANYWAY_RESPONSE = UPDATE_NOTICE_BUTTONS.indexOf("Open anyway");
@@ -100,5 +98,10 @@ export function updateNoticeMessage(notice: UpdateNotice): string {
   if (notice.backAtMs === null) return "T3 is updating. It reopens by itself.";
   // oxlint-disable-next-line effecttsgo/global-date -- the local wall-clock time of a fixed instant
   const back = new Date(notice.backAtMs);
-  return `T3 is updating, back ~${pad(back.getHours())}:${pad(back.getMinutes())}. It reopens by itself.`;
+  const time = back.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return `T3 is updating, back ~${time}. It reopens by itself.`;
 }
