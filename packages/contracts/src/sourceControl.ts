@@ -310,5 +310,7 @@ export const GitHubBrowseResult = Schema.Struct({
   more: Schema.Boolean,
   text: Schema.optional(Schema.String),
   notice: Schema.optional(Schema.String),
+  /** Sent with a list of branches; an older server leaves it out. */
+  defaultBranch: Schema.optional(Schema.String),
 });
 export type GitHubBrowseResult = typeof GitHubBrowseResult.Type;

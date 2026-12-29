@@ -10580,7 +10580,7 @@
   "a64550cfbf5c5eb2": "Zakończ oprowadzanie",
   "a648ff3ea5ccb1f3": "Nie udało się skopiować",
   "1c8f90013623c087": "Open branch",
-  "3caf2a90ab388615": "Open main",
+  "c8cdd05d0f5c777c": ["Otwórz ", ["branch"]],
   "5796d94c638231e7": "Zmieniono nazwę",
   "956adcc722552806": "Usunięto",
   "5ada4dd68270c9ff": "Dodano",

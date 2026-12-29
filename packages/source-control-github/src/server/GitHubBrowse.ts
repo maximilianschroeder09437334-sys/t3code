@@ -37,6 +37,9 @@ const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
   schema: S,
   body: string,
 ) => Schema.decodeSync(Schema.fromJsonString(schema))(body);
+const decodeRepositoryInfo = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ default_branch: string })),
+);
 const commit = Schema.Struct({
   sha: string,
   commit: Schema.Struct({
@@ -162,10 +165,27 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
         ? { accept: "application/vnd.github.raw+json", maxResponseBytes: 512 * 1024 }
         : {}),
     });
-    const result = yield* (
+    // The list of branches does not say which one is the default. It still opens without the answer.
+    const defaultBranch =
+      input.view === "branches"
+        ? api
+            .rest({
+              host,
+              path: `repos/${input.repository}`,
+              operation: "browse",
+              allowReserve: false,
+            })
+            .pipe(
+              Effect.flatMap(({ body }) => decodeRepositoryInfo(body)),
+              Effect.map((info) => info.default_branch),
+              Effect.orElseSucceed(() => undefined),
+            )
+        : Effect.undefined;
+    const read = Effect.all([request, defaultBranch], { concurrency: "unbounded" });
+    const [result, branch] = yield* (
       input.view === "repositories"
-        ? request
-        : api.withRepositoryAccount({ host, repository: input.repository }, request)
+        ? read
+        : api.withRepositoryAccount({ host, repository: input.repository }, read)
     ).pipe(
       Effect.mapError(() =>
         error("Could not read GitHub. Check your connection, account access and GitHub limits."),
@@ -186,8 +206,14 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
       };
     }
     return yield* Effect.try({
-      try: () =>
-        browseResult(input.view, result.body, result.headers.link?.includes('rel="next"') ?? false),
+      try: () => ({
+        ...browseResult(
+          input.view,
+          result.body,
+          result.headers.link?.includes('rel="next"') ?? false,
+        ),
+        ...(branch === undefined ? {} : { defaultBranch: branch }),
+      }),
       catch: () => error("Unexpected GitHub response."),
     });
   });

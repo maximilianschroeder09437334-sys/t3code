@@ -2,6 +2,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   filterGitHubRows,
+  gitHubDefaultBranch,
   gitHubFileChange,
   gitHubNextStep,
   gitHubProjects,
@@ -186,6 +187,8 @@ function RepositoryBrowser({
   const listed = data ? data.rows.filter((row) => row !== tree) : [];
   const rows = filterGitHubRows(listed, filter);
   const onBranches = view === "branches";
+  const typedBranch = filter.trim();
+  const branch = typedBranch || (onBranches ? gitHubDefaultBranch(data) : undefined);
 
   const path = steps.length > 1 ? <GitHubPath steps={steps} placeSearch={placeSearch} /> : null;
   const fieldLabel = onBranches
@@ -223,12 +226,19 @@ function RepositoryBrowser({
             className="flex min-w-0 items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              openBranch(filter.trim() || "main");
+              if (branch) openBranch(branch);
             }}
           >
             {field}
-            <Button type="submit" variant="outline">
-              {filter.trim() ? gt`Open` : gt`Open main`}
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={!branch}
+              className="max-w-1/2 min-w-0"
+            >
+              <span className="truncate">
+                {typedBranch || !branch ? gt`Open` : gt`Open ${{ branch }}`}
+              </span>
             </Button>
           </form>
         ) : (

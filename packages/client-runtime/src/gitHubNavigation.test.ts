@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import {
+  gitHubDefaultBranch,
   gitHubFileChange,
   gitHubNextStep,
   gitHubProjects,
@@ -91,4 +92,17 @@ it("reads a changed file's status and line counts", () => {
     deletions: 0,
   });
   expect(change("something else")).toBeNull();
+});
+
+it("offers the repository's own default branch, never one that is not there", () => {
+  const branches = (names: string[], defaultBranch?: string) => ({
+    more: false,
+    rows: names.map((name) => ({ kind: "branch", name, sha: "" })),
+    ...(defaultBranch === undefined ? {} : { defaultBranch }),
+  });
+  expect(gitHubDefaultBranch(branches(["main"], "trunk"))).toBe("trunk");
+  // An older server.
+  expect(gitHubDefaultBranch(branches(["topic", "master"]))).toBe("master");
+  expect(gitHubDefaultBranch(branches(["topic"]))).toBeUndefined();
+  expect(gitHubDefaultBranch(null)).toBeUndefined();
 });

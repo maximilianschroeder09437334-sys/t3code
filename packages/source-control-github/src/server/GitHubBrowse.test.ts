@@ -75,6 +75,29 @@ describe("GitHub repository browser", () => {
     assert.equal(result.rows[1]?.kind, "removed");
     assert.equal(result.rows[1]?.patch, "-gone");
   });
+  it.effect("names the default branch with the branches, and lists them without it", () => {
+    const branches = (info: string) =>
+      browseWith({
+        withRepositoryAccount: (_, effect) => effect,
+        rest: ({ path }) =>
+          Effect.succeed({
+            status: 200,
+            body: path.includes("/branches?")
+              ? JSON.stringify([{ name: "topic", commit: { sha } }])
+              : info,
+            headers: {},
+            truncated: false,
+            invalidUtf8: false,
+          }),
+      })({ ...request, revision: "", view: "branches" });
+    return Effect.gen(function* () {
+      const named = yield* branches(JSON.stringify({ default_branch: "trunk" }));
+      assert.equal(named.defaultBranch, "trunk");
+      const unnamed = yield* branches("{}");
+      assert.isUndefined(unnamed.defaultBranch);
+      assert.equal(unnamed.rows[0]?.name, "topic");
+    });
+  });
   it.effect("routes to the repository account, uses GET and suppresses binary content", () => {
     const browse = browseWith({
       withRepositoryAccount: (target, effect) => {

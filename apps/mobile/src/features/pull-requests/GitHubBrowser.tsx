@@ -1,6 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   filterGitHubRows,
+  gitHubDefaultBranch,
   gitHubNextStep,
   gitHubProjects,
   gitHubRepositoryName,
@@ -93,7 +94,8 @@ function RepositoryList({
   const showAuthor = several(
     listed.flatMap((row) => (row.kind === "commit" ? [row.detail ?? ""] : [])),
   );
-  const branch = query.trim() || "main";
+  const typedBranch = query.trim();
+  const branch = typedBranch || (view === "branches" ? gitHubDefaultBranch(data) : undefined);
 
   const toolbar = (
     <>
@@ -120,9 +122,9 @@ function RepositoryList({
               go(project ? gitHubRepositorySteps(project.repository) : GITHUB_ROOT);
             }}
           />
-          {view === "branches" ? (
+          {branch && view === "branches" ? (
             <Chip
-              label={query.trim() ? gt`Open branch` : gt`Open main`}
+              label={typedBranch ? gt`Open branch` : gt`Open ${{ branch }}`}
               disabled={branch.length > BRANCH_MAX}
               glass
               colorScheme={themeAppearance}

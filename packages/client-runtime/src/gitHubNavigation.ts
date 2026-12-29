@@ -78,6 +78,17 @@ export function filterGitHubRows(rows: readonly GitHubRow[], filter: string) {
     : rows;
 }
 
+/**
+ * The branch a repository opens with. An older server does not name it, so a usual name
+ * stands in, but only when the list has it.
+ */
+export function gitHubDefaultBranch(data: GitHubBrowseResult | null) {
+  if (!data || data.defaultBranch !== undefined) return data?.defaultBranch;
+  return ["main", "master"].find((name) =>
+    data.rows.some((row) => row.kind === "branch" && row.name === name),
+  );
+}
+
 export function gitHubRepositoryOwner(repository: string) {
   return repository.slice(0, Math.max(0, repository.indexOf("/")));
 }
