@@ -182,15 +182,18 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
             )
         : Effect.undefined;
     const read = Effect.all([request, defaultBranch], { concurrency: "unbounded" });
-    const [result, branch] = yield* (
+    const answer = yield* (
       input.view === "repositories"
         ? read
         : api.withRepositoryAccount({ host, repository: input.repository }, read)
     ).pipe(
+      Effect.catchTags({ GitHubApiNotFoundError: () => Effect.succeed(null) }),
       Effect.mapError(() =>
         error("Could not read GitHub. Check your connection, account access and GitHub limits."),
       ),
     );
+    if (!answer) return { rows: [], more: false, notice: "Not found on GitHub, or no access." };
+    const [result, branch] = answer;
     if (
       result.truncated ||
       result.invalidUtf8 ||

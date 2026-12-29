@@ -1,6 +1,8 @@
 ﻿import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { browsePath, browseResult, browseWith } from "./GitHubBrowse.ts";
+import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 
 const sha = "a".repeat(40);
 const request = { repository: "example/app", revision: sha, page: 2, view: "commits" } as const;
@@ -96,6 +98,26 @@ describe("GitHub repository browser", () => {
       const unnamed = yield* branches("{}");
       assert.isUndefined(unnamed.defaultBranch);
       assert.equal(unnamed.rows[0]?.name, "topic");
+    });
+  });
+  it.effect("says when GitHub does not have the repository, and fails for everything else", () => {
+    const refused = (failure: GitHubRequestPolicy.GitHubApiError) =>
+      browseWith({
+        withRepositoryAccount: (_, effect) => effect,
+        rest: () => Effect.fail(failure),
+      })({ ...request, revision: "", view: "branches" });
+    const context = { host: "github.com", operation: "browse" };
+    return Effect.gen(function* () {
+      const missing = yield* refused(new GitHubRequestPolicy.GitHubApiNotFoundError(context));
+      assert.deepStrictEqual(missing, {
+        rows: [],
+        more: false,
+        notice: "Not found on GitHub, or no access.",
+      });
+      const failed = yield* Effect.exit(
+        refused(new GitHubRequestPolicy.GitHubApiAuthenticationError(context)),
+      );
+      assert.isTrue(Exit.isFailure(failed));
     });
   });
   it.effect("routes to the repository account, uses GET and suppresses binary content", () => {
