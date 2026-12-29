@@ -415,7 +415,10 @@ export function ThreadHeader(props: {
                   accessibilityState={{ selected: surfaceTabs.activeTab === tab }}
                   onPress={() => {
                     mobileSidePanelStore.select(surfaceKey, tab);
-                    if (isAndroid) return;
+                    if (isAndroid) {
+                      setSheet("surfaces");
+                      return;
+                    }
                     dismiss();
                     if (isMobileSideChatTab(tab)) {
                       const sideChat = sideChats.find((chat) => `side-chat:${chat.id}` === tab);
