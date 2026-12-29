@@ -475,7 +475,8 @@ const make = Effect.gen(function* () {
       readonly id: string;
       readonly created_at: number;
       readonly notify_completion: number | null;
-    }>`SELECT id, created_at, coalesce(json_extract(subscription_json, '$.android.notifyOnCompletion'), json_extract(subscription_json, '$.notifyOnCompletion')) AS notify_completion FROM web_push_subscriptions WHERE enabled = 1`;
+      readonly android: number;
+    }>`SELECT id, created_at, json_type(subscription_json, '$.android') IS NOT NULL AS android, coalesce(json_extract(subscription_json, '$.android.notifyOnCompletion'), json_extract(subscription_json, '$.notifyOnCompletion')) AS notify_completion FROM web_push_subscriptions WHERE enabled = 1`;
     if (subscriptions.length === 0) return;
     const thread = (yield* threads.getAgentAwarenessSnapshot(threadId)).threads[0];
     if (thread === undefined) return;
@@ -578,7 +579,20 @@ const make = Effect.gen(function* () {
         if (!attention && !terminal) return;
         if (state !== null && Date.parse(state.updatedAt) < now - 120_000) return;
         const completion = homeEvent?.kind === "done" && !attention && state?.phase !== "failed";
+        // Android announces these reports locally at wake. A later metadata event can
+        // refresh updatedAt even long after the delivery window.
+        const completedAt = shell?.latestRunCompletedAt;
+        const localReport =
+          homeNeedsYou &&
+          requestId === null &&
+          guestKey === null &&
+          shell?.status === "completed" &&
+          completedAt != null &&
+          (shell.snoozedAt == null ||
+            DateTime.isGreaterThanOrEqualTo(completedAt, shell.snoozedAt)) &&
+          isSnoozed(shell, DateTime.toEpochMillis(completedAt));
         for (const subscription of subscriptions) {
+          if (localReport && subscription.android === 1) continue;
           if (completion && subscription.notify_completion === 0) continue;
           if (state !== null && Date.parse(state.updatedAt) < subscription.created_at) continue;
           yield* queue(

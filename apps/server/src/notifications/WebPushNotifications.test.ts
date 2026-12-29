@@ -5,7 +5,7 @@ import {
   AuthOrchestrationReadScope,
   AuthSessionId,
   EnvironmentId,
-  type OrchestrationV2DomainEvent,
+  OrchestrationV2DomainEvent,
   type WebPushError,
   type WebPushSubscription,
   ProjectId,
@@ -14,6 +14,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { AUTO_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Context from "effect/Context";
@@ -22,12 +23,15 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import { makeRun, makeThread } from "../../testkit/PersistenceFixtures.ts";
 import * as WebPush from "web-push";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
 import {
   createHomeNotificationTracker,
+  directPushCoversHomeAsk,
   scheduleHomeNotification,
 } from "../../../mobile/src/features/agent-awareness/homeNotificationState.ts";
 import * as Secrets from "../auth/ServerSecretStore.ts";
@@ -522,6 +526,7 @@ it.effect("pushes one server-derived Needs you entry with the ask and thread tar
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
+const decodeEvent = Schema.decodeUnknownEffect(Schema.toType(OrchestrationV2DomainEvent));
 const directAlerts = Effect.gen(function* () {
   yield* Migration;
   yield* HomeAutoWaitsMigration;
@@ -546,9 +551,10 @@ const directAlerts = Effect.gen(function* () {
     },
   };
   let collect = createHomeNotificationTracker(storage);
+  let child: "approval" | "user_input" | null = null;
   let local = 0;
   const refresh = Effect.gen(function* () {
-    const row = presentThreadShell(pushEnvironmentId, { ...thread } as never);
+    const row = presentThreadShell(pushEnvironmentId, { ...thread } as never, child);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     for (const { event } of collect([row], now)) {
       yield* Effect.promise(() =>
@@ -557,23 +563,55 @@ const directAlerts = Effect.gen(function* () {
           () => false,
           async () => ({ granted: true }),
           async () => String(++local),
-          () => true,
+          () => directPushCoversHomeAsk(row, event),
         ),
       );
     }
   });
+  let sequence = 0;
+  const share = {
+    id: "share",
+    host: "fixture",
+    createdAt: DateTime.formatIso(thread.createdAt),
+    expiresAt: DateTime.formatIso(DateTime.makeUnsafe(86_400_000)),
+  };
   const emit = Effect.fnUntraced(function* (
     type: OrchestrationV2DomainEvent["type"],
-    payload: unknown = thread,
+    fields: object = {},
   ) {
     const occurredAt = yield* DateTime.now;
     thread.updatedAt = occurredAt;
+    const payload =
+      type === "run.updated" || type === "run.created"
+        ? makeRun(threadId, thread.latestRunId, thread.createdAt, {
+            status: thread.status === "completed" ? "completed" : "running",
+            completedAt: thread.latestRunCompletedAt,
+          })
+        : type === "runtime-request.updated"
+          ? {
+              nodeId: "node",
+              providerTurnId: null,
+              nativeRequestRef: null,
+              responseCapability: { type: "message" },
+              status: "pending",
+              resolvedAt: null,
+              ...thread.pendingRuntimeRequest,
+              ...fields,
+            }
+          : { ...makeThread(threadId, thread.createdAt), ...thread, ...fields };
+    const event = yield* decodeEvent({
+      id: String(++sequence),
+      type,
+      threadId,
+      occurredAt,
+      payload,
+    });
     const consumed = yield* Deferred.make<void>();
     // The next pull proves the subscriber has handled even an ignored event.
     yield* Queue.offer(
       events,
       Stream.concat(
-        Stream.succeed({ type, threadId, occurredAt, payload } as OrchestrationV2DomainEvent),
+        Stream.succeed(event),
         Stream.fromEffectDrain(Deferred.succeed(consumed, undefined)),
       ),
     );
@@ -587,10 +625,36 @@ const directAlerts = Effect.gen(function* () {
     thread.activityRunStatus = null;
     thread.latestRunCompletedAt = yield* DateTime.now;
   });
-  const guest = Effect.fnUntraced(function* (id: string | null, joined = true) {
-    const submittedAt = DateTime.formatIso(yield* DateTime.now);
-    const messages = id ? [{ id, text: "Guest asks", status: "pending", submittedAt }] : [];
+  const report = Effect.gen(function* () {
+    yield* complete;
+    thread.homeFirstNextStep = "Maxi: Review the report";
+    project([]);
+    yield* emit("run.updated");
+  });
+  const request = Effect.fnUntraced(function* (
+    id: string | null,
+    kind: "command" | "permission" | "user_input" = "user_input",
+    others: readonly string[] = [],
+  ) {
+    const previous = thread.pendingRuntimeRequest;
+    thread.pendingRuntimeRequest =
+      id === null ? null : { id, kind, createdAt: yield* DateTime.now };
+    project([], others);
+    yield* emit(
+      "runtime-request.updated",
+      thread.pendingRuntimeRequest ?? {
+        ...previous,
+        status: "resolved",
+        resolvedAt: yield* DateTime.now,
+      },
+    );
+  });
+  function project(
+    messages: Array<{ id: string; text: string; submittedAt: string }>,
+    others: readonly string[] = [],
+  ) {
     thread.pendingGuestMessageCount = messages.length;
+    thread.homeOtherAskKeys = [];
     Object.assign(
       thread,
       deriveHomeShellFields({
@@ -599,19 +663,24 @@ const directAlerts = Effect.gen(function* () {
           : [],
         reportRunId: thread.latestRunId,
         reportCompletedAt: thread.latestRunCompletedAt,
-        pendingRuntimeRequest: null,
+        pendingRuntimeRequest: thread.pendingRuntimeRequest as never,
+        pendingRequestIds: others,
         pendingRequestAskText: null,
         pendingGuests: messages,
         pendingGuestMessageCount: messages.length,
-        hasActivityRun: false,
+        hasActivityRun: thread.activityRunStatus !== null,
         blockedOnThreadWait: false,
         pendingBackgroundTasks: [],
         handedOff: false,
       }),
     );
+  }
+  const guest = Effect.fnUntraced(function* (id: string | null, joined = true) {
+    const submittedAt = DateTime.formatIso(yield* DateTime.now);
+    const messages = id ? [{ id, text: "Guest asks", status: "pending", submittedAt }] : [];
+    project(messages);
     yield* emit("thread.guest-share-updated", {
-      ...thread,
-      guestShare: { guestName: joined ? "guest" : null, messages },
+      guestShare: { ...share, guestName: joined ? "guest" : null, messages },
     });
   });
   return {
@@ -620,8 +689,14 @@ const directAlerts = Effect.gen(function* () {
     emit,
     refresh,
     complete,
+    report,
+    request,
     guest,
+    share,
     service,
+    setChild: (kind: typeof child) => {
+      child = kind;
+    },
     restart: () => {
       collect = createHomeNotificationTracker(storage);
     },
@@ -635,7 +710,7 @@ it.effect.each([true, false])(
   "only new guest messages alert on a long-idle human run (baseline: %s)",
   (baseline) =>
     Effect.gen(function* () {
-      const { guest, complete, emit, count, test, service, refresh } = yield* directAlerts;
+      const { guest, share, complete, emit, count, test, service, refresh } = yield* directAlerts;
       yield* complete;
       if (baseline) yield* emit("run.updated");
       else yield* refresh;
@@ -649,10 +724,12 @@ it.effect.each([true, false])(
       yield* TestClock.adjust("1 second");
       yield* emit("thread.guest-share-updated", {
         guestShare: {
+          ...share,
           guestName: "renamed",
           messages: [
             {
               id: "one",
+              text: "Guest asks",
               status: "pending",
               submittedAt: DateTime.formatIso(DateTime.makeUnsafe(300_000)),
             },
@@ -667,6 +744,179 @@ it.effect.each([true, false])(
       yield* TestClock.adjust("6 seconds");
       yield* service.deliverDue();
       expect(count()).toBe(2);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each([60_000, 300_000])(
+  "direct report wakes once after %i ms, even with late server events",
+  (deadline) =>
+    Effect.gen(function* () {
+      const { thread, emit, refresh, report, count, test, restart } = yield* directAlerts;
+      yield* emit("run.created");
+      thread.snoozedAt = yield* DateTime.now;
+      thread.snoozedUntil = DateTime.makeUnsafe(deadline);
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(1000);
+      yield* report;
+      yield* TestClock.adjust(deadline - 1001);
+      yield* refresh;
+      expect(count()).toBe(0);
+      yield* TestClock.adjust(1);
+      yield* refresh;
+      expect(count()).toBe(1);
+      expect(test.fcmSent).toHaveLength(0);
+      yield* emit("thread.metadata-updated");
+      restart();
+      yield* emit("run.updated");
+      expect(count()).toBe(1);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each(["user_input", "command", "permission", "guest"] as const)(
+  "direct stream delivers a report, newer %s and no repeat on return",
+  (kind) =>
+    Effect.gen(function* () {
+      const { emit, request, report, count, guest } = yield* directAlerts;
+      yield* emit("run.created");
+      yield* report;
+      expect(count()).toBe(1);
+      yield* TestClock.adjust(1000);
+      if (kind === "guest") yield* guest("new");
+      else yield* request("new", kind);
+      expect(count()).toBe(2);
+      if (kind === "guest") yield* guest(null);
+      else yield* request(null);
+      yield* emit("thread.metadata-updated");
+      expect(count()).toBe(2);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each([true, false])("direct stream reports over an older survey (read: %s)", (read) =>
+  Effect.gen(function* () {
+    const { emit, request, report, count, thread, service } = yield* directAlerts;
+    if (read)
+      yield* service.registerAndroid(sessionId, { ...androidDevice, notifyOnCompletion: true });
+    yield* emit("run.created");
+    yield* request("survey");
+    expect(count()).toBe(1);
+    if (read) {
+      thread.homeAskReadKey = thread.homeAskKey;
+      yield* emit("thread.ask-read-updated");
+    }
+    yield* TestClock.adjust(1000);
+    yield* report;
+    expect(count()).toBe(2);
+    yield* request(null);
+    yield* TestClock.adjust(6000);
+    yield* service.deliverDue();
+    expect(count()).toBe(2);
+  }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each(["user_input", "command", "permission"] as const)(
+  "direct stream wakes for %s and stays quiet on read, waiting copy and replay",
+  (kind) =>
+    Effect.gen(function* () {
+      const { emit, request, count, thread, restart } = yield* directAlerts;
+      yield* emit("run.created");
+      thread.snoozedAt = yield* DateTime.now;
+      thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(1000);
+      yield* request("first", kind);
+      expect(count()).toBe(1);
+      thread.homeAskReadKey = thread.homeAskKey;
+      yield* emit("thread.ask-read-updated");
+      thread.homeAskText = "Updated wording";
+      thread.homeAskKey = "request-first:changed";
+      yield* emit("runtime-request.updated");
+      yield* request("first:waiting", kind);
+      expect(count()).toBe(1);
+      yield* request("next", kind, ["first"]);
+      expect(count()).toBe(2);
+      restart();
+      yield* emit("thread.metadata-updated");
+      yield* request("first", kind);
+      thread.snoozedAt = yield* DateTime.now;
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(60_000);
+      yield* emit("thread.metadata-updated");
+      expect(count()).toBe(2);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each(["user_input", "command"] as const)(
+  "direct stream adds a second %s without repeating the older unread question",
+  (kind) =>
+    Effect.gen(function* () {
+      const { emit, request, restart, count } = yield* directAlerts;
+      yield* emit("run.created");
+      yield* request("older");
+      expect(count()).toBe(1);
+      yield* request("newer", kind, ["older"]);
+      expect(count()).toBe(2);
+      restart();
+      yield* emit("thread.metadata-updated");
+      yield* request("older");
+      expect(count()).toBe(2);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect("direct stream quietly adopts an open pre-update ask", () =>
+  Effect.gen(function* () {
+    const { request, count } = yield* directAlerts;
+    const sql = yield* SqlClient.SqlClient;
+    const legacy = `push-run:needs:${threadId}:push-run`;
+    yield* sql`UPDATE web_push_thread_state SET identity = ${legacy} WHERE thread_id = ${threadId}`;
+    yield* request("old");
+    expect(count()).toBe(0);
+    yield* request("next", "command");
+    expect(count()).toBe(1);
+  }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect.each(["unread ping", "read ping", "approval", "user_input", "background"] as const)(
+  "direct stream adds one question after %s",
+  (prior) =>
+    Effect.gen(function* () {
+      const { thread, request, emit, count, setChild } = yield* directAlerts;
+      yield* emit("run.created");
+      if (prior === "approval" || prior === "user_input") setChild(prior);
+      else if (prior === "background")
+        Object.assign(thread, { pendingBackgroundTasks: [{ needsUserAction: true }] });
+      else
+        Object.assign(thread, {
+          agentPing: { id: "ping", at: 1, title: "Check", message: "Ready" },
+          lastVisitedAt: prior === "read ping" ? DateTime.makeUnsafe(2) : null,
+        });
+      yield* emit("thread.metadata-updated");
+      const before = count();
+      yield* request("question");
+      expect(count()).toBe(before + 1);
+    }).pipe(Effect.provide(directDatabase)),
+);
+
+it.effect(
+  "direct stream wakes for an automatic snooze and never repeats after a later snooze",
+  () =>
+    Effect.gen(function* () {
+      const { thread, emit, report, count, test, refresh } = yield* directAlerts;
+      yield* emit("run.created");
+      thread.snoozedAt = yield* DateTime.now;
+      thread.snoozedUntil = DateTime.makeUnsafe(AUTO_SNOOZE_UNTIL);
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(1000);
+      yield* report;
+      expect(test.fcmSent).toHaveLength(1);
+      expect(count()).toBe(1);
+      yield* TestClock.adjust(1000);
+      thread.snoozedAt = yield* DateTime.now;
+      thread.snoozedUntil = DateTime.makeUnsafe(60000);
+      yield* emit("thread.snoozed");
+      yield* TestClock.adjust(60000);
+      yield* refresh;
+      yield* emit("thread.metadata-updated");
+      expect(count()).toBe(1);
     }).pipe(Effect.provide(directDatabase)),
 );
 

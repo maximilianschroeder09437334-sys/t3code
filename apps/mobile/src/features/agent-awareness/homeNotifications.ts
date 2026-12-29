@@ -12,6 +12,7 @@ import { notifyOnCompletionAtom } from "./notifyOnCompletion";
 import { agentNotificationThreadOnScreen } from "./notificationNavigation";
 import {
   createHomeNotificationTracker,
+  directPushCoversHomeAsk,
   relayCoversHomeAsk,
   scheduleHomeNotification,
 } from "./homeNotificationState";
@@ -45,7 +46,8 @@ export function installHomeNotifications(registry: AtomRegistry.AtomRegistry): (
           () => {
             const mode = agentAwarenessAlertMode();
             return (
-              hasDirectAndroidPush(thread.environmentId) ||
+              (hasDirectAndroidPush(thread.environmentId) &&
+                directPushCoversHomeAsk(thread, event)) ||
               (mode !== null &&
                 registry.get(environmentServerConfigsAtom).get(thread.environmentId)?.environment
                   .capabilities.agentActivityPublishing === true &&

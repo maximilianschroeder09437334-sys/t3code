@@ -38,6 +38,28 @@ function relayWasWaiting(thread: EnvironmentThreadShell) {
   return phase === "waiting_for_input" || phase === "waiting_for_approval";
 }
 
+function completedWhileSnoozed(thread: EnvironmentThreadShell): boolean {
+  const completedAt = thread.latestRun?.completedAt;
+  return (
+    completedAt != null &&
+    (thread.snoozedAt == null || Date.parse(completedAt) >= Date.parse(thread.snoozedAt)) &&
+    effectiveSnoozed(thread, { now: completedAt })
+  );
+}
+
+export function directPushCoversHomeAsk(
+  thread: EnvironmentThreadShell,
+  event: HomeNotificationEvent,
+): boolean {
+  return (
+    event.requestId != null ||
+    thread.homeAskKey == null ||
+    thread.homeAskKey.startsWith("guest-") ||
+    thread.source?.status !== "completed" ||
+    !completedWhileSnoozed(thread)
+  );
+}
+
 // With the card enabled Connect only alerts on entering a wait. A report
 // can be covered by its completion alert, but a guest message has no relay phase.
 export function relayCoversHomeAsk(
@@ -54,15 +76,7 @@ export function relayCoversHomeAsk(
     thread.source?.status !== "completed"
   )
     return false;
-  // The relay checks snooze at completion time, even if the list refreshes after wake.
-  const completedAt = thread.latestRun?.completedAt;
-  if (
-    completedAt != null &&
-    (thread.snoozedAt == null || Date.parse(completedAt) >= Date.parse(thread.snoozedAt)) &&
-    effectiveSnoozed(thread, { now: completedAt })
-  )
-    return false;
-  return relayPhase(thread) === "completed";
+  return !completedWhileSnoozed(thread) && relayPhase(thread) === "completed";
 }
 
 /** Recheck after the OS permission lookup in case quiet mode changed during the request. */
