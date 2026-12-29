@@ -1880,6 +1880,49 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }).pipe(heldBack(true)),
   );
 
+  it.effect("declines commands while Stop is still ending the background children", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["stopping", "declined", "after", "end"]);
+      const ask = (id: string, sessionID: string) => ({ ...shellAsk, id, sessionID });
+      const { harness, thread } = yield* openResumed(
+        [
+          ...req("session.update", {
+            sessionID: SESSION,
+            permissions: [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules],
+          }),
+          ...launchedAndRunning,
+          ...req("session.interrupt", { sessionID: CHILD }, "<hang>"),
+          ev("permission.asked", ask("per_root", SESSION), "stopping"),
+          ...permReply("per_root", SESSION, "reject"),
+          ev("permission.asked", ask("per_child", CHILD)),
+          ...permReply("per_child", CHILD, "reject"),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "declined"),
+          ...interruptSeq(SESSION),
+          execInt(),
+          ev("permission.asked", ask("per_unconfirmed", CHILD), "after"),
+          ...permReply("per_unconfirmed", CHILD, "reject"),
+          ev("session.execution.succeeded", { sessionID: "ses_unrelated" }, "end"),
+        ],
+        { replayGate: gate },
+      );
+      const turn = yield* thread.startTurn("hi");
+      yield* harness.awaitEventOf("subagent.updated", (e) => e.subagent.childThreadId !== null);
+      const stop = yield* turn
+        .interrupt({ requestRuntimeRestart: true })
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Effect.promise(() => gate.waitForReached("stopping"));
+      gate.release("stopping");
+      yield* Effect.promise(() => gate.waitForReached("declined"));
+      gate.release("declined");
+      yield* TestClock.adjust("11 seconds");
+      yield* Fiber.join(stop);
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      gate.release("after");
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("end")));
+      gate.release("end");
+    }).pipe(heldBack(true)),
+  );
+
   it.effect("ends a background child whose command T3 cannot answer after the parent's turn", () =>
     Effect.gen(function* () {
       const fail = { status: 500, body: { _tag: "UnknownError", message: "reply failed" } };

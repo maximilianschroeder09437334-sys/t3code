@@ -325,6 +325,8 @@ interface ThreadState {
     }
   >;
   readonly stoppedChildren: Set<string>;
+  /** The user's Stops under way, from ending background children to the turn's own interrupt. */
+  stopping: number;
   readonly strandedSteers: Set<string>;
   /** Prompts other clients queued while no T3 turn ran, shown once delivered; `leads` the next wake if no report preceded it. */
   readonly externalPrompts: Map<string, { readonly text: string; leads: boolean }>;
@@ -1040,6 +1042,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       wakes: [],
       reports: new Map(),
       stoppedChildren: new Set(),
+      stopping: 0,
       strandedSteers: new Set(),
       externalPrompts: new Map(),
       mcp: undefined,
@@ -1084,6 +1087,23 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         current = current.subagent.call.state;
       }
       return calls;
+    };
+
+    /** Background calls the user stopped but OpenCode did not confirm; they may still run. */
+    const unconfirmedStops = new WeakSet<SubagentCall>();
+
+    /** Whether a Stop covers this session. Background children outlive their turn's own interrupt. */
+    const isStopping = (state: ThreadState, sessionId: string) => {
+      const above = callsAbove(sessionId);
+      if (above.some((call) => unconfirmedStops.has(call))) return true;
+      for (
+        let current: ThreadState | undefined = threads.get(sessionId) ?? state;
+        current !== undefined;
+        current = current.subagent?.call.state
+      ) {
+        if (current.stopping > 0) return true;
+      }
+      return rootOf(state).active?.interrupted === true && !above.some((call) => call.background);
     };
 
     const requestTurn = (sessionId: string) => {
@@ -3085,12 +3105,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const answersForUser =
         rootOf(state).policy.runtimeMode === "full-access" && (yield* t3AgentRules.gameRuleEnabled);
       if (refusal === null && !answersForUser) return false;
-      // A Stop still on its way: nothing new starts. Background children outlive their turn.
-      if (
-        refusal === null &&
-        rootOf(state).active?.interrupted === true &&
-        !callsAbove(sessionID).some((call) => call.background)
-      ) {
+      // A Stop still on its way: nothing new starts.
+      if (refusal === null && isStopping(state, sessionID)) {
         yield* stopStaleRequest(sessionID, { type: "permission", id: requestID });
         return true;
       }
@@ -5311,7 +5327,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       yield* lock.withPermit(
         Effect.gen(function* () {
           for (const call of calls) {
-            if (childrenOf(call).some((childId) => unreached.has(childId))) continue;
+            if (childrenOf(call).some((childId) => unreached.has(childId))) {
+              unconfirmedStops.add(call);
+              continue;
+            }
             yield* settleCall(call, "interrupted");
           }
           for (const caller of callers) {
@@ -5977,7 +5996,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           if (state === undefined) return;
           const turn = state.active;
           // User Stop must end background children and their report execution; steering leaves them running.
-          if (interruptInput.requestRuntimeRestart === true) yield* stopBackground(state);
+          if (interruptInput.requestRuntimeRestart === true) {
+            state.stopping += 1;
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                state.stopping -= 1;
+              }),
+            );
+            yield* stopBackground(state);
+          }
           if (turn === undefined || turn.providerTurn.id !== interruptInput.providerTurnId) {
             return;
           }
@@ -6043,6 +6070,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         },
         (effect, interruptInput) =>
           effect.pipe(
+            Effect.scoped,
             Effect.mapError((cause) =>
               isProviderAdapterError(cause)
                 ? cause
