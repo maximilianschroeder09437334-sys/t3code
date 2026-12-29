@@ -14,6 +14,7 @@ import {
   ArrowUpRightIcon,
   BookMarkedIcon,
   ChevronDownIcon,
+  FileXIcon,
   FolderTreeIcon,
   SearchXIcon,
   ServerIcon,
@@ -74,6 +75,8 @@ const ROW_CLASS = cn(
 const STATIC_ROW_CLASS = cn(PULL_REQUEST_ROW_CLASS, "min-w-0 gap-3 px-3 py-2.5 text-sm");
 const META_CLASS = "text-xs text-muted-foreground";
 const BRANCH_MAX = 1024;
+// Every place shares one route, so only the full address tells which link is the current one.
+const EXACT_PLACE = { exact: true, includeSearch: true };
 
 export function GitHubBrowser() {
   const gt = useGT();
@@ -92,6 +95,7 @@ export function GitHubBrowser() {
         <h1 className="shrink-0 px-2 py-1 text-sm font-medium">GitHub</h1>
         <Link
           to="/pull-requests"
+          activeOptions={EXACT_PLACE}
           search={{
             ...readPullRequestListPreferences(),
             // Inside a repository, its own pull requests are the ones to look at.
@@ -221,6 +225,7 @@ function RepositoryBrowser({
           render={
             <Link
               to="/pull-requests"
+              activeOptions={EXACT_PLACE}
               search={placeSearch([
                 ...steps,
                 { title: "", input: { ...input, view: "tree", revision: tree.sha, page: 1 } },
@@ -289,7 +294,7 @@ function RepositoryBrowser({
           rows.length > 0 ? (
             <p className={cn("px-3", META_CLASS)}>{data.notice}</p>
           ) : (
-            <GitHubEmpty>{data.notice}</GitHubEmpty>
+            <GitHubEmpty Icon={FileXIcon}>{data.notice}</GitHubEmpty>
           )
         ) : null}
         {view === "changes" && data.text ? <CommitMessage text={data.text} /> : null}
@@ -320,7 +325,7 @@ function RepositoryBrowser({
 
   if (view === "blob") {
     return (
-      <div className="@container/github flex min-h-0 flex-1 flex-col">
+      <div className="scrollbar-gutter-both @container/github flex min-h-0 flex-1 flex-col overflow-hidden">
         <WorkspacePageContainer width="expanded" className="min-h-0 flex-1 gap-4 pb-6">
           {toolbar}
           {body}
@@ -358,9 +363,11 @@ function GitHubPath({
       ? gt`Repositories`
       : step.input.view === "branches"
         ? gitHubRepositoryName(step.title)
-        : step.title === ""
-          ? gt`Files`
-          : splitGitHubPath(step.title).name;
+        : step.input.view === "commits"
+          ? step.title
+          : step.title === ""
+            ? gt`Files`
+            : splitGitHubPath(step.title).name;
   const parents = steps.slice(0, -1);
   const parent = titleOf(parents.at(-1)!);
   return (
@@ -369,7 +376,9 @@ function GitHubPath({
         size="icon-sm"
         variant="ghost-muted"
         aria-label={gt`Back to ${{ parent }}`}
-        render={<Link to="/pull-requests" search={placeSearch(parents)} />}
+        render={
+          <Link to="/pull-requests" activeOptions={EXACT_PLACE} search={placeSearch(parents)} />
+        }
       >
         <ArrowLeftIcon aria-hidden />
       </Button>
@@ -382,23 +391,18 @@ function GitHubPath({
             <Fragment key={JSON.stringify(step.input)}>
               <WorkspaceBreadcrumbItem
                 current={last}
-                className={cn(last ? "shrink" : "max-w-2/5 shrink", far)}
+                className={cn(last ? "shrink" : "max-w-1/3 @2xl/github:shrink", far)}
               >
                 {last ? (
-                  <SharedTooltipTrigger
-                    render={<span className="truncate" />}
-                    label={step.title}
-                    disabled={step.title === titleOf(step) || step.title === ""}
-                  >
-                    {titleOf(step)}
-                  </SharedTooltipTrigger>
+                  <MiddleTruncate value={titleOf(step)} title={step.title || titleOf(step)} />
                 ) : (
                   <Link
                     to="/pull-requests"
+                    activeOptions={EXACT_PLACE}
                     search={placeSearch(steps.slice(0, index + 1))}
-                    className="truncate hover:text-foreground"
+                    className="flex min-w-0 hover:text-foreground"
                   >
-                    {titleOf(step)}
+                    <MiddleTruncate value={titleOf(step)} />
                   </Link>
                 )}
               </WorkspaceBreadcrumbItem>
@@ -471,7 +475,7 @@ function PlaceRow({
   children: ReactNode;
 }) {
   return search ? (
-    <Link to="/pull-requests" search={search} className={ROW_CLASS}>
+    <Link to="/pull-requests" activeOptions={EXACT_PLACE} search={search} className={ROW_CLASS}>
       {children}
     </Link>
   ) : (
@@ -570,7 +574,7 @@ function ChangedFileRow({
         label={row.name}
         disabled={!folder}
       >
-        <span className="max-w-full shrink-0 truncate">{name}</span>
+        <MiddleTruncate value={name} showTitle={false} className="shrink-0" />
         {status || folder ? (
           <span className={cn("flex min-w-0 gap-3", META_CLASS)}>
             {status ? <span className="shrink-0">{m(status)}</span> : null}
@@ -592,7 +596,7 @@ function ChangedFileRow({
       <PlaceRow search={search}>
         {cells}
         {/* As wide as the arrow and button of the other rows, so the counts line up. */}
-        <span aria-hidden className="w-9 shrink-0" />
+        <span aria-hidden className="w-11 shrink-0 sm:w-10" />
       </PlaceRow>
     );
   }
@@ -625,7 +629,7 @@ function ChangedFileRow({
                 size="icon-xs"
                 variant="ghost-muted"
                 aria-label={gt`Open file`}
-                render={<Link to="/pull-requests" search={search} />}
+                render={<Link to="/pull-requests" activeOptions={EXACT_PLACE} search={search} />}
               />
             }
             label={gt`Open file`}
@@ -633,7 +637,7 @@ function ChangedFileRow({
             <ArrowUpRightIcon aria-hidden />
           </SharedTooltipTrigger>
         ) : (
-          <span aria-hidden className="w-6 shrink-0" />
+          <span aria-hidden className="w-7 shrink-0 sm:w-6" />
         )}
       </div>
       <CollapsiblePanel>
@@ -710,7 +714,11 @@ function PageButton({
   children: ReactNode;
 }) {
   return search ? (
-    <Button size="sm" variant="outline" render={<Link to="/pull-requests" search={search} />}>
+    <Button
+      size="sm"
+      variant="outline"
+      render={<Link to="/pull-requests" activeOptions={EXACT_PLACE} search={search} />}
+    >
       {children}
     </Button>
   ) : (
@@ -720,11 +728,17 @@ function PageButton({
   );
 }
 
-function GitHubEmpty({ children }: { children: ReactNode }) {
+function GitHubEmpty({
+  Icon = SearchXIcon,
+  children,
+}: {
+  Icon?: typeof SearchXIcon;
+  children: ReactNode;
+}) {
   return (
     <Empty size="compact">
       <EmptyMedia variant="icon">
-        <SearchXIcon />
+        <Icon />
       </EmptyMedia>
       <EmptyHeader>
         <EmptyTitle>{children}</EmptyTitle>
@@ -738,7 +752,11 @@ const GHOST_WIDTHS = ["w-2/5", "w-1/2", "w-1/3", "w-3/5", "w-1/4", "w-2/3", "w-1
 function GitHubGhostRows() {
   const gt = useGT();
   return (
-    <div role="status" aria-label={gt`Loading…`} className="motion-safe:animate-skeleton">
+    <div
+      role="status"
+      aria-label={gt`Loading…`}
+      className="flex flex-col gap-0.5 motion-safe:animate-skeleton"
+    >
       {GHOST_WIDTHS.map((width) => (
         <div key={width} className="flex h-10 items-center gap-3 px-3">
           <span className="min-w-0 flex-1">
