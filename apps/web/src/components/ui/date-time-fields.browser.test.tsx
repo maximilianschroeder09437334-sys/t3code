@@ -79,6 +79,15 @@ describe("date and time fields", () => {
     await expect.element(page.getByRole("grid")).not.toBeInTheDocument();
   });
 
+  it("steps the selected date with the keyboard across midnight in both directions", async () => {
+    await using _screen = await render(<DateTimeHarness initial="2026-12-31T23:59" />);
+    page.getByRole("button", { name: "Pick time" }).element().focus();
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(page.getByTestId("value")).toHaveTextContent("2027-01-01T00:00");
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    await expect.element(page.getByTestId("value")).toHaveTextContent("2026-12-31T23:00");
+  });
+
   it("moves chips from the selected date and rolls it over midnight", async () => {
     await using _screen = await render(<DateTimeHarness initial="2026-12-31T20:00" />);
     await openClock();

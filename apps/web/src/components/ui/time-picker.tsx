@@ -311,6 +311,10 @@ export function TimeField(props: {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     const delta = (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 60 : 1);
+    if (props.onQuickAdd) {
+      props.onQuickAdd(delta);
+      return;
+    }
     const base = minutes ?? currentMinutesOfDay();
     props.onChange(formatTimeOfDay(addMinutesToTimeOfDay(base, delta).minutes));
   };
