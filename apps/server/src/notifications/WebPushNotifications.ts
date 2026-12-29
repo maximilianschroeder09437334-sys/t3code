@@ -531,8 +531,13 @@ const make = Effect.gen(function* () {
     const homeNeedsYou = homeEvent?.kind === "needs";
     const legacyNeeds = `${thread.latestRunId}:needs:${threadId}:${thread.latestRunId ?? "unknown"}`;
     const requestPrefix = `needs-request:${threadId}:`;
+    const guestKey = shell?.homeAskKey?.startsWith("guest-") ? shell.homeAskKey : null;
     const needsIdentity =
-      requestId === null ? `${legacyNeeds}:general` : `${requestPrefix}${digest(requestId)}`;
+      requestId !== null
+        ? `${requestPrefix}${digest(requestId)}`
+        : guestKey !== null
+          ? `needs-guest:${threadId}:${digest(guestKey)}`
+          : `${legacyNeeds}:general`;
     const identity = homeNeedsYou
       ? needsIdentity
       : homeEvent !== null
@@ -551,6 +556,7 @@ const make = Effect.gen(function* () {
           homeNeedsYou &&
           (previous[0]?.identity === legacyNeeds ||
             (requestId === null &&
+              guestKey === null &&
               shell?.pendingRuntimeRequest == null &&
               previous[0]?.identity?.startsWith(requestPrefix)))
         )

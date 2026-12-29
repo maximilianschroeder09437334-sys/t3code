@@ -108,6 +108,26 @@ it.each(requests)(
   },
 );
 
+it.each(["guest-message:1", "request-handoff:2"])(
+  "announces a report above an old survey, then %s, without repeating either card",
+  (newer) => {
+    const storage = memoryStorage();
+    const collect = createHomeNotificationTracker(storage);
+    const card = (key: string, ...hidden: string[]) =>
+      thread({
+        homeNeedsYou: true,
+        homeAskKey: key,
+        source: { homeOtherAskKeys: hidden } as unknown as EnvironmentThreadShell["source"],
+      });
+    collect([thread()], 0);
+    expect(collect([card("request-survey:abc")], 0)).toHaveLength(1);
+    expect(collect([card("run:abc", "request-survey")], 0)).toHaveLength(1);
+    expect(collect([card("run:abc")], 0)).toHaveLength(0);
+    expect(collect([card(newer, "run:abc")], 0)).toHaveLength(1);
+    expect(collect([card("run:abc")], 0)).toHaveLength(0);
+  },
+);
+
 it("adopts the initial card quietly and remembers it while an approval covers it", () => {
   const storage = memoryStorage();
   const collect = createHomeNotificationTracker(storage);

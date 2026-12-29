@@ -125,7 +125,7 @@ import {
 import { isHomeReportCurrent } from "@t3tools/shared/homeNextStep";
 import {
   deriveHomeShellFields,
-  guestRequestAskTextOf,
+  pendingGuestsOf,
   homeShellFieldsOf,
   type HomeShellFields,
 } from "./homeShellFields.ts";
@@ -2622,7 +2622,6 @@ export function threadShellFromProjection(
       : pendingRequestItem?.type === "approval_request"
         ? (pendingRequestItem.prompt ?? pendingRequestItem.reason)
         : null;
-  const guestRequestAskText = guestRequestAskTextOf(projection.thread.guestShare);
   let notificationRun = latestRun;
   for (
     let depth = 0;
@@ -2692,7 +2691,8 @@ export function threadShellFromProjection(
     pendingRequestIds: pendingRequests.map((request) => request.id),
     pendingRuntimeRequest,
     pendingRequestAskText,
-    guestRequestAskText,
+    pendingGuests: pendingGuestsOf(projection.thread.guestShare),
+    reportCompletedAt: latestRun?.completedAt ?? null,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     hasActivityRun: activityRun !== null,
     blockedOnThreadWait,
@@ -3143,7 +3143,8 @@ function shellHomeFromRow(input: {
       input.pendingRuntimeRequest === null
         ? null
         : (input.waitInputs.requestAskTextById.get(input.pendingRuntimeRequest.id) ?? null),
-    guestRequestAskText: guestRequestAskTextOf(input.thread.guestShare),
+    pendingGuests: pendingGuestsOf(input.thread.guestShare),
+    reportCompletedAt: input.latestRunCompletedAt,
     pendingGuestMessageCount: pendingGuestMessageCount(input.thread.guestShare),
     hasActivityRun: input.hasActivityRun,
     blockedOnThreadWait: input.blockedOnThreadWait,

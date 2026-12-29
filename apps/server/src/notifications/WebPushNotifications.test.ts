@@ -95,7 +95,7 @@ function fixture(
     latestRunHumanAuthored: false,
     pendingRuntimeRequest: null as {
       id: string;
-      kind: "command" | "user_input";
+      kind: "command" | "user_input" | "permission";
       createdAt: DateTime.Utc;
     } | null,
     snoozedAt: null as DateTime.Utc | null,
@@ -685,7 +685,7 @@ it.effect.each([false, true])(
             reportRunId: test.thread.latestRunId,
             pendingRuntimeRequest: test.thread.pendingRuntimeRequest as never,
             pendingRequestAskText: null,
-            guestRequestAskText: null,
+            reportCompletedAt: DateTime.makeUnsafe(100),
             pendingGuestMessageCount: 0,
             hasActivityRun: false,
             blockedOnThreadWait: false,
@@ -705,6 +705,63 @@ it.effect.each([false, true])(
         yield* publishReport;
         expect(test.thread.homeAskKey).toBe(reportKey);
         expect(test.sent).toHaveLength(2);
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["guest", "permission", "user_input", "command"] as const)(
+  "alerts for a newer %s above a report and restores the report quietly",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const { thread } = test;
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* service.publishThread(threadId);
+        const publish = Effect.fnUntraced(function* (id: string | null) {
+          thread.pendingRuntimeRequest =
+            id === null || kind === "guest"
+              ? null
+              : { id, kind, createdAt: DateTime.makeUnsafe(200) };
+          const guests =
+            kind === "guest" && id !== null
+              ? [{ id, text: "Guest asks", submittedAt: "1970-01-01T00:00:00.200Z" }]
+              : [];
+          const home = deriveHomeShellFields({
+            reportTexts: ["**Next steps in order**\n1. Maxi: Review the report"],
+            reportRunId: thread.latestRunId,
+            reportCompletedAt: DateTime.makeUnsafe(100),
+            pendingRuntimeRequest: thread.pendingRuntimeRequest as never,
+            pendingRequestAskText: null,
+            pendingGuests: guests,
+            pendingGuestMessageCount: guests.length,
+            hasActivityRun: false,
+            blockedOnThreadWait: false,
+            pendingBackgroundTasks: [],
+            handedOff: false,
+          });
+          thread.homeNeedsYou = true;
+          thread.homeAskKey = home.homeAskKey ?? null;
+          thread.homeAskText = home.homeAskText ?? null;
+          yield* service.publishThread(threadId);
+          yield* service.deliverDue();
+          return home;
+        });
+        const report = yield* publish(null);
+        if (kind === "guest") thread.homeAskReadKey = thread.homeAskKey;
+        const newer = yield* publish("new");
+        expect(test.sent).toHaveLength(2);
+        expect(newer.homeAskKey).not.toEqual(report.homeAskKey);
+        expect(newer.homeOtherAskKeys).toContain(report.homeAskKey);
+        expect(newer.homeAskText).not.toBe(report.homeAskText);
+        yield* publish("new");
+        if (kind === "guest") yield* publish("same-wording");
+        expect((yield* publish(null)).homeAskKey).toBe(report.homeAskKey);
+        expect(test.sent).toHaveLength(kind === "guest" ? 3 : 2);
       }).pipe(Effect.provide(test.layer));
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
