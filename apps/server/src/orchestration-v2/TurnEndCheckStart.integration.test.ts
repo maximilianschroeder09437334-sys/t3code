@@ -147,13 +147,13 @@ const fakeProvider = Effect.gen(function* () {
 const STAGED_FILE = "page.txt";
 
 /**
- * Lets the provider finish one run and hands over while its turn-end check waits to start. The
+ * Lets the provider finish or interrupt one run with an active turn-end check. The
  * hook registry, script runner, ingestor, run execution and orchestrator are the real ones; only
  * the provider and the check's process are stand-ins.
  */
 const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
   body: (run: {
-    readonly process: FakeHookProcess;
+    readonly processes: ReadonlyArray<FakeHookProcess>;
     /** The check starts now and returns this decision. */
     readonly decide: (decision: unknown) => Effect.Effect<void>;
     readonly stop: Effect.Effect<void>;
@@ -167,6 +167,7 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     readonly session: HookStagingManager.HookStageSession;
     readonly disk: typeof HookStagingManager.installFiles;
   }) => Effect.Effect<A, E, R>,
+  finish: "complete" | "interrupt" | "handoff" = "complete",
 ) {
   const fake = yield* fakeProvider;
   const checks = makeFakeHookProcesses();
@@ -290,10 +291,23 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
         streaming: false,
       },
     });
+    if (finish === "handoff") {
+      const moved = yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("bind-worktree"),
+        threadId,
+        expectedWorktreePath: fake.cwd,
+        worktreePath: yield* checkpointWorkspace("turn-end-handoff"),
+      });
+      assert.isTrue(
+        moved.storedEvents.some(({ event }) => event.type === "provider-session.detached"),
+      );
+    }
+    const status = finish === "complete" ? "completed" : "interrupted";
     yield* Queue.offer(fake.events, {
       type: "provider_turn.updated",
       driver,
-      providerTurn: { ...turn, status: "completed", completedAt: now },
+      providerTurn: { ...turn, status, completedAt: now },
     });
     yield* Queue.offer(fake.events, {
       type: "turn.terminal",
@@ -301,16 +315,17 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
       providerThreadId: turn.providerThreadId,
       providerTurnId: turn.id,
       runOrdinal: startedInput.runOrdinal,
-      status: "completed",
+      status,
       failure: null,
       threadDisposition: "reusable",
     });
 
-    const process = yield* checks.waitFor(0);
+    if (finish === "complete") yield* checks.waitFor(0);
     return yield* body({
-      process,
+      processes: checks.processes,
       decide: (decision) =>
         Effect.sync(() => {
+          const process = checks.processes[0]!;
           process.print(START_LINE);
           process.reply(decision);
           process.exit();
@@ -370,6 +385,20 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
 const INSTALL = { decision: "allow", action: "install-staged-files" };
 
 describe("a turn-end check on a busy machine", () => {
+  it.effect.each(["interrupt", "handoff"] as const)(
+    "only the worktree handoff converts an unchecked interruption to completion (%s)",
+    (finish) =>
+      whileCheckWaits(
+        ({ processes, ended, installed }) =>
+          Effect.gen(function* () {
+            assert.equal((yield* ended).status, finish === "handoff" ? "completed" : "interrupted");
+            assert.lengthOf(processes, 0);
+            assert.equal(yield* installed, "old");
+          }),
+        finish,
+      ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("completes a run whose check starts late and allows it", () =>
     whileCheckWaits(({ decide, ended }) =>
       Effect.gen(function* () {
@@ -391,14 +420,14 @@ describe("a turn-end check on a busy machine", () => {
   );
 
   it.effect("blocks a run whose check never starts, and says so", () =>
-    whileCheckWaits(({ process, ended, installed }) =>
+    whileCheckWaits(({ processes, ended, installed }) =>
       Effect.gen(function* () {
         yield* TestClock.adjust("60 seconds");
         assert.deepEqual(yield* ended, {
           status: "failed",
           failure: "An active hook never started; the operation was blocked.",
         });
-        assert.isTrue(process.killed);
+        assert.isTrue(processes[0]!.killed);
         assert.equal(yield* installed, "old");
       }),
     ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
