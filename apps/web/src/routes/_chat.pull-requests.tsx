@@ -44,7 +44,7 @@ const gitObject = Schema.Struct({
   name: Schema.String.check(Schema.isMaxLength(4096)),
   sha: Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)),
 });
-const decodeFile = Schema.decodeUnknownOption(gitObject);
+const decodeBlob = Schema.decodeUnknownOption(gitObject);
 const decodeFolders = Schema.decodeUnknownOption(Schema.Array(gitObject));
 
 function gitHubSearch(raw: Record<string, unknown>) {
@@ -70,18 +70,20 @@ function gitHubSearch(raw: Record<string, unknown>) {
     commit && Array.isArray(raw.folders) && raw.folders.length > 0 && raw.folders.length <= 256
       ? Option.getOrUndefined(decodeFolders(raw.folders))
       : undefined;
-  const file =
-    commit && (!raw.folders || folders) ? Option.getOrUndefined(decodeFile(raw.file)) : undefined;
+  const blob =
+    commit && (raw.folders === undefined || folders)
+      ? Option.getOrUndefined(decodeBlob(raw.blob))
+      : undefined;
   return {
     repository: raw.browse === true ? repo : repository,
     branch,
     commit,
     folders,
-    file,
+    blob,
     page:
       raw.browse === true &&
       !folders &&
-      !file &&
+      !blob &&
       typeof raw.page === "number" &&
       Number.isSafeInteger(raw.page) &&
       raw.page > 0

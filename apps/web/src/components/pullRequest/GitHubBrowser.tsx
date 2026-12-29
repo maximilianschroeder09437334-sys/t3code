@@ -23,6 +23,7 @@ import {
   LayersIcon,
   Plug2Icon,
   SearchIcon,
+  UserRoundIcon,
   XIcon,
 } from "lucide-react";
 import { Fragment, useState } from "react";
@@ -81,14 +82,14 @@ function browseInput({
   branch,
   commit,
   folders,
-  file,
+  blob,
   page = 1,
 }: GitHubPlace): GitHubBrowseInput {
   const folder = folders?.at(-1);
   return {
     repository,
     page,
-    view: file
+    view: blob
       ? "blob"
       : folder
         ? "tree"
@@ -99,7 +100,7 @@ function browseInput({
             : repository
               ? "branches"
               : "repositories",
-    revision: file?.sha ?? folder?.sha ?? commit ?? branch ?? "",
+    revision: blob?.sha ?? folder?.sha ?? commit ?? branch ?? "",
   };
 }
 
@@ -255,7 +256,7 @@ function ProjectMenu({ projects, go }: { projects: ReturnType<typeof gitHubProje
 
 function RepositoryPath({ place, go }: { place: GitHubPlace; go: Go }) {
   const gt = useGT();
-  const { repository, branch, commit, folders, file } = place;
+  const { repository, branch, commit, folders, blob } = place;
   if (!repository) return null;
   const crumbs: { label: string; target: GitHubPlace }[] = [
     { label: gt`Repositories`, target: {} },
@@ -269,11 +270,12 @@ function RepositoryPath({ place, go }: { place: GitHubPlace; go: Go }) {
       target: { repository, branch, commit, folders: folders.slice(0, i + 1) },
     }),
   );
-  if (file) crumbs.push({ label: shortName(file.name), target: place });
+  if (blob) crumbs.push({ label: shortName(blob.name), target: place });
   const parent = crumbs.at(-2);
   const current = crumbs.at(-1);
   if (!parent || !current) return null;
   const ancestors = crumbs.slice(0, -1);
+  const deep = ancestors.length > 5;
   return (
     <WorkspaceBreadcrumb ariaLabel={gt`Repository path`}>
       <WorkspaceBreadcrumbItem>
@@ -287,7 +289,7 @@ function RepositoryPath({ place, go }: { place: GitHubPlace; go: Go }) {
         </Button>
       </WorkspaceBreadcrumbItem>
       {ancestors.length > 2 ? (
-        <WorkspaceBreadcrumbItem>
+        <WorkspaceBreadcrumbItem className={deep ? "" : "@lg/github:hidden"}>
           <Menu>
             <MenuTrigger
               aria-label={gt`Show full path`}
@@ -305,20 +307,24 @@ function RepositoryPath({ place, go }: { place: GitHubPlace; go: Go }) {
           </Menu>
         </WorkspaceBreadcrumbItem>
       ) : null}
-      {(ancestors.length > 2 ? [parent] : ancestors).map(({ label, target }) => (
-        <Fragment key={JSON.stringify(target)}>
-          <WorkspaceBreadcrumbItem className="max-w-1/3 shrink">
-            <button
-              type="button"
-              className="min-w-0 cursor-pointer truncate hover:text-foreground"
-              onClick={() => go(target)}
-            >
-              {label}
-            </button>
-          </WorkspaceBreadcrumbItem>
-          <WorkspaceBreadcrumbSeparator />
-        </Fragment>
-      ))}
+      {(deep ? [parent] : ancestors).map(({ label, target }) => {
+        const hidden =
+          ancestors.length > 2 && target !== parent.target ? "@max-lg/github:hidden" : "";
+        return (
+          <Fragment key={JSON.stringify(target)}>
+            <WorkspaceBreadcrumbItem className={cn("max-w-1/3 shrink", hidden)}>
+              <button
+                type="button"
+                className="min-w-0 cursor-pointer truncate hover:text-foreground"
+                onClick={() => go(target)}
+              >
+                {label}
+              </button>
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator className={hidden} />
+          </Fragment>
+        );
+      })}
       <WorkspaceBreadcrumbItem current>
         <MiddleTruncate value={current.label} showTitle={false} />
       </WorkspaceBreadcrumbItem>
@@ -343,7 +349,7 @@ function RepositoryBrowser({
 }) {
   const gt = useGT();
   const input = browseInput(place);
-  const { repository, branch, commit, folders, file } = place;
+  const { repository, branch, commit, folders, blob } = place;
   const atom = sourceControlEnvironment.gitHubBrowse({ environmentId, input });
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
@@ -356,6 +362,8 @@ function RepositoryBrowser({
   const owner = input.view === "repositories" ? list[0]?.name.split("/")[0] : undefined;
   const sharedOwner =
     owner && list.every((row) => row.name.startsWith(owner + "/")) ? owner : undefined;
+  const author = input.view === "commits" ? list[0]?.detail : undefined;
+  const sharedAuthor = author && list.every((row) => row.detail === author) ? author : undefined;
   const placeholder = branches
     ? gt`Branch name`
     : changes || folders
@@ -384,7 +392,7 @@ function RepositoryBrowser({
         });
         break;
       case "blob":
-        go({ repository, branch, commit, folders, file: object });
+        go({ repository, branch, commit, folders, blob: object });
         break;
     }
   };
@@ -395,7 +403,7 @@ function RepositoryBrowser({
     >
       <WorkspacePageContainer width="expanded" className="gap-4">
         <div className="flex flex-wrap items-center gap-2">
-          {!file ? (
+          {!blob ? (
             <form
               className="flex min-w-0 flex-1 items-center gap-2 @max-lg/github:basis-full"
               onSubmit={(event) => {
@@ -465,7 +473,7 @@ function RepositoryBrowser({
             <RefreshIcon size="md" refreshing={result.waiting} />
           </Button>
         </div>
-        {!file ? <RepositoryPath place={place} go={go} /> : null}
+        {!blob ? <RepositoryPath place={place} go={go} /> : null}
         {result._tag === "Failure" ? (
           <p role="alert" className="text-sm text-destructive-foreground">
             <T>Couldn’t load GitHub. Check your connection and account access, then refresh.</T>
@@ -488,23 +496,26 @@ function RepositoryBrowser({
           </p>
         ) : null}
         {data?.text !== undefined ? (
-          file ? (
-            <SourceView name={file.name} text={data.text} />
+          blob ? (
+            <SourceView name={blob.name} text={data.text} />
           ) : (
             <h2 className="px-3 text-sm font-medium whitespace-pre-wrap wrap-anywhere select-text">
               {data.text}
             </h2>
           )
         ) : null}
-        {data && !file && (!data.notice || rows.length > 0) ? (
+        {data && !blob && (!data.notice || rows.length > 0) ? (
           <section aria-label={placeholder}>
-            {sharedOwner ? (
+            {sharedOwner || sharedAuthor ? (
               <div className="flex items-center gap-2 px-3 pb-1 text-xs font-medium text-muted-foreground">
-                <h2 className="truncate">{sharedOwner}</h2>
+                {sharedAuthor ? <UserRoundIcon aria-hidden className="size-3.5 shrink-0" /> : null}
+                <h2 className="truncate">{sharedOwner ?? sharedAuthor}</h2>
                 <Separator className="min-w-2 flex-1" />
-                <span className="shrink-0">
-                  <T>Last push</T>
-                </span>
+                {sharedOwner ? (
+                  <span className="shrink-0">
+                    <T>Last push</T>
+                  </span>
+                ) : null}
               </div>
             ) : null}
             {rows.length === 0 ? (
@@ -525,7 +536,12 @@ function RepositoryBrowser({
                 {changes ? (
                   <ChangedFile row={row} open={() => open(row)} />
                 ) : (
-                  <BrowseRow row={row} open={() => open(row)} showOwner={!sharedOwner} />
+                  <BrowseRow
+                    row={row}
+                    open={() => open(row)}
+                    showOwner={!sharedOwner}
+                    showDetail={!sharedAuthor}
+                  />
                 )}
               </Fragment>
             ))}
@@ -561,10 +577,12 @@ function BrowseRow({
   row,
   open,
   showOwner,
+  showDetail,
 }: {
   row: GitHubRow;
   open: () => void;
   showOwner: boolean;
+  showDetail: boolean;
 }) {
   const repository = row.kind === "repository";
   const commit = row.kind === "commit";
@@ -602,14 +620,14 @@ function BrowseRow({
         <span
           className={cn(
             "flex min-w-0 shrink-0 items-center gap-3 text-xs text-muted-foreground",
-            commit && "@max-lg/github:basis-full",
+            commit && "@max-lg/github:basis-full @max-lg/github:justify-between",
           )}
         >
-          {row.detail ? (
+          {showDetail && row.detail ? (
             <span
               className={cn(
                 "flex min-w-0 items-center gap-1 truncate",
-                repository ? "w-20 @lg/github:w-36" : "flex-1 @lg/github:w-44",
+                repository ? "w-14 @lg/github:w-36" : "flex-1 @lg/github:w-44",
               )}
             >
               {repository ? <GitBranchIcon aria-hidden className="size-3 shrink-0" /> : null}
@@ -648,21 +666,19 @@ function ChangedFile({ row, open }: { row: GitHubRow; open: () => void }) {
   const gt = useGT();
   const stat = /^(\S+)\s+\+(\d+)\s+−(\d+)$/.exec(row.detail ?? "");
   const name = shortName(row.name);
+  const directory = row.name.slice(0, -name.length);
   const label = (
     <>
-      <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-1 flex-col items-start">
         <SharedTooltipTrigger label={row.name} render={<span className="flex max-w-full" />}>
           <MiddleTruncate value={name} showTitle={false} />
         </SharedTooltipTrigger>
-        {name !== row.name ? (
-          <span className="w-full truncate text-xs text-muted-foreground">
-            {row.name.slice(0, -name.length - 1)}
-          </span>
-        ) : null}
+        <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          {stat && stat[1] !== "modified" ? <span className="shrink-0">{stat[1]}</span> : null}
+          {directory ? <MiddleTruncate value={directory} showTitle={false} tail={18} /> : null}
+        </span>
       </span>
       <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-        {stat && stat[1] !== "modified" ? <span>{stat[1]}</span> : null}
         {stat ? (
           <PullRequestDiffStat additions={Number(stat[2])} deletions={Number(stat[3])} />
         ) : (
@@ -673,7 +689,7 @@ function ChangedFile({ row, open }: { row: GitHubRow; open: () => void }) {
   );
   return (
     <Collapsible>
-      <div className="flex min-w-0 items-center gap-1">
+      <div className="flex min-w-0 items-center gap-1 pr-1">
         {row.patch ? (
           <CollapsibleTrigger className="group/change flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
             <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground group-data-panel-open/change:rotate-90" />
@@ -719,7 +735,7 @@ function SourceView({
     themeType,
     preferredHighlighter: PREFERRED_HIGHLIGHTER,
     disableFileHeader: true,
-    overflow: "scroll" as const,
+    overflow: "wrap" as const,
   };
   const parsed = patch
     ? getRenderablePatch(

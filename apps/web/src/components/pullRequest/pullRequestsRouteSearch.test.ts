@@ -57,26 +57,26 @@ describe("pull requests route search", () => {
       { name: "", sha },
       { name: "src", sha },
     ];
-    const file = { name: "main.ts", sha };
-    const path = `&folders=${encodeURIComponent(JSON.stringify(folders))}&file=${encodeURIComponent(JSON.stringify(file))}`;
+    const blob = { name: "main.ts", sha };
+    const path = `&folders=${encodeURIComponent(JSON.stringify(folders))}&blob=${encodeURIComponent(JSON.stringify(blob))}`;
     const base = "/pull-requests?browse=true&repository=acme/repo&branch=topic%2Fone";
     expect(matchedSearch(`${base}&commit=${sha}${path}`)).toMatchObject({
       repository: "acme/repo",
       branch: "topic/one",
       commit: sha,
       folders,
-      file,
+      blob,
     });
     expect(matchedSearch(`${base}&page=3`)).toMatchObject({ page: 3 });
     expect(matchedSearch(`${base}&commit=bad&page=-1${path}`)).toMatchObject({
       commit: undefined,
       folders: undefined,
-      file: undefined,
+      blob: undefined,
       page: undefined,
     });
-    expect(matchedSearch(`${base}&commit=${sha}&folders=bad&file=42`)).toMatchObject({
+    expect(matchedSearch(`${base}&commit=${sha}&folders=bad&blob=42`)).toMatchObject({
       folders: undefined,
-      file: undefined,
+      blob: undefined,
     });
     expect(matchedSearch("/pull-requests?browse=true&repository=../bad&branch=main")).toMatchObject(
       {
