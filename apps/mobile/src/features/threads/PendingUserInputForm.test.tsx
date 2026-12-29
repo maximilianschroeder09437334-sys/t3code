@@ -13,6 +13,8 @@ import { useSyncExternalStore } from "react";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
 
 const harness = vi.hoisted(() => ({
+  awaiting: false,
+  submit: vi.fn(),
   navigate: [] as Array<[string, object | undefined]>,
   openedUrls: [] as string[],
 }));
@@ -105,7 +107,15 @@ vi.mock("../../state/entities", () => ({
   useLiveThreadLinkLabels: (markdown: string) => markdown,
 }));
 vi.mock("../../state/user-input-draft-sync", () => ({
-  userInputDraftSync: { setFocused: () => {} },
+  useUserInputDraftAnswersKnown: () => !harness.awaiting,
+  userInputDraftSync: {
+    setFocused: () => {},
+    isAwaitingSharedNote: ({ questionId }: { questionId: string }) =>
+      harness.awaiting && questionId === "q1",
+  },
+}));
+vi.mock("../../state/presentation", () => ({
+  useEnvironmentConnection: () => ({ connection: { phase: "connected" } }),
 }));
 vi.mock("../../native/useOpenPullRequest", () => ({
   useOpenPullRequest: () => async (url: string) => {
@@ -185,7 +195,7 @@ function Surface({ inFlow, name }: { inFlow: boolean; name: string }) {
             value,
           )
         }
-        onSubmit={async () => {}}
+        onSubmit={async () => harness.submit()}
         onDismiss={async () => {}}
       />
     </section>
@@ -235,6 +245,27 @@ function mountBoth() {
 }
 
 beforeEach(() => appAtomRegistry.set(userInputDraftsByRequestKeyAtom, {}));
+
+it("Home waits for a restored note on any question but still allows picks", () => {
+  vi.useFakeTimers();
+  harness.awaiting = true;
+  try {
+    setUserInputDraftCustomAnswer(requestKey, questions[0]!, "restored");
+    using screen = mountBoth();
+    act(() => screen.option("home", "Lint").click());
+    const send = screen.submit("home");
+    expect(send.disabled).toBe(true);
+    act(() => send.click());
+    expect(harness.submit).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(5_000));
+    expect(send.disabled).toBe(false);
+    act(() => send.click());
+    expect(harness.submit).toHaveBeenCalledOnce();
+  } finally {
+    harness.awaiting = false;
+    vi.useRealTimers();
+  }
+});
 
 it("the Home card lays its questions out in flow; the thread card scrolls them", () => {
   using screen = mountBoth();

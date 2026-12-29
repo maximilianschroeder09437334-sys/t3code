@@ -33,32 +33,8 @@ import {
   resolveSurveyTextSync,
 } from "./pendingUserInputSurvey";
 import type { ThreadComposerSurvey } from "./threadComposerSurvey";
+import { useSurveySendWait } from "./use-survey-send-wait";
 import { useGT } from "gt-react-native";
-
-/** Allow five seconds online, bounded by one connection attempt plus those five seconds. */
-const HELD_TEXT_SEND_DELAY_MS = 5_000;
-const HELD_TEXT_MAX_WAIT_MS = 20_000;
-
-function useSurveyWait(root: string | null, connected: boolean) {
-  const [expired, setExpired] = useState<string | null>(null);
-  // The hard limit belongs to the survey. Neither navigation nor connection changes move it.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bounds the wait for a server snapshot
-  useEffect(() => {
-    if (root === null) return;
-    const timer = setTimeout(() => setExpired(root), HELD_TEXT_MAX_WAIT_MS);
-    return () => {
-      clearTimeout(timer);
-      setExpired(null);
-    };
-  }, [root]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a connected server gets a shorter grace period
-  useEffect(() => {
-    if (root === null || !connected) return;
-    const timer = setTimeout(() => setExpired(root), HELD_TEXT_SEND_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [root, connected]);
-  return root !== null && root !== expired;
-}
 
 interface SyncedNote {
   readonly key: string;
@@ -215,22 +191,14 @@ export function usePendingUserInputSurvey(input: {
     open && allowsNote && question && !answersKnown && customAnswer === undefined && draftText
       ? withNote(question, draftText)
       : null;
-  const hasRestoredNote =
-    !answersKnown &&
-    pendingUserInput !== null &&
-    (heldDraft !== null ||
-      pendingUserInput.questions.some(({ id }) =>
-        userInputDraftSync.isAwaitingSharedNote({
-          environmentId,
-          threadId,
-          requestId: pendingUserInput.requestId,
-          questionId: id,
-        }),
-      ));
-  const waiting = useSurveyWait(
-    hasRestoredNote ? JSON.stringify([environmentId, threadId, rootId]) : null,
+  const waiting = useSurveySendWait({
+    environmentId,
+    threadId,
+    pendingUserInput,
     connected,
-  );
+    answersKnown,
+    heldText: heldDraft !== null,
+  });
   const canAct = (draft: PendingUserInputDraftAnswer | undefined) => {
     if (!canRespond || responding || !question || !pendingUserInput) return false;
     if (!progress.isLastQuestion) return resolvePendingUserInputAnswer(question, draft) !== null;

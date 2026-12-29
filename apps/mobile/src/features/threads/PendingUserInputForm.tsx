@@ -23,7 +23,12 @@ import {
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
 import { useLiveThreadLinkLabels } from "../../state/entities";
-import { userInputDraftSync } from "../../state/user-input-draft-sync";
+import { useEnvironmentConnection } from "../../state/presentation";
+import {
+  userInputDraftSync,
+  useUserInputDraftAnswersKnown,
+} from "../../state/user-input-draft-sync";
+import { useSurveySendWait } from "./use-survey-send-wait";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
@@ -119,12 +124,19 @@ export function PendingUserInputForm(props: PendingUserInputFormProps) {
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
   const responseDisabled = !canRespond || isResponding;
+  const waiting = useSurveySendWait({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    pendingUserInput: props.pendingUserInput,
+    connected: useEnvironmentConnection(props.environmentId).connection?.phase === "connected",
+    answersKnown: useUserInputDraftAnswersKnown(props.environmentId),
+  });
   const { answeredCount, allAnswered, submitEnabled } = derivePendingUserInputSubmitState({
     questions: props.pendingUserInput.questions,
     drafts: props.drafts,
     answers: props.answers,
     canOperateThread: props.canOperateThread,
-    responseDisabled,
+    responseDisabled: responseDisabled || waiting,
   });
   const setDirection = markdownProseDirection(
     props.pendingUserInput.questions
@@ -295,7 +307,9 @@ export function PendingUserInputForm(props: PendingUserInputFormProps) {
         fullWidth
         tone={submitEnabled ? "primary" : "neutral"}
         disabled={!submitEnabled}
-        onPress={() => void props.onSubmit()}
+        onPress={() => {
+          if (submitEnabled) void props.onSubmit();
+        }}
       />
       {props.pendingUserInput.dismissible ? (
         <Button
