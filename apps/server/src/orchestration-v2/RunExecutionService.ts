@@ -1093,8 +1093,12 @@ export const layer: Layer.Layer<
                   },
                 ]
               : []),
-            // Codex reports a hook that stops the turn as completed; keep its reason visible.
-            ...(input.terminal.status === "completed" && input.terminal.reason !== undefined
+            // A user Stop can interrupt a hook-stopped turn. Keep a distinct provider
+            // explanation without making it the Stop reason in delegated results.
+            ...((input.terminal.status === "completed" ||
+              input.terminal.status === "interrupted") &&
+            input.terminal.reason !== undefined &&
+            input.terminal.reason !== reason
               ? [
                   {
                     id: yield* allocateEventId(),
@@ -1107,7 +1111,10 @@ export const layer: Layer.Layer<
                     payload: {
                       id: idAllocator.derive.runSignalTurnItem({
                         runId: input.run.id,
-                        signal: PROVIDER_STOP_REASON_SIGNAL,
+                        signal:
+                          input.terminal.status === "completed"
+                            ? PROVIDER_STOP_REASON_SIGNAL
+                            : "provider-stop-explanation",
                       }),
                       threadId: input.run.threadId,
                       runId: input.run.id,
