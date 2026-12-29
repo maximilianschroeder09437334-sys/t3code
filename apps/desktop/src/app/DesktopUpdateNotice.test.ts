@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { safeUpdateClockLabel } from "@t3tools/client-runtime/state/safe-update";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -149,6 +150,14 @@ describe("DesktopUpdateNotice", () => {
       );
     }),
   );
+
+  it("words the notice the same as the banner and the toast", () => {
+    const backAtMs = Date.parse(BACK_AT);
+    assert.strictEqual(
+      DesktopUpdateNotice.updateNoticeMessage({ backAtMs }),
+      `T3 is updating, back ~${safeUpdateClockLabel(backAtMs)}. It reopens by itself.`,
+    );
+  });
 
   it("shows the local return time in 12-hour format", () => {
     for (const [hour, clock] of [

@@ -1,3 +1,4 @@
+import { safeUpdateClockLabel } from "@t3tools/client-runtime/state/safe-update";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -93,15 +94,8 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
 export const UPDATE_NOTICE_BUTTONS = ["OK", "Open anyway"] as const;
 export const OPEN_ANYWAY_RESPONSE = UPDATE_NOTICE_BUTTONS.indexOf("Open anyway");
 
-/** The wording of the small dialog: the same sentence the banner and the toast use. */
+/** The wording of the small dialog, with the same clock as the in-app banner and toast. */
 export function updateNoticeMessage(notice: UpdateNotice): string {
   if (notice.backAtMs === null) return "T3 is updating. It reopens by itself.";
-  // oxlint-disable-next-line effecttsgo/global-date -- the local wall-clock time of a fixed instant
-  const back = new Date(notice.backAtMs);
-  const time = back.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-  return `T3 is updating, back ~${time}. It reopens by itself.`;
+  return `T3 is updating, back ~${safeUpdateClockLabel(notice.backAtMs)}. It reopens by itself.`;
 }
