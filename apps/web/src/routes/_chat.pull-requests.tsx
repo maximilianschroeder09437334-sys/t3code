@@ -40,10 +40,62 @@ function pullRequestSearchLabels(raw: unknown): PullRequestsSearch["labels"] {
   return labels.length === 0 ? undefined : labels;
 }
 
+const gitObject = Schema.Struct({
+  name: Schema.String.check(Schema.isMaxLength(4096)),
+  sha: Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)),
+});
+const decodeFile = Schema.decodeUnknownOption(gitObject);
+const decodeFolders = Schema.decodeUnknownOption(Schema.Array(gitObject));
+
+function gitHubSearch(raw: Record<string, unknown>) {
+  const repository = searchString(raw.repository, 200);
+  const repo =
+    raw.browse === true &&
+    repository &&
+    /^[a-z\d][a-z\d-]*\/(?!\.{1,2}$)[a-z\d._-]+$/i.test(repository)
+      ? repository
+      : undefined;
+  const branch =
+    repo &&
+    typeof raw.branch === "string" &&
+    raw.branch.length <= 1024 &&
+    /^[^?\s]+$/.test(raw.branch)
+      ? raw.branch
+      : undefined;
+  const commit =
+    branch && typeof raw.commit === "string" && /^[a-f0-9]{40}$/.test(raw.commit)
+      ? raw.commit
+      : undefined;
+  const folders =
+    commit && Array.isArray(raw.folders) && raw.folders.length > 0 && raw.folders.length <= 256
+      ? Option.getOrUndefined(decodeFolders(raw.folders))
+      : undefined;
+  const file =
+    commit && (!raw.folders || folders) ? Option.getOrUndefined(decodeFile(raw.file)) : undefined;
+  return {
+    repository: raw.browse === true ? repo : repository,
+    branch,
+    commit,
+    folders,
+    file,
+    page:
+      raw.browse === true &&
+      !folders &&
+      !file &&
+      typeof raw.page === "number" &&
+      Number.isSafeInteger(raw.page) &&
+      raw.page > 0
+        ? raw.page
+        : undefined,
+  };
+}
+
+export type GitHubPlace = Partial<ReturnType<typeof gitHubSearch>>;
+
 export const Route = createFileRoute("/_chat/pull-requests")({
   // Include every optional key as explicit undefined when invalid so raw parent search values do
   // not survive the router's search merge.
-  validateSearch: (raw: Record<string, unknown>): PullRequestsSearch => ({
+  validateSearch: (raw: Record<string, unknown>): PullRequestsSearch & GitHubPlace => ({
     browse: raw.browse === true ? true : undefined,
     selectedUrl: searchString(raw.selectedUrl, 4096),
     involvement:
@@ -53,7 +105,7 @@ export const Route = createFileRoute("/_chat/pull-requests")({
     sort: SORT_OPTIONS.some((option) => option.value === raw.sort)
       ? (raw.sort as PullRequestListSort)
       : undefined,
-    repository: searchString(raw.repository, 200),
+    ...gitHubSearch(raw),
     number:
       typeof raw.number === "number" && Number.isInteger(raw.number) && raw.number > 0
         ? raw.number
@@ -69,7 +121,8 @@ export const Route = createFileRoute("/_chat/pull-requests")({
     selectedEnvironmentId: Option.getOrUndefined(decodeEnvironmentId(raw.selectedEnvironmentId)),
     q:
       typeof raw.q === "string" && raw.q
-        ? boundPullRequestFilterText(raw.q) || undefined
+        ? (raw.browse === true ? raw.q.slice(0, 1024) : boundPullRequestFilterText(raw.q)) ||
+          undefined
         : undefined,
     draft: raw.draft === "only" || raw.draft === "hide" ? raw.draft : undefined,
     review:

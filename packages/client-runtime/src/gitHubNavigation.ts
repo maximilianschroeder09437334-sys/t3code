@@ -29,10 +29,17 @@ export function gitHubNextStep(row: GitHubRow, repository: string): GitHubStep |
 }
 
 export function gitHubProjects(
-  projects: readonly EnvironmentProject[],
+  projects: readonly Pick<
+    EnvironmentProject,
+    "environmentId" | "repositoryIdentity" | "title" | "id"
+  >[],
   environmentId: EnvironmentId,
 ) {
-  return projects.flatMap((project) => {
+  const grouped = new Map<
+    string,
+    { repository: string; id: EnvironmentProject["id"]; name: string; names: string[] }
+  >();
+  for (const project of projects) {
     const id = project.repositoryIdentity;
     if (
       project.environmentId !== environmentId ||
@@ -40,11 +47,19 @@ export function gitHubProjects(
       id.provider !== "github" ||
       sourceControlClients.changeRequestHost(id, id.provider) !== "github.com"
     )
-      return [];
+      continue;
     const origin = /^github[.]com\/([^/]+\/[^/]+)$/i.exec(id.origin?.canonicalKey ?? "");
     const repository = origin?.[1] ?? sourceControlClients.repositorySelector(id);
-    return repository ? [{ name: project.title, repository, id: project.id }] : [];
-  });
+    if (!repository) continue;
+    const key = repository.toLowerCase();
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.names.push(project.title);
+    } else {
+      grouped.set(key, { name: project.title, repository, id: project.id, names: [project.title] });
+    }
+  }
+  return [...grouped.values()];
 }
 
 export function filterGitHubRows(rows: readonly GitHubRow[], filter: string) {

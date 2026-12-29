@@ -50,4 +50,39 @@ describe("pull requests route search", () => {
       selectedEnvironmentId: "env-2",
     });
   });
+
+  it("keeps a GitHub file path and discards invalid or disconnected steps", () => {
+    const sha = "a".repeat(40);
+    const folders = [
+      { name: "", sha },
+      { name: "src", sha },
+    ];
+    const file = { name: "main.ts", sha };
+    const path = `&folders=${encodeURIComponent(JSON.stringify(folders))}&file=${encodeURIComponent(JSON.stringify(file))}`;
+    const base = "/pull-requests?browse=true&repository=acme/repo&branch=topic%2Fone";
+    expect(matchedSearch(`${base}&commit=${sha}${path}`)).toMatchObject({
+      repository: "acme/repo",
+      branch: "topic/one",
+      commit: sha,
+      folders,
+      file,
+    });
+    expect(matchedSearch(`${base}&page=3`)).toMatchObject({ page: 3 });
+    expect(matchedSearch(`${base}&commit=bad&page=-1${path}`)).toMatchObject({
+      commit: undefined,
+      folders: undefined,
+      file: undefined,
+      page: undefined,
+    });
+    expect(matchedSearch(`${base}&commit=${sha}&folders=bad&file=42`)).toMatchObject({
+      folders: undefined,
+      file: undefined,
+    });
+    expect(matchedSearch("/pull-requests?browse=true&repository=../bad&branch=main")).toMatchObject(
+      {
+        repository: undefined,
+        branch: undefined,
+      },
+    );
+  });
 });
