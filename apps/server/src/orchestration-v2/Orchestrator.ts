@@ -287,7 +287,7 @@ import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
-import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
+import { installationNoticeId, makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
@@ -18092,6 +18092,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         });
       }
+    }
+
+    // The provider is already done. Record Stop now, but leave its result and the checkpoint
+    // to the installer's terminal write. Never wait for file I/O under the command lock.
+    const attemptId = run.activeAttemptId;
+    const installation =
+      run.status === "running" && attemptId !== null
+        ? yield* projectionStore
+            .getTurnItem({ threadId: command.threadId, itemId: installationNoticeId(attemptId) })
+            .pipe(mapDispatchError(command))
+        : undefined;
+    if (
+      installation?.type === "system_notice" &&
+      installation.runId === run.id &&
+      installation.status === "running"
+    ) {
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId: run.id,
+        nodeId: rootNode.id,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: interruptRequestItem,
+      });
+      yield* stopRemainingWork();
+      yield* Ref.update(effects, (existing) => [...existing, ...otherProviderInterrupts]);
+      return;
     }
 
     if (

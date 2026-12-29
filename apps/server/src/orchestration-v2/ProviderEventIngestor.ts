@@ -75,6 +75,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { installationNoticeId } from "./runInterruptResult.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
 
@@ -1410,14 +1411,66 @@ export const layer: Layer.Layer<
             });
           }
           const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
-          const mayReplace = Effect.gen(function* () {
-            const run = yield* projections.getRun(input.threadId, input.runId);
-            return (
-              run?.status === "running" &&
-              run.activeAttemptId === input.attemptId &&
-              !(yield* stopStored)
-            );
-          });
+          const { threadId, runId, attemptId } = input;
+          const { rootNodeId: nodeId, providerInstanceId } = sourceRun;
+          let claim: Extract<OrchestrationV2TurnItem, { type: "system_notice" }> | undefined;
+          const mayReplace = threadCommands.withLock(
+            threadId,
+            Effect.gen(function* () {
+              const now = yield* DateTime.now;
+              const notice = {
+                id: installationNoticeId(attemptId),
+                threadId,
+                runId,
+                nodeId,
+                providerThreadId: sourceRun.providerThreadId,
+                providerTurnId: input.providerTurnId,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: yield* projections.getNextTurnItemOrdinal(threadId),
+                status: "running",
+                startedAt: now,
+                updatedAt: now,
+                completedAt: null,
+                type: "system_notice",
+                title: "Staged files",
+                message: "Installing staged files.",
+              } satisfies OrchestrationV2TurnItem;
+              const result = yield* eventSink
+                .writeIfRunCurrent({
+                  threadId,
+                  runId,
+                  activeAttemptId: attemptId,
+                  expectedStatus: "running",
+                  unlessInterruptRequested: {
+                    requestId: idAllocator.derive.runSignalTurnItem({
+                      runId,
+                      signal: "interrupt-request",
+                    }),
+                    resultId: idAllocator.derive.runSignalTurnItem({
+                      runId,
+                      signal: "interrupt-result",
+                    }),
+                  },
+                  events: [
+                    {
+                      id: yield* idAllocator.allocate.event({ threadId }),
+                      type: "turn-item.updated",
+                      threadId,
+                      runId,
+                      ...(nodeId === null ? {} : { nodeId }),
+                      providerInstanceId,
+                      occurredAt: now,
+                      payload: notice,
+                    },
+                  ],
+                  effects: [],
+                })
+                .pipe(retryLockTimeout);
+              if (result.committed) claim = notice;
+              return result.committed;
+            }),
+          );
           const installResult = yield* Effect.result(
             Effect.tryPromise({
               try: () =>
@@ -1433,6 +1486,39 @@ export const layer: Layer.Layer<
             }),
           );
           HookStagingManager.forgetActiveHookStageSession(input.threadId, input.runId);
+          if (claim !== undefined) {
+            const failed = Result.isFailure(installResult);
+            const now = yield* DateTime.now;
+            const outcome = {
+              ...claim,
+              status: failed ? "failed" : "completed",
+              level: failed ? "error" : "info",
+              message: failed
+                ? installResult.failure.message
+                : `Installed ${installResult.success?.length ?? 0} staged files and verified their contents.`,
+              completedAt: now,
+              updatedAt: now,
+            } satisfies OrchestrationV2TurnItem;
+            yield* threadCommands.withLock(
+              threadId,
+              eventSink
+                .write({
+                  events: [
+                    {
+                      id: yield* idAllocator.allocate.event({ threadId }).pipe(Effect.orDie),
+                      type: "turn-item.updated",
+                      threadId,
+                      runId,
+                      ...(nodeId === null ? {} : { nodeId }),
+                      providerInstanceId,
+                      occurredAt: now,
+                      payload: outcome,
+                    },
+                  ],
+                })
+                .pipe(retryLockTimeout, Effect.orDie),
+            );
+          }
           if (Result.isFailure(installResult)) {
             yield* Effect.logError("Host-side staged file installation failed", {
               threadId: input.threadId,

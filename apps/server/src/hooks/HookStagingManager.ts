@@ -20,6 +20,7 @@ export type HookStageSession = {
   readonly originalRoot: string;
   readonly newRoot: string;
   readonly resuming: boolean;
+  readonly installFiles?: typeof installFiles;
 };
 
 const activeHookStageSessions = new Map<string, HookStageSession>();
@@ -72,6 +73,25 @@ const sha256 = async (filePath: string) => {
   });
   return hash.digest("hex");
 };
+
+export const installFiles = { sha256, rename: NodeFSP.rename, timeoutMs: 60_000 };
+
+// A timed-out read can safely finish late. Never abandon a live rename or unlink:
+// rollback must know which files actually changed.
+async function beforeDeadline<A>(deadline: number, read: () => Promise<A>): Promise<A> {
+  const remaining = deadline - performance.now();
+  const timeout = () => stagingError("Staged file verification timed out.");
+  if (remaining <= 0) throw timeout();
+  const expired = Promise.withResolvers<never>();
+  const signal = AbortSignal.timeout(Math.ceil(remaining));
+  const onTimeout = () => expired.reject(timeout());
+  signal.addEventListener("abort", onTimeout, { once: true });
+  try {
+    return await Promise.race([read(), expired.promise]);
+  } finally {
+    signal.removeEventListener("abort", onTimeout);
+  }
+}
 
 const inside = (root: string, target: string) => {
   const path = NodePath.relative(root, target);
@@ -349,6 +369,7 @@ export async function rollbackInstalledHookFile(
   session: HookStageSession,
   file: HookStagedFile,
   installedSha256: string,
+  deadline = performance.now() + installFiles.timeoutMs,
 ) {
   const relativePath = safeRelativePath(file.path);
   const destination = NodePath.join(session.workspaceRoot, relativePath);
@@ -359,23 +380,25 @@ export async function rollbackInstalledHookFile(
     if (current === null || !current.isFile() || (await sha256(destination)) !== installedSha256)
       throw stagingError(`The installed file changed before rollback: ${relativePath}`);
   };
-  await verifyInstalledFile();
+  await beforeDeadline(deadline, verifyInstalledFile);
   if (!file.originalExists) {
-    await verifyInstalledFile();
+    await beforeDeadline(deadline, verifyInstalledFile);
     await NodeFSP.unlink(destination);
     return;
   }
   const original = NodePath.join(session.originalRoot, relativePath);
-  await assertNoSymlinkComponents(session.originalRoot, original, false);
+  await beforeDeadline(deadline, () =>
+    assertNoSymlinkComponents(session.originalRoot, original, false),
+  );
   const temporary = `${destination}.t3-hook-rollback-${NodeCrypto.createHash("sha256").update(`${session.runId}\0${file.path}`).digest("hex").slice(0, 12)}.tmp`;
   let prepared = false;
   try {
     await copyStream(original, temporary);
     prepared = true;
-    if ((await sha256(temporary)) !== file.originalSha256)
+    if ((await beforeDeadline(deadline, () => sha256(temporary))) !== file.originalSha256)
       throw stagingError(`Rollback copy failed SHA-256 verification: ${relativePath}`);
-    await verifyInstalledFile();
-    await NodeFSP.rename(temporary, destination);
+    await beforeDeadline(deadline, verifyInstalledFile);
+    await (session.installFiles ?? installFiles).rename(temporary, destination);
     prepared = false;
   } finally {
     if (prepared) await NodeFSP.unlink(temporary).catch(() => undefined);
@@ -397,6 +420,7 @@ async function installHookStageLocked(
   session: HookStageSession,
   mayReplace: () => Promise<boolean>,
 ) {
+  const disk = session.installFiles ?? installFiles;
   const files = await readManifest(session);
   const candidates = await listFiles(session.newRoot);
   const expected = new Set(files.map((file) => file.path));
@@ -458,33 +482,43 @@ async function installHookStageLocked(
       if ((await sha256(entry.temporary)) !== entry.candidateSha256)
         throw stagingError(`Prepared install copy failed SHA-256 verification: ${entry.file.path}`);
     }
-    if (!(await mayReplace())) return null;
+    let deadline = performance.now() + disk.timeoutMs;
     for (const entry of prepared) {
       // Recheck immediately before replacement to catch edits made after initial preflight.
-      await assertNoSymlinkComponents(session.workspaceRoot, entry.source, true);
-      const live = await lstatOrNull(entry.source);
+      await beforeDeadline(deadline, () =>
+        assertNoSymlinkComponents(session.workspaceRoot, entry.source, true),
+      );
+      const live = await beforeDeadline(deadline, () => lstatOrNull(entry.source));
       if (entry.file.originalExists) {
         if (
           live === null ||
           !live.isFile() ||
-          (await sha256(entry.source)) !== entry.file.originalSha256
+          (await beforeDeadline(deadline, () => disk.sha256(entry.source))) !==
+            entry.file.originalSha256
         )
           throw stagingError(`The original changed during installation: ${entry.file.path}`);
       } else if (live !== null) {
         throw stagingError(`A new-file target appeared during installation: ${entry.file.path}`);
       }
-      await NodeFSP.rename(entry.temporary, entry.source);
+      if (installed.length === 0) {
+        if (!(await mayReplace())) return null;
+        deadline = performance.now() + disk.timeoutMs;
+      }
+      await disk.rename(entry.temporary, entry.source);
       temporaries.delete(entry.temporary);
       installed.push(entry.file.path);
-      if ((await sha256(entry.source)) !== entry.candidateSha256)
+      if (
+        (await beforeDeadline(deadline, () => disk.sha256(entry.source))) !== entry.candidateSha256
+      )
         throw stagingError(`Installed file failed SHA-256 verification: ${entry.file.path}`);
     }
   } catch (cause) {
     const rollbackFailures: string[] = [];
+    const deadline = performance.now() + disk.timeoutMs;
     for (const path of installed.reverse()) {
       const entry = prepared.find((candidate) => candidate.file.path === path)!;
-      await rollbackInstalledHookFile(session, entry.file, entry.candidateSha256).catch(() =>
-        rollbackFailures.push(path),
+      await rollbackInstalledHookFile(session, entry.file, entry.candidateSha256, deadline).catch(
+        () => rollbackFailures.push(path),
       );
     }
     const message =

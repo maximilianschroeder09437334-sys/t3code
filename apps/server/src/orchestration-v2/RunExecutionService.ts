@@ -1226,6 +1226,7 @@ export const layer: Layer.Layer<
             keepStoredContextUsage: true,
           });
           if (!result.committed) {
+            if (result.interruptPending) return "interrupt" as const;
             if (restoredHandoffEvents.length > 0) {
               yield* eventSink.writeWithEffects({
                 effects: [],
@@ -1517,7 +1518,7 @@ export const layer: Layer.Layer<
                       writeIfRunCurrent: {
                         activeAttemptId: input.attempt.id,
                         expectedStatus: "running" as const,
-                        unlessInterruptRequested: settledTerminal !== terminal,
+                        unlessInterruptRequested: settledTerminal.status !== "interrupted",
                       },
                     }),
                 ...(input.hasUnpairedRunInterruptRequest === undefined
@@ -1556,8 +1557,11 @@ export const layer: Layer.Layer<
           // as interrupted. The completed write refuses in the same transaction
           // as a stored Stop request, so a racing Stop stays authoritative.
           const handedOff = terminal.status === "interrupted" && (yield* workspaceHandedOff);
-          if (!handedOff || !(yield* writeTerminal({ ...terminal, status: "completed" }))) {
-            yield* writeTerminal(terminal);
+          const committed = yield* writeTerminal(
+            handedOff ? { ...terminal, status: "completed" } : terminal,
+          );
+          if (committed === "interrupt" || (handedOff && !committed)) {
+            yield* writeTerminal({ ...terminal, status: "interrupted", failure: null });
           }
           if (isRunOwnedSubagentTerminalStatus(terminal.status) && !childTurnsContinue(terminal)) {
             yield* Ref.set(openRunOwnedSubagents, emptyOpenRunOwnedSubagentProjection());

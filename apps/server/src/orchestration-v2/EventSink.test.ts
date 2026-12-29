@@ -1946,6 +1946,7 @@ it.layer(layerTest)("EventSinkV2 streaming, guards, and atomicity", (it) => {
       yield* eventSink.write({ events: [signalItem(requestId, "run_interrupt_request")] });
       const refused = yield* completeRun("refused");
       assert.isFalse(refused.committed);
+      assert.isTrue(refused.interruptPending);
       assert.deepEqual(refused.storedEvents, []);
 
       yield* eventSink.write({ events: [signalItem(resultId, "run_interrupt_result")] });

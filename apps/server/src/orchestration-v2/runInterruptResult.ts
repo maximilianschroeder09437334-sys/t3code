@@ -1,4 +1,6 @@
 import {
+  type RunAttemptId,
+  TurnItemId,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -7,6 +9,9 @@ import {
 } from "@t3tools/contracts";
 import type * as DateTime from "effect/DateTime";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+
+export const installationNoticeId = (attemptId: RunAttemptId) =>
+  TurnItemId.make(`turn-item:staged-install:${attemptId}`);
 
 export function makeInterruptResultTurnItem(input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];

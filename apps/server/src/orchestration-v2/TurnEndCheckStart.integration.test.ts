@@ -164,7 +164,9 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     readonly decided: Effect.Effect<void>;
     readonly ended: Effect.Effect<{ readonly status: string; readonly failure: string }>;
     readonly installed: Effect.Effect<string>;
+    readonly history: Effect.Effect<{ status: string; notices: string; stops: string[] }>;
     readonly session: HookStagingManager.HookStageSession;
+    readonly disk: typeof HookStagingManager.installFiles;
   }) => Effect.Effect<A, E, R>,
 ) {
   const fake = yield* fakeProvider;
@@ -244,11 +246,15 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
     const { input: startedInput, turn } = fake.started[0]!;
     const { runId } = startedInput;
     const destination = NodePath.join(fake.cwd, STAGED_FILE);
-    const session = HookStagingManager.makeHookStageSession({
-      workspaceRoot: fake.cwd,
-      threadId,
-      runId,
-    });
+    const disk = { ...HookStagingManager.installFiles };
+    const session = {
+      installFiles: disk,
+      ...HookStagingManager.makeHookStageSession({
+        workspaceRoot: fake.cwd,
+        threadId,
+        runId,
+      }),
+    };
     yield* Effect.promise(async () => {
       await NodeFSP.writeFile(destination, "old");
       await HookStagingManager.prepareHookStage(session);
@@ -335,7 +341,20 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
         })),
       ),
       installed: Effect.promise(() => NodeFSP.readFile(destination, "utf8")),
+      history: orchestrator.getThreadProjection(threadId).pipe(
+        Effect.orDie,
+        Effect.map(({ runs, turnItems }) => ({
+          status: runs.find((run) => run.id === runId)!.status,
+          notices: turnItems
+            .flatMap((item) => (item.type === "system_notice" ? [item.message] : []))
+            .join("\n"),
+          stops: turnItems
+            .filter((item) => item.type.startsWith("run_interrupt_"))
+            .map((item) => item.type),
+        })),
+      ),
       session,
+      disk,
     });
   }).pipe(
     Effect.provide(
@@ -387,6 +406,109 @@ describe("a turn-end check on a busy machine", () => {
 });
 
 describe("staged files and a Stop during the turn-end check", () => {
+  it.effect.each(["first hash", "second rename", "rollback", "rollback failure"] as const)(
+    "records the disk outcome when stopped at the %s",
+    (point) =>
+      whileCheckWaits(
+        ({ session, disk, decide, stop, drain, ended, history, installed, decided }) =>
+          Effect.gen(function* () {
+            const first = NodePath.join(session.workspaceRoot, STAGED_FILE);
+            const second = NodePath.join(session.workspaceRoot, "second.txt");
+            yield* Effect.promise(async () => {
+              await NodeFSP.writeFile(second, "old");
+              await HookStagingManager.stageHookFile(session, {
+                path: "second.txt",
+                create: false,
+              });
+              await HookStagingManager.writeHookStagedFile(session, {
+                path: "second.txt",
+                contents: "new",
+              });
+            });
+            const held = Promise.withResolvers<void>();
+            const release = Promise.withResolvers<void>();
+            disk.sha256 = async (path) => {
+              if (point === "first hash" && path === first) {
+                held.resolve();
+                await release.promise;
+              }
+              return HookStagingManager.installFiles.sha256(path);
+            };
+            disk.rename = async (source, target) => {
+              if (target === second && point !== "first hash") {
+                held.resolve();
+                await release.promise;
+                if (point !== "second rename") throw new Error("replacement failed");
+              }
+              if (
+                point === "rollback failure" &&
+                target === first &&
+                String(source).includes("rollback")
+              )
+                throw new Error("restore failed");
+              await NodeFSP.rename(source, target);
+            };
+            try {
+              yield* decide(INSTALL);
+              yield* Effect.promise(() => held.promise);
+              yield* stop;
+              yield* drain;
+              const during = yield* history;
+              release.resolve();
+              yield* decided;
+              assert.equal((yield* ended).status, "interrupted");
+              assert.equal(
+                yield* installed,
+                point === "first hash" || point === "rollback" ? "old" : "new",
+              );
+              assert.equal(
+                yield* Effect.promise(() => NodeFSP.readFile(second, "utf8")),
+                point === "second rename" ? "new" : "old",
+              );
+              const after = yield* history;
+              assert.sameMembers(after.stops, ["run_interrupt_request", "run_interrupt_result"]);
+              if (point !== "first hash") {
+                assert.equal(during.status, "running");
+                assert.include(
+                  after.notices,
+                  point === "second rename"
+                    ? "Installed 2"
+                    : point === "rollback"
+                      ? "rolled back"
+                      : "rollback needs attention for page.txt",
+                );
+              }
+            } finally {
+              release.resolve();
+            }
+          }),
+      ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("rolls back a stuck verification after installation won", () =>
+    whileCheckWaits(({ disk, decide, stop, drain, ended, history, installed }) =>
+      Effect.gen(function* () {
+        const held = Promise.withResolvers<void>();
+        disk.timeoutMs = 500;
+        let reads = 0;
+        disk.sha256 = async (path) => {
+          if (++reads === 2) {
+            held.resolve();
+            return new Promise<string>(() => {});
+          }
+          return HookStagingManager.installFiles.sha256(path);
+        };
+        yield* decide(INSTALL);
+        yield* Effect.promise(() => held.promise);
+        yield* stop;
+        yield* drain;
+        assert.equal((yield* ended).status, "interrupted");
+        assert.equal(yield* installed, "old");
+        assert.include((yield* history).notices, "rolled back");
+      }),
+    ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("installs them when nobody stops the run", () =>
     whileCheckWaits(({ decide, ended, installed }) =>
       Effect.gen(function* () {
