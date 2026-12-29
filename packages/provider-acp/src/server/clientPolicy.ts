@@ -306,6 +306,27 @@ function isAcpMutationKind(toolKind: string): boolean {
   return toolKind === "edit" || toolKind === "delete" || toolKind === "move";
 }
 
+/** Every name a provider gives the command, Antigravity's first. */
+const COMMAND_FIELDS = ["CommandLine", "command_line", "commandLine", "command"];
+
+/** The shell command a permission request would start. */
+export function acpPermissionCommand(
+  request: EffectAcpSchema.RequestPermissionRequest,
+): string | undefined {
+  const input = unknownRecord(request.toolCall.rawInput);
+  const candidates = [
+    request.subject?.type === "command" ? request.subject.command : undefined,
+    ...COMMAND_FIELDS.map((field) => input?.[field]),
+  ];
+  return candidates
+    .map((command) =>
+      Array.isArray(command) && command.every((part) => typeof part === "string")
+        ? command.join(" ")
+        : command,
+    )
+    .find((command): command is string => typeof command === "string" && command.trim() !== "");
+}
+
 export function acpPermissionDisposition(
   runtimePolicy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,

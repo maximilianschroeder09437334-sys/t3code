@@ -46,6 +46,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
@@ -55,6 +56,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -76,6 +78,7 @@ import {
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { isCodexAudio } from "../../provider/CodexAudio.ts";
 import soundWire from "../../provider/testFixtures/codexSoundWire.json" with { type: "json" };
+import { CODEX_COMMAND_HOOK_STATUS } from "../../provider/codexLaunchArgs.ts";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
@@ -2842,6 +2845,138 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
 });
 
 describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => {
+  it.effect.each([
+    { rule: "on", enabled: true, fails: false },
+    { rule: "on with a failing hook list", enabled: true, fails: true },
+    { rule: "off", enabled: false, fails: false },
+  ])("trusts only T3's own command hook, with the game rule $rule", ({ enabled, fails }) => {
+    const scenario = `command-hook-${enabled}-${fails}`;
+    const hook = {
+      key: "C:\\<session-flags>\\config.toml:pre_tool_use:0:0",
+      eventName: "preToolUse",
+      handlerType: "mcpTool",
+      server: "t3-code",
+      tool: "t3_hook_event",
+      matcher: "^Bash$",
+      timeoutSec: 5,
+      statusMessage: CODEX_COMMAND_HOOK_STATUS,
+      sourcePath: "C:\\<session-flags>\\config.toml",
+      source: "sessionFlags",
+      displayOrder: 0,
+      enabled: true,
+      isManaged: false,
+      currentHash: "sha256:t3",
+      trustStatus: "untrusted",
+    };
+    return Effect.gen(function* () {
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-codex-mcp"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-codex-token",
+        browserToolsAvailable: true,
+      });
+      const { controller } = yield* openCodexHarness({
+        scenario,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method !== "hooks/list"
+              ? fallback()
+              : fails
+                ? Effect.fail(
+                    new CodexError.CodexAppServerRequestError({
+                      code: -32601,
+                      errorMessage: "Method not found",
+                    }),
+                  )
+                : Effect.succeed({
+                    data: [
+                      {
+                        cwd: "C:\\work",
+                        errors: [],
+                        warnings: [],
+                        hooks: [
+                          hook,
+                          { ...hook, key: "user", source: "user", currentHash: "sha256:user" },
+                          {
+                            ...hook,
+                            key: "launch-option",
+                            statusMessage: null,
+                            currentHash: "sha256:launch-option",
+                          },
+                        ],
+                      },
+                    ],
+                  }),
+        },
+      });
+      const requests = controller.requests();
+      const start = requests.find((request) => request.method === "thread/start")?.params as {
+        readonly config: Record<string, unknown>;
+      };
+      assert.equal(
+        requests.some((request) => request.method === "hooks/list"),
+        enabled,
+      );
+      assert.deepEqual(
+        start.config["hooks.state"],
+        enabled && !fails ? { [hook.key]: { trusted_hash: "sha256:t3" } } : undefined,
+      );
+    }).pipe(
+      Effect.provideService(AgentRules, {
+        gameRuleEnabled: Effect.succeed(enabled),
+        refuseCommand: () => Effect.succeed(null),
+        refuseLaunch: () => Effect.succeed(null),
+      }),
+      Effect.scoped,
+      Effect.provide(layerAdapterTest),
+    );
+  });
+
+  it.effect.each([
+    { list: "never answers", response: undefined },
+    { list: "lacks T3's hook", response: { data: [] } },
+  ])("starts a thread without the game rule when the hook list $list", ({ list, response }) => {
+    const warnings: Array<string> = [];
+    const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(String(Array.isArray(message) ? message[0] : message));
+    });
+    return Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>();
+      const opening = yield* openCodexHarness({
+        scenario: `command-hook-${response === undefined ? "hangs" : "missing"}`,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method !== "hooks/list"
+              ? fallback()
+              : response === undefined
+                ? Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))
+                : Deferred.succeed(asked, undefined).pipe(Effect.as(response)),
+        },
+      }).pipe(Effect.forkScoped);
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("5 seconds");
+      const { controller } = yield* Fiber.join(opening);
+      const start = controller.requests().find((request) => request.method === "thread/start");
+      assert.isDefined(start, list);
+      assert.notProperty((start!.params as { readonly config: object }).config, "hooks.state");
+      assert.lengthOf(
+        warnings.filter((warning) => warning.includes("without the game rule")),
+        1,
+      );
+    }).pipe(
+      Effect.updateService(AgentRules, (rules) => ({
+        ...rules,
+        gameRuleEnabled: Effect.succeed(true),
+      })),
+      Effect.provide(Logger.layer([logger])),
+      Effect.scoped,
+      Effect.provide(layerAdapterTest),
+    );
+  });
+
   it.effect.each([
     { userAgent: "T3 Code/0.156.1", restores: true },
     { userAgent: "T3 Code/0.171.0", restores: false },

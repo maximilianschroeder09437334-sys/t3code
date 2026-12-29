@@ -1,6 +1,7 @@
 import * as HookAutomation from "../../../hooks/HookAutomation.ts";
 import * as UsageBudgetService from "../../../usage/UsageBudgetService.ts";
 import type * as Tool from "effect/ai/Tool";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -89,6 +90,7 @@ import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/pr
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
 const isMissingFolderError = Schema.is(WorkspacePaths.WorkspaceRootNotExistsError);
 const isNotFolderError = Schema.is(WorkspacePaths.WorkspaceRootNotDirectoryError);
+const decodeHookCommand = Schema.decodeUnknownOption(Schema.Struct({ command: Schema.String }));
 
 function projectFailure(error: Project.ProjectServiceError) {
   if (error._tag === "ProjectOperationError")
@@ -695,6 +697,19 @@ const launchThread = McpToolAccess.startsThreads(
             code: "invalid_request",
             message: modelPolicyError,
           });
+        if (input.modelSelection !== undefined && input.message !== undefined) {
+          const refusal = yield* (yield* AgentRules).refuseLaunch({
+            instanceId: input.modelSelection.instanceId,
+            driver: checkedProvider?.driver,
+            model: input.modelSelection.model,
+            texts: [input.message],
+          });
+          if (refusal !== null)
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: refusal,
+            });
+        }
       }
       // An outside caller that names no workspace follows the new-threads-in-a-worktree
       // default, as the composer does.
@@ -1265,6 +1280,21 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           code: "invalid_request",
           message: "An active provider thread is required for hook events.",
         });
+      // T3's own rule, not a person's hook: answered here, so no approved hook runs through it.
+      if (input.event === "before_command") {
+        const command = Option.getOrUndefined(decodeHookCommand(input.toolInput))?.command;
+        const refusal =
+          command === undefined ? null : yield* (yield* AgentRules).refuseCommand(command);
+        return refusal === null
+          ? {}
+          : {
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                permissionDecision: "deny",
+                permissionDecisionReason: refusal,
+              },
+            };
+      }
       const projection = yield* threads
         .getThreadRecords(caller.id, ["runs"])
         .pipe(Effect.mapError(unavailable));

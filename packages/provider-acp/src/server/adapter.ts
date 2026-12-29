@@ -98,6 +98,7 @@ import {
   searchToolLabelParts,
 } from "@t3tools/shared/toolActivity";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import {
   canSuggestPrompt,
@@ -136,6 +137,7 @@ import {
   acpClientExecuteDisposition,
   acpMcpToolApprovalElicitationDisposition,
   acpChangedPathsOfToolCall,
+  acpPermissionCommand,
   acpPermissionDisposition,
   mergeAcpChangedPaths,
   type AcpPermissionDisposition,
@@ -2817,6 +2819,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   yield* mcpSessions.recoversToolResultImages(options.instanceId);
   const { flavor, selfInvocation: self } = options;
+  const agentRules = yield* AgentRules;
   const callLauncher = yield* writeAcpMcpCallLauncher(host.paths.stateDir);
   const resolveExecutable = yield* SpawnExecutableResolution;
   const hostPlatform = yield* HostProcess.Platform;
@@ -9578,7 +9581,16 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         ) {
           if (clientTerminals === undefined) return;
           yield* targetRuntime.handleCreateTerminal((request) =>
-            guardClientTerminalCreate.pipe(Effect.andThen(clientTerminals.create(request))),
+            agentRules.refuseCommand([request.command, ...(request.args ?? [])].join(" ")).pipe(
+              Effect.flatMap((refusal) =>
+                refusal === null
+                  ? guardClientTerminalCreate
+                  : Effect.fail(
+                      new EffectAcpErrors.AcpRequestError({ code: -32603, errorMessage: refusal }),
+                    ),
+              ),
+              Effect.andThen(clientTerminals.create(request)),
+            ),
           );
           yield* targetRuntime.handleTerminalOutput(clientTerminals.output);
           yield* targetRuntime.handleTerminalWaitForExit(clientTerminals.waitForExit);
@@ -9711,10 +9723,16 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 flavor.answerablePermissionOptions === undefined
                   ? params
                   : { ...params, options: flavor.answerablePermissionOptions(params) };
+              const command = acpPermissionCommand(params);
+              const refusal =
+                command === undefined ? null : yield* agentRules.refuseCommand(command);
               const dispositionFor = (
                 policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
                 request: EffectAcpSchema.RequestPermissionRequest,
-              ) => (flavor.permissionDisposition ?? acpPermissionDisposition)(policy, request);
+              ) =>
+                refusal !== null
+                  ? "deny"
+                  : (flavor.permissionDisposition ?? acpPermissionDisposition)(policy, request);
               // Kiro leaves the kind off the permission request for a `tool_call` it already
               // sent, so policy takes it and the call's changed paths from that tool. Tool ids
               // are only unique within a session and these are the root session's tools, so

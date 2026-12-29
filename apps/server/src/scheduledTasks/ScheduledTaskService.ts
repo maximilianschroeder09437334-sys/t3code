@@ -878,6 +878,7 @@ export const layer = Layer.effect(
         DO UPDATE SET
           title = excluded.title,
           prompt = excluded.prompt,
+          creation_source = excluded.creation_source,
           enabled = excluded.enabled,
           schedule_json = excluded.schedule_json,
           project_id = excluded.project_id,
@@ -2533,7 +2534,11 @@ export const layer = Layer.effect(
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,
         createdBy: existingTask?.createdBy ?? initial?.createdBy ?? input.createdBy ?? "user",
-        creationSource: input.creationSource ?? "web",
+        // Names who wrote the prompt, so a save that leaves the prompt alone leaves this alone too.
+        creationSource:
+          existingTask?.prompt === input.prompt
+            ? existingTask.creationSource
+            : (input.creationSource ?? "web"),
         ...(createdFrom === undefined ? {} : { createdFrom }),
         createdAt: existingTask?.createdAt ?? iso(now),
         updatedAt: iso(now),

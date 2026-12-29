@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -35,6 +36,11 @@ import {
 } from "../../threadAccess.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import { queuedRunModelSelection } from "../../../orchestration-v2/Orchestrator.ts";
+import {
+  readForAgentRules,
+  refuseAgentMessage,
+} from "../../../orchestration-v2/agentRuleMessages.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
@@ -507,6 +513,38 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           case "edit": {
             const text = yield* required(input.text, "text");
             const { threads, projection } = yield* readThread(input.threadId);
+            // Said here, the agent hears it at once. Without the read, the delivery still asks.
+            const selection = yield* readForAgentRules(
+              Effect.gen(function* () {
+                const { runs } = yield* threads.getThreadRecords(projection.thread.id, ["runs"], {
+                  runIds: [runId],
+                });
+                const run = runs[0];
+                if (run === undefined) return null;
+                const messages = yield* threads.getMessagesById(projection.thread.id, [
+                  run.userMessageId,
+                ]);
+                return queuedRunModelSelection(
+                  { thread: projection.thread, messages: [...messages.values()] },
+                  run,
+                );
+              }),
+            );
+            const refusal =
+              selection === null
+                ? null
+                : yield* refuseAgentMessage({
+                    rules: yield* AgentRules,
+                    target: { instanceId: selection.instanceId, model: selection.model },
+                    text,
+                    threadId: projection.thread.id,
+                    getThreadRecords: threads.getThreadRecords,
+                  });
+            if (refusal !== null)
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: refusal,
+              });
             // An agent must not turn a person's queued message into a provider sign-out.
             const command = yield* ThreadMessageIntake.withQueuedAttachmentsOnSignOutText({
               type: "queued-run.edit",
@@ -514,6 +552,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               threadId: projection.thread.id,
               runId,
               text,
+              editedBy: "agent",
             }).pipe(
               Effect.mapError((error) =>
                 error._tag === "EnvironmentAuthorizationError"

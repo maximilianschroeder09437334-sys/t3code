@@ -2,7 +2,9 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -1189,6 +1191,42 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
 
       expect(result.at(-1)?.result).toMatchObject({ id: projectId, autoPull: true });
     }),
+  ),
+);
+
+it.effect("Codex's command hook gets the game rule's answer, whatever the thread is doing", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        callerThread: liveThreadShell(ThreadId.make("thread:bot"), {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          activeRunId: RunId.make("run:bot"),
+        }),
+      });
+      const ask = (toolInput: Schema.Json) =>
+        call("t3_hook_event", { event: "before_command", toolName: "Bash", toolInput }).pipe(
+          Effect.map((results) => results.at(-1)?.result),
+        );
+      expect(yield* ask({ command: "npm test" })).toEqual({
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: "The user is playing.",
+        },
+      });
+      expect(yield* ask({ command: "git status" })).toEqual({});
+      expect(yield* ask({ patch: "npm test" })).toEqual({});
+    }).pipe(
+      Effect.provideService(AgentRules, {
+        gameRuleEnabled: Effect.succeed(true),
+        refuseLaunch: () => Effect.succeed(null),
+        refuseCommand: (command) =>
+          Effect.succeed(command === "npm test" ? "The user is playing." : null),
+      }),
+    ),
   ),
 );
 

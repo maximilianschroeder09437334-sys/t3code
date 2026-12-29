@@ -1,4 +1,5 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
+import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
 
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
@@ -46,6 +47,7 @@ import {
   DEFAULT_VARIANT_CHOICE_ID,
   getModelSelectionStringOptionValue,
 } from "@t3tools/shared/model";
+import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { parseSemver } from "@t3tools/shared/semver";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
@@ -68,6 +70,101 @@ function resolveOpenCodeConfigContent(
     inheritedEnvironment.OPENCODE_CONFIG_CONTENT ??
     OPENCODE_EMPTY_CONFIG_CONTENT
   );
+}
+
+const decodeInlineConfig = Schema.decodeOption(fromLenientJson(Schema.Unknown));
+
+/**
+ * Matches OpenCode's "bash" permission without being the user's own `bash` entry, which would lose
+ * its denies to ours: the last matching rule wins and one key holds one value.
+ */
+const COMMAND_CHECK_PERMISSION = "bas?";
+
+/**
+ * Makes the commands of OpenCode's own subagents ask too. A subagent starts with its parent's
+ * denies only and reads its session's rules once, so the ask has to be in the server's config.
+ * The loop setting lets a turn go on when a refused command takes a parallel one down with it.
+ * For full access only: elsewhere it would let a turn go on after the user's own decline.
+ */
+export function withCommandChecks(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const config = Option.getOrUndefined(
+    decodeInlineConfig(resolveOpenCodeConfigContent(environment)),
+  );
+  if (!P.isReadonlyObject(config)) return environment;
+  const { permission, experimental } = config as Record<string, unknown>;
+  return {
+    ...environment,
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      ...config,
+      permission: {
+        ...(typeof permission === "string" ? { "*": permission } : {}),
+        ...(P.isReadonlyObject(permission) ? permission : {}),
+        [COMMAND_CHECK_PERMISSION]: "ask",
+      },
+      experimental: {
+        ...(P.isReadonlyObject(experimental) ? experimental : {}),
+        continue_loop_on_deny: true,
+      },
+    }),
+  };
+}
+
+/** OpenCode's own pattern matching (`Wildcard.match`), so T3 reads its rules the same way. */
+function matchesOpenCodePattern(value: string, pattern: string) {
+  let source = pattern
+    .replaceAll("\\", "/")
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*")
+    .replace(/\?/g, ".");
+  if (source.endsWith(" .*")) source = `${source.slice(0, -3)}( .*)?`;
+  return new RegExp(`^${source}$`, "si").test(value.replaceAll("\\", "/"));
+}
+
+/** OpenCode expands a leading home folder in its config's patterns. */
+const expandHome = (pattern: string) =>
+  pattern === "~" || pattern.startsWith("~/")
+    ? NodeOS.homedir() + pattern.slice(1)
+    : pattern.startsWith("$HOME")
+      ? NodeOS.homedir() + pattern.slice("$HOME".length)
+      : pattern;
+
+/** A rule config's entries; a plain action stands for every pattern. */
+const ruleEntries = (rules: unknown): ReadonlyArray<readonly [string, unknown]> =>
+  P.isReadonlyObject(rules) ? Object.entries(rules) : [["*", rules]];
+
+/** The action of the last rule for this command in a `permission` config, T3's own ask aside. */
+const configuredAction = (permission: unknown, command: string) =>
+  ruleEntries(permission)
+    .filter(([name]) => name !== COMMAND_CHECK_PERMISSION && matchesOpenCodePattern("bash", name))
+    .flatMap(([, rules]) => ruleEntries(rules))
+    .findLast(([pattern]) => matchesOpenCodePattern(command, expandHome(pattern)))?.[1];
+
+/**
+ * What the user's config says about a subagent's command that asks because of `withCommandChecks`.
+ * An agent's own rules go above the general ones. While the agent is unknown, a general deny
+ * holds and any agent's ask counts.
+ */
+export function configuredCommandAction(
+  config: { readonly permission?: unknown; readonly agent?: unknown },
+  commands: ReadonlyArray<string>,
+  agentName: string | undefined,
+): "allow" | "ask" | "deny" {
+  const agents = Object.entries(P.isReadonlyObject(config.agent) ? config.agent : {}).map(
+    ([name, agent]): readonly [string, unknown] => [
+      name,
+      P.isReadonlyObject(agent) ? (agent as Record<string, unknown>).permission : undefined,
+    ],
+  );
+  const own = agents.find(([name]) => name === agentName)?.[1];
+  const actions = commands.map((command) => {
+    const general = configuredAction(config.permission, command);
+    if (agentName !== undefined) return configuredAction(own, command) ?? general;
+    return general !== "deny" &&
+      agents.some(([, permission]) => configuredAction(permission, command) === "ask")
+      ? "ask"
+      : general;
+  });
+  return actions.includes("deny") ? "deny" : actions.includes("ask") ? "ask" : "allow";
 }
 
 export function resolveOpenCodeServerPassword(

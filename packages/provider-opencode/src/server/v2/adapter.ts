@@ -110,6 +110,7 @@ import {
   backgroundWorkNotification,
   type BackgroundWorkReport,
 } from "@t3tools/provider-core/server/notification";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import {
   makeProviderFailure,
   makeProviderFailureTurnItem,
@@ -373,6 +374,8 @@ interface ThreadState {
     }
   >;
   readonly stoppedChildren: Set<string>;
+  /** The user's Stops under way, from ending background children to the turn's own interrupt. */
+  stopping: number;
   readonly strandedSteers: Set<string>;
   /** Prompts other clients queued while no T3 turn ran, shown once delivered; `leads` the next wake if no report preceded it. */
   readonly externalPrompts: Map<string, { readonly text: string; leads: boolean }>;
@@ -527,9 +530,11 @@ const sessionRules = (
   grants: ReadonlyArray<Rule>,
   mcpServerName: string | null,
   userTools: UserToolRules,
+  checkCommands: boolean,
 ): ReadonlyArray<Rule> => [
   ...(policy.runtimeMode === "full-access"
-    ? [rule("*", "allow")]
+    ? // The ask is for T3's agent rules; T3 answers it without the user. Subagents inherit it.
+      [rule("*", "allow"), ...(checkCommands ? [rule("shell", "ask")] : [])]
     : [
         rule("shell", "ask"),
         rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
@@ -931,6 +936,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const t3AgentRules = yield* AgentRules;
   const fileSystem = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
   // Compared on disk: OpenCode repeats the folder as the model wrote it, through links or in another case.
@@ -1172,6 +1178,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       reports: new Map(),
       leftovers: new Set(),
       stoppedChildren: new Set(),
+      stopping: 0,
       strandedSteers: new Set(),
       externalPrompts: new Map(),
       mcp: undefined,
@@ -1218,6 +1225,39 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         current = current.subagent.call.state;
       }
       return calls;
+    };
+
+    /**
+     * Subagent sessions the user stopped but OpenCode did not confirm, until that run ends or new
+     * work reaches the idle session. The run may even start after the Stop.
+     */
+    const unconfirmedStops = new Set<string>();
+
+    /** New work lifts a Stop, but not while the stopped run goes on: a prompt only steers it. */
+    const liftStop = (sessionId: string) => {
+      if (!busy.has(sessionId)) unconfirmedStops.delete(sessionId);
+    };
+
+    /** Whether a Stop covers this session. Background children outlive their turn's own interrupt. */
+    const isStopping = (state: ThreadState, sessionId: string, background = false) => {
+      // Announced children have no call yet; their parent comes from the announcement.
+      for (let id: string | undefined = sessionId; id !== undefined;) {
+        if (unconfirmedStops.has(id)) return true;
+        id = threads.get(id)?.subagent?.call.state.sessionId ?? announced.get(id)?.parentID;
+      }
+      for (
+        let current: ThreadState | undefined = threads.get(sessionId) ?? state;
+        current !== undefined;
+        current = current.subagent?.call.state
+      ) {
+        // A turn's Stop reaches background calls without a child yet only once that turn ends.
+        if (current.stopping > 0 || current.active?.stoppedJobs !== undefined) return true;
+      }
+      return (
+        !background &&
+        rootOf(state).active?.interrupted === true &&
+        !callsAbove(sessionId).some((call) => call.background)
+      );
     };
 
     const requestTurn = (sessionId: string) => {
@@ -2707,6 +2747,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       if (call.child !== undefined) return;
       const info = announced.get(childId);
       announced.delete(childId);
+      // A later call prompts a known child again; an announced one is only now getting its name.
+      if (info === undefined && !isStopping(call.state, call.state.sessionId)) liftStop(childId);
       const now = yield* DateTime.now;
       const nodeId = idAllocator.derive.nodeFromProviderItem({
         driver,
@@ -2994,17 +3036,26 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           )
         : [call.child.sessionId];
 
-    const stopChild = (caller: ThreadState, childId: string) => {
-      caller.stoppedChildren.add(childId);
-      return client.session.interrupt({ sessionID: Session.ID.make(childId) }).pipe(
-        Effect.catchTags({ SessionNotFoundError: () => Effect.void }),
+    /** Ends a subagent session for the user's Stop. False when OpenCode did not answer. */
+    const stopSession = Effect.fnUntraced(function* (childId: string) {
+      // Recorded first: the run's end may arrive before the reply and clears it.
+      unconfirmedStops.add(childId);
+      const reply = yield* client.session.interrupt({ sessionID: Session.ID.make(childId) }).pipe(
+        Effect.catchTags({ SessionNotFoundError: () => Effect.succeed({ interrupted: true }) }),
         Effect.timeout(INTERRUPT_TIMEOUT),
         Effect.tapCause((cause) =>
           Effect.logWarning("Could not stop an OpenCode subagent.", cause),
         ),
         Effect.exit,
-        Effect.map(Exit.isSuccess),
       );
+      // "Nothing was running" is no confirmation: a run on its way can still start.
+      if (Exit.isSuccess(reply) && reply.value.interrupted) unconfirmedStops.delete(childId);
+      return Exit.isSuccess(reply);
+    });
+
+    const stopChild = (caller: ThreadState, childId: string) => {
+      caller.stoppedChildren.add(childId);
+      return stopSession(childId);
     };
 
     // Stop lists background work before its interrupt lands, and the turn can launch more until then.
@@ -3650,6 +3701,62 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       });
     });
 
+    /**
+     * Answers a command's ask for T3's agent rules: a refusal in every mode, a yes under full
+     * access. False leaves it to the user.
+     */
+    const answerCommandAsk = Effect.fnUntraced(function* (
+      state: ThreadState,
+      request: Permission.Request,
+    ) {
+      const { sessionID, id: requestID } = request;
+      const tool =
+        request.source === undefined
+          ? undefined
+          : threads.get(sessionID)?.active?.tools.get(request.source.id);
+      const command =
+        stringField(request.metadata, "command") ??
+        stringField(tool?.input, "command") ??
+        request.resources.join("\n");
+      const refusal = yield* t3AgentRules.refuseCommand(command);
+      const answersForUser =
+        rootOf(state).policy.runtimeMode === "full-access" && (yield* t3AgentRules.gameRuleEnabled);
+      if (refusal === null && !answersForUser) return false;
+      // A Stop still on its way: nothing new starts.
+      if (refusal === null && isStopping(state, sessionID)) {
+        yield* stopStaleRequest(sessionID, { type: "permission", id: requestID });
+        return true;
+      }
+      if (refusal !== null) {
+        // As with a decline: the model may not see the reply's own message.
+        yield* client.session
+          .synthetic({ sessionID, text: refusal, delivery: "steer", resume: false })
+          .pipe(Effect.timeout(REQUEST_REPLY_TIMEOUT), Effect.ignore({ log: true }));
+      }
+      const delivered = yield* deliver(
+        client.permission
+          .reply({
+            sessionID,
+            requestID,
+            ...(refusal === null
+              ? { decision: "once" as const }
+              : { decision: "reject" as const, message: refusal }),
+          })
+          .pipe(Effect.catchTags(permissionGone)),
+      );
+      if (delivered) return true;
+      const asker = threads.get(sessionID);
+      if (asker?.active !== undefined) {
+        yield* abandonRequest(asker, "command check reply failed");
+      } else {
+        // No turn to end, yet the command would wait forever.
+        yield* client.session
+          .interrupt({ sessionID })
+          .pipe(Effect.timeout("2 seconds"), Effect.ignore({ log: true }));
+      }
+      return true;
+    });
+
     const onAsked = Effect.fnUntraced(function* (asked: AskedRequest) {
       const asking = asked.type === "permission" ? asked.request.sessionID : asked.form.sessionID;
       if (strays.has(asking)) {
@@ -3667,11 +3774,20 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         return;
       }
       const target = requestTurn(asking);
-      if (target !== undefined && !target.turn.awaitingStart) {
+      const live = target !== undefined && !target.turn.awaitingStart;
+      const stale = !live && (state.unsettled || state.active?.awaitingStart === true);
+      if (
+        !stale &&
+        asked.type === "permission" &&
+        asked.request.action === "shell" &&
+        (yield* answerCommandAsk(state, asked.request))
+      )
+        return;
+      if (live) {
         if (asked.type === "permission") return yield* onPermissionAsked(asked.request);
         return yield* onFormCreated(asked.form);
       }
-      if (state.unsettled || state.active?.awaitingStart === true) {
+      if (stale) {
         yield* stopStaleRequest(
           asking,
           asked.type === "permission"
@@ -4566,6 +4682,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           if (commandStart !== undefined) yield* Deferred.succeed(commandStart, undefined);
         } else if (event.type === "unreadable.execution.ended" || executionEnd(event.type)) {
           busy.delete(sessionId);
+          unconfirmedStops.delete(sessionId);
         }
       }
       if (event.type === "session.created" && event.data.parentID !== undefined) {
@@ -5062,6 +5179,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         running.length === 0 &&
         background.length === 0 &&
         busy.size === 0 &&
+        unconfirmedStops.size === 0 &&
         !marked &&
         strays.size === 0
       ) {
@@ -5069,6 +5187,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       }
       const active = { ...(yield* client.session.active()) };
       for (const sessionId of busy) if (!(sessionId in active)) busy.delete(sessionId);
+      // Its start may have been missed; without it a new prompt would lift the Stop too early.
+      for (const id of unconfirmedStops) if (id in active) busy.add(id);
       for (const state of threads.values()) {
         if (state.unsettled && !(state.sessionId in active)) state.unsettledStarted = true;
       }
@@ -5087,11 +5207,26 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const settleLost = Effect.fnUntraced(function* (state: ThreadState, ending?: ActiveTurn) {
         const roster = state.providerThread.pendingBackgroundTasks ?? [];
         const lost = new Set<string>();
+        const stoppedParents = new Set<string>();
         for (const call of runningCalls(state)) {
           // The ending turn settles its own foreground calls.
           if (!call.background && call.turn === ending) continue;
           const child = call.child?.sessionId;
           if (child === undefined || !(child in active)) {
+            // Settling drops the call, the Stop's only way to a child it has not named yet.
+            const parentId = call.state.sessionId;
+            if (child === undefined && isStopping(call.state, parentId, call.background)) {
+              // All unnamed calls of this parent share the same announcements.
+              if (!stoppedParents.has(parentId)) {
+                stoppedParents.add(parentId);
+                const unnamed = childrenOf(call);
+                for (const id of unnamed) if (id in active) busy.add(id);
+                yield* Effect.forEach(unnamed, (id) => stopChild(call.state, id), {
+                  concurrency: "unbounded",
+                  discard: true,
+                });
+              }
+            }
             lost.add(call.nativeId);
             yield* settleCall(call, "interrupted", LOST_BACKGROUND);
           }
@@ -5482,6 +5617,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             .filter((name) => !mcpServers.includes(name)),
           disabledSkills: tools?.disabledSkills ?? [],
         },
+        yield* t3AgentRules.gameRuleEnabled,
       );
     });
 
@@ -6365,15 +6501,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       for (const [childId, caller] of children) {
         if (!(yield* stopChild(caller, childId))) unreached.add(childId);
       }
-      for (const followUp of followUps) {
-        yield* client.session
-          .interrupt({ sessionID: Session.ID.make(followUp.sessionId) })
-          .pipe(
-            Effect.catchTags({ SessionNotFoundError: () => Effect.void }),
-            Effect.timeout(INTERRUPT_TIMEOUT),
-            Effect.ignore({ log: true }),
-          );
-      }
+      for (const followUp of followUps) yield* stopSession(followUp.sessionId);
       yield* lock.withPermit(
         Effect.gen(function* () {
           for (const call of calls) {
@@ -6855,6 +6983,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                   state.unsettled = false;
                 }
               }
+              if (!stillStopping) liftStop(sessionId);
               const promptId = turnPromptId(sessionId, turnInput.attemptId, yield* DateTime.now);
               const begin = beginTurn(state, turnInput, promptId, afterUnsettled).pipe(
                 Effect.tap((turn) =>
@@ -7145,6 +7274,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const turn = state.active;
           // User Stop must end background children and their report execution; steering leaves them running.
           if (interruptInput.requestRuntimeRestart === true) {
+            state.stopping += 1;
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                state.stopping -= 1;
+              }),
+            );
             if (turn?.providerTurn.id === interruptInput.providerTurnId) {
               turn.stoppedJobs ??= new Set();
             }
@@ -7245,6 +7380,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         },
         (effect, interruptInput) =>
           effect.pipe(
+            Effect.scoped,
             Effect.mapError((cause) =>
               isProviderAdapterError(cause)
                 ? cause

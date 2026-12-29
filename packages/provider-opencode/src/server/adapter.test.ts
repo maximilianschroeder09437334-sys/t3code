@@ -2,7 +2,7 @@
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import type { ToolPart } from "@opencode-ai/sdk/v2";
 import {
   CheckpointId,
@@ -22,6 +22,7 @@ import type {
   OrchestrationV2ProviderTurn,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -433,6 +434,7 @@ const openHarness = Effect.fn("openHarness")(function* (
     session?: Record<string, unknown>;
     sdk?: Record<string, Record<string, unknown>>;
     localModelLauncher?: LocalModelLauncher;
+    onConnect?: (environment: NodeJS.ProcessEnv | undefined) => void;
   } = {},
 ) {
   const suffix = opts.suffix ?? "test";
@@ -485,12 +487,15 @@ const openHarness = Effect.fn("openHarness")(function* (
       : { localModelLauncher: opts.localModelLauncher }),
   }).pipe(
     Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
-      connectToOpenCodeServer: () =>
-        Effect.succeed({
-          url: "http://test.invalid",
-          version: "1.14.19",
-          external: opts.exitCode === undefined,
-          exitCode: opts.exitCode ?? null,
+      connectToOpenCodeServer: (i: { environment?: NodeJS.ProcessEnv }) =>
+        Effect.sync(() => {
+          opts.onConnect?.(i.environment);
+          return {
+            url: "http://test.invalid",
+            version: "1.14.19",
+            external: opts.exitCode === undefined,
+            exitCode: opts.exitCode ?? null,
+          };
         }),
       createOpenCodeSdkClient: () => Effect.succeed(client),
     } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
@@ -2478,6 +2483,172 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         assert.deepEqual(fx.aborted, before);
         assert.deepEqual(repAborts, []);
         assert.equal((yield* repTurn.awaitStarted()).status, "running");
+      }),
+    );
+  });
+
+  describe("commands under T3's agent rules", () => {
+    const heldBack = Effect.provideService(AgentRules, {
+      gameRuleEnabled: Effect.succeed(true),
+      refuseLaunch: () => Effect.succeed(null),
+      refuseCommand: (command) =>
+        Effect.succeed(command.includes("npm test") ? "The user is playing." : null),
+    });
+    const bash = (id: string, command: string, sessionID = "root") => ({
+      type: "permission.asked",
+      properties: {
+        id,
+        sessionID,
+        permission: "bash",
+        patterns: ["part of it"],
+        always: [],
+        metadata: { command },
+      },
+    });
+    const open = Effect.fnUntraced(function* (reply: () => Promise<unknown>, config: object = {}) {
+      const replies: Array<unknown> = [];
+      const created: Array<Rules> = [];
+      const configs: Array<unknown> = [];
+      const h = yield* openHarness({
+        suffix: "agent-rules",
+        sdk: {
+          permission: { reply: async (i: unknown) => (replies.push(i), reply()) },
+          config: { get: async () => ok(config) },
+        },
+        session: {
+          create: async (i: { permission: Rules }) => (
+            created.push(i.permission),
+            ok(sess("root", { permission: i.permission }))
+          ),
+          get: async ({ sessionID }: { sessionID: string }) => ok(sess(sessionID)),
+        },
+        onConnect: (env) => configs.push(JSON.parse(env?.OPENCODE_CONFIG_CONTENT ?? "null")),
+      });
+      return { ...h, replies, created, configs };
+    });
+    const refused = (requestID: string) => ({
+      requestID,
+      reply: "reject",
+      message: "The user is playing.",
+    });
+    const allowed = (requestID: string) => ({ requestID, reply: "once" });
+
+    it.effect("answers every command itself under full access, subagents included", () =>
+      Effect.gen(function* () {
+        const h = yield* open(async () => ok(true));
+        assert.deepEqual(h.configs, [
+          { permission: { "bas?": "ask" }, experimental: { continue_loop_on_deny: true } },
+        ]);
+        assert.deepEqual(h.created[0]?.at(-1), { permission: "bash", pattern: "*", action: "ask" });
+        yield* h.thread.startTurn("hello");
+        yield* h.push(
+          ev.user(h.promptIds[0]!),
+          ev.status("busy"),
+          bash("heavy", "cd app && npm test"),
+          bash("light", "git status"),
+          ev.created("ses_child"),
+          bash("child-heavy", "npm test", "ses_child"),
+          bash("child-light", "git status", "ses_child"),
+          bash("someone-else", "npm test", "ses_unrelated"),
+          ev.status("idle"),
+        );
+        yield* h.harness.awaitEventOf("turn.terminal");
+        // The answers go out in the background, so the turn's end can be seen before them.
+        yield* Effect.promise(() =>
+          vi.waitFor(() =>
+            assert.sameDeepMembers(h.replies, [
+              refused("heavy"),
+              allowed("light"),
+              refused("child-heavy"),
+              allowed("child-light"),
+            ]),
+          ),
+        );
+        assert.lengthOf(h.harness.requests(), 0);
+      }).pipe(heldBack),
+    );
+
+    it.effect("refuses in approval mode too, and leaves the rest to the user", () =>
+      Effect.gen(function* () {
+        const h = yield* open(async () => ok(true));
+        yield* h.thread.startTurn("hello", { runtimePolicy: policyOf("approval-required") });
+        yield* h.push(
+          ev.user(h.promptIds[0]!),
+          ev.status("busy"),
+          bash("heavy", "npm test"),
+          bash("light", "git status"),
+        );
+        const request = yield* h.harness.awaitRequest();
+        assert.equal(request.nativeRequestRef?.nativeId, "light");
+        // The answer goes out in the background, so the next request can be seen before it.
+        yield* Effect.promise(() =>
+          vi.waitFor(() => assert.deepEqual(h.replies, [refused("heavy")])),
+        );
+      }).pipe(heldBack),
+    );
+
+    it.effect("applies the user's own OpenCode rules to a subagent's command", () =>
+      Effect.gen(function* () {
+        const h = yield* open(async () => ok(true), {
+          permission: { bash: { "part of*": "deny" }, "bas?": "ask" },
+        });
+        yield* h.thread.startTurn("hello");
+        yield* h.push(
+          ev.user(h.promptIds[0]!),
+          ev.status("busy"),
+          bash("root", "git status"),
+          ev.created("ses_child"),
+          bash("child", "git status", "ses_child"),
+        );
+        yield* Effect.promise(() =>
+          vi.waitFor(() =>
+            assert.sameDeepMembers(h.replies, [
+              allowed("root"),
+              {
+                requestID: "child",
+                reply: "reject",
+                message: "The user's OpenCode config denies this command.",
+              },
+            ]),
+          ),
+        );
+      }).pipe(heldBack),
+    );
+
+    it.effect("asks the user about a subagent's command when their OpenCode rules say so", () =>
+      Effect.gen(function* () {
+        const h = yield* open(async () => ok(true), {
+          permission: { bash: { "part of*": "ask" }, "bas?": "ask" },
+        });
+        yield* h.thread.startTurn("hello");
+        yield* h.push(
+          ev.user(h.promptIds[0]!),
+          ev.status("busy"),
+          ev.created("ses_child"),
+          bash("child", "git status", "ses_child"),
+        );
+        const request = yield* h.harness.awaitRequest();
+        assert.equal(request.nativeRequestRef?.nativeId, "child");
+        assert.deepEqual(h.replies, []);
+      }).pipe(heldBack),
+    );
+
+    it.effect("shows a command to the user when T3's answer cannot be delivered", () =>
+      Effect.gen(function* () {
+        const h = yield* open(async () => Promise.reject(new Error("reply failed")));
+        yield* h.thread.startTurn("hello");
+        yield* h.push(ev.user(h.promptIds[0]!), ev.status("busy"), bash("light", "git status"));
+        const request = yield* h.harness.awaitRequest();
+        assert.equal(request.nativeRequestRef?.nativeId, "light");
+      }).pipe(heldBack),
+    );
+
+    it.effect("changes nothing while the rule is off", () =>
+      Effect.gen(function* () {
+        const h = yield* open(async () => ok(true));
+        assert.deepEqual(h.configs, [null]);
+        assert.deepEqual(h.created[0], openCodePermissionRules(h.policy));
+        assert.isFalse(h.created[0]?.some((rule) => rule.action === "ask"));
       }),
     );
   });

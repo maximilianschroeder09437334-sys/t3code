@@ -70,6 +70,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -4295,6 +4296,49 @@ describe("AcpAdapter", () => {
         }
         yield* t1.interrupt();
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("declines commands and terminals the agent rules refuse, even in full access", () =>
+    Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>();
+      const acp = yield* openAcpHarness({
+        runtimeMode: "full-access",
+        clientTerminals: {},
+        runtime: {
+          onPrompt: () =>
+            Deferred.await(asked).pipe(Effect.as({ stopReason: "end_turn" as const })),
+        },
+      });
+      const turn = yield* acp.thread.startTurn("go");
+      const ask = (rawInput: unknown) =>
+        acp.controller().requestPermission({
+          sessionId: SESSION_ID,
+          toolCall: { toolCallId: "run", title: "Run command", kind: "execute", rawInput },
+          options: [
+            { optionId: "allow", name: "Allow", kind: "allow_once" },
+            { optionId: "deny", name: "Deny", kind: "reject_once" },
+          ],
+        });
+      const selected = (optionId: string) => ({ outcome: { outcome: "selected", optionId } });
+      assert.deepEqual(yield* ask({ CommandLine: "npm test" }), selected("deny"));
+      assert.deepEqual(yield* ask({ command: ["npm", "test"] }), selected("deny"));
+      assert.deepEqual(yield* ask({ CommandLine: "git status" }), selected("allow"));
+      const terminal = yield* acp
+        .controller()
+        .createTerminal({ sessionId: SESSION_ID, command: "npm", args: ["test"] })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(terminal));
+      yield* Deferred.succeed(asked, undefined);
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
+    }).pipe(
+      Effect.provide(layerTest),
+      Effect.provideService(AgentRules, {
+        gameRuleEnabled: Effect.succeed(true),
+        refuseLaunch: () => Effect.succeed(null),
+        refuseCommand: (command) =>
+          Effect.succeed(command === "npm test" ? "The user is playing." : null),
+      }),
+    ),
   );
 
   it.effect(

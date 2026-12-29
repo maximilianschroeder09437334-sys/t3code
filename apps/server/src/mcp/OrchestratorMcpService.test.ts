@@ -4,6 +4,7 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
+import { type AgentLaunch, AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -3052,6 +3053,58 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       ),
   );
 
+  it.effect("refuses a delegation the agent rules refuse, with its reason", () =>
+    Effect.gen(function* () {
+      const seen: Array<AgentLaunch> = [];
+      const refusal = yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service
+          .delegateTask(scope, {
+            task: "Build it.",
+            target: { ...waitTarget, providerInstanceId: codexInstanceId },
+            mode: "async",
+            clientRequestId: "delegate-agent-rules-1",
+          })
+          .pipe(Effect.flip);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers: [
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+            ],
+            adapterInstanceIds: [codexInstanceId],
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                hasReceipt: () => Effect.succeed(false),
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(
+                    threadId === parentThreadId ? parentProjection([]) : childProjection,
+                  ),
+                dispatch: () => Effect.die("a refused launch must not be dispatched"),
+              }),
+          }),
+        ),
+        Effect.provideService(AgentRules, {
+          gameRuleEnabled: Effect.succeed(false),
+          refuseCommand: () => Effect.succeed(null),
+          refuseLaunch: (launch) => {
+            seen.push(launch);
+            return Effect.succeed("This model only plans.");
+          },
+        }),
+      );
+      assert.equal(refusal.message, "This model only plans.");
+      assert.deepEqual(seen, [
+        { instanceId: codexInstanceId, driver: "codex", model: "gpt-5.4", texts: ["Build it."] },
+      ]);
+    }),
+  );
+
   it.effect("explicit delegation selects the instance enabled by the project", () =>
     Effect.gen(function* () {
       const altInstanceId = ProviderInstanceId.make("codex-alt");
@@ -3244,6 +3297,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const altInstanceId = ProviderInstanceId.make("codex-alt");
         const driver = ProviderDriverKind.make("codex");
         const cwd = yield* checkpointWorkspace("mcp-create-retry");
+        let plansOnly = false;
         const providers = [
           providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
           providerSnapshot({ instanceId: altInstanceId, driver, model: "gpt-5.5" }),
@@ -3342,6 +3396,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           assert.equal(before.messages.length, 1);
           const emptyRequest = { ...request, clientRequestId: "empty" };
           const empty = yield* service.createThreads(scope, emptyRequest);
+          plansOnly = true;
+          const refusedBrief = yield* service
+            .createThreads(scope, { ...withPrompt, clientRequestId: "empty" })
+            .pipe(Effect.flip);
+          plansOnly = false;
+          assert.equal(refusedBrief.message, "This model only plans.");
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(empty.threads[0]!.threadId)).runs.length,
+            0,
+          );
           const raised = yield* service.createThreads(scope, {
             ...request,
             clientRequestId: "raised",
@@ -3472,7 +3536,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const untouched = yield* orchestrator.getThreadProjection(empty.threads[0]!.threadId);
           assert.equal(untouched.messages.length, 0);
           assert.equal(untouched.runs.length, 0);
-        }).pipe(Effect.provide(layerTest));
+        }).pipe(
+          Effect.provide(layerTest),
+          Effect.provideService(AgentRules, {
+            gameRuleEnabled: Effect.succeed(false),
+            refuseCommand: () => Effect.succeed(null),
+            refuseLaunch: () => Effect.sync(() => (plansOnly ? "This model only plans." : null)),
+          }),
+        );
       }),
   );
 
