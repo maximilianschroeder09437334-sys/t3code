@@ -2,6 +2,7 @@ import { ThreadComputeClaim } from "./ThreadComputeClaim";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { threadHeldLabel, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { surveyRootRequestId } from "@t3tools/client-runtime/state/pending-user-input";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -1340,9 +1341,11 @@ function HomeNeedsPanel({
     setRejecting(false);
     setRejectReason("");
   }
-  const [answerDraftId, setAnswerDraftId] = useState(userInput?.requestId);
-  if (userInput && userInput.requestId !== answerDraftId) {
-    setAnswerDraftId(userInput.requestId);
+  // A normal message keeps the open survey under a waiting id: the same survey, so its answer stays.
+  const surveyRootId = userInput ? surveyRootRequestId(userInput.requestId) : undefined;
+  const [answerDraftId, setAnswerDraftId] = useState(surveyRootId);
+  if (surveyRootId !== undefined && surveyRootId !== answerDraftId) {
+    setAnswerDraftId(surveyRootId);
     setAnswers({});
     setOtherOpen({});
   }

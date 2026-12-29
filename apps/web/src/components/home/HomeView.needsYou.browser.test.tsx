@@ -1,5 +1,11 @@
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
-import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+  WAITING_SURVEY_ID_SUFFIX,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -536,6 +542,46 @@ it("shows a question that follows an answered approval, without an earlier typed
   await card.setRequests({ approvals: [], userInputs: [secondQuestion] });
   await expect.element(screen.getByText("Which colour?")).toBeVisible();
   await expect.element(screen.getByRole("textbox")).not.toBeInTheDocument();
+});
+
+it("keeps a half-written answer when a normal message turns its survey into a waiting one", async () => {
+  const survey = (id: string) => ({
+    ...questionRequest(id, "Which name?"),
+    questions: [
+      {
+        id: "colour",
+        header: "Colour",
+        question: "Which colour?",
+        options: [
+          { label: "Red", description: "" },
+          { label: "Blue", description: "" },
+        ],
+        multiSelect: false,
+      },
+      { id: "name", header: "Name", question: "Which name?", options: [], multiSelect: false },
+    ],
+  });
+  await using card = await renderAskCard({ approvals: [], userInputs: [survey("survey-1")] });
+  const { screen } = card;
+  const blue = screen.getByRole("button", { name: "Blue" });
+  const name = screen.getByRole("textbox", { name: "Other answer for Which name?" });
+
+  await blue.click();
+  await screen.getByRole("button", { name: "Other…" }).last().click();
+  await name.fill("Ada");
+
+  // The server keeps the same open survey under its waiting id.
+  await card.setRequests({
+    approvals: [],
+    userInputs: [survey(`survey-1${WAITING_SURVEY_ID_SUFFIX}`)],
+  });
+  await expect.element(name).toHaveValue("Ada");
+  await expect.element(blue).toHaveAttribute("aria-pressed", "true");
+
+  // A new survey starts empty, also with the same question ids.
+  await card.setRequests({ approvals: [], userInputs: [survey("survey-2")] });
+  await expect.element(name).not.toBeInTheDocument();
+  await expect.element(blue).toHaveAttribute("aria-pressed", "false");
 });
 
 // Last: Mark seen is stored in localStorage and would empty the feed for any later test.
