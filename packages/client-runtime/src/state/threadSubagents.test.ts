@@ -15,6 +15,8 @@ import {
   deriveThreadTurnSubagents,
   filterNonRolledBackSubagentShells,
   hasAnyThreadSubagents,
+  hasSettledDelegatedChild,
+  partitionProjectionSubagents,
   resolveSubagentPillSegment,
   resolveSubagentStopTarget,
 } from "./threadSubagents.ts";
@@ -497,6 +499,50 @@ describe("deriveThreadSubagentsOverview", () => {
       new Set([rolledBackId]),
     );
     expect(kept.map((row) => row.id)).toEqual([movedId]);
+  });
+
+  it("drops the closed record a takeover leaves on the old owner, before any family read", () => {
+    const ownerId = ThreadId.make("thread-successor");
+    const movedId = ThreadId.make("child-moved");
+    const moved = subagent({
+      id: "moved",
+      childThreadId: movedId,
+      status: "completed",
+      result: "Moved to Successor",
+      transferredTo: {
+        threadId: ownerId,
+        taskId: NodeId.make("anchor"),
+        transferId: "transfer-1",
+      },
+    });
+    const kept = subagent({ id: "kept" });
+    const input = (subagents: ReadonlyArray<OrchestrationV2Subagent>) => ({
+      currentThreadId: parentId,
+      projection: { runs: [activeRun], subagents: [...subagents] },
+      shells: [],
+      childShellsComplete: false,
+    });
+    const listed = (subagents: ReadonlyArray<OrchestrationV2Subagent>) =>
+      deriveThreadSubagentsOverview(input(subagents)).rows.map((row) => row.childThreadId);
+    expect(listed([moved])).toEqual([]);
+    expect(listed([moved, kept])).toEqual([kept.childThreadId]);
+    expect(hasAnyThreadSubagents(input([moved]))).toBe(false);
+    expect(hasAnyThreadSubagents(input([moved, kept]))).toBe(true);
+    // Nothing of the old owner's is left for a family read to prove gone.
+    expect(hasSettledDelegatedChild(input([moved]).projection)).toBe(false);
+    // Taken back, the child has a record without the mark again.
+    const takenBack = subagent({ id: "taken-back", childThreadId: movedId });
+    expect(listed([moved, takenBack])).toEqual([movedId]);
+    // Only rolled-back runs decide what a rollback hides.
+    expect(
+      partitionProjectionSubagents({
+        runs: [run("run-0", "rolled_back"), activeRun],
+        subagents: [
+          subagent({ id: "undone", runId: RunId.make("run-0"), childThreadId: movedId }),
+          moved,
+        ],
+      }).rolledBackOnlyChildThreadIds,
+    ).toEqual(new Set());
   });
 
   it("keeps a settled earlier-turn ancestor in primaryRows when a nested grandchild is active", () => {

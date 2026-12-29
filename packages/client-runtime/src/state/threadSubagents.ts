@@ -516,7 +516,8 @@ export function partitionProjectionSubagents(
       collectSubagentThreadIds(subagent, rolledBackOnly);
       continue;
     }
-    eligible.push(subagent);
+    // A task a takeover moved shows under its new owner, not here.
+    if (subagent.transferredTo === undefined) eligible.push(subagent);
     collectSubagentThreadIds(subagent, kept);
   }
   for (const threadId of kept) rolledBackOnly.delete(threadId);
@@ -574,6 +575,7 @@ export function hasAnyThreadSubagents(input: {
     let shellIds: Set<ThreadId> | null = null;
     for (const subagent of projection.subagents) {
       if (subagent.runId !== null && rolledBackRunIds?.has(subagent.runId) === true) continue;
+      if (subagent.transferredTo !== undefined) continue;
       // Matches deriveThreadSubagentsOverview: a settled child missing from a settled family read
       // was archived or deleted.
       if (
