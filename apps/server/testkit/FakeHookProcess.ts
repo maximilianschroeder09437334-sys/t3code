@@ -25,6 +25,7 @@ export class FakeHookProcess extends NodeEvents.EventEmitter {
   }
 
   exit(code: number | null = 0) {
+    if (this.stdout.destroyed) return void this.emit("close", code);
     this.stdout.once("end", () => this.emit("close", code));
     this.stdout.end();
   }

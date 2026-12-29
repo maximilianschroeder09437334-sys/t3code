@@ -137,10 +137,27 @@ const make = Effect.gen(function* () {
     let started = !waitForStart;
     const start = Promise.withResolvers<void>();
     const timedOut = Effect.fail(new HookScriptRunnerError({ reason: "timed-out" }));
+    let cleanup = Effect.void;
     const output = Effect.tryPromise({
-      try: (signal) =>
+      try: () =>
         new Promise<string>((resolve, reject) => {
           const child = startProcess();
+          const close = Promise.withResolvers<void>();
+          let closed = false;
+          cleanup = Effect.gen(function* () {
+            if (closed) return;
+            const killed = yield* Effect.try({
+              try: () => child.kill(),
+              catch: () => "kill-failed" as const,
+            }).pipe(Effect.orElseSucceed(() => false));
+            if (!killed) yield* Effect.logError("Could not terminate the hook process.");
+            yield* Effect.promise(() => close.promise).pipe(
+              Effect.timeoutOrElse({
+                duration: 1_000,
+                orElse: () => Effect.logError("The hook process did not confirm exit."),
+              }),
+            );
+          });
           const fail = (reason: HookScriptRunnerError["reason"], cause?: unknown) =>
             reject(
               new HookScriptRunnerError({
@@ -152,9 +169,6 @@ const make = Effect.gen(function* () {
           let answer: string | undefined;
           let invalidAnswer = false;
           let outputLimitHit = false;
-          const stop = () => child.kill();
-          if (signal.aborted) stop();
-          else signal.addEventListener("abort", stop, { once: true });
 
           // Replies and diagnostic output can arrive in either order. Only accept one
           // wrapper reply, after both channels close and the process has succeeded.
@@ -167,13 +181,14 @@ const make = Effect.gen(function* () {
           const diagnostics = child.stdout!;
           diagnostics.setEncoding("utf8");
           diagnostics.on("data", (chunk: string) => {
+            if (outputLimitHit || diagnostics.destroyed) return;
             stdout += chunk;
             if (!started) {
               if (!stdout.startsWith(START_SIGNAL)) {
                 // Anything but the beginning of the signal cannot become a start any more.
                 if (!START_SIGNAL.startsWith(stdout)) {
+                  diagnostics.destroy();
                   fail("not-started");
-                  child.kill();
                 }
                 return;
               }
@@ -183,13 +198,14 @@ const make = Effect.gen(function* () {
             }
             if (Buffer.byteLength(stdout, "utf8") > MAX_HOOK_OUTPUT_BYTES) {
               outputLimitHit = true;
-              child.kill();
+              fail("output-limit");
             }
           });
-          child.once("error", (cause) => fail("failed", cause));
-          if (waitForStart) diagnostics.once("error", (cause) => fail("failed", cause));
+          child.on("error", (cause) => fail("failed", cause));
+          diagnostics.once("error", (cause) => fail("failed", cause));
           child.once("close", (code) => {
-            signal.removeEventListener("abort", stop);
+            closed = true;
+            close.resolve();
             if (
               outputLimitHit ||
               Buffer.byteLength(stdout) + Buffer.byteLength(answer ?? "") > MAX_HOOK_OUTPUT_BYTES
@@ -207,14 +223,14 @@ const make = Effect.gen(function* () {
             }
             resolve(answer);
           });
-          child.stdin!.once("error", () => undefined);
+          child.stdin!.once("error", (cause) => fail("failed", cause));
           child.stdin!.end(request);
         }),
       catch: (cause) =>
         isHookScriptRunnerError(cause)
           ? cause
           : new HookScriptRunnerError({ reason: "failed", cause }),
-    });
+    }).pipe(Effect.ensuring(Effect.suspend(() => cleanup)));
     const encoded = yield* waitForStart
       ? output.pipe(
           Effect.raceFirst(

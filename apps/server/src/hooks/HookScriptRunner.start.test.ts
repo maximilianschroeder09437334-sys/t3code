@@ -42,6 +42,24 @@ const begin = Effect.fn("begin")(function* (waitForStart: boolean) {
 });
 
 describe("a script that is given time to start", () => {
+  it.effect("waits for close on stdout failure and bounds a refused kill", () =>
+    Effect.gen(function* () {
+      const { process, pass, pending, reason } = yield* begin(true);
+      let requested = false;
+      process.kill = () => {
+        requested = true;
+        return false;
+      };
+      process.print(START_LINE);
+      process.stdout.destroy(new Error("broken"));
+      yield* settle;
+      expect(requested).toBe(true);
+      expect(yield* pending).toBe(true);
+      yield* pass("1 second");
+      expect(yield* reason).toBe("failed");
+    }),
+  );
+
   it.effect("rejects duplicate and malformed wrapper replies even with a printed allow", () =>
     Effect.gen(function* () {
       for (const answers of [
@@ -151,6 +169,11 @@ describe("a script that is given time to start", () => {
       silent.process.print(START_LINE);
       silent.process.exit(0);
       expect(yield* silent.reason).toBe("invalid-input");
+
+      const verbose = yield* begin(true);
+      verbose.process.print(START_LINE + "x".repeat(65537));
+      expect(yield* verbose.reason).toBe("output-limit");
+      expect(verbose.process.killed).toBe(true);
     }),
   );
 });
