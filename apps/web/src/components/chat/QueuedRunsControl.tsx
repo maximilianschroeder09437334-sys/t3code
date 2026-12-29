@@ -172,6 +172,7 @@ export function QueuedRunsControl({
           (projection?.runs ?? []).filter((run) => run.status === "queued"),
         );
   const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion = false) =>
+    safeUpdateNote === null &&
     !props.workspaceMissing &&
     (workflow?.canSendNow === true ||
       (workflow?.canPromoteToSteer === true &&
@@ -437,10 +438,7 @@ export function QueuedRunsControl({
                     )}
                   </span>
                 ) : null}
-                {/* A message held for the update sends by itself; "Send now" would only be refused. */}
-                {safeUpdateNote === null &&
-                canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) &&
-                !isEditing ? (
+                {canSendRun(item.startsOwnTurn, item.stopBlocksPromotion) && !isEditing ? (
                   <>
                     <SharedTooltipTrigger
                       render={<span className="flex shrink-0" />}
