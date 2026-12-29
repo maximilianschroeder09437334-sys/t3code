@@ -49,6 +49,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { openCode2ReplayAdapter } from "./OpenCode2Adapter.testkit.ts";
 
@@ -1843,6 +1844,44 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         assert.equal(term.status, "failed");
         assert.include(term.failure?.message ?? "", "asked for a link to open");
       }),
+  );
+
+  it.effect("answers full-access commands by T3's agent rules, subagents included", () =>
+    Effect.gen(function* () {
+      const child = "ses_f0e5aa64cffelFnoQRL0DAA9BH";
+      const checkedRules = [rule("*", "*", "allow"), rule("shell", "*", "ask"), ...mcpRules];
+      const message = "The user is playing.";
+      const refusal = (sessionID: string, requestID: string) => [
+        ...req("session.synthetic", { sessionID, text: message, delivery: "steer", resume: false }),
+        ...req("permission.reply", { sessionID, requestID, decision: "reject", message }),
+      ];
+      const heavy = { ...shellAsk, id: "per_heavy", resources: ["npm test"] };
+      const { harness, thread } = yield* openResumed([
+        ...req("session.update", { sessionID: SESSION, permissions: checkedRules }),
+        ...promptSeq(),
+        ev("permission.asked", heavy),
+        ...refusal(SESSION, heavy.id),
+        ev("permission.asked", shellAsk),
+        ...permReply(shellAsk.id),
+        ev("session.created", childCreated(child, { title: "Echo", permissions: checkedRules })),
+        ev("permission.asked", { ...heavy, sessionID: child }),
+        ...refusal(child, heavy.id),
+        ev("form.created", {
+          form: { ...colorForm, fields: [{ key: "a", type: "external", url: "https://e.com" }] },
+        }),
+        ...req("session.form.cancel", { sessionID: SESSION, formID: colorForm.id }),
+      ]);
+      const turn = yield* thread.startTurn("hi");
+      yield* turn.awaitTerminal();
+      assert.lengthOf(harness.requests(), 0);
+    }).pipe(
+      Effect.provideService(AgentRules, {
+        gameRuleEnabled: Effect.succeed(true),
+        refuseLaunch: () => Effect.succeed(null),
+        refuseCommand: (command) =>
+          Effect.succeed(command === "npm test" ? "The user is playing." : null),
+      }),
+    ),
   );
 
   it.effect("allows a thread's extra roots except ones matching siblings", () =>

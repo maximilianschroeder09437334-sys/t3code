@@ -100,6 +100,7 @@ import {
   backgroundWorkNotification,
   type BackgroundWorkReport,
 } from "@t3tools/provider-core/server/notification";
+import { AgentRules } from "@t3tools/provider-core/server/AgentRules";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
   makeProviderFailure,
@@ -434,9 +435,11 @@ const sessionRules = (
   grants: ReadonlyArray<Rule>,
   mcpServerName: string | null,
   userTools: UserToolRules,
+  checkCommands: boolean,
 ): ReadonlyArray<Rule> => [
   ...(policy.runtimeMode === "full-access"
-    ? [rule("*", "allow")]
+    ? // The ask is for T3's agent rules; T3 answers it without the user. Subagents inherit it.
+      [rule("*", "allow"), ...(checkCommands ? [rule("shell", "ask")] : [])]
     : [
         rule("shell", "ask"),
         rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
@@ -820,6 +823,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const t3AgentRules = yield* AgentRules;
   const fileSystem = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
@@ -3060,6 +3064,46 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       });
     });
 
+    /**
+     * Answers a command's ask for T3's agent rules: a refusal in every mode, a yes under full
+     * access. False leaves it to the user.
+     */
+    const answerCommandAsk = Effect.fnUntraced(function* (
+      state: ThreadState,
+      request: Permission.Request,
+    ) {
+      const { sessionID, id: requestID } = request;
+      const tool =
+        request.source === undefined
+          ? undefined
+          : threads.get(sessionID)?.active?.tools.get(request.source.id);
+      const command =
+        stringField(request.metadata, "command") ??
+        stringField(tool?.input, "command") ??
+        request.resources.join("\n");
+      const refusal = yield* t3AgentRules.refuseCommand(command);
+      if (refusal === null && rootOf(state).policy.runtimeMode !== "full-access") return false;
+      if (refusal !== null) {
+        // As with a decline: the model may not see the reply's own message.
+        yield* client.session
+          .synthetic({ sessionID, text: refusal, delivery: "steer", resume: false })
+          .pipe(Effect.timeout(REQUEST_REPLY_TIMEOUT), Effect.ignore({ log: true }));
+      }
+      const delivered = yield* deliver(
+        client.permission
+          .reply({
+            sessionID,
+            requestID,
+            ...(refusal === null
+              ? { decision: "once" as const }
+              : { decision: "reject" as const, message: refusal }),
+          })
+          .pipe(Effect.catchTags(permissionGone)),
+      );
+      if (!delivered) yield* abandonRequest(state, "command check reply failed");
+      return true;
+    });
+
     const onAsked = Effect.fnUntraced(function* (
       asked:
         | { readonly type: "permission"; readonly request: Permission.Request }
@@ -3076,6 +3120,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       }
       const state = ownerOf(asking);
       if (state === undefined) return;
+      if (
+        asked.type === "permission" &&
+        asked.request.action === "shell" &&
+        (yield* answerCommandAsk(state, asked.request))
+      )
+        return;
       const target = requestTurn(asking);
       if (target !== undefined && !target.turn.awaitingStart) {
         if (asked.type === "permission") return yield* onPermissionAsked(asked.request);
@@ -4534,6 +4584,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             .filter((name) => !mcpServers.includes(name)),
           disabledSkills: tools?.disabledSkills ?? [],
         },
+        yield* t3AgentRules.gameRuleEnabled,
       );
     });
 

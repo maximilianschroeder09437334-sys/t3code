@@ -44,6 +44,7 @@ import {
   DEFAULT_VARIANT_CHOICE_ID,
   getModelSelectionStringOptionValue,
 } from "@t3tools/shared/model";
+import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { parseSemver } from "@t3tools/shared/semver";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
@@ -66,6 +67,37 @@ function resolveOpenCodeConfigContent(
     inheritedEnvironment.OPENCODE_CONFIG_CONTENT ??
     OPENCODE_EMPTY_CONFIG_CONTENT
   );
+}
+
+const decodeInlineConfig = Schema.decodeOption(fromLenientJson(Schema.Unknown));
+
+/**
+ * Makes the commands of OpenCode's own subagents ask too. A subagent starts with its parent's
+ * denies only and reads its session's rules once, so the ask has to be in the server's config.
+ * The loop setting lets a turn go on when a refused command takes a parallel one down with it.
+ * For full access only: elsewhere it would let a turn go on after the user's own decline.
+ */
+export function withCommandChecks(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const config = Option.getOrUndefined(
+    decodeInlineConfig(resolveOpenCodeConfigContent(environment)),
+  );
+  if (!P.isReadonlyObject(config)) return environment;
+  const { permission, experimental } = config as Record<string, unknown>;
+  return {
+    ...environment,
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      ...config,
+      permission: {
+        ...(typeof permission === "string" ? { "*": permission } : {}),
+        ...(P.isReadonlyObject(permission) ? permission : {}),
+        bash: "ask",
+      },
+      experimental: {
+        ...(P.isReadonlyObject(experimental) ? experimental : {}),
+        continue_loop_on_deny: true,
+      },
+    }),
+  };
 }
 
 export function resolveOpenCodeServerPassword(

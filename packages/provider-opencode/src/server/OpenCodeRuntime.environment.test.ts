@@ -9,6 +9,32 @@ import * as Path from "effect/Path";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 
+describe("withCommandChecks", () => {
+  const checked = (config: string) =>
+    OpenCodeRuntime.withCommandChecks({ KEPT: "1", OPENCODE_CONFIG_CONTENT: config });
+
+  it("asks for commands and keeps the rest of the inline config", () => {
+    expect(
+      JSON.parse(
+        checked(
+          '{"model":"a/b","permission":{"edit":"deny","bash":"allow"},"experimental":{"openTelemetry":true}}',
+        ).OPENCODE_CONFIG_CONTENT!,
+      ),
+    ).toEqual({
+      model: "a/b",
+      permission: { edit: "deny", bash: "ask" },
+      experimental: { openTelemetry: true, continue_loop_on_deny: true },
+    });
+    expect(JSON.parse(checked('{"permission":"allow"}').OPENCODE_CONFIG_CONTENT!)).toMatchObject({
+      permission: { "*": "allow", bash: "ask" },
+    });
+  });
+
+  it("leaves an unreadable inline config alone", () => {
+    expect(checked("{nope")).toEqual({ KEPT: "1", OPENCODE_CONFIG_CONTENT: "{nope" });
+  });
+});
+
 describe("resolveOpenCodeServerPassword", () => {
   it("does not send an inherited local password to an external server", () => {
     expect(
