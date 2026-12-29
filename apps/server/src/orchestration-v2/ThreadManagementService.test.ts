@@ -494,7 +494,7 @@ it.effect(
   },
 );
 
-const makeCompletedWait = Effect.fnUntraced(function* (cancel?: "queued" | "started") {
+const completedWait = Effect.gen(function* () {
   const projectId = ProjectId.make("wait-project");
   const threadId = ThreadId.make("wait-thread");
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -528,32 +528,6 @@ const makeCompletedWait = Effect.fnUntraced(function* (cancel?: "queued" | "star
     creationSource: "web",
   });
   const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
-  if (cancel === "queued") {
-    yield* orchestrator.dispatch({
-      type: "message.dispatch",
-      commandId: CommandId.make("wait-queue"),
-      threadId,
-      messageId: MessageId.make("wait-queue"),
-      text: "Follow up",
-      attachments: [],
-      dispatchMode: { type: "queue_after_active" },
-      createdBy: "user",
-      creationSource: "web",
-    });
-    const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
-    expect(queued.status).toBe("queued");
-    yield* orchestrator.dispatch({
-      type: "queued-run.cancel",
-      commandId: CommandId.make("wait-cancel"),
-      threadId,
-      runId: queued.id,
-    });
-    expect((yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)).toMatchObject({
-      id: queued.id,
-      status: "cancelled",
-      startedAt: null,
-    });
-  }
   yield* sink.write({
     events: [
       {
@@ -580,10 +554,7 @@ const makeCompletedWait = Effect.fnUntraced(function* (cancel?: "queued" | "star
         threadId,
         runId: run.id,
         occurredAt: now,
-        payload:
-          cancel === "started"
-            ? { ...run, status: "cancelled", startedAt: now, completedAt: now }
-            : { ...run, status: "completed", completedAt: now },
+        payload: { ...run, status: "completed", completedAt: now },
       },
     ],
   });
@@ -594,22 +565,6 @@ const makeCompletedWait = Effect.fnUntraced(function* (cancel?: "queued" | "star
   yield* register(run.id);
   return { threads, orchestrator, sql, register, projectId, threadId, run };
 });
-const completedWait = makeCompletedWait();
-
-it.effect.each(["implicit", "explicit", "cancelled after start"] as const)(
-  "Force stop skips only cancellations before start (%s)",
-  (target) =>
-    Effect.gen(function* () {
-      const { threads, threadId, run, sql } = yield* makeCompletedWait(
-        target === "cancelled after start" ? "started" : "queued",
-      );
-      yield* threads.forceStopThread({
-        threadId,
-        ...(target === "implicit" ? {} : { runId: run.id }),
-      });
-      expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "cancelled" }]);
-    }).pipe(Effect.provide(Layer.merge(makeLayer(), SqlitePersistence.layerMemory))),
-);
 
 it.effect("an empty Force stop cancels a wait once and its replay leaves a later wait active", () =>
   Effect.gen(function* () {

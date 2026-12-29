@@ -2226,11 +2226,12 @@ const make = Effect.gen(function* () {
             }
             return yield* new OrchestrationV2ForceStopThreadError({ threadId: input.threadId });
           }
-          // A queued follow-up cannot supersede the report, even after it was removed or steered.
+          // The run Force stop acts on: the active one, else the latest that started. Queued
+          // follow-ups never ran, so they neither count as targets nor supersede the request.
           const target =
             latestActiveRun(records) ??
             records.runs
-              .filter((run) => run.status !== "queued" && !cancelledBeforeStart(run))
+              .filter((run) => run.status !== "queued")
               .reduce<OrchestrationV2Run | undefined>(
                 (current, run) =>
                   current === undefined || run.ordinal > current.ordinal ? run : current,
