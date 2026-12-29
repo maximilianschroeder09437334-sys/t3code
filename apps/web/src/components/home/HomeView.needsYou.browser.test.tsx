@@ -1,9 +1,13 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import "../../index.css";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentThreadDetails } from "../../state/threads";
 import { makeThreadFixture } from "../../test-fixtures";
 import { HomeView } from "./HomeView";
 
@@ -423,6 +427,115 @@ it.each([
   await screenshotCard(header, `header-${name}.png`);
 
   if (PROOF_DIR) await page.screenshot({ path: `${PROOF_DIR}/home-cards-${name}.png` });
+});
+
+const approvalRequest = (
+  id: string,
+  detail: string,
+): PendingThreadRequests["approvals"][number] => ({
+  requestId: RuntimeRequestId.make(id),
+  requestKind: "command",
+  createdAt: "2026-11-27T11:00:00.000Z",
+  detail,
+  responseCapability: "live",
+});
+const questionRequest = (
+  id: string,
+  text: string,
+): PendingThreadRequests["userInputs"][number] => ({
+  requestId: RuntimeRequestId.make(id),
+  createdAt: "2026-11-27T11:00:00.000Z",
+  // Same question id in every request: a typed answer must not carry over.
+  questions: [
+    { id: "question", header: "Question", question: text, options: [], multiSelect: false },
+  ],
+  responseCapability: "live",
+  dismissible: false,
+});
+
+/** Home with one ask card whose open requests the test sets. */
+async function renderAskCard(initial: PendingThreadRequests) {
+  setup();
+  state.threads = state.threads.slice(0, 1);
+  await page.viewport(1280, 800);
+  const requests = Atom.make<PendingThreadRequests | null>(initial);
+  const spy = vi.spyOn(environmentThreadDetails, "pendingRequestsAtom").mockReturnValue(requests);
+  const screen = await render(
+    <AppAtomRegistryProvider>
+      <HomeView />
+    </AppAtomRegistryProvider>,
+  );
+  return {
+    screen,
+    setRequests: (next: PendingThreadRequests) => act(() => appAtomRegistry.set(requests, next)),
+    [Symbol.asyncDispose]: async () => {
+      await screen[Symbol.asyncDispose]();
+      spy.mockRestore();
+    },
+  };
+}
+
+it("shows the next approval once the first one is answered", async () => {
+  const first = approvalRequest("approval-1", "Run the first command");
+  const second = approvalRequest("approval-2", "Run the second command");
+  await using card = await renderAskCard({ approvals: [first, second], userInputs: [] });
+  const { screen } = card;
+
+  await screen.getByRole("button", { name: "Reject" }).click();
+  await screen.getByRole("textbox", { name: "Rejection reason (optional)" }).fill("too risky");
+  await screen.getByRole("button", { name: "Send rejection" }).click();
+  // Still first until the thread takes the answer.
+  await expect.element(screen.getByText("Sent to thread")).toBeVisible();
+
+  await card.setRequests({ approvals: [second], userInputs: [] });
+  await expect
+    .element(screen.getByRole("heading", { name: "Run the second command" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Sent to thread")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Rejection reason (optional)" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Approve" }).click();
+  await expect.element(screen.getByText("Sent to thread")).toBeVisible();
+
+  // The note stays when nothing is open any more.
+  await card.setRequests({ approvals: [], userInputs: [] });
+  await expect.element(screen.getByText("Sent to thread")).toBeVisible();
+});
+
+it("shows a question that follows an answered approval, without an earlier typed answer", async () => {
+  const approval = approvalRequest("approval-1", "Run the command");
+  const firstQuestion = questionRequest("question-1", "Which name?");
+  const secondQuestion = questionRequest("question-2", "Which colour?");
+  await using card = await renderAskCard({
+    approvals: [approval],
+    userInputs: [firstQuestion, secondQuestion],
+  });
+  const { screen } = card;
+
+  await screen.getByRole("button", { name: "Approve" }).click();
+  await expect.element(screen.getByText("Sent to thread")).toBeVisible();
+
+  await card.setRequests({ approvals: [], userInputs: [firstQuestion, secondQuestion] });
+  await expect.element(screen.getByText("Which name?")).toBeVisible();
+  await screen.getByRole("button", { name: "Other…" }).click();
+  const answer = screen.getByRole("textbox", { name: "Other answer for Which name?" });
+  await answer.fill("Ada");
+
+  // An approval that arrives meanwhile goes first; the half-typed answer survives it.
+  await card.setRequests({
+    approvals: [approvalRequest("approval-2", "Run another command")],
+    userInputs: [firstQuestion, secondQuestion],
+  });
+  await screen.getByRole("button", { name: "Approve" }).click();
+  await card.setRequests({ approvals: [], userInputs: [firstQuestion, secondQuestion] });
+  await expect.element(answer).toHaveValue("Ada");
+  await screen.getByRole("button", { name: "Send answer" }).click();
+  await expect.element(screen.getByText("Sent to thread")).toBeVisible();
+
+  await card.setRequests({ approvals: [], userInputs: [secondQuestion] });
+  await expect.element(screen.getByText("Which colour?")).toBeVisible();
+  await expect.element(screen.getByRole("textbox")).not.toBeInTheDocument();
 });
 
 // Last: Mark seen is stored in localStorage and would empty the feed for any later test.
