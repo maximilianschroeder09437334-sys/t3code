@@ -22,12 +22,22 @@ describe("withCommandChecks", () => {
       ),
     ).toEqual({
       model: "a/b",
-      permission: { edit: "deny", bash: "ask" },
+      permission: { edit: "deny", bash: { "*": "ask" } },
       experimental: { openTelemetry: true, continue_loop_on_deny: true },
     });
     expect(JSON.parse(checked('{"permission":"allow"}').OPENCODE_CONFIG_CONTENT!)).toMatchObject({
-      permission: { "*": "allow", bash: "ask" },
+      permission: { "*": "allow", bash: { "*": "ask" } },
     });
+  });
+
+  it.each([
+    ['{"bash":{"*":"allow","git *":"allow","rm *":"deny"}}', { "*": "ask", "rm *": "deny" }],
+    ['{"bash":"deny"}', "deny"],
+    ['"deny"', "deny"],
+  ])("keeps the user's own denies: %s", (permission, bash) => {
+    expect(
+      JSON.parse(checked(`{"permission":${permission}}`).OPENCODE_CONFIG_CONTENT!).permission.bash,
+    ).toEqual(bash);
   });
 
   it("leaves an unreadable inline config alone", () => {

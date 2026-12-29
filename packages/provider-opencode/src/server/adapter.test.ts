@@ -2,7 +2,7 @@
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import type { ToolPart } from "@opencode-ai/sdk/v2";
 import {
   CheckpointId,
@@ -2256,7 +2256,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       Effect.gen(function* () {
         const h = yield* open(async () => ok(true));
         assert.deepEqual(h.configs, [
-          { permission: { bash: "ask" }, experimental: { continue_loop_on_deny: true } },
+          { permission: { bash: { "*": "ask" } }, experimental: { continue_loop_on_deny: true } },
         ]);
         assert.deepEqual(h.created[0]?.at(-1), { permission: "bash", pattern: "*", action: "ask" });
         yield* h.thread.startTurn("hello");
@@ -2294,7 +2294,10 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         );
         const request = yield* h.harness.awaitRequest();
         assert.equal(request.nativeRequestRef?.nativeId, "light");
-        assert.deepEqual(h.replies, [refused("heavy")]);
+        // The answer goes out in the background, so the next request can be seen before it.
+        yield* Effect.promise(() =>
+          vi.waitFor(() => assert.deepEqual(h.replies, [refused("heavy")])),
+        );
       }).pipe(heldBack),
     );
 

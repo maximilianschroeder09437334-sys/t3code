@@ -71,6 +71,17 @@ function resolveOpenCodeConfigContent(
 
 const decodeInlineConfig = Schema.decodeOption(fromLenientJson(Schema.Unknown));
 
+/** Patterns, not a plain "ask", so the denies of the user's config files merge in and stay. */
+const askUnlessDenied = (bash: unknown) =>
+  bash === "deny"
+    ? bash
+    : {
+        "*": "ask",
+        ...(P.isReadonlyObject(bash)
+          ? Object.fromEntries(Object.entries(bash).filter(([, action]) => action === "deny"))
+          : {}),
+      };
+
 /**
  * Makes the commands of OpenCode's own subagents ask too. A subagent starts with its parent's
  * denies only and reads its session's rules once, so the ask has to be in the server's config.
@@ -83,14 +94,18 @@ export function withCommandChecks(environment: NodeJS.ProcessEnv): NodeJS.Proces
   );
   if (!P.isReadonlyObject(config)) return environment;
   const { permission, experimental } = config as Record<string, unknown>;
+  const rules = P.isReadonlyObject(permission)
+    ? (permission as Record<string, unknown>)
+    : typeof permission === "string"
+      ? { "*": permission }
+      : {};
   return {
     ...environment,
     OPENCODE_CONFIG_CONTENT: JSON.stringify({
       ...config,
       permission: {
-        ...(typeof permission === "string" ? { "*": permission } : {}),
-        ...(P.isReadonlyObject(permission) ? permission : {}),
-        bash: "ask",
+        ...rules,
+        bash: askUnlessDenied(rules.bash ?? rules["*"]),
       },
       experimental: {
         ...(P.isReadonlyObject(experimental) ? experimental : {}),
