@@ -5,6 +5,7 @@ export type HomeNotificationEvent = {
   readonly kind: "needs" | "done";
   readonly body: string;
   readonly runId: string;
+  readonly askKey?: string | null;
 };
 
 /** Recheck after the OS permission lookup in case quiet mode changed during the request. */
@@ -25,7 +26,9 @@ export function isNewHomeNotificationEntry(
   hasPreviousSnapshot: boolean,
 ): boolean {
   if (!hasPreviousSnapshot || next === null) return false;
-  if (next.kind === "needs") return previous?.kind !== "needs";
+  if (next.kind === "needs") {
+    return previous?.kind !== "needs" || (next.askKey != null && previous.askKey !== next.askKey);
+  }
   return previous?.kind !== "done" || previous.runId !== next.runId;
 }
 
@@ -48,6 +51,7 @@ export function classifyHomeThreadNotification(
   if (thread.homeNeedsYou || thread.homeDashboardSection === "needs") {
     return {
       kind: "needs",
+      askKey: thread.homeAskKey ?? null,
       body: thread.homeAskText ? workflowInlinePlain(thread.homeAskText) : "Needs you",
       runId,
     };
