@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -25,8 +26,11 @@ import * as Semaphore from "effect/Semaphore";
 import * as ServerConfig from "../config.ts";
 import * as HookScriptRunner from "./HookScriptRunner.ts";
 
-/** A busy computer can need more than the normal limit just to start the script's process. */
-const TURN_END_RETRY_TIMEOUT_MS = 20_000;
+/**
+ * A busy computer can need more than the normal limit just to start the script's process. All
+ * second tries of one turn end share this time, so many checks cannot hold a finished run for long.
+ */
+const TURN_END_RETRY_BUDGET_MS = 20_000;
 /** A symbol, so that no value returned by a script can pass as a skipped check. */
 const SKIPPED_CHECK = Symbol("skipped hook check");
 
@@ -332,6 +336,7 @@ const make = Effect.gen(function* () {
       let action: "install-staged-files" | undefined;
       let continueWork = false;
       const skippedChecks: Array<string> = [];
+      let retryMsLeft = TURN_END_RETRY_BUDGET_MS;
       let recovery: HookDecision["recovery"];
       for (const hook of hooks) {
         if (hook.status !== "active" || !hook.enabled || hook.event !== input.event) continue;
@@ -357,8 +362,21 @@ const make = Effect.gen(function* () {
         const isSlowStart = (error: HookScriptRunner.HookScriptRunnerError) =>
           input.event === "turn_end" && error.reason === "start-timed-out";
         const output = yield* scriptRunner.run(request).pipe(
-          Effect.catchIf(isSlowStart, () =>
-            scriptRunner.run({ ...request, timeoutMs: TURN_END_RETRY_TIMEOUT_MS }),
+          Effect.catchIf(
+            // With less than the normal limit left, a second try could cut off a script that did
+            // start, and that blocks the run.
+            (error) => isSlowStart(error) && retryMsLeft >= HookScriptRunner.HOOK_TIMEOUT_MS,
+            () =>
+              Effect.gen(function* () {
+                const startedAt = yield* Clock.currentTimeMillis;
+                return yield* scriptRunner.run({ ...request, timeoutMs: retryMsLeft }).pipe(
+                  Effect.ensuring(
+                    Effect.map(Clock.currentTimeMillis, (now) => {
+                      retryMsLeft -= Math.max(0, now - startedAt);
+                    }),
+                  ),
+                );
+              }),
           ),
           Effect.catchIf(isSlowStart, () => Effect.succeed(SKIPPED_CHECK)),
           Effect.orElseSucceed(() => null),

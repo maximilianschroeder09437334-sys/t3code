@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 const MAX_HOOK_SCRIPT_BYTES = 16 * 1024;
 const MAX_HOOK_INPUT_BYTES = 256 * 1024;
 const MAX_HOOK_OUTPUT_BYTES = 64 * 1024;
-const HOOK_TIMEOUT_MS = 5_000;
+export const HOOK_TIMEOUT_MS = 5_000;
 /** How long a stopped script's last output may take to arrive before the cause counts as unknown. */
 const STOPPED_OUTPUT_GRACE_MS = 5_000;
 const START_SIGNAL = "__T3_HOOK_STARTED__\n";

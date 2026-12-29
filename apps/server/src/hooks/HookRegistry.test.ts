@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ProjectId } from "@t3tools/contracts";
 import * as ServerConfig from "../config.ts";
@@ -558,18 +559,21 @@ describe("slow hook starts", () => {
       HookScriptRunner.HookScriptRunnerError["reason"] | Record<string, string | boolean>
     >,
     hookCount = 1,
+    elapsedMs: ReadonlyArray<number> = [],
   ) {
     const calls: Array<RunInput> = [];
     const runner = Layer.succeed(
       HookScriptRunner.HookScriptRunner,
       HookScriptRunner.HookScriptRunner.of({
         run: (input) =>
-          Effect.suspend(() => {
+          Effect.gen(function* () {
             const outcome = outcomes[calls.length] ?? { decision: "allow" };
+            const elapsed = elapsedMs[calls.length] ?? 0;
             calls.push(input);
+            yield* TestClock.adjust(elapsed);
             return typeof outcome === "string"
-              ? Effect.fail(new HookScriptRunner.HookScriptRunnerError({ reason: outcome }))
-              : Effect.succeed(outcome);
+              ? yield* new HookScriptRunner.HookScriptRunnerError({ reason: outcome })
+              : outcome;
           }),
       }),
     );
@@ -678,6 +682,51 @@ describe("slow hook starts", () => {
       );
       expect(result.allowed).toBe(false);
       expect(result.messages.at(-1)).toBe("Stop.");
+    }),
+  );
+
+  it.effect("shares one second-try limit between all checks of a turn end", () =>
+    Effect.gen(function* () {
+      const { result, calls } = yield* setup(
+        "turn_end",
+        ["start-timed-out", "start-timed-out", "start-timed-out", "start-timed-out"],
+        3,
+        [5_000, 20_000, 5_000, 5_000],
+      );
+      expect(calls.map((call) => call.timeoutMs)).toEqual([
+        undefined,
+        20_000,
+        undefined,
+        undefined,
+      ]);
+      expect(result.allowed).toBe(true);
+      expect(result.skippedChecks).toEqual([
+        "Report format 1",
+        "Report format 2",
+        "Report format 3",
+      ]);
+    }),
+  );
+
+  it.effect("gives a later check only the time an earlier second try left", () =>
+    Effect.gen(function* () {
+      const allow = { decision: "allow" };
+      const { result, calls } = yield* setup(
+        "turn_end",
+        ["start-timed-out", allow, "start-timed-out", allow, "start-timed-out"],
+        3,
+        [5_000, 3_000, 5_000, 13_000, 5_000],
+      );
+      // The last check finds 4 s left. That is less than the normal limit, so it could cut off a
+      // healthy script that did start and would then block the run.
+      expect(calls.map((call) => call.timeoutMs)).toEqual([
+        undefined,
+        20_000,
+        undefined,
+        17_000,
+        undefined,
+      ]);
+      expect(result.skippedChecks).toEqual(["Report format 3"]);
     }),
   );
 
