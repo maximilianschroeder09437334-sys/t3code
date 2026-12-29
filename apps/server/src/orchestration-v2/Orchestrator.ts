@@ -310,6 +310,7 @@ import {
   ThreadForkServiceV2,
 } from "./ThreadForkService.ts";
 import { canShareGroup, newGroupFor } from "./threadGroups.ts";
+import { childNeedsStop } from "./ChildStop.ts";
 import { deletionCascadeIds, planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { latestNativeContextUsage } from "@t3tools/provider-core/server/handoffBudget";
@@ -21468,6 +21469,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (stopOnly) {
             const owner = currentOwnerThreadId(projection.thread);
             if (owner === undefined || !stopping.has(owner)) return { events: [], effects: [] };
+            // Active runs (including pending requests) need the immediate cancellation
+            // below. Between turns, use normal Stop to disarm work that can wake the child.
+            if (!projection.runs.some((run) => isActiveRun(run) || run.status === "queued")) {
+              const background = yield* projectionStore
+                .getThreadRecords(deletion.threadId, ["providerThreads", "turnItems"], {
+                  turnItemTypes: ["command_execution", "dynamic_tool", "subagent", "link_request"],
+                  turnItemStatuses: ["pending", "running", "waiting"],
+                })
+                .pipe(mapDispatchError(command));
+              if (!childNeedsStop({ ...projection, ...background }))
+                return { events: [], effects: [] };
+              const stopEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+              const stopEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
+              yield* dispatchThreadStop(
+                {
+                  type: "thread.stop",
+                  commandId: deletion.commandId,
+                  threadId: deletion.threadId,
+                  reason: "Subagent owner stopped or deleted.",
+                  // The locked deletion walk already visits the children in owner order.
+                  stopDelegatedTasks: false,
+                },
+                stopEvents,
+                stopEffects,
+              );
+              return { events: yield* Ref.get(stopEvents), effects: yield* Ref.get(stopEffects) };
+            }
           }
           return yield* mapDispatchError(command)(
             planThreadDeletion({
@@ -21532,6 +21560,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             threadIds: [...stopping],
             effectTypes: [
               "provider-runtime.continue",
+              "hook.continue",
               "thread-title.generate",
               "provider-turn.start",
               "provider-turn.restart",
