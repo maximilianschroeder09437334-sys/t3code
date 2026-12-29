@@ -32,6 +32,7 @@ import {
   deriveMessagesTimelineRows,
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
+  timelineRowIndexForItem,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryIsVisibleInGroup,
@@ -4072,13 +4073,25 @@ describe("live subagents after their parent turn settles", () => {
     },
   );
 
-  it("keeps a launch batch visible while any member is still running", () => {
-    const rows = rowsFor([child("done", 3, "completed"), child("live", 4, "running")]);
-    expect(rows.map((row) => row.id)).toEqual(["user", `turn-fold:${runId}`, "done", "assistant"]);
-    expect(rows.find((row) => row.id === "done")).toMatchObject({
-      subagents: [{ item: { id: "done" } }, { item: { id: "live" } }],
-    });
-  });
+  it.each(["app_owned", "provider_native"] as const)(
+    "keeps a launch batch visible while any %s member is still running",
+    (origin) => {
+      const rows = rowsFor([
+        child("done", 3, "completed", origin),
+        child("live", 4, "running", origin),
+      ]);
+      expect(rows.map((row) => row.id)).toEqual([
+        "user",
+        `turn-fold:${runId}`,
+        "done",
+        "assistant",
+      ]);
+      expect(rows.find((row) => row.id === "done")).toMatchObject({
+        subagents: [{ item: { id: "done" } }, { item: { id: "live" } }],
+      });
+      expect(timelineRowIndexForItem(rows, "live")).toBe(2);
+    },
+  );
 });
 
 it("keeps compacted reasoning entries visible in work groups when textOmitted is set", () => {
