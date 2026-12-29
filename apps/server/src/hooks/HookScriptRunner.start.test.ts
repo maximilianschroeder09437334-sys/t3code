@@ -42,6 +42,22 @@ const begin = Effect.fn("begin")(function* (waitForStart: boolean) {
 });
 
 describe("a script that is given time to start", () => {
+  it.effect("rejects duplicate and malformed wrapper replies even with a printed allow", () =>
+    Effect.gen(function* () {
+      for (const answers of [
+        ['{"decision":"block"}', '{"decision":"allow"}'],
+        [true],
+        ["true false"],
+      ]) {
+        const { process, reason } = yield* begin(true);
+        process.print(START_LINE + hookResult({ decision: "allow" }));
+        for (const answer of answers) process.emit("message", answer);
+        process.exit();
+        expect(yield* reason).toBe("invalid-input");
+      }
+    }),
+  );
+
   it.effect("accepts the result of a script that starts after 59 seconds", () =>
     Effect.gen(function* () {
       const { fiber, process, pass } = yield* begin(true);
@@ -49,7 +65,7 @@ describe("a script that is given time to start", () => {
       process.print(START_LINE);
       yield* settle;
       yield* pass("4 seconds");
-      process.print(hookResult({ decision: "allow" }));
+      process.reply({ decision: "allow" });
       process.exit();
       expect(yield* Fiber.join(fiber)).toEqual({ decision: "allow" });
     }),
@@ -86,7 +102,8 @@ describe("a script that is given time to start", () => {
       const split = yield* begin(true);
       split.process.print(START_LINE.slice(0, 7));
       yield* settle;
-      split.process.print(START_LINE.slice(7) + hookResult("split"));
+      split.process.print(START_LINE.slice(7));
+      split.process.reply("split");
       split.process.exit();
       expect(yield* Fiber.join(split.fiber)).toBe("split");
     }),

@@ -34,7 +34,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import {
   type FakeHookProcess,
-  hookResult,
   makeFakeHookProcesses,
   settle,
   START_LINE,
@@ -312,7 +311,8 @@ const whileCheckWaits = Effect.fn("whileCheckWaits")(function* <A, E, R>(
       process,
       decide: (decision) =>
         Effect.sync(() => {
-          process.print(START_LINE + hookResult(decision));
+          process.print(START_LINE);
+          process.reply(decision);
           process.exit();
         }),
       stop: orchestrator
