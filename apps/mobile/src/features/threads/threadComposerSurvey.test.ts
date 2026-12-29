@@ -6,7 +6,13 @@ function tap(input: { readonly flushed: boolean; readonly pastePending?: boolean
   const steps: string[] = [];
   const onAction = vi.fn(() => void steps.push("action"));
   return runSurveyAction({
-    survey: { actionLabel: "Submit", actionEnabled: true, onAction, onPrevious: null },
+    survey: {
+      allowsNote: true,
+      actionLabel: "Submit",
+      actionEnabled: true,
+      onAction,
+      onPrevious: null,
+    },
     flush: async () => {
       steps.push("flush");
       return input.flushed;
@@ -32,7 +38,13 @@ it("flushes Previous without sending and stays put if the editor is busy", async
   const onPrevious = vi.fn();
   const goBack = (flushed: boolean) =>
     runSurveyAction({
-      survey: { actionLabel: "Next", actionEnabled: false, onAction, onPrevious },
+      survey: {
+        allowsNote: false,
+        actionLabel: "Next",
+        actionEnabled: false,
+        onAction,
+        onPrevious,
+      },
       previous: true,
       flush: async () => flushed,
       isBlocked: () => false,

@@ -67,6 +67,7 @@ const reactTests = [
   "src/native/useRetryingImageSource.test.tsx",
   "src/state/queries.debounce.test.tsx",
   "src/state/use-vcs-action-state.test.tsx",
+  "src/state/user-input-draft-sync.test.ts",
   "src/features/terminal/useTerminalExitNavigation.test.tsx",
   "src/features/threads/use-composer-command-menu.select.test.tsx",
   "src/features/threads/ThreadScreenHost.test.tsx",

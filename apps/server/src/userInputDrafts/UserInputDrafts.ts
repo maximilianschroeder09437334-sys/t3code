@@ -1,8 +1,9 @@
-import type {
-  UserInputDraft,
-  UserInputDraftClearInput,
-  UserInputDraftSetInput,
-  UserInputDraftsSnapshot,
+import {
+  type UserInputDraft,
+  type UserInputDraftClearInput,
+  type UserInputDraftSetInput,
+  type UserInputDraftsSnapshot,
+  WAITING_SURVEY_ID_SUFFIX,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -81,12 +82,39 @@ function clearUserInputDraft(
   return remaining.length === drafts.length ? drafts : remaining;
 }
 
+/** Puts a request's answers under another id. Per question the newest one stays. */
+function moveUserInputDraft(
+  drafts: ReadonlyArray<UserInputDraft>,
+  input: UserInputDraftClearInput,
+  requestId: string,
+): ReadonlyArray<UserInputDraft> {
+  const from = drafts.find((draft) => matchesRequest(draft, input));
+  if (!from) return drafts;
+  const target = { threadId: input.threadId, requestId };
+  const to = drafts.find((draft) => matchesRequest(draft, target));
+  const questions = { ...to?.questions };
+  for (const [questionId, entry] of Object.entries(from.questions)) {
+    const existing = questions[questionId];
+    if (!existing || entry.updatedAt > existing.updatedAt) questions[questionId] = entry;
+  }
+  return [
+    ...drafts.filter((draft) => draft !== from && draft !== to),
+    {
+      ...target,
+      updatedAt: to && to.updatedAt > from.updatedAt ? to.updatedAt : from.updatedAt,
+      questions,
+    },
+  ];
+}
+
 export class UserInputDrafts extends Context.Service<
   UserInputDrafts,
   {
     readonly set: (input: UserInputDraftSetInput) => Effect.Effect<void>;
     /** Idempotent: every client that sees a request resolve clears it. */
     readonly clear: (input: UserInputDraftClearInput) => Effect.Effect<void>;
+    /** Hands a request's drafts to the request that replaces it. */
+    readonly move: (input: UserInputDraftClearInput, requestId: string) => Effect.Effect<void>;
     /** The current drafts first, then the full set after each change. */
     readonly changes: Stream.Stream<UserInputDraftsSnapshot>;
   }
@@ -116,6 +144,9 @@ const make = Effect.gen(function* () {
     clear: Effect.fn("UserInputDrafts.clear")(function* (input) {
       yield* update((drafts) => clearUserInputDraft(drafts, input));
     }),
+    move: Effect.fn("UserInputDrafts.move")(function* (input, requestId) {
+      yield* update((drafts) => moveUserInputDraft(drafts, input, requestId));
+    }),
     // An unchanged clear keeps the same snapshot, so subscribers are not woken for it. Expired
     // drafts are dropped before a new subscriber gets its first snapshot.
     changes: Stream.unwrap(
@@ -128,6 +159,26 @@ export const layer = Layer.effect(UserInputDrafts, make);
 
 export type PendingRequestReader = Pick<Orchestrator.OrchestratorV2["Service"], "getThreadRecords">;
 
+const readPendingRequestIds = (
+  threads: PendingRequestReader,
+  threadId: UserInputDraftClearInput["threadId"],
+): Effect.Effect<ReadonlyArray<string>, Orchestrator.OrchestratorV2Error> =>
+  threads
+    .getThreadRecords(threadId, ["runtimeRequests"], { runtimeRequestStatuses: ["pending"] })
+    .pipe(Effect.map(({ runtimeRequests }) => runtimeRequests.map((request) => request.id)));
+
+/** Drops an ended request's draft, or moves it when the survey stays open as its waiting copy. */
+const endDraft = Effect.fn("UserInputDrafts.endDraft")(function* (
+  input: UserInputDraftClearInput,
+  pendingRequestIds: ReadonlyArray<string>,
+) {
+  const drafts = yield* UserInputDrafts;
+  const waitingId = `${input.requestId}${WAITING_SURVEY_ID_SUFFIX}`;
+  yield* pendingRequestIds.includes(waitingId)
+    ? drafts.move(input, waitingId)
+    : drafts.clear(input);
+});
+
 /**
  * A client's clear. Clients up to .64 also ask for requests they have not heard of yet, so a
  * request that still waits, or cannot be read, keeps its draft.
@@ -136,21 +187,15 @@ export const clearFromClient = Effect.fn("UserInputDrafts.clearFromClient")(func
   threads: PendingRequestReader,
   input: UserInputDraftClearInput,
 ) {
-  const drafts = yield* UserInputDrafts;
-  const keep = yield* threads
-    .getThreadRecords(input.threadId, ["runtimeRequests"], { runtimeRequestStatuses: ["pending"] })
-    .pipe(
-      Effect.map(({ runtimeRequests }) =>
-        runtimeRequests.some((request) => request.id === input.requestId),
+  const pending = yield* readPendingRequestIds(threads, input.threadId).pipe(
+    Effect.catch((cause) =>
+      Effect.as(
+        Effect.logDebug("keeping a survey draft, its request is unreadable", { cause }),
+        null,
       ),
-      Effect.catch((cause) =>
-        Effect.as(
-          Effect.logDebug("keeping a survey draft, its request is unreadable", { cause }),
-          true,
-        ),
-      ),
-    );
-  if (!keep) yield* drafts.clear(input);
+    ),
+  );
+  if (pending !== null && !pending.includes(input.requestId)) yield* endDraft(input, pending);
 });
 
 /**
@@ -158,14 +203,23 @@ export const clearFromClient = Effect.fn("UserInputDrafts.clearFromClient")(func
  * cancelled when its turn ends), so it does not wait on a client to clear it.
  */
 export const clearResolvedDrafts = Effect.gen(function* () {
-  const drafts = yield* UserInputDrafts;
   const engine = yield* Orchestrator.OrchestratorV2;
   yield* forkParked(
     Stream.runForEach(engine.streamDomainEvents, (event) =>
       event.type === "runtime-request.updated" &&
       event.payload.kind === "user_input" &&
       event.payload.status !== "pending"
-        ? drafts.clear({ threadId: event.threadId, requestId: event.payload.id })
+        ? readPendingRequestIds(engine, event.threadId).pipe(
+            Effect.catch((cause) =>
+              Effect.as(
+                Effect.logDebug("dropping a survey draft, its thread is unreadable", { cause }),
+                [],
+              ),
+            ),
+            Effect.flatMap((pending) =>
+              endDraft({ threadId: event.threadId, requestId: event.payload.id }, pending),
+            ),
+          )
         : Effect.void,
     ).pipe(
       Effect.catchCause((cause) =>
