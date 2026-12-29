@@ -489,7 +489,11 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
     }
   });
   const stopRoute = router.subscribe("onResolved", ({ fromLocation, toLocation }) => {
-    if (toLocation.pathname === "/pull-requests" && fromLocation?.pathname !== "/pull-requests")
+    if (
+      fromLocation &&
+      toLocation.pathname === "/pull-requests" &&
+      fromLocation.pathname !== "/pull-requests"
+    )
       requestWorkspaceFocus({ area: "pull-requests" });
   });
   return () => {
