@@ -8,6 +8,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import {
   CommandId,
+  displayParentThreadId,
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
   type RunId,
@@ -260,24 +261,23 @@ export const isSnoozed = ProjectionStore.isSnoozed;
 /**
  * Another open thread in the worktree may still need what a settle script tears down, so only the
  * last one to leave runs it. Children that leave cleanup to a parent there, archived or not, don't
- * hold it back.
+ * hold it back. A moved child counts under its owner: its creator may settle while it still works.
  */
 export function worktreeUsedByOtherThread(
   threadId: ThreadId,
   worktree: {
     readonly threads: ReadonlyArray<
-      Pick<OrchestrationV2ThreadShell, "id" | "settledOverride" | "lineage">
+      Pick<OrchestrationV2ThreadShell, "id" | "settledOverride" | "lineage" | "ownerThreadId">
     >;
     readonly archivedThreads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>;
   },
 ): boolean {
   const ids = new Set([...worktree.threads, ...worktree.archivedThreads].map(({ id }) => id));
-  return worktree.threads.some(
-    (other) =>
-      other.id !== threadId &&
-      other.settledOverride !== "settled" &&
-      (other.lineage.parentThreadId === null || !ids.has(other.lineage.parentThreadId)),
-  );
+  return worktree.threads.some((other) => {
+    if (other.id === threadId || other.settledOverride === "settled") return false;
+    const parentThreadId = displayParentThreadId(other);
+    return parentThreadId === null || !ids.has(parentThreadId);
+  });
 }
 
 export function resolveAutoSettlementAt(input: {
@@ -1122,8 +1122,13 @@ export const make = Effect.gen(function* () {
       if (settleActions.get(threadId)?.at === settledAtMs) return;
       // The parent's worktree belongs to the parent; shared-worktree children
       // (subagents, forks, side chats) skip duplicate cleanup there.
-      if (thread.lineage.parentThreadId !== null) {
-        const parent = yield* projections.getThread(thread.lineage.parentThreadId).pipe(
+      // A moved child can share it with its creator or its owner.
+      for (const parentThreadId of new Set([
+        thread.lineage.parentThreadId,
+        displayParentThreadId(thread),
+      ])) {
+        if (parentThreadId === null) continue;
+        const parent = yield* projections.getThread(parentThreadId).pipe(
           Effect.catchTags({
             ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
           }),

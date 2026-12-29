@@ -13894,10 +13894,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
         0
       )`;
+      // After a takeover the owner holds the result; the creating thread is usually settled by then.
       const subagentParentOpen = sql`json_extract(t.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
         AND EXISTS (
           SELECT 1 FROM orchestration_v2_projection_threads parent
-          WHERE parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
+          WHERE parent.thread_id = COALESCE(
+              json_extract(t.payload_json, '$.ownership.ownerThreadId'),
+              json_extract(t.payload_json, '$.lineage.parentThreadId')
+            )
             AND parent.deleted_at IS NULL
             AND json_extract(parent.payload_json, '$.archivedAt') IS NULL
             AND json_extract(parent.payload_json, '$.settledOverride') IS NOT 'settled'

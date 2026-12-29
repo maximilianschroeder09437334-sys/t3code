@@ -581,6 +581,45 @@ it.effect("sql: a finished subagent waits for its active parent to hold the resu
   }).pipe(Effect.provide(layerSql)),
 );
 
+it.effect("sql: a moved subagent waits for its open owner, not its settled creator", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const creator = yield* createThread("moved-creator", {
+      settledOverride: "settled",
+      settledAt: old,
+    });
+    const owner = yield* createThread("moved-owner");
+    const child = yield* createThread("moved-child", {
+      lineage: { parentThreadId: creator, relationshipToParent: "subagent", rootThreadId: creator },
+      ownership: {
+        ownerThreadId: owner,
+        transferId: "transfer:moved",
+        anchorTaskId: NodeId.make("node:moved-anchor"),
+        at: old,
+      },
+    });
+    const parentOpen = store
+      .getSettlementCandidates(undefined, true)
+      .pipe(Effect.map((rows) => rows.find((row) => row.id === child)?.subagentParentOpen));
+    const ids = store
+      .getSettlementCandidates()
+      .pipe(Effect.map((rows) => rows.map((row) => row.id)));
+    assert.equal(yield* parentOpen, true);
+    assert.deepEqual(yield* ids, [owner]);
+
+    const ownerThread = yield* store.getThread(owner);
+    yield* store.apply({
+      id: EventId.make("event:settlement:moved-owner:settled"),
+      type: "thread.settled",
+      threadId: owner,
+      occurredAt: now,
+      payload: { ...ownerThread, settledOverride: "settled", settledAt: now, updatedAt: now },
+    });
+    assert.equal(yield* parentOpen, false);
+    assert.deepEqual(yield* ids, [child]);
+  }).pipe(Effect.provide(layerSql)),
+);
+
 it.effect("sql: a native subagent that went idle after reporting back can settle", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

@@ -628,4 +628,19 @@ describe("worktreeUsedByOtherThread", () => {
     const archivedParent = sibling("archived-parent", { archivedAt: at(-1) });
     expect(used([childOf(archivedParent.id)], [archivedParent])).toBe(false);
   });
+
+  it("waits for a moved child whose current owner works elsewhere", () => {
+    const creator = ThreadId.make("thread-1");
+    const owner = shell({ id: ThreadId.make("owner") });
+    const child = shell({
+      id: ThreadId.make("child"),
+      ownerThreadId: owner.id,
+      lineage: { rootThreadId: creator, parentThreadId: creator, relationshipToParent: "subagent" },
+    });
+    const used = (threads: ReadonlyArray<SettlementShell>) =>
+      ThreadSettlementService.worktreeUsedByOtherThread(creator, { threads, archivedThreads: [] });
+
+    expect(used([shell(), child])).toBe(true);
+    expect(used([shell(), child, { ...owner, settledOverride: "settled" }])).toBe(false);
+  });
 });
