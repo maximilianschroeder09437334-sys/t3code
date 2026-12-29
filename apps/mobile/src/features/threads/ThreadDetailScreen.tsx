@@ -2147,7 +2147,11 @@ function ThreadDetailBody(
                           hidden={survey.surveyHidden}
                           responding={survey.responding}
                           bodyHeightStyle={surveyBodyHeightStyle}
-                          onHiddenChange={survey.setHidden}
+                          onHiddenChange={async (hidden) => {
+                            const editor = composerEditorRef.current;
+                            if (hidden && editor && !(await editor.flushPendingInput())) return;
+                            survey.setHidden(hidden);
+                          }}
                           onSelectOption={props.onSelectUserInputOption}
                           flushAndCheckEmpty={async () => {
                             const key = survey.questionDraftKey;

@@ -143,6 +143,17 @@ it("shows a survey hint while open and none once the survey is hidden", () => {
   expect(current().placeholder).toBeNull();
 });
 
+it("keeps the editor's last letters when hiding the question before the next render", () => {
+  const { survey: current, onChangeCustomAnswer } = mount(["q1"], { q1: "Ada" });
+  const open = current();
+  act(() => {
+    open.onChangeDraftText("Ada Lovelace");
+    open.setHidden(true);
+  });
+  expect(current().surveyOpen).toBe(false);
+  expect(onChangeCustomAnswer).toHaveBeenLastCalledWith("request-1", "q1", "Ada Lovelace");
+});
+
 it("submits the text the editor handed over with the tap", () => {
   const { survey: current, onChangeCustomAnswer, onSubmit } = mount(["q1"], { q1: "Ada" });
   // The tap keeps the survey of the render it happened in.

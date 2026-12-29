@@ -85,9 +85,6 @@ export function usePendingUserInputSurvey(input: {
       : null;
   const open = questionDraftKey !== null;
 
-  const setHidden = (hidden: boolean) => {
-    if (ui !== null) setUiState({ ...ui, hidden });
-  };
   const moveTo = (questionIndex: number) => {
     if (ui !== null) setUiState({ ...ui, questionIndex });
   };
@@ -148,6 +145,10 @@ export function usePendingUserInputSurvey(input: {
         attachmentsBlocked: draft?.attachmentsBlocked ?? false,
       },
     };
+  };
+  const setHidden = (hidden: boolean) => {
+    if (ui === null || (hidden && takeOverDraftText() === null)) return;
+    setUiState({ ...ui, hidden });
   };
   const previous = () => {
     if (takeOverDraftText() !== null) moveTo(Math.max(0, progress.questionIndex - 1));
