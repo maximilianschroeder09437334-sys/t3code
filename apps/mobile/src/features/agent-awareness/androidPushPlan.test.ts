@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { planAndroidPush } from "./androidPushPlan";
+import { directPushReady, planAndroidPush } from "./androidPushPlan";
+
+it("keeps local alerts with servers that only send the old recipient field", () => {
+  expect(directPushReady({ pushConfigured: true })).toBe(false);
+  expect(directPushReady({ pushConfigured: false, sendsUserHash: true })).toBe(false);
+  expect(directPushReady({ pushConfigured: true, sendsUserHash: true })).toBe(true);
+});
 
 const base = {
   connected: ["a", "b"],

@@ -12,7 +12,7 @@ import {
   configureAndroidAgentNotifications,
   supportsAndroidAgentNotifications,
 } from "./androidNotifications";
-import { directAndroidRegistration, planAndroidPush } from "./androidPushPlan";
+import { directAndroidRegistration, directPushReady, planAndroidPush } from "./androidPushPlan";
 import { notifyOnCompletionAtom } from "./notifyOnCompletion";
 import {
   currentAgentAwarenessUserId,
@@ -122,8 +122,11 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
             );
             if (result._tag === "Success") {
               registered.set(environmentId, signature);
-              if (result.value.pushConfigured === true) configuredServers.add(environmentId);
+              if (directPushReady(result.value)) configuredServers.add(environmentId);
               else configuredServers.delete(environmentId);
+            } else {
+              registered.delete(environmentId);
+              configuredServers.delete(environmentId);
             }
           }),
         );

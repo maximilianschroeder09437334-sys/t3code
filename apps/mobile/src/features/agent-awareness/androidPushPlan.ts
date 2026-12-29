@@ -1,3 +1,11 @@
+// Older servers can have FCM configured but send only user_id, which Android drops.
+export function directPushReady(registration: {
+  readonly pushConfigured?: boolean | undefined;
+  readonly sendsUserHash?: boolean | undefined;
+}): boolean {
+  return registration.pushConfigured === true && registration.sendsUserHash === true;
+}
+
 export function directAndroidRegistration(
   deviceId: string,
   userId: string,

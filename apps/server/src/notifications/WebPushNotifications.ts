@@ -83,7 +83,10 @@ export class WebPushNotifications extends Context.Service<
     readonly registerAndroid: (
       sessionId: AuthSessionId,
       registration: AndroidPushRegistration,
-    ) => Effect.Effect<{ readonly id: string; readonly pushConfigured: boolean }, WebPushError>;
+    ) => Effect.Effect<
+      { readonly id: string; readonly pushConfigured: boolean; readonly sendsUserHash: boolean },
+      WebPushError
+    >;
     // Stops direct pushes to a device that is reached another way (T3 Connect) instead.
     readonly unregisterAndroid: (
       sessionId: AuthSessionId,
@@ -208,7 +211,7 @@ const make = Effect.gen(function* () {
     // "events since registration" window, so a re-registration cannot drop a pending push.
     yield* sql`INSERT INTO web_push_subscriptions (id, session_id, subscription_json, label, created_at) VALUES (${id}, ${sessionId}, ${encoded}, ${registration.label ?? "Android device"}, ${now}) ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, created_at = CASE WHEN web_push_subscriptions.subscription_json = excluded.subscription_json AND web_push_subscriptions.enabled = 1 THEN web_push_subscriptions.created_at ELSE excluded.created_at END, subscription_json = excluded.subscription_json, enabled = 1, label = excluded.label`;
     yield* seedThreadState(now);
-    return { id, pushConfigured: Option.isSome(yield* readFcmAccount()) };
+    return { id, pushConfigured: Option.isSome(yield* readFcmAccount()), sendsUserHash: true };
   }, Effect.mapError(storage));
   const unregisterAndroid: WebPushNotifications["Service"]["unregisterAndroid"] = Effect.fn(
     "WebPushNotifications.unregisterAndroid",
@@ -781,6 +784,9 @@ export function androidPushData(input: {
     t3_kind: "agent_activity",
     device_id: input.registration.deviceId,
     user_id: input.registration.userId,
+    user_hash: NodeCrypto.createHash("sha256")
+      .update(`${input.registration.userId}:${input.registration.deviceId}`)
+      .digest("hex"),
     updated_at: String(input.now),
     alert_id: digest(input.eventKey),
     alert_group: alertPath,

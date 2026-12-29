@@ -263,14 +263,24 @@ it.effect("delivers to a registered Android device only once an FCM credential e
       yield* service.deliverDue();
       expect(test.fcmSent).toHaveLength(0);
       test.setFcmAccount({ project_id: "p", client_email: "e@p.iam", private_key: "key" });
-      expect((yield* service.registerAndroid(sessionId, androidDevice)).pushConfigured).toBe(true);
+      expect(yield* service.registerAndroid(sessionId, androidDevice)).toMatchObject({
+        pushConfigured: true,
+        sendsUserHash: true,
+      });
       yield* service.deliverDue();
       expect(test.fcmSent).toHaveLength(1);
       expect(test.sent).toHaveLength(0);
       expect(test.fcmSent[0]).toMatchObject({
         token: "fcm-token",
         packageName: "com.example.t3",
-        data: { t3_kind: "agent_activity", device_id: "android-device", user_id: "self-hosted" },
+        data: {
+          t3_kind: "agent_activity",
+          device_id: "android-device",
+          user_id: "self-hosted",
+          user_hash: NodeCrypto.createHash("sha256")
+            .update("self-hosted:android-device")
+            .digest("hex"),
+        },
       });
       yield* TestClock.adjust("61 seconds");
       yield* service.test(sessionId, first.id);
@@ -440,6 +450,7 @@ it("shapes the Android push for the native receiver", () => {
     t3_kind: "agent_activity",
     device_id: "d",
     user_id: "u",
+    user_hash: NodeCrypto.createHash("sha256").update("u:d").digest("hex"),
     updated_at: "1234",
     alert_path: "/threads/env/thread",
     alert_title: "Done",
@@ -502,6 +513,62 @@ it.effect("pushes one server-derived Needs you entry with the ask and thread tar
       });
     }).pipe(Effect.provide(test.layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["question", "second", "approval", "guest", "handoff", "report"] as const)(
+  "direct Android delivery across a restart and card changes: %s",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const { thread } = test;
+      test.setFcmAccount({ project_id: "p", client_email: "e@p.iam", private_key: "key" });
+      const publish = Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.publishThread(threadId);
+        yield* service.deliverDue();
+      });
+      const stacked = kind === "second" || kind === "approval";
+      const runtime = kind !== "guest" && kind !== "report";
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.registerAndroid(sessionId, androidDevice);
+        yield* publish;
+        if (stacked) {
+          showRequest(test, "first", "user_input");
+          yield* publish;
+          thread.homeAskReadKey = thread.homeAskKey;
+        }
+        if (runtime) showRequest(test, kind, kind === "approval" ? "command" : "user_input");
+        else {
+          thread.homeAskKey = kind === "guest" ? "guest-1:abc" : "push-run:abc";
+          thread.homeAskText = kind;
+          thread.homeNeedsYou = true;
+        }
+        yield* publish;
+        if (runtime)
+          showRequest(test, `${kind}:waiting`, kind === "approval" ? "command" : "user_input");
+        thread.homeAskText = "Updated wording";
+        yield* publish;
+      }).pipe(Effect.provide(test.layer));
+      yield* Effect.gen(function* () {
+        yield* publish;
+        thread.snoozedAt = DateTime.makeUnsafe(1);
+        thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+        yield* publish;
+        thread.snoozedUntil = null;
+        thread.homeAskReadKey = null;
+        if (stacked) showRequest(test, "first", "user_input");
+        yield* publish;
+        expect(test.fcmSent).toHaveLength(stacked ? 2 : 1);
+        for (const push of test.fcmSent) {
+          expect(push.data.user_hash).toBe(
+            NodeCrypto.createHash("sha256").update("self-hosted:android-device").digest("hex"),
+          );
+        }
+      }).pipe(Effect.provide(test.makeLayer()));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
 function showRequest(test: ReturnType<typeof fixture>, id: string, kind: "command" | "user_input") {
