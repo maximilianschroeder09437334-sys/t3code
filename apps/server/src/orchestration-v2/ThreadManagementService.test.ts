@@ -583,6 +583,31 @@ it.effect("an empty Force stop cancels a wait once and its replay leaves a later
   }).pipe(Effect.provide(Layer.merge(makeLayer(), SqlitePersistence.layerMemory))),
 );
 
+it.effect("sendToThread passes the report ID to the automatic wait commit check", () =>
+  Effect.gen(function* () {
+    const { threads, sql, projectId, threadId, run } = yield* completedWait;
+    yield* sql`UPDATE home_auto_waits SET status = 'cancelled' WHERE report_run_id = ${run.id}`;
+    const error = yield* Effect.flip(
+      threads.sendToThread({
+        projectId,
+        threadId,
+        commandId: CommandId.make("wait-delivery"),
+        messageId: MessageId.make("wait-delivery"),
+        autoWaitReportRunId: run.id,
+        text: "Wake",
+        attachments: [],
+        mode: "queue",
+        createdBy: "system",
+        creationSource: "server",
+      }),
+    );
+    expect(error).toMatchObject({
+      _tag: "OrchestratorDispatchError",
+      cause: { cause: { cause: "Automatic wait is no longer active." } },
+    });
+  }).pipe(Effect.provide(Layer.merge(makeLayer(), SqlitePersistence.layerMemory))),
+);
+
 it.effect("forceStopThread refuses once a newer run has started without killing anything", () => {
   const projectId = ProjectId.make("project:thread-management:force-stop");
   const threadId = ThreadId.make("thread:thread-management:force-stop");

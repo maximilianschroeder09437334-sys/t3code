@@ -1347,6 +1347,37 @@ it.effect.each(["stopped", "retryable"] as const)(
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
+it.effect("passes the waiting report ID when its target is already done", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const reports: Array<RunId | undefined> = [];
+    const test = fixture(undefined, undefined, undefined, (input) =>
+      Effect.sync(() => {
+        reports.push(input.autoWaitReportRunId);
+      }),
+    );
+    Object.assign(test.thread, {
+      status: "completed",
+      activityRunStatus: null,
+      homeDashboardSection: "waiting",
+      homeFirstNextStep:
+        "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+    });
+    test.shells.set(targetThreadId, {
+      ...test.thread,
+      id: targetThreadId,
+      latestRunId: RunId.make("different-target-run"),
+      homeFirstNextStep: null,
+      homeDashboardSection: "done",
+    });
+    yield* Notifications.WebPushNotifications.use((service) =>
+      service.publishThread(threadId),
+    ).pipe(Effect.provide(test.layer));
+    expect(reports).toEqual([test.thread.latestRunId]);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 it.effect("persists one wait for a report and fires once when its target is done", () =>
   Effect.gen(function* () {
     yield* Migration;
