@@ -466,9 +466,10 @@ const make = Effect.gen(function* () {
     if (row && (targetShell === null || autoWaitTargetState(targetShell) !== null))
       yield* fireAutoWait(row, targetShell);
   });
-  const publishThread: WebPushNotifications["Service"]["publishThread"] = Effect.fn(
-    "WebPushNotifications.publishThread",
-  )(function* (threadId) {
+  const publishThread = Effect.fn("WebPushNotifications.publishThread")(function* (
+    threadId: ThreadId,
+    newGuestMessageId?: string,
+  ) {
     yield* processAutoWaits(threadId);
     const subscriptions = yield* sql<{
       readonly id: string;
@@ -532,6 +533,12 @@ const make = Effect.gen(function* () {
     const legacyNeeds = `${thread.latestRunId}:needs:${threadId}:${thread.latestRunId ?? "unknown"}`;
     const requestPrefix = `needs-request:${threadId}:`;
     const guestKey = shell?.homeAskKey?.startsWith("guest-") ? shell.homeAskKey : null;
+    // The guest may be the first event since subscription. Never revive a different card.
+    if (
+      newGuestMessageId !== undefined &&
+      (!homeNeedsYou || !guestKey?.startsWith(`guest-${newGuestMessageId}:`))
+    )
+      return;
     const needsIdentity =
       requestId !== null
         ? `${requestPrefix}${digest(requestId)}`
@@ -549,12 +556,12 @@ const make = Effect.gen(function* () {
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* sql`INSERT INTO web_push_thread_state (thread_id, identity, phase, updated_at) VALUES (${threadId}, ${identity}, ${state?.phase ?? null}, ${now}) ON CONFLICT(thread_id) DO UPDATE SET identity = excluded.identity, phase = excluded.phase, updated_at = excluded.updated_at`;
-        if (previous.length === 0 || identity === null) return;
+        if ((previous.length === 0 && newGuestMessageId === undefined) || identity === null) return;
         // Adopt pre-upgrade open asks quietly. Returning to the report under a request
         // is not another question either.
         if (
           homeNeedsYou &&
-          (previous[0]?.identity === legacyNeeds ||
+          ((newGuestMessageId === undefined && previous[0]?.identity === legacyNeeds) ||
             (requestId === null &&
               guestKey === null &&
               shell?.pendingRuntimeRequest == null &&
@@ -709,7 +716,12 @@ const make = Effect.gen(function* () {
     deliveryLock.withPermits(1),
     Effect.mapError(storage),
   );
-  const worker = yield* makeDrainableWorker(publishThread);
+  const worker = yield* makeDrainableWorker(
+    (item: ThreadId | { threadId: ThreadId; guestMessageId: string }) =>
+      typeof item === "string"
+        ? publishThread(item)
+        : publishThread(item.threadId, item.guestMessageId),
+  );
   yield* scheduler.register("web-push-deliveries", deliverDue());
   const activeAutoWaits = yield* sql<{
     readonly waiting_thread_id: string;
@@ -728,6 +740,13 @@ const make = Effect.gen(function* () {
         event.payload.createdBy === "user"
       )
         return cancelAutoWaits(event.threadId);
+      if (event.type === "thread.guest-share-updated") {
+        const latest = event.payload.guestShare?.messages.at(-1);
+        return latest?.status === "pending" &&
+          latest.submittedAt === DateTime.formatIso(event.occurredAt)
+          ? worker.enqueue({ threadId: event.threadId, guestMessageId: latest.id })
+          : Effect.void;
+      }
       return shouldPublishThreadAttentionEvent(event)
         ? worker.enqueue(event.threadId)
         : Effect.void;

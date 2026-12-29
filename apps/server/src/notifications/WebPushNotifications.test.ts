@@ -15,6 +15,8 @@ import {
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -23,6 +25,11 @@ import * as Queue from "effect/Queue";
 import * as WebPush from "web-push";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
+import {
+  createHomeNotificationTracker,
+  scheduleHomeNotification,
+} from "../../../mobile/src/features/agent-awareness/homeNotificationState.ts";
 import * as Secrets from "../auth/ServerSecretStore.ts";
 import * as Environment from "../environment/ServerEnvironment.ts";
 import { deriveHomeShellFields } from "../orchestration-v2/homeShellFields.ts";
@@ -513,6 +520,154 @@ it.effect("pushes one server-derived Needs you entry with the ask and thread tar
       });
     }).pipe(Effect.provide(test.layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+const directAlerts = Effect.gen(function* () {
+  yield* Migration;
+  yield* HomeAutoWaitsMigration;
+  const events = yield* Queue.unbounded<Stream.Stream<OrchestrationV2DomainEvent>>();
+  const test = fixture(Stream.fromQueue(events).pipe(Stream.flatten));
+  test.setFcmAccount({ project_id: "p", client_email: "fixture", private_key: "key" });
+  const service = Context.get(yield* Layer.build(test.layer), Notifications.WebPushNotifications);
+  yield* service.registerAndroid(sessionId, { ...androidDevice, notifyOnCompletion: false });
+  const thread = Object.assign(test.thread, {
+    latestRunHumanAuthored: true,
+    latestUserMessageAt: null,
+    settledAt: null,
+    createdAt: DateTime.makeUnsafe(0),
+    pendingGuestMessageCount: 0,
+    homeOtherAskKeys: [] as readonly string[],
+  });
+  let saved: string | null = null;
+  const storage = {
+    getItemSync: () => saved,
+    setItemSync: (_key: string, value: string) => {
+      saved = value;
+    },
+  };
+  let collect = createHomeNotificationTracker(storage);
+  let local = 0;
+  const refresh = Effect.gen(function* () {
+    const row = presentThreadShell(pushEnvironmentId, { ...thread } as never);
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    for (const { event } of collect([row], now)) {
+      yield* Effect.promise(() =>
+        scheduleHomeNotification(
+          event,
+          () => false,
+          async () => ({ granted: true }),
+          async () => String(++local),
+          () => true,
+        ),
+      );
+    }
+  });
+  const emit = Effect.fnUntraced(function* (
+    type: OrchestrationV2DomainEvent["type"],
+    payload: unknown = thread,
+  ) {
+    const occurredAt = yield* DateTime.now;
+    thread.updatedAt = occurredAt;
+    const consumed = yield* Deferred.make<void>();
+    // The next pull proves the subscriber has handled even an ignored event.
+    yield* Queue.offer(
+      events,
+      Stream.concat(
+        Stream.succeed({ type, threadId, occurredAt, payload } as OrchestrationV2DomainEvent),
+        Stream.fromEffectDrain(Deferred.succeed(consumed, undefined)),
+      ),
+    );
+    yield* Deferred.await(consumed);
+    yield* service.drain;
+    yield* service.deliverDue();
+    yield* refresh;
+  });
+  const complete = Effect.gen(function* () {
+    thread.status = "completed";
+    thread.activityRunStatus = null;
+    thread.latestRunCompletedAt = yield* DateTime.now;
+  });
+  const guest = Effect.fnUntraced(function* (id: string | null, joined = true) {
+    const submittedAt = DateTime.formatIso(yield* DateTime.now);
+    const messages = id ? [{ id, text: "Guest asks", status: "pending", submittedAt }] : [];
+    thread.pendingGuestMessageCount = messages.length;
+    Object.assign(
+      thread,
+      deriveHomeShellFields({
+        reportTexts: thread.homeFirstNextStep
+          ? ["**Next steps in order**\n1. " + thread.homeFirstNextStep]
+          : [],
+        reportRunId: thread.latestRunId,
+        reportCompletedAt: thread.latestRunCompletedAt,
+        pendingRuntimeRequest: null,
+        pendingRequestAskText: null,
+        pendingGuests: messages,
+        pendingGuestMessageCount: messages.length,
+        hasActivityRun: false,
+        blockedOnThreadWait: false,
+        pendingBackgroundTasks: [],
+        handedOff: false,
+      }),
+    );
+    yield* emit("thread.guest-share-updated", {
+      ...thread,
+      guestShare: { guestName: joined ? "guest" : null, messages },
+    });
+  });
+  return {
+    test,
+    thread,
+    emit,
+    refresh,
+    complete,
+    guest,
+    service,
+    restart: () => {
+      collect = createHomeNotificationTracker(storage);
+    },
+    count: () => test.fcmSent.length + local,
+  };
+});
+
+const directDatabase = NodeSqliteClient.layer({ filename: ":memory:" });
+
+it.effect.each([true, false])(
+  "only new guest messages alert on a long-idle human run (baseline: %s)",
+  (baseline) =>
+    Effect.gen(function* () {
+      const { guest, complete, emit, count, test, service, refresh } = yield* directAlerts;
+      yield* complete;
+      if (baseline) yield* emit("run.updated");
+      else yield* refresh;
+      yield* TestClock.adjust("5 minutes");
+      yield* guest(null, false);
+      yield* guest(null);
+      expect(count()).toBe(0);
+      yield* guest("one");
+      expect(count()).toBe(1);
+      expect(test.fcmSent[0]?.data.alert_body).toContain("Guest asks");
+      yield* TestClock.adjust("1 second");
+      yield* emit("thread.guest-share-updated", {
+        guestShare: {
+          guestName: "renamed",
+          messages: [
+            {
+              id: "one",
+              status: "pending",
+              submittedAt: DateTime.formatIso(DateTime.makeUnsafe(300_000)),
+            },
+          ],
+        },
+      });
+      expect(count()).toBe(1);
+      yield* guest("two");
+      expect(count()).toBe(2);
+      yield* guest(null);
+      yield* emit("thread.guest-share-updated", { guestShare: null });
+      yield* TestClock.adjust("6 seconds");
+      yield* service.deliverDue();
+      expect(count()).toBe(2);
+    }).pipe(Effect.provide(directDatabase)),
 );
 
 it.effect.each(["question", "second", "approval", "guest", "handoff", "report"] as const)(
