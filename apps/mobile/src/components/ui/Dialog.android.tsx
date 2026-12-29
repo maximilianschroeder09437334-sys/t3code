@@ -144,7 +144,8 @@ export function Host() {
         choiceList={presented.request.choiceList === true}
         dismissable={presented.request.options?.cancelable ?? false}
         onAlertAction={(action) => {
-          dismiss(presented.id);
+          // A second tap can arrive before the native dialog closes.
+          if (!dismiss(presented.id)) return;
           action.onPress?.();
         }}
         onCancel={handleCancel}
