@@ -276,6 +276,14 @@ it("full screen moves the page into a modal with an exit button, and exiting ret
   act(() => container.querySelector<HTMLElement>('[aria-label="Exit full screen"]')!.click());
   expect(container.querySelector("[data-modal]")).toBeNull();
   expect(streams()).toBe(1);
+
+  act(() =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Full screen"]')!.click(),
+  );
+  harness.tabs = { ...harness.tabs, tabs: [{ tabId: "tab-2", navStatus: { _tag: "Idle" } }] };
+  act(() => harness.listeners.forEach((listener) => listener()));
+  expect(container.querySelector("[data-modal]")).toBeNull();
+  expect(container.querySelector("[data-stream]")?.getAttribute("data-stream")).toBe("tab-2");
   unmount();
 });
 
