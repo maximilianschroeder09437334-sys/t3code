@@ -15,6 +15,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   WsRpcGroup,
   type OrchestrationV2Command,
+  type OrchestrationV2SecretRequestStatus,
   type TerminalAttachStreamEvent,
   type TerminalError,
   AuthSessionId,
@@ -3518,6 +3519,153 @@ const writeHtmlRenderRun = Effect.fn("test.writeHtmlRenderRun")(function* (input
 });
 
 it.layer(Layer.fresh(layerTest))("hook continuations", (it) => {
+  const cards = [
+    ["declined", false],
+    ["cancelled", false],
+    ["pending", false],
+    ["saved", true],
+    ["none", true],
+    ["older-declined", true],
+  ] as const;
+  it.effect.each(
+    (["correction", "staged"] as const).flatMap((path) =>
+      cards.map(([card, admits]) => [path, card, admits] as const),
+    ),
+  )("hook secret card: %s with %s", ([path, card, admits]) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make(`hook-card-${path}-${card}`);
+      const projectId = ProjectId.make(`${threadId}-project`);
+      const workspace = "/tmp/hook-workspace";
+      yield* seedProject({
+        projectId,
+        title: "Hook secret card",
+        workspaceRoot: process.cwd(),
+        defaultModelSelection: modelSelection,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}-create`),
+        threadId,
+        projectId,
+        title: "Hook secret card",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: path === "staged" ? workspace : null,
+      });
+      const runTurn = Effect.fnUntraced(function* (
+        turn: "older" | "source",
+        status: OrchestrationV2SecretRequestStatus | "none",
+      ) {
+        const key = `${threadId}-${turn}`;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(key),
+          threadId,
+          messageId: MessageId.make(key),
+          text: "Write the report.",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+        if (status !== "none") {
+          const record = (secretStatus: OrchestrationV2SecretRequestStatus) =>
+            orchestrator.dispatch({
+              type: "secret_request.record",
+              commandId: CommandId.make(`${key}-${secretStatus}`),
+              threadId,
+              runId: run.id,
+              nodeId: run.rootNodeId!,
+              turnItemId: TurnItemId.make(`${key}-card`),
+              label: "Test credential",
+              reason: "Read the report.",
+              secretStatus,
+            });
+          yield* record("pending");
+          if (status !== "pending") yield* record(status);
+        }
+        const now = yield* DateTime.now;
+        const blocked = turn === "source" && path === "correction";
+        yield* eventSink.commitCommand({
+          commandId: CommandId.make(`${key}-finish`),
+          threadId,
+          commandType: "provider-runtime.reconcile",
+          acceptedAt: now,
+          events: [
+            {
+              id: EventId.make(`${key}-run`),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: blocked ? "failed" : "completed", completedAt: now },
+            },
+            ...(blocked
+              ? [
+                  {
+                    id: EventId.make(`${key}-failure`),
+                    type: "turn-item.updated" as const,
+                    threadId,
+                    runId: run.id,
+                    nodeId: run.rootNodeId!,
+                    providerInstanceId: run.providerInstanceId,
+                    occurredAt: now,
+                    payload: makeProviderFailureTurnItem({
+                      driver,
+                      threadId,
+                      runId: run.id,
+                      nodeId: run.rootNodeId,
+                      providerThreadId: ProviderThreadId.make(`${key}-thread`),
+                      providerTurnId: ProviderTurnId.make(`${key}-turn`),
+                      itemOrdinal: 100,
+                      failure: {
+                        code: "hook_blocked",
+                        class: "unknown",
+                        message: "Add the missing heading.",
+                        retryable: false,
+                      },
+                      occurredAt: now,
+                    }),
+                  },
+                ]
+              : []),
+          ],
+          effects: [],
+        });
+        return run;
+      });
+      if (card === "older-declined") yield* runTurn("older", "declined");
+      const source = yield* runTurn("source", card === "older-declined" ? "none" : card);
+      const before = (yield* orchestrator.getThreadProjection(threadId)).runs.length;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "server",
+        commandId: CommandId.make(`${threadId}-auto`),
+        threadId,
+        messageId: MessageId.make(`${threadId}-auto`),
+        text: "Continue the report.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        hookContinuationOfRunId: source.id,
+        ...(path === "staged" ? { hookStageWorkspaceRoot: workspace } : {}),
+      });
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(runs, before + (admits ? 1 : 0));
+      if (admits) assert.equal(runs.at(-1)?.hookContinuationOfRunId, source.id);
+    }),
+  );
+
   it.effect("admits a hook continuation once and rejects stale replay after newer work", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
