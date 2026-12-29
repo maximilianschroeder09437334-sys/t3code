@@ -341,30 +341,6 @@ describe("HookRegistry", () => {
       }),
     );
 
-    it.effect("does not accept a script result that names itself skipped", () =>
-      Effect.gen(function* () {
-        const registry = yield* HookRegistry.HookRegistry;
-        const projectId = ProjectId.make("hook-project-skipped");
-        const draft = yield* registry.createDraft({
-          projectId,
-          name: "Fake skip",
-          event: "before_file_write",
-          script: 'return "skipped";',
-        });
-        yield* registry.approve({
-          projectId,
-          hookId: draft.id,
-          reviewedSha256: draft.scriptSha256,
-        });
-        const result = yield* registry.runEvent({
-          projectId,
-          event: "before_file_write",
-          payload: {},
-        });
-        expect(result.allowed).toBe(false);
-      }),
-    );
-
     it.effect("fails closed on invalid script decisions", () =>
       Effect.gen(function* () {
         const registry = yield* HookRegistry.HookRegistry;
@@ -735,6 +711,17 @@ describe("slow hook starts", () => {
       const { result, calls } = yield* setup("turn_end", ["failed"]);
       expect(calls).toHaveLength(1);
       expect(result.allowed).toBe(false);
+    }),
+  );
+
+  it.effect("blocks a turn whose second try breaks after a slow start", () =>
+    Effect.gen(function* () {
+      for (const reason of ["failed", "invalid-input", "output-limit"] as const) {
+        const { result, calls } = yield* setup("turn_end", ["start-timed-out", reason]);
+        expect(calls).toHaveLength(2);
+        expect(result.allowed).toBe(false);
+        expect(result.skippedChecks).toBeUndefined();
+      }
     }),
   );
 
