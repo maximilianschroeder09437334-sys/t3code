@@ -71,3 +71,19 @@ it("keeps presenting dialogs after an older root's Host unmounts", () => {
 
   expect(current.container.textContent).toContain("Saved");
 });
+
+it("runs an alert action once when a second tap arrives before the dialog closes", () => {
+  mountHost();
+  const approve = vi.fn();
+  act(() =>
+    Dialog.alert("Approve this exact script?", undefined, [{ text: "Approve", onPress: approve }]),
+  );
+  const tap = renderedClicks.at(-1)!;
+
+  act(() => {
+    tap();
+    tap();
+  });
+
+  expect(approve).toHaveBeenCalledOnce();
+});

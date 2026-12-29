@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
 import {
@@ -20,7 +20,6 @@ import { hookCreateDraft } from "~/state/hooks";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Label } from "../ui/label";
 import {
   NumberField,
   NumberFieldDecrement,
@@ -32,7 +31,17 @@ import { Textarea } from "../ui/textarea";
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { HookFold } from "./HookFold";
+import { HOOK_EVENT_LABELS } from "./hookEventLabels";
 import { T, Var, useGT } from "gt-react";
+
+const COMPARISON_LABELS = {
+  equals: "equals",
+  "not-equals": "not equals",
+  includes: "includes",
+  exists: "exists",
+  "at-least": "at least",
+  "at-most": "at most",
+} satisfies Record<HookCondition["operator"], string>;
 
 type EditableCondition = HookCondition & { readonly uiId: string };
 type EditableRecipe = Omit<HookRecipe, "when" | "check"> & {
@@ -96,6 +105,7 @@ function Conditions({
           </div>
           <Select
             value={condition.operator}
+            items={COMPARISON_LABELS}
             onValueChange={(operator) => {
               if (operator !== null) update(index, { operator });
             }}
@@ -104,13 +114,11 @@ function Conditions({
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
-              {["equals", "not-equals", "includes", "exists", "at-least", "at-most"].map(
-                (value) => (
-                  <SelectItem key={value} value={value}>
-                    {value.replaceAll("-", " ")}
-                  </SelectItem>
-                ),
-              )}
+              {Object.entries(COMPARISON_LABELS).map(([value, text]) => (
+                <SelectItem key={value} value={value}>
+                  {text}
+                </SelectItem>
+              ))}
             </SelectPopup>
           </Select>
           <div className="min-w-24 flex-1">
@@ -169,8 +177,10 @@ function RepairLimitField({
 }) {
   const gt = useGT();
   const id = useId();
-  // While the box is empty the recipe keeps its last number.
   const [empty, setEmpty] = useState(false);
+  // Clearing the box passes through shorter numbers (300, 30, 3). An emptied box
+  // goes back to the number it had before the edit, never to a leftover digit.
+  const beforeEdit = useRef(value);
   return (
     <NumberField
       id={id}
@@ -178,17 +188,25 @@ function RepairLimitField({
       min={1}
       max={max}
       step={step}
+      smallStep={1}
       value={empty ? null : value}
       onValueChange={(next) => {
         setEmpty(next === null);
-        if (next !== null) onChange(next);
+        onChange(next ?? beforeEdit.current);
       }}
-      onValueCommitted={() => setEmpty(false)}
+      onValueCommitted={(next) => {
+        setEmpty(false);
+        if (next !== null) beforeEdit.current = next;
+      }}
     >
-      <Label htmlFor={id}>{label}</Label>
+      <label htmlFor={id}>{label}</label>
       <NumberFieldGroup className="w-36">
         <NumberFieldDecrement aria-label={gt`Decrease ${{ label }}`} />
-        <NumberFieldInput />
+        <NumberFieldInput
+          onFocus={() => {
+            beforeEdit.current = value;
+          }}
+        />
         <NumberFieldIncrement aria-label={gt`Increase ${{ label }}`} />
       </NumberFieldGroup>
     </NumberField>
@@ -277,9 +295,7 @@ export function HookBuilder({
         <T>Event</T>
         <Select
           value={recipe.event}
-          items={Object.fromEntries(
-            HookEvent.literals.map((event) => [event, event.replaceAll("_", " ")]),
-          )}
+          items={HOOK_EVENT_LABELS}
           onValueChange={(event) => {
             if (isHookEvent(event)) setRecipe({ ...recipe, event });
           }}
@@ -290,7 +306,7 @@ export function HookBuilder({
           <SelectPopup>
             {HookEvent.literals.map((event) => (
               <SelectItem key={event} value={event}>
-                {event.replaceAll("_", " ")}
+                {HOOK_EVENT_LABELS[event]}
               </SelectItem>
             ))}
           </SelectPopup>
@@ -435,7 +451,7 @@ export function HookBuilder({
               <RepairLimitField
                 label={gt`Time limit in seconds`}
                 max={300}
-                step={30}
+                step={10}
                 value={recipe.repair.deadlineSeconds}
                 onChange={(deadlineSeconds) =>
                   setRecipe({ ...recipe, repair: { ...recipe.repair!, deadlineSeconds } })
