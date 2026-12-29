@@ -1209,6 +1209,7 @@ function ThreadDetailBody(
     drafts: props.activePendingUserInputDrafts,
     answers: props.activePendingUserInputAnswers,
     canOperateThread: props.canOperateThread,
+    connected: props.connectionStateLabel === "connected",
     respondingUserInputId: props.respondingUserInputId,
     maxUploadBytes: props.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes,
     onChangeCustomAnswer: props.onChangeUserInputCustomAnswer,

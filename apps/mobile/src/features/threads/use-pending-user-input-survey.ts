@@ -35,8 +35,13 @@ import {
 import type { ThreadComposerSurvey } from "./threadComposerSurvey";
 import { useGT } from "gt-react-native";
 
-/** How long Send waits for the server's note while text from an earlier app run is showing. */
+/**
+ * How long Send waits for the server's note while text from an earlier app run is showing.
+ * Without a connection it waits for one full connection attempt (15 seconds) plus these 5 seconds,
+ * so Send never stays off for good.
+ */
 const HELD_TEXT_SEND_DELAY_MS = 5_000;
+const HELD_TEXT_OFFLINE_SEND_DELAY_MS = 20_000;
 
 interface SyncedNote {
   readonly key: string;
@@ -64,6 +69,7 @@ export function usePendingUserInputSurvey(input: {
   readonly drafts: Record<string, PendingUserInputDraftAnswer>;
   readonly answers: Record<string, string | ReadonlyArray<string>> | null;
   readonly canOperateThread: boolean;
+  readonly connected: boolean;
   readonly respondingUserInputId: RuntimeRequestId | null;
   readonly maxUploadBytes: number | undefined;
   readonly onChangeCustomAnswer: (
@@ -110,7 +116,7 @@ export function usePendingUserInputSurvey(input: {
   const allowsNote = question?.allowCustomAnswer !== false;
   const [editorFocused, onEditorFocusChange] = useState(false);
   const questionId = open && allowsNote ? question?.id : undefined;
-  const { environmentId, threadId } = input;
+  const { environmentId, threadId, connected } = input;
   // The keyboard may stay open across questions. Move the sync guard with the field.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the active editor to the shared draft focus guard
   useEffect(() => {
@@ -128,17 +134,6 @@ export function usePendingUserInputSurvey(input: {
     if (requestId !== null && question) input.onChangeCustomAnswer(requestId, question.id, text);
   };
   const syncCustomAnswer = useEffectEvent(writeCustomAnswer);
-  const [silentEnvironmentId, setSilentEnvironmentId] = useState<EnvironmentId | null>(null);
-  const serverSilent = !answersKnown && silentEnvironmentId === environmentId;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the wait for a server that never answers
-  useEffect(() => {
-    if (answersKnown) return;
-    const timer = setTimeout(() => setSilentEnvironmentId(environmentId), HELD_TEXT_SEND_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-      setSilentEnvironmentId(null);
-    };
-  }, [environmentId, answersKnown]);
   // Not a dependency below: a waiting copy's new id must not count as a change of the note.
   const takeSharedNote = useEffectEvent(() =>
     requestId !== null && questionId !== undefined
@@ -203,6 +198,22 @@ export function usePendingUserInputSurvey(input: {
     open && allowsNote && question && !answersKnown && customAnswer === undefined && draftText
       ? withNote(question, draftText)
       : null;
+  // One wait per text shown and connection state: a new connection can still bring the note.
+  const heldWait = heldDraft === null ? null : `${connected}:${questionDraftKey}`;
+  const [endedWait, setEndedWait] = useState<string | null>(null);
+  const serverSilent = heldWait !== null && endedWait === heldWait;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the wait for a server that never answers
+  useEffect(() => {
+    if (heldWait === null) return;
+    const timer = setTimeout(
+      () => setEndedWait(heldWait),
+      connected ? HELD_TEXT_SEND_DELAY_MS : HELD_TEXT_OFFLINE_SEND_DELAY_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+      setEndedWait(null);
+    };
+  }, [heldWait, connected]);
   const confirmsHeld = !progress.isLastQuestion || answersKnown || serverSilent;
   const canAdvance =
     progress.canAdvance ||

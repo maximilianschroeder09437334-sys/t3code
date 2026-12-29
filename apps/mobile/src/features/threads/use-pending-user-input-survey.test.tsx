@@ -22,6 +22,7 @@ import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-f
 
 const setFocused = vi.hoisted(() => vi.fn());
 const server = vi.hoisted(() => ({
+  connected: true,
   answersKnown: true,
   sharedNote: undefined as string | undefined,
   /** The real sync rules, for the tests that need more than one fixed note. */
@@ -162,6 +163,7 @@ function mount(
       drafts,
       answers: buildPendingUserInputAnswers(questions, drafts),
       canOperateThread: true,
+      connected: server.connected,
       respondingUserInputId: null,
       maxUploadBytes: undefined,
       onChangeCustomAnswer,
@@ -233,6 +235,7 @@ const sharedByPc = (answer: UserInputDraftAnswer): UserInputDraftsSnapshot => {
 };
 
 beforeEach(() => {
+  server.connected = true;
   server.answersKnown = true;
   server.sharedNote = undefined;
   server.sync = null;
@@ -378,6 +381,60 @@ describe("composer text saved before the app restarted", () => {
       act(() => current().composerSurvey!.onAction());
       expect(onSubmit).toHaveBeenCalledTimes(1);
       expect(answerStore.drafts.q1).toEqual({ customAnswer: "old" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts the wait before Send from the connection, with a limit while there is none", () => {
+    vi.useFakeTimers();
+    try {
+      server.answersKnown = false;
+      server.connected = false;
+      const { render, survey: current } = restart();
+      const canSend = () => current().composerSurvey?.actionEnabled;
+      const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+      const connect = (connected: boolean) => {
+        server.connected = connected;
+        render("request-1");
+      };
+      // A slow start: the time spent connecting does not count.
+      wait(6_000);
+      expect(canSend()).toBe(false);
+      connect(true);
+      wait(4_999);
+      expect(canSend()).toBe(false);
+      wait(1);
+      expect(canSend()).toBe(true);
+
+      // Offline for good: Send does not stay off.
+      connect(false);
+      wait(19_999);
+      expect(canSend()).toBe(false);
+      wait(1);
+      expect(canSend()).toBe(true);
+
+      // Back online the server's note may arrive again.
+      connect(true);
+      expect(canSend()).toBe(false);
+      wait(5_000);
+      expect(canSend()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts the wait before Send from when the text shows, not from opening the screen", () => {
+    vi.useFakeTimers();
+    try {
+      server.answersKnown = false;
+      const { survey: current } = restart();
+      act(() => current().setHidden(true));
+      act(() => vi.advanceTimersByTime(6_000));
+      act(() => current().setHidden(false));
+      expect(current().composerSurvey?.actionEnabled).toBe(false);
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(current().composerSurvey?.actionEnabled).toBe(true);
     } finally {
       vi.useRealTimers();
     }
