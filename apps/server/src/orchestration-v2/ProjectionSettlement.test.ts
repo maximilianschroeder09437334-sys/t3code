@@ -18,12 +18,25 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as GitManager from "../git/GitManager.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as PendingSettleScripts from "./PendingSettleScripts.ts";
+import * as ProjectStore from "./ProjectStore.ts";
+import * as ThreadSettlementService from "./ThreadSettlementService.ts";
 import { isAutoSettlementCandidate, resolveAutoSettlementAt } from "./ThreadSettlementService.ts";
 
 const layerSql = ProjectionStore.layer.pipe(
@@ -617,6 +630,184 @@ it.effect("sql: a moved subagent waits for its open owner, not its settled creat
     });
     assert.equal(yield* parentOpen, false);
     assert.deepEqual(yield* ids, [child]);
+  }).pipe(Effect.provide(layerSql)),
+);
+
+const subagentOf = (parentThreadId: ThreadId) => ({
+  parentThreadId,
+  relationshipToParent: "subagent" as const,
+  rootThreadId: parentThreadId,
+});
+const ownedBy = (ownerThreadId: ThreadId) => ({
+  ownerThreadId,
+  transferId: "transfer:moved",
+  anchorTaskId: NodeId.make("node:moved-anchor"),
+  at: old,
+});
+const settledFields = { settledOverride: "settled" as const, settledAt: old };
+
+it.effect.each([
+  // Moved A -> B -> C: only the last owner counts, whatever became of the first two.
+  { name: "last owner open", owner: {}, open: true },
+  { name: "last owner settled", owner: settledFields, open: false },
+  { name: "last owner archived", owner: { archivedAt: old }, open: false },
+  { name: "last owner deleted", owner: { deletedAt: old }, open: false },
+])("sql: a subagent moved twice, $name", ({ owner, open }) =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    // The earlier owners are in the state that would decide the other way.
+    const former = open ? settledFields : {};
+    const first = yield* createThread("chain-first", former);
+    const second = yield* createThread("chain-second", former);
+    const last = yield* createThread("chain-last", owner);
+    const child = yield* createThread("chain-child", {
+      lineage: subagentOf(first),
+      ownership: { ...ownedBy(last), formerOwnerThreadIds: [first, second] },
+    });
+    const rows = yield* store.getSettlementCandidates(undefined, true);
+    assert.equal(rows.find((row) => row.id === child)?.subagentParentOpen, open);
+    assert.equal(
+      (yield* store.getSettlementCandidates()).some((row) => row.id === child),
+      !open,
+    );
+  }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect.each([true, false])("sql: a subagent its creator took back, creator open: %s", (open) =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const creator = yield* createThread("back-creator", open ? {} : settledFields);
+    const between = yield* createThread("back-between", open ? settledFields : {});
+    const child = yield* createThread("back-child", {
+      lineage: subagentOf(creator),
+      ownership: { ...ownedBy(creator), formerOwnerThreadIds: [between] },
+    });
+    const rows = yield* store.getSettlementCandidates(undefined, true);
+    assert.equal(rows.find((row) => row.id === child)?.subagentParentOpen, open);
+  }).pipe(Effect.provide(layerSql)),
+);
+
+/** Runs the server's first full sweep over the stored threads; returns what it settles. */
+const settledBySweep = Effect.gen(function* () {
+  yield* TestClock.setTime(DateTime.toEpochMillis(now));
+  const settled: Array<ThreadId> = [];
+  const sweeper = yield* ThreadSettlementService.make.pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the sweep runs on the real store; its neighbours are idle
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          streamReactorEvents: () => Stream.never,
+          dispatch: (command) =>
+            Effect.sync(() => {
+              if (command.type === "thread.auto-settle") settled.push(command.threadId);
+              return { sequence: 1 } as never;
+            }),
+        }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the sweep runs on the real store; its neighbours are idle
+        Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+        ServerSettings.layerTest({
+          agentThreadAutoSettleMode: "on",
+          sidebarAutoSettleAfterDays: null,
+          sidebarAutoSettleOnMerge: false,
+        }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the sweep runs on the real store; its neighbours are idle
+        Layer.mock(GitManager.GitManager)({}),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the sweep runs on the real store; its neighbours are idle
+        Layer.mock(PullRequestService.PullRequestService)({
+          subscribeMerges: Effect.succeed(Stream.never),
+          subscribeRefreshes: Stream.never,
+          pollsChecks: () => false,
+        }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the sweep runs on the real store; its neighbours are idle
+        Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the sweep runs on the real store; its neighbours are idle
+        Layer.mock(TerminalManager.TerminalManager)({
+          hasActiveSubprocess: () => Effect.succeed(false),
+        }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the sweep runs on the real store; its neighbours are idle
+        Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
+        PendingSettleScripts.layer,
+      ),
+    ),
+  );
+  yield* sweeper.start();
+  yield* Effect.yieldNow;
+  yield* sweeper.drain;
+  return settled;
+}).pipe(Effect.scoped);
+
+/** A subagent T3 started, whose latest run has the given status. */
+const createSubagent = Effect.fn(function* (
+  name: string,
+  parent: ThreadId,
+  status: OrchestrationV2Run["status"],
+  overrides: Partial<OrchestrationV2AppThread> = {},
+) {
+  const threadId = yield* createThread(name, {
+    createdBy: "agent",
+    creationSource: "mcp",
+    lineage: subagentOf(parent),
+    ...overrides,
+  });
+  yield* createRun(threadId, status);
+  return threadId;
+});
+
+it.effect.each([
+  { name: "new owner settled", ownerOverrides: settledFields, settles: true },
+  { name: "new owner open", ownerOverrides: {}, settles: false },
+])("sweep: a moved subagent waiting to hand over its result, $name", (testCase) =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const creator = yield* createThread("sweep-creator", testCase.settles ? {} : settledFields);
+    const owner = yield* createThread("sweep-owner", testCase.ownerOverrides);
+    const ownership = ownedBy(owner);
+    const child = yield* createSubagent("sweep-child", creator, "completed", { ownership });
+    const driver = ProviderDriverKind.make("codex");
+    yield* store.apply({
+      id: EventId.make("event:settlement:sweep-anchor"),
+      type: "subagent.updated",
+      threadId: owner,
+      nodeId: ownership.anchorTaskId,
+      driver,
+      providerInstanceId,
+      occurredAt: old,
+      payload: {
+        id: ownership.anchorTaskId,
+        threadId: owner,
+        runId: null,
+        parentNodeId: NodeId.make("node:sweep-owner"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver,
+        providerInstanceId,
+        providerThreadId: null,
+        childThreadId: child,
+        nativeTaskRef: null,
+        prompt: "Reply PONG",
+        title: null,
+        model: null,
+        completionDelivery: { state: "pending", observedByRunId: null },
+        status: "completed",
+        result: "PONG",
+        startedAt: old,
+        completedAt: old,
+        updatedAt: old,
+      },
+    });
+    assert.deepEqual(yield* settledBySweep, testCase.settles ? [child] : []);
+  }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect("sweep: a finished subagent settles while the child its successor took over runs", () =>
+  Effect.gen(function* () {
+    const root = yield* createThread("handover-root");
+    const replaced = yield* createSubagent("handover-old", root, "completed");
+    const next = yield* createSubagent("handover-next", root, "running");
+    yield* createSubagent("handover-child", replaced, "running", { ownership: ownedBy(next) });
+    assert.deepEqual(yield* settledBySweep, [replaced]);
   }).pipe(Effect.provide(layerSql)),
 );
 

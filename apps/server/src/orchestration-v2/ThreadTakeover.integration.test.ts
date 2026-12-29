@@ -516,7 +516,11 @@ const recordedTask = (holder: ThreadId, child: ThreadId, runId: RunId) =>
     const forkedFrom = childProjection.thread.forkedFrom;
     const boundTaskId =
       run.delegatedTaskId ?? (forkedFrom?.type === "node" ? forkedFrom.nodeId : undefined);
-    return (yield* orchestrator.getThreadProjection(holder)).subagents.find((task: Task) => {
+    // A thread that took its child back keeps the first move's closed row beside the current one.
+    const rows = (yield* orchestrator.getThreadProjection(holder)).subagents.toSorted(
+      (a, b) => Number(a.transferredTo !== undefined) - Number(b.transferredTo !== undefined),
+    );
+    return rows.find((task: Task) => {
       if (task.childThreadId !== child || task.result === null) return false;
       return task.resultRunId !== undefined
         ? ordinal(task.resultRunId) >= run.ordinal
@@ -6555,6 +6559,24 @@ it.layer(layerTest)("delegated child handoff", (it) => {
     }),
   );
 
+  it.effect("a finished old child does not wait for the children its successor took over", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("h1-settle");
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const nested = yield* delegateFrom(s.child, "h1-settle-nested");
+      const successor = (yield* handOff(s.predecessor, s.taskId, s.child, "h1-settle-handoff"))
+        .childThreadId!;
+      assert.isTrue((yield* takeover(s.child, successor)).ok);
+      assert.equal(ownerOf(yield* thread(nested)), successor);
+      yield* endRun(s.child);
+      // The handoff moved the only open task away, so the sweep treats the old child as reported
+      // and never asks whether a child it created still runs.
+      const rows = yield* store.getSettlementCandidates(undefined, true);
+      assert.equal(rows.find((row) => row.id === s.child)?.subagentParentOpen, false);
+      assert.include(yield* store.listAppOwnedChildThreadIds(s.child, true), nested);
+    }),
+  );
+
   it.effect("R4: the successor works in the old child's project and checkout", () =>
     Effect.gen(function* () {
       const s = yield* setup("r4-workspace");
@@ -6989,6 +7011,41 @@ it.layer(layerMcpTest)("reading a moved child's result", (it) => {
       yield* takeover(s.predecessor, s.successor);
       assert.equal(
         yield* deliveryAfterRead(s.successor, s.successor, s.child, runId),
+        "acknowledged",
+      );
+    }),
+  );
+
+  it.effect("after two moves only the last owner's read acknowledges the result", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("read-moved-chain");
+      const last = yield* seedSuccessorOf(s, "read-moved-chain");
+      assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+      assert.isTrue((yield* takeover(s.successor, last)).ok);
+      yield* showReplyOnChild(s.child, "found the cause");
+      const runId = yield* finishChild(s.child);
+      for (const former of [s.predecessor, s.successor]) {
+        assert.notEqual(yield* deliveryAfterRead(former, last, s.child, runId), "acknowledged");
+      }
+      assert.equal(yield* deliveryAfterRead(last, last, s.child, runId), "acknowledged");
+    }),
+  );
+
+  it.effect("a thread that took its child back acknowledges the result by reading it", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("read-moved-back");
+      assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+      assert.isTrue((yield* takeover(s.successor, s.predecessor)).ok);
+      yield* showReplyOnChild(s.child, "found the cause");
+      const runId = yield* finishChild(s.child);
+      // The closed row of the first move must not swallow the wake owed to the creator.
+      assert.isTrue(notifiable(yield* recordedTask(s.predecessor, s.child, runId)));
+      assert.notEqual(
+        yield* deliveryAfterRead(s.successor, s.predecessor, s.child, runId),
+        "acknowledged",
+      );
+      assert.equal(
+        yield* deliveryAfterRead(s.predecessor, s.predecessor, s.child, runId),
         "acknowledged",
       );
     }),
