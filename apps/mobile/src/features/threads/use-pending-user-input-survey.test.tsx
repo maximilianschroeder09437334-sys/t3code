@@ -35,6 +35,8 @@ vi.mock("../../state/user-input-draft-sync", () => ({
     },
     takeSharedNote: (target: Parameters<UserInputDraftSync["takeSharedNote"]>[0]) =>
       server.sync ? server.sync.takeSharedNote(target) : server.sharedNote,
+    yieldToShared: (target: Parameters<UserInputDraftSync["yieldToShared"]>[0]) =>
+      server.sync?.yieldToShared(target),
   },
   useUserInputDraftAnswersKnown: () => server.answersKnown,
 }));
@@ -186,9 +188,10 @@ function mount(
   };
 }
 
-/** Links the survey to the real sync rules. Timers run at once, so writes are pushed directly. */
+/** Links the survey to the real sync rules. `flush` ends the pause after typing. */
 function shareAnswers() {
   const pushed: unknown[] = [];
+  const timers = new Set<() => void>();
   const sync = createUserInputDraftSync({
     sourceId: "phone",
     readLocal: (target) => answerStore.drafts[target.questionId],
@@ -197,15 +200,21 @@ function shareAnswers() {
     push: async (_target, answer) => void pushed.push(answer),
     clear: async () => {},
     schedule: (run) => {
-      run();
-      return () => {};
+      timers.add(run);
+      return () => void timers.delete(run);
     },
     now: () => Date.parse("2026-12-05T11:00:00.000Z"),
     toHostTime: (_environmentId, clientMs) => clientMs,
   });
   sync.setEnabled(environmentId, true);
   server.sync = sync;
-  return { sync, pushed };
+  const flush = () => {
+    for (const run of timers) {
+      timers.delete(run);
+      run();
+    }
+  };
+  return { sync, pushed, flush };
 }
 
 /** The server's shared answers with one the PC wrote an hour before the phone was opened. */
@@ -315,6 +324,63 @@ describe("composer text saved before the app restarted", () => {
     );
     act(() => current().composerSurvey!.onAction());
     expect(onChangeCustomAnswer).toHaveBeenCalledWith("request-1", "q1", "old");
+  });
+
+  it.each<{ name: string; shared: UserInputDraftsSnapshot; answer: string; sent: unknown[] }>([
+    {
+      name: "gives way to the server's note",
+      shared: sharedByPc({ customAnswer: "new" }),
+      answer: "new",
+      sent: [],
+    },
+    {
+      name: "gives way to a cleared note",
+      shared: sharedByPc({ customAnswer: "" }),
+      answer: "",
+      sent: [],
+    },
+    {
+      name: "is shared when the server has none",
+      shared: { drafts: [] },
+      answer: "old",
+      sent: [{ customAnswer: "old" }],
+    },
+  ])("lets Next go on while the server is not heard, then $name", (row) => {
+    server.answersKnown = false;
+    const { sync, pushed, flush } = shareAnswers();
+    const { survey: current } = mount(["q1", "q2"], {}, undefined, "old");
+    expect(current().composerSurvey?.actionEnabled).toBe(true);
+    act(() => current().composerSurvey!.onAction());
+    expect(current().progress.questionIndex).toBe(1);
+    expect(answerStore.drafts.q1).toEqual({ customAnswer: "old" });
+    flush();
+    expect(pushed).toEqual([]);
+
+    act(() => sync.receive(environmentId, row.shared));
+    expect(answerStore.drafts.q1?.customAnswer).toBe(row.answer);
+    expect(pushed).toEqual(row.sent);
+  });
+
+  it("lets Send go on once the server has not been heard for a while", () => {
+    vi.useFakeTimers();
+    try {
+      server.answersKnown = false;
+      shareAnswers();
+      const { survey: current, onSubmit } = restart();
+      // The server's note may arrive any moment, and a sent answer cannot be taken back.
+      expect(current().composerSurvey?.actionEnabled).toBe(false);
+      act(() => current().composerSurvey!.onAction());
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(answerStore.drafts).toEqual({});
+
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(current().composerSurvey?.actionEnabled).toBe(true);
+      act(() => current().composerSurvey!.onAction());
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(answerStore.drafts.q1).toEqual({ customAnswer: "old" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each<{ name: string; saved: Record<string, string>; sharedNote: string; expected: string }>([

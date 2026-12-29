@@ -390,6 +390,23 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       return note;
     },
 
+    /**
+     * The edit just made is text from an earlier app run the user moved on with, not new typing.
+     * It waits for the server's answers, and any answer another device shared replaces it.
+     */
+    yieldToShared(target: UserInputDraftTarget): void {
+      const rootKey = rootFieldKey(target);
+      const write = pending.get(rootKey);
+      if (!write) return;
+      write.cancel?.();
+      writes.delete(fieldKey(target));
+      const { baseline: _, ...edit } = write;
+      const yielding = { ...edit, editedAt: 0, cancel: null };
+      pending.set(rootKey, yielding);
+      unsent.set(rootKey, yielding);
+      persist();
+    },
+
     /** A focused field keeps its text; its pending edit goes out on blur and remote catches up. */
     setFocused(target: UserInputDraftTarget, isFocused: boolean): void {
       const key = fieldKey(target);

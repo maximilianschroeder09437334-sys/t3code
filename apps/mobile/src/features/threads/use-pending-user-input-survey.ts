@@ -1,4 +1,5 @@
 import {
+  buildPendingUserInputAnswers,
   resolvePendingUserInputAnswer,
   setPendingUserInputCustomAnswer,
   surveyRootRequestId,
@@ -33,6 +34,9 @@ import {
 } from "./pendingUserInputSurvey";
 import type { ThreadComposerSurvey } from "./threadComposerSurvey";
 import { useGT } from "gt-react-native";
+
+/** How long Send waits for the server's note while text from an earlier app run is showing. */
+const HELD_TEXT_SEND_DELAY_MS = 5_000;
 
 interface SyncedNote {
   readonly key: string;
@@ -124,6 +128,17 @@ export function usePendingUserInputSurvey(input: {
     if (requestId !== null && question) input.onChangeCustomAnswer(requestId, question.id, text);
   };
   const syncCustomAnswer = useEffectEvent(writeCustomAnswer);
+  const [silentEnvironmentId, setSilentEnvironmentId] = useState<EnvironmentId | null>(null);
+  const serverSilent = !answersKnown && silentEnvironmentId === environmentId;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the wait for a server that never answers
+  useEffect(() => {
+    if (answersKnown) return;
+    const timer = setTimeout(() => setSilentEnvironmentId(environmentId), HELD_TEXT_SEND_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      setSilentEnvironmentId(null);
+    };
+  }, [environmentId, answersKnown]);
   // Not a dependency below: a waiting copy's new id must not count as a change of the note.
   const takeSharedNote = useEffectEvent(() =>
     requestId !== null && questionId !== undefined
@@ -171,6 +186,39 @@ export function usePendingUserInputSurvey(input: {
     if (result.writeCustomAnswer !== undefined) syncCustomAnswer(result.writeCustomAnswer);
   }, [allowsNote, questionDraftKey, draftText, customAnswer, draftsLoaded, answersKnown]);
 
+  const withNote = (
+    target: PendingUserInput["questions"][number],
+    text: string,
+  ): PendingUserInputDraftAnswer => {
+    const draft = input.drafts[target.id];
+    return {
+      ...setPendingUserInputCustomAnswer(target, draft, text),
+      attachmentCount: draft?.attachmentCount ?? 0,
+      attachmentsBlocked: draft?.attachmentsBlocked ?? false,
+    };
+  };
+  // Held text on screen can be confirmed. A sent answer is final, so Send first gives the server's
+  // own note time to arrive; after Next that note still replaces the text.
+  const heldDraft =
+    open && allowsNote && question && !answersKnown && customAnswer === undefined && draftText
+      ? withNote(question, draftText)
+      : null;
+  const confirmsHeld = !progress.isLastQuestion || answersKnown || serverSilent;
+  const canAdvance =
+    progress.canAdvance ||
+    (question !== null &&
+      heldDraft !== null &&
+      resolvePendingUserInputAnswer(question, heldDraft) !== null);
+  const isComplete =
+    progress.isComplete ||
+    (question !== null &&
+      heldDraft !== null &&
+      serverSilent &&
+      buildPendingUserInputAnswers(pendingUserInput?.questions ?? [], {
+        ...input.drafts,
+        [question.id]: heldDraft,
+      }) !== null);
+
   /**
    * The open question's answer with text typed since the last render, which the effect above has
    * not copied yet. Null once the survey has moved on from the question this render shows.
@@ -186,16 +234,18 @@ export function usePendingUserInputSurvey(input: {
     if (last === null) return { draft };
     const text = getComposerDraftSnapshot(last.key).text;
     // Unmoved text may be older than the answer: picking an option can replace a note.
-    if (text === last.text && !(confirmed && last.held && text !== "")) return { draft };
+    const unmoved = text === last.text;
+    if (unmoved && !(confirmed && last.held && text !== "")) return { draft };
     synced.current = { ...last, text, held: false };
     writeCustomAnswer(text);
-    return {
-      draft: {
-        ...setPendingUserInputCustomAnswer(question, draft, text),
-        attachmentCount: draft?.attachmentCount ?? 0,
-        attachmentsBlocked: draft?.attachmentsBlocked ?? false,
-      },
-    };
+    if (unmoved && !answersKnown && requestId !== null)
+      userInputDraftSync.yieldToShared({
+        environmentId,
+        threadId,
+        requestId,
+        questionId: question.id,
+      });
+    return { draft: withNote(question, text) };
   };
   const setHidden = (hidden: boolean) => {
     if (ui === null || (hidden && takeOverDraftText() === null)) return;
@@ -206,11 +256,11 @@ export function usePendingUserInputSurvey(input: {
   };
   const advance = () => {
     if (!canRespond || responding) return;
-    const current = takeOverDraftText(true);
+    const current = takeOverDraftText(confirmsHeld);
     if (current === null) return;
     if (progress.isLastQuestion) {
       // Submitting reads the answers again and sends nothing if the new text left one missing.
-      if (progress.isComplete && input.canOperateThread) void input.onSubmit();
+      if (isComplete && input.canOperateThread) void input.onSubmit();
       return;
     }
     if (question !== null && resolvePendingUserInputAnswer(question, current.draft) !== null)
@@ -245,9 +295,7 @@ export function usePendingUserInputSurvey(input: {
         actionEnabled:
           canRespond &&
           !responding &&
-          (progress.isLastQuestion
-            ? progress.isComplete && input.canOperateThread
-            : progress.canAdvance),
+          (progress.isLastQuestion ? isComplete && input.canOperateThread : canAdvance),
         onAction: advance,
         onPrevious: progress.questionIndex > 0 ? previous : null,
       }

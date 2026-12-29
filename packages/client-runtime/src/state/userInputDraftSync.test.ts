@@ -478,3 +478,37 @@ it("takes a shared answer over on request, also when it was cleared or the field
   expect(local.get("note")).toEqual(answer);
   expect(pushed).toEqual([]);
 });
+
+it("lets another device's older answer win over text that was only confirmed, also after a restart", async () => {
+  for (const restarted of [false, true]) {
+    const storage = new Map<string, string>();
+    const first = setup(storage);
+    first.sync.localEdit(target, { customAnswer: "left over" }, "note");
+    first.sync.yieldToShared(target);
+    first.advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+    expect(first.pushed).toEqual([]);
+
+    const client = restarted ? setup(storage) : first;
+    client.sync.receive(environmentId, snapshot("pc", { customAnswer: "new" }));
+    expect(client.local.get("note")).toEqual({ customAnswer: "new" });
+    expect(client.pushed).toEqual([]);
+    expect(storage.size).toBe(0);
+  }
+});
+
+it("shares confirmed text when no other device wrote, and typing afterwards counts as new", () => {
+  const { sync, local, pushed, advance } = setup();
+  sync.localEdit(target, { customAnswer: "left over" }, "note");
+  sync.yieldToShared(target);
+  sync.receive(environmentId, { drafts: [] });
+  expect(pushed.map((write) => write.answer)).toEqual([{ customAnswer: "left over" }]);
+
+  const typed = { customAnswer: "typed" };
+  sync.yieldToShared(target);
+  local.set("note", typed);
+  sync.localEdit(target, typed, "note");
+  advance(USER_INPUT_NOTE_DEBOUNCE_MS);
+  sync.receive(environmentId, snapshot("pc", { customAnswer: "new" }));
+  expect(local.get("note")).toEqual(typed);
+  expect(pushed.at(-1)?.answer).toEqual(typed);
+});
