@@ -83,7 +83,7 @@ export class WebPushNotifications extends Context.Service<
     readonly registerAndroid: (
       sessionId: AuthSessionId,
       registration: AndroidPushRegistration,
-    ) => Effect.Effect<{ readonly id: string }, WebPushError>;
+    ) => Effect.Effect<{ readonly id: string; readonly pushConfigured: boolean }, WebPushError>;
     // Stops direct pushes to a device that is reached another way (T3 Connect) instead.
     readonly unregisterAndroid: (
       sessionId: AuthSessionId,
@@ -189,6 +189,15 @@ const make = Effect.gen(function* () {
     yield* seedThreadState(now);
     return { id };
   }, Effect.mapError(storage));
+  const readFcmAccount = () =>
+    secrets.get(fcmSecretName).pipe(
+      Effect.flatMap((secret) =>
+        Option.isSome(secret)
+          ? decodeFcmAccount(new TextDecoder().decode(secret.value)).pipe(Effect.option)
+          : Effect.succeedNone,
+      ),
+      Effect.orElseSucceed(() => Option.none<Fcm.FcmServiceAccount>()),
+    );
   const registerAndroid: WebPushNotifications["Service"]["registerAndroid"] = Effect.fn(
     "WebPushNotifications.registerAndroid",
   )(function* (sessionId, registration) {
@@ -199,7 +208,7 @@ const make = Effect.gen(function* () {
     // "events since registration" window, so a re-registration cannot drop a pending push.
     yield* sql`INSERT INTO web_push_subscriptions (id, session_id, subscription_json, label, created_at) VALUES (${id}, ${sessionId}, ${encoded}, ${registration.label ?? "Android device"}, ${now}) ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, created_at = CASE WHEN web_push_subscriptions.subscription_json = excluded.subscription_json AND web_push_subscriptions.enabled = 1 THEN web_push_subscriptions.created_at ELSE excluded.created_at END, subscription_json = excluded.subscription_json, enabled = 1, label = excluded.label`;
     yield* seedThreadState(now);
-    return { id };
+    return { id, pushConfigured: Option.isSome(yield* readFcmAccount()) };
   }, Effect.mapError(storage));
   const unregisterAndroid: WebPushNotifications["Service"]["unregisterAndroid"] = Effect.fn(
     "WebPushNotifications.unregisterAndroid",
@@ -601,14 +610,7 @@ const make = Effect.gen(function* () {
   )(
     function* () {
       const key = yield* keys(false);
-      const fcmAccount = yield* secrets.get(fcmSecretName).pipe(
-        Effect.flatMap((secret) =>
-          Option.isSome(secret)
-            ? decodeFcmAccount(new TextDecoder().decode(secret.value)).pipe(Effect.option)
-            : Effect.succeedNone,
-        ),
-        Effect.orElseSucceed(() => Option.none<Fcm.FcmServiceAccount>()),
-      );
+      const fcmAccount = yield* readFcmAccount();
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       // Rows whose transport has no credential wait outside this batch so they cannot starve
       // deliverable rows; they still expire with the push.

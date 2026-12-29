@@ -22,6 +22,12 @@ import {
 // The native receiver only needs an identity that matches between registration and push.
 const SELF_HOSTED_USER_ID = "self-hosted";
 
+const configuredServers = new Set<string>();
+
+export function hasDirectAndroidPush(environmentId: EnvironmentId): boolean {
+  return currentAgentAwarenessUserId() === null && configuredServers.has(environmentId);
+}
+
 /** Android gets pushes straight from each connected T3 server, so no T3 Connect account is needed. */
 export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegistry): () => void {
   if (Platform.OS !== "android" || !supportsAndroidAgentNotifications()) return () => undefined;
@@ -69,6 +75,7 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
               if (result._tag === "Success") {
                 retired.add(environmentId);
                 registered.delete(environmentId);
+                configuredServers.delete(environmentId);
               }
             }),
           );
@@ -113,7 +120,11 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
               },
               { reportFailure: false, reportDefect: false },
             );
-            if (result._tag === "Success") registered.set(environmentId, signature);
+            if (result._tag === "Success") {
+              registered.set(environmentId, signature);
+              if (result.value.pushConfigured === true) configuredServers.add(environmentId);
+              else configuredServers.delete(environmentId);
+            }
           }),
         );
       } while (again);
@@ -134,6 +145,7 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
   const tokenListener = Notifications.addPushTokenListener(() => void sync(false));
   return () => {
     stopConnections();
+    configuredServers.clear();
     stopPreferences();
     appState.remove();
     stopRelayStatus();

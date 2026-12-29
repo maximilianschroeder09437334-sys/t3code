@@ -256,12 +256,14 @@ it.effect("delivers to a registered Android device only once an FCM credential e
     yield* Effect.gen(function* () {
       const service = yield* Notifications.WebPushNotifications;
       const first = yield* service.registerAndroid(sessionId, androidDevice);
+      expect(first.pushConfigured).toBe(false);
       expect((yield* service.registerAndroid(sessionId, androidDevice)).id).toBe(first.id);
       expect((yield* service.info(sessionId)).subscriptions).toHaveLength(1);
       yield* service.test(sessionId, first.id);
       yield* service.deliverDue();
       expect(test.fcmSent).toHaveLength(0);
       test.setFcmAccount({ project_id: "p", client_email: "e@p.iam", private_key: "key" });
+      expect((yield* service.registerAndroid(sessionId, androidDevice)).pushConfigured).toBe(true);
       yield* service.deliverDue();
       expect(test.fcmSent).toHaveLength(1);
       expect(test.sent).toHaveLength(0);

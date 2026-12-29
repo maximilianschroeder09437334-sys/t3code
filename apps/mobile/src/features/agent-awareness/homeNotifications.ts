@@ -4,6 +4,9 @@ import type { AtomRegistry } from "effect/reactivity";
 
 import { environmentThreadShells } from "../../state/threads";
 import { isAppActive } from "../../lib/appState";
+import { environmentServerConfigsAtom } from "../../state/server";
+import { hasDirectAndroidPush } from "./androidPushRegistration";
+import { agentAwarenessNotificationsReady } from "./remoteRegistration";
 import { notifyOnCompletionAtom } from "./notifyOnCompletion";
 import { agentNotificationThreadOnScreen } from "./notificationNavigation";
 import {
@@ -52,6 +55,11 @@ export function installHomeNotifications(registry: AtomRegistry.AtomRegistry): (
               },
               trigger: null,
             }),
+          () =>
+            hasDirectAndroidPush(thread.environmentId) ||
+            (agentAwarenessNotificationsReady() &&
+              registry.get(environmentServerConfigsAtom).get(thread.environmentId)?.environment
+                .capabilities.agentActivityPublishing === true),
         ).catch(() => undefined);
       }
       previous.clear();

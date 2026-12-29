@@ -105,6 +105,22 @@ describe("classifyHomeThreadNotification", () => {
   });
 });
 
+it("alerts for a different request without an intervening working snapshot", () => {
+  const ask = (key: string, read?: string) =>
+    classifyHomeThreadNotification(
+      thread({ homeNeedsYou: true, homeAskKey: key, homeAskReadKey: read ?? null }),
+      0,
+    );
+  const first = ask("request-item:1:abc");
+  const waiting = ask("request-item:1:waiting:def");
+  const second = ask("request-item:2:abc");
+  expect(isNewHomeNotificationEntry(first, second, true)).toBe(true);
+  expect(isNewHomeNotificationEntry(first, waiting, true)).toBe(false);
+  expect(isNewHomeNotificationEntry(waiting, second, true)).toBe(true);
+  expect(isNewHomeNotificationEntry(first, ask("request-item:1:def"), true)).toBe(false);
+  expect(ask("request-item:1:waiting:def", "request-item:1:abc")).toBeNull();
+});
+
 it("notifies once on entry, including from a prior non-attention snapshot", () => {
   const needs = { kind: "needs", body: "Review", runId: "run-1" } as const;
   const done = { kind: "done", body: "Done: Ready", runId: "run-1" } as const;
