@@ -149,8 +149,13 @@ export function GitHubChangedFileRow({
     return (
       <OpenRow onOpen={onOpen}>
         {cells}
-        {/* As wide as the arrow and button of the other rows, so the counts line up. */}
-        <View className="w-11" />
+        {/* Nothing folds open here: the arrow says that the row opens the file. It stands where
+            the other rows have their button, so the counts line up. */}
+        <View className="-mr-4 w-15 items-end pr-[15px]">
+          {onOpen ? (
+            <SymbolView name="arrow.up.right" size={14} tintColorClassName="accent-icon-muted" />
+          ) : null}
+        </View>
       </OpenRow>
     );
   }

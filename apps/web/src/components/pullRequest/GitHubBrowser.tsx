@@ -657,8 +657,13 @@ function ChangedFileRow({
     return (
       <PlaceRow search={search}>
         {cells}
-        {/* As wide as the arrow and button of the other rows, so the counts line up. */}
-        <span aria-hidden className="w-11 shrink-0 sm:w-10" />
+        {/* Nothing folds open here: the arrow says that the row opens the file. As wide as the
+            arrow and button of the other rows, so the counts line up. */}
+        <span aria-hidden className="flex w-11 shrink-0 justify-end pr-0.5 sm:w-10 sm:pr-px">
+          {search ? (
+            <ArrowUpRightIcon className="size-4 text-muted-foreground sm:size-3.5" />
+          ) : null}
+        </span>
       </PlaceRow>
     );
   }
