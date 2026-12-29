@@ -19,6 +19,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
+import { useHardwareBack } from "../../lib/backHandler";
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
@@ -62,6 +63,8 @@ import type { MobileSidePanelTabId, MobileSurfaceTabId } from "./mobileSidePanel
 import { InlineSidePanelNavigator } from "./InlineSidePanelNavigator";
 import { useOpenHome } from "../home/open-home";
 
+type ThreadSheet = "details" | "surfaces" | "surface-list" | "predecessors";
+
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
   readonly title: string;
@@ -92,9 +95,16 @@ export function ThreadHeader(props: {
   const openHome = useOpenHome();
   const insets = useSafeAreaInsets();
   const isAndroid = Platform.OS === "android";
-  const [sheet, setSheet] = useState<
-    "details" | "surfaces" | "surface-list" | "predecessors" | null
-  >(null);
+  const [sheets, setSheets] = useState<ReadonlyArray<ThreadSheet>>([]);
+  const sheet = sheets.at(-1) ?? null;
+  const setSheet = (next: ThreadSheet | null) => setSheets(next === null ? [] : [next]);
+  const pushSheet = (next: ThreadSheet) =>
+    setSheets((current) => (current.at(-1) === next ? current : [...current, next]));
+  const backInSheet = () => setSheets((current) => current.slice(0, -1));
+  useHardwareBack(isAndroid && sheet !== null, () => {
+    backInSheet();
+    return true;
+  });
   const [skipDismissAnimation, setSkipDismissAnimation] = useState(false);
   const [pendingDismissedAction, setPendingDismissedAction] = useState<(() => void) | null>(null);
   const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
@@ -458,7 +468,7 @@ export function ThreadHeader(props: {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Add a surface`}
-            onPress={() => setSheet("surface-list")}
+            onPress={() => pushSheet("surface-list")}
             className="h-9 w-9 items-center justify-center rounded-full bg-subtle active:opacity-70"
           >
             <SymbolView name="plus" size={17} tintColorClassName="accent-icon-muted" />
@@ -572,7 +582,7 @@ export function ThreadHeader(props: {
                 ? surfaceRow(
                     `Show predecessors · ${predecessors.length}`,
                     "bubble.left",
-                    () => setSheet("predecessors"),
+                    () => pushSheet("predecessors"),
                     "Earlier threads this one continues",
                   )
                 : null}
@@ -629,7 +639,7 @@ export function ThreadHeader(props: {
             />
           ) : sheet === "surface-list" ? (
             <>
-              {surfaceRow("Thread details", "list.number", () => setSheet("details"))}
+              {surfaceRow("Thread details", "list.number", () => pushSheet("details"))}
               {surfaceAvailability.map((item) =>
                 surfaceRow(
                   item.label,
@@ -723,7 +733,7 @@ export function ThreadHeader(props: {
         titleContent={titleContent}
         subtitle={props.subtitle}
         subtitleAccent={props.subtitleAccent}
-        onBackToList={goBack}
+        onBackToList={isAndroid && sheet !== null ? backInSheet : goBack}
         backInSplitView={
           props.onReturnToThread
             ? {
