@@ -31,7 +31,7 @@ import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/
 import type { ThreadInspectorMode } from "./thread-inspector-navigation";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
@@ -60,7 +60,10 @@ import {
   useMobileSidePanelTabs,
 } from "./mobileSidePanelStore";
 import type { MobileSidePanelTabId, MobileSurfaceTabId } from "./mobileSidePanelStore";
-import { InlineSidePanelNavigator } from "./InlineSidePanelNavigator";
+import {
+  InlineSidePanelNavigator,
+  type InlineSidePanelNavigation,
+} from "./InlineSidePanelNavigator";
 import { useOpenHome } from "../home/open-home";
 
 type ThreadSheet = "details" | "surfaces" | "surface-list" | "predecessors";
@@ -101,7 +104,13 @@ export function ThreadHeader(props: {
   const pushSheet = (next: ThreadSheet) =>
     setSheets((current) => (current.at(-1) === next ? current : [...current, next]));
   const backInSheet = () => setSheets((current) => current.slice(0, -1));
+  const panelNavigation = useRef<InlineSidePanelNavigation>(null);
   useHardwareBack(isAndroid && sheet !== null, () => {
+    // The panel's own listener is only the newer one until the thread regains focus.
+    if (panelNavigation.current?.canGoBack()) {
+      panelNavigation.current.goBack();
+      return true;
+    }
     backInSheet();
     return true;
   });
@@ -508,6 +517,7 @@ export function ThreadHeader(props: {
       {sheet === "surfaces" && isAndroid && surfaceTabs.activeTab ? (
         <View className="flex-1">
           <InlineSidePanelNavigator
+            navigationRef={panelNavigation}
             identity={`${surfaceKey}:${surfaceTabs.activeTab}`}
             environmentId={String(props.gitControls.environmentId)}
             threadId={String(props.gitControls.threadId)}
