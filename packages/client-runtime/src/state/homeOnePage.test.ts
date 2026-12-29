@@ -65,6 +65,26 @@ describe("marking a blocked ask as read", () => {
       ...overrides,
     });
 
+  it("keeps the same survey read across a waiting copy, preserving the text and other scopes", () => {
+    const read = (homeAskKey: string, homeAskReadKey: string) =>
+      isHomeAskRead(blocked("t", { homeAskKey, homeAskReadKey, hasPendingUserInput: true }));
+    expect(read("request-q:waiting:abc", "request-q:abc")).toBe(true);
+    expect(read("request-q:abc", "request-q:waiting:abc")).toBe(true);
+    expect(read("request-q:waiting:def", "request-q:abc")).toBe(false);
+    expect(read("request-b:waiting:abc", "request-q:abc")).toBe(false);
+    expect(read("run-q:waiting:abc", "run-q:abc")).toBe(false);
+    expect(
+      isHomeAskRead(
+        blocked("t", {
+          hasPendingApprovals: true,
+          hasPendingUserInput: false,
+          homeAskKey: "request-q:waiting:abc",
+          homeAskReadKey: "request-q:abc",
+        }),
+      ),
+    ).toBe(false);
+  });
+
   it("is read only while the read key equals the current ask key", () => {
     expect(isHomeAskRead(blocked("t"))).toBe(false);
     expect(isHomeAskRead(blocked("t", { homeAskReadKey: "run-1:abc" }))).toBe(true);

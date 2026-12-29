@@ -2395,6 +2395,11 @@ export function useComposerDraft(draftKey: string | null): ComposerDraft {
   return draft;
 }
 
+/** Whether drafts saved by an earlier app run have merged in. */
+export function useComposerDraftsLoaded(): boolean {
+  return useAtomValue(composerDraftsLoadedAtom);
+}
+
 export function useStickyComposerModelSelection(): ModelSelection | null {
   const selection = useAtomValue(stickyComposerModelSelectionAtom);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts loading persisted composer drafts from native storage on first use

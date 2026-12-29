@@ -5,6 +5,7 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { scopedThreadKey } from "../environment/index.ts";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
+import { surveyRootRequestId } from "./pendingUserInput.ts";
 
 export type HomeNeedsPriority = "p1" | "p2" | "p3";
 
@@ -80,9 +81,25 @@ export function isHomeAskMarkable(thread: HomeAskReadFields): boolean {
   return thread.homeAskKey != null;
 }
 
+/** Compare only. Marking read still sends the original key, including any waiting suffix. */
+export function homeAskComparisonKey(
+  thread: HomeAskReadFields,
+  key: string | null | undefined,
+): string | null {
+  if (key == null) return null;
+  if (!thread.hasPendingUserInput || !key.startsWith("request-")) return key;
+  // The last segment hashes the text. A changed question must become unread again.
+  const hashAt = key.lastIndexOf(":");
+  return hashAt < 0 ? key : surveyRootRequestId(key.slice(0, hashAt)) + key.slice(hashAt);
+}
+
 /** The ask was marked read and the thread has not posted a new one since (the key changes then). */
 export function isHomeAskRead(thread: HomeAskReadFields): boolean {
-  return isHomeAskMarkable(thread) && thread.homeAskReadKey === thread.homeAskKey;
+  return (
+    isHomeAskMarkable(thread) &&
+    homeAskComparisonKey(thread, thread.homeAskReadKey) ===
+      homeAskComparisonKey(thread, thread.homeAskKey)
+  );
 }
 
 /** Needs-you rows split into those that still need attention and the quiet read ones. */

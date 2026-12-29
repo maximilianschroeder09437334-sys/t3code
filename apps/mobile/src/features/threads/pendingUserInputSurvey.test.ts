@@ -54,7 +54,13 @@ it("keeps the composer text and the question note level, typing first", () => {
     synced: "note",
     writeDraftText: "note",
   });
-  expect(resolveSurveyTextSync({ synced: null, draftText: "typed", customAnswer: "" })).toEqual({
+  expect(resolveSurveyTextSync({ synced: null, draftText: "stale", customAnswer: "" })).toEqual({
+    synced: "",
+    writeDraftText: "",
+  });
+  expect(
+    resolveSurveyTextSync({ synced: null, draftText: "typed", customAnswer: undefined }),
+  ).toEqual({
     synced: "typed",
     writeCustomAnswer: "typed",
   });

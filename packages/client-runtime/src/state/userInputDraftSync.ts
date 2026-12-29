@@ -15,6 +15,8 @@ export const USER_INPUT_NOTE_DEBOUNCE_MS = 300;
 export const USER_INPUT_ECHO_TIMEOUT_MS = 5_000;
 /** Another device's write this close to an unsent local edit does not count as the newer one. */
 const USER_INPUT_CLOCK_MARGIN_MS = 5_000;
+// Persisted by yieldToShared. This text was restored, never edited on this device.
+const RESTORED_NOTE_TIME = 0;
 
 export interface UserInputDraftTarget {
   readonly environmentId: EnvironmentId;
@@ -117,6 +119,9 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   const unsent = new Map<string, PendingWrite>();
   // Keep the latest edit through debounce, transport failure and reload, until acknowledged.
   const pending = new Map<string, PendingWrite>();
+  // Moving to a waiting copy preserves the answer object. A new edit replaces it.
+  // Keep the original edit time for conflict resolution and the marker off disk.
+  const restored = new WeakSet<UserInputDraftAnswer>();
   function persist() {
     if (!ports.storage) return;
     try {
@@ -153,6 +158,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     for (const edit of edits) {
       if (!isStoredEdit(edit)) continue;
       const write = { ...edit, cancel: null };
+      restored.add(write.answer);
       const key = rootFieldKey(write.target);
       pending.set(key, write);
       unsent.set(key, write);
@@ -206,7 +212,14 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     const { environmentId } = write.target;
     if (!enabled.has(environmentId)) return;
     unsent.delete(rootFieldKey(write.target));
+    const fromDisk = restored.delete(write.answer);
     const shared = sharedAnswer(write.target);
+    if (shared && write.editedAt === RESTORED_NOTE_TIME) {
+      // Going back can focus the field again. Focus protects typing, not restored text.
+      forget(write);
+      ports.writeLocal(write.target, shared.entry.answer);
+      return;
+    }
     if (shared && sameAnswer(shared.entry.answer, write.answer)) return forget(write);
     if (
       shared &&
@@ -215,6 +228,8 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
       Date.parse(shared.entry.updatedAt) >
         ports.toHostTime(environmentId, write.editedAt) + USER_INPUT_CLOCK_MARGIN_MS
     ) {
+      // Focusing a restored field before the first snapshot is not a new edit.
+      if (fromDisk) ports.writeLocal(write.target, shared.entry.answer);
       return forget(write);
     }
     // A waiting copy the thread has not announced yet already shows in its drafts.
@@ -373,6 +388,45 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
         const current = writes.get(key);
         if (current) send(key, current);
       }, USER_INPUT_NOTE_DEBOUNCE_MS);
+    },
+
+    /**
+     * Puts the server's answer to a question into the local draft and returns its note, also for
+     * a focused field or a cleared note, which `reconcile` leaves alone. Only for a question
+     * without a local note, so nothing typed here is replaced. A survey and its waiting copy ask
+     * the same question, so an answer under either id counts.
+     */
+    takeSharedNote(target: UserInputDraftTarget): string | undefined {
+      const shared = sharedAnswer(target);
+      const note = shared?.entry.answer.customAnswer;
+      if (!shared || note === undefined) return undefined;
+      ports.writeLocal(target, shared.entry.answer);
+      return note;
+    },
+
+    /**
+     * The edit just made is text from an earlier app run the user moved on with, not new typing.
+     * It waits for the server's answers, and any answer another device shared replaces it.
+     */
+    yieldToShared(target: UserInputDraftTarget): void {
+      const rootKey = rootFieldKey(target);
+      const write = pending.get(rootKey);
+      if (!write) return;
+      write.cancel?.();
+      writes.delete(fieldKey(target));
+      const { baseline: _, ...edit } = write;
+      const yielding = { ...edit, editedAt: RESTORED_NOTE_TIME, cancel: null };
+      pending.set(rootKey, yielding);
+      unsent.set(rootKey, yielding);
+      persist();
+    },
+
+    /** Also follows a waiting copy, a remount or an app restart until receive or a real edit. */
+    isAwaitingSharedNote(target: UserInputDraftTarget): boolean {
+      const write = unsent.get(rootFieldKey(target));
+      return (
+        write !== undefined && (write.editedAt === RESTORED_NOTE_TIME || restored.has(write.answer))
+      );
     },
 
     /** A focused field keeps its text; its pending edit goes out on blur and remote catches up. */

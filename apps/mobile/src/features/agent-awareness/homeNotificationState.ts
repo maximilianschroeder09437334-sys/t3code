@@ -1,10 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { homeAskComparisonKey, isHomeAskRead } from "@t3tools/client-runtime/state/homeOnePage";
 import { workflowInlinePlain } from "@t3tools/client-runtime/workflows";
 
 export type HomeNotificationEvent = {
   readonly kind: "needs" | "done";
   readonly body: string;
   readonly runId: string;
+  readonly askKey?: string | null;
 };
 
 /** Recheck after the OS permission lookup in case quiet mode changed during the request. */
@@ -25,7 +27,9 @@ export function isNewHomeNotificationEntry(
   hasPreviousSnapshot: boolean,
 ): boolean {
   if (!hasPreviousSnapshot || next === null) return false;
-  if (next.kind === "needs") return previous?.kind !== "needs";
+  if (next.kind === "needs") {
+    return previous?.kind !== "needs" || (next.askKey != null && previous.askKey !== next.askKey);
+  }
   return previous?.kind !== "done" || previous.runId !== next.runId;
 }
 
@@ -43,11 +47,12 @@ export function classifyHomeThreadNotification(
     return null;
   if (thread.snoozedUntil != null && Date.parse(thread.snoozedUntil) > now) return null;
   // An ask marked as read stays quiet until the thread posts a new one.
-  if (thread.homeAskKey != null && thread.homeAskReadKey === thread.homeAskKey) return null;
+  if (isHomeAskRead(thread)) return null;
   const runId = thread.latestRun?.runId ?? thread.id;
   if (thread.homeNeedsYou || thread.homeDashboardSection === "needs") {
     return {
       kind: "needs",
+      askKey: homeAskComparisonKey(thread, thread.homeAskKey),
       body: thread.homeAskText ? workflowInlinePlain(thread.homeAskText) : "Needs you",
       runId,
     };

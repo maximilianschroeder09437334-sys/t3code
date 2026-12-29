@@ -32,6 +32,21 @@ function thread(overrides: ThreadOverrides = {}): EnvironmentThreadShell {
   } as unknown as EnvironmentThreadShell;
 }
 
+it("treats a question and the waiting copy a normal message turns it into as one", () => {
+  const ask = (homeAskKey: string, homeAskReadKey: string | null = null) =>
+    classifyHomeThreadNotification(
+      thread({ homeNeedsYou: true, hasPendingUserInput: true, homeAskKey, homeAskReadKey }),
+      0,
+    );
+  const live = "request-request-1:abc";
+  const waiting = "request-request-1:waiting:abc";
+  expect(isNewHomeNotificationEntry(ask(live), ask(waiting), true)).toBe(false);
+  expect(isNewHomeNotificationEntry(ask(waiting), ask("request-request-2:abc"), true)).toBe(true);
+  expect(ask(waiting, live)).toBeNull();
+  expect(ask("request-request-1:waiting:def", live)).not.toBeNull();
+  expect(ask("run-1:waiting:abc", "run-1:abc")).not.toBeNull();
+});
+
 describe("classifyHomeThreadNotification", () => {
   it("alerts for a current Maxi ask while work continues", () => {
     expect(
@@ -113,6 +128,11 @@ it("notifies once on entry, including from a prior non-attention snapshot", () =
   expect(isNewHomeNotificationEntry(needs, { ...needs, body: "Updated wording" }, true)).toBe(
     false,
   );
+  const ask = (homeAskKey: string) =>
+    classifyHomeThreadNotification(thread({ homeNeedsYou: true, homeAskKey }), 0);
+  const first = ask("request-1:abc");
+  expect(isNewHomeNotificationEntry(first, ask("request-1:abc"), true)).toBe(false);
+  expect(isNewHomeNotificationEntry(first, ask("request-2:abc"), true)).toBe(true);
   expect(isNewHomeNotificationEntry(null, done, true)).toBe(true);
   expect(isNewHomeNotificationEntry(done, done, true)).toBe(false);
   expect(isNewHomeNotificationEntry(done, { ...done, runId: "run-2" }, true)).toBe(true);
