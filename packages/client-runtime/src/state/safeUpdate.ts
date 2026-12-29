@@ -45,7 +45,7 @@ export function safeUpdateMinutesLeft(etaSeconds: number | null): number | null 
 }
 
 /**
- * Phases where T3 is closed or closing this second: the amber "T3 is updating, back ~HH:MM"
+ * Phases where T3 is closed or closing this second: the amber "T3 is updating, back ~7:05 PM"
  * notice. Holding and saving only announce that it closes soon (blue).
  */
 const RESTART_WINDOW_PHASES: ReadonlySet<SafeUpdateStatus["phase"]> = new Set(["installing"]);
@@ -98,12 +98,13 @@ export function safeUpdateThreadEta(
   };
 }
 
-/** `HH:MM` on this device's clock, for "back ~HH:MM". */
+/** This device's clock as "7:05 PM", for the banner, the toast and the desktop dialog. */
 export function safeUpdateClockLabel(epochMs: number): string {
   const parts = DateTime.toParts(
     DateTime.makeZonedUnsafe(epochMs, { timeZone: DateTime.zoneMakeLocal() }),
   );
-  return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+  const minute = String(parts.minute).padStart(2, "0");
+  return `${parts.hour % 12 || 12}:${minute} ${parts.hour < 12 ? "AM" : "PM"}`;
 }
 
 /** `M:SS` until `backAt`, never negative; null when the server gave no time. */

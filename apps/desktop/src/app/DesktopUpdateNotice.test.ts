@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { safeUpdateClockLabel } from "@t3tools/client-runtime/state/safe-update";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -151,13 +152,26 @@ describe("DesktopUpdateNotice", () => {
   );
 
   it("words the notice the same as the banner and the toast", () => {
-    // oxlint-disable-next-line effecttsgo/global-date -- the expected local clock time of a fixed instant
-    const back = new Date(Date.parse(BACK_AT));
-    const clock = `${String(back.getHours()).padStart(2, "0")}:${String(back.getMinutes()).padStart(2, "0")}`;
+    const backAtMs = Date.parse(BACK_AT);
     assert.strictEqual(
-      DesktopUpdateNotice.updateNoticeMessage({ backAtMs: back.getTime() }),
-      `T3 is updating, back ~${clock}. It reopens by itself.`,
+      DesktopUpdateNotice.updateNoticeMessage({ backAtMs }),
+      `T3 is updating, back ~${safeUpdateClockLabel(backAtMs)}. It reopens by itself.`,
     );
+  });
+
+  it("shows the local return time in 12-hour format", () => {
+    for (const [hour, clock] of [
+      [0, "12:05 AM"],
+      [12, "12:05 PM"],
+      [19, "7:05 PM"],
+    ] as const) {
+      // oxlint-disable-next-line effecttsgo/global-date -- local wall time in the host time zone
+      const backAtMs = new Date(2026, 11, 6, hour, 5).getTime();
+      assert.strictEqual(
+        DesktopUpdateNotice.updateNoticeMessage({ backAtMs }),
+        `T3 is updating, back ~${clock}. It reopens by itself.`,
+      );
+    }
     assert.strictEqual(
       DesktopUpdateNotice.updateNoticeMessage({ backAtMs: null }),
       "T3 is updating. It reopens by itself.",

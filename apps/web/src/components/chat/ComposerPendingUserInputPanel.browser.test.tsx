@@ -116,6 +116,123 @@ it("pressing the selected single-select option again toggles it off without adva
   expect(onAdvance).not.toHaveBeenCalled();
 });
 
+it.each([
+  { action: "typing a note", note: "Wait", hidden: false, advances: 0 },
+  { action: "hiding the survey", note: "", hidden: true, advances: 0 },
+  { action: "leaving the selection alone", note: "", hidden: false, advances: 1 },
+])("respects $action during single-select auto-advance", async ({ note, hidden, advances }) => {
+  using _timers = fakeTimers();
+  const onAdvance = vi.fn();
+  const card = (selected: boolean) => (
+    <ComposerPendingUserInputPanel
+      pendingUserInputs={[singleSelectPrompt]}
+      cwd={undefined}
+      threadRef={threadRef}
+      respondingRequestIds={[]}
+      answers={
+        selected ? { question: { selectedOptionValues: ["Incremental"], customAnswer: note } } : {}
+      }
+      questionIndex={0}
+      onToggleOption={() => true}
+      onAdvance={onAdvance}
+      onDismiss={vi.fn()}
+      hidden={selected && hidden}
+      onHiddenChange={vi.fn()}
+    />
+  );
+  await using screen = await render(card(false));
+  await screen.getByRole("button", { name: /Incremental/ }).click();
+  await screen.rerender(card(true));
+  await act(() => vi.advanceTimersByTime(400));
+  expect(onAdvance).toHaveBeenCalledTimes(advances);
+});
+
+it("keeps the selection while typing a note without rereading the draft for every option", async () => {
+  let reads = 0;
+  const selected = ["Incremental"];
+  const withNote = (count: number, customAnswer: string) => {
+    const question = prompt.questions[0]!;
+    const options = [
+      ...question.options,
+      ...Array.from({ length: count }, (_, i) => ({ label: `Extra ${i}`, description: "" })),
+    ];
+    return (
+      <ComposerPendingUserInputPanel
+        pendingUserInputs={[{ ...prompt, questions: [{ ...question, options }] }]}
+        cwd={undefined}
+        threadRef={threadRef}
+        respondingRequestIds={[]}
+        answers={{
+          question: {
+            customAnswer,
+            get selectedOptionValues() {
+              reads += 1;
+              return selected;
+            },
+          },
+        }}
+        questionIndex={0}
+        onToggleOption={() => true}
+        onAdvance={vi.fn()}
+        onDismiss={vi.fn()}
+        hidden={false}
+        onHiddenChange={vi.fn()}
+      />
+    );
+  };
+  await using screen = await render(withNote(1, ""));
+  reads = 0;
+  await screen.rerender(withNote(1, "a"));
+  const shortListReads = reads;
+  reads = 0;
+  await screen.rerender(withNote(25, "ab"));
+  expect(reads).toBeLessThanOrEqual(shortListReads);
+  await expect
+    .element(screen.getByRole("button", { name: /Incremental/ }))
+    .toHaveAttribute("aria-pressed", "true");
+});
+
+it.each([
+  { start: "a space", key: " ", advances: 0 },
+  { start: "a line break", key: "Enter", advances: 0 },
+  { start: "a letter still being composed", key: "Process", advances: 0 },
+  { start: "only a modifier", key: "Alt", advances: 1 },
+])("after picking with Alt+1, $start in the answer box advances $advances times", async (row) => {
+  using _timers = fakeTimers();
+  const onAdvance = vi.fn();
+  await using screen = await render(
+    <>
+      <div contentEditable data-testid="composer-editor" role="textbox" aria-label="Answer" />
+      <ComposerPendingUserInputPanel
+        pendingUserInputs={[singleSelectPrompt]}
+        cwd={undefined}
+        threadRef={threadRef}
+        respondingRequestIds={[]}
+        answers={{}}
+        questionIndex={0}
+        onToggleOption={() => true}
+        onAdvance={onAdvance}
+        onDismiss={vi.fn()}
+        hidden={false}
+        onHiddenChange={vi.fn()}
+      />
+    </>,
+  );
+  const answer = screen.getByLabelText("Answer").element();
+  const press = (init: KeyboardEventInit) =>
+    act(() =>
+      answer.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+      ),
+    );
+  await press({ key: "1", code: "Digit1", altKey: true });
+  // Holding the shortcut repeats it; that is not typing.
+  await press({ key: "1", code: "Digit1", altKey: true, repeat: true });
+  await press({ key: row.key });
+  await act(() => vi.advanceTimersByTime(400));
+  expect(onAdvance).toHaveBeenCalledTimes(row.advances);
+});
+
 const surveyPanel = (overrides: {
   hidden: boolean;
   onHiddenChange?: (hidden: boolean) => void;
