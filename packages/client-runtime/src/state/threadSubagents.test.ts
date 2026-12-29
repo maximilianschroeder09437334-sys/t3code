@@ -248,6 +248,26 @@ describe("deriveThreadTurnSubagents", () => {
     expect(turn?.subagents.map((entry) => entry.id)).toEqual(["latest"]);
     expect(resolveSubagentPillSegment(turn)?.label).toBe("1 done");
   });
+
+  it("leaves out the closed record of an agent a takeover moved to another thread", () => {
+    const moved = subagent({
+      id: "moved",
+      status: "completed",
+      result: "Moved to Successor",
+      transferredTo: {
+        threadId: ThreadId.make("thread-successor"),
+        taskId: NodeId.make("anchor"),
+        transferId: "transfer-1",
+      },
+    });
+    const label = (subagents: ReadonlyArray<OrchestrationV2Subagent>) =>
+      resolveSubagentPillSegment(
+        deriveThreadTurnSubagents({ runs: [activeRun], subagents: [...subagents] }),
+      )?.label;
+
+    expect(label([moved])).toBeUndefined();
+    expect(label([moved, subagent({ id: "kept" })])).toBe(label([subagent({ id: "kept" })]));
+  });
 });
 
 const stopAgent = {

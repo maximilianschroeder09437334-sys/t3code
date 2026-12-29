@@ -74,8 +74,11 @@ export function deriveThreadTurnSubagents(
   const rolledBackRunIds = new Set(
     projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
   );
+  // A task a takeover moved counts for its new owner, not here.
   const eligible = projection.subagents.filter(
-    (subagent) => subagent.runId === null || !rolledBackRunIds.has(subagent.runId),
+    (subagent) =>
+      subagent.transferredTo === undefined &&
+      (subagent.runId === null || !rolledBackRunIds.has(subagent.runId)),
   );
   const [first] = eligible;
   if (first === undefined) return null;
