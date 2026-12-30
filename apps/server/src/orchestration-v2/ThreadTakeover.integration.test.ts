@@ -61,6 +61,8 @@ import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  CheckpointId,
+  CheckpointScopeId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -7796,16 +7798,8 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
       });
       yield* deleteThread(successor);
       const retained = yield* orchestrator.getThreadProjection(child);
-      assert.deepEqual(retained.runs, before.runs);
+      assert.deepEqual(retained, before);
       assert.equal(before.runs.at(-1)?.status, "completed");
-      assert.isTrue(
-        retained.turnItems.some(
-          (item) =>
-            item.runId === snapshot.id &&
-            item.type === "run_interrupt_request" &&
-            item.status === "completed",
-        ),
-      );
       const after = yield* orchestrator.getThreadProjection(grandchild);
       assert.equal(
         after.turnItems.find((item) => item.type === "command_execution")?.status,
@@ -8108,36 +8102,46 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
     }),
   );
 
-  it.effect(
-    "deleting the owner fences late waits without changing the history of an idle worker",
-    () =>
-      Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const s = yield* setup("del-idle");
-        assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
-        yield* finishChild(s.child);
-        const before = yield* orchestrator.getThreadProjection(s.child);
-        yield* deleteThread(s.successor);
-        const after = yield* orchestrator.getThreadProjection(s.child);
-        const marker = after.turnItems.at(-1)!;
-        assert.equal(marker.type, "run_interrupt_request");
-        assert.equal(marker.runId, before.runs.at(-1)!.id);
-        assert.equal(marker.status, "completed");
-        assert.deepEqual(after, {
-          ...before,
-          turnItems: [...before.turnItems, marker],
-          visibleTurnItems: [
-            ...before.visibleTurnItems,
-            {
-              item: marker,
-              position: before.visibleTurnItems.length,
-              sourceThreadId: s.child,
-              sourceItemId: marker.id,
-              visibility: "local",
-            },
-          ],
-        });
-      }),
+  it.effect("deleting the owner leaves an idle moved subagent alone", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const s = yield* setup("del-idle");
+      assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+      yield* finishChild(s.child);
+      const before = yield* orchestrator.getThreadProjection(s.child);
+      yield* deleteThread(s.successor);
+      assert.deepEqual(yield* orchestrator.getThreadProjection(s.child), before);
+    }),
+  );
+
+  it.effect("deleting the owner preserves an idle moved subagent's waiting rewind", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const s = yield* setup("del-rewind");
+      assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+      yield* finishChild(s.child);
+      const { runs } = yield* orchestrator.getThreadProjection(s.child);
+      const commandId = CommandId.make("del-rewind-pending");
+      yield* outbox.enqueue([
+        {
+          id: "effect:del-rewind-pending",
+          commandId,
+          threadId: s.child,
+          request: {
+            type: "provider-thread.rollback",
+            providerThreadId: runs[0]!.providerThreadId!,
+            checkpointId: CheckpointId.make("checkpoint:del-rewind"),
+            scopeId: CheckpointScopeId.make("scope:del-rewind"),
+          },
+        },
+      ]);
+      const before = yield* outbox.listByCommandId(commandId);
+      assert.lengthOf(before, 1);
+      assert.equal(before[0]!.status, "pending");
+      yield* deleteThread(s.successor);
+      assert.deepEqual(yield* outbox.listByCommandId(commandId), before);
+    }),
   );
 
   it.effect("deleting an owner leaves moved subagents of other threads alone", () =>

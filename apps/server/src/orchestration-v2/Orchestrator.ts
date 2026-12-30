@@ -22875,6 +22875,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.delete": {
         const now = yield* DateTime.now;
         const stopping = new Set([command.threadId, ...cascadeIds]);
+        const visited = new Set(stopping);
         const planDeletion = Effect.fn("Orchestrator.planDeletion")(function* (
           deletion: typeof command,
           stopOnly = false,
@@ -22906,9 +22907,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             );
           if (stopOnly) {
             const owner = currentOwnerThreadId(projection.thread);
-            if (owner === undefined || !stopping.has(owner)) return { events: [], effects: [] };
-            // Ownership, not the presence of stop events, connects this subtree.
-            stopping.add(deletion.threadId);
+            if (owner === undefined || !visited.has(owner)) return { events: [], effects: [] };
+            // An idle intermediary connects the subtree but keeps its history and pending effects.
+            visited.add(deletion.threadId);
             // Active runs (including pending requests) need the immediate cancellation
             // below. Between turns, use normal Stop to disarm work that can wake the child.
             if (!projection.runs.some((run) => isActiveRun(run) || run.status === "queued")) {
@@ -22918,27 +22919,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   turnItemStatuses: ["pending", "running", "waiting"],
                 })
                 .pipe(mapDispatchError(command));
+              if (!childNeedsStop({ ...projection, ...background }))
+                return { events: [], effects: [] };
+              stopping.add(deletion.threadId);
               const stopEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
-              if (!childNeedsStop({ ...projection, ...background })) {
-                // A report may register its automatic wait after the owner has gone.
-                const last = latestExecutedRun(projection.runs);
-                if (last?.status === "completed") {
-                  yield* markStoppedRun({
-                    command: {
-                      type: "thread.stop",
-                      threadId: deletion.threadId,
-                      commandId: deletion.commandId,
-                      reason: "Subagent owner stopped or deleted.",
-                    },
-                    events: stopEvents,
-                    thread: projection.thread,
-                    run: last,
-                    cleanup: true,
-                    now,
-                  });
-                }
-                return { events: yield* Ref.get(stopEvents), effects: [] };
-              }
               const stopEffects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
               yield* dispatchThreadStop(
                 {
@@ -22954,6 +22938,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               );
               return { events: yield* Ref.get(stopEvents), effects: yield* Ref.get(stopEffects) };
             }
+            stopping.add(deletion.threadId);
           }
           // A cancelled queue never counts as a started run. The previous failure
           // still qualifies for automatic resume unless Stop records the opt-out.
