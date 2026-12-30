@@ -1338,7 +1338,7 @@ it.effect.each(["survey", "guest"] as const)(
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect.each(["snoozed", "legacy"] as const)(
+it.effect.each(["snoozed", "legacy", "legacy guest", "legacy, then guest"] as const)(
   "restores a %s report after the covering ask is answered",
   (kind) =>
     Effect.gen(function* () {
@@ -1378,6 +1378,27 @@ it.effect.each(["snoozed", "legacy"] as const)(
           Object.assign(thread, { homeOtherAskKeys: [report.homeAskKey] });
           yield* publish;
           expect(test.sent).toHaveLength(1);
+        } else if (kind !== "legacy") {
+          const oldReport = `push-run:needs:${threadId}:push-run:general`;
+          const guest = { homeAskKey: "guest-g1:abc", homeAskText: "Guest asks" };
+          const oldGuest = `needs-guest:${threadId}:${NodeCrypto.createHash("sha256").update(guest.homeAskKey).digest("base64url")}`;
+          const adopt = (identity: string) =>
+            Effect.gen(function* () {
+              yield* sql`UPDATE web_push_thread_state SET identity = ${identity} WHERE thread_id = ${threadId}`;
+              yield* sql`UPDATE web_push_deliveries SET id = 'old-' || id, event_key = CASE WHEN event_key LIKE 'needs-guest%' THEN ${oldGuest} ELSE ${oldReport} END`;
+            });
+          yield* publish;
+          expect(test.sent).toHaveLength(1);
+          // The guest opens after the upgrade, or was already open above the report.
+          if (kind === "legacy, then guest") yield* adopt(oldReport);
+          Object.assign(thread, guest, { homeOtherAskKeys: [report.homeAskKey] });
+          yield* publish;
+          expect(test.sent).toHaveLength(2);
+          if (kind === "legacy guest") {
+            yield* adopt(oldGuest);
+            yield* publish;
+            expect(test.sent).toHaveLength(2);
+          }
         } else {
           yield* publish;
           showRequest(test, "later", "user_input");

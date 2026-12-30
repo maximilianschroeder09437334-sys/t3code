@@ -643,8 +643,9 @@ const make = Effect.gen(function* () {
           if (localReport && subscription.android === 1) continue;
           if (completion && subscription.notify_completion === 0) continue;
           if (state !== null && Date.parse(state.updatedAt) < subscription.created_at) continue;
-          // Old asks had no fingerprint. Only a delivery for this run proves prior notice.
-          if (homeNeedsYou && askKey === null && overlay && covered === undefined) {
+          // Old asks had no fingerprint, and a guest above an old report stores an empty one.
+          // Only a delivery for this run proves prior notice.
+          if (homeNeedsYou && askKey === null && overlay && !covered) {
             const announced = yield* sql`SELECT 1 FROM web_push_deliveries
               WHERE subscription_id = ${subscription.id} AND event_key = ${legacyNeeds + ":general"}
                 AND status IN ('accepted', 'pending') LIMIT 1`;
