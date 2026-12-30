@@ -156,11 +156,16 @@ function RepositoryBrowser({
   const place = JSON.stringify(input);
   const atom = sourceControlEnvironment.gitHubBrowse({ environmentId, input });
   const result = useAtomValue(atom);
-  const refresh = useAtomRefresh(atom);
+  const refreshListing = useAtomRefresh(atom);
   // A folder shows its names at once; the same list with dates takes GitHub a few seconds longer.
-  const dated = useAtomValue(
-    sourceControlEnvironment.gitHubBrowse({ environmentId, input: gitHubDatedInput(steps) }),
-  );
+  const datedInput = gitHubDatedInput(steps);
+  const datedAtom = sourceControlEnvironment.gitHubBrowse({ environmentId, input: datedInput });
+  const dated = useAtomValue(datedAtom);
+  const refreshDated = useAtomRefresh(datedAtom);
+  const refresh = () => {
+    refreshListing();
+    if (datedInput !== input) refreshDated();
+  };
   const listing = result._tag === "Success" ? result.value : null;
   const data = view === "tree" && dated._tag === "Success" ? dated.value : listing;
   const loaded = data !== null;
@@ -291,6 +296,13 @@ function RepositoryBrowser({
     </GitHubToolbar>
   );
 
+  // A binary or very large file has a notice instead of its text.
+  const wholeFile =
+    data?.text !== undefined ? (
+      <ReadOnlySourcePreview name={current.title} text={data.text} />
+    ) : (
+      <GitHubEmpty Icon={FileXIcon}>{data?.notice}</GitHubEmpty>
+    );
   const body =
     result._tag === "Failure" ? (
       <PullRequestsUnavailableState
@@ -302,7 +314,7 @@ function RepositoryBrowser({
       />
     ) : !data ? (
       <GitHubGhostRows />
-    ) : view === "blob" && data.text !== undefined ? (
+    ) : view === "blob" && (changes || data.text !== undefined) ? (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border/60">
         {changes ? (
           <ChangedFile
@@ -310,10 +322,10 @@ function RepositoryBrowser({
             environmentId={environmentId}
             changes={changes}
             file={current}
-            text={data.text}
+            whole={wholeFile}
           />
         ) : (
-          <ReadOnlySourcePreview name={current.title} text={data.text} />
+          wholeFile
         )}
       </div>
     ) : (
@@ -457,12 +469,12 @@ function ChangedFile({
   environmentId,
   changes,
   file,
-  text,
+  whole,
 }: {
   environmentId: EnvironmentId;
   changes: GitHubStep;
   file: GitHubStep;
-  text: string;
+  whole: ReactNode;
 }) {
   const gt = useGT();
   const [mode, setMode] = useState("changes");
@@ -470,7 +482,6 @@ function ChangedFile({
     sourceControlEnvironment.gitHubBrowse({ environmentId, input: changes.input }),
   );
   const patch = gitHubPatchOf(result._tag === "Success" ? result.value : null, file);
-  const whole = <ReadOnlySourcePreview name={file.title} text={text} />;
   if (!patch) return result._tag === "Initial" ? <DiffGhost /> : whole;
   return (
     <>

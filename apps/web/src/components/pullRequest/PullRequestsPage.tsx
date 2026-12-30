@@ -90,6 +90,7 @@ import {
   STATE_TABS,
 } from "./pullRequestListOptions";
 import { GitHubBrowser } from "./GitHubBrowser";
+import { isGitHubPage } from "./gitHubPlace";
 import { PullRequestsColumn } from "./PullRequestsColumn";
 import { PullRequestListGroups } from "./PullRequestListGroups";
 import { pullRequestPanelReference } from "./usePullRequestDetail";
@@ -216,11 +217,7 @@ function usePendingListEntries(
 
 export function PullRequestsPage() {
   const search = useSearch({ from: "/_chat/pull-requests" });
-  return search.browse && !search.selectedUrl && !search.number ? (
-    <GitHubBrowser />
-  ) : (
-    <PullRequestListPage />
-  );
+  return isGitHubPage(search) ? <GitHubBrowser /> : <PullRequestListPage />;
 }
 
 function PullRequestListPage() {

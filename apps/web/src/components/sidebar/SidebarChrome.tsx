@@ -41,6 +41,7 @@ import {
   SidebarTrigger,
   useSidebarMobile,
 } from "../ui/sidebar";
+import { isGitHubPage } from "../pullRequest/gitHubPlace";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
@@ -251,8 +252,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   // The GitHub page keeps the usual buttons: Home and the threads stand right above them.
   const showsBack = useLocation({
-    select: ({ pathname }) =>
-      isSidebarUtilityPage(pathname) && !/^\/pull-requests\/?$/.test(pathname),
+    select: ({ pathname, search }) =>
+      isSidebarUtilityPage(pathname) &&
+      !(/^\/pull-requests\/?$/.test(pathname) && isGitHubPage(search)),
   });
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const isWrappedUnopened = useWrappedUnopened();

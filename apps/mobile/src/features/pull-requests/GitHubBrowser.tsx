@@ -86,7 +86,7 @@ function RepositoryList({
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map());
   const atom = sourceControlEnvironment.gitHubBrowse({ environmentId, input });
   const result = useAtomValue(atom);
-  const refresh = useAtomRefresh(atom);
+  const refreshListing = useAtomRefresh(atom);
   const insets = useSafeAreaInsets();
   const top = useContentTopInset();
   const safeBottom = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
@@ -108,9 +108,14 @@ function RepositoryList({
   }, [inside, registerTabBack]);
 
   // A folder shows its names at once; the same list with dates takes GitHub a few seconds longer.
-  const dated = useAtomValue(
-    sourceControlEnvironment.gitHubBrowse({ environmentId, input: gitHubDatedInput(steps) }),
-  );
+  const datedInput = gitHubDatedInput(steps);
+  const datedAtom = sourceControlEnvironment.gitHubBrowse({ environmentId, input: datedInput });
+  const dated = useAtomValue(datedAtom);
+  const refreshDated = useAtomRefresh(datedAtom);
+  const refresh = () => {
+    refreshListing();
+    if (datedInput !== input) refreshDated();
+  };
   const listing = result._tag === "Success" ? result.value : null;
   const data = view === "tree" && dated._tag === "Success" ? dated.value : listing;
   const tree = view === "changes" ? data?.rows.find((row) => row.kind === "tree") : undefined;
@@ -205,12 +210,16 @@ function RepositoryList({
     </>
   );
 
-  if (view === "blob" && data?.text !== undefined) {
-    const changes = gitHubChangesStep(steps);
+  const changes = gitHubChangesStep(steps);
+  if (view === "blob" && data && (changes || data.text !== undefined)) {
     // The file scrolls by itself, so only its lines near the screen are drawn.
-    const whole = (
-      <SourceFileSurface embedded contents={data.text} path={current.title} onRefresh={refresh} />
-    );
+    // A binary or very large file has a notice instead of its text.
+    const whole =
+      data.text !== undefined ? (
+        <SourceFileSurface embedded contents={data.text} path={current.title} onRefresh={refresh} />
+      ) : (
+        <Text className="px-4 py-8 text-center text-foreground-muted">{data.notice}</Text>
+      );
     return (
       <View className="flex-1" style={{ paddingTop: top, paddingBottom: bottom }}>
         {toolbar}
@@ -229,9 +238,9 @@ function RepositoryList({
     );
   }
   const offset = offsets.get(place) ?? (Platform.OS === "ios" ? -top : 0);
-  // Android applies an offset once, and the loading rows are too short for it. The loaded list
-  // therefore starts as a new scroll view, and what the short one reports is not kept.
-  const restoring = result._tag === "Initial" && offsets.has(place);
+  // Android applies an offset once, and the loading rows or an error are too short for it. The loaded
+  // list therefore starts as a new scroll view, and what the short one reports is not kept.
+  const restoring = data === null && offsets.has(place);
   const open = openPatches.get(place) ?? gitHubOpenPatches(listed);
   return (
     <NativeScrollView

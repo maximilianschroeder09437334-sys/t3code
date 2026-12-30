@@ -36,6 +36,15 @@ function validPages(raw: unknown): ReadonlyArray<number> | undefined {
   return raw.some((page) => page > 1) ? (raw as Array<number>) : undefined;
 }
 
+/** `/pull-requests` is the GitHub page unless its address asks for the list or one pull request. */
+export function isGitHubPage(search: {
+  readonly browse?: unknown;
+  readonly selectedUrl?: unknown;
+  readonly number?: unknown;
+}) {
+  return Boolean(search.browse) && !search.selectedUrl && !search.number;
+}
+
 /** Each level needs the one above it, so a broken value falls back to the nearest place that works. */
 export function readGitHubPlace(raw: { readonly [Key in keyof GitHubPlace]?: unknown }) {
   const repository =
