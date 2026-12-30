@@ -895,7 +895,11 @@ export const make = Effect.gen(function* () {
         "providerThreads",
       ],
       // The plan cancels only active runs' work, so finished runs' history stays unread.
-      { recentCommandRuns: { keepRunIds: [] }, runtimeRequestStatuses: ["pending"] },
+      {
+        recentCommandRuns: { keepRunIds: [] },
+        includeRunningProviderTurns: true,
+        runtimeRequestStatuses: ["pending"],
+      },
     );
     if (projection.thread.deletedAt !== null || projection.thread.projectId !== input.projectId) {
       return;

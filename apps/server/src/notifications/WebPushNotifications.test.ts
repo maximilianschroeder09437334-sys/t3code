@@ -37,7 +37,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Sessions from "../persistence/AuthSessions.ts";
 import Migration from "../persistence/Migrations/083_WebPushNotifications.ts";
-import HomeAutoWaitsMigration from "../persistence/Migrations/097_HomeAutoWaits.ts";
+import WaitTables from "../persistence/Migrations/097_HomeAutoWaits.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -62,6 +62,13 @@ import { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import type { WebPushError, WebPushSubscription } from "@t3tools/contracts/webPush";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createEncryptedPushRequest } from "./WebPushTransport.ts";
+
+const HomeAutoWaitsMigration = Effect.gen(function* () {
+  yield* WaitTables;
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE IF NOT EXISTS orchestration_v2_projection_turn_items
+    (thread_id TEXT, run_id TEXT, type TEXT, status TEXT)`;
+});
 
 function isValidVapidSignature(authorization: string, publicKey: string): boolean {
   const token = /^vapid t=([^,]+), k=([^,]+)$/u.exec(authorization)?.[1];
@@ -1085,6 +1092,8 @@ it.effect.each(["user_input", "command"] as const)(
         yield* service.prepare();
         yield* service.subscribe(sessionId, subscription);
         yield* publish;
+        // A follow-up can carry the same waiting request over the original report.
+        Object.assign(test.thread, { homeOtherAskKeys: ["push-run:abc"] });
         showRequest(test, "item:1", kind);
         yield* publish;
         expect(test.sent).toHaveLength(1);
@@ -1111,10 +1120,15 @@ it.effect.each(["user_input", "command"] as const)(
         yield* publish;
         expect(test.sent).toHaveLength(2);
         test.thread.pendingRuntimeRequest = null;
-        test.thread.homeAskKey = "follow-up:abc";
+        test.thread.homeAskKey = "push-run:abc";
         test.thread.homeAskText = "Review the report";
         yield* publish;
         expect(test.sent).toHaveLength(2);
+        test.thread.homeAskKey = "follow-up:abc";
+        yield* publish;
+        yield* publish;
+        expect(test.sent).toHaveLength(3);
+        expect(test.sent[2]).toContain("Review the report");
       }).pipe(Effect.provide(test.makeLayer()));
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
@@ -1166,10 +1180,11 @@ it.effect.each([false, true])(
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect.each(["guest", "permission", "user_input", "command"] as const)(
+it.effect.each(["guest", "guest over read report", "permission", "user_input", "command"] as const)(
   "alerts for a newer %s above a report and restores the report quietly",
-  (kind) =>
+  (scenario) =>
     Effect.gen(function* () {
+      const kind = scenario === "guest over read report" ? "guest" : scenario;
       yield* Migration;
       yield* HomeAutoWaitsMigration;
       const test = fixture();
@@ -1204,12 +1219,13 @@ it.effect.each(["guest", "permission", "user_input", "command"] as const)(
           thread.homeNeedsYou = true;
           thread.homeAskKey = home.homeAskKey ?? null;
           thread.homeAskText = home.homeAskText ?? null;
+          Object.assign(thread, { homeOtherAskKeys: home.homeOtherAskKeys });
           yield* service.publishThread(threadId);
           yield* service.deliverDue();
           return home;
         });
         const report = yield* publish(null);
-        if (kind === "guest") thread.homeAskReadKey = thread.homeAskKey;
+        if (scenario === "guest over read report") thread.homeAskReadKey = thread.homeAskKey;
         const newer = yield* publish("new");
         expect(test.sent).toHaveLength(2);
         expect(newer.homeAskKey).not.toEqual(report.homeAskKey);
@@ -1219,6 +1235,16 @@ it.effect.each(["guest", "permission", "user_input", "command"] as const)(
         if (kind === "guest") yield* publish("same-wording");
         expect((yield* publish(null)).homeAskKey).toBe(report.homeAskKey);
         expect(test.sent).toHaveLength(kind === "guest" ? 3 : 2);
+        {
+          yield* publish("another");
+          yield* publish("stacked");
+          const before = test.sent.length;
+          // The worker never observes the answer without the following report.
+          thread.latestRunId = RunId.make("fresh-report");
+          yield* publish(null);
+          yield* publish(null);
+          expect(test.sent).toHaveLength(before + 1);
+        }
       }).pipe(Effect.provide(test.layer));
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
@@ -1247,6 +1273,197 @@ it.effect("a read question stays quiet even in the waiting phase and on its wait
       yield* service.publishThread(threadId);
       yield* service.deliverDue();
       expect(test.sent).toHaveLength(1);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["survey", "guest"] as const)(
+  "keeps the same %s quiet across two report replies",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const { thread } = test;
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* service.publishThread(threadId);
+        const publish = Effect.fnUntraced(function* (run: number, done: boolean, id: string) {
+          thread.latestRunId = RunId.make(`run-${run}`);
+          thread.status = done ? "completed" : "running";
+          thread.activityRunStatus = done ? null : "running";
+          thread.latestRunCompletedAt = done ? DateTime.makeUnsafe(run * 100) : null;
+          thread.pendingRuntimeRequest =
+            kind === "survey"
+              ? { id, kind: "user_input", createdAt: DateTime.makeUnsafe(50) }
+              : null;
+          const guests =
+            kind === "guest"
+              ? [{ id, text: "Guest asks", submittedAt: "1970-01-01T00:00:00.050Z" }]
+              : [];
+          const home = deriveHomeShellFields({
+            reportTexts: done ? [`**Next steps in order**\n1. Maxi: Review picture ${run}`] : [],
+            reportRunId: thread.latestRunId,
+            reportCompletedAt: thread.latestRunCompletedAt,
+            pendingRuntimeRequest: thread.pendingRuntimeRequest as never,
+            pendingRequestIds: kind === "survey" ? [id] : [],
+            pendingRequestAskText: "Which colour?",
+            pendingGuests: guests,
+            pendingGuestMessageCount: guests.length,
+            hasActivityRun: !done,
+            blockedOnThreadWait: false,
+            pendingBackgroundTasks: [],
+            handedOff: false,
+          });
+          Object.assign(thread, home);
+          yield* service.publishThread(threadId);
+          yield* service.deliverDue();
+        });
+        yield* publish(1, false, "first");
+        expect(test.sent).toHaveLength(1);
+        const waiting = kind === "survey" ? "first:waiting" : "first";
+        yield* publish(2, false, waiting);
+        expect(test.sent).toHaveLength(1);
+        for (const run of [2, 3]) {
+          yield* publish(run, true, waiting);
+          expect(test.sent.at(-1)).toContain(`Review picture ${run}`);
+          yield* publish(run + 1, false, waiting);
+          expect(test.sent).toHaveLength(run);
+        }
+        yield* publish(4, false, "second");
+        expect(test.sent).toHaveLength(4);
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["snoozed", "legacy", "legacy guest", "legacy, then guest"] as const)(
+  "restores a %s report after the covering ask is answered",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const { thread } = test;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        const publish = Effect.gen(function* () {
+          yield* service.publishThread(threadId);
+          yield* service.deliverDue();
+        });
+        yield* publish;
+        const report = {
+          status: "completed",
+          activityRunStatus: null,
+          latestRunCompletedAt: DateTime.makeUnsafe(100),
+          homeAskText: "Review the picture",
+          homeAskKey: "push-run:picture",
+          homeNeedsYou: true,
+          pendingRuntimeRequest: null,
+          homeOtherAskKeys: [],
+        };
+        Object.assign(thread, report);
+        if (kind === "snoozed") {
+          thread.snoozedAt = DateTime.makeUnsafe(1);
+          thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+          yield* publish;
+          expect(test.sent).toHaveLength(0);
+          thread.snoozedUntil = null;
+          thread.homeAskKey = "guest-g1:abc";
+          thread.homeAskText = "Guest asks";
+          Object.assign(thread, { homeOtherAskKeys: [report.homeAskKey] });
+          yield* publish;
+          expect(test.sent).toHaveLength(1);
+        } else if (kind !== "legacy") {
+          const oldReport = `push-run:needs:${threadId}:push-run:general`;
+          const guest = { homeAskKey: "guest-g1:abc", homeAskText: "Guest asks" };
+          const oldGuest = `needs-guest:${threadId}:${NodeCrypto.createHash("sha256").update(guest.homeAskKey).digest("base64url")}`;
+          const adopt = (identity: string) =>
+            Effect.gen(function* () {
+              yield* sql`UPDATE web_push_thread_state SET identity = ${identity} WHERE thread_id = ${threadId}`;
+              yield* sql`UPDATE web_push_deliveries SET id = 'old-' || id, event_key = CASE WHEN event_key LIKE 'needs-guest%' THEN ${oldGuest} ELSE ${oldReport} END`;
+            });
+          yield* publish;
+          expect(test.sent).toHaveLength(1);
+          // The guest opens after the upgrade, or was already open above the report.
+          if (kind === "legacy, then guest") yield* adopt(oldReport);
+          Object.assign(thread, guest, { homeOtherAskKeys: [report.homeAskKey] });
+          yield* publish;
+          expect(test.sent).toHaveLength(2);
+          if (kind === "legacy guest") {
+            yield* adopt(oldGuest);
+            yield* publish;
+            expect(test.sent).toHaveLength(2);
+          }
+        } else {
+          yield* publish;
+          showRequest(test, "later", "user_input");
+          yield* publish;
+          expect(test.sent).toHaveLength(2);
+          const oldKey = `needs-request:${threadId}:${NodeCrypto.createHash("sha256").update("later").digest("base64url")}`;
+          const oldReport = `push-run:needs:${threadId}:push-run:general`;
+          yield* sql`UPDATE web_push_thread_state SET identity = ${oldKey} WHERE thread_id = ${threadId}`;
+          yield* sql`UPDATE web_push_deliveries SET id = 'old-' || id, event_key = CASE WHEN event_key LIKE 'needs-request%' THEN ${oldKey} ELSE ${oldReport} END`;
+        }
+        Object.assign(thread, report);
+        yield* publish;
+        expect(test.sent).toHaveLength(2);
+        expect(test.sent.filter((payload) => payload.includes("Review the picture"))).toHaveLength(
+          1,
+        );
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("delivers a queued question once when its covered report metadata changes", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      yield* service.publishThread(threadId);
+      showRequest(test, "first", "user_input");
+      yield* service.publishThread(threadId);
+      yield* sql`UPDATE web_push_deliveries SET event_key = event_key || ':report:previous'`;
+      yield* service.deliverDue();
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("upgrading a request key still delivers its queued push exactly once", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      yield* service.publishThread(threadId);
+      showRequest(test, "old:open", "user_input");
+      yield* service.publishThread(threadId);
+      const oldKey = `needs-request:${threadId}:${NodeCrypto.createHash("sha256").update("old:open").digest("base64url")}`;
+      yield* sql`UPDATE web_push_thread_state SET identity = ${oldKey} WHERE thread_id = ${threadId}`;
+      yield* sql`UPDATE web_push_deliveries SET event_key = ${oldKey} WHERE thread_id = ${threadId}`;
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      yield* service.publishThread(threadId);
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
+      expect(
+        yield* sql`SELECT event_key, status FROM web_push_deliveries WHERE thread_id = ${threadId}`,
+      ).toEqual([{ event_key: oldKey, status: "accepted" }]);
     }).pipe(Effect.provide(test.layer));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
@@ -1467,214 +1684,237 @@ it.effect("persists one wait for a report and fires once when its target is done
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect.each(["Force stop", "worker settlement", "Stop during compact", "compact"] as const)(
-  "delivers an automatic wait only if the user did not stop the thread (%s)",
-  (action) =>
-    Effect.gen(function* () {
-      const test = fixture();
-      const { projectId, modelSelection } = test.thread;
-      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const adapter = makeCapturingCodexAdapter(turns, { modelSelection, response: "" });
-      const database = SqlitePersistence.layerMemory;
-      const runtime = ProviderReplayHarness.layerWithRegistry(
-        { name: "auto-wait-stop" },
-        ProviderAdapterRegistry.layerFromAdapters([adapter]),
-        { databaseLayer: database, runEffectWorker: false },
-      );
-      yield* Effect.gen(function* () {
-        const service = yield* Notifications.WebPushNotifications;
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const store = yield* ProjectionStore.ProjectionStoreV2;
-        const sink = yield* EventSink.EventSinkV2;
-        const sql = yield* SqlClient.SqlClient;
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("wait:create"),
+it.effect.each([
+  "Force stop",
+  "Force stop before registration",
+  "worker settlement",
+  "Stop during compact",
+  "compact",
+] as const)("delivers an automatic wait only if the user did not stop the thread (%s)", (action) =>
+  Effect.gen(function* () {
+    const test = fixture();
+    const { projectId, modelSelection } = test.thread;
+    const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const adapter = makeCapturingCodexAdapter(turns, { modelSelection, response: "" });
+    const database = SqlitePersistence.layerMemory;
+    const runtime = ProviderReplayHarness.layerWithRegistry(
+      { name: "auto-wait-stop" },
+      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      { databaseLayer: database, runEffectWorker: false },
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* Notifications.WebPushNotifications;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const sql = yield* SqlClient.SqlClient;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("wait:create"),
+        threadId,
+        projectId,
+        title: "Waiting",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const send = (text: string) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`wait:send:${text}`),
+          messageId: MessageId.make(`wait:message:${text}`),
           threadId,
-          projectId,
-          title: "Waiting",
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-          createdBy: "user",
-          creationSource: "web",
+          text,
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+          dispatchMode: { type: "start_immediately" },
         });
-        const send = (text: string) =>
-          orchestrator.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make(`wait:send:${text}`),
-            messageId: MessageId.make(`wait:message:${text}`),
-            threadId,
-            text,
-            attachments: [],
-            createdBy: "agent",
-            creationSource: "server",
-            dispatchMode: { type: "start_immediately" },
-          });
-        yield* send("report");
-        const before = yield* store.getThreadProjection(threadId);
-        const report = before.runs[0]!;
-        const now = yield* DateTime.now;
-        const common = { threadId, runId: report.id, occurredAt: now };
-        const providerThreadId = report.providerThreadId!;
-        const providerTurnId = ProviderTurnId.make("wait:turn");
-        const background = action === "Force stop" || action === "worker settlement";
-        if (background) {
-          yield* sink.write({
-            events: [
-              {
-                ...common,
-                id: EventId.make("wait:turn"),
-                type: "provider-turn.updated",
-                payload: {
-                  id: providerTurnId,
-                  providerThreadId,
-                  nodeId: report.rootNodeId!,
-                  runAttemptId: report.activeAttemptId,
-                  nativeTurnRef: null,
-                  ordinal: 1,
-                  status: "completed",
-                  startedAt: now,
-                  completedAt: now,
-                },
-              },
-              {
-                ...common,
-                id: EventId.make("wait:command"),
-                type: "turn-item.updated",
-                payload: {
-                  id: TurnItemId.make("wait:command"),
-                  threadId,
-                  runId: report.id,
-                  nodeId: report.rootNodeId!,
-                  providerThreadId,
-                  providerTurnId,
-                  nativeItemRef: null,
-                  parentItemId: null,
-                  ordinal: 2,
-                  status: "running",
-                  title: "Background command",
-                  startedAt: now,
-                  completedAt: null,
-                  updatedAt: now,
-                  type: "command_execution",
-                  input: "sleep 30",
-                },
-              },
-            ],
-          });
-        }
+      yield* send("report");
+      const before = yield* store.getThreadProjection(threadId);
+      const report = before.runs[0]!;
+      const now = yield* DateTime.now;
+      const common = { threadId, runId: report.id, occurredAt: now };
+      const providerThreadId = report.providerThreadId!;
+      const providerTurnId = ProviderTurnId.make("wait:turn");
+      const background = action.startsWith("Force stop") || action === "worker settlement";
+      if (background) {
         yield* sink.write({
           events: [
             {
               ...common,
-              id: EventId.make("wait:completed"),
-              type: "run.updated",
-              payload: { ...report, status: "completed", completedAt: now },
+              id: EventId.make("wait:turn"),
+              type: "provider-turn.updated",
+              payload: {
+                id: providerTurnId,
+                providerThreadId,
+                nodeId: report.rootNodeId!,
+                runAttemptId: report.activeAttemptId,
+                nativeTurnRef: null,
+                ordinal: 1,
+                status: "completed",
+                startedAt: now,
+                completedAt: now,
+              },
+            },
+            {
+              ...common,
+              id: EventId.make("wait:command"),
+              type: "turn-item.updated",
+              payload: {
+                id: TurnItemId.make("wait:command"),
+                threadId,
+                runId: report.id,
+                nodeId: report.rootNodeId!,
+                providerThreadId,
+                providerTurnId,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 2,
+                status: "running",
+                title: "Background command",
+                startedAt: now,
+                completedAt: null,
+                updatedAt: now,
+                type: "command_execution",
+                input: "sleep 30",
+              },
             },
           ],
         });
-        const publishReport = Effect.gen(function* () {
-          const shell = yield* store.getThreadShell(threadId);
-          expect(shell?.latestRunId).toBe(report.id);
-          expect(shell?.status).toBe("completed");
-          test.shells.set(threadId, {
-            ...shell,
-            homeFirstNextStep:
-              "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
-          });
-          yield* service.publishThread(threadId);
+      }
+      yield* sink.write({
+        events: [
+          {
+            ...common,
+            id: EventId.make("wait:completed"),
+            type: "run.updated",
+            payload: { ...report, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      const publishReport = Effect.gen(function* () {
+        const shell = yield* store.getThreadShell(threadId);
+        expect(shell?.latestRunId).toBe(report.id);
+        expect(shell?.status).toBe("completed");
+        test.shells.set(threadId, {
+          ...shell,
+          homeFirstNextStep:
+            "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
         });
-        const target = { ...test.thread, id: targetThreadId, latestRunId: RunId.make("target") };
-        test.shells.set(targetThreadId, target);
+        yield* service.publishThread(threadId);
+      });
+      const target = { ...test.thread, id: targetThreadId, latestRunId: RunId.make("target") };
+      test.shells.set(targetThreadId, target);
+      if (action === "Force stop before registration") {
+        // Keep the worker's pre-stop snapshot, with no row registered yet.
+        const stale = yield* store.getThreadShell(threadId);
+        test.shells.set(threadId, {
+          ...stale,
+          homeFirstNextStep:
+            "T3: WAIT on [Build thread](https://app.t3.codes/threads/push-environment/push-target)",
+        });
+      } else {
         yield* publishReport;
         expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "active" }]);
-        if (background) {
-          yield* orchestrator.dispatch({
-            type: "thread.background-work.settle",
-            commandId: CommandId.make("wait:settle"),
-            threadId,
-            providerThreadId,
-            providerTurnId,
-            ...(action === "Force stop" ? { reason: "Force stopped by user" } : {}),
-          });
-          const after = yield* store.getThreadProjection(threadId);
-          expect(after.turnItems.find((item) => item.type === "command_execution")?.status).toBe(
-            "interrupted",
-          );
-        } else {
-          yield* send("/compact");
-          const compact = (yield* store.getThreadProjection(threadId)).runs.at(-1)!;
-          expect(compact.id).not.toBe(report.id);
-          if (action === "Stop during compact") {
-            yield* orchestrator.dispatch({
-              type: "thread.stop",
-              commandId: CommandId.make("wait:stop"),
-              threadId,
-            });
-            expect(yield* store.hasRunInterruptRequest(threadId, compact.id)).toBe(true);
-          } else {
-            yield* sink.write({
-              events: [
-                {
-                  ...common,
-                  id: EventId.make("wait:compacted"),
-                  type: "run.updated",
-                  runId: compact.id,
-                  payload: { ...compact, status: "completed", completedAt: now },
-                },
-              ],
-            });
-          }
-        }
-        yield* publishReport;
-        test.shells.set(targetThreadId, {
-          ...target,
-          status: "completed",
-          homeDashboardSection: "done",
-          activityRunStatus: null,
-          latestRunCompletedAt: now,
+      }
+      if (background) {
+        yield* orchestrator.dispatch({
+          type: "thread.background-work.settle",
+          commandId: CommandId.make("wait:settle"),
+          threadId,
+          providerThreadId,
+          providerTurnId,
+          ...(action.startsWith("Force stop") ? { reason: "Force stopped by user" } : {}),
         });
-        yield* service.publishThread(targetThreadId);
-        const stopped = action === "Force stop" || action === "Stop during compact";
-        expect(test.autoWaitMessages).toHaveLength(stopped ? 0 : 1);
-        expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([
-          { status: stopped ? "cancelled" : "fired" },
-        ]);
-        if (stopped) {
-          // A target worker already holding the old row must lose at command commit, too.
-          const late = yield* Effect.flip(
-            orchestrator.dispatch({
-              type: "message.dispatch",
-              commandId: CommandId.make("wait:late"),
-              messageId: MessageId.make("wait:late"),
-              threadId,
-              autoWaitReportRunId: report.id,
-              text: "Late wake",
-              attachments: [],
-              createdBy: "system",
-              creationSource: "server",
-              dispatchMode: { type: "start_immediately" },
-            }),
-          );
-          expect(late).toMatchObject({
-            _tag: "OrchestratorDispatchError",
-            cause: { cause: { cause: "Automatic wait is no longer active." } },
+        const after = yield* store.getThreadProjection(threadId);
+        expect(after.turnItems.find((item) => item.type === "command_execution")?.status).toBe(
+          "interrupted",
+        );
+      } else {
+        yield* send("/compact");
+        const compact = (yield* store.getThreadProjection(threadId)).runs.at(-1)!;
+        expect(compact.id).not.toBe(report.id);
+        if (action === "Stop during compact") {
+          yield* orchestrator.dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make("wait:stop"),
+            threadId,
           });
-          const waiting = test.shells.get(threadId)!;
-          test.shells.set(threadId, { ...waiting, latestRunId: RunId.make("next-report") });
-          test.shells.set(targetThreadId, target);
-          yield* service.publishThread(threadId);
-          expect(
-            yield* sql`SELECT status FROM home_auto_waits WHERE report_run_id = 'next-report'`,
-          ).toEqual([{ status: "active" }]);
+          expect(yield* store.hasRunInterruptRequest(threadId, compact.id)).toBe(true);
+        } else {
+          yield* sink.write({
+            events: [
+              {
+                ...common,
+                id: EventId.make("wait:compacted"),
+                type: "run.updated",
+                runId: compact.id,
+                payload: { ...compact, status: "completed", completedAt: now },
+              },
+            ],
+          });
         }
-      }).pipe(
-        Effect.provide(Layer.mergeAll(runtime, database, test.layer.pipe(Layer.provide(database)))),
+      }
+      if (action === "Force stop before registration") {
+        expect((yield* store.getThreadShell(threadId))?.latestRunStopRequested).toBe(true);
+        yield* service.publishThread(threadId);
+      } else yield* publishReport;
+      test.shells.set(targetThreadId, {
+        ...target,
+        status: "completed",
+        homeDashboardSection: "done",
+        activityRunStatus: null,
+        latestRunCompletedAt: now,
+      });
+      yield* service.publishThread(targetThreadId);
+      const stopped = action.startsWith("Force stop") || action === "Stop during compact";
+      expect(test.autoWaitMessages).toHaveLength(stopped ? 0 : 1);
+      expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual(
+        action === "Force stop before registration"
+          ? []
+          : [{ status: stopped ? "cancelled" : "fired" }],
       );
-    }),
+      if (stopped) {
+        // A target worker already holding the old row must lose at command commit, too.
+        const late = yield* Effect.flip(
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("wait:late"),
+            messageId: MessageId.make("wait:late"),
+            threadId,
+            autoWaitReportRunId: report.id,
+            text: "Late wake",
+            attachments: [],
+            createdBy: "system",
+            creationSource: "server",
+            dispatchMode: { type: "start_immediately" },
+          }),
+        );
+        expect(late).toMatchObject({
+          _tag: "OrchestratorDispatchError",
+          cause: { cause: { cause: "Automatic wait is no longer active." } },
+        });
+        const waiting = test.shells.get(threadId)!;
+        test.shells.set(threadId, {
+          ...waiting,
+          latestRunStopRequested: false,
+          latestRunId: RunId.make("next-report"),
+        });
+        test.shells.set(targetThreadId, target);
+        yield* service.publishThread(threadId);
+        expect(
+          yield* sql`SELECT status FROM home_auto_waits WHERE report_run_id = 'next-report'`,
+        ).toEqual([{ status: "active" }]);
+      }
+    }).pipe(
+      Effect.provide(Layer.mergeAll(runtime, database, test.layer.pipe(Layer.provide(database)))),
+    );
+  }),
 );
 
 it.effect.each(["before registration", "before delivery", "cancelled"] as const)(

@@ -251,6 +251,8 @@ interface ActiveTurn {
 }
 
 interface SubagentCall {
+  /** The live session belongs to this root, even if a parent is later reused. */
+  readonly rootTurn: ActiveTurn;
   readonly toolId: string;
   readonly nativeId: string;
   readonly state: ThreadState;
@@ -1263,12 +1265,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const requestTurn = (sessionId: string) => {
       const state = ownerOf(sessionId);
       if (state === undefined) return undefined;
-      const calls = callsAbove(sessionId);
-      const background = calls.filter((call) => call.background);
-      if (background.length > 0) {
-        // A background subagent outlives the one that launched it, so the root's turn takes its requests.
-        return background.some((call) => isOrchestrationV2WorkActive(call.status))
-          ? { state, turn: calls.at(-1)!.turn }
+      const backgrounds = callsAbove(sessionId).filter((call) => call.background);
+      if (backgrounds.length > 0) {
+        // A helper can run again after reporting while its launcher is still working.
+        const active = backgrounds.find((call) => isOrchestrationV2WorkActive(call.status));
+        return active !== undefined &&
+          active.rootTurn.input.threadId === (state.providerThread.appThreadId ?? input.threadId)
+          ? { state, turn: active.rootTurn }
           : undefined;
       }
       return state.active === undefined ? undefined : { state, turn: state.active };
@@ -2812,19 +2815,46 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       };
       // A call to a running child steers that run; OpenCode reports it once for all its calls.
       if (previous?.active !== undefined) call.run = previous.subagent?.turns;
+      // Another root must not take over live work. A call in the same turn still
+      // republishes the running child's nodes, keeping its queued prompt below.
+      const current = previous?.subagent;
+      if (
+        previous?.active !== undefined &&
+        current !== undefined &&
+        current.call.rootTurn !== call.rootTurn &&
+        current.call.background &&
+        current.call.run === current.turns &&
+        isOrchestrationV2WorkActive(current.call.status)
+      ) {
+        call.child = previous;
+        yield* emitSubagent(call);
+        if (info === undefined) {
+          yield* writeRules(previous, rootOf(call.state).policy).pipe(
+            Effect.timeout(REQUEST_REPLY_TIMEOUT),
+            Effect.ignore({ log: true }),
+          );
+        }
+        return;
+      }
       const subagent = {
         call,
         appThread,
         turns: previous?.subagent?.turns ?? 0,
         prompt: call.prompt,
-        queued: undefined,
+        queued: previous?.subagent?.queued,
       };
       const child =
         previous ?? newThreadState(childId, providerThread, call.state.directory, subagent);
       child.subagent = subagent;
       child.sessionScopedBackground = false;
       child.model = info?.model ?? child.model;
-      child.providerThread = withReportedModel(providerThread, info?.model);
+      child.providerThread = withReportedModel(
+        {
+          ...providerThread,
+          pendingBackgroundTasks: previous?.providerThread.pendingBackgroundTasks ?? [],
+        },
+        child.model,
+      );
       child.directory = call.state.directory;
       child.agent = info?.agent ?? call.agent ?? child.agent;
       child.rules = info?.permissions ?? child.rules;
@@ -2864,6 +2894,40 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       call.state.calls.delete(call.toolId);
       const child = call.child;
       if (child !== undefined) {
+        const subagent = child.subagent;
+        if (subagent !== undefined) {
+          // A report settles one call. A reused session can already have a different owner.
+          const owners = callsAttachedTo(child).filter(
+            (other) =>
+              isOrchestrationV2WorkActive(other.status) &&
+              (other.run === undefined ||
+                (other.run === subagent.turns &&
+                  (child.active !== undefined || other.run === call.run))),
+          );
+          const owner = owners.find((other) => other === subagent.call) ?? owners.at(-1);
+          if (owner !== undefined || (call.run !== undefined && call.run < subagent.turns)) {
+            if (owner !== undefined) {
+              if (subagent.call !== owner) {
+                subagent.call = owner;
+                subagent.prompt = owner.run === undefined ? owner.prompt : undefined;
+              }
+              const ownerNodeId = idAllocator.derive.nodeFromProviderItem({
+                driver,
+                nativeItemId: owner.nativeId,
+              });
+              if (child.providerThread.ownerNodeId !== ownerNodeId) {
+                child.providerThread = {
+                  ...child.providerThread,
+                  ownerNodeId,
+                  updatedAt: call.completedAt,
+                };
+                yield* emitProviderThread(child);
+              }
+            }
+            yield* emitSubagent(call);
+            return;
+          }
+        }
         for (const nested of Array.from(child.calls.values())) {
           if (nested.background) continue;
           yield* settleCall(nested, status === "completed" ? "interrupted" : status);
@@ -2921,6 +2985,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       subagent.queued = undefined;
       child.active = turn;
       child.sessionScopedBackground = false;
+      if (child.providerThread.status !== "active") {
+        child.providerThread = { ...child.providerThread, status: "active", updatedAt: startedAt };
+        yield* emitProviderThread(child);
+      }
       yield* emit({
         type: "node.updated",
         driver,
@@ -3232,10 +3300,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           yield* settleCall(call, terminal.status);
         }
         if (terminal.status === "failed") {
-          // Background calls settle when the parent reads a report; failed children have no report.
-          // Fail every attached call so earlier background calls cannot leave phantom work,
-          // regardless of which call joined last or is still foreground.
+          // A failed execution sends no report. Fail all joins of this execution, but
+          // an older execution can still have a successful report in transit.
+          const failedRun = state.subagent.turns;
           for (const attached of callsAttachedTo(state)) {
+            if (attached.run !== failedRun) continue;
             yield* settleCall(attached, terminal.status, terminal.failure.message);
           }
         }
@@ -3312,7 +3381,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     });
 
     const forgetRequest = Effect.fnUntraced(function* (entry: PendingRequest) {
-      if (!pending.delete(entry.request.id)) return false;
+      if (pending.get(entry.request.id) !== entry || !pending.delete(entry.request.id))
+        return false;
       if (pending.size === 0 && session.status === "waiting") {
         yield* setSessionStatus("running", null);
       }
@@ -3818,6 +3888,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     ) {
       const nativeId = `${turn.scope}${toolId}`;
       const call: SubagentCall = {
+        rootTurn: state.subagent?.call.rootTurn ?? turn,
         toolId,
         nativeId,
         state,
@@ -7266,6 +7337,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             ),
           ),
       ),
+      isTurnActive: ({ providerThread, providerTurnId }) => {
+        const id = providerThread.nativeThreadRef?.nativeId;
+        const turn = id == null ? undefined : threads.get(id)?.active;
+        return (
+          turn?.providerTurn.providerThreadId === providerThread.id &&
+          turn.providerTurn.id === providerTurnId
+        );
+      },
       interruptTurn: Effect.fn("OpenCode2Adapter.interruptTurn")(
         function* (interruptInput) {
           const sessionId = yield* sessionIdOf(interruptInput.providerThread);
@@ -7285,7 +7364,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             }
             yield* stopBackground(state, turn?.stoppedJobs);
           }
-          if (turn === undefined || turn.providerTurn.id !== interruptInput.providerTurnId) {
+          if (
+            turn === undefined ||
+            turn.providerTurn.id !== interruptInput.providerTurnId ||
+            (interruptInput.onlyIfActive &&
+              turn.providerTurn.providerThreadId !== interruptInput.providerThread.id)
+          ) {
             return;
           }
           turn.interruptAttempts += 1;
@@ -7378,6 +7462,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             });
           }
         },
+        // OpenCode interrupts a session, so keep a replacement prompt out until it replies.
+        (effect, input) => (input.onlyIfActive ? exclusive(input.providerThread)(effect) : effect),
         (effect, interruptInput) =>
           effect.pipe(
             Effect.scoped,
@@ -7562,7 +7648,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           }
           entry.answering = true;
           // Native always grants persist in the asking subagent's project, not its parent's.
-          const asker = threads.get(entry.sessionId) ?? entry.state;
+          const askingState = threads.get(entry.sessionId);
+          const askingTurn = askingState?.active;
+          const askingCall = askingState?.subagent?.call;
+          const announcement = announced.get(entry.sessionId);
+          const asker = askingState ?? entry.state;
           if (
             native.type === "permission" &&
             (decision === "acceptForSession" || decision === "acceptAlways")
@@ -7611,9 +7701,43 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                     })
                 ).pipe(Effect.catchTags(formGone)),
               );
-          yield* forgetRequest(entry);
+          // Reply I/O stays outside the event lock. A terminal event or reconnect can
+          // remove this request or reuse its child while the two attempts are in flight.
+          yield* lock.withPermit(
+            Effect.gen(function* () {
+              if (!(yield* forgetRequest(entry)) || delivered) return;
+              if (requestTurn(entry.sessionId)?.turn !== entry.turn) return;
+              const current = threads.get(entry.sessionId);
+              if (askingState !== undefined) {
+                if (
+                  current !== askingState ||
+                  current.active !== askingTurn ||
+                  current.subagent?.call !== askingCall
+                )
+                  return;
+              } else if (current === undefined) {
+                if (!announcement || announced.get(entry.sessionId) !== announcement) return;
+              } else if (
+                !announcement ||
+                current.subagent === undefined ||
+                current.subagent.turns > 1
+              )
+                return;
+              if (current?.active !== undefined) {
+                yield* abandonRequest(current, "answer not delivered");
+              } else if (entry.sessionId !== entry.state.sessionId) {
+                const call = current?.subagent?.call;
+                if (call !== undefined && !isOrchestrationV2WorkActive(call.status)) return;
+                // This child can ask before its first turn or before attachment. Its
+                // parent only owns the public request, never the failed execution.
+                yield* client.session
+                  .interrupt({ sessionID })
+                  .pipe(Effect.timeout("2 seconds"), Effect.ignore({ log: true }));
+                if (call !== undefined) yield* settleCall(call, "failed", "answer not delivered");
+              }
+            }),
+          );
           if (!delivered) {
-            yield* abandonRequest(asker, "answer not delivered");
             if (native.type === "form" && hasFormAnswer) {
               return yield* new ProviderAdapter.ProviderAdapterRuntimeRequestResponseError({
                 driver,

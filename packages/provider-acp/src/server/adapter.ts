@@ -14019,6 +14019,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   return { matched: [...new Set(taskIds)] };
                 }),
               }),
+          isTurnActive: ({ providerThread, providerTurnId }) => {
+            const turn = Ref.getUnsafe(activeTurn);
+            return (
+              turn?.input.providerThread.id === providerThread.id &&
+              turn.providerTurnId === providerTurnId
+            );
+          },
           interruptTurn: Effect.fn("AcpAdapter.interruptTurn")(
             function* (turnInput: ProviderAdapter.ProviderAdapterInterruptInput) {
               return yield* Effect.uninterruptibleMask((restore) =>

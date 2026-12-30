@@ -469,7 +469,12 @@ const make = Effect.gen(function* () {
               WHERE waits.status = 'active'
             ) SELECT 1 AS found FROM chain WHERE thread_id = ${threadId} LIMIT 1`).length > 0;
     const targetShell = yield* threads.getThreadShell(targetThreadId);
-    yield* sql`INSERT OR IGNORE INTO home_auto_waits (waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_environment_id, target_title, status, created_at, updated_at) VALUES (${threadId}, ${shell.projectId}, ${reportRunId}, ${targetThreadId}, ${firstStep.environmentId}, ${firstStep.title}, ${cycle ? "cycle" : "active"}, ${now}, ${now})`;
+    yield* sql`INSERT OR IGNORE INTO home_auto_waits (waiting_thread_id, waiting_project_id, report_run_id, target_thread_id, target_environment_id, target_title, status, created_at, updated_at) SELECT ${threadId}, ${shell.projectId}, ${reportRunId}, ${targetThreadId}, ${firstStep.environmentId}, ${firstStep.title}, ${cycle ? "cycle" : "active"}, ${now}, ${now}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_turn_items
+        WHERE thread_id = ${threadId} AND run_id = ${reportRunId}
+          AND type = 'run_interrupt_request' AND status <> 'cancelled'
+      )`;
     if (cycle) return;
     const inserted = yield* sql<{
       readonly waiting_thread_id: string;
@@ -550,6 +555,7 @@ const make = Effect.gen(function* () {
     const homeNeedsYou = homeEvent?.kind === "needs";
     const legacyNeeds = `${thread.latestRunId}:needs:${threadId}:${thread.latestRunId ?? "unknown"}`;
     const requestPrefix = `needs-request:${threadId}:`;
+    const guestPrefix = `needs-guest:${threadId}:`;
     const guestKey = shell?.homeAskKey?.startsWith("guest-") ? shell.homeAskKey : null;
     // The guest may be the first event since subscription. Never revive a different card.
     if (
@@ -557,24 +563,48 @@ const make = Effect.gen(function* () {
       (!homeNeedsYou || !guestKey?.startsWith(`guest-${newGuestMessageId}:`))
     )
       return;
-    const needsIdentity =
+    // Keep the covered report fingerprint across stacked requests and worker restarts.
+    const prior = previous[0]?.identity;
+    const coveredKey = shell?.homeOtherAskKeys?.find(
+      (key) => !key.startsWith("guest-") && !key.startsWith("request-"),
+    );
+    // Thread IDs may themselves contain colons. Parse only the final metadata suffix.
+    const overlay = prior?.startsWith(requestPrefix) || prior?.startsWith(guestPrefix);
+    const covered =
+      overlay && prior != null
+        ? /:report:([A-Za-z0-9_-]*)$/u.exec(prior)?.[1]
+        : prior?.endsWith(":general") || prior == null
+          ? undefined
+          : /:general:report:([A-Za-z0-9_-]+)$/u.exec(prior)?.[1];
+    const report = digest(shell?.homeAskKey ?? legacyNeeds);
+    // A guest may arrive first after snooze, before the report has ever alerted.
+    const behindOverlay = covered ?? (requestId !== null && coveredKey ? digest(coveredKey) : "");
+    const askKey =
       requestId !== null
-        ? `${requestPrefix}${digest(requestId)}`
+        ? requestPrefix + digest(requestId)
         : guestKey !== null
-          ? `needs-guest:${threadId}:${digest(guestKey)}`
-          : `${legacyNeeds}:general`;
+          ? guestPrefix + digest(guestKey)
+          : null;
     const identity = homeNeedsYou
-      ? needsIdentity
+      ? askKey !== null
+        ? `${askKey}:report:${behindOverlay}`
+        : `${legacyNeeds}:general:report:${report}`
       : homeEvent !== null
         ? `${thread.latestRunId}:${homeEvent.key}`
         : state === null || (quiet && shellNeedsYou && state.phase.startsWith("waiting_"))
           ? null
           : `${thread.latestRunId}:${state.phase}:${thread.agentPing?.id ?? ""}:${state.phase.startsWith("waiting_") ? (thread.pendingRuntimeRequest?.id ?? "") : thread.latestRunCompletedAt == null ? "" : DateTime.formatIso(thread.latestRunCompletedAt)}`;
-    if (previous[0]?.identity === identity) return;
+    if (prior === identity) return;
+    // The fingerprint is metadata. Upgrading a stored key must not resend the same ask.
+    const sameAsk = askKey !== null && prior === askKey;
+    const sameLegacyReport =
+      requestId === null && guestKey === null && prior === legacyNeeds + ":general";
+
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* sql`INSERT INTO web_push_thread_state (thread_id, identity, phase, updated_at) VALUES (${threadId}, ${identity}, ${state?.phase ?? null}, ${now}) ON CONFLICT(thread_id) DO UPDATE SET identity = excluded.identity, phase = excluded.phase, updated_at = excluded.updated_at`;
         if ((previous.length === 0 && newGuestMessageId === undefined) || identity === null) return;
+        if (homeNeedsYou && (sameAsk || sameLegacyReport)) return;
         // Adopt pre-upgrade open asks quietly. Returning to the report under a request
         // is not another question either.
         if (
@@ -583,7 +613,8 @@ const make = Effect.gen(function* () {
             (requestId === null &&
               guestKey === null &&
               shell?.pendingRuntimeRequest == null &&
-              previous[0]?.identity?.startsWith(requestPrefix)))
+              overlay &&
+              covered === report))
         )
           return;
         const attention =
@@ -612,9 +643,17 @@ const make = Effect.gen(function* () {
           if (localReport && subscription.android === 1) continue;
           if (completion && subscription.notify_completion === 0) continue;
           if (state !== null && Date.parse(state.updatedAt) < subscription.created_at) continue;
+          // Old asks had no fingerprint, and a guest above an old report stores an empty one.
+          // Only a delivery for this run proves prior notice.
+          if (homeNeedsYou && askKey === null && overlay && !covered) {
+            const announced = yield* sql`SELECT 1 FROM web_push_deliveries
+              WHERE subscription_id = ${subscription.id} AND event_key = ${legacyNeeds + ":general"}
+                AND status IN ('accepted', 'pending') LIMIT 1`;
+            if (announced.length > 0) continue;
+          }
           yield* queue(
             subscription.id,
-            identity,
+            homeNeedsYou && askKey !== null ? askKey : identity,
             {
               ...(completion ? { completion: true } : {}),
               title: homeNeedsYou ? thread.title : (state?.headline ?? thread.title),
@@ -692,7 +731,16 @@ const make = Effect.gen(function* () {
           const state = yield* sql<{
             readonly identity: string | null;
           }>`SELECT identity FROM web_push_thread_state WHERE thread_id = ${row.thread_id}`;
-          if (state[0]?.identity !== row.event_key) {
+          const current = state[0]?.identity;
+          // Queued asks can predate the split between delivery key and report metadata.
+          const ask =
+            row.event_key.startsWith(`needs-request:${row.thread_id}:`) ||
+            row.event_key.startsWith(`needs-guest:${row.thread_id}:`);
+          const sameAsk =
+            (ask || row.event_key.endsWith(":general")) &&
+            current?.replace(/:report:[A-Za-z0-9_-]*$/u, "") ===
+              row.event_key.replace(/:report:[A-Za-z0-9_-]*$/u, "");
+          if (current !== row.event_key && !sameAsk) {
             yield* sql`UPDATE web_push_deliveries SET status = 'obsolete' WHERE id = ${row.id}`;
             continue;
           }

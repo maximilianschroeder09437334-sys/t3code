@@ -615,6 +615,26 @@ it.effect("record reads restrict provider histories to delivery identities", () 
         ),
       );
     }
+    const rows = (yield* store.getThreadProjection(threadId)).providerThreads;
+    const former = rows.find((row) => row.id === "provider-thread:selected")!;
+    const active = ProviderThreadId.make("provider-thread:history");
+    yield* store.apply({
+      id: EventId.make("event:cleanup-former"),
+      threadId,
+      type: "provider-thread.updated",
+      occurredAt: now,
+      cleanup: true,
+      payload: { ...former, pendingBackgroundTasks: [], status: "idle" },
+    });
+    expect((yield* store.getThread(threadId)).activeProviderThreadId).toBe(active);
+    yield* store.apply({
+      id: EventId.make("event:reselect-former"),
+      threadId,
+      type: "provider-thread.updated",
+      occurredAt: now,
+      payload: former,
+    });
+    expect((yield* store.getThread(threadId)).activeProviderThreadId).toBe(former.id);
     for (const [suffix, attempt] of [
       ["selected", "current"],
       ["history", "old"],
@@ -1195,33 +1215,43 @@ it.effect("keeps mute settings and exact human-run origin in shell and relay pro
     const projection = yield* store.getThreadProjection(threadId);
     const run = projection.runs.at(-1)!;
     const now = yield* DateTime.now;
-    for (const createdBy of ["user", "agent"] as const) {
+    for (const status of ["running", "failed"] as const) {
       yield* store.apply({
-        id: EventId.make(`notification-origin:${createdBy}`),
-        type: "message.updated",
+        id: EventId.make(`notification-origin:${status}`),
+        type: "run.updated",
         threadId,
         occurredAt: now,
-        payload: {
-          id: run.userMessageId,
-          threadId,
-          runId: run.id,
-          nodeId: null,
-          createdBy,
-          creationSource: createdBy === "user" ? "web" : "mcp",
-          role: "user",
-          text: "Do the work",
-          attachments: [],
-          streaming: false,
-          createdAt: now,
-          updatedAt: now,
-        },
+        runId: run.id,
+        payload: { ...run, status, completedAt: status === "running" ? null : now },
       });
-      const shell = yield* store.getThreadShell(threadId);
-      expect(shell?.latestRunHumanAuthored).toBe(createdBy === "user");
-      expect(shell?.notificationsMuted).toBe(true);
-      const relay = (yield* store.getAgentAwarenessSnapshot(threadId)).threads[0]!;
-      expect(relay.latestRunHumanAuthored).toBe(createdBy === "user");
-      expect(relay.notificationsMuted).toBe(true);
+      for (const createdBy of ["user", "agent"] as const) {
+        yield* store.apply({
+          id: EventId.make(`notification-origin:${status}:${createdBy}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: run.userMessageId,
+            threadId,
+            runId: run.id,
+            nodeId: null,
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "mcp",
+            role: "user",
+            text: "Do the work",
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        const shell = yield* store.getThreadShell(threadId);
+        expect(shell?.latestRunHumanAuthored).toBe(createdBy === "user");
+        expect(shell?.notificationsMuted).toBe(true);
+        const relay = (yield* store.getAgentAwarenessSnapshot(threadId)).threads[0]!;
+        expect(relay.latestRunHumanAuthored).toBe(createdBy === "user");
+        expect(relay.notificationsMuted).toBe(true);
+      }
     }
     yield* store.apply({
       id: EventId.make("notification-origin:unmute"),
@@ -2651,6 +2681,26 @@ it.effect(
         taskId: "roster-task",
       };
       yield* assertWait("a", { waitingOn: [rosterTarget], waitPhase: "waiting" });
+      yield* store.apply({
+        id: nextEvent(),
+        type: "provider-session.attached",
+        threadId: id("b"),
+        driver,
+        providerInstanceId,
+        occurredAt: at,
+        payload: session,
+      });
+      yield* assertWait("a", { waitingOn: [rosterTarget], waitPhase: "waiting" });
+      yield* store.apply({
+        id: nextEvent(),
+        type: "provider-session.detached",
+        threadId: id("b"),
+        driver,
+        providerInstanceId,
+        occurredAt: at,
+        payload: { providerSessionId: session.id, detachedAt: at, reason: "closed" },
+      });
+      yield* assertWait("a", { waitingOn: [rosterTarget], waitPhase: "waiting" });
       for (const status of ["stopped", "error"] as const) {
         yield* store.apply({
           id: nextEvent(),
@@ -2916,7 +2966,9 @@ it.effect(
         statement.includes("COALESCE(json_extract(payload_json, '$.phase'), 'final_answer')"),
       );
       const sessionReads = statements.filter((statement) =>
-        statement.includes("SELECT thread_id, provider_instance_id, status, updated_at"),
+        statement.includes(
+          "SELECT binding.thread_id, session.provider_instance_id, session.status, session.updated_at",
+        ),
       );
       assert.lengthOf(reportReads, 2);
       assert.lengthOf(sessionReads, 2);
@@ -13326,6 +13378,32 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             liveChildId,
           ],
         );
+        for (const visited of [false, true]) {
+          const thread = yield* store.getThread(idleOldId);
+          yield* store.apply({
+            id: EventId.make(`catchup:ping:${visited}`),
+            type: "thread.metadata-updated",
+            threadId: idleOldId,
+            occurredAt: cutoff,
+            payload: {
+              ...thread,
+              lastVisitedAt: visited ? cutoff : null,
+              agentPing: {
+                id: "ping",
+                title: "Check",
+                message: "Ready",
+                at: DateTime.toEpochMillis(cutoff),
+              },
+            },
+          });
+          const next = yield* store.getAgentAwarenessSnapshot(undefined, {
+            completedAfter: DateTime.formatIso(cutoff),
+          });
+          assert.equal(
+            next.threads.some((row) => row.id === idleOldId),
+            !visited,
+          );
+        }
         const delegatedParent = matched.find((thread) => thread.id === delegatedDeliveryParentId);
         assert.isNotEmpty(delegatedParent?.pendingBackgroundTasks ?? []);
 

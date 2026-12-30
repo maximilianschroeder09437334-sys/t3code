@@ -4,7 +4,7 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { AuthRelayWriteScope } from "@t3tools/contracts/auth";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import * as Atom from "effect/reactivity/Atom";
+import { installLiveActivityRetries } from "./liveActivityRetries";
 import { AppState, Platform } from "react-native";
 import { loadOrCreateAgentAwarenessDeviceId } from "../../persistence/imperative";
 import { runtime } from "../../lib/runtime";
@@ -26,15 +26,31 @@ import {
 // The native receiver only needs an identity that matches between registration and push.
 const SELF_HOSTED_USER_ID = "self-hosted";
 
-const configuredServers = new Set<string>();
+// A successful registration can cover questions without covering completion.
+const configuredServers = new Map<string, boolean>();
 
-export function hasDirectAndroidPush(environmentId: EnvironmentId): boolean {
-  return currentAgentAwarenessUserId() === null && configuredServers.has(environmentId);
+export function hasDirectAndroidPush(environmentId: EnvironmentId, completion = false): boolean {
+  return (
+    currentAgentAwarenessUserId() === null &&
+    (completion
+      ? configuredServers.get(environmentId) === true
+      : configuredServers.has(environmentId))
+  );
 }
 
 /** Android gets pushes straight from each connected T3 server, so no T3 Connect account is needed. */
 export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegistry): () => void {
-  if (Platform.OS !== "android" || !supportsAndroidAgentNotifications()) return () => undefined;
+  const stopRetries = installLiveActivityRetries(registry, {
+    missed: missedLiveActivityUpdates,
+    connected: connectedEnvironmentIdsAtom,
+    writable: (get, id) =>
+      sessionHasScope(get(environmentSession.sessionStateAtom(id)), AuthRelayWriteScope),
+    retry: (ids) => {
+      if (currentAgentAwarenessUserId())
+        void runtime.runPromiseExit(retryLiveActivityPreferences(ids));
+    },
+  });
+  if (Platform.OS !== "android" || !supportsAndroidAgentNotifications()) return stopRetries;
   const registered = new Map<string, string>();
   // Servers already told to drop this device while T3 Connect is signed in.
   const retired = new Set<string>();
@@ -126,7 +142,8 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
             );
             if (result._tag === "Success") {
               registered.set(environmentId, signature);
-              if (directPushReady(result.value)) configuredServers.add(environmentId);
+              if (directPushReady(result.value))
+                configuredServers.set(environmentId, registration.input.notifyOnCompletion);
               else configuredServers.delete(environmentId);
             } else {
               registered.delete(environmentId);
@@ -144,22 +161,6 @@ export function installAndroidPushRegistration(registry: AtomRegistry.AtomRegist
   const stopConnections = registry.subscribe(connectedEnvironmentIdsAtom, () => void sync(false), {
     immediate: true,
   });
-  // The host can confirm write access after the connection itself has come back.
-  const stopRetries = registry.subscribe(
-    Atom.make((get) => {
-      const missed = get(missedLiveActivityUpdates);
-      if (!missed) return [];
-      return get(connectedEnvironmentIdsAtom).filter(
-        (id) =>
-          missed.has(id) &&
-          sessionHasScope(get(environmentSession.sessionStateAtom(id)), AuthRelayWriteScope),
-      );
-    }),
-    (ids) => {
-      if (ids.length && currentAgentAwarenessUserId())
-        void runtime.runPromiseExit(retryLiveActivityPreferences(ids));
-    },
-  );
   const appState = AppState.addEventListener("change", (state) => {
     if (state === "active") void sync(true);
   });

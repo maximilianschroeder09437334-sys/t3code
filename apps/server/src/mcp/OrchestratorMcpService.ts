@@ -3188,48 +3188,52 @@ const make = Effect.gen(function* () {
           "orchestration_error",
           `Unable to watch delegated task ${taskId}: ${errorMessage(error)}`,
         );
-      // One global cursor before both reads captures later events from either thread.
-      const afterSequence = yield* threadManagement
-        .getThreadEventSequence(scope.thread.threadId)
-        .pipe(Effect.mapError(streamError));
-      const initial = yield* readTask(scope, taskId, false, true);
-      if (endsTaskWait(initial)) {
-        return Option.some(initial);
-      }
-      // One stream per event type, so transcript events never fill a buffer.
-      // A remote task has no child here; its completion lands on the parent.
-      const childThreadId = initial.childThreadId;
-      const wakeEvents =
-        childThreadId === null
-          ? TASK_WAKE_EVENTS.filter(({ thread }) => thread === "parent")
-          : TASK_WAKE_EVENTS;
-      return yield* Stream.mergeAll(
-        wakeEvents.map(({ thread, eventType }) =>
-          threadManagement
-            .streamStoredEventsFrom({
-              threadId:
-                thread === "parent" || childThreadId === null
-                  ? scope.thread.threadId
-                  : childThreadId,
-              afterSequence,
-              eventType,
-            })
-            .pipe(
-              Stream.filter(
-                ({ event }) =>
-                  thread === "child" ||
-                  event.type !== "subagent.updated" ||
-                  event.payload.id === taskId,
+      // Capture a cursor before every reread. Replacing the streams inside the
+      // original timeout closes the rebind gap without restarting the deadline.
+      while (true) {
+        const afterSequence = yield* threadManagement
+          .getThreadEventSequence(scope.thread.threadId)
+          .pipe(Effect.mapError(streamError));
+        const initial = yield* readTask(scope, taskId, false, true);
+        if (endsTaskWait(initial)) {
+          return Option.some(initial);
+        }
+        // One stream per event type, so transcript events never fill a buffer.
+        // A remote task has no child here; its completion lands on the parent.
+        const childThreadId = initial.childThreadId;
+        const wakeEvents =
+          childThreadId === null
+            ? TASK_WAKE_EVENTS.filter(({ thread }) => thread === "parent")
+            : TASK_WAKE_EVENTS;
+        const result = yield* Stream.mergeAll(
+          wakeEvents.map(({ thread, eventType }) =>
+            threadManagement
+              .streamStoredEventsFrom({
+                threadId:
+                  thread === "parent" || childThreadId === null
+                    ? scope.thread.threadId
+                    : childThreadId,
+                afterSequence,
+                eventType,
+              })
+              .pipe(
+                Stream.filter(
+                  ({ event }) =>
+                    thread === "child" ||
+                    event.type !== "subagent.updated" ||
+                    event.payload.id === taskId,
+                ),
               ),
-            ),
-        ),
-        { concurrency: "unbounded" },
-      ).pipe(
-        Stream.mapError(streamError),
-        Stream.mapEffect(() => readTask(scope, taskId, false, true)),
-        Stream.filter(endsTaskWait),
-        Stream.runHead,
-      );
+          ),
+          { concurrency: "unbounded" },
+        ).pipe(
+          Stream.mapError(streamError),
+          Stream.mapEffect(() => readTask(scope, taskId, false, true)),
+          Stream.filter((next) => endsTaskWait(next) || next.childThreadId !== childThreadId),
+          Stream.runHead,
+        );
+        if (Option.isNone(result) || endsTaskWait(result.value)) return result;
+      }
     },
     (effect, _scope, _taskId, timeoutMs) =>
       effect.pipe(Effect.timeoutOption(Duration.millis(timeoutMs)), Effect.map(Option.flatten)),

@@ -189,6 +189,51 @@ it.effect("the server clears a draft once its request stops pending", () =>
   }),
 );
 
+it.effect(
+  "a failed pending request read keeps the draft and the listener processes later events",
+  () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+      let reads = 0;
+      yield* Effect.gen(function* () {
+        const drafts = yield* UserInputDrafts.UserInputDrafts;
+        yield* UserInputDrafts.clearResolvedDrafts;
+        yield* drafts.set(write());
+        const before = yield* readSnapshot;
+        yield* drafts.set(write({ requestId: "answered" }));
+        for (const id of ["request-1", "answered"]) {
+          yield* Queue.offer(events, {
+            type: "runtime-request.updated",
+            threadId,
+            payload: { id, kind: "user_input", status: "cancelled" },
+          } as unknown as OrchestrationV2DomainEvent);
+        }
+        const [remaining] = yield* drafts.changes.pipe(
+          Stream.filter((snapshot) => !snapshot.drafts.some((d) => d.requestId === "answered")),
+          Stream.take(1),
+          Stream.runCollect,
+        );
+        assert.strictEqual(reads, 2);
+        assert.deepStrictEqual(remaining?.drafts, before);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          UserInputDrafts.layer.pipe(
+            Layer.merge(
+              Layer.mock(Orchestrator.OrchestratorV2)({
+                streamDomainEvents: Stream.fromQueue(events),
+                getThreadRecords: () =>
+                  ++reads === 1
+                    ? Effect.fail(new Error("read failed") as never)
+                    : Effect.succeed({ runtimeRequests: [] } as never),
+              }),
+            ),
+          ),
+        ),
+      );
+    }),
+);
+
 it.effect("a survey's drafts move to the waiting copy that replaces it, newest answer first", () =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();

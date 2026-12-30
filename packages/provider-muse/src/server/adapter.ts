@@ -2362,6 +2362,13 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               ),
             ),
         ),
+        isTurnActive: ({ providerThread, providerTurnId }) => {
+          const turn = active;
+          return (
+            turn?.input.providerThread.id === providerThread.id &&
+            turn.providerTurn.id === providerTurnId
+          );
+        },
         interruptTurn: Effect.fn("MuseAdapter.interruptTurn")(
           function* (args) {
             const turn = active;

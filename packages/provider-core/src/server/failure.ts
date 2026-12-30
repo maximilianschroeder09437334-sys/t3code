@@ -83,7 +83,17 @@ const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
  * output; the output itself stays out of the message. `reason` is what the CLI
  * said through its protocol, if anything.
  */
-export function providerProcessExitGuidance(output: unknown, reason?: string): string {
+export function providerProcessExitGuidance(
+  output: unknown,
+  reason?: string,
+  platform?: string,
+): string {
+  if (platform === "win32") {
+    return typeof output === "string" && PERMISSION_DENIED_OUTPUT.test(output)
+      ? "It was denied access to a file or folder (EPERM). Check the project folder permissions, then retry the turn."
+      : (reason ??
+          "Check the provider installation and project folder permissions, then retry the turn.");
+  }
   return typeof output === "string" && PERMISSION_DENIED_OUTPUT.test(output)
     ? "It was denied access to a file or folder (EPERM). On macOS, allow T3 Code under System Settings > Privacy & Security > Files and Folders, or move the project out of Desktop, Documents, or Downloads, then retry the turn."
     : (reason ?? "Check the server logs for the provider's output, then retry the turn.");

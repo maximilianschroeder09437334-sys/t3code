@@ -132,6 +132,68 @@ const createThread = Effect.gen(function* () {
   });
 });
 
+it.effect("only an uncertain receipt for the original run can restore a cancelled steer", () =>
+  Effect.gen(function* () {
+    yield* createThread;
+    const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const ids = yield* IdAllocator.IdAllocatorV2;
+    const now = yield* DateTime.now;
+    const messageId = MessageId.make("message:delayed-receipt");
+    const itemId = ids.derive.userTurnItem({ messageId });
+    const driver = ProviderDriverKind.make("claudeAgent");
+    const ingest = (event: ProviderEventIngestor.ProviderEventIngestInput["event"]) =>
+      ingestor.ingestNormalized({
+        providerSessionId: ProviderSessionId.make("session:delayed-receipt"),
+        providerInstanceId: instanceId,
+        threadId,
+        event,
+      });
+    yield* ingest({
+      type: "turn_item.updated",
+      driver,
+      turnItem: {
+        type: "user_message",
+        id: itemId,
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        runId: originRunId,
+        nodeId: plan.nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "cancelled",
+        title: null,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        messageId,
+        inputIntent: "steer",
+        text: "Use the smaller fix.",
+        attachments: [],
+      },
+    });
+    const receipt = {
+      type: "steer.updated",
+      driver,
+      threadId,
+      messageId,
+      runId: originRunId,
+      status: "completed",
+    } as const;
+    assert.deepEqual(yield* ingest(receipt), []);
+    const delayed = { ...receipt, uncertainDelivery: true } as const;
+    assert.deepEqual(yield* ingest({ ...delayed, runId: laterRunId }), []);
+    assert.equal((yield* projections.getTurnItem({ threadId, itemId }))?.status, "cancelled");
+    assert.lengthOf(yield* ingest(delayed), 1);
+    assert.equal((yield* projections.getTurnItem({ threadId, itemId }))?.status, "completed");
+    assert.deepEqual(yield* ingest(delayed), []);
+  }).pipe(Effect.provide(layer)),
+);
+
 describe("ProviderEventIngestor plan updates", () => {
   it.effect("records the run that reported each todo list update", () =>
     Effect.gen(function* () {

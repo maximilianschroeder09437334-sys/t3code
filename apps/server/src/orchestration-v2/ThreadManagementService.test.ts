@@ -1665,6 +1665,12 @@ it.effect.each([
   }).pipe(Effect.provide(makeLayer())),
 );
 
+const makeStopChild = (id: ThreadId, now: DateTime.Utc, parentThreadId: ThreadId, taskId: NodeId) =>
+  makeThread(id, now, {
+    lineage: { parentThreadId, rootThreadId: parentThreadId, relationshipToParent: "subagent" },
+    forkedFrom: { type: "node", nodeId: taskId },
+  });
+
 // Every run here has ended; `older` sits below the child's newest run.
 it.effect.each([
   { label: "leaves a finished child alone", stopped: false },
@@ -1699,7 +1705,12 @@ it.effect.each([
     const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
     const parent = makeThread(ThreadId.make("thread:stop-parent"), now);
-    const child = makeThread(ThreadId.make("thread:stop-child"), now);
+    const child = makeStopChild(
+      ThreadId.make("thread:stop-child"),
+      now,
+      parent.id,
+      NodeId.make("task"),
+    );
     const parentRun = makeRun(parent.id, RunId.make("parent-run"), now);
     const older = makeRun(child.id, RunId.make("older"), now, {
       ordinal: 2,
@@ -1788,7 +1799,10 @@ it.effect("stopDelegatedTasks reads no finished child on its own", () =>
         events: [
           threadCreatedEvent(parentId, makeThread(parentId, now)),
           ...childIds.flatMap((childId) => [
-            threadCreatedEvent(`created:${childId}`, makeThread(childId, now)),
+            threadCreatedEvent(
+              `created:${childId}`,
+              makeStopChild(childId, now, parentId, NodeId.make(`task:${childId}`)),
+            ),
             runEvent(`run:${childId}`, "run.created", makeRun(childId, RunId.make(childId), now)),
             {
               id: EventId.make(`task:${childId}`),
@@ -1897,7 +1911,10 @@ it.effect("stopDelegatedTasks stops running work before finished remote tasks at
     yield* sink.write({
       events: [
         threadCreatedEvent("parent", makeThread(stopHistoryId, now)),
-        threadCreatedEvent("child", makeThread(childId, now)),
+        threadCreatedEvent(
+          "child",
+          makeStopChild(childId, now, stopHistoryId, NodeId.make("running")),
+        ),
         runEvent("child-run", "run.created", makeRun(childId, RunId.make("child-run"), now)),
         delegatedTaskEvent("remote-old", now, { remoteChild: finishedRemoteChild }),
         delegatedTaskEvent("remote-new", now, {
@@ -1905,7 +1922,10 @@ it.effect("stopDelegatedTasks stops running work before finished remote tasks at
           startedAt: DateTime.add(now, { seconds: 1 }),
         }),
         // Walked before the running tasks, with a finished remote task of its own.
-        threadCreatedEvent("nested", makeThread(nestedId, now)),
+        threadCreatedEvent(
+          "nested",
+          makeStopChild(nestedId, now, stopHistoryId, NodeId.make("nested")),
+        ),
         { ...nestedTask, threadId: nestedId },
         delegatedTaskEvent("nested", now, {
           childThreadId: nestedId,
@@ -2284,11 +2304,16 @@ it.effect("an empty Force stop cancels a wait once and its replay leaves a later
     const sequence = yield* orchestrator.getThreadEventSequence(threadId);
     const stop = threads.forceStopThread({ threadId, runId: run.id });
     yield* stop;
-    expect(yield* orchestrator.getThreadEventSequence(threadId)).toBe(sequence);
+    expect(yield* orchestrator.getThreadEventSequence(threadId)).toBe(sequence + 1);
+    const { turnItems } = yield* threads.getThreadRecords(threadId, ["turnItems"], {
+      turnItemTypes: ["run_interrupt_request"],
+    });
+    expect(turnItems).toMatchObject([{ type: "run_interrupt_request", runId: run.id }]);
     expect(yield* sql`SELECT status FROM home_auto_waits`).toEqual([{ status: "cancelled" }]);
     yield* register("later");
     // The test clock hasn't advanced, so Force stop reuses the same command ID.
     yield* stop;
+    expect(yield* orchestrator.getThreadEventSequence(threadId)).toBe(sequence + 1);
     expect(yield* sql`SELECT status FROM home_auto_waits WHERE report_run_id = 'later'`).toEqual([
       { status: "active" },
     ]);

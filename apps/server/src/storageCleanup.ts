@@ -337,12 +337,15 @@ function worktreeSettlementChain(
       current.pinnedAt != null
     )
       return [];
-    const parent = byId.get(current.lineage.parentThreadId!);
+    const parentId = displayParentThreadId(current);
+    if (parentId === null) return [];
+    const parent = byId.get(parentId);
     if (
       parent === undefined ||
       chain.some((member) => member.id === parent.id) ||
       parent.projectId !== thread.projectId ||
-      parent.lineage.rootThreadId !== thread.lineage.rootThreadId ||
+      (parentId === current.lineage.parentThreadId &&
+        parent.lineage.rootThreadId !== current.lineage.rootThreadId) ||
       !threadIdle(parent, now, settings)
     )
       return [];
@@ -350,6 +353,35 @@ function worktreeSettlementChain(
     current = parent;
   }
   return chain;
+}
+
+// A shared checkout can have several ownership chains after takeover. Each must
+// have reached settlement. Age starts at the most recent of those settlements.
+function groupSettlement(
+  owner: OrchestrationV2ThreadShell,
+  group: ReadonlyArray<OrchestrationV2ThreadShell>,
+  byId: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>,
+  now: number,
+  settings: LimitRecoverySettings,
+) {
+  const members = worktreeSettlementChain(owner, byId, now, settings);
+  if (!members.length) return [];
+  for (const member of group) {
+    const parentId = displayParentThreadId(member);
+    if (parentId === member.lineage.parentThreadId) continue;
+    const external = parentId === null ? undefined : byId.get(parentId);
+    if (
+      !external ||
+      external.projectId !== member.projectId ||
+      !threadIdle(external, now, settings)
+    )
+      return [];
+    const chain = worktreeSettlementChain(external, byId, now, settings);
+    if (!chain.length) return [];
+    for (const ancestor of chain)
+      if (!members.some((row) => row.id === ancestor.id)) members.push(ancestor);
+  }
+  return members;
 }
 
 /** Squash/rebase merges require the merged PR to name this exact head commit. */
@@ -2064,8 +2096,12 @@ const make = Effect.gen(function* () {
       const deleted = "workspaceRoot" in thread;
       const settlementChain = deleted
         ? []
-        : worktreeSettlementChain(thread, threadsById, now, serverSettings);
-      const settledThread = settlementChain.at(-1);
+        : groupSettlement(thread, group, threadsById, now, serverSettings);
+      const settledThread = settlementChain
+        .filter((member) => member.settledAt !== null)
+        .toSorted(
+          (a, b) => DateTime.toEpochMillis(b.settledAt!) - DateTime.toEpochMillis(a.settledAt!),
+        )[0];
       const members = deleted ? [thread, ...group] : group;
       const project = deleted
         ? { workspaceRoot: thread.workspaceRoot }
@@ -2253,6 +2289,7 @@ const make = Effect.gen(function* () {
                 return (
                   previous === undefined ||
                   shell.branch !== thread.branch ||
+                  displayParentThreadId(shell) !== displayParentThreadId(previous) ||
                   !Equal.equals(shell.settledAt, previous.settledAt) ||
                   (shell.settledAt !== null &&
                     !Equal.equals(shell.updatedAt, previous.updatedAt)) ||
@@ -2269,8 +2306,9 @@ const make = Effect.gen(function* () {
                 (ancestor) => projections.getThreadShell(ancestor.id),
                 { concurrency: 8 },
               );
-              const latestSettlement = worktreeSettlementChain(
+              const latestSettlement = groupSettlement(
                 latestGroup.find((shell) => shell.id === thread.id)!,
+                latestGroup,
                 new Map(
                   [...latestGroup, ...ancestors.filter((ancestor) => ancestor !== null)].map(
                     (ancestor) => [ancestor.id, ancestor],
@@ -2278,11 +2316,18 @@ const make = Effect.gen(function* () {
                 ),
                 now,
                 serverSettings,
-              ).at(-1);
+              );
               if (
-                latestSettlement?.id !== settledThread?.id ||
-                !Equal.equals(latestSettlement?.settledAt, settledThread?.settledAt) ||
-                !Equal.equals(latestSettlement?.updatedAt, settledThread?.updatedAt)
+                latestSettlement.length !== settlementChain.length ||
+                settlementChain.some((prior) => {
+                  const current = latestSettlement.find((row) => row.id === prior.id);
+                  return (
+                    current === undefined ||
+                    displayParentThreadId(current) !== displayParentThreadId(prior) ||
+                    !Equal.equals(current.settledAt, prior.settledAt) ||
+                    !Equal.equals(current.updatedAt, prior.updatedAt)
+                  );
+                })
               )
                 return "parent settlement changed since check";
             }

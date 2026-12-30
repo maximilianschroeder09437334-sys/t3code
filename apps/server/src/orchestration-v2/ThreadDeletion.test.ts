@@ -293,12 +293,14 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
           providerSessionId: ProviderSessionId.make("session:delete-plan:running"),
           detail: "Thread deleted.",
           revokeMcpCredential: true,
+          interruptedTurns: [],
         },
         {
           type: "provider-session.detach",
           providerSessionId: ProviderSessionId.make("session:delete-plan:error"),
           detail: "Thread deleted.",
           revokeMcpCredential: true,
+          interruptedTurns: [],
         },
         { type: "scheduled-tasks.cleanup" },
         { type: "terminal.cleanup" },
@@ -318,6 +320,17 @@ it.effect("stopping a retained worker detaches the provider without purging its 
       stopOnly: true,
       projection: {
         ...projection,
+        providerTurns: ["active", "runless"].map((kind, ordinal) => ({
+          id: ProviderTurnId.make(kind),
+          providerThreadId,
+          ordinal: ordinal + 1,
+          nodeId: projection.runs[3]!.rootNodeId!,
+          runAttemptId: kind === "active" ? projection.runs[3]!.activeAttemptId : null,
+          nativeTurnRef: null,
+          status: "running" as const,
+          startedAt: createdAt,
+          completedAt: null,
+        })),
         providerSessions: [
           {
             id: ProviderSessionId.make("retained-session"),
@@ -339,10 +352,33 @@ it.effect("stopping a retained worker detaches the provider without purging its 
     });
     const stopped = plan.events.reduce(applyToProjection, projection);
     assert.isNull(stopped.thread.deletedAt);
+    assert.deepEqual(
+      plan.events.flatMap((event) =>
+        event.type === "provider-turn.updated" && event.payload.status === "cancelled"
+          ? [event.payload.id]
+          : [],
+      ),
+      [ProviderTurnId.make("active"), ProviderTurnId.make("runless")],
+    );
     assert.equal(stopped.runs.find((run) => run.id.endsWith(":waiting"))!.status, "cancelled");
     assert.deepEqual(
       plan.effects.map((effect) => effect.request.type),
       ["provider-session.detach"],
+    );
+    assert.includeDeepMembers(
+      plan.effects.map((effect) => effect.request),
+      [
+        {
+          type: "provider-session.detach",
+          providerSessionId: ProviderSessionId.make("retained-session"),
+          detail: "Subagent owner stopped or deleted.",
+          revokeMcpCredential: true,
+          interruptedTurns: ["active", "runless"].map((id) => ({
+            providerThreadId,
+            providerTurnId: ProviderTurnId.make(id),
+          })),
+        },
+      ],
     );
   }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );

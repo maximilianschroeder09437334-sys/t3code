@@ -2075,6 +2075,26 @@ it.live("keeps unpushed submodule history after checkout and deinitialization", 
   ),
 );
 
+const subagent = (
+  owner: OrchestrationV2ThreadShell,
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+) =>
+  shell({
+    id: ThreadId.make("child"),
+    title: "Subagent",
+    branch: "feature",
+    worktreePath: owner.worktreePath,
+    status: "completed",
+    createdBy: "agent",
+    creationSource: "provider",
+    lineage: {
+      rootThreadId: owner.id,
+      parentThreadId: owner.id,
+      relationshipToParent: "subagent",
+    },
+    ...overrides,
+  });
+
 describe("subagent worktree ownership", () => {
   it.effect.each([
     "child",
@@ -2168,6 +2188,45 @@ describe("subagent worktree ownership", () => {
                   : "Not settled",
       });
     }).pipe(Effect.provide(cleanupTestLayer)),
+  );
+
+  it.effect.each(["shared", "isolated", "settled"] as const)(
+    "settlement follows a moved worker (%s)",
+    (kind) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* cleanupFixture({
+          ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+          worktreeSettledAfterDays: 0,
+          worktreeAfterDays: null,
+          worktreeOnMerge: false,
+          worktreeUnchanged: false,
+        });
+        const checkout = { worktreePath: fixture.worktree, branch: "feature" };
+        const creator = shell({
+          ...(kind === "shared" ? checkout : {}),
+          settledAt: at(-20 * DAY_MS),
+          settledOverride: "settled",
+        });
+        const successor = shell({ id: ThreadId.make("successor") });
+        const moved = subagent(creator, {
+          ...checkout,
+          ownerThreadId: successor.id,
+          ...(kind === "settled"
+            ? { settledOverride: "settled" as const, settledAt: at(-15 * DAY_MS) }
+            : {}),
+        });
+        fixture.setThreads([creator, moved, successor]);
+        yield* fixture.service.runNow;
+        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
+        fixture.setThreads([
+          creator,
+          moved,
+          { ...successor, settledAt: at(-10 * DAY_MS), settledOverride: "settled" },
+        ]);
+        yield* fixture.service.runNow;
+        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(false);
+      }).pipe(Effect.provide(cleanupTestLayer)),
   );
 
   it.effect.each(["merge", "squash"] as const)(
@@ -2321,6 +2380,7 @@ describe("subagent worktree ownership", () => {
     "parent-resettled",
     "child-unsettled",
     "intermediate-running",
+    "intermediate-moved",
     "intermediate-pending",
   ] as const)("cancels inherited settlement during measurement (%s)", (change) =>
     runCleanupTest(
@@ -2356,6 +2416,7 @@ describe("subagent worktree ownership", () => {
           { ...child, settledOverride: change === "child-unsettled" ? "active" : null },
           {
             ...middle,
+            ...(change === "intermediate-moved" ? { ownerThreadId: ThreadId.make("new") } : {}),
             status: change === "intermediate-running" ? "running" : "idle",
             pendingBackgroundTasks:
               change === "intermediate-pending" ? [{ taskId: "task", kind: "command" }] : [],
@@ -2586,26 +2647,6 @@ describe("subagent worktree ownership", () => {
 describe("deleted thread worktrees", () => {
   const parent = (worktreePath: string) =>
     shell({ branch: "feature", worktreePath, deletedAt: at(-DAY_MS) });
-  // Deleting the parent leaves its native subagent thread in the projection.
-  const subagent = (
-    owner: OrchestrationV2ThreadShell,
-    overrides: Partial<OrchestrationV2ThreadShell> = {},
-  ) =>
-    shell({
-      id: ThreadId.make("child"),
-      title: "Subagent",
-      branch: "feature",
-      worktreePath: owner.worktreePath,
-      status: "completed",
-      createdBy: "agent",
-      creationSource: "provider",
-      lineage: {
-        rootThreadId: owner.id,
-        parentThreadId: owner.id,
-        relationshipToParent: "subagent",
-      },
-      ...overrides,
-    });
 
   it.effect.each(["no subagents", "native subagent", "a live thread in a subdirectory"] as const)(
     "cleans up a deleted thread's worktree with %s",

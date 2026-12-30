@@ -11,6 +11,7 @@ import {
   ProjectId,
   ThreadId,
   type ProviderSessionId,
+  type ProviderTurnId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
@@ -297,6 +298,7 @@ interface TestProviderRuntimeState {
   readonly openCount: number;
   readonly closeCount: number;
   readonly interruptCount: number;
+  readonly interrupted?: ReadonlyArray<readonly [string, string]>;
   readonly resumeCount: number;
   readonly unloadedNativeThreadIds: ReadonlyArray<string>;
   readonly eventQueues: ReadonlyMap<
@@ -472,7 +474,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
     readonly feedbackModes?: Array<string | undefined>;
     readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
-    readonly interruptTurn?: Effect.Effect<void>;
+    readonly interruptTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+    readonly isTurnActive?: ProviderAdapter.ProviderAdapterSessionRuntime["isTurnActive"];
     readonly beforeUnload?: Effect.Effect<void>;
     readonly unloads?: Queue.Queue<string>;
     readonly archive?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
@@ -645,9 +648,14 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
                 discardPreparedCompaction: () => Effect.void,
               }),
           steerTurn: () => Effect.void,
-          interruptTurn: () =>
+          ...(options.isTurnActive === undefined ? {} : { isTurnActive: options.isTurnActive }),
+          interruptTurn: ({ providerThread, providerTurnId }) =>
             Ref.update(state, (current) => ({
               ...current,
+              interrupted: [
+                ...(current.interrupted ?? []),
+                [providerThread.id, providerTurnId] as const,
+              ],
               interruptCount: current.interruptCount + 1,
             })).pipe(Effect.andThen(options.interruptTurn ?? Effect.void)),
           unloadThread: ({ providerThread, archive }) =>
@@ -733,7 +741,8 @@ function layerTest(input: {
   readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
   readonly feedbackModes?: Array<string | undefined>;
   readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
-  readonly interruptTurn?: Effect.Effect<void>;
+  readonly interruptTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+  readonly isTurnActive?: ProviderAdapter.ProviderAdapterSessionRuntime["isTurnActive"];
   readonly beforeUnload?: Effect.Effect<void>;
   readonly unloads?: Queue.Queue<string>;
   readonly archive?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
@@ -810,6 +819,7 @@ function layerTest(input: {
         ? {}
         : { prepareCompaction: input.prepareCompaction }),
       ...(input.interruptTurn === undefined ? {} : { interruptTurn: input.interruptTurn }),
+      ...(input.isTurnActive === undefined ? {} : { isTurnActive: input.isTurnActive }),
       ...(input.beforeUnload === undefined ? {} : { beforeUnload: input.beforeUnload }),
       ...(input.unloads === undefined ? {} : { unloads: input.unloads }),
       ...(input.archive === undefined ? {} : { archive: input.archive }),
@@ -2747,16 +2757,32 @@ it.effect("ProviderSessionManagerV2 terminal detach revokes the thread's MCP cre
 );
 
 it.effect.each([
-  { name: "default load key", normalizeThreadLoadModelSelection: undefined },
-  {
+  { name: "default load key", normalizeThreadLoadModelSelection: undefined, reopen: "never" },
+  { name: "default load key", normalizeThreadLoadModelSelection: undefined, reopen: "legacy" },
+  ...[
+    "legacy",
+    "before delivery",
+    "before retry",
+    "during retry",
+    "deleted",
+    "exclusive",
+    "unchecked",
+    "other running turn",
+    "runtime restart",
+  ].map((reopen) => ({
     name: "Codex load key",
     normalizeThreadLoadModelSelection: normalizeCodexThreadLoadModelSelection,
-  },
+    reopen,
+  })),
 ])(
-  "ProviderSessionManagerV2 opens one shared runtime, broadcasts events, and detaches threads independently ($name)",
-  ({ normalizeThreadLoadModelSelection }) =>
+  "ProviderSessionManagerV2 opens one shared runtime, broadcasts events, and detaches threads independently ($name, reopen: $reopen)",
+  ({ normalizeThreadLoadModelSelection, reopen }) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
+      const legacy = reopen === "legacy";
+      let activeNativeTurn: ProviderTurnId | undefined;
+      const interruptStarted = yield* Deferred.make<void>();
+      const finishInterrupt = yield* Deferred.make<void>();
       const listening = yield* Ref.make(true);
       const effect = Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
@@ -2839,6 +2865,62 @@ it.effect.each([
           modelSelection,
           runtimePolicy,
         });
+        if (reopen === "exclusive") {
+          const store = yield* ProjectionStore.ProjectionStoreV2;
+          const [original] = (yield* store.getThreadProjection(firstThreadId)).providerTurns;
+          activeNativeTurn = original!.id;
+          yield* eventSink.write({
+            events: [
+              {
+                id: yield* idAllocator.allocate.event({ threadId: firstThreadId }),
+                type: "provider-turn.updated",
+                threadId: firstThreadId,
+                runId: firstRunId,
+                driver: CODEX_DRIVER,
+                occurredAt: now,
+                payload: { ...original!, status: "cancelled", completedAt: now },
+              },
+              {
+                id: yield* idAllocator.allocate.event({
+                  threadId: firstThreadId,
+                  providerSessionId,
+                }),
+                type: "provider-session.detached",
+                threadId: firstThreadId,
+                driver: CODEX_DRIVER,
+                providerInstanceId: modelSelection.instanceId,
+                occurredAt: now,
+                payload: { providerSessionId, detachedAt: now },
+              },
+            ],
+          });
+          const detach = manager.detach({
+            providerSessionId,
+            threadId: firstThreadId,
+            interruptedTurns: [
+              { providerThreadId: firstProviderThread.id, providerTurnId: original!.id },
+            ],
+          });
+          const reopened = yield* manager.open({
+            threadId: firstThreadId,
+            providerSessionId,
+            modelSelection,
+            runtimePolicy,
+          });
+          assert.strictEqual(reopened, firstRuntime);
+          assert.equal((yield* Effect.result(detach))._tag, "Failure");
+          yield* Deferred.succeed(finishInterrupt, undefined);
+          yield* detach;
+          assert.isUndefined(activeNativeTurn);
+          yield* detach;
+          assert.equal((yield* Ref.get(state)).interruptCount, 2);
+          assert.equal((yield* Ref.get(state)).closeCount, 0);
+          assert.lengthOf(
+            (yield* store.getThreadRecords(firstThreadId, ["providerSessions"])).providerSessions,
+            1,
+          );
+          return;
+        }
         const secondRuntime = yield* manager.open({
           threadId: secondThreadId,
           providerSessionId,
@@ -3008,15 +3090,291 @@ it.effect.each([
           assert.equal((yield* Ref.get(state)).resumeCount, before + 1, `${name} did not reload`);
         }
 
-        // Undecodable, so a detach that reads finished turns fails to interrupt the running one.
-        yield* sql`INSERT INTO orchestration_v2_projection_provider_turns
-          (provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status, payload_json)
-          VALUES ('finished-turn', ${firstThreadId}, ${firstProviderThread.id}, 'finished-node', 0,
-            'completed', '{}')`;
-        yield* manager.detach({ providerSessionId, threadId: firstThreadId });
-        assert.isTrue(Option.isSome(yield* manager.get(providerSessionId)));
-        assert.equal((yield* Ref.get(state)).closeCount, 0);
-        assert.equal((yield* Ref.get(state)).interruptCount, 1);
+        if (legacy) {
+          const [original] = (yield* projectionStore.getThreadProjection(firstThreadId))
+            .providerTurns;
+          // Undecodable, so a detach that reads finished turns fails to interrupt the running one.
+          yield* sql`INSERT INTO orchestration_v2_projection_provider_turns
+            (provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status, payload_json)
+            VALUES ('finished-turn', ${firstThreadId}, ${firstProviderThread.id}, 'finished-node', 0,
+              'completed', '{}')`;
+          yield* manager.detach({ providerSessionId, threadId: firstThreadId });
+          assert.isTrue(Option.isSome(yield* manager.get(providerSessionId)));
+          assert.equal((yield* Ref.get(state)).closeCount, 0);
+          assert.equal((yield* Ref.get(state)).interruptCount, 1);
+          assert.deepEqual((yield* Ref.get(state)).interrupted, [
+            [firstProviderThread.id, original!.id],
+          ]);
+        } else {
+          // Match ThreadDeletion's committed state before the outbox starts.
+          const commitDetach = Effect.gen(function* () {
+            yield* eventSink.write({
+              events: [
+                {
+                  id: yield* idAllocator.allocate.event({
+                    threadId: firstThreadId,
+                    providerSessionId,
+                  }),
+                  type: "provider-session.detached",
+                  threadId: firstThreadId,
+                  driver: CODEX_DRIVER,
+                  providerInstanceId: modelSelection.instanceId,
+                  occurredAt: now,
+                  payload: { providerSessionId, detachedAt: now },
+                },
+              ],
+            });
+          });
+          yield* commitDetach;
+          const bindings = projectionStore
+            .getThreadRecords(firstThreadId, ["providerSessions"])
+            .pipe(Effect.map(({ providerSessions }) => providerSessions.map((row) => row.id)));
+          assert.deepEqual(yield* bindings, []);
+          // An older queued-only Stop saw no running turn. Its retry must leave this one alone.
+          yield* manager.detach({
+            providerSessionId,
+            threadId: firstThreadId,
+            interruptedTurns: [],
+          });
+          assert.equal((yield* Ref.get(state)).interruptCount, 0);
+          assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
+          const [turn] = (yield* projectionStore.getThreadProjection(firstThreadId)).providerTurns;
+          yield* eventSink.write({
+            events: [
+              {
+                id: yield* idAllocator.allocate.event({ threadId: firstThreadId }),
+                type: "provider-turn.updated",
+                threadId: firstThreadId,
+                runId: firstRunId,
+                driver: CODEX_DRIVER,
+                occurredAt: now,
+                payload: { ...turn!, status: "cancelled", completedAt: now },
+              },
+            ],
+          });
+          activeNativeTurn = turn!.id;
+          const deleted = reopen === "deleted";
+          const sessions = yield* McpProviderSessions.McpProviderSessions;
+          const registry = yield* McpSessionRegistry.McpSessionRegistry;
+          const issued = yield* sessions.read(firstThreadId);
+          const sibling = yield* sessions.read(secondThreadId);
+          if (deleted) {
+            const thread = yield* projectionStore.getThread(firstThreadId);
+            yield* eventSink.write({
+              events: [
+                {
+                  id: yield* idAllocator.allocate.event({ threadId: firstThreadId }),
+                  type: "thread.deleted",
+                  threadId: firstThreadId,
+                  providerInstanceId: modelSelection.instanceId,
+                  occurredAt: now,
+                  payload: { ...thread, deletedAt: now, updatedAt: now },
+                },
+              ],
+            });
+          }
+          const detach = manager.detach({
+            providerSessionId,
+            threadId: firstThreadId,
+            revokeMcpCredential: deleted,
+            interruptedTurns: [
+              { providerThreadId: firstProviderThread.id, providerTurnId: turn!.id },
+              { providerThreadId: secondProviderThread.id, providerTurnId: turn!.id },
+            ],
+          });
+          const openAgain = manager.open({
+            threadId: firstThreadId,
+            providerSessionId,
+            modelSelection,
+            runtimePolicy,
+          });
+          if (reopen === "before delivery" || reopen === "unchecked") yield* openAgain;
+          // A failed interrupt must leave the attachment available to the outbox retry.
+          const firstStop = yield* Effect.result(detach);
+          assert.equal(firstStop._tag, "Failure", "Stop must try to interrupt the original turn");
+          if (firstStop._tag === "Failure") {
+            assert.instanceOf(
+              firstStop.failure,
+              ProviderSessionManager.ProviderSessionReleaseError,
+            );
+          }
+          assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
+          assert.equal(activeNativeTurn, turn!.id);
+          if (deleted) {
+            for (let attempt = 2; attempt <= 5; attempt++) {
+              assert.equal((yield* Effect.result(detach))._tag, "Failure");
+            }
+            assert.equal((yield* Ref.get(state)).interruptCount, 5);
+            assert.isDefined(issued);
+            assert.isDefined(sibling);
+            assert.isUndefined(
+              yield* registry.resolve(issued!.authorizationHeader.replace(/^Bearer\s+/, "")),
+            );
+            assert.isUndefined(yield* sessions.read(firstThreadId));
+            assert.isDefined(
+              yield* registry.resolve(sibling!.authorizationHeader.replace(/^Bearer\s+/, "")),
+            );
+            assert.isTrue(yield* manager.isLive(providerSessionId));
+            return;
+          }
+          if (reopen === "runtime restart") {
+            yield* manager.release({ providerSessionId, reason: "manual_shutdown" });
+            assert.isFalse(yield* manager.isLive(providerSessionId));
+            activeNativeTurn = idAllocator.derive.providerTurn({
+              driver: CODEX_DRIVER,
+              nativeTurnId: "replacement-after-restart",
+            });
+            yield* openAgain;
+            yield* detach;
+            assert.equal((yield* Ref.get(state)).interruptCount, 1);
+            assert.equal((yield* Ref.get(state)).openCount, 2);
+            assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
+            assert.deepEqual(yield* bindings, [providerSessionId]);
+            return;
+          }
+          if (reopen === "unchecked") {
+            assert.equal((yield* Ref.get(state)).interruptCount, 0);
+            assert.deepEqual(yield* bindings, [providerSessionId]);
+            return;
+          }
+          if (reopen === "before retry" || reopen === "other running turn") yield* openAgain;
+          if (reopen === "other running turn") {
+            const other = makeProviderThread({
+              idAllocator,
+              threadId: firstThreadId,
+              providerSessionId,
+              now,
+              nativeThreadId: "native-other-running",
+            });
+            assert.notEqual(other.id, firstProviderThread.id);
+            const newRun = idAllocator.derive.run({ threadId: firstThreadId, ordinal: 2 });
+            yield* eventSink.write({
+              events: [
+                {
+                  id: yield* idAllocator.allocate.event({ threadId: firstThreadId }),
+                  type: "provider-thread.updated",
+                  threadId: firstThreadId,
+                  driver: CODEX_DRIVER,
+                  occurredAt: now,
+                  payload: other,
+                },
+                {
+                  id: yield* idAllocator.allocate.event({ threadId: firstThreadId }),
+                  type: "provider-turn.updated",
+                  threadId: firstThreadId,
+                  runId: newRun,
+                  driver: CODEX_DRIVER,
+                  occurredAt: now,
+                  payload: {
+                    ...turn!,
+                    id: idAllocator.derive.providerTurn({
+                      driver: CODEX_DRIVER,
+                      nativeTurnId: "other-running",
+                    }),
+                    providerThreadId: other.id,
+                    ordinal: 2,
+                    status: "running",
+                    nodeId: idAllocator.derive.rootNode({ runId: newRun }),
+                    completedAt: null,
+                  },
+                },
+              ],
+            });
+          }
+          if (reopen === "during retry") {
+            const detaching = yield* detach.pipe(Effect.forkChild);
+            yield* Deferred.await(interruptStarted);
+            yield* openAgain;
+            yield* Deferred.succeed(finishInterrupt, undefined);
+            yield* Fiber.join(detaching);
+          } else {
+            yield* Deferred.succeed(finishInterrupt, undefined);
+            yield* detach;
+          }
+          assert.isUndefined(
+            activeNativeTurn,
+            "Stop left the cancelled turn running on the provider",
+          );
+          const expected: Array<readonly [string, string]> = [
+            [firstProviderThread.id, turn!.id],
+            [firstProviderThread.id, turn!.id],
+          ];
+          if (reopen === "other running turn") {
+            assert.deepEqual((yield* Ref.get(state)).interrupted, expected);
+            assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
+            assert.deepEqual(yield* bindings, [providerSessionId]);
+            return;
+          }
+          if (reopen !== "never") {
+            assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
+            assert.deepEqual(yield* bindings, [providerSessionId]);
+            // A retry starting after reopen sees the current token, not the original one.
+            yield* detach;
+            assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
+            assert.deepEqual(yield* bindings, [providerSessionId]);
+            if (reopen === "before retry") {
+              const nextId = idAllocator.derive.providerTurn({
+                driver: CODEX_DRIVER,
+                nativeTurnId: "native-turn-after-reopen",
+              });
+              const nextRun = idAllocator.derive.run({ threadId: firstThreadId, ordinal: 2 });
+              const writeNext = (status: "running" | "cancelled") =>
+                Effect.gen(function* () {
+                  yield* eventSink.write({
+                    events: [
+                      {
+                        id: yield* idAllocator.allocate.event({ threadId: firstThreadId }),
+                        type: "provider-turn.updated",
+                        threadId: firstThreadId,
+                        runId: nextRun,
+                        driver: CODEX_DRIVER,
+                        occurredAt: now,
+                        payload: {
+                          ...turn!,
+                          id: nextId,
+                          ordinal: 2,
+                          status,
+                          nodeId: idAllocator.derive.rootNode({ runId: nextRun }),
+                          completedAt: status === "running" ? null : now,
+                        },
+                      },
+                    ],
+                  });
+                });
+              activeNativeTurn = nextId;
+              yield* writeNext("running");
+              yield* detach;
+              assert.equal(activeNativeTurn, nextId);
+              assert.deepEqual(yield* bindings, [providerSessionId]);
+              assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
+              yield* writeNext("cancelled");
+              yield* commitDetach;
+              yield* manager.detach({
+                providerSessionId,
+                threadId: firstThreadId,
+                interruptedTurns: [
+                  { providerThreadId: firstProviderThread.id, providerTurnId: nextId },
+                ],
+              });
+              expected.push([firstProviderThread.id, nextId]);
+              assert.isUndefined(activeNativeTurn);
+              assert.deepEqual(yield* bindings, []);
+            } else {
+              yield* manager.detach({ providerSessionId, threadId: firstThreadId });
+            }
+          }
+          assert.isTrue(Option.isSome(yield* manager.get(providerSessionId)));
+          assert.equal((yield* Ref.get(state)).closeCount, 0);
+          yield* manager.detach({
+            providerSessionId,
+            threadId: firstThreadId,
+            interruptedTurns: [
+              { providerThreadId: firstProviderThread.id, providerTurnId: turn!.id },
+            ],
+          });
+          assert.equal((yield* Ref.get(state)).interruptCount, expected.length);
+          assert.deepEqual((yield* Ref.get(state)).interrupted, expected);
+        }
         assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["native-thread"]);
 
         yield* manager.detach({ providerSessionId, threadId: secondThreadId });
@@ -3029,6 +3387,21 @@ it.effect.each([
           Layer.merge(
             layerTest({
               state,
+              ...(reopen === "exclusive" ? { capabilities: ExclusiveCapabilities } : {}),
+              ...(reopen === "unchecked"
+                ? {}
+                : {
+                    isTurnActive: ({ providerTurnId }) => activeNativeTurn === providerTurnId,
+                  }),
+              interruptTurn: Effect.gen(function* () {
+                if (legacy) return;
+                if (reopen === "deleted" || (yield* Ref.get(state)).interruptCount === 1) {
+                  return yield* unimplemented("First interrupt failed");
+                }
+                yield* Deferred.succeed(interruptStarted, undefined);
+                yield* Deferred.await(finishInterrupt);
+                activeNativeTurn = undefined;
+              }),
               ...(normalizeThreadLoadModelSelection === undefined
                 ? {}
                 : { normalizeThreadLoadModelSelection }),

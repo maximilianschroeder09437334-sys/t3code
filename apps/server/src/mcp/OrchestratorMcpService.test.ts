@@ -1771,14 +1771,27 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     "child run completion",
     "child question",
     "child approval",
+    "successor question",
+    "successor approval",
     "Node fetch's 300 s idle timeout",
-  ] as const)("a task wait still returns on %s", (wake) =>
+  ] as const)("a task wait still returns on %s", (scenario) =>
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
       const subscribed = yield* Deferred.make<void>();
       const nestedId = NodeId.make("node:mcp-wait-nested");
       const childRunId = RunId.make("run:mcp-wait-child");
       const childRootId = NodeId.make("node:mcp-wait-child-root");
+      const rebind = scenario === "successor question" || scenario === "successor approval";
+      const wake =
+        scenario === "successor question"
+          ? "child question"
+          : scenario === "successor approval"
+            ? "child approval"
+            : scenario;
+      const predecessor = ThreadId.make("previous-child");
+      let moved = !rebind;
+      const listening = yield* Deferred.make<void>();
+      const changes = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
       const eventThreadId = wake === "parent completion" ? parentThreadId : childThreadId;
       const eventType =
         wake === "child run completion"
@@ -1795,7 +1808,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           runId: parentRunId,
           parentNodeId,
           providerInstanceId: codexInstanceId,
-          childThreadId,
+          childThreadId: moved ? childThreadId : predecessor,
           model: "gpt-5.4",
           status: ready && terminal ? "completed" : "running",
           result: ready && wake === "parent completion" ? "done" : null,
@@ -1850,6 +1863,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const waiting = yield* service
           .delegateTask(scope, { task: "Review the change.", target: waitTarget, mode: "wait" })
           .pipe(Effect.forkChild);
+        if (rebind) {
+          yield* Deferred.await(listening);
+          moved = true;
+          yield* Queue.offer(changes, subagentUpdatedEvent(2, task()));
+        }
         yield* Deferred.await(subscribed);
         if (wake === "Node fetch's 300 s idle timeout") {
           // Nothing is written during the wait, so undici drops the call at 300 s, before any handle.
@@ -1929,12 +1947,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 getThreadEventSequence: () => Effect.succeed(0),
                 delegatedTaskResultPending: () => Effect.succeed(false),
                 streamStoredEventsFrom: (input) =>
-                  input?.threadId === eventThreadId && input.eventType === eventType
-                    ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                  rebind &&
+                  input?.threadId === parentThreadId &&
+                  input.eventType === "subagent.updated"
+                    ? Stream.fromEffect(Deferred.succeed(listening, undefined)).pipe(
                         Stream.drain,
-                        Stream.concat(Stream.fromQueue(events)),
+                        Stream.concat(Stream.fromQueue(changes)),
                       )
-                    : Stream.never,
+                    : input?.threadId === eventThreadId && input.eventType === eventType
+                      ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                          Stream.drain,
+                          Stream.concat(Stream.fromQueue(events)),
+                        )
+                      : Stream.never,
                 dispatch: () =>
                   Effect.succeed({
                     sequence: 1,

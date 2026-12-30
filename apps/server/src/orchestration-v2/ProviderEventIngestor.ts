@@ -1176,7 +1176,14 @@ export const layer: Layer.Layer<
                 (item?.type !== "user_message" && item?.type !== "notification") ||
                 item.runId !== input.event.runId ||
                 item.status === status ||
-                (item.status !== "pending" && item.status !== "completed") ||
+                (item.status !== "pending" &&
+                  item.status !== "completed" &&
+                  !(
+                    item.status === "cancelled" &&
+                    item.type === "user_message" &&
+                    input.event.uncertainDelivery === true &&
+                    input.event.status === "completed"
+                  )) ||
                 // A launch notice the provider dropped unread stays pending so it is requeued.
                 (status === "cancelled" && isLaunchNoticeItem(item))
               ) {

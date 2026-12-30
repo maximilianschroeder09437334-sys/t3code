@@ -70,7 +70,7 @@ export interface ProviderTurnControlServiceV2Shape {
     readonly messageId: MessageId;
     readonly modelSelection?: ModelSelection;
   }) => Effect.Effect<void, ProviderTurnControlError>;
-  /** Best effort: a turn that ended or moved sessions picks the selection up when it next starts. */
+  /** A retained Claude process can wake on its own after the current turn ends. */
   readonly applyModelSelection: (input: {
     readonly threadId: ThreadId;
     readonly providerSessionId: ProviderSessionId;
@@ -281,6 +281,43 @@ export const layer: Layer.Layer<
     return ProviderTurnControlServiceV2.of({
       applyModelSelection: Effect.fn("ProviderTurnControlService.applyModelSelection")(
         function* (input) {
+          const session = yield* sessions.get(input.providerSessionId);
+          if (Option.isNone(session) || session.value.applyModelSelection === undefined) return;
+          if (session.value.driver === "claudeAgent") {
+            // An outbox entry may refer to a superseded pick or an already settled turn.
+            const { thread, providerThreads, providerSessions } =
+              yield* projections.getThreadRecords(input.threadId, [
+                "providerThreads",
+                "providerSessions",
+              ]);
+            const retained = providerThreads.find(
+              (row) =>
+                row.id === input.providerThreadId &&
+                row.id === thread.activeProviderThreadId &&
+                row.providerSessionId === input.providerSessionId &&
+                row.driver === "claudeAgent",
+            );
+            // The thread row can still name the same native process after Stop detached it.
+            if (
+              !retained ||
+              thread.deletedAt !== null ||
+              thread.modelSelection.instanceId !== retained.providerInstanceId ||
+              session.value.instanceId !== retained.providerInstanceId ||
+              session.value.providerSessionId !== input.providerSessionId ||
+              !providerSessions.some(
+                (row) =>
+                  row.id === input.providerSessionId &&
+                  row.driver === "claudeAgent" &&
+                  row.providerInstanceId === retained.providerInstanceId &&
+                  row.status !== "stopped",
+              )
+            )
+              return;
+            return yield* session.value.applyModelSelection({
+              providerThread: retained,
+              modelSelection: thread.modelSelection,
+            });
+          }
           const { providerThread, providerTurn } = yield* projections.getRunningTurnContext(
             input.threadId,
           );
@@ -288,11 +325,8 @@ export const layer: Layer.Layer<
             providerThread?.id !== input.providerThreadId ||
             providerThread.providerSessionId !== input.providerSessionId ||
             providerTurn === undefined
-          ) {
+          )
             return;
-          }
-          const session = yield* sessions.get(input.providerSessionId);
-          if (Option.isNone(session) || session.value.applyModelSelection === undefined) return;
           yield* session.value.applyModelSelection({
             providerThread,
             modelSelection: input.modelSelection,

@@ -1182,7 +1182,8 @@ export const make = Effect.gen(function* () {
             ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
           }),
         );
-        if (parent?.worktreePath === worktreePath) return yield* dequeue;
+        if (parent?.deletedAt === null && parent.worktreePath === worktreePath)
+          return yield* dequeue;
       }
       const worktree = yield* projections.getShellSnapshot({ worktreePath });
       // Stays queued: the last thread to leave the worktree retries it.

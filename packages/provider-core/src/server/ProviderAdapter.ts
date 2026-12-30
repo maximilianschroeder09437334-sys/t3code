@@ -230,6 +230,8 @@ export const ProviderAdapterEvent = Schema.Union([
     runId: RunId,
     messageId: MessageId,
     status: Schema.Literals(["pending", "completed", "cancelled"]),
+    /** Keep a failed live query's uncertain correction and its receipt ordered past run end. */
+    uncertainDelivery: Schema.optional(Schema.Literal(true)),
     /** Acceptance arrived before the provider emitted the reply to the steer. */
     atPromptStart: Schema.optional(Schema.Literal(true)),
   }),
@@ -762,6 +764,8 @@ export interface ProviderAdapterInterruptInput {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly providerTurnId: ProviderTurnId;
   readonly requestRuntimeRestart?: boolean;
+  /** A delayed detach must recheck ownership before touching session-wide state. */
+  readonly onlyIfActive?: boolean;
 }
 
 export interface ProviderAdapterRuntimeRequestResponseInput {
@@ -1149,6 +1153,8 @@ export interface ProviderAdapterSessionRuntime {
    * thread cannot leave Working. Marks with `needsUserAction` are then refused.
    */
   readonly holdsTurnForBackgroundWait?: true;
+  /** A runtime may still own a cancelled turn after the thread has reopened. */
+  readonly isTurnActive?: (input: ProviderAdapterInterruptInput) => boolean;
   readonly interruptTurn: (
     input: ProviderAdapterInterruptInput,
   ) => Effect.Effect<void, ProviderAdapterError>;

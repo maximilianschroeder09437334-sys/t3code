@@ -18,7 +18,10 @@ import {
   retryLiveActivityPreferences,
   setLiveActivityUpdatesEnabled,
 } from "./liveActivityPreferences";
-import { updateAgentAwarenessRegistrationPreferences } from "./remoteRegistration";
+import {
+  currentAgentAwarenessUserId,
+  updateAgentAwarenessRegistrationPreferences,
+} from "./remoteRegistration";
 
 vi.mock("expo-secure-store", () => ({
   deleteItemAsync: vi.fn(),
@@ -37,7 +40,7 @@ vi.mock("expo-constants", () => ({
 vi.mock("expo-device", () => ({}));
 
 vi.mock("./remoteRegistration", () => ({
-  currentAgentAwarenessUserId: () => "account",
+  currentAgentAwarenessUserId: vi.fn(() => "account"),
   updateAgentAwarenessRegistrationPreferences: vi.fn(() => Effect.void),
 }));
 
@@ -85,6 +88,28 @@ describe("liveActivityPreferences", () => {
     vi.clearAllMocks();
   });
 
+  it.effect("drops an offline iOS update on account change before write access returns", () =>
+    Effect.gen(function* () {
+      let writable = false;
+      yield* setLiveActivityUpdatesEnabled({
+        updateEnvironment,
+        linkEnvironment,
+        saveLocalPreference,
+        enabled: true,
+        previousEnabled: false,
+        clerkToken: "fixture",
+        connections: [connection],
+        canConfigureEnvironment: () => false,
+        canUpdateEnvironment: () => writable,
+      });
+      writable = true;
+      vi.mocked(currentAgentAwarenessUserId).mockReturnValueOnce("different");
+      yield* retryLiveActivityPreferences([connection.environmentId]);
+      yield* retryLiveActivityPreferences([connection.environmentId]);
+      expect(updateEnvironment).not.toHaveBeenCalled();
+    }).pipe(withRelayClient),
+  );
+
   it.effect("sends the latest saved card setting once to a returning server", () =>
     Effect.gen(function* () {
       const other = { ...connection, environmentId: "env-2" as EnvironmentId };
@@ -103,6 +128,8 @@ describe("liveActivityPreferences", () => {
         });
       yield* toggle(false);
       yield* toggle(true);
+      yield* retryLiveActivityPreferences([connection.environmentId]);
+      expect(updateEnvironment).toHaveBeenCalledTimes(2);
       online = true;
       const connected = [connection.environmentId, other.environmentId];
       yield* retryLiveActivityPreferences(connected);

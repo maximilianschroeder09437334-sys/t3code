@@ -3640,7 +3640,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       );
       let [promptCalls, statusCalls] = [0, 0];
       const promptInputs: Array<{ messageID?: string }> = [];
-      const { thread, push } = yield* openHarness({
+      const { thread, push, session } = yield* openHarness({
         suffix: "admission-race",
         sdk: { mcp: { add: async () => ok(true) } },
         session: {
@@ -3676,7 +3676,16 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       assert.equal(statusCalls, 0);
       yield* push(ev.status("idle"), ev.user(promptInputs[0]!.messageID!, "root", nowMs));
       yield* wait(stCalled!);
-      assert.equal((yield* turn.awaitStarted()).status, "running");
+      const started = yield* turn.awaitStarted();
+      assert.equal(started.status, "running");
+      const target = { providerThread: thread.currentProviderThread(), providerTurnId: started.id };
+      assert.isTrue(session.isTurnActive!(target));
+      assert.isFalse(
+        session.isTurnActive!({
+          ...target,
+          providerTurnId: ProviderTurnId.make("provider-turn:stale"),
+        }),
+      );
 
       const steer = yield* turn.steer("follow up").pipe(Effect.forkScoped);
       yield* wait(spStart!);
@@ -3703,6 +3712,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       assert.equal(promptCalls, 3);
       yield* push(ev.status("idle"));
       assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      assert.isFalse(session.isTurnActive!(target));
     }),
   );
 
