@@ -13808,10 +13808,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task.completedAt !== null
       )
         return;
-      const from = yield* projectionStore
-        .getThread(command.fromChildThreadId)
+      const { thread: from, runs } = yield* projectionStore
+        .getThreadRecords(command.fromChildThreadId, ["runs"], {
+          runStatuses: [],
+          includeLatestExecutedRun: true,
+        })
         .pipe(mapDispatchError(command));
       if (currentOwnerThreadId(from) !== command.parentThreadId) return;
+      // Stop and handoff share the parent lock. The stopped child's result can still be in flight.
+      const latest = latestExecutedRun(runs);
+      if (latest !== null && (yield* stopReachedRun(command, from.id, latest.id))) return;
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>

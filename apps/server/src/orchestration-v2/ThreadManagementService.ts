@@ -3110,7 +3110,35 @@ const make = Effect.gen(function* () {
         : [],
     );
     const stoppedChildThreadIds = new Set<ThreadId>();
-    for (const task of subagents) {
+    const pending = [...subagents].reverse();
+    const bindings = new Map<NodeId, ThreadId>();
+    while (pending.length > 0 || bindings.size > 0) {
+      if (pending.length === 0) {
+        // A handoff can win the parent lock before the child's Stop. Follow only those
+        // same tasks, never a new delegation or a task transferred to a different owner.
+        const current = yield* orchestrator.getThreadRecords(input.threadId, ["subagents"], {
+          subagentIds: [...bindings.keys()],
+        });
+        for (const task of current.subagents) {
+          const previous = bindings.get(task.id);
+          if (
+            previous !== undefined &&
+            task.childThreadId !== null &&
+            task.childThreadId !== previous &&
+            task.transferredTo === undefined &&
+            task.handedOffFrom?.includes(previous) &&
+            !stoppedChildThreadIds.has(task.childThreadId)
+          ) {
+            pending.push(task);
+            if (isOrchestrationV2WorkActive(task.status))
+              activeChildThreadIds.add(task.childThreadId);
+          }
+        }
+        bindings.clear();
+        pending.reverse();
+        continue;
+      }
+      const task = pending.pop()!;
       if (task.origin !== "app_owned") continue;
       // Its subagent works for the thread that took over, which stops it.
       if (task.transferredTo !== undefined) continue;
@@ -3145,6 +3173,7 @@ const make = Effect.gen(function* () {
       }
       const threadId = task.childThreadId;
       if (path.includes(threadId)) continue;
+      if (isOrchestrationV2WorkActive(task.status)) bindings.set(task.id, threadId);
       // Follow-up tasks reuse a child thread; walk its subtree only once.
       if (stoppedChildThreadIds.has(threadId)) continue;
       stoppedChildThreadIds.add(threadId);
