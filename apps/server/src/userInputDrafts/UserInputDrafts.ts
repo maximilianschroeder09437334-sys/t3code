@@ -209,14 +209,11 @@ export const clearResolvedDrafts = Effect.gen(function* () {
       event.payload.kind === "user_input" &&
       event.payload.status !== "pending"
         ? readPendingRequestIds(engine, event.threadId).pipe(
-            Effect.catch((cause) =>
-              Effect.as(
-                Effect.logDebug("dropping a survey draft, its thread is unreadable", { cause }),
-                [],
-              ),
-            ),
             Effect.flatMap((pending) =>
               endDraft({ threadId: event.threadId, requestId: event.payload.id }, pending),
+            ),
+            Effect.catch((cause) =>
+              Effect.logDebug("keeping a survey draft, its request is unreadable", { cause }),
             ),
           )
         : Effect.void,
