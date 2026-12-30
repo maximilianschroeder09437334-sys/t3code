@@ -657,6 +657,13 @@ export const savePointText = (intent: SafeUpdateIntent, targetMillis: number, no
 export const reminderText = (intent: SafeUpdateIntent) =>
   `T3 Code update to ${intent.targetVersion}: the save point is now. Reach a save point (commit/push, stop background jobs and subagents, end your turn). Nothing is held or interrupted while you finish; the update goes ahead once every thread is at a save point.`;
 
+export const postponedText = (
+  intent: SafeUpdateIntent,
+  waitingFor: string,
+  windowMinutes: number,
+) =>
+  `The T3 Code update to ${intent.targetVersion} you queued is postponed. It waits for: ${waitingFor || "threads whose state is unreadable"}. It goes ahead by itself once they are at a save point, and is cancelled if that takes more than ${windowMinutes} min. Check whether one of them hangs (a finished subagent or background job that still counts as running) and clear it. Then end your turn; background work of yours would hold the update up too.`;
+
 const resultLine = (intent: SafeUpdateIntent) => {
   const outcome = intent.outcome;
   switch (outcome?.result) {

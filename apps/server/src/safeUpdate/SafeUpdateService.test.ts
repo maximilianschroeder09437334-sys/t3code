@@ -1217,6 +1217,28 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
+    it.effect("tells the thread that queued it once, naming who the update waits for", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* postponedFor(jobs);
+        const told = () => h.sent.filter((m) => kindOf(m)?.startsWith("postponed"));
+        expect(told().map((m) => m.threadId)).toEqual([ISSUER]);
+        expect(told()[0]!.text).toContain(`Title ${A} (background jobs)`);
+        // The next round is postponed too: the issuer knows already.
+        h.shells.set(A, idle(A));
+        h.shells.set(ISSUER, running(ISSUER));
+        expect(yield* server.service.step).toEqual(Option.some("collecting_eta"));
+        yield* server.service.step;
+        yield* server.service.reportEta({ threadId: ISSUER, minutes: 1, savePoint: "now" });
+        yield* server.service.step;
+        h.shells.set(ISSUER, shell(ISSUER, jobs));
+        yield* TestClock.adjust(Duration.minutes(5));
+        yield* server.service.step;
+        expect((yield* h.pending).phase).toBe("postponed");
+        expect((yield* h.pending).round).toBe(1);
+        expect(told()).toHaveLength(1);
+      }),
+    );
+
     it.effect("goes ahead on its own once the waited-for thread is idle", () =>
       Effect.gen(function* () {
         const { h, server, intentId } = yield* postponedFor(jobs);

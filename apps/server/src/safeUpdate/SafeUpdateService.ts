@@ -637,6 +637,17 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     now: number,
   ) {
     if (yield* hold.isHeld) yield* releaseHold(intent);
+    // Once per update: the wait can last hours, and only the issuer can clear a thread that hangs.
+    if (intent.issuingThreadId !== undefined && intent.postponedUntil === undefined) {
+      yield* send(
+        intent,
+        intent.issuingThreadId,
+        "postponed",
+        Intent.postponedText(intent, busyList(intent, observation), limits.postponeWindowMinutes),
+        "updated",
+        observation.shells.get(intent.issuingThreadId),
+      );
+    }
     const { holdUntil: _holdEnded, ...rest } = intent;
     return yield* persist(
       {
