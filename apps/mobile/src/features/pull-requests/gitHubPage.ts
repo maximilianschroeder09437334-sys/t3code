@@ -72,6 +72,16 @@ export function toggleGitHubPatch(open: GitHubOpenPatches, file: string, patch: 
   return next.set(file, Math.min(wanted, PATCH_LINES, COMMIT_LINES - used));
 }
 
+/** The files that start open: the only one of a commit. */
+export function gitHubOpenPatches(
+  files: readonly { readonly name: string; readonly patch?: string | undefined }[],
+): GitHubOpenPatches {
+  const [only, second] = files;
+  return only?.patch && !second
+    ? toggleGitHubPatch(new Map(), only.name, only.patch)
+    : new Map<string, number>();
+}
+
 /** Inside a repository the button names it. */
 export function gitHubProjectsLabel(repository: string, projects: string) {
   return gitHubRepositoryName(repository) || projects;

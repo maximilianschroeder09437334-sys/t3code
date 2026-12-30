@@ -223,6 +223,13 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
           margin: SCREEN_MARGIN,
           hinge: windowHinge && { x: windowHinge.x - overlay.x, width: windowHinge.width },
         });
+  // Compose lines the menu up with one side of the trigger, or drops it at the screen edge if neither fits.
+  const placed =
+    windowHinge !== null ||
+    (local !== null &&
+      overlay !== null &&
+      local.x + menuWidth > overlay.width &&
+      local.x + local.width < menuWidth);
   const verticalPlacement =
     local === null || overlay === null
       ? null
@@ -255,11 +262,10 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
   const nativePopup =
     local === null || anchor === null || anchor.keyboardWasVisible ? null : (
       <MenuPopup
-        // Compose aligns to the trigger's start if it fits; hinge-safe triggers keep menus on their side.
         anchor={{
-          x: windowHinge ? left - local.x : 0,
+          x: placed ? left - local.x : 0,
           y: 0,
-          width: windowHinge ? menuWidth : local.width,
+          width: placed ? menuWidth : local.width,
           height: local.height,
         }}
         menuWidth={menuWidth}

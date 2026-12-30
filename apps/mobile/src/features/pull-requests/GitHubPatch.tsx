@@ -95,7 +95,8 @@ export function GitHubPatch({
             onDebug={(event) => {
               bridge.onDebug(event);
               const { message, contentHeight } = event.nativeEvent;
-              if (message === "metrics" && typeof contentHeight === "number") {
+              // Without its rows yet, the view reports 0. Taking that would fold the page and scroll it up.
+              if (message === "metrics" && typeof contentHeight === "number" && contentHeight > 0) {
                 setMeasured((current) =>
                   current?.key === measureKey && current.height === contentHeight
                     ? current
