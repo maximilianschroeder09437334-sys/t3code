@@ -41,7 +41,7 @@ import {
   type CapturedTurn,
   makeCapturingCodexAdapter,
 } from "../../testkit/CapturingCodexAdapter.ts";
-import { makeRun, makeThread } from "../../testkit/PersistenceFixtures.ts";
+import { makeMessage, makeRun, makeThread } from "../../testkit/PersistenceFixtures.ts";
 import {
   makeScheduledTaskServiceLayer,
   makeStubLaunchResult,
@@ -324,11 +324,86 @@ const restartAfterInterruptedRun = (
   accepted: boolean,
   schedule: "once" | "interval" = "once",
   savedNext?: string,
+  committed:
+    | false
+    | "running"
+    | "completed"
+    | "edited"
+    | "failed"
+    | "bound"
+    | "mismatch"
+    | "ambiguous" = false,
+  trigger: "manual" | "scheduled" = "scheduled",
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const runAt = "2026-09-09T12:00:00.000Z";
     const startedAt = "2026-09-09T12:00:01.000Z";
+    if (committed) {
+      yield* TestClock.setTime(Date.parse(startedAt));
+      yield* Effect.gen(function* () {
+        const threadId = ThreadId.make("thread:once");
+        const messageId = MessageId.make(
+          `scheduled-task-message:once-interrupted:${Date.parse(startedAt)}:${committed === "mismatch" ? "scheduled" : trigger}`,
+        );
+        const runId = RunId.make("run:once");
+        const at = yield* DateTime.now;
+        const sink = yield* EventSink.EventSinkV2;
+        yield* seedThread(threadId, ProjectId.make("project:test"));
+        yield* sink.write({
+          events: [
+            {
+              type: "run.created",
+              id: EventId.make("once-run"),
+              threadId,
+              runId,
+              occurredAt: at,
+              payload: makeRun(threadId, runId, at, {
+                userMessageId: messageId,
+                status: committed === "completed" || committed === "failed" ? committed : "running",
+              }),
+            },
+            {
+              type: "message.updated",
+              id: EventId.make("once-message"),
+              threadId,
+              runId,
+              occurredAt: at,
+              payload: makeMessage(threadId, messageId, at, {
+                role: "user",
+                runId,
+                scheduledTaskId: ScheduledTaskId.make("once-interrupted"),
+              }),
+            },
+          ],
+        });
+        if (committed === "ambiguous") {
+          yield* sink.write({
+            events: [
+              {
+                type: "message.updated",
+                id: EventId.make("scheduled-message"),
+                threadId,
+                runId,
+                occurredAt: at,
+                payload: makeMessage(
+                  threadId,
+                  MessageId.make(
+                    `scheduled-task-message:once-interrupted:${Date.parse(startedAt)}:scheduled`,
+                  ),
+                  at,
+                  {
+                    role: "user",
+                    runId,
+                    scheduledTaskId: ScheduledTaskId.make("once-interrupted"),
+                  },
+                ),
+              },
+            ],
+          });
+        }
+      }).pipe(Effect.provide(makeScheduledTaskServiceLayer({ sql })));
+    }
     yield* insertRow(
       sql,
       {
@@ -348,9 +423,27 @@ const restartAfterInterruptedRun = (
       yield* sql`
         INSERT INTO orchestration_command_receipts
           (command_id, aggregate_kind, aggregate_id, command_type, accepted_at, result_sequence, status, error)
-        VALUES (${`scheduled-task:once-interrupted:${Date.parse(startedAt)}:scheduled`}, 'thread',
+        VALUES (${`scheduled-task:once-interrupted:${Date.parse(startedAt)}:${trigger}`}, 'thread',
           'thread:once', 'thread.launch', ${startedAt}, 1, 'accepted', NULL)
       `;
+      if (committed) {
+        yield* sql`UPDATE scheduled_tasks SET updated_at = last_run_at, thread_mode = 'continue' WHERE task_id = 'once-interrupted'`;
+        yield* sql`UPDATE orchestration_command_receipts SET command_type = 'thread.create'
+          WHERE command_id = ${`scheduled-task:once-interrupted:${Date.parse(startedAt)}:${trigger}`}`;
+        if (committed === "bound") {
+          yield* sql`UPDATE scheduled_tasks SET thread_id = 'thread:existing' WHERE task_id = 'once-interrupted'`;
+        }
+        if (committed === "ambiguous") {
+          yield* sql`INSERT INTO orchestration_command_receipts
+            (command_id, aggregate_kind, aggregate_id, command_type, accepted_at, result_sequence, status, error)
+            VALUES (${`scheduled-task:once-interrupted:${Date.parse(startedAt)}:scheduled`}, 'thread',
+              'thread:once', 'message.dispatch', ${startedAt}, 2, 'accepted', NULL)`;
+        }
+        if (committed === "edited") {
+          yield* sql`UPDATE scheduled_tasks SET updated_at = '2026-09-09T12:00:02.000Z'
+            WHERE task_id = 'once-interrupted'`;
+        }
+      }
     }
 
     yield* TestClock.setTime(Date.parse(startedAt) + 60_000);
@@ -376,7 +469,11 @@ const restartAfterInterruptedRun = (
     const [row] = yield* sql<{
       last_run_status: string;
       next_run_at: string | null;
-    }>`SELECT last_run_status, next_run_at FROM scheduled_tasks WHERE task_id = 'once-interrupted'`;
+      thread_id: string | null;
+      pending_outcome_thread_id: string | null;
+      pending_outcome_message_id: string | null;
+      last_run_error: string | null;
+    }>`SELECT last_run_status, next_run_at, thread_id, pending_outcome_thread_id, pending_outcome_message_id, last_run_error FROM scheduled_tasks WHERE task_id = 'once-interrupted'`;
     return { launches: yield* Ref.get(launches), row };
   }).pipe(Effect.provide(SqlitePersistence.layerMemory));
 
@@ -401,6 +498,126 @@ it.effect("an interval run a restart interrupted before dispatch still sends its
     const { launches, row } = yield* restartAfterInterruptedRun(false, "interval");
     assert.deepEqual(launches, ["Run task"]);
     assert.notEqual(row?.last_run_status, "failed");
+  }),
+);
+
+it.effect.each(["once", "interval"] as const)(
+  "rebinds an accepted %s launch before its outcome",
+  (schedule) =>
+    Effect.gen(function* () {
+      const { launches, row } = yield* restartAfterInterruptedRun(
+        true,
+        schedule,
+        undefined,
+        "running",
+      );
+      assert.deepEqual(launches, []);
+      assert.equal(row?.thread_id, "thread:once");
+      assert.equal(row?.pending_outcome_thread_id, "thread:once");
+      assert.equal(
+        row?.pending_outcome_message_id,
+        `scheduled-task-message:once-interrupted:${Date.parse("2026-09-09T12:00:01.000Z")}:scheduled`,
+      );
+      assert.equal(row?.next_run_at, schedule === "once" ? null : "2026-09-09T13:00:00.000Z");
+      assert.equal(row?.last_run_status, "succeeded");
+    }),
+);
+
+it.effect("recovery removes a spent one-off after observing its completed turn", () =>
+  Effect.gen(function* () {
+    const { launches, row } = yield* restartAfterInterruptedRun(
+      true,
+      "once",
+      undefined,
+      "completed",
+    );
+    assert.deepEqual(launches, []);
+    assert.isUndefined(row);
+  }),
+);
+
+it.effect("recovery does not rebind an edited interval", () =>
+  Effect.gen(function* () {
+    const { row } = yield* restartAfterInterruptedRun(true, "interval", undefined, "edited");
+    assert.isNull(row?.thread_id);
+  }),
+);
+
+it.effect.each(["once", "interval"] as const)(
+  "tracks a manual %s dispatch across restart",
+  (schedule) =>
+    Effect.gen(function* () {
+      const { launches, row } = yield* restartAfterInterruptedRun(
+        true,
+        schedule,
+        undefined,
+        "running",
+        "manual",
+      );
+      assert.deepEqual(launches, []);
+      assert.equal(row?.last_run_status, "succeeded");
+      assert.equal(row?.pending_outcome_thread_id, "thread:once");
+      assert.equal(row?.thread_id, "thread:once");
+      assert.equal(
+        row?.pending_outcome_message_id,
+        `scheduled-task-message:once-interrupted:${Date.parse("2026-09-09T12:00:01.000Z")}:manual`,
+      );
+      assert.equal(row?.next_run_at, schedule === "once" ? null : "2026-09-09T13:01:01.000Z");
+    }),
+);
+
+it.effect.each(["mismatch", "ambiguous"] as const)(
+  "does not guess the outcome for %s triggers",
+  (scenario) =>
+    Effect.gen(function* () {
+      const { launches, row } = yield* restartAfterInterruptedRun(
+        true,
+        "interval",
+        undefined,
+        scenario,
+        "manual",
+      );
+      assert.deepEqual(launches, []);
+      assert.isNull(row?.pending_outcome_thread_id);
+      assert.isNull(row?.pending_outcome_message_id);
+      assert.equal(row?.last_run_status, "failed");
+    }),
+);
+
+it.effect("an early manual interval run keeps its next slot and existing thread", () =>
+  Effect.gen(function* () {
+    const next = "2026-09-09T12:40:00.000Z";
+    const { launches, row } = yield* restartAfterInterruptedRun(
+      true,
+      "interval",
+      next,
+      "bound",
+      "manual",
+    );
+    assert.deepEqual(launches, []);
+    assert.equal(row?.next_run_at, next);
+    assert.equal(row?.thread_id, "thread:existing");
+    assert.equal(row?.pending_outcome_thread_id, "thread:once");
+    assert.equal(
+      row?.pending_outcome_message_id,
+      `scheduled-task-message:once-interrupted:${Date.parse("2026-09-09T12:00:01.000Z")}:manual`,
+    );
+  }),
+);
+
+it.effect("reports the failed manual turn after a restart", () =>
+  Effect.gen(function* () {
+    const { launches, row } = yield* restartAfterInterruptedRun(
+      true,
+      "interval",
+      undefined,
+      "failed",
+      "manual",
+    );
+    assert.deepEqual(launches, []);
+    assert.equal(row?.last_run_status, "failed");
+    assert.equal(row?.last_run_error, "The run failed.");
+    assert.isNull(row?.pending_outcome_message_id);
   }),
 );
 

@@ -2213,12 +2213,43 @@ export const layer = Layer.effect(
               // A dispatched scheduled run keeps the cadence of its slot, as when it finishes.
               const keepCadence =
                 accepted !== false && accepted.some((id) => id.endsWith(":scheduled"));
+              // A receipt alone prevents redispatch, but only an exact command/message pair
+              // identifies a turn we can still watch after a restart.
+              const matches =
+                task.schedule.type === "webhook" || Option.isNone(startedAt)
+                  ? []
+                  : yield* sql<{ thread_id: string; message_id: string }>`
+                    WITH fires(fire) AS (VALUES
+                      (${directRunFireKey(task.id, startedAt.value, "scheduled")}),
+                      (${directRunFireKey(task.id, startedAt.value, "manual")})
+                    )
+                    SELECT t.thread_id, m.message_id
+                    FROM fires f
+                    JOIN orchestration_command_receipts r ON r.command_id = 'scheduled-task:' || f.fire
+                    JOIN orchestration_v2_projection_threads t ON t.thread_id = r.aggregate_id
+                    JOIN orchestration_v2_projection_messages m ON m.thread_id = t.thread_id
+                      AND m.message_id = 'scheduled-task-message:' || f.fire
+                    WHERE r.status = 'accepted' AND r.command_type IN ('thread.create', 'message.dispatch')
+                      AND t.project_id = ${task.projectId} AND t.deleted_at IS NULL
+                      AND m.role = 'user' AND m.run_id IS NOT NULL
+                  `;
+              const sent = matches.length === 1 ? matches[0] : undefined;
+              const earlyManual =
+                hasIntervalSlot &&
+                Option.isSome(startedAt) &&
+                DateTime.toEpochMillis(scheduledNext.value) >
+                  DateTime.toEpochMillis(startedAt.value) &&
+                sent?.message_id.endsWith(":manual");
               yield* sql`
                 UPDATE scheduled_tasks
-                SET last_run_status = 'failed',
-                    last_run_error = 'Run was interrupted by a server restart.',
-                    thread_id = ${recoveredThread(runCommandIds)},
-                    next_run_at = ${retry ? iso(retryAt.value) : keepCadence ? nextRunAfterRun(task, now, task.nextRunAt) : next},
+                -- As in markCompleted, 'succeeded' means accepted. The pending
+                -- message makes reportedScheduledRunStatus return 'running'.
+                SET last_run_status = ${sent ? "succeeded" : "failed"},
+                    last_run_error = ${sent ? null : "Run was interrupted by a server restart."},
+                    pending_outcome_message_id = COALESCE(${sent?.message_id ?? null}, pending_outcome_message_id),
+                    pending_outcome_thread_id = COALESCE(${sent?.thread_id ?? null}, pending_outcome_thread_id),
+                    thread_id = ${matches.length > 1 ? sql`thread_id` : recoveredThread(runCommandIds)},
+                    next_run_at = ${retry ? iso(retryAt.value) : keepCadence ? nextRunAfterRun(task, now, task.nextRunAt) : earlyManual ? task.nextRunAt : next},
                     updated_at = ${iso(now)},
                     run_count = run_count + CASE WHEN ${retry ? 1 : 0} = 1 THEN 0 WHEN EXISTS (
                       SELECT 1 FROM scheduled_task_webhook_pending
@@ -2226,6 +2257,7 @@ export const layer = Layer.effect(
                         AND delivery_id = scheduled_tasks.last_run_webhook_delivery_id
                     ) THEN 0 ELSE 1 END
                 WHERE task_id IS ${row.task_id} AND last_run_status = 'running'
+                  AND last_run_at IS ${row.last_run_at} AND created_at = ${task.createdAt}
               `;
               return;
             }
