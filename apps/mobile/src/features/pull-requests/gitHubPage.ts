@@ -72,6 +72,12 @@ export function toggleGitHubPatch(open: GitHubOpenPatches, file: string, patch: 
   return next.set(file, Math.min(wanted, PATCH_LINES, COMMIT_LINES - used));
 }
 
+/** How tall patches were drawn. Wrapped code is taller than its lines, and only the native view knows by how much. */
+export type GitHubPatchHeights = {
+  readonly known: ReadonlyMap<string, number>;
+  readonly onMeasure: (key: string, height: number) => void;
+};
+
 /** The files that start open: the only one of a commit. */
 export function gitHubOpenPatches(
   files: readonly { readonly name: string; readonly patch?: string | undefined }[],

@@ -13,6 +13,7 @@ import { RelativeTime } from "../../components/RelativeTime";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { RowPressable } from "../../components/ui/RowPressable";
+import type { GitHubPatchHeights } from "./gitHubPage";
 import { GitHubPatch } from "./GitHubPatch";
 import { PullRequestDiffStats } from "./PullRequestPresentation";
 
@@ -106,12 +107,14 @@ export function GitHubRow({
 export function GitHubChangedFileRow({
   row,
   lines,
+  heights,
   onToggle,
   onOpen,
 }: {
   row: Row;
   /** The lines its open patch may take; undefined while it is folded. */
   lines: number | undefined;
+  heights: GitHubPatchHeights;
   onToggle: (patch: string) => void;
   onOpen: (() => void) | undefined;
 }) {
@@ -199,7 +202,13 @@ export function GitHubChangedFileRow({
       </View>
       {expanded ? (
         <View className="px-4">
-          <GitHubPatch path={row.name} patch={patch} lines={lines} onOpen={onOpen} />
+          <GitHubPatch
+            path={row.name}
+            patch={patch}
+            lines={lines}
+            heights={heights}
+            onOpen={onOpen}
+          />
         </View>
       ) : null}
     </View>

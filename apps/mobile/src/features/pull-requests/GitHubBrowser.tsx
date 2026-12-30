@@ -43,6 +43,7 @@ import {
   gitHubStepsUp,
   toggleGitHubPatch,
   type GitHubOpenPatches,
+  type GitHubPatchHeights,
   type GitHubSteps,
 } from "./gitHubPage";
 import { GitHubPath } from "./GitHubPath";
@@ -73,6 +74,8 @@ function RepositoryList({
   const [openPatches, setOpenPatches] = useState<ReadonlyMap<string, GitHubOpenPatches>>(new Map());
   const scrolled = useRef(new Map<string, number>());
   const [offsets, setOffsets] = useState<ReadonlyMap<string, number>>(new Map());
+  const drawn = useRef(new Map<string, number>());
+  const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map());
   const atom = sourceControlEnvironment.gitHubBrowse({ environmentId, input });
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
@@ -83,6 +86,7 @@ function RepositoryList({
   function go(path: GitHubSteps) {
     workspace.cancelSearch("pullRequests");
     setOffsets(new Map(scrolled.current));
+    setHeights(new Map(drawn.current));
     setSteps(path);
   }
   const up = gitHubStepsUp(steps);
@@ -241,6 +245,10 @@ function RepositoryList({
           <ChangedFiles
             rows={rows}
             open={open}
+            heights={{
+              known: heights,
+              onMeasure: (key, height) => drawn.current.set(key, height),
+            }}
             onToggle={(file, patch) =>
               setOpenPatches((all) =>
                 new Map(all).set(place, toggleGitHubPatch(all.get(place) ?? open, file, patch)),
@@ -289,11 +297,13 @@ function RepositoryList({
 function ChangedFiles({
   rows,
   open,
+  heights,
   onToggle,
   openerOf,
 }: {
   rows: readonly Row[];
   open: GitHubOpenPatches;
+  heights: GitHubPatchHeights;
   onToggle: (file: string, patch: string) => void;
   openerOf: (row: Row) => (() => void) | undefined;
 }) {
@@ -303,6 +313,7 @@ function ChangedFiles({
       <GitHubChangedFileRow
         row={row}
         lines={open.get(row.name)}
+        heights={heights}
         onToggle={(patch) => onToggle(row.name, patch)}
         onOpen={openerOf(row)}
       />

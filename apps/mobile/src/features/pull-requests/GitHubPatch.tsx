@@ -11,7 +11,7 @@ import { buildReviewParsedDiff } from "../review/reviewModel";
 import { useNativeReviewDiffBridge } from "../review/useNativeReviewDiffBridge";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { useAppearanceCodeSurface } from "../settings/appearance/useAppearanceCodeSurface";
-import { gitHubLinesThatFit } from "./gitHubPage";
+import { gitHubLinesThatFit, type GitHubPatchHeights } from "./gitHubPage";
 
 const EMPTY_IDS: readonly string[] = [];
 
@@ -20,12 +20,14 @@ export function GitHubPatch({
   path,
   patch,
   lines,
+  heights,
   onOpen,
 }: {
   path: string;
   patch: string;
   /** The drawn lines this patch may take. */
   lines: number;
+  heights: GitHubPatchHeights;
   onOpen: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -69,15 +71,14 @@ export function GitHubPatch({
   });
   const [measured, setMeasured] = useState<{ key: string; height: number } | null>(null);
   const measureKey = `${diff}:${lines}:${codeWordBreak}:${nativeReviewDiffStyle.rowHeight}`;
+  // A page that comes back needs its full height at once, or its scroll position is cut short.
+  const height = measured?.key === measureKey ? measured.height : heights.known.get(measureKey);
   return (
     <View className="mb-3 overflow-hidden rounded-lg border border-border-subtle">
       {Diff && data.rows.length > 0 ? (
         <View
           style={{
-            height:
-              measured?.key === measureKey
-                ? measured.height
-                : data.rows.length * nativeReviewDiffStyle.rowHeight,
+            height: height ?? data.rows.length * nativeReviewDiffStyle.rowHeight,
           }}
         >
           <Diff
@@ -97,6 +98,7 @@ export function GitHubPatch({
               const { message, contentHeight } = event.nativeEvent;
               // Without its rows yet, the view reports 0. Taking that would fold the page and scroll it up.
               if (message === "metrics" && typeof contentHeight === "number" && contentHeight > 0) {
+                heights.onMeasure(measureKey, contentHeight);
                 setMeasured((current) =>
                   current?.key === measureKey && current.height === contentHeight
                     ? current
