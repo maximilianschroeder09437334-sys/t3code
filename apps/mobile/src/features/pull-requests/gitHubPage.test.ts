@@ -8,6 +8,7 @@ import { expect, it } from "vite-plus/test";
 
 import {
   GITHUB_ROOT,
+  gitHubLeadsBack,
   gitHubLinesThatFit,
   gitHubOpenPatches,
   gitHubPathParts,
@@ -123,4 +124,17 @@ it("opens the only file of a commit and leaves several folded", () => {
   expect(gitHubOpenPatches([file("a.ts"), file("b.ts")]).size).toBe(0);
   expect(gitHubOpenPatches([{ name: "logo.png" }]).size).toBe(0);
   expect(gitHubOpenPatches([]).size).toBe(0);
+});
+
+it("finds a page as it was left on the way back only", () => {
+  const branches = gitHubRepositorySteps("me/t3code");
+  const commits = open(branches, "branch", "main");
+  const commit = open(commits, "commit", "Fix");
+  expect(gitHubLeadsBack(commit, gitHubStepsUp(commit)!)).toBe(true);
+  expect(gitHubLeadsBack(commit, gitHubStepsTo(commit, 1))).toBe(true);
+  expect(gitHubLeadsBack(commit, GITHUB_ROOT)).toBe(true);
+
+  expect(gitHubLeadsBack(branches, open(branches, "branch", "main"))).toBe(false);
+  expect(gitHubLeadsBack(commit, gitHubRepositorySteps("me/t3code"))).toBe(false);
+  expect(gitHubLeadsBack(commits, gitHubStepsToPage(commits, 2))).toBe(false);
 });

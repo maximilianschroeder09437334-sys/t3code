@@ -28,6 +28,11 @@ export function gitHubStepsUp(steps: GitHubSteps): GitHubSteps | null {
   return steps.length > 1 ? gitHubStepsTo(steps, steps.length - 2) : null;
 }
 
+/** Whether a path ends on a page the user came through, so it opens where it was left. */
+export function gitHubLeadsBack(from: GitHubSteps, to: GitHubSteps): boolean {
+  return from.includes(to.at(-1)!);
+}
+
 /** Another page of the same list is no step of its own, so Back still leads up. */
 export function gitHubStepsToPage(steps: GitHubSteps, page: number): GitHubSteps {
   const turn = (step: GitHubStep): GitHubStep => ({ ...step, input: { ...step.input, page } });
