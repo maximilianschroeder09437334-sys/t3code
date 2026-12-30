@@ -3077,7 +3077,13 @@ const make = Effect.gen(function* () {
     input: StopDelegatedTasksInput,
     walk: {
       readonly failures: Array<StopDelegatedTasksError>;
-      readonly finishedRemoteTasks: Array<StopDelegatedTasksInput & { readonly taskId: NodeId }>;
+      readonly finishedRemoteTasks: Array<
+        StopDelegatedTasksInput & {
+          readonly taskId: NodeId;
+          /** Threads this Stop came down through; it is void once one of them lost the next. */
+          readonly owners: ReadonlyArray<ThreadId>;
+        }
+      >;
     },
   ) => Effect.Effect<void, StopDelegatedTasksError> = Effect.fn(
     "ThreadManagementService.stopRunningDelegatedTasks",
@@ -3147,7 +3153,7 @@ const make = Effect.gen(function* () {
         // One with its result keeps it, but its thread there may run follow-up work.
         if (task.remoteChild === undefined) continue;
         if (task.result !== null) {
-          walk.finishedRemoteTasks.push({ ...input, taskId: task.id });
+          walk.finishedRemoteTasks.push({ ...input, taskId: task.id, owners });
           continue;
         }
         yield* (input.remoteDispatch ?? dispatch)({
@@ -3250,13 +3256,20 @@ const make = Effect.gen(function* () {
     // A coordinator can have thousands of these, enough to use up the time a Stop has, so they
     // come after everything still running. Each shares its command id with the stop it would get
     // while running: a retry then replays that one instead of stopping newer work there.
-    for (const { taskId, threadId, commandId, remoteDispatch } of walk.finishedRemoteTasks) {
+    for (const {
+      taskId,
+      threadId,
+      commandId,
+      remoteDispatch,
+      owners,
+    } of walk.finishedRemoteTasks) {
       yield* (remoteDispatch ?? dispatch)({
         type: "delegated_task.remote.stop",
         commandId: CommandId.make(`${commandId}:stop:${taskId}`),
         parentThreadId: threadId,
         taskId,
       }).pipe(
+        Effect.provideService(StopOwnerPath, owners),
         Effect.catch((error) =>
           Effect.logWarning("Unable to stop a finished remote task", {
             parentThreadId: threadId,

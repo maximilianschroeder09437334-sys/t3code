@@ -77,7 +77,7 @@ export function GitHubPatch({
     canHighlight: true,
   });
   const [measured, setMeasured] = useState<{ key: string; height: number } | null>(null);
-  const measureKey = `${diff}:${lines}:${codeWordBreak}:${nativeReviewDiffStyle.rowHeight}`;
+  const measureKey = `${heights?.page}:${path}:${lines}:${codeWordBreak}:${nativeReviewDiffStyle.rowHeight}`;
   // A page that comes back needs its full height at once, or its scroll position is cut short.
   const height = measured?.key === measureKey ? measured.height : heights?.known.get(measureKey);
   if (lines === undefined) {

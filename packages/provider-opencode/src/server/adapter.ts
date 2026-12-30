@@ -2819,7 +2819,10 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           if (owner === undefined || settledNativeRequestIds.has(request.id)) return false;
           while (owner.parentSubagent !== null) owner = owner.parentSubagent.parentState;
           const refusal = yield* agentRules.refuseCommand(askedCommand(request));
-          if (refusal === null && !runsWithoutAsking(owner.permission)) return false;
+          // Only answer on the user's behalf when T3 has enabled command checks.
+          const answersForUser =
+            runsWithoutAsking(owner.permission) && (yield* agentRules.gameRuleEnabled);
+          if (refusal === null && !answersForUser) return false;
           const askUser = routeRuntimeRequest(request.id, request.sessionID, {
             type: "permission",
             value: request,

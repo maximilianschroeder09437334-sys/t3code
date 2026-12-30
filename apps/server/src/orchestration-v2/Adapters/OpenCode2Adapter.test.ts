@@ -660,18 +660,23 @@ const returnedRunning = (id = "call-background", child = CHILD, sid = SESSION) =
     2,
   );
 const launchedAndRunning = [...bgLaunch(CHILD), returnedRunning(), execStart(CHILD)];
-const callAgain = (id = "call-again", instructed: ReadonlyArray<ProviderReplayEntry> = []) => {
+const callAgain = (
+  id = "call-again",
+  instructed: ReadonlyArray<ProviderReplayEntry> = [],
+  // The child's rules are written once; a later call finds them in place.
+  { title = "Again", rules = true } = {},
+) => {
   const t = toolOf(SESSION, id);
   return [
     ev("session.tool.input.started", { ...t, name: "subagent" }),
     ev("session.tool.called", {
       ...t,
       name: "subagent",
-      input: { description: "Again", prompt: "also", sessionID: CHILD, background: true },
+      input: { description: title, prompt: "also", sessionID: CHILD, background: true },
       executed: false,
     }),
     ev("session.tool.progress", { ...t, metadata: { sessionID: CHILD, status: "running" } }),
-    ...req("session.update", { sessionID: CHILD, permissions: "<any>" }),
+    ...(rules ? req("session.update", { sessionID: CHILD, permissions: "<any>" }) : []),
     ...instructed,
     returnedRunning(id),
   ];
@@ -2517,6 +2522,63 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       yield* turn.respond({ requestId: request.id, decision: "accept" });
       assert.equal((yield* turn.awaitTerminal()).status, "completed");
     }),
+  );
+
+  it.effect.each(["running", "not started yet", "called again after a run"] as const)(
+    "a failed answer ends a background child (%s) that a second call joined meanwhile",
+    (state) =>
+      Effect.gen(function* () {
+        const fail = { status: 500, body: { _tag: "UnknownError", message: "reply failed" } };
+        const form = { ...colorForm, sessionID: CHILD };
+        const body = { sessionID: CHILD, formID: form.id, message: "<string>" };
+        const gate = makeProviderReplayGate(["joined"]);
+        const { harness, thread } = yield* openResumed(
+          [
+            ...(state === "not started yet"
+              ? [...bgLaunch(CHILD), returnedRunning()]
+              : launchedAndRunning),
+            ...(state === "called again after a run"
+              ? [execOk(CHILD), ...callAgain("call-second", [], { title: "Second" })]
+              : []),
+            ev("form.created", { form }),
+            ...req("session.form.cancel", body, fail),
+            out("session.form.cancel", body),
+            ...callAgain("call-again", [], { rules: state !== "called again after a run" }),
+            ev("session.usage.updated", { sessionID: SESSION }, "joined"),
+            reply("session.form.cancel", fail),
+            ...interruptSeq(CHILD),
+            execOk(),
+          ],
+          { replayGate: gate },
+        );
+        const turn = yield* thread.startTurn("hi");
+        const request = yield* turn.awaitRequest();
+        const answer = yield* turn
+          .respond({ requestId: request.id, decision: "cancel" })
+          .pipe(Effect.forkScoped);
+        assert.isTrue(yield* Effect.promise(() => gate.waitForReached("joined")));
+        yield* harness.awaitEventOf(
+          "subagent.updated",
+          (e) => e.subagent.title === "Again" && e.subagent.childThreadId !== null,
+        );
+        gate.release("joined");
+        yield* Fiber.join(answer);
+        yield* turn.awaitTerminal();
+        assert.deepEqual(
+          harness.subagents().map((task) => [task.title, task.status]),
+          state === "called again after a run"
+            ? [
+                // Its own run is over; the report is still on its way.
+                ["Sleep", "running"],
+                ["Second", "failed"],
+                ["Again", "failed"],
+              ]
+            : [
+                ["Sleep", "failed"],
+                ["Again", "failed"],
+              ],
+        );
+      }),
   );
 
   it.effect(

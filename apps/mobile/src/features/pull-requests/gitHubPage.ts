@@ -79,6 +79,8 @@ export function toggleGitHubPatch(open: GitHubOpenPatches, file: string, patch: 
 
 /** How tall patches were drawn. Wrapped code is taller than its lines, and only the native view knows by how much. */
 export type GitHubPatchHeights = {
+  /** Names the open page, so the same file of another commit keeps its own height. */
+  readonly page: string;
   readonly known: ReadonlyMap<string, number>;
   readonly onMeasure: (key: string, height: number) => void;
 };

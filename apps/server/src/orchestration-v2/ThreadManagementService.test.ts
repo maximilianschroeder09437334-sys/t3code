@@ -1988,6 +1988,69 @@ it.effect("stopDelegatedTasks stops running work before finished remote tasks at
   }).pipe(Effect.provide(makeLayer())),
 );
 
+it.effect("a Stop leaves the finished remote tasks of a child taken over meanwhile alone", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const nestedId = ThreadId.make(`${stopHistoryId}:nested`);
+    const successorId = ThreadId.make(`${stopHistoryId}:successor`);
+    const nested = makeStopChild(nestedId, now, stopHistoryId, NodeId.make("nested"));
+    yield* sink.write({
+      events: [
+        threadCreatedEvent("parent", makeThread(stopHistoryId, now)),
+        threadCreatedEvent("successor", makeThread(successorId, now)),
+        threadCreatedEvent("nested", nested),
+        {
+          ...delegatedTaskEvent("nested-remote", now, {
+            threadId: nestedId,
+            remoteChild: finishedRemoteChild,
+          }),
+          threadId: nestedId,
+        },
+        delegatedTaskEvent("nested", now, {
+          childThreadId: nestedId,
+          status: "running",
+          result: null,
+          completedAt: null,
+        }),
+        // Stopped after the walk passed the nested child, before the finished remote tasks.
+        delegatedTaskEvent("remote-running", now, {
+          remoteChild: { ...finishedRemoteChild, stoppedThere: undefined },
+          status: "running",
+          result: null,
+          startedAt: DateTime.add(now, { seconds: 1 }),
+          completedAt: null,
+        }),
+      ],
+    });
+    yield* threads.stopDelegatedTasks({
+      threadId: stopHistoryId,
+      commandId: CommandId.make("stop-moved"),
+      remoteDispatch: (command) =>
+        sink
+          .write({
+            events: [
+              threadCreatedEvent("nested-moved", {
+                ...nested,
+                ownership: {
+                  ownerThreadId: successorId,
+                  transferId: "transfer:nested",
+                  anchorTaskId: NodeId.make("nested"),
+                  at: now,
+                },
+              }),
+            ],
+          })
+          .pipe(Effect.andThen(orchestrator.dispatch(command)), Effect.orDie),
+    });
+    expect((yield* threads.getThreadRecords(nestedId, ["subagents"])).subagents).toMatchObject([
+      { remoteChild: { stoppedThere: true } },
+    ]);
+  }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect(
   "a stopDelegatedTasks retried after its events are pruned stops no remote task again",
   () =>

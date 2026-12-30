@@ -229,18 +229,18 @@ function RepositoryList({
     );
   }
   const offset = offsets.get(place) ?? (Platform.OS === "ios" ? -top : 0);
+  // Android applies an offset once, and the loading rows are too short for it. The loaded list
+  // therefore starts as a new scroll view, and what the short one reports is not kept.
+  const restoring = result._tag === "Initial" && offsets.has(place);
   const open = openPatches.get(place) ?? gitHubOpenPatches(listed);
-  // A page left long ago loads again. Its loading rows are too short for the kept place, so the
-  // list starts anew once the entries are there.
-  const reloading = data === null && offsets.has(place);
   return (
     <NativeScrollView
-      key={reloading ? `${place}:loading` : place}
+      key={restoring ? `${place}:loading` : place}
       contentInsetAdjustmentBehavior="never"
       contentInset={Platform.OS === "ios" ? { top } : undefined}
       contentOffset={{ x: 0, y: offset }}
       onScroll={({ nativeEvent }) => {
-        if (data !== null) scrolled.current.set(place, nativeEvent.contentOffset.y);
+        if (!restoring) scrolled.current.set(place, nativeEvent.contentOffset.y);
       }}
       scrollEventThrottle={16}
       contentContainerStyle={{ paddingBottom: bottom }}
@@ -274,6 +274,7 @@ function RepositoryList({
             rows={rows}
             open={open}
             heights={{
+              page: place,
               known: heights,
               onMeasure: (key, height) => drawn.current.set(key, height),
             }}
