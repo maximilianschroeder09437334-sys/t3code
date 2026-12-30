@@ -34,6 +34,7 @@ import {
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import {
   GITHUB_ROOT,
+  gitHubLeadsBack,
   gitHubOpenPatches,
   gitHubProjectActions,
   gitHubProjectsLabel,
@@ -70,6 +71,7 @@ function RepositoryList({
   const { input } = current;
   const { view } = input;
   // Going back to a page finds it as it was left: its files unfolded, at the same height.
+  // A page opened anew starts at its top.
   const place = JSON.stringify(input);
   const [openPatches, setOpenPatches] = useState<ReadonlyMap<string, GitHubOpenPatches>>(new Map());
   const scrolled = useRef(new Map<string, number>());
@@ -85,6 +87,7 @@ function RepositoryList({
   const bottom = Math.max(safeBottom, workspace.bottomClearance);
   function go(path: GitHubSteps) {
     workspace.cancelSearch("pullRequests");
+    if (!gitHubLeadsBack(steps, path)) scrolled.current.delete(JSON.stringify(path.at(-1)!.input));
     setOffsets(new Map(scrolled.current));
     setHeights(new Map(drawn.current));
     setSteps(path);
