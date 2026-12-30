@@ -6767,9 +6767,96 @@ const joinWithin = <A, E>(fiber: Fiber.Fiber<A, E>) =>
 const settleLive = TestClock.withLive(Effect.sleep("150 millis"));
 
 it.layer(layerMcpTest)("delegated child handoff over MCP", (it) => {
+  it.effect("task_cancel stops nested work while user Stops and another cancel wait", () =>
+    Effect.gen(function* () {
+      const { ThreadTakeoverProbe } = yield* Effect.promise(() => import("./ThreadTakeover.ts"));
+      const defaults = yield* ThreadTakeoverProbe;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const setupTree = yield* setup("cancel-tree");
+      const { predecessor, child, taskId } = setupTree;
+      const nested = yield* delegateGrandchild(child, "cancel-tree");
+      const read = yield* Deferred.make<void>();
+      const proceed = yield* Deferred.make<void>();
+      const cancel = service.cancelTask(parentScope(predecessor), { taskId });
+      const first = yield* cancel.pipe(
+        Effect.provideService(ThreadTakeoverProbe, {
+          ...defaults,
+          stopTasksRead: (id) =>
+            id === child
+              ? Deferred.succeed(read, undefined).pipe(Effect.andThen(Deferred.await(proceed)))
+              : Effect.void,
+        }),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(read);
+      const stop = (threadId: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.stop",
+          threadId,
+          commandId: CommandId.make(`user-stop:${threadId}`),
+        });
+      const late = yield* delegateFrom(child, "cancel-late").pipe(
+        Effect.exit,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const parentStop = yield* stop(predecessor).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const workerStop = yield* stop(child).pipe(Effect.forkChild({ startImmediately: true }));
+      const second = yield* cancel.pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.succeed(proceed, undefined);
+      assert.equal((yield* joinWithin(first)).status, "cancel_requested");
+      yield* joinWithin(parentStop);
+      yield* joinWithin(workerStop);
+      yield* joinWithin(second);
+      assert.isTrue(Exit.isFailure(yield* joinWithin(late)));
+      assert.lengthOf((yield* orchestrator.getThreadProjection(child)).subagents, 1);
+      for (const id of [child, nested]) {
+        const { runs } = yield* orchestrator.getThreadProjection(id);
+        assert.include(["cancelled", "interrupted"], runs[0]!.status);
+      }
+      const next = yield* thirdPartyTurn(setupTree, "cancel-tree");
+      assert.equal(next.status, "starting");
+      assert.isTrue((yield* stop(child)).replayed);
+      assert.deepEqual((yield* orchestrator.getThreadProjection(child)).runs.at(-1), next);
+    }),
+  );
+
+  it.effect("task_cancel stops open work on an idle nested worker", () =>
+    Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const sink = yield* EventSink.EventSinkV2;
+      const { predecessor, child, taskId } = yield* setup("cancel-idle");
+      const nested = yield* delegateGrandchild(child, "cancel-idle");
+      const runId = yield* finishChild(nested);
+      const now = yield* DateTime.now;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("cancel-idle-limit"),
+            type: "thread.metadata-updated",
+            threadId: nested,
+            occurredAt: now,
+            payload: {
+              ...(yield* thread(nested)),
+              limitRecovery: { runId, resetAt: DateTime.formatIso(now), autoResume: true },
+            },
+          },
+        ],
+      });
+      const cancelling = yield* service
+        .cancelTask(parentScope(predecessor), { taskId })
+        .pipe(Effect.forkChild);
+      yield* joinWithin(cancelling);
+      assert.isFalse((yield* thread(nested)).limitRecovery?.autoResume);
+    }),
+  );
+
   it.effect("R2-1: a handoff between task_cancel's read and its stop cancels the successor", () =>
     Effect.gen(function* () {
       const s = yield* setup("r2-cancel");
+      const nested = yield* delegateGrandchild(s.child, "r2-cancel");
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const reached = yield* Deferred.make<void>();
@@ -6790,11 +6877,17 @@ it.layer(layerMcpTest)("delegated child handoff over MCP", (it) => {
       const successor = (yield* handOff(s.predecessor, s.taskId, s.child, "r2-cancel-a"))
         .childThreadId!;
       assert.notEqual(successor, s.child);
+      assert.isTrue((yield* takeover(s.child, successor)).ok);
+      assert.equal(ownerOf(yield* thread(nested)), successor);
       yield* Deferred.succeed(proceed, undefined);
       const cancelled = yield* joinWithin(cancelling).pipe(
         Effect.ensuring(Effect.sync(resetProbe)),
       );
       assert.equal(cancelled.status, "cancel_requested");
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(nested)).runs[0]!.status,
+        "interrupted",
+      );
       const task = yield* taskOf(s.predecessor, s.taskId);
       assert.equal(task.childThreadId, successor, "the binding stays the successor's");
       assert.isDefined(task.cancelledRunId, "the task is cancelled");

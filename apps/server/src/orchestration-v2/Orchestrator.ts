@@ -24867,6 +24867,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  // Only the synchronous descendant walk of task_cancel runs under these two locks.
+  const CancelLocks = Context.Reference<ReadonlyArray<ThreadId>>(
+    "t3/orchestration-v2/CancelLocks",
+    { defaultValue: () => [] },
+  );
+
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
@@ -24913,6 +24919,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? yield* StopOwnerPath
         : [];
     const target = commandThreadId(command);
+    const cancelLocks = owners.length ? yield* CancelLocks : [];
+    const withStopLock: typeof threadDispatch.withLock = (id, effect) =>
+      cancelLocks.includes(id) ? effect : threadDispatch.withLock(id, effect);
     // Keep the normal handoff locks. Never wait for an ancestor while holding a
     // descendant, and never acquire the same non-reentrant lock twice.
     type StopAttempt = Effect.Effect<
@@ -24941,7 +24950,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* dispatchWithReceiptEffect(command);
       });
       return [...new Set(path)]
-        .filter((id) => !held.includes(id))
+        .filter((id) => !held.includes(id) && !cancelLocks.includes(id))
         .reduceRight<StopAttempt>(
           (inner, id) =>
             threadDispatch.tryWithLock(id, inner).pipe(
@@ -24957,13 +24966,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       while (true) {
         const result = yield* attempt;
         if (Option.isSome(result)) return result.value;
-        // The entire lock set has been released. Queue behind the busy key once.
+        // Release this attempt's locks before waiting. The caller still owns its cancel locks.
         yield* threadDispatch.withLock(blocked!, Effect.void);
       }
     });
     if (pairSourceId !== undefined)
       return yield* finishStop(
-        threadDispatch.withLock(
+        withStopLock(
           pairSourceId,
           Effect.gen(function* () {
             const source = yield* projectionStore
@@ -24994,14 +25003,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...new Set([...children, ...(successorId === undefined ? [] : [successorId])]),
             ].filter((id) => id !== pairSourceId);
             return yield* ids.reduceRight(
-              (locked, id) => threadDispatch.withLock(id, locked),
+              (locked, id) => withStopLock(id, locked),
               underStopLocks([pairSourceId, ...ids]),
             );
           }),
         ),
       );
-    if (owners.length)
-      return yield* finishStop(threadDispatch.withLock(target, underStopLocks([target])));
+    if (owners.length) return yield* finishStop(withStopLock(target, underStopLocks([target])));
     const dispatch = threadDispatch.withLock(
       commandThreadId(command),
       checkSendOwnerFence(command).pipe(Effect.andThen(dispatchWithReceiptEffect(command))),
@@ -26096,11 +26104,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.threadId,
           Effect.gen(function* () {
             // Hold intake closed until descendants stop and this thread's Stop commits.
-            yield* input.stopDescendants((command) =>
-              commandThreadId(command) === input.command.threadId
-                ? dispatchWithReceiptEffect(command)
-                : dispatchWithReceipt(command),
-            );
+            yield* input
+              .stopDescendants((command) =>
+                commandThreadId(command) === input.command.threadId
+                  ? dispatchWithReceiptEffect(command)
+                  : dispatchWithReceipt(command),
+              )
+              .pipe(Effect.provideService(CancelLocks, [input.parentThreadId, command.threadId]));
             const child = yield* projectionStore
               .getThreadRecords(
                 command.threadId,
