@@ -1757,6 +1757,59 @@ it.layer(layerForwardTestWithQuestions)("thread takeover guard, forward and reco
     }),
   );
 
+  // A build without the fix left such a task open, with no reaction to come. Giving up stands in.
+  it.effect.each([
+    { name: "a restart, for its creator", key: "own", moved: false },
+    { name: "the reconciler, for the successor it moved to", key: "moved", moved: true },
+  ] as const)("a child already stuck behind a context notice is closed by $name", (row) =>
+    Effect.gen(function* () {
+      const s = yield* setup(`stuck-notice-${row.key}`);
+      if (row.moved) assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+      yield* unreadSteerOn(
+        s.child,
+        `stuck-notice-${row.key}`,
+        { createdBy: "agent", creationSource: "server" },
+        contextNoticeSteerMessageId(TurnItemId.make(`context-rollover:150000:stuck-${row.key}`)),
+      );
+      const gaveUp = yield* flipOwnerEightTimes(s.child);
+      const runId = yield* endChildRun(s.child, "failed");
+      yield* Deferred.await(gaveUp);
+      resetProbe();
+      const owner = row.moved ? s.successor : s.predecessor;
+      assert.isUndefined(yield* recordedTask(owner, s.child, runId), "stuck before the recheck");
+      if (row.moved) yield* reconcilerTick;
+      else yield* (yield* Orchestrator.OrchestratorV2).recoverDelegatedTasks;
+      const recorded = yield* recordedTask(owner, s.child, runId);
+      assert.equal(recorded?.status, "failed");
+      assert.isTrue(notifiable(recorded));
+    }).pipe(Effect.ensuring(Effect.sync(resetProbe))),
+  );
+
+  it.effect("an unread context notice does not hold an agent's archive of its own thread", () =>
+    Effect.gen(function* () {
+      const s = yield* setup("archive-notice");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* unreadSteerOn(
+        s.child,
+        "archive-notice",
+        { createdBy: "agent", creationSource: "server" },
+        contextNoticeSteerMessageId(TurnItemId.make("context-rollover:150000:archive")),
+      );
+      const requestedAt = yield* DateTime.now;
+      const requestedSequence = yield* orchestrator.getThreadEventSequence(s.child);
+      const expectedLatestRunId = yield* finishChild(s.child);
+      const outcome = yield* orchestrator.closeThreadIfUnchanged({
+        action: "archive",
+        commandId: CommandId.make("archive-notice"),
+        threadId: s.child,
+        expectedLatestRunId,
+        requestedAt,
+        requestedSequence,
+      });
+      assert.equal(outcome, "applied");
+    }),
+  );
+
   it.effect("15b: an open obligation behind a succeeded row is re-armed within one tick", () =>
     Effect.gen(function* () {
       yield* requireTakeover;
