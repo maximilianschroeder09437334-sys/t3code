@@ -177,6 +177,8 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   let launchFails = false;
   // "refused": the turn ended before the steer. "unclear": it failed after it may have landed.
   let steerFails: false | "refused" | "unclear" = false;
+  /** Queued messages fail before they reach the orchestrator, as with a disabled provider. */
+  let queueFails = false;
   let elevated = false;
   let resumedQueues = 0;
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -236,10 +238,18 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
       }),
     getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
     dispatch: (command) =>
-      Effect.sync(() => {
-        if (command.type === "message.dispatch") sent.push(command);
-        return { sequence: 1, storedEvents: [] };
-      }),
+      queueFails
+        ? Effect.fail(
+            new Orchestrator.OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "The provider is disabled.",
+            }),
+          )
+        : Effect.sync(() => {
+            if (command.type === "message.dispatch") sent.push(command);
+            return { sequence: 1, storedEvents: [] };
+          }),
   });
   const resumedSince: Array<string> = [];
   const orchestrator = Layer.mock(Orchestrator.OrchestratorV2)({
@@ -402,6 +412,17 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
       Effect.flatMap(([source, target]) => fs.copy(source.dir, target.dir)),
     );
   const pending = inServer(Intent.readPending()).pipe(Effect.map(Option.getOrThrow));
+  /** The record as it is now; run the result to put it back, as if later saves had failed. */
+  const keepIntent = inServer(
+    Intent.paths().pipe(
+      Effect.flatMap((files) => fs.readFileString(files.intent)),
+      Effect.map((text) =>
+        inServer(
+          Intent.paths().pipe(Effect.flatMap((files) => fs.writeFileString(files.intent, text))),
+        ),
+      ),
+    ),
+  );
   const archived = (id: string) =>
     inServer(
       Effect.gen(function* () {
@@ -449,6 +470,9 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     failSteer: (how: "refused" | "unclear" = "refused") => {
       steerFails = how;
     },
+    failQueue: (fails: boolean) => {
+      queueFails = fails;
+    },
     setElevated: (value: boolean) => {
       elevated = value;
     },
@@ -467,6 +491,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     dropRelease,
     ageLock,
     breakIntent,
+    keepIntent,
     dropIntent,
     breakStatus,
     takeClaim,
@@ -1184,6 +1209,16 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
     /** Past the save point with the issuer idle and thread A held up by `blocker`. */
     const postponedFor = Effect.fn("test.postponedFor")(function* (
       blocker: Partial<OrchestrationV2ThreadShell>,
+      {
+        issuer = idle(ISSUER),
+        issuerReports = true,
+        prepare = () => {},
+      }: {
+        readonly issuer?: OrchestrationV2ThreadShell | null;
+        /** Without a report, the issuer simply ended its turn. */
+        readonly issuerReports?: boolean;
+        readonly prepare?: (h: Effect.Success<ReturnType<typeof harness>>) => void;
+      } = {},
     ) {
       const h = yield* harness([running(ISSUER), running(A)]);
       const server = yield* h.boot(FROM);
@@ -1191,14 +1226,26 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       yield* h.writeStatus(intentId, {});
       yield* server.service.step;
       yield* server.service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
-      yield* server.service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+      if (issuerReports)
+        yield* server.service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
+      else h.shells.set(ISSUER, idle(ISSUER));
       yield* server.service.step;
-      h.shells.set(ISSUER, idle(ISSUER));
+      if (issuer === null) h.shells.delete(ISSUER);
+      else h.shells.set(ISSUER, issuer);
       h.shells.set(A, shell(A, blocker));
+      prepare(h);
       yield* TestClock.adjust(Duration.minutes(5));
+      const undoSave = yield* h.keepIntent;
       expect(yield* server.service.step).toEqual(Option.some("postponed"));
-      return { h, server, intentId };
+      return { h, server, intentId, undoSave };
     });
+    /** The notices that landed: a repeated command is answered from its receipt. */
+    const told = (h: { readonly sent: ReadonlyArray<Message> }) =>
+      h.sent.filter(
+        (m, at) =>
+          kindOf(m)?.startsWith("postponed") &&
+          h.sent.findIndex((other) => other.commandId === m.commandId) === at,
+      );
     const jobs = { pendingBackgroundTasks: [{}] } as unknown as Partial<OrchestrationV2ThreadShell>;
 
     it.effect("shows who the update waits for and holds nothing", () =>
@@ -1220,9 +1267,8 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
     it.effect("tells the thread that queued it once, naming who the update waits for", () =>
       Effect.gen(function* () {
         const { h, server } = yield* postponedFor(jobs);
-        const told = () => h.sent.filter((m) => kindOf(m)?.startsWith("postponed"));
-        expect(told().map((m) => m.threadId)).toEqual([ISSUER]);
-        expect(told()[0]!.text).toContain(`Title ${A} (background jobs)`);
+        expect(told(h).map((m) => m.threadId)).toEqual([ISSUER]);
+        expect(told(h)[0]!.text).toContain(`Title ${A} (background jobs)`);
         // The next round is postponed too: the issuer knows already.
         h.shells.set(A, idle(A));
         h.shells.set(ISSUER, running(ISSUER));
@@ -1235,7 +1281,95 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* server.service.step;
         expect((yield* h.pending).phase).toBe("postponed");
         expect((yield* h.pending).round).toBe(1);
-        expect(told()).toHaveLength(1);
+        expect(told(h)).toHaveLength(1);
+      }),
+    );
+
+    it.effect("keeps trying to tell the thread that queued it until the notice lands", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* postponedFor(jobs, { prepare: (h) => h.failQueue(true) });
+        expect(told(h)).toHaveLength(0);
+        expect(yield* server.service.step).toEqual(Option.some("postponed"));
+        expect(told(h)).toHaveLength(0);
+        h.failQueue(false);
+        expect(yield* server.service.step).toEqual(Option.some("postponed"));
+        expect(told(h).map((m) => m.threadId)).toEqual([ISSUER]);
+        yield* server.service.step;
+        expect(told(h)).toHaveLength(1);
+      }),
+    );
+
+    it.effect("never reopens a finished or stopped thread to say that the update waits", () =>
+      Effect.gen(function* () {
+        const over = [
+          shell(ISSUER, { settledOverride: "settled" }),
+          shell(ISSUER, { latestRunStopRequested: true }),
+          null,
+        ];
+        for (const issuer of over) {
+          const { h, server } = yield* postponedFor(jobs, { issuer });
+          yield* server.service.step;
+          expect(told(h)).toHaveLength(0);
+        }
+      }),
+    );
+
+    it.effect("tells a thread that waits on an approval only after the answer", () =>
+      Effect.gen(function* () {
+        const asking = shell(ISSUER, {
+          pendingRuntimeRequest: {},
+        } as unknown as Partial<OrchestrationV2ThreadShell>);
+        const { h, server } = yield* postponedFor(jobs, { issuer: asking });
+        expect(told(h)).toHaveLength(0);
+        h.shells.set(ISSUER, idle(ISSUER));
+        yield* server.service.step;
+        expect(told(h)).toHaveLength(1);
+      }),
+    );
+
+    it.effect("does not wait for the run that its own notice started", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* postponedFor(jobs, { issuerReports: false });
+        const pending = yield* h.pending;
+        expect(pending.threads.find((t) => t.threadId === ISSUER)?.eta).toBeUndefined();
+        h.shells.set(A, idle(A));
+        const woken = {
+          activeRunId: RunId.make("run-woken"),
+          activityRunStartedAt: yield* DateTime.now,
+        };
+        h.shells.set(ISSUER, shell(ISSUER, woken));
+        expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
+      }),
+    );
+
+    it.effect("waits for the thread that queued it when a person wrote to it since", () =>
+      Effect.gen(function* () {
+        const { h, server } = yield* postponedFor(jobs, { issuerReports: false });
+        h.shells.set(A, idle(A));
+        const now = yield* DateTime.now;
+        h.shells.set(
+          ISSUER,
+          shell(ISSUER, {
+            activeRunId: RunId.make("run-person"),
+            activityRunStartedAt: now,
+            latestUserAuthoredMessageAt: now,
+          }),
+        );
+        expect(yield* server.service.step).toEqual(Option.some("collecting_eta"));
+      }),
+    );
+
+    it.effect("tells it once when the save after a refused steer is lost", () =>
+      Effect.gen(function* () {
+        const { h, server, undoSave } = yield* postponedFor(jobs, {
+          issuer: running(ISSUER),
+          prepare: (h) => h.failSteer(),
+        });
+        expect(told(h)).toHaveLength(1);
+        yield* undoSave;
+        h.shells.set(ISSUER, idle(ISSUER));
+        expect(yield* server.service.step).toEqual(Option.some("postponed"));
+        expect(told(h)).toHaveLength(1);
       }),
     );
 

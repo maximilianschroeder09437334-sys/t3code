@@ -98,6 +98,8 @@ export const SafeUpdateIntent = Schema.Struct({
   round: Schema.optionalKey(Schema.Number),
   /** Postponed: the save point passed with threads still busy. Past this the update is cancelled. */
   postponedUntil: Schema.optionalKey(Schema.String),
+  /** Postponed: when the thread that queued the update got word of it. Unset until it landed. */
+  postponedNoticeAt: Schema.optionalKey(Schema.String),
   /** Postponed: the threads the update waits for. Nothing is held meanwhile. */
   waiting: Schema.optionalKey(Schema.Array(WaitingThread)),
   threads: Schema.Array(InvolvedThread),

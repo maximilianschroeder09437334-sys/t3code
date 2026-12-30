@@ -411,11 +411,13 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   /**
    * A run that started after the thread answered the ETA means it ended that turn at its save
    * point; unless a person wrote to it since, that run is a wake (a child result, an update
-   * notice) and is cut by the restart rather than waited for.
+   * notice) and is cut by the restart rather than waited for. The same goes for the thread that
+   * queued the update once it was told of the postponement: that notice must not hold it up.
    */
   const wokenAtSavePoint = (intent: Intent.SafeUpdateIntent, shell: Shell) => {
     const reportedAt = toMillis(
-      intent.threads.find((thread) => thread.threadId === shell.id)?.eta?.reportedAt,
+      intent.threads.find((thread) => thread.threadId === shell.id)?.eta?.reportedAt ??
+        (shell.id === intent.issuingThreadId ? intent.postponedNoticeAt : undefined),
     );
     const startedAt = toMillis(shell.activityRunStartedAt);
     const userWroteAt = toMillis(shell.latestUserAuthoredMessageAt);
@@ -475,12 +477,12 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     // thread in the middle of a long turn never answered the ETA request. Notifications may only
     // be queued (the orchestrator rejects a steered one), so a mid-turn thread gets a plain
     // steered message instead, and the queued notification stays the fallback.
-    const queue = (suffix: string, attempt = "") =>
+    const queue = (attempt = "") =>
       threads.dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`command:safe-update:${key}${suffix}${attempt}`),
+        commandId: CommandId.make(`command:safe-update:${key}${attempt}`),
         threadId,
-        messageId: MessageId.make(`${SAFE_UPDATE_MESSAGE_ID_PREFIX}${key}${suffix}`),
+        messageId: MessageId.make(`${SAFE_UPDATE_MESSAGE_ID_PREFIX}${key}`),
         text,
         notification: {
           source: { kind: "system" },
@@ -494,16 +496,16 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       });
     // A repeat is answered from its receipt, so a message that landed never lands twice. After a
     // refusal that receipt says refused for good, and proves that the message never landed.
-    const queued = (suffix: string) =>
-      queue(suffix).pipe(
-        Effect.catchTags({
-          OrchestratorCommandPreviouslyRejectedError: () => queue(suffix, ":again"),
-        }),
-      );
+    // Steered or queued, it keeps one identity, so a retry that takes the other way is a repeat too.
+    const queued = queue().pipe(
+      Effect.catchTags({
+        OrchestratorCommandPreviouslyRejectedError: () => queue(":again"),
+      }),
+    );
     const activeRunId = live?.activeRunId ?? null;
     const delivery =
       live === undefined || activeRunId === null
-        ? queued("")
+        ? queued
         : threads
             .sendToThread({
               projectId: live.projectId,
@@ -527,7 +529,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
                   threadId,
                   kind,
                   reason: error._tag,
-                }).pipe(Effect.andThen(queued(":queued"))),
+                }).pipe(Effect.andThen(queued)),
               ),
             );
     return yield* delivery.pipe(
@@ -627,6 +629,53 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     );
   });
 
+  /** Stopped (a task_cancel'ed delegate too), settled or archived: a message would reopen it. */
+  const stoppedOrSettled = (observation: Observation, threadId: ThreadId) => {
+    const shell = observation.shells.get(threadId);
+    if (shell === undefined) return observation.complete;
+    return (
+      shell.latestRunStopRequested === true ||
+      // A started run without a stop request was cancelled by the restart itself.
+      (shell.status === "cancelled" && shell.latestRunStartedAt === null) ||
+      shell.settledOverride === "settled" ||
+      shell.archivedAt !== null
+    );
+  };
+
+  /**
+   * Tells the thread that queued the update who it waits for, as only that thread can clear one
+   * that hangs. Once per update, since the wait can last hours; tried again until it landed. A
+   * finished or stopped thread is not reopened for it, and one that waits on an approval hears it
+   * afterwards.
+   */
+  const tellPostponed = Effect.fn("SafeUpdateService.tellPostponed")(function* (
+    intent: Intent.SafeUpdateIntent,
+    observation: Observation,
+    now: number,
+  ) {
+    const issuer =
+      intent.issuingThreadId === undefined
+        ? undefined
+        : observation.shells.get(intent.issuingThreadId);
+    if (
+      intent.postponedNoticeAt !== undefined ||
+      issuer === undefined ||
+      stoppedOrSettled(observation, issuer.id) ||
+      issuer.pendingRuntimeRequest !== null
+    )
+      return intent;
+    const delivered = yield* send(
+      // Every round names it alike, so a copy whose delivery stayed unclear is not sent again.
+      { ...intent, round: 0 },
+      issuer.id,
+      "postponed",
+      Intent.postponedText(intent, busyList(intent, observation), limits.postponeWindowMinutes),
+      "updated",
+      issuer,
+    );
+    return delivered ? { ...intent, postponedNoticeAt: iso(now) } : intent;
+  });
+
   /**
    * The save point passed with threads still busy. Nothing is held while they finish: the hold
    * covers only the restart window, so people keep sending. The wait ends in go or a cancel.
@@ -637,18 +686,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     now: number,
   ) {
     if (yield* hold.isHeld) yield* releaseHold(intent);
-    // Once per update: the wait can last hours, and only the issuer can clear a thread that hangs.
-    if (intent.issuingThreadId !== undefined && intent.postponedUntil === undefined) {
-      yield* send(
-        intent,
-        intent.issuingThreadId,
-        "postponed",
-        Intent.postponedText(intent, busyList(intent, observation), limits.postponeWindowMinutes),
-        "updated",
-        observation.shells.get(intent.issuingThreadId),
-      );
-    }
-    const { holdUntil: _holdEnded, ...rest } = intent;
+    const { holdUntil: _holdEnded, ...rest } = yield* tellPostponed(intent, observation, now);
     return yield* persist(
       {
         ...rest,
@@ -692,7 +730,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         now,
       );
     }
-    return yield* persist({ ...intent, waiting }, now);
+    return yield* persist({ ...(yield* tellPostponed(intent, observation, now)), waiting }, now);
   });
 
   /** Before anything was paused: tell everyone involved, release held runs. */
@@ -1107,19 +1145,6 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     }
     return intent;
   });
-
-  /** Stopped (a task_cancel'ed delegate too), settled or archived: a message would reopen it. */
-  const stoppedOrSettled = (observation: Observation, threadId: ThreadId) => {
-    const shell = observation.shells.get(threadId);
-    if (shell === undefined) return observation.complete;
-    return (
-      shell.latestRunStopRequested === true ||
-      // A started run without a stop request was cancelled by the restart itself.
-      (shell.status === "cancelled" && shell.latestRunStartedAt === null) ||
-      shell.settledOverride === "settled" ||
-      shell.archivedAt !== null
-    );
-  };
 
   /**
    * How far a thread's continuation got: the run of the update's own message, or the turn restart
