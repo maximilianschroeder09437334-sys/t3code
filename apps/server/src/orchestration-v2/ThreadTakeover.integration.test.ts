@@ -8338,6 +8338,56 @@ it.layer(layerForwardTest)("stopping a thread whose subagents moved", (it) => {
     }),
   );
 
+  it.effect("Stop follows a child handed off after the parent's task read", () =>
+    Effect.gen(function* () {
+      const { predecessor, taskId, child } = yield* setup("stop-handoff");
+      const nested = yield* delegateGrandchild(child, "stop-handoff");
+      const { ThreadTakeoverProbe } = yield* Effect.promise(() => import("./ThreadTakeover.ts"));
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const defaults = yield* ThreadTakeoverProbe;
+      let successor = child;
+      yield* stopSubagentsOf(predecessor).pipe(
+        Effect.provideService(ThreadTakeoverProbe, {
+          ...defaults,
+          stopTasksRead: (id) =>
+            id !== predecessor || successor !== child
+              ? Effect.void
+              : Effect.gen(function* () {
+                  const task = yield* handOff(predecessor, taskId, child, "stop-handoff-next");
+                  successor = task.childThreadId!;
+                  assert.notEqual(successor, child);
+                  assert.isTrue((yield* takeover(child, successor)).ok);
+                }).pipe(
+                  Effect.provideService(Orchestrator.OrchestratorV2, orchestrator),
+                  Effect.orDie,
+                ),
+        }),
+      );
+      assert.notEqual(successor, child);
+      assert.isTrue(yield* isStopped(successor));
+      assert.isTrue(yield* isStopped(nested));
+    }),
+  );
+
+  it.effect("a stopped child cannot hand off before its result reaches the parent", () =>
+    Effect.gen(function* () {
+      const { predecessor, taskId, child } = yield* setup("stop-late-handoff");
+      const release = yield* Deferred.make<void>();
+      probe.ownerRead = (id) => (id === child ? Deferred.await(release) : Effect.void);
+      yield* Effect.gen(function* () {
+        yield* stopSubagentsOf(predecessor);
+        assert.isTrue(yield* isStopped(child));
+        assert.isNull((yield* taskOf(predecessor, taskId)).result);
+        const task = yield* handOff(predecessor, taskId, child, "stop-late-handoff-next");
+        assert.equal(task.childThreadId, child);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(resetProbe).pipe(Effect.andThen(Deferred.succeed(release, undefined))),
+        ),
+      );
+    }),
+  );
+
   it.effect("a subagent handed on twice is stopped by its last owner only", () =>
     Effect.gen(function* () {
       const s = yield* setup("stop3");
