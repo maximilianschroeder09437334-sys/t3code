@@ -251,6 +251,7 @@ import {
   isLaunchCompletion,
   isUnreadSteer,
   isUndeliveredMailboxSteer,
+  steerAwaitsRun,
 } from "./NotificationMailbox.ts";
 import {
   EventSinkV2,
@@ -5044,12 +5045,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       turnItemStatuses: ["pending"],
       ...(runIds === undefined ? {} : { turnItemRunIds: runIds }),
     });
-    // A context notice steer never becomes a run of its own; the next run start inlines it.
-    const unread = turnItems.filter(
-      (item) =>
-        isUnreadSteer(item) &&
-        (item.type !== "user_message" || contextNoticeOfSteerMessage(item.messageId) === undefined),
-    );
+    const unread = turnItems.filter(steerAwaitsRun);
     if (unread.length === 0) return;
     // Notification items keep the message's derived item id but omit the message id.
     const projection = yield* projectionStore.getThreadRecords(
@@ -20383,7 +20379,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) => {
     // A background task can settle before the terminal reaction has queued an unread steer.
     // The same snapshot must show either the pending steer or its follow-up run.
-    if (child.turnItems.some((item) => item.runId === resultRun.id && isUnreadSteer(item))) {
+    if (child.turnItems.some((item) => item.runId === resultRun.id && steerAwaitsRun(item))) {
       return Effect.succeed(true);
     }
     const runIds = new Set(runs.map((run) => run.id));
@@ -24813,7 +24809,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (run) => isActiveRun(run) || run.status === "queued" || run.id !== expectedLatestRunId,
         ) ||
         // The ended run's reaction still has to requeue these.
-        turnItems.some(isUnreadSteer)
+        turnItems.some(steerAwaitsRun)
       )
         return true;
       const deliveries = yield* projectionStore.getThreadRecords(threadId, ["runs"], {

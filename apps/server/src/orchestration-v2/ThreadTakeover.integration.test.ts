@@ -96,6 +96,7 @@ import { createPendingAttachmentId } from "../attachmentStore.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import { agentSelectionMatchesRun } from "./AgentModelPolicy.ts";
+import { contextNoticeSteerMessageId } from "./ContextRollover.ts";
 import { omitIdleSubagentShells } from "./ShellStream.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import { makeTestRoot } from "../../testkit/testRoot.ts";
@@ -1731,6 +1732,29 @@ it.layer(layerForwardTestWithQuestions)("thread takeover guard, forward and reco
         assert.deepEqual(yield* openObligations(s.child), []);
       }
     }).pipe(Effect.ensuring(Effect.sync(resetProbe))),
+  );
+
+  // A context notice steer gets no run of its own, so waiting for one kept the task open for good.
+  it.effect.each([
+    { name: "its creator", key: "own", moved: false },
+    { name: "the successor it moved to", key: "moved", moved: true },
+  ] as const)("a child that fails with an unread context notice reports to $name", (row) =>
+    Effect.gen(function* () {
+      const s = yield* setup(`notice-${row.key}`);
+      if (row.moved) assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+      yield* unreadSteerOn(
+        s.child,
+        `notice-${row.key}`,
+        { createdBy: "agent", creationSource: "server" },
+        contextNoticeSteerMessageId(TurnItemId.make(`context-rollover:150000:${row.key}`)),
+      );
+      const runId = yield* finishChild(s.child, "failed");
+      const owner = row.moved ? s.successor : s.predecessor;
+      const recorded = yield* recordedTask(owner, s.child, runId);
+      assert.isDefined(recorded, "the owner records that its child failed");
+      assert.equal(recorded?.status, "failed");
+      assert.isTrue(notifiable(recorded));
+    }),
   );
 
   it.effect("15b: an open obligation behind a succeeded row is re-armed within one tick", () =>
@@ -5280,13 +5304,17 @@ it.layer(layerAutoTest)("composer replies across versions and access levels", (i
 });
 
 /** A person's steer on P's latest run that the provider has not read, as intake records one. */
-const unreadSteerOn = (threadId: ThreadId, name: string, extra: object = {}) =>
+const unreadSteerOn = (
+  threadId: ThreadId,
+  name: string,
+  extra: object = {},
+  messageId = MessageId.make(`${name}-steer`),
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const sink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
     const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
-    const messageId = MessageId.make(`${name}-steer`);
     const shared = {
       createdBy: "user",
       creationSource: "web",

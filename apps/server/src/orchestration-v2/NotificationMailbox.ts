@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
+import { contextNoticeOfSteerMessage } from "./ContextRollover.ts";
 
 export function delegatedCompletionText(taskIds: ReadonlyArray<string>): string {
   return taskIds.length === 1
@@ -86,6 +87,17 @@ export function isUnreadSteer(item: OrchestrationV2TurnItem) {
     item.type === "user_message" &&
     item.status === "pending" &&
     (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer")
+  );
+}
+
+/**
+ * An unread steer that still gets a run of its own once its run ends. A context notice steer never
+ * does, so nothing may wait for one: the next run start inlines it, if there is a next run.
+ */
+export function steerAwaitsRun(item: OrchestrationV2TurnItem) {
+  return (
+    isUnreadSteer(item) &&
+    (item.type !== "user_message" || contextNoticeOfSteerMessage(item.messageId) === undefined)
   );
 }
 
