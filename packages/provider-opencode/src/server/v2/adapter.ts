@@ -7651,6 +7651,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const askingState = threads.get(entry.sessionId);
           const askingTurn = askingState?.active;
           const askingCall = askingState?.subagent?.call;
+          const askingRuns = askingState?.subagent?.turns;
           const announcement = announced.get(entry.sessionId);
           const asker = askingState ?? entry.state;
           if (
@@ -7709,11 +7710,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               if (requestTurn(entry.sessionId)?.turn !== entry.turn) return;
               const current = threads.get(entry.sessionId);
               if (askingState !== undefined) {
-                if (
-                  current !== askingState ||
-                  current.active !== askingTurn ||
-                  current.subagent?.call !== askingCall
-                )
+                if (current !== askingState) return;
+                // Another call can join this execution meanwhile and replace the call, so
+                // only a new run counts as different work.
+                if (askingTurn !== undefined) {
+                  if (current.active !== askingTurn) return;
+                } else if (askingRuns === 0) {
+                  if ((current.subagent?.turns ?? 0) > 1) return;
+                } else if (current.active !== undefined || current.subagent?.call !== askingCall)
                   return;
               } else if (current === undefined) {
                 if (!announcement || announced.get(entry.sessionId) !== announcement) return;
@@ -7733,7 +7737,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                 yield* client.session
                   .interrupt({ sessionID })
                   .pipe(Effect.timeout("2 seconds"), Effect.ignore({ log: true }));
-                if (call !== undefined) yield* settleCall(call, "failed", "answer not delivered");
+                if (call !== undefined) {
+                  for (const joined of callsAttachedTo(current!)) {
+                    if (joined !== call && joined.run === call.run)
+                      yield* settleCall(joined, "failed", "answer not delivered");
+                  }
+                  yield* settleCall(call, "failed", "answer not delivered");
+                }
               }
             }),
           );

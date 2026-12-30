@@ -2519,6 +2519,51 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  it.effect.each(["running", "not started yet"] as const)(
+    "a failed answer ends a background child (%s) that a second call joined meanwhile",
+    (state) =>
+      Effect.gen(function* () {
+        const fail = { status: 500, body: { _tag: "UnknownError", message: "reply failed" } };
+        const form = { ...colorForm, sessionID: CHILD };
+        const body = { sessionID: CHILD, formID: form.id, message: "<string>" };
+        const gate = makeProviderReplayGate(["joined"]);
+        const { harness, thread } = yield* openResumed(
+          [
+            ...(state === "running" ? launchedAndRunning : [...bgLaunch(CHILD), returnedRunning()]),
+            ev("form.created", { form }),
+            ...req("session.form.cancel", body, fail),
+            out("session.form.cancel", body),
+            ...callAgain(),
+            ev("session.usage.updated", { sessionID: SESSION }, "joined"),
+            reply("session.form.cancel", fail),
+            ...interruptSeq(CHILD),
+            execOk(),
+          ],
+          { replayGate: gate },
+        );
+        const turn = yield* thread.startTurn("hi");
+        const request = yield* turn.awaitRequest();
+        const answer = yield* turn
+          .respond({ requestId: request.id, decision: "cancel" })
+          .pipe(Effect.forkScoped);
+        assert.isTrue(yield* Effect.promise(() => gate.waitForReached("joined")));
+        yield* harness.awaitEventOf(
+          "subagent.updated",
+          (e) => e.subagent.title === "Again" && e.subagent.childThreadId !== null,
+        );
+        gate.release("joined");
+        yield* Fiber.join(answer);
+        yield* turn.awaitTerminal();
+        assert.deepEqual(
+          harness.subagents().map((task) => [task.title, task.status]),
+          [
+            ["Sleep", "failed"],
+            ["Again", "failed"],
+          ],
+        );
+      }),
+  );
+
   it.effect(
     "cancels unsupported forms, routes subagent approvals, and keeps session-scoped allows in rules",
     () =>
