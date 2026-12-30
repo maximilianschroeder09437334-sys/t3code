@@ -238,7 +238,7 @@ export function QuestionAttachments(props: {
                 props.question.options.length > 0 ? gt`Add a note (optional)` : gt`Type your answer`
               }
               className={cn(
-                "max-h-40 min-h-[44px] py-3 pr-4 font-sans text-base text-foreground",
+                "max-h-40 min-h-[44px] rounded-none border-0 bg-transparent py-3 pr-4 font-sans text-base text-foreground",
                 canAttach ? "pl-1" : "pl-4",
               )}
             />
