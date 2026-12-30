@@ -4744,6 +4744,11 @@ export const layerWithOptions = (
                 "providerSessions",
               ]);
               reopened = saved.providerSessions.some((row) => row.id === input.providerSessionId);
+              // A deleted thread loses tool access even if every interrupt attempt fails.
+              if (input.revokeMcpCredential && saved.thread.deletedAt !== null && !reopened) {
+                const credential = currentEntry.mcpCredentialIdByThread.get(input.threadId);
+                if (credential !== undefined) yield* clearMcpSession(input.threadId, credential);
+              }
             }
             if (
               currentEntry !== undefined &&

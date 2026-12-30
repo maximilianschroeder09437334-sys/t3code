@@ -2764,6 +2764,7 @@ it.effect.each([
     "before delivery",
     "before retry",
     "during retry",
+    "deleted",
     "exclusive",
     "unchecked",
     "other running turn",
@@ -3152,9 +3153,30 @@ it.effect.each([
             ],
           });
           activeNativeTurn = turn!.id;
+          const deleted = reopen === "deleted";
+          const sessions = yield* McpProviderSessions.McpProviderSessions;
+          const registry = yield* McpSessionRegistry.McpSessionRegistry;
+          const issued = yield* sessions.read(firstThreadId);
+          const sibling = yield* sessions.read(secondThreadId);
+          if (deleted) {
+            const thread = yield* projectionStore.getThread(firstThreadId);
+            yield* eventSink.write({
+              events: [
+                {
+                  id: yield* idAllocator.allocate.event({ threadId: firstThreadId }),
+                  type: "thread.deleted",
+                  threadId: firstThreadId,
+                  providerInstanceId: modelSelection.instanceId,
+                  occurredAt: now,
+                  payload: { ...thread, deletedAt: now, updatedAt: now },
+                },
+              ],
+            });
+          }
           const detach = manager.detach({
             providerSessionId,
             threadId: firstThreadId,
+            revokeMcpCredential: deleted,
             interruptedTurns: [
               { providerThreadId: firstProviderThread.id, providerTurnId: turn!.id },
               { providerThreadId: secondProviderThread.id, providerTurnId: turn!.id },
@@ -3178,6 +3200,23 @@ it.effect.each([
           }
           assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
           assert.equal(activeNativeTurn, turn!.id);
+          if (deleted) {
+            for (let attempt = 2; attempt <= 5; attempt++) {
+              assert.equal((yield* Effect.result(detach))._tag, "Failure");
+            }
+            assert.equal((yield* Ref.get(state)).interruptCount, 5);
+            assert.isDefined(issued);
+            assert.isDefined(sibling);
+            assert.isUndefined(
+              yield* registry.resolve(issued!.authorizationHeader.replace(/^Bearer\s+/, "")),
+            );
+            assert.isUndefined(yield* sessions.read(firstThreadId));
+            assert.isDefined(
+              yield* registry.resolve(sibling!.authorizationHeader.replace(/^Bearer\s+/, "")),
+            );
+            assert.isTrue(yield* manager.isLive(providerSessionId));
+            return;
+          }
           if (reopen === "runtime restart") {
             yield* manager.release({ providerSessionId, reason: "manual_shutdown" });
             assert.isFalse(yield* manager.isLive(providerSessionId));
@@ -3356,7 +3395,7 @@ it.effect.each([
                   }),
               interruptTurn: Effect.gen(function* () {
                 if (legacy) return;
-                if ((yield* Ref.get(state)).interruptCount === 1) {
+                if (reopen === "deleted" || (yield* Ref.get(state)).interruptCount === 1) {
                   return yield* unimplemented("First interrupt failed");
                 }
                 yield* Deferred.succeed(interruptStarted, undefined);
