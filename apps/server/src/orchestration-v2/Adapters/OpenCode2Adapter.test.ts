@@ -4494,6 +4494,40 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  it.effect(
+    "routes a nested helper's requests after its report to the active background turn",
+    () =>
+      Effect.gen(function* () {
+        const { harness, thread } = yield* openResumed([
+          ...launchedAndRunning,
+          ...subagentStart(CHILD, "call-deep", DEEP, "Deep"),
+          returnedRunning("call-deep", DEEP, CHILD),
+          execStart(DEEP),
+          execOk(DEEP),
+          subagentReport("msg_deep", "Done", { sid: CHILD, child: DEEP, desc: "Deep" }),
+          ev("session.inbox.delivered", { sessionID: CHILD, inboxID: "msg_deep" }),
+          execStart(DEEP),
+          ev("form.created", { form: { ...colorForm, sessionID: DEEP } }),
+          ev("permission.asked", { ...shellAsk, sessionID: DEEP }),
+          modelSel(SESSION, "after-requests"),
+        ]);
+        const turn = yield* thread.startTurn("hi");
+        const started = yield* turn.awaitStarted();
+        yield* harness.awaitEventOf(
+          "provider_thread.updated",
+          (e) =>
+            e.providerThread.nativeMetadata?.modelSelection?.model === "opencode/after-requests",
+        );
+        assert.deepEqual(
+          harness.requests().map((r) => [r.nativeRequestRef?.nativeId, r.providerTurnId]),
+          [
+            [colorForm.id, started.id],
+            [shellAsk.id, started.id],
+          ],
+        );
+      }),
+  );
+
   it.effect("lets a child left from an expired session carry on without its requests", () =>
     Effect.gen(function* () {
       const form = { ...colorForm, sessionID: CHILD };

@@ -1265,13 +1265,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const requestTurn = (sessionId: string) => {
       const state = ownerOf(sessionId);
       if (state === undefined) return undefined;
-      const background = callsAbove(sessionId).find((call) => call.background);
-      if (background !== undefined) {
-        // The closest background call can outlive a foreground or background ancestor.
-        return isOrchestrationV2WorkActive(background.status) &&
-          background.rootTurn.input.threadId ===
-            (state.providerThread.appThreadId ?? input.threadId)
-          ? { state, turn: background.rootTurn }
+      const backgrounds = callsAbove(sessionId).filter((call) => call.background);
+      if (backgrounds.length > 0) {
+        // A helper can run again after reporting while its launcher is still working.
+        const active = backgrounds.find((call) => isOrchestrationV2WorkActive(call.status));
+        return active !== undefined &&
+          active.rootTurn.input.threadId === (state.providerThread.appThreadId ?? input.threadId)
+          ? { state, turn: active.rootTurn }
           : undefined;
       }
       return state.active === undefined ? undefined : { state, turn: state.active };
