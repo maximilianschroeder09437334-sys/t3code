@@ -293,6 +293,13 @@ export const GitHubBrowseInput = Schema.Struct({
   repository: Schema.String.check(Schema.isMaxLength(256)),
   revision: Schema.String.check(Schema.isMaxLength(1024)),
   page: PositiveInt,
+  /** Where a folder lies, to date its entries. That takes longer than the bare list. */
+  datesAt: Schema.optional(
+    Schema.Struct({
+      commit: Schema.String.check(Schema.isMaxLength(40)),
+      path: Schema.String.check(Schema.isMaxLength(4096)),
+    }),
+  ),
 });
 export type GitHubBrowseInput = typeof GitHubBrowseInput.Type;
 

@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   gitHubChangesStep,
+  gitHubDatedInput,
   gitHubDefaultBranch,
   gitHubFileChange,
   gitHubNextStep,
@@ -94,6 +95,28 @@ it("reads a changed file's status and line counts", () => {
     deletions: 0,
   });
   expect(change("something else")).toBeNull();
+});
+
+it("asks for a folder's dates with its commit and path, and for nothing else", () => {
+  const step = (view: GitHubStep["input"]["view"], title: string, revision: string) => ({
+    title,
+    input: { view, repository: "me/repo", revision, page: 1 },
+  });
+  const changes = step("changes", "abcdef12", "c1");
+  const root = step("tree", "", "t0");
+  const folder = step("tree", "src", "t1");
+  const inner = step("tree", "lib", "t2");
+  expect(gitHubDatedInput([changes, root])).toEqual({
+    ...root.input,
+    datesAt: { commit: "c1", path: "" },
+  });
+  expect(gitHubDatedInput([changes, root, folder, inner])).toEqual({
+    ...inner.input,
+    datesAt: { commit: "c1", path: "src/lib" },
+  });
+  expect(gitHubDatedInput([changes])).toBe(changes.input);
+  const file = step("blob", "a.ts", "f1");
+  expect(gitHubDatedInput([changes, root, file])).toBe(file.input);
 });
 
 it("finds what a commit changed in the file that was opened from it", () => {

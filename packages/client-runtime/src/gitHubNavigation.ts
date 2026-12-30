@@ -107,6 +107,18 @@ export function gitHubFileChange(row: GitHubRow) {
     : null;
 }
 
+/**
+ * What to ask for to get a folder's entries with the date of their last change. A folder is read by
+ * its hash alone, so this adds the commit and the path. Everywhere else it is the place itself.
+ */
+export function gitHubDatedInput(steps: readonly GitHubStep[]): GitHubBrowseInput {
+  const { input } = steps.at(-1)!;
+  const commit = steps.findIndex((step) => step.input.view === "changes");
+  if (input.view !== "tree" || commit < 0) return input;
+  const path = steps.slice(commit + 1).flatMap(({ title }) => (title ? [title] : []));
+  return { ...input, datesAt: { commit: steps[commit]!.input.revision, path: path.join("/") } };
+}
+
 /** The list of changed files a file was opened from; null when it was opened from a folder. */
 export function gitHubChangesStep(steps: readonly GitHubStep[]) {
   const parent = steps.at(-2);

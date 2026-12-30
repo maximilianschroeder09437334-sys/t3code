@@ -2,6 +2,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   filterGitHubRows,
   gitHubChangesStep,
+  gitHubDatedInput,
   gitHubDefaultBranch,
   gitHubNextStep,
   gitHubPatchOf,
@@ -53,7 +54,7 @@ import {
 } from "./gitHubPage";
 import { GitHubPatch } from "./GitHubPatch";
 import { GitHubPath } from "./GitHubPath";
-import { GitHubChangedFileRow, GitHubRow } from "./GitHubRow";
+import { GitHubChangedFileRow, GitHubRow, RowTime } from "./GitHubRow";
 
 const BRANCH_MAX = 1024;
 
@@ -106,7 +107,12 @@ function RepositoryList({
     if (inside) return registerTabBack("pullRequests", () => stepBack());
   }, [inside, registerTabBack]);
 
-  const data = result._tag === "Success" ? result.value : null;
+  // A folder shows its names at once; the same list with dates takes GitHub a few seconds longer.
+  const dated = useAtomValue(
+    sourceControlEnvironment.gitHubBrowse({ environmentId, input: gitHubDatedInput(steps) }),
+  );
+  const listing = result._tag === "Success" ? result.value : null;
+  const data = view === "tree" && dated._tag === "Success" ? dated.value : listing;
   const tree = view === "changes" ? data?.rows.find((row) => row.kind === "tree") : undefined;
   const listed = data ? data.rows.filter((row) => row !== tree) : [];
   const rows = filterGitHubRows(listed, query);
@@ -255,7 +261,9 @@ function RepositoryList({
         {data?.notice ? (
           <Text className="px-4 py-2 text-sm text-foreground-muted">{data.notice}</Text>
         ) : null}
-        {view === "changes" && data?.text ? <CommitMessage text={data.text} /> : null}
+        {view === "changes" && data?.text ? (
+          <CommitMessage text={data.text} author={tree?.detail} date={tree?.date} />
+        ) : null}
         {data && !data.notice && !rows.length ? (
           <Text className="px-4 py-8 text-center text-foreground-muted">
             {query ? gt`No matches on this page.` : gt`No entries.`}
@@ -391,7 +399,15 @@ function RowLine() {
   return <View className="mx-4 border-b border-border-subtle" />;
 }
 
-function CommitMessage({ text }: { text: string }) {
+function CommitMessage({
+  text,
+  author,
+  date,
+}: {
+  text: string;
+  author: string | undefined;
+  date: string | undefined;
+}) {
   const [subject = "", ...rest] = text.split("\n");
   const details = rest.join("\n").trim();
   return (
@@ -399,6 +415,16 @@ function CommitMessage({ text }: { text: string }) {
       <Text selectable className="font-t3-medium text-foreground">
         {subject}
       </Text>
+      {date ? (
+        <View className="flex-row items-center gap-3">
+          {author ? (
+            <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
+              {author}
+            </Text>
+          ) : null}
+          <RowTime date={date} />
+        </View>
+      ) : null}
       {details ? (
         <Text selectable className="text-sm text-foreground-muted">
           {details}

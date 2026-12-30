@@ -151,6 +151,62 @@ describe("GitHub repository browser", () => {
       ]);
     }),
   );
+  it.effect(
+    "dates a folder's entries by path, in parts, and keeps what one failed part lacks",
+    () =>
+      Effect.gen(function* () {
+        const names = Array.from({ length: 30 }, (_, index) => `f${index}"){evil}`);
+        const asked: Array<{ query: string; variables: Record<string, string> }> = [];
+        const folder = (datesAt?: { commit: string; path: string }) =>
+          browseWith({
+            withRepositoryAccount: (_, effect) => effect,
+            rest: ({ path, body }) => {
+              const sent = body as (typeof asked)[number];
+              if (path === "graphql") asked.push(sent);
+              // The second part holds the last five entries; GitHub answers it with an error.
+              const failed = path === "graphql" && !("p5" in sent.variables);
+              return Effect.succeed({
+                status: 200,
+                body:
+                  path !== "graphql"
+                    ? JSON.stringify({
+                        truncated: false,
+                        tree: names.map((name) => ({ path: name, sha, type: "blob" })),
+                      })
+                    : failed
+                      ? JSON.stringify({ data: null, errors: [{ message: "timeout" }] })
+                      : JSON.stringify({
+                          data: {
+                            repository: {
+                              object: {
+                                p0: { nodes: [{ committedDate: "2026-12-27T00:00:00Z" }] },
+                                p1: { nodes: [] },
+                              },
+                            },
+                          },
+                        }),
+                headers: {},
+                truncated: false,
+                invalidUtf8: false,
+              });
+            },
+          })({ ...request, view: "tree", ...(datesAt ? { datesAt } : {}) });
+        const dated = yield* folder({ commit: sha, path: "src/lib" });
+        assert.equal(dated.rows.length, 30);
+        assert.deepStrictEqual(
+          dated.rows.flatMap((row) => (row.date ? [[row.name, row.date]] : [])),
+          [[names[0], "2026-12-27T00:00:00Z"]],
+        );
+        assert.equal(asked.length, 2);
+        assert.equal(asked[0]?.variables.p0, `src/lib/${names[0]}`);
+        assert.equal(asked[0]?.variables.commit, sha);
+        assert.isFalse(asked.some(({ query }) => query.includes("evil")));
+        asked.length = 0;
+        yield* folder();
+        yield* folder({ commit: "main", path: "" });
+        assert.equal(asked.length, 0);
+      }),
+  );
   it.effect("says when GitHub does not have the repository, and fails for everything else", () => {
     const refused = (failure: GitHubRequestPolicy.GitHubApiError) =>
       browseWith({

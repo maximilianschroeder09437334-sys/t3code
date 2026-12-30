@@ -80,25 +80,35 @@ export function GitHubRow({
       </OpenRow>
     );
   }
-  const entry = row.kind !== "branch";
+  if (row.kind === "branch") {
+    return (
+      <OpenRow onOpen={onOpen}>
+        {/* The name gets the whole width: long names often differ only at the end. */}
+        <View className="min-w-0 flex-1 gap-1">
+          <Text className={NAME_CLASS} numberOfLines={3}>
+            {row.name}
+          </Text>
+          <View className="flex-row items-center gap-3">
+            <Sha value={row.sha} />
+            <View className="ml-auto">
+              <RowTime date={row.date} />
+            </View>
+          </View>
+        </View>
+      </OpenRow>
+    );
+  }
   return (
     <OpenRow onOpen={onOpen}>
-      {entry ? (
-        <PierreEntryIcon
-          path={row.name}
-          kind={row.kind === "blob" ? "file" : "directory"}
-          size={20}
-        />
-      ) : null}
-      {/* Long branch names often differ only at the end, so they get up to three lines. */}
-      <Text
-        className={`${NAME_CLASS} flex-1`}
-        numberOfLines={entry ? 1 : 3}
-        ellipsizeMode={entry ? "middle" : "tail"}
-      >
+      <PierreEntryIcon
+        path={row.name}
+        kind={row.kind === "blob" ? "file" : "directory"}
+        size={20}
+      />
+      <Text className={`${NAME_CLASS} flex-1`} numberOfLines={1} ellipsizeMode="middle">
         {row.name}
       </Text>
-      {row.kind === "branch" || row.kind === "submodule" ? <Sha value={row.sha} /> : null}
+      {row.kind === "submodule" ? <Sha value={row.sha} /> : null}
       <RowTime date={row.date} />
     </OpenRow>
   );
@@ -235,7 +245,7 @@ function Sha({ value }: { value: string }) {
 }
 
 /** Short in the row; a screen reader gets the full date. */
-function RowTime({ date }: { date: string | undefined }) {
+export function RowTime({ date }: { date: string | undefined }) {
   if (!date) return null;
   return (
     <Text

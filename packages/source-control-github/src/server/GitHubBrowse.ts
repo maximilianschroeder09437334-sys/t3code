@@ -97,7 +97,11 @@ export function browseResult(
     case "changes": {
       const data = decode(
         Schema.Struct({
-          commit: Schema.Struct({ tree: sha, message: string }),
+          commit: Schema.Struct({
+            tree: sha,
+            message: string,
+            author: Schema.optional(commit.fields.commit.fields.author),
+          }),
           files: Schema.Array(
             Schema.Struct({
               sha: string,
@@ -115,7 +119,13 @@ export function browseResult(
         more,
         text: data.commit.message,
         rows: [
-          { kind: "tree", sha: data.commit.tree.sha, name: "Browse files at this commit" },
+          {
+            kind: "tree",
+            sha: data.commit.tree.sha,
+            name: "Browse files at this commit",
+            date: data.commit.author?.date,
+            detail: data.commit.author?.name,
+          },
           ...data.files.map((r) => ({
             kind: r.status === "removed" ? "removed" : "blob",
             name: r.filename,
@@ -165,6 +175,28 @@ export function commitDatesQuery(shas: ReadonlyArray<string>) {
   return fields.length > 0
     ? `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${fields.join(" ")}}}`
     : null;
+}
+const EntryDates = Schema.Record(
+  string,
+  Schema.Struct({ nodes: Schema.Array(Schema.Struct({ committedDate: string })) }),
+);
+const decodeEntryDates = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      data: Schema.Struct({ repository: Schema.Struct({ object: EntryDates }) }),
+    }),
+  ),
+);
+// GitHub walks the history once per entry, so a large folder is asked for in parts, side by side.
+const ENTRIES_PER_REQUEST = 25;
+const MAX_DATED_ENTRIES = 500;
+/** Asks when each path last changed, up to one commit. Paths travel as variables, never as query text. */
+export function entryDatesQuery(paths: ReadonlyArray<string>) {
+  const variables = paths.map((_, index) => `,$p${index}:String!`).join("");
+  const fields = paths.map(
+    (_, index) => `p${index}:history(first:1,path:$p${index}){nodes{committedDate}}`,
+  );
+  return `query($owner:String!,$name:String!,$commit:GitObjectID!${variables}){repository(owner:$owner,name:$name){object(oid:$commit){...on Commit{${fields.join(" ")}}}}}`;
 }
 const error = (detail: string) =>
   new SourceControlRepositoryError({ provider: definition.kind, operation: "browse", detail });
@@ -221,10 +253,64 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
       },
       Effect.orElseSucceed((): typeof BranchDates.Type => ({})),
     );
+    // A folder lists only names and hashes. Each part that gets no answer stays without dates.
+    const entryDates = Effect.fn("GitHub.entryDates")(
+      function* (body: string, { commit, path }: NonNullable<GitHubBrowseInput["datesAt"]>) {
+        if (!hash.test(commit)) return [];
+        const { rows } = yield* Effect.try({
+          try: () => browseResult("tree", body, false),
+          catch: () => error("Unexpected GitHub response."),
+        });
+        const [owner, name] = input.repository.split("/");
+        const parts: Array<ReadonlyArray<string>> = [];
+        for (let at = 0; at < Math.min(rows.length, MAX_DATED_ENTRIES); at += ENTRIES_PER_REQUEST)
+          parts.push(
+            rows
+              .slice(at, Math.min(at + ENTRIES_PER_REQUEST, MAX_DATED_ENTRIES))
+              .map((row) => row.name),
+          );
+        const dated = yield* Effect.forEach(
+          parts,
+          (names) =>
+            Effect.gen(function* () {
+              const paths = names.map((entry) => (path ? `${path}/${entry}` : entry));
+              const answer = yield* api.rest({
+                host,
+                path: "graphql",
+                resource: "graphql",
+                method: "POST",
+                body: {
+                  query: entryDatesQuery(paths),
+                  variables: {
+                    owner,
+                    name,
+                    commit,
+                    ...Object.fromEntries(paths.map((value, index) => [`p${index}`, value])),
+                  },
+                },
+                operation: "browse",
+                allowReserve: false,
+                timeout: "10 seconds",
+              });
+              const found = (yield* decodeEntryDates(answer.body)).data.repository.object;
+              return names.flatMap((entry, index) => {
+                const date = found[`p${index}`]?.nodes[0]?.committedDate;
+                return date === undefined ? [] : [[entry, date] as const];
+              });
+            }).pipe(Effect.orElseSucceed(() => [])),
+          { concurrency: 6 },
+        );
+        return dated.flat();
+      },
+      Effect.orElseSucceed((): Array<readonly [string, string]> => []),
+    );
     const list = Effect.gen(function* () {
       const result = yield* request;
       const dates = input.view === "branches" ? yield* branchDates(result.body) : {};
-      return { result, dates };
+      const entries = new Map(
+        input.view === "tree" && input.datesAt ? yield* entryDates(result.body, input.datesAt) : [],
+      );
+      return { result, dates, entries };
     });
     const read = Effect.all([list, defaultBranch], { concurrency: "unbounded" });
     const answer = yield* (
@@ -238,7 +324,7 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
       ),
     );
     if (!answer) return { rows: [], more: false, notice: "Not found on GitHub, or no access." };
-    const [{ result, dates }, branch] = answer;
+    const [{ result, dates, entries }, branch] = answer;
     if (
       result.truncated ||
       result.invalidUtf8 ||
@@ -263,7 +349,7 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
         return {
           ...listed,
           rows: listed.rows.map((row) => {
-            const date = dates[`c${row.sha}`]?.committedDate;
+            const date = dates[`c${row.sha}`]?.committedDate ?? entries.get(row.name);
             return date === undefined ? row : { ...row, date };
           }),
           ...(branch === undefined ? {} : { defaultBranch: branch }),

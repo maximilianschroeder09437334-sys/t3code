@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   filterGitHubRows,
   gitHubChangesStep,
+  gitHubDatedInput,
   gitHubDefaultBranch,
   gitHubFileChange,
   gitHubNextStep,
@@ -156,7 +157,12 @@ function RepositoryBrowser({
   const atom = sourceControlEnvironment.gitHubBrowse({ environmentId, input });
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
-  const data = result._tag === "Success" ? result.value : null;
+  // A folder shows its names at once; the same list with dates takes GitHub a few seconds longer.
+  const dated = useAtomValue(
+    sourceControlEnvironment.gitHubBrowse({ environmentId, input: gitHubDatedInput(steps) }),
+  );
+  const listing = result._tag === "Success" ? result.value : null;
+  const data = view === "tree" && dated._tag === "Success" ? dated.value : listing;
   const loaded = data !== null;
 
   // The filter belongs to one place, so going somewhere else starts without it.
@@ -319,7 +325,9 @@ function RepositoryBrowser({
             <GitHubEmpty Icon={FileXIcon}>{data.notice}</GitHubEmpty>
           )
         ) : null}
-        {view === "changes" && data.text ? <CommitMessage text={data.text} /> : null}
+        {view === "changes" && data.text ? (
+          <CommitMessage text={data.text} author={tree?.detail} date={tree?.date} />
+        ) : null}
         {rows.length > 0 ? (
           <GitHubRows rows={rows} listed={listed} steps={steps} placeSearch={placeSearch} />
         ) : data.notice ? null : filter ? (
@@ -382,7 +390,8 @@ function GitHubPath({
   const titleOf = (step: GitHubStep) =>
     gitHubStepTitle(step, { repositories: gt`Repositories`, files: gt`Files` });
   // A narrow page keeps the last three levels on one line; the menu leads to the older ones.
-  const older = steps.slice(0, -3);
+  // A file keeps two, so its own name stays readable.
+  const older = steps.slice(0, steps.at(-1)?.input.view === "blob" ? -2 : -3);
   return (
     <WorkspaceBreadcrumb ariaLabel={gt`Repository path`} className="overflow-hidden px-3">
       {older.length > 0 ? (
@@ -537,18 +546,7 @@ function GitHubRows({
                 {row.kind === "repository" ? (
                   <RepositoryCells row={row} showOwner={showOwner} />
                 ) : row.kind === "branch" ? (
-                  <>
-                    {/* Long names often differ only at the end, so a narrow page shows up to three lines. */}
-                    <span className="line-clamp-3 min-w-0 flex-1 wrap-anywhere @2xl/github:hidden">
-                      {row.name}
-                    </span>
-                    <MiddleTruncate
-                      value={row.name}
-                      className="hidden flex-1 @2xl/github:inline-flex"
-                    />
-                    <Sha value={row.sha} />
-                    <RowTime date={row.date} />
-                  </>
+                  <BranchCells row={row} />
                 ) : row.kind === "commit" ? (
                   <CommitCells row={row} showAuthor={showAuthor} />
                 ) : (
@@ -596,6 +594,22 @@ function RepositoryCells({ row, showOwner }: { row: GitHubRow; showOwner: boolea
   );
 }
 
+/** On a narrow page the name gets the whole width: long names often differ only at the end. */
+function BranchCells({ row }: { row: GitHubRow }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="line-clamp-3 min-w-0 basis-full wrap-anywhere @2xl/github:hidden">
+        {row.name}
+      </span>
+      <MiddleTruncate value={row.name} className="hidden flex-1 @2xl/github:inline-flex" />
+      <span className="flex min-w-0 basis-full items-center gap-3 @2xl/github:basis-auto">
+        <Sha value={row.sha} />
+        <RowTime date={row.date} className="ml-auto" />
+      </span>
+    </span>
+  );
+}
+
 function CommitCells({ row, showAuthor }: { row: GitHubRow; showAuthor: boolean }) {
   return (
     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
@@ -629,6 +643,7 @@ function EntryCells({ row }: { row: GitHubRow }) {
       />
       <MiddleTruncate value={row.name} className="flex-1" />
       {row.kind === "submodule" ? <Sha value={row.sha} /> : null}
+      <RowTime date={row.date} />
     </>
   );
 }
@@ -752,7 +767,15 @@ function ChangedFileRow({
   );
 }
 
-function CommitMessage({ text }: { text: string }) {
+function CommitMessage({
+  text,
+  author,
+  date,
+}: {
+  text: string;
+  author: string | undefined;
+  date: string | undefined;
+}) {
   const [subject = "", ...rest] = text.split("\n");
   const details = rest.join("\n").trim();
   return (
@@ -760,6 +783,12 @@ function CommitMessage({ text }: { text: string }) {
       <p dir={textDirection(subject)} className="font-medium">
         {subject}
       </p>
+      {date ? (
+        <div className={cn("flex min-w-0 gap-3", META_CLASS)}>
+          {author ? <span className="min-w-0 truncate">{author}</span> : null}
+          <RowTime date={date} className="w-auto" />
+        </div>
+      ) : null}
       {details ? <p className="whitespace-pre-wrap text-muted-foreground">{details}</p> : null}
     </div>
   );
