@@ -2649,6 +2649,13 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         assert.deepEqual(h.configs, [null]);
         assert.deepEqual(h.created[0], openCodePermissionRules(h.policy));
         assert.isFalse(h.created[0]?.some((rule) => rule.action === "ask"));
+        yield* h.thread.startTurn("hello");
+        yield* h.push(ev.user(h.promptIds[0]!), ev.status("busy"), bash("light", "git status"));
+        yield* Effect.promise(() =>
+          vi.waitFor(() => assert.isAbove(h.harness.requests().length + h.replies.length, 0)),
+        );
+        assert.isEmpty(h.replies);
+        assert.equal(h.harness.requests()[0]?.nativeRequestRef?.nativeId, "light");
       }),
     );
   });
