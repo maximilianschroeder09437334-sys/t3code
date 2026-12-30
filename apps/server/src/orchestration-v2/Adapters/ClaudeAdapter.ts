@@ -17367,7 +17367,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             (!turnInput.resume ||
               (resumeSessionAt === undefined &&
                 existing.runtimePolicy.cwd === turnInput.runtimePolicy.cwd &&
-                existing.queryPolicyKey === openedQueryPolicyKey &&
                 (scheduledWakeupsByNativeThread.has(nativeThreadId) ||
                   sessionCronsByNativeThread.has(nativeThreadId)) &&
                 !heldTurnNotificationsByNativeThread.has(nativeThreadId) &&

@@ -9672,9 +9672,12 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
     ),
   ];
 
-  const startScheduleWakeupTurn = Effect.fnUntraced(function* (h: ClaudeHarness) {
+  const startScheduleWakeupTurn = Effect.fnUntraced(function* (
+    h: ClaudeHarness,
+    options?: Parameters<ClaudeHarness["startTurn"]>[1],
+  ) {
     const now = yield* DateTime.now;
-    yield* h.startTurn("Wake up in a minute.");
+    yield* h.startTurn("Wake up in a minute.", options);
     yield* h.claude.emitAll([
       ...scheduleWakeupFrames({
         toolUseId: "toolu_schedule_wakeup_1",
@@ -11535,24 +11538,33 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
     "model change",
     "folder change",
     "permission change",
-    "workspace change",
+    "added workspace folder",
+    "renewed token",
+    "login change",
     "command",
     "wakeup and command",
     "ordinary message",
   ] as const)("handles Resume after a usage limit with %s", (scenario) =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness();
+      const withToken = (token: string, label = "github.com/work") =>
+        scenario === "renewed token" || scenario === "login change"
+          ? { runtimePolicy: { environment: { GH_TOKEN: Redacted.make(token, { label }) } } }
+          : {};
       const scheduled = scenario !== "no job" && scenario !== "exited" && scenario !== "command";
       const command = scenario === "command" || scenario === "wakeup and command";
       if (scenario === "cron") {
         yield* startCronTurn(h);
       } else if (scheduled) {
-        yield* startScheduleWakeupTurn(h);
+        yield* startScheduleWakeupTurn(h, withToken("first-token"));
       } else {
         yield* h.startTurn("Hello.");
         yield* h.finishTurn();
       }
-      yield* h.startTurn("Now a normal message.", { providerTurnOrdinal: 2 });
+      yield* h.startTurn("Now a normal message.", {
+        providerTurnOrdinal: 2,
+        ...withToken("first-token"),
+      });
       yield* h.claude.emitAll([
         ...(command ? [wakeTaskStarted] : []),
         F.rateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt: 1791991200 }),
@@ -11582,10 +11594,14 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       const input = yield* h.buildTurnInput("Go on.", {
         providerTurnOrdinal: 3,
         providerThread: h.lastProviderThread(),
+        ...withToken(
+          "renewed-token",
+          scenario === "login change" ? "github.com/other" : "github.com/work",
+        ),
         ...(scenario === "model change"
           ? { modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION }
           : {}),
-        ...(scenario === "workspace change"
+        ...(scenario === "added workspace folder"
           ? {
               runtimePolicy: {
                 workspace: {
