@@ -179,6 +179,8 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
   let steerFails: false | "refused" | "unclear" = false;
   /** Queued messages fail before they reach the orchestrator, as with a disabled provider. */
   let queueFails = false;
+  /** Runs after a steered message landed: something that happens between two sends. */
+  let onSteer = (_message: Message) => {};
   let elevated = false;
   let resumedQueues = 0;
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -198,7 +200,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
               }),
             )
           : Effect.sync(() => {
-              sent.push({
+              const message = {
                 type: "message.dispatch",
                 commandId: input.commandId,
                 threadId: input.threadId,
@@ -208,7 +210,9 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
                 dispatchMode: { type: "steer_active", targetRunId: input.expectedRunId! },
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
-              } as Message);
+              } as Message;
+              sent.push(message);
+              onSteer(message);
               return {} as never;
             }),
     listActiveShellIndex: () =>
@@ -469,6 +473,9 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     },
     failSteer: (how: "refused" | "unclear" = "refused") => {
       steerFails = how;
+    },
+    onSteer: (run: (message: Message) => void) => {
+      onSteer = run;
     },
     failQueue: (fails: boolean) => {
       queueFails = fails;
@@ -1212,11 +1219,14 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       {
         issuer = idle(ISSUER),
         issuerReports = true,
+        aReports = true,
         prepare = () => {},
       }: {
         readonly issuer?: OrchestrationV2ThreadShell | null;
         /** Without a report, the issuer simply ended its turn. */
         readonly issuerReports?: boolean;
+        /** Without a report, thread A gets the reminder at the save point. */
+        readonly aReports?: boolean;
         readonly prepare?: (h: Effect.Success<ReturnType<typeof harness>>) => void;
       } = {},
     ) {
@@ -1225,7 +1235,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       const { intentId } = yield* enqueue(h, server.service);
       yield* h.writeStatus(intentId, {});
       yield* server.service.step;
-      yield* server.service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
+      if (aReports) yield* server.service.reportEta({ threadId: A, minutes: 5, savePoint: "push" });
       if (issuerReports)
         yield* server.service.reportEta({ threadId: ISSUER, minutes: 0, savePoint: "now" });
       else h.shells.set(ISSUER, idle(ISSUER));
@@ -1235,6 +1245,8 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       h.shells.set(A, shell(A, blocker));
       prepare(h);
       yield* TestClock.adjust(Duration.minutes(5));
+      // The missing report ends the ETA round first; the save point is judged on the next step.
+      if (!aReports) yield* server.service.step;
       const undoSave = yield* h.keepIntent;
       expect(yield* server.service.step).toEqual(Option.some("postponed"));
       return { h, server, intentId, undoSave };
@@ -1327,35 +1339,42 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
-    it.effect("does not wait for the run that its own notice started", () =>
+    it.effect("waits for any run of the thread that queued it, such as a scheduled job", () =>
       Effect.gen(function* () {
         const { h, server } = yield* postponedFor(jobs, { issuerReports: false });
-        const pending = yield* h.pending;
-        expect(pending.threads.find((t) => t.threadId === ISSUER)?.eta).toBeUndefined();
+        expect(told(h)).toHaveLength(1);
         h.shells.set(A, idle(A));
-        const woken = {
-          activeRunId: RunId.make("run-woken"),
-          activityRunStartedAt: yield* DateTime.now,
-        };
-        h.shells.set(ISSUER, shell(ISSUER, woken));
+        h.shells.set(
+          ISSUER,
+          shell(ISSUER, {
+            activeRunId: RunId.make("run-scheduled"),
+            activityRunStartedAt: yield* DateTime.now,
+          }),
+        );
+        expect(yield* server.service.step).toEqual(Option.some("collecting_eta"));
+        expect(yield* server.hold.isHeld).toBe(false);
+        h.shells.set(ISSUER, idle(ISSUER));
         expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
       }),
     );
 
-    it.effect("waits for the thread that queued it when a person wrote to it since", () =>
+    it.effect("does not reopen a thread that was settled while the reminders went out", () =>
       Effect.gen(function* () {
-        const { h, server } = yield* postponedFor(jobs, { issuerReports: false });
-        h.shells.set(A, idle(A));
-        const now = yield* DateTime.now;
-        h.shells.set(
-          ISSUER,
-          shell(ISSUER, {
-            activeRunId: RunId.make("run-person"),
-            activityRunStartedAt: now,
-            latestUserAuthoredMessageAt: now,
-          }),
+        const { h, server } = yield* postponedFor(
+          { activeRunId: RunId.make("run-busy") },
+          {
+            aReports: false,
+            prepare: (h) =>
+              h.onSteer((message) => {
+                if (kindOf(message)?.startsWith("reminder"))
+                  h.shells.set(ISSUER, shell(ISSUER, { settledOverride: "settled" }));
+              }),
+          },
         );
-        expect(yield* server.service.step).toEqual(Option.some("collecting_eta"));
+        expect(h.sent.some((m) => kindOf(m)?.startsWith("reminder"))).toBe(true);
+        expect(told(h)).toHaveLength(0);
+        yield* server.service.step;
+        expect(told(h)).toHaveLength(0);
       }),
     );
 

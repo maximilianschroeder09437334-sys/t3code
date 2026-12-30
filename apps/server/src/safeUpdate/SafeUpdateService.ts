@@ -411,13 +411,12 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   /**
    * A run that started after the thread answered the ETA means it ended that turn at its save
    * point; unless a person wrote to it since, that run is a wake (a child result, an update
-   * notice) and is cut by the restart rather than waited for. The same goes for the thread that
-   * queued the update once it was told of the postponement: that notice must not hold it up.
+   * notice) and is cut by the restart rather than waited for. The run that the postponement notice
+   * starts is waited for: nothing tells it apart from a scheduled job in that thread.
    */
   const wokenAtSavePoint = (intent: Intent.SafeUpdateIntent, shell: Shell) => {
     const reportedAt = toMillis(
-      intent.threads.find((thread) => thread.threadId === shell.id)?.eta?.reportedAt ??
-        (shell.id === intent.issuingThreadId ? intent.postponedNoticeAt : undefined),
+      intent.threads.find((thread) => thread.threadId === shell.id)?.eta?.reportedAt,
     );
     const startedAt = toMillis(shell.activityRunStartedAt);
     const userWroteAt = toMillis(shell.latestUserAuthoredMessageAt);
@@ -653,14 +652,14 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     observation: Observation,
     now: number,
   ) {
-    const issuer =
-      intent.issuingThreadId === undefined
-        ? undefined
-        : observation.shells.get(intent.issuingThreadId);
+    if (intent.issuingThreadId === undefined || intent.postponedNoticeAt !== undefined)
+      return intent;
+    // Read again: messages went to other threads since, and this one can be settled meanwhile.
+    const current = yield* observe;
+    const issuer = current.shells.get(intent.issuingThreadId);
     if (
-      intent.postponedNoticeAt !== undefined ||
       issuer === undefined ||
-      stoppedOrSettled(observation, issuer.id) ||
+      stoppedOrSettled(current, issuer.id) ||
       issuer.pendingRuntimeRequest !== null
     )
       return intent;
