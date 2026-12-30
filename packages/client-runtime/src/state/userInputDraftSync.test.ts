@@ -280,6 +280,27 @@ describe("writes that fail without a connection", () => {
     expect(next.sync.isAwaitingSharedNote(target)).toBe(false);
   });
 
+  it("keeps a restored note eligible for conflict resolution after a failed retry", async () => {
+    const storage = new Map<string, string>();
+    await editOffline(storage);
+    const next = setup(storage);
+    next.sync.receive(environmentId, { drafts: [] });
+    await next.disconnect();
+    next.sync.setEnabled(environmentId, false);
+    next.sync.setFocused(target, true);
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(true);
+    next.sync.setEnabled(environmentId, true);
+    const latest = { customAnswer: "saved elsewhere" };
+    next.sync.receive(
+      environmentId,
+      snapshot("pc", latest, "note", "request-1", "2026-12-05T11:01:00.000Z"),
+    );
+    expect(next.sync.isAwaitingSharedNote(target)).toBe(false);
+    expect(next.local.get("note")).toEqual(latest);
+    expect(next.pushed).toHaveLength(1);
+    expect(storage.size).toBe(0);
+  });
+
   it("respects a later edit on the other device across reload even on focus", async () => {
     const storage = new Map<string, string>();
     await editOffline(storage);

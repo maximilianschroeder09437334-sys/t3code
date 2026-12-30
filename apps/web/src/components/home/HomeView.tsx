@@ -1456,7 +1456,14 @@ function HomeNeedsPanel({
   ) : null;
 
   // Another open request replaces the note, so it can be answered here too.
-  if (sentRequestId !== null && (openRequestId === undefined || openRequestId === sentRequestId))
+  if (
+    sentRequestId !== null &&
+    (openRequestId === sentRequestId ||
+      (openRequestId === undefined &&
+        (thread.homeAskKey == null ||
+          thread.homeAskKey.slice(0, thread.homeAskKey.lastIndexOf(":")) ===
+            `request-${sentRequestId}`)))
+  )
     return (
       <p className="mt-2 text-xs text-success">
         <T>Sent to thread</T>

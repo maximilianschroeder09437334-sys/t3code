@@ -138,6 +138,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
   function forget(write: PendingWrite) {
     const key = rootFieldKey(write.target);
     if (pending.get(key)?.answer !== write.answer) return;
+    restored.delete(write.answer);
     pending.delete(key);
     unsent.delete(key);
     persist();
@@ -210,7 +211,7 @@ export function createUserInputDraftSync(ports: UserInputDraftSyncPorts) {
     const { environmentId } = write.target;
     if (!enabled.has(environmentId)) return;
     unsent.delete(rootFieldKey(write.target));
-    const fromDisk = restored.delete(write.answer);
+    const fromDisk = restored.has(write.answer);
     const shared = sharedAnswer(write.target);
     if (shared && write.editedAt === RESTORED_NOTE_TIME) {
       // Going back can focus the field again. Focus protects typing, not restored text.

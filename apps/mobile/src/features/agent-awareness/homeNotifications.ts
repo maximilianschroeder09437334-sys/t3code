@@ -44,6 +44,7 @@ export function installHomeNotifications(registry: AtomRegistry.AtomRegistry): (
               trigger: null,
             }),
           () => {
+            if (event.kind === "done") return hasDirectAndroidPush(thread.environmentId, true);
             const mode = agentAwarenessAlertMode();
             return (
               (hasDirectAndroidPush(thread.environmentId) &&

@@ -236,6 +236,41 @@ it.each([
   },
 );
 
+it("keeps local Done if registration completes after the finish", async () => {
+  let registered = false;
+  let local = 0;
+  await scheduleHomeNotification(
+    { kind: "done", runId: "completed", body: "Finished" },
+    () => true,
+    async () => {
+      registered = true;
+      return { granted: true };
+    },
+    async () => String(++local),
+    () => registered,
+  );
+  expect(local).toBe(1);
+});
+
+it.each([
+  { registered: true, enabled: true, expected: 1 },
+  { registered: false, enabled: true, expected: 1 },
+  { registered: true, enabled: false, expected: 0 },
+])(
+  "schedules Done only without direct completion coverage ($registered, $enabled)",
+  async ({ registered, enabled, expected }) => {
+    let local = 0;
+    await scheduleHomeNotification(
+      { kind: "done", runId: "completed", body: "Finished" },
+      () => enabled,
+      async () => ({ granted: true }),
+      async () => String(++local),
+      () => registered && enabled,
+    );
+    expect(local + Number(registered && enabled)).toBe(expected);
+  },
+);
+
 it("relies on a Connect completion for a report only when the relay publishes it", () => {
   const event = { kind: "needs", body: "Review", runId: "run" } as const;
   const source = {
@@ -300,12 +335,16 @@ it.each(["local", "card-on", "card-off"])(
   "alerts once when a timed snooze ends (%s)",
   async (mode) => {
     const storage = memoryStorage();
-    const collect = createHomeNotificationTracker(storage);
+    let collect = createHomeNotificationTracker(storage);
     const report = thread(delayedReport);
     collect([thread()], 0);
     expect(collect([report], 200)).toEqual([]);
     expect(collect([report], 999)).toEqual([]);
-    expect(storage.getItemSync()).toBeNull();
+    expect(collect([], 999)).toEqual([]);
+    const sibling = { ...thread(), id: "another" as EnvironmentThreadShell["id"] };
+    expect(collect([sibling], 999)).toEqual([]);
+    collect = createHomeNotificationTracker(storage);
+    expect(collect([report], 999)).toEqual([]);
     // The server withholds snoozed completions, even after the clock passes the deadline.
     let sent = 0;
     for (const { event } of collect([report], 1000)) {
@@ -323,6 +362,28 @@ it.each(["local", "card-on", "card-off"])(
       collect([thread({ ...delayedReport, snoozedUntil: new Date(1100).toISOString() })], 1050),
     ).toEqual([]);
     expect(collect([report], 1100)).toEqual([]);
+  },
+);
+
+it.each(["request-survey:abc", "guest-message:abc"])(
+  "keeps a pending snoozed report under %s across a restart",
+  (homeAskKey) => {
+    const storage = memoryStorage();
+    const collect = createHomeNotificationTracker(storage);
+    const report = thread(delayedReport);
+    collect([thread()], 0);
+    expect(collect([report], 200)).toEqual([]);
+    const overlay = thread({
+      homeNeedsYou: true,
+      homeAskKey,
+      source: {
+        homeOtherAskKeys: [report.homeAskKey],
+      } as unknown as EnvironmentThreadShell["source"],
+    });
+    expect(collect([overlay], 300)).toHaveLength(1);
+    const restarted = createHomeNotificationTracker(storage);
+    expect(restarted([report], 1000)).toHaveLength(1);
+    expect(restarted([report], 1001)).toEqual([]);
   },
 );
 

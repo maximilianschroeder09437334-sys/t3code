@@ -1,6 +1,7 @@
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Dialog from "../../components/ui/Dialog";
 import { ThreadScreenOverlay } from "./ThreadScreenHost";
+import { goBackInSheet } from "./sheetBack";
 import { useGT, T, Var, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState, useRef, useEffect, type ReactNode } from "react";
@@ -102,17 +103,10 @@ export function ThreadHeader(props: {
   const setSheet = (next: ThreadSheet | null) => setSheets(next === null ? [] : [next]);
   const pushSheet = (next: ThreadSheet) =>
     setSheets((current) => (current.at(-1) === next ? current : [...current, next]));
-  const backInSheet = () => setSheets((current) => current.slice(0, -1));
   const panelNavigation = useRef<InlineSidePanelNavigation>(null);
-  useHardwareBack(isAndroid && sheet !== null, () => {
-    // The panel's own listener is only the newer one until the thread regains focus.
-    if (panelNavigation.current?.canGoBack()) {
-      panelNavigation.current.goBack();
-      return true;
-    }
-    backInSheet();
-    return true;
-  });
+  const backInSheet = () =>
+    goBackInSheet(panelNavigation.current, () => setSheets((current) => current.slice(0, -1)));
+  useHardwareBack(isAndroid && sheet !== null, backInSheet);
   const [skipDismissAnimation, setSkipDismissAnimation] = useState(false);
   const [pendingDismissedAction, setPendingDismissedAction] = useState<(() => void) | null>(null);
   const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));

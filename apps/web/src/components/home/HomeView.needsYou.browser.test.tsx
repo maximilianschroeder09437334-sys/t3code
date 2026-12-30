@@ -461,9 +461,17 @@ const questionRequest = (
 });
 
 /** Home with one ask card whose open requests the test sets. */
-async function renderAskCard(initial: PendingThreadRequests) {
+async function renderAskCard(initial: PendingThreadRequests, guest = false) {
   setup();
   state.threads = state.threads.slice(0, 1);
+  if (guest)
+    state.threads = [
+      {
+        ...(state.threads[0] as object),
+        homeAskKey: "guest-1:abc",
+        homeAskText: "Guest is waiting",
+      },
+    ];
   await page.viewport(1280, 800);
   const requests = Atom.make<PendingThreadRequests | null>(initial);
   const spy = vi.spyOn(environmentThreadDetails, "pendingRequestsAtom").mockReturnValue(requests);
@@ -481,6 +489,21 @@ async function renderAskCard(initial: PendingThreadRequests) {
     },
   };
 }
+
+it("restores a guest on the mounted card after the approval clears", async () => {
+  const approval = approvalRequest("a", "Allow command");
+  await using card = await renderAskCard({ approvals: [approval], userInputs: [] }, true);
+  const { screen } = card;
+
+  await screen.getByRole("button", { name: "Reject" }).click();
+  await screen.getByRole("textbox", { name: "Rejection reason (optional)" }).fill("too risky");
+  await screen.getByRole("button", { name: "Send rejection" }).click();
+  // Still first until the thread takes the answer.
+  await expect.element(screen.getByText("Sent to thread")).toBeVisible();
+  await card.setRequests({ approvals: [], userInputs: [] });
+  await expect.element(screen.getByText("Guest is waiting")).toBeVisible();
+  await expect.element(screen.getByText("Sent to thread")).not.toBeInTheDocument();
+});
 
 it("shows the next approval once the first one is answered", async () => {
   const first = approvalRequest("approval-1", "Run the first command");

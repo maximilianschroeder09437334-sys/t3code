@@ -86,10 +86,12 @@ export async function scheduleHomeNotification(
   notifyOnCompletion: () => boolean | null,
   getPermission: () => Promise<{ readonly granted: boolean }>,
   schedule: () => Promise<string>,
-  pushCoversRequest: () => boolean = () => false,
+  pushCoversEvent: () => boolean = () => false,
 ): Promise<void> {
+  // A registration completed during permission lookup cannot cover an earlier finish.
   const allowed = () =>
-    event.kind === "needs" ? !pushCoversRequest() : notifyOnCompletion() === true;
+    event.kind === "needs" ? !pushCoversEvent() : notifyOnCompletion() === true;
+  if (event.kind === "done" && pushCoversEvent()) return;
   if (!allowed() || !(await getPermission()).granted || !allowed()) return;
   await schedule();
 }
@@ -128,6 +130,7 @@ export function createHomeNotificationTracker(storage: {
   getItemSync(key: string): string | null;
   setItemSync(key: string, value: string): void;
 }) {
+  const wakePrefix = "\u0000wake:";
   const seen = new Map<string, string[]>();
   try {
     const saved: unknown = JSON.parse(storage.getItemSync(HISTORY_KEY) ?? "[]");
@@ -165,6 +168,9 @@ export function createHomeNotificationTracker(storage: {
           : null;
       const history = seen.get(key);
       const known = ask !== null && history?.includes(ask);
+      // Pending wakes share the persisted thread entry but never count as seen asks.
+      const wake = wakePrefix + ask;
+      const deferred = ask !== null && history?.includes(wake) === true;
       if (ask === null) {
         if (seen.delete(key)) changed = true;
       } else {
@@ -173,35 +179,48 @@ export function createHomeNotificationTracker(storage: {
           history?.filter(
             (id) =>
               id === ask ||
-              hidden.some(
-                (other) =>
-                  id ===
-                  (other.startsWith("request-")
-                    ? `request-${surveyRootRequestId(other.slice("request-".length))}`
-                    : other),
-              ),
+              (id !== wake &&
+                hidden.some(
+                  (other) =>
+                    (id.startsWith(wakePrefix) ? id.slice(wakePrefix.length) : id) ===
+                    (other.startsWith("request-")
+                      ? `request-${surveyRootRequestId(other.slice("request-".length))}`
+                      : other),
+                )),
           ) ?? [];
-        const remember = !known && (!prior || event !== null || askWasRead(thread));
+        const snoozed =
+          thread.snoozedUntil != null &&
+          effectiveSnoozed(thread, { now: DateTime.formatIso(DateTime.makeUnsafe(now)) });
+        const defer =
+          !known &&
+          !askWasRead(thread) &&
+          event === null &&
+          (deferred || (snoozed && prior !== undefined));
+        const remember = !known && !defer && (!prior || event !== null || askWasRead(thread));
+        if (defer) open.push(wake);
         if (remember) open.push(ask);
-        if (remember || open.length !== (history?.length ?? 0)) {
+        if (open.length !== (history?.length ?? 0) || open.some((id, i) => id !== history?.[i])) {
           if (open.length === 0) seen.delete(key);
           else seen.set(key, open);
           changed = true;
         }
       }
-      if (event === null || known || !prior) continue;
-      if (ask !== null || isNewHomeNotificationEntry(prior.event, event, true)) {
+      if (event === null || known || (!prior && !deferred)) continue;
+      if (ask !== null || isNewHomeNotificationEntry(prior?.event ?? null, event, true)) {
         alerts.push({
           thread,
           event:
             event.requestId == null
               ? event
-              : { ...event, followsWait: relayWasWaiting(prior.thread) },
+              : { ...event, followsWait: prior !== undefined && relayWasWaiting(prior.thread) },
         });
       }
     }
     for (const key of seen.keys()) {
       if (!next.has(key) && environments.has(key.slice(0, key.indexOf("\u0001")))) {
+        // A partial reconnect can bring back a sibling before the pending thread.
+        // Wait for that thread's own shell to show a read, removal or replacement.
+        if (seen.get(key)?.some((id) => id.startsWith(wakePrefix))) continue;
         seen.delete(key);
         changed = true;
       }

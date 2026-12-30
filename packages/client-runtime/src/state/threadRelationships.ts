@@ -51,6 +51,7 @@ function edgeKey(edge: ThreadRelationshipEdge): string {
 
 export function selectLatestSubagentsByChildThread<
   Subagent extends {
+    readonly transferredTo?: unknown;
     readonly childThreadId: ThreadId | null;
     readonly status: Parameters<typeof isOrchestrationV2WorkActive>[0];
     readonly startedAt: DateTime.Utc | null;
@@ -64,7 +65,7 @@ export function selectLatestSubagentsByChildThread<
     DateTime.toEpochMillis(subagent.startedAt ?? subagent.updatedAt);
   const latestByChildId = new Map<ThreadId, Subagent>();
   for (const subagent of subagents) {
-    if (subagent.childThreadId === null) continue;
+    if (subagent.childThreadId === null || subagent.transferredTo !== undefined) continue;
     const previous = latestByChildId.get(subagent.childThreadId);
     if (previous === undefined) {
       latestByChildId.set(subagent.childThreadId, subagent);

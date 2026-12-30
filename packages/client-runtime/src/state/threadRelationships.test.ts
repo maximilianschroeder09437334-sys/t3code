@@ -183,6 +183,21 @@ describe("thread relationships", () => {
 const current = ThreadId.make("thread-current");
 
 describe("web thread lineage ordering", () => {
+  it("ignores the creator's transfer time when a moved child finishes", () => {
+    const childThreadId = ThreadId.make("moved");
+    const start = DateTime.makeUnsafe(100);
+    const finish = DateTime.makeUnsafe(300);
+    const actual = {
+      childThreadId,
+      status: "completed" as const,
+      startedAt: start,
+      updatedAt: finish,
+    };
+    const former = { ...actual, updatedAt: DateTime.makeUnsafe(200), transferredTo: "successor" };
+    expect(selectLatestSubagentsByChildThread([former]).has(childThreadId)).toBe(false);
+    expect(selectLatestSubagentsByChildThread([actual, former]).get(childThreadId)).toBe(actual);
+  });
+
   it("prefers a newer pending follow-up over a completed task, but keeps a running task over a queued follow-up stamped later", () => {
     const childA = ThreadId.make("thread-child-followup");
     const childB = ThreadId.make("thread-child-running");
