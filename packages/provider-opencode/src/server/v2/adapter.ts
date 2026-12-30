@@ -7651,7 +7651,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const askingState = threads.get(entry.sessionId);
           const askingTurn = askingState?.active;
           const askingCall = askingState?.subagent?.call;
-          const askingRuns = askingState?.subagent?.turns;
+          const askingRuns = askingState?.subagent?.turns ?? 0;
+          // The child asks for a call whose execution has not started: its first one or a later one.
+          const askingAhead =
+            askingTurn === undefined && askingCall !== undefined && askingCall.run === undefined;
           const announcement = announced.get(entry.sessionId);
           const asker = askingState ?? entry.state;
           if (
@@ -7715,8 +7718,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                 // only a new run counts as different work.
                 if (askingTurn !== undefined) {
                   if (current.active !== askingTurn) return;
-                } else if (askingRuns === 0) {
-                  if ((current.subagent?.turns ?? 0) > 1) return;
+                } else if (askingAhead) {
+                  if ((current.subagent?.turns ?? 0) > askingRuns + 1) return;
                 } else if (current.active !== undefined || current.subagent?.call !== askingCall)
                   return;
               } else if (current === undefined) {
