@@ -17358,12 +17358,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             !(yield* existing.query.hasListeningServer);
           const canReuse =
             !startsUpdatedProgram &&
-            !turnInput.resume &&
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
             existing.queryPolicyKey === queryPolicyKey &&
             !hasClaudeQueryEnded(existing) &&
             !replaceIdleProcess &&
+            // Resume normally reopens the session, but only the live process owns its timers.
+            (!turnInput.resume ||
+              (resumeSessionAt === undefined &&
+                existing.runtimePolicy.cwd === turnInput.runtimePolicy.cwd &&
+                existing.queryPolicyKey === openedQueryPolicyKey &&
+                (scheduledWakeupsByNativeThread.has(nativeThreadId) ||
+                  sessionCronsByNativeThread.has(nativeThreadId)) &&
+                !heldTurnNotificationsByNativeThread.has(nativeThreadId) &&
+                !(yield* liveProcessRunsBackgroundWork(existing)))) &&
             (existing.selection.queryIdentity === compiledSelection.queryIdentity ||
               (canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&
                 (existing.selection.apiModelId === compiledSelection.apiModelId ||

@@ -11465,42 +11465,42 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  const startCronTurn = Effect.fnUntraced(function* (h: ClaudeHarness) {
+    yield* h.startTurn("Run this at 00:13.");
+    const cron: SessionCronSummary = {
+      id: "35f28405",
+      schedule: "13 0 * * *",
+      recurring: false,
+      prompt: "Start the overnight task.",
+    };
+    yield* Effect.forEach(
+      (h.claude.latestOptions()?.hooks?.Stop ?? []).flatMap((m) => m.hooks),
+      (hook) =>
+        Effect.promise((signal) =>
+          hook(
+            {
+              hook_event_name: "Stop",
+              session_id: NATIVE_SESSION,
+              transcript_path: "/tmp/transcript.jsonl",
+              cwd: "/tmp",
+              stop_hook_active: false,
+              session_crons: [cron],
+            },
+            undefined,
+            { signal },
+          ),
+        ),
+      { concurrency: "unbounded", discard: true },
+    );
+    yield* h.finishTurn("Scheduled.");
+  });
+
   it.effect.each(["cron", "wakeup"] as const)(
     "refuses process replacement with only a pending %s",
     (timer) =>
       Effect.gen(function* () {
         const h = yield* makeClaudeHarness();
-        if (timer === "wakeup") {
-          yield* startScheduleWakeupTurn(h);
-        } else {
-          yield* h.startTurn("Run this at 00:13.");
-          const cron: SessionCronSummary = {
-            id: "35f28405",
-            schedule: "13 0 * * *",
-            recurring: false,
-            prompt: "Start the overnight task.",
-          };
-          yield* Effect.forEach(
-            (h.claude.latestOptions()?.hooks?.Stop ?? []).flatMap((m) => m.hooks),
-            (hook) =>
-              Effect.promise((signal) =>
-                hook(
-                  {
-                    hook_event_name: "Stop",
-                    session_id: NATIVE_SESSION,
-                    transcript_path: "/tmp/transcript.jsonl",
-                    cwd: "/tmp",
-                    stop_hook_active: false,
-                    session_crons: [cron],
-                  },
-                  undefined,
-                  { signal },
-                ),
-              ),
-            { concurrency: "unbounded", discard: true },
-          );
-          yield* h.finishTurn("Scheduled.");
-        }
+        yield* timer === "wakeup" ? startScheduleWakeupTurn(h) : startCronTurn(h);
         const before = h.publishedRoster();
         assert.isNotEmpty(before);
         assert.isTrue(
@@ -11525,6 +11525,109 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         assert.isTrue(yield* h.hasPendingBackgroundWork);
         assert.deepEqual(h.publishedRoster(), before);
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    "cron",
+    "wakeup",
+    "no job",
+    "exited",
+    "model change",
+    "folder change",
+    "permission change",
+    "workspace change",
+    "command",
+    "wakeup and command",
+    "ordinary message",
+  ] as const)("handles Resume after a usage limit with %s", (scenario) =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const scheduled = scenario !== "no job" && scenario !== "exited" && scenario !== "command";
+      const command = scenario === "command" || scenario === "wakeup and command";
+      if (scenario === "cron") {
+        yield* startCronTurn(h);
+      } else if (scheduled) {
+        yield* startScheduleWakeupTurn(h);
+      } else {
+        yield* h.startTurn("Hello.");
+        yield* h.finishTurn();
+      }
+      yield* h.startTurn("Now a normal message.", { providerTurnOrdinal: 2 });
+      yield* h.claude.emitAll([
+        ...(command ? [wakeTaskStarted] : []),
+        F.rateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt: 1791991200 }),
+        F.result({
+          result: "API Error: 429 Limit.",
+          isError: true,
+          apiErrorStatus: 429,
+          terminalReason: "api_error",
+        }),
+      ]);
+      const limited = yield* h.awaitTerminal(2);
+      assert.equal(limited.status, "failed");
+      if (limited.status === "failed") assert.equal(limited.failure.class, "usage_limit");
+      assert.equal(h.claude.closeCount(), 0);
+      if (scenario === "exited") {
+        const beforeExit = h.harness.eventsOf("provider_session.updated").length;
+        yield* h.claude.endProcess(0);
+        yield* h.harness.awaitMatchingEvent(
+          () =>
+            h.harness.eventsOf("provider_session.updated").length > beforeExit &&
+            h.runtime.providerSession.startupPhase === "launch",
+        );
+      }
+
+      const before = h.publishedRoster();
+      if (scheduled || command) assert.isNotEmpty(before);
+      const input = yield* h.buildTurnInput("Go on.", {
+        providerTurnOrdinal: 3,
+        providerThread: h.lastProviderThread(),
+        ...(scenario === "model change"
+          ? { modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION }
+          : {}),
+        ...(scenario === "workspace change"
+          ? {
+              runtimePolicy: {
+                workspace: {
+                  folders: [{ name: "foo", path: "/workspace/vendor/foo", isGitRepository: true }],
+                  extraRoots: [],
+                },
+              },
+            }
+          : {}),
+        ...(scenario === "folder change" ? { runtimePolicy: { cwd: "/different" } } : {}),
+        ...(scenario === "permission change"
+          ? { runtimePolicy: { runtimeMode: "approval-required" as const } }
+          : {}),
+      });
+      const resume = scenario !== "ordinary message";
+      const start = h.runtime.startTurn(resume ? { ...input, resume: true } : input);
+      if (command || scenario.endsWith("change")) {
+        const cause = yield* start.pipe(Effect.flip);
+        assert.equal(
+          makeProviderFailure({ cause, class: "provider_error" }).code,
+          "background_work_running",
+        );
+      } else {
+        yield* start;
+        const offered = h.claude.offers().at(-1)?.message.content;
+        if (resume) {
+          assert.deepEqual(offered, [{ type: "text", text: "Continue from where you left off." }]);
+        } else {
+          assert.equal(offered, "Ultrathink:\nGo on.");
+        }
+        assert.equal((yield* h.finishTurn("Continued.")).status, "completed");
+      }
+      if (scheduled || command) {
+        assert.equal(h.claude.processCount(), 1);
+        assert.equal(h.claude.closeCount(), 0);
+        assert.deepEqual(h.publishedRoster(), before);
+        assert.isTrue(yield* h.hasPendingBackgroundWork);
+      } else {
+        assert.equal(h.claude.processCount(), 2);
+        assert.equal(h.claude.latestOptions()?.resume, NATIVE_SESSION);
+      }
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect(
