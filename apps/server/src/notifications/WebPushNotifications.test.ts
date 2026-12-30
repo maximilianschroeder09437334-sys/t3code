@@ -1277,6 +1277,148 @@ it.effect("a read question stays quiet even in the waiting phase and on its wait
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
+it.effect.each(["survey", "guest"] as const)(
+  "keeps the same %s quiet across two report replies",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const { thread } = test;
+      yield* Effect.gen(function* () {
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        yield* service.publishThread(threadId);
+        const publish = Effect.fnUntraced(function* (run: number, done: boolean, id: string) {
+          thread.latestRunId = RunId.make(`run-${run}`);
+          thread.status = done ? "completed" : "running";
+          thread.activityRunStatus = done ? null : "running";
+          thread.latestRunCompletedAt = done ? DateTime.makeUnsafe(run * 100) : null;
+          thread.pendingRuntimeRequest =
+            kind === "survey"
+              ? { id, kind: "user_input", createdAt: DateTime.makeUnsafe(50) }
+              : null;
+          const guests =
+            kind === "guest"
+              ? [{ id, text: "Guest asks", submittedAt: "1970-01-01T00:00:00.050Z" }]
+              : [];
+          const home = deriveHomeShellFields({
+            reportTexts: done ? [`**Next steps in order**\n1. Maxi: Review picture ${run}`] : [],
+            reportRunId: thread.latestRunId,
+            reportCompletedAt: thread.latestRunCompletedAt,
+            pendingRuntimeRequest: thread.pendingRuntimeRequest as never,
+            pendingRequestIds: kind === "survey" ? [id] : [],
+            pendingRequestAskText: "Which colour?",
+            pendingGuests: guests,
+            pendingGuestMessageCount: guests.length,
+            hasActivityRun: !done,
+            blockedOnThreadWait: false,
+            pendingBackgroundTasks: [],
+            handedOff: false,
+          });
+          Object.assign(thread, home);
+          yield* service.publishThread(threadId);
+          yield* service.deliverDue();
+        });
+        yield* publish(1, false, "first");
+        expect(test.sent).toHaveLength(1);
+        const waiting = kind === "survey" ? "first:waiting" : "first";
+        yield* publish(2, false, waiting);
+        expect(test.sent).toHaveLength(1);
+        for (const run of [2, 3]) {
+          yield* publish(run, true, waiting);
+          expect(test.sent.at(-1)).toContain(`Review picture ${run}`);
+          yield* publish(run + 1, false, waiting);
+          expect(test.sent).toHaveLength(run);
+        }
+        yield* publish(4, false, "second");
+        expect(test.sent).toHaveLength(4);
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect.each(["snoozed", "legacy"] as const)(
+  "restores a %s report after the covering ask is answered",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* Migration;
+      yield* HomeAutoWaitsMigration;
+      const test = fixture();
+      const { thread } = test;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const service = yield* Notifications.WebPushNotifications;
+        yield* service.prepare();
+        yield* service.subscribe(sessionId, subscription);
+        const publish = Effect.gen(function* () {
+          yield* service.publishThread(threadId);
+          yield* service.deliverDue();
+        });
+        yield* publish;
+        const report = {
+          status: "completed",
+          activityRunStatus: null,
+          latestRunCompletedAt: DateTime.makeUnsafe(100),
+          homeAskText: "Review the picture",
+          homeAskKey: "push-run:picture",
+          homeNeedsYou: true,
+          pendingRuntimeRequest: null,
+          homeOtherAskKeys: [],
+        };
+        Object.assign(thread, report);
+        if (kind === "snoozed") {
+          thread.snoozedAt = DateTime.makeUnsafe(1);
+          thread.snoozedUntil = DateTime.makeUnsafe(60_000);
+          yield* publish;
+          expect(test.sent).toHaveLength(0);
+          thread.snoozedUntil = null;
+          thread.homeAskKey = "guest-g1:abc";
+          thread.homeAskText = "Guest asks";
+          Object.assign(thread, { homeOtherAskKeys: [report.homeAskKey] });
+          yield* publish;
+          expect(test.sent).toHaveLength(1);
+        } else {
+          yield* publish;
+          showRequest(test, "later", "user_input");
+          yield* publish;
+          expect(test.sent).toHaveLength(2);
+          const oldKey = `needs-request:${threadId}:${NodeCrypto.createHash("sha256").update("later").digest("base64url")}`;
+          const oldReport = `push-run:needs:${threadId}:push-run:general`;
+          yield* sql`UPDATE web_push_thread_state SET identity = ${oldKey} WHERE thread_id = ${threadId}`;
+          yield* sql`UPDATE web_push_deliveries SET id = 'old-' || id, event_key = CASE WHEN event_key LIKE 'needs-request%' THEN ${oldKey} ELSE ${oldReport} END`;
+        }
+        Object.assign(thread, report);
+        yield* publish;
+        expect(test.sent).toHaveLength(2);
+        expect(test.sent.filter((payload) => payload.includes("Review the picture"))).toHaveLength(
+          1,
+        );
+      }).pipe(Effect.provide(test.layer));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("delivers a queued question once when its covered report metadata changes", () =>
+  Effect.gen(function* () {
+    yield* Migration;
+    yield* HomeAutoWaitsMigration;
+    const test = fixture();
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* Notifications.WebPushNotifications;
+      yield* service.prepare();
+      yield* service.subscribe(sessionId, subscription);
+      yield* service.publishThread(threadId);
+      showRequest(test, "first", "user_input");
+      yield* service.publishThread(threadId);
+      yield* sql`UPDATE web_push_deliveries SET event_key = event_key || ':report:previous'`;
+      yield* service.deliverDue();
+      yield* service.deliverDue();
+      expect(test.sent).toHaveLength(1);
+    }).pipe(Effect.provide(test.layer));
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 it.effect("upgrading a request key still delivers its queued push exactly once", () =>
   Effect.gen(function* () {
     yield* Migration;

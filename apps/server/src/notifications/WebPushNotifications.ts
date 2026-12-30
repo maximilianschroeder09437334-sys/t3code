@@ -577,15 +577,18 @@ const make = Effect.gen(function* () {
           ? undefined
           : /:general:report:([A-Za-z0-9_-]+)$/u.exec(prior)?.[1];
     const report = digest(shell?.homeAskKey ?? legacyNeeds);
-    const behindOverlay = covered ?? (coveredKey ? digest(coveredKey) : "");
-    const needsIdentity =
+    // A guest may arrive first after snooze, before the report has ever alerted.
+    const behindOverlay = covered ?? (requestId !== null && coveredKey ? digest(coveredKey) : "");
+    const askKey =
       requestId !== null
-        ? `${requestPrefix}${digest(requestId)}:report:${behindOverlay}`
+        ? requestPrefix + digest(requestId)
         : guestKey !== null
-          ? `${guestPrefix}${digest(guestKey)}:report:${behindOverlay}`
-          : `${legacyNeeds}:general:report:${report}`;
+          ? guestPrefix + digest(guestKey)
+          : null;
     const identity = homeNeedsYou
-      ? needsIdentity
+      ? askKey !== null
+        ? `${askKey}:report:${behindOverlay}`
+        : `${legacyNeeds}:general:report:${report}`
       : homeEvent !== null
         ? `${thread.latestRunId}:${homeEvent.key}`
         : state === null || (quiet && shellNeedsYou && state.phase.startsWith("waiting_"))
@@ -593,8 +596,7 @@ const make = Effect.gen(function* () {
           : `${thread.latestRunId}:${state.phase}:${thread.agentPing?.id ?? ""}:${state.phase.startsWith("waiting_") ? (thread.pendingRuntimeRequest?.id ?? "") : thread.latestRunCompletedAt == null ? "" : DateTime.formatIso(thread.latestRunCompletedAt)}`;
     if (prior === identity) return;
     // The fingerprint is metadata. Upgrading a stored key must not resend the same ask.
-    const sameRequest = requestId !== null && prior === requestPrefix + digest(requestId);
-    const sameGuest = guestKey !== null && prior === guestPrefix + digest(guestKey);
+    const sameAsk = askKey !== null && prior === askKey;
     const sameLegacyReport =
       requestId === null && guestKey === null && prior === legacyNeeds + ":general";
 
@@ -602,7 +604,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* sql`INSERT INTO web_push_thread_state (thread_id, identity, phase, updated_at) VALUES (${threadId}, ${identity}, ${state?.phase ?? null}, ${now}) ON CONFLICT(thread_id) DO UPDATE SET identity = excluded.identity, phase = excluded.phase, updated_at = excluded.updated_at`;
         if ((previous.length === 0 && newGuestMessageId === undefined) || identity === null) return;
-        if (homeNeedsYou && (sameRequest || sameGuest || sameLegacyReport)) return;
+        if (homeNeedsYou && (sameAsk || sameLegacyReport)) return;
         // Adopt pre-upgrade open asks quietly. Returning to the report under a request
         // is not another question either.
         if (
@@ -641,9 +643,16 @@ const make = Effect.gen(function* () {
           if (localReport && subscription.android === 1) continue;
           if (completion && subscription.notify_completion === 0) continue;
           if (state !== null && Date.parse(state.updatedAt) < subscription.created_at) continue;
+          // Old asks had no fingerprint. Only a delivery for this run proves prior notice.
+          if (homeNeedsYou && askKey === null && overlay && covered === undefined) {
+            const announced = yield* sql`SELECT 1 FROM web_push_deliveries
+              WHERE subscription_id = ${subscription.id} AND event_key = ${legacyNeeds + ":general"}
+                AND status IN ('accepted', 'pending') LIMIT 1`;
+            if (announced.length > 0) continue;
+          }
           yield* queue(
             subscription.id,
-            identity,
+            homeNeedsYou && askKey !== null ? askKey : identity,
             {
               ...(completion ? { completion: true } : {}),
               title: homeNeedsYou ? thread.title : (state?.headline ?? thread.title),
@@ -721,14 +730,16 @@ const make = Effect.gen(function* () {
           const state = yield* sql<{
             readonly identity: string | null;
           }>`SELECT identity FROM web_push_thread_state WHERE thread_id = ${row.thread_id}`;
-          // An outstanding pre-upgrade delivery keeps its original event key.
           const current = state[0]?.identity;
-          const upgraded =
-            (row.event_key.startsWith(`needs-request:${row.thread_id}:`) ||
-              row.event_key.startsWith(`needs-guest:${row.thread_id}:`) ||
-              row.event_key.endsWith(":general")) &&
-            current?.replace(/:report:[A-Za-z0-9_-]*$/u, "") === row.event_key;
-          if (current !== row.event_key && !upgraded) {
+          // Queued asks can predate the split between delivery key and report metadata.
+          const ask =
+            row.event_key.startsWith(`needs-request:${row.thread_id}:`) ||
+            row.event_key.startsWith(`needs-guest:${row.thread_id}:`);
+          const sameAsk =
+            (ask || row.event_key.endsWith(":general")) &&
+            current?.replace(/:report:[A-Za-z0-9_-]*$/u, "") ===
+              row.event_key.replace(/:report:[A-Za-z0-9_-]*$/u, "");
+          if (current !== row.event_key && !sameAsk) {
             yield* sql`UPDATE web_push_deliveries SET status = 'obsolete' WHERE id = ${row.id}`;
             continue;
           }
