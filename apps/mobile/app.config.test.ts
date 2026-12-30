@@ -129,7 +129,7 @@ it("pins the Maxi Android build without touching iOS", async () => {
   expect(config.version).toBe("2.2.10");
   expect(config.android).toMatchObject({
     package: "com.maximilian.t3code.mobile",
-    versionCode: 41,
+    versionCode: 42,
   });
   expect(config.ios?.bundleIdentifier).toBe("com.t3tools.t3code");
   expect(config.ios?.buildNumber).toBeUndefined();
