@@ -234,6 +234,107 @@ function makeControlSession(
   };
 }
 
+const controlSessions = (controlSession: ProviderAdapter.ProviderAdapterSessionRuntime) =>
+  Layer.succeed(
+    ProviderSessionManager.ProviderSessionManagerV2,
+    ProviderSessionManager.ProviderSessionManagerV2.of({
+      observeHandoffSession: () => Effect.succeedNone,
+      shutdown: Effect.void,
+      checkCompatible: () => Effect.void,
+      open: () => Effect.die("Unexpected open in ProjectionControlReads"),
+      get: () => Effect.succeedSome(controlSession),
+      isLive: () => Effect.succeed(true),
+      close: () => Effect.void,
+      closeInstance: () => Effect.void,
+      release: () => Effect.void,
+      detach: () => Effect.void,
+      otherWorkingThreads: () => Effect.succeed([]),
+      releaseUnlessBusy: () => Effect.succeed(true),
+      forgetLoadedProviderThread: () => Effect.void,
+      holdForTurnStart: (_input, effect) => effect,
+      subscribePromptSuggestion: () => Stream.empty,
+    }),
+  );
+
+it.effect("a retained Claude session takes the saved model after the turn ends", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const writes: string[] = [];
+    const session: ProviderAdapter.ProviderAdapterSessionRuntime = {
+      ...makeControlSession(now, []),
+      driver: claude,
+      providerSession: makeProviderSession(providerSessionId, now, {
+        driver: claude,
+        providerInstanceId,
+        status: "ready",
+      }),
+      applyModelSelection: (input) =>
+        Effect.sync(() => {
+          writes.push(input.modelSelection.model);
+        }),
+    };
+    for (const event of fixtureEvents(now)) {
+      if (event.type === "thread.created") {
+        yield* store.apply({
+          ...event,
+          payload: { ...event.payload, modelSelection: { ...modelSelection, model: "saved" } },
+        });
+      }
+      if (event.type === "provider-thread.updated") {
+        yield* store.apply({
+          ...event,
+          payload: { ...event.payload, driver: claude },
+        });
+      }
+    }
+    yield* store.apply({
+      id: EventId.make("control:attached"),
+      type: "provider-session.attached",
+      threadId,
+      driver: claude,
+      providerInstanceId,
+      occurredAt: now,
+      payload: session.providerSession,
+    });
+    const target = { threadId, providerThreadId, providerSessionId, modelSelection };
+    yield* Effect.gen(function* () {
+      const control = yield* ProviderTurnControlService.ProviderTurnControlServiceV2;
+      yield* control.applyModelSelection({
+        ...target,
+        providerSessionId: ProviderSessionId.make("session:replaced"),
+      });
+      assert.deepEqual(writes, []);
+      yield* control.applyModelSelection(target);
+      assert.deepEqual(writes, ["saved"]);
+      yield* store.apply({
+        id: EventId.make("control:detached"),
+        type: "provider-session.detached",
+        threadId,
+        driver: claude,
+        providerInstanceId,
+        occurredAt: now,
+        payload: { providerSessionId, detachedAt: now },
+      });
+      yield* control.applyModelSelection(target);
+      assert.deepEqual(writes, ["saved"]);
+    }).pipe(
+      Effect.provide(
+        ProviderTurnControlService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              controlSessions(session),
+              McpAppModelContext.layerEmpty,
+              SteerEnvelopes.layer,
+            ),
+          ),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
+);
+
 it.effect("finds the active root turn without an attempt reverse link", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -354,26 +455,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
 
     const calls: string[] = [];
     const controlSession = makeControlSession(now, calls);
-    const layerSessions = Layer.succeed(
-      ProviderSessionManager.ProviderSessionManagerV2,
-      ProviderSessionManager.ProviderSessionManagerV2.of({
-        observeHandoffSession: () => Effect.succeedNone,
-        shutdown: Effect.void,
-        checkCompatible: () => Effect.void,
-        open: () => Effect.die("Unexpected open in ProjectionControlReads"),
-        get: () => Effect.succeedSome(controlSession),
-        isLive: () => Effect.succeed(true),
-        close: () => Effect.void,
-        closeInstance: () => Effect.void,
-        release: () => Effect.void,
-        detach: () => Effect.void,
-        otherWorkingThreads: () => Effect.succeed([]),
-        releaseUnlessBusy: () => Effect.succeed(true),
-        forgetLoadedProviderThread: () => Effect.void,
-        holdForTurnStart: (_input, effect) => effect,
-        subscribePromptSuggestion: () => Stream.empty,
-      }),
-    );
+    const layerSessions = controlSessions(controlSession);
     // Each pull is announced, so a second pull proves Stop evaluated the first event and kept waiting.
     const pulls = yield* Queue.unbounded<void>();
     const layerEvents = Layer.succeed(

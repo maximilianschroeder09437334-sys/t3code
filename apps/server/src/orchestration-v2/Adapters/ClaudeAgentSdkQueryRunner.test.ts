@@ -5,6 +5,7 @@ import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -23,7 +24,10 @@ import * as TestClock from "effect/testing/TestClock";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEventLoggers";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import {
+  makeProviderFailure,
+  providerProcessExitGuidance,
+} from "@t3tools/provider-core/server/failure";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -40,6 +44,7 @@ import {
   makeClaudeDescendantPoll,
   makeLayerQueryRunner,
   selectMarkedMacOsDescendants,
+  claudeStartupStderr,
   spawnClaudeProcessGroup,
 } from "./ClaudeAdapter.ts";
 
@@ -559,6 +564,38 @@ const openFakeCli = (cli: string) =>
       },
     });
   });
+
+it("drains split Windows diagnostics after process exit and forwards both chunks", async () => {
+  const stream = new NodeStream.PassThrough();
+  const stderr = claudeStartupStderr(() => false);
+  const chunks: string[] = [];
+  const closed = stderr.observeWindows(stream, (chunk) => chunks.push(chunk));
+  stream.write("synthetic path EP");
+  // The process has exited but its last output is still arriving.
+  stream.end("ERM");
+  await closed;
+  assert.equal(chunks.join(""), "synthetic path EPERM");
+  const guidance = providerProcessExitGuidance(stderr.tail, undefined, "win32");
+  assert.include(guidance, "EPERM");
+  assert.notInclude(guidance, "synthetic path");
+  assert.notInclude(guidance, "macOS");
+  assert.notInclude(
+    providerProcessExitGuidance("synthetic path", undefined, "win32"),
+    "server logs",
+  );
+  assert.equal(providerProcessExitGuidance("", "Protocol error", "win32"), "Protocol error");
+});
+
+it("recognizes a missing Windows conversation across the last two chunks", async () => {
+  const stream = new NodeStream.PassThrough();
+  const stderr = claudeStartupStderr(() => false);
+  const closed = stderr.observeWindows(stream);
+  stream.write("Could not read local transcript\nNo conversation found with ");
+  assert.isFalse(stderr.missing);
+  stream.end("session ID: synthetic");
+  await closed;
+  assert.isTrue(stderr.missing);
+});
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI process", () => {
   const scopes = HostProcess.Platform.defaultValue() === "linux" ? [false, true] : [false];
