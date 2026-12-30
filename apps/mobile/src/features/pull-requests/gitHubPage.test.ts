@@ -9,6 +9,7 @@ import { expect, it } from "vite-plus/test";
 import {
   GITHUB_ROOT,
   gitHubLinesThatFit,
+  gitHubOpenPatches,
   gitHubPathParts,
   gitHubProjectActions,
   gitHubProjectsLabel,
@@ -114,4 +115,12 @@ it("counts long code as the lines it wraps into and never cuts inside a line", (
   expect(gitHubLinesThatFit(["a", wide, "b"], 3)).toBe(1);
   // One endless line, as in a minified file.
   expect(gitHubLinesThatFit(["x".repeat(100_000)], 120)).toBe(0);
+});
+
+it("opens the only file of a commit and leaves several folded", () => {
+  const file = (name: string) => ({ name, patch: "+one\n-two" });
+  expect([...gitHubOpenPatches([file("a.ts")])]).toEqual([["a.ts", 2]]);
+  expect(gitHubOpenPatches([file("a.ts"), file("b.ts")]).size).toBe(0);
+  expect(gitHubOpenPatches([{ name: "logo.png" }]).size).toBe(0);
+  expect(gitHubOpenPatches([]).size).toBe(0);
 });

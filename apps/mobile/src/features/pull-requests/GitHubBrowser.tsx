@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/state/source-control";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
-import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -34,6 +34,7 @@ import {
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import {
   GITHUB_ROOT,
+  gitHubOpenPatches,
   gitHubProjectActions,
   gitHubProjectsLabel,
   gitHubRepositorySteps,
@@ -42,6 +43,7 @@ import {
   gitHubStepsUp,
   toggleGitHubPatch,
   type GitHubOpenPatches,
+  type GitHubPatchHeights,
   type GitHubSteps,
 } from "./gitHubPage";
 import { GitHubPath } from "./GitHubPath";
@@ -67,6 +69,13 @@ function RepositoryList({
   const current = steps.at(-1)!;
   const { input } = current;
   const { view } = input;
+  // Going back to a page finds it as it was left: its files unfolded, at the same height.
+  const place = JSON.stringify(input);
+  const [openPatches, setOpenPatches] = useState<ReadonlyMap<string, GitHubOpenPatches>>(new Map());
+  const scrolled = useRef(new Map<string, number>());
+  const [offsets, setOffsets] = useState<ReadonlyMap<string, number>>(new Map());
+  const drawn = useRef(new Map<string, number>());
+  const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map());
   const atom = sourceControlEnvironment.gitHubBrowse({ environmentId, input });
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
@@ -76,6 +85,8 @@ function RepositoryList({
   const bottom = Math.max(safeBottom, workspace.bottomClearance);
   function go(path: GitHubSteps) {
     workspace.cancelSearch("pullRequests");
+    setOffsets(new Map(scrolled.current));
+    setHeights(new Map(drawn.current));
     setSteps(path);
   }
   const up = gitHubStepsUp(steps);
@@ -196,12 +207,16 @@ function RepositoryList({
       </View>
     );
   }
+  const offset = offsets.get(place) ?? (Platform.OS === "ios" ? -top : 0);
+  const open = openPatches.get(place) ?? gitHubOpenPatches(listed);
   return (
     <NativeScrollView
-      key={JSON.stringify(input)}
+      key={place}
       contentInsetAdjustmentBehavior="never"
       contentInset={Platform.OS === "ios" ? { top } : undefined}
-      contentOffset={Platform.OS === "ios" ? { x: 0, y: -top } : undefined}
+      contentOffset={{ x: 0, y: offset }}
+      onScroll={({ nativeEvent }) => scrolled.current.set(place, nativeEvent.contentOffset.y)}
+      scrollEventThrottle={16}
       contentContainerStyle={{ paddingBottom: bottom }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
@@ -227,7 +242,20 @@ function RepositoryList({
           </Text>
         ) : null}
         {view === "changes" && data ? (
-          <ChangedFiles listed={listed} rows={rows} openerOf={openerOf} />
+          <ChangedFiles
+            rows={rows}
+            open={open}
+            heights={{
+              known: heights,
+              onMeasure: (key, height) => drawn.current.set(key, height),
+            }}
+            onToggle={(file, patch) =>
+              setOpenPatches((all) =>
+                new Map(all).set(place, toggleGitHubPatch(all.get(place) ?? open, file, patch)),
+              )
+            }
+            openerOf={openerOf}
+          />
         ) : (
           rows.map((row, index) => (
             <Fragment key={`${row.kind}:${row.name}:${row.sha}`}>
@@ -267,28 +295,26 @@ function RepositoryList({
 
 /** The files of a commit. They share the room for open patches, so many large ones stay safe. */
 function ChangedFiles({
-  listed,
   rows,
+  open,
+  heights,
+  onToggle,
   openerOf,
 }: {
-  listed: readonly Row[];
   rows: readonly Row[];
+  open: GitHubOpenPatches;
+  heights: GitHubPatchHeights;
+  onToggle: (file: string, patch: string) => void;
   openerOf: (row: Row) => (() => void) | undefined;
 }) {
-  // The only file of a commit starts open.
-  const [open, setOpen] = useState<GitHubOpenPatches>(() => {
-    const [only, second] = listed;
-    return only?.patch && !second
-      ? toggleGitHubPatch(new Map(), only.name, only.patch)
-      : new Map<string, number>();
-  });
   return rows.map((row, index) => (
     <Fragment key={`${row.kind}:${row.name}:${row.sha}`}>
       {index > 0 ? <RowLine /> : null}
       <GitHubChangedFileRow
         row={row}
         lines={open.get(row.name)}
-        onToggle={(patch) => setOpen((current) => toggleGitHubPatch(current, row.name, patch))}
+        heights={heights}
+        onToggle={(patch) => onToggle(row.name, patch)}
         onOpen={openerOf(row)}
       />
     </Fragment>
