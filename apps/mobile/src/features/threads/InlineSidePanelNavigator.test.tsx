@@ -1,4 +1,4 @@
-import { act, useState, type ReactNode, type Ref } from "react";
+import { act, createContext, use, useState, type ReactNode, type Ref } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import {
@@ -610,6 +610,8 @@ const panelPages = {
   },
 };
 
+const PanelSurfaceContext = createContext<ReactNode>(null);
+
 // The thread header: it sits below the thread screen and owns Back while its panel is open.
 function Header() {
   const [open, setOpen] = useState(false);
@@ -625,6 +627,7 @@ function Header() {
       threadId="one"
     >
       <output data-panel />
+      {use(PanelSurfaceContext)}
     </InlineSidePanelNavigator>
   );
 }
@@ -636,17 +639,19 @@ function EmptyPage() {
   return null;
 }
 
-function mountPanelOverThread() {
+function mountPanelOverThread(surface: ReactNode = null) {
   const screen = mount(
-    <InlineRouteScreens value={panelPages}>
-      <NavigationContainer ref={root}>
-        <Stack.Navigator>
-          <Stack.Screen name="Home" component={EmptyPage} />
-          <Stack.Screen name="Thread" component={Thread} />
-          <Stack.Screen name="Terminal" component={EmptyPage} />
-        </Stack.Navigator>
-      </NavigationContainer>
-    </InlineRouteScreens>,
+    <PanelSurfaceContext value={surface}>
+      <InlineRouteScreens value={panelPages}>
+        <NavigationContainer ref={root}>
+          <Stack.Navigator>
+            <Stack.Screen name="Home" component={EmptyPage} />
+            <Stack.Screen name="Thread" component={Thread} />
+            <Stack.Screen name="Terminal" component={EmptyPage} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </InlineRouteScreens>
+    </PanelSurfaceContext>,
   );
   act(() => root.dispatch(StackActions.push("Thread")));
   const { container } = screen;
@@ -717,3 +722,49 @@ for (const name of ["PlainPage", "BackPage"]) {
     }
   });
 }
+
+// A side chat or agent tab draws a whole thread page in the panel, in a tree of its own. It is
+// picked in the open panel, so its Back listener is newer than the header's.
+function SideChatTab() {
+  const [picked, setPicked] = useState(false);
+  if (!picked) return <button onClick={() => setPicked(true)}>pick side chat</button>;
+  return (
+    <ThreadPreviewRoute environmentId="local" threadId="side-chat">
+      {() => <panelPages.BackPage.screen />}
+    </ThreadPreviewRoute>
+  );
+}
+
+itOnAndroid("closes the panel on Back while it shows a side chat", () => {
+  const { container, panelOpen, close } = mountPanelOverThread(<SideChatTab />);
+  try {
+    press(container, "pick side chat");
+    cover();
+    pressBack();
+    expect([page(), panelOpen()]).toEqual(["Thread", true]);
+    pressBack();
+    expect([page(), panelOpen()]).toEqual(["Thread", false]);
+    pressBack();
+    expect(page()).toBe("Home");
+  } finally {
+    close();
+  }
+});
+
+itOnAndroid("closes a page over the side chat before anything open in the side chat", () => {
+  const { container, panelOpen, close } = mountPanelOverThread(<SideChatTab />);
+  const layer = () => container.querySelector('[data-page="back"]')?.getAttribute("data-layer");
+  try {
+    press(container, "pick side chat");
+    press(container, "open layer");
+    openPanelPage("PlainPage");
+    pressBack();
+    expect([container.querySelector('[data-page="plain"]'), layer()]).toEqual([null, "true"]);
+    pressBack();
+    expect([panelOpen(), layer()]).toEqual([true, "false"]);
+    pressBack();
+    expect([page(), panelOpen()]).toEqual(["Thread", false]);
+  } finally {
+    close();
+  }
+});

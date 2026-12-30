@@ -11,6 +11,12 @@ import { NativeWorkspaceTabActivityContext } from "../native/v5-workspace-contex
  */
 export const HostScreenFocusedContext = createContext(true);
 
+/** The value for a tree hosted here. Trees can nest, so every host above counts too. */
+export function useHostScreenFocused() {
+  const focused = useIsFocused();
+  return use(HostScreenFocusedContext) && focused;
+}
+
 /**
  * Android hardware back while `active` and the owning screen is focused.
  * Keyed on `active` alone: BackHandler calls the newest listener first, so the order must stay the

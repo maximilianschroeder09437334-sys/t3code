@@ -1,7 +1,10 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { use, useEffect, useEffectEvent } from "react";
 import { BackHandler, Keyboard, Platform } from "react-native";
-import { returnToAndroidWorkspaceList } from "../../../lib/android-workspace-navigation";
+import {
+  canReturnToAndroidWorkspaceList,
+  returnToAndroidWorkspaceList,
+} from "../../../lib/android-workspace-navigation";
 import { HostScreenFocusedContext } from "../../../lib/backHandler";
 
 export function useWorkspaceBackNavigation() {
@@ -24,8 +27,12 @@ export function useAndroidWorkspaceBack() {
   const hostFocused = use(HostScreenFocusedContext);
   const handleBack = useEffectEvent(() => {
     if (!hostFocused || !navigation.isFocused()) return false;
-    if (Keyboard.isVisible()) Keyboard.dismiss();
-    else goBack();
+    if (Keyboard.isVisible()) {
+      Keyboard.dismiss();
+      return true;
+    }
+    if (!canReturnToAndroidWorkspaceList(navigation)) return false;
+    goBack();
     return true;
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to BackHandler for the page's lifetime

@@ -5,7 +5,6 @@ import {
   type ParamListBase,
   type RootNavigator,
   type StaticParamList,
-  useIsFocused,
   useNavigation,
 } from "@react-navigation/native";
 import {
@@ -22,7 +21,7 @@ import {
 } from "react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
-import { HostScreenFocusedContext } from "../../lib/backHandler";
+import { HostScreenFocusedContext, useHostScreenFocused } from "../../lib/backHandler";
 import { useMobileNavigationTheme } from "../../lib/useMobileNavigationTheme";
 
 type ThreadRef = { readonly environmentId: string; readonly threadId: string };
@@ -52,7 +51,7 @@ export function InlineSidePanelNavigator(props: {
   readonly navigationRef?: Ref<InlineSidePanelNavigation>;
 }) {
   const theme = useMobileNavigationTheme();
-  const hostFocused = useIsFocused();
+  const hostFocused = useHostScreenFocused();
   const screens = use(InlineRouteScreens);
   if (!screens) throw new Error("Missing inline route screens");
   return (

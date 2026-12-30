@@ -212,13 +212,18 @@ function RepositoryList({
   }
   const offset = offsets.get(place) ?? (Platform.OS === "ios" ? -top : 0);
   const open = openPatches.get(place) ?? gitHubOpenPatches(listed);
+  // A page left long ago loads again. Its loading rows are too short for the kept place, so the
+  // list starts anew once the entries are there.
+  const reloading = data === null && offsets.has(place);
   return (
     <NativeScrollView
-      key={place}
+      key={reloading ? `${place}:loading` : place}
       contentInsetAdjustmentBehavior="never"
       contentInset={Platform.OS === "ios" ? { top } : undefined}
       contentOffset={{ x: 0, y: offset }}
-      onScroll={({ nativeEvent }) => scrolled.current.set(place, nativeEvent.contentOffset.y)}
+      onScroll={({ nativeEvent }) => {
+        if (data !== null) scrolled.current.set(place, nativeEvent.contentOffset.y);
+      }}
       scrollEventThrottle={16}
       contentContainerStyle={{ paddingBottom: bottom }}
       keyboardShouldPersistTaps="handled"
