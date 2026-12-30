@@ -1,7 +1,15 @@
-import { act, type ReactNode, type Ref } from "react";
+import { act, useState, type ReactNode, type Ref } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { useNavigation, useRoute, StackActions } from "@react-navigation/native";
+import {
+  createNavigationContainerRef,
+  NavigationContainer,
+  StackActions,
+  useNavigation,
+  useRoute,
+  type ParamListBase,
+} from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 interface PanelNavigation {
   canGoBack(): boolean;
@@ -33,7 +41,7 @@ vi.mock("@react-navigation/native", async () => {
   const routers = await import(
     /* @vite-ignore */ pathToFileURL(navigationRequire.resolve("@react-navigation/routers")).href
   );
-  const { createElement, useEffect, useImperativeHandle, useRef, useSyncExternalStore } =
+  const { createElement, use, useEffect, useImperativeHandle, useRef, useSyncExternalStore } =
     await import("react");
   // The native container's own Android Back listener, registered once when it mounts.
   function NavigationContainer({ ref, ...props }: { ref?: Ref<PanelNavigation | null> }) {
@@ -54,11 +62,16 @@ vi.mock("@react-navigation/native", async () => {
     ...core,
     ...routers,
     NavigationContainer,
-    useIsFocused: () => useSyncExternalStore(threadFocus.subscribe, () => threadFocus.value),
+    // Tests that mount the header without a navigator set its focus themselves.
+    useIsFocused: () => {
+      const standalone = useSyncExternalStore(threadFocus.subscribe, () => threadFocus.value);
+      return use(core.NavigationContext) ? core.useIsFocused() : standalone;
+    },
   };
 });
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
+  Keyboard: { isVisible: () => false, dismiss: () => {} },
   BackHandler: {
     addEventListener: (_: string, handler: () => boolean) => {
       backHandlers.add(handler);
@@ -184,7 +197,11 @@ vi.mock("../../native/useOpenPullRequest", () => ({
 }));
 import { ThreadPullRequestsSheet } from "./ThreadPullRequestsSheet";
 import { useThreadSelection } from "../../state/use-thread-selection";
-import { InlineRouteScreens, InlineSidePanelNavigator } from "./InlineSidePanelNavigator";
+import {
+  InlineRouteScreens,
+  InlineSidePanelNavigator,
+  type InlineSidePanelNavigation,
+} from "./InlineSidePanelNavigator";
 import { ThreadPreviewRoute } from "./thread-preview-route";
 import { ThreadScreenHost, ThreadScreenFallback, ThreadScreenOverlay } from "./ThreadScreenHost";
 
@@ -411,7 +428,8 @@ vi.mock("../home/useThreadListActions", () => ({ useThreadListActions: () => ({}
 vi.mock("./CustomSnoozeSheet", () => ({}));
 vi.mock("./use-thread-list-now", () => ({ useThreadListNow: () => "2026-01-01T00:00:00Z" }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
-vi.mock("../layout/workspace/useAndroidWorkspaceNavigation", () => ({
+vi.mock("../layout/workspace/useAndroidWorkspaceNavigation", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   useWorkspaceBackNavigation: () => vi.fn(),
 }));
 vi.mock("./ThreadGitControls", () => ({ useThreadGitMenuDefinition: () => null }));
@@ -420,6 +438,9 @@ vi.mock("./ThreadHeaderOptions", () => ({}));
 vi.mock("./useOpenLinkedThread", () => ({ useOpenLinkedThread: () => vi.fn() }));
 vi.mock("../pull-requests/pullRequestGlyphs", () => ({}));
 vi.mock("../home/open-home", () => ({ useOpenHome: () => vi.fn() }));
+import { useHardwareBack } from "../../lib/backHandler";
+import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
+import { goBackInSheet } from "./sheetBack";
 import { ThreadHeader } from "./ThreadHeader";
 import { mobileSidePanelStore } from "./mobileSidePanelStore";
 
@@ -560,3 +581,139 @@ itOnAndroid(
     }
   },
 );
+
+// The same panel inside a real stack, so the real focus events decide which Back listener is newest.
+const Stack = createNativeStackNavigator<ParamListBase>();
+const root = createNavigationContainerRef<ParamListBase>();
+let panel: InlineSidePanelNavigation | null = null;
+const panelPages = {
+  PlainPage: {
+    screen: function PlainPage() {
+      return <output data-page="plain" />;
+    },
+  },
+  BackPage: {
+    screen: function BackPage() {
+      useAndroidWorkspaceBack();
+      const [layer, setLayer] = useState(false);
+      useHardwareBack(layer, () => {
+        setLayer(false);
+        return true;
+      });
+      return (
+        <>
+          <output data-page="back" data-layer={layer} />
+          <button onClick={() => setLayer(true)}>open layer</button>
+        </>
+      );
+    },
+  },
+};
+
+// The thread header: it sits below the thread screen and owns Back while its panel is open.
+function Header() {
+  const [open, setOpen] = useState(false);
+  useHardwareBack(open, () => goBackInSheet(panel, () => setOpen(false)));
+  if (!open) return <button onClick={() => setOpen(true)}>open panel</button>;
+  return (
+    <InlineSidePanelNavigator
+      navigationRef={(ref) => {
+        panel = ref;
+      }}
+      identity="files"
+      environmentId="local"
+      threadId="one"
+    >
+      <output data-panel />
+    </InlineSidePanelNavigator>
+  );
+}
+function Thread() {
+  useAndroidWorkspaceBack();
+  return <Header />;
+}
+function EmptyPage() {
+  return null;
+}
+
+function mountPanelOverThread() {
+  const screen = mount(
+    <InlineRouteScreens value={panelPages}>
+      <NavigationContainer ref={root}>
+        <Stack.Navigator>
+          <Stack.Screen name="Home" component={EmptyPage} />
+          <Stack.Screen name="Thread" component={Thread} />
+          <Stack.Screen name="Terminal" component={EmptyPage} />
+        </Stack.Navigator>
+      </NavigationContainer>
+    </InlineRouteScreens>,
+  );
+  act(() => root.dispatch(StackActions.push("Thread")));
+  const { container } = screen;
+  press(container, "open panel");
+  return {
+    ...screen,
+    panelOpen: () => container.querySelector("[data-panel]") !== null,
+    panelPage: () => container.querySelector("[data-page]"),
+  };
+}
+
+const page = () => root.getCurrentRoute()?.name;
+const openPanelPage = (name: string) => act(() => panel!.dispatch(StackActions.push(name)));
+const cover = () => act(() => root.dispatch(StackActions.push("Terminal")));
+const pressBack = () => act(() => void [...backHandlers].toReversed().some((handler) => handler()));
+
+itOnAndroid("steps Back from the panel's page to the panel, the thread and Home", () => {
+  const { panelOpen, panelPage, close } = mountPanelOverThread();
+  try {
+    openPanelPage("PlainPage");
+    pressBack();
+    expect([page(), panelOpen(), panelPage()]).toEqual(["Thread", true, null]);
+    pressBack();
+    expect([page(), panelOpen()]).toEqual(["Thread", false]);
+    pressBack();
+    expect(page()).toBe("Home");
+  } finally {
+    close();
+  }
+});
+
+itOnAndroid("closes the open panel first after a covering page was closed", () => {
+  const { panelOpen, close } = mountPanelOverThread();
+  try {
+    cover();
+    act(() => root.goBack());
+    expect([page(), panelOpen()]).toEqual(["Thread", true]);
+    pressBack();
+    expect([page(), panelOpen()]).toEqual(["Thread", false]);
+    pressBack();
+    expect(page()).toBe("Home");
+  } finally {
+    close();
+  }
+});
+
+for (const name of ["PlainPage", "BackPage"]) {
+  itOnAndroid(`leaves a covered panel alone and closes the page on top: ${name}`, () => {
+    const { container, panelOpen, panelPage, close } = mountPanelOverThread();
+    try {
+      openPanelPage(name);
+      if (name === "BackPage") press(container, "open layer");
+      const before = panelPage()!.outerHTML;
+      cover();
+      pressBack();
+      expect(page()).toBe("Thread");
+      expect(panelPage()!.outerHTML).toBe(before);
+      if (name === "BackPage") {
+        pressBack();
+        expect(panelPage()!.getAttribute("data-layer")).toBe("false");
+      }
+      pressBack();
+      expect([page(), panelOpen(), panelPage()]).toEqual(["Thread", true, null]);
+      pressBack();
+      expect([page(), panelOpen()]).toEqual(["Thread", false]);
+    } finally {
+      close();
+    }
+  });
+}
