@@ -1,12 +1,15 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   filterGitHubRows,
+  gitHubChangesStep,
   gitHubDefaultBranch,
   gitHubNextStep,
+  gitHubPatchOf,
   gitHubProjects,
   gitHubRepositoryName,
   gitHubRepositoryOwner,
   type GitHubRow as Row,
+  type GitHubStep,
 } from "@t3tools/client-runtime/state/source-control";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
@@ -19,6 +22,7 @@ import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RefreshControl } from "../../components/ui/RefreshControl";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
@@ -47,6 +51,7 @@ import {
   type GitHubPatchHeights,
   type GitHubSteps,
 } from "./gitHubPage";
+import { GitHubPatch } from "./GitHubPatch";
 import { GitHubPath } from "./GitHubPath";
 import { GitHubChangedFileRow, GitHubRow } from "./GitHubRow";
 
@@ -195,18 +200,25 @@ function RepositoryList({
   );
 
   if (view === "blob" && data?.text !== undefined) {
+    const changes = gitHubChangesStep(steps);
     // The file scrolls by itself, so only its lines near the screen are drawn.
+    const whole = (
+      <SourceFileSurface embedded contents={data.text} path={current.title} onRefresh={refresh} />
+    );
     return (
       <View className="flex-1" style={{ paddingTop: top, paddingBottom: bottom }}>
         {toolbar}
-        <View className="mx-4 mt-2 flex-1 overflow-hidden rounded-lg border border-border-subtle">
-          <SourceFileSurface
-            embedded
-            contents={data.text}
-            path={current.title}
-            onRefresh={refresh}
+        {changes ? (
+          <ChangedFile
+            key={place}
+            environmentId={environmentId}
+            changes={changes}
+            file={current}
+            whole={whole}
           />
-        </View>
+        ) : (
+          <View className={FILE_CLASS}>{whole}</View>
+        )}
       </View>
     );
   }
@@ -298,6 +310,52 @@ function RepositoryList({
         ) : null}
       </View>
     </NativeScrollView>
+  );
+}
+
+const FILE_CLASS = "mx-4 mt-2 flex-1 overflow-hidden rounded-lg border border-border-subtle";
+
+/** A file opened from a commit: only what the commit changed in it, or all of it. */
+function ChangedFile({
+  environmentId,
+  changes,
+  file,
+  whole,
+}: {
+  environmentId: EnvironmentId;
+  changes: GitHubStep;
+  file: GitHubStep;
+  whole: ReactNode;
+}) {
+  const gt = useGT();
+  const [mode, setMode] = useState<"changes" | "file">("changes");
+  const result = useAtomValue(
+    sourceControlEnvironment.gitHubBrowse({ environmentId, input: changes.input }),
+  );
+  const patch = gitHubPatchOf(result._tag === "Success" ? result.value : null, file);
+  if (!patch)
+    return result._tag === "Initial" ? (
+      <LoadingRows />
+    ) : (
+      <View className={FILE_CLASS}>{whole}</View>
+    );
+  return (
+    <>
+      <View className="px-4 pt-1">
+        <SegmentedControl
+          options={[
+            { value: "changes", label: gt`Changes` },
+            { value: "file", label: gt`Whole file` },
+          ]}
+          selected={mode}
+          onSelect={setMode}
+          size="compact"
+        />
+      </View>
+      <View className={FILE_CLASS}>
+        {mode === "changes" ? <GitHubPatch path={file.title} patch={patch} /> : whole}
+      </View>
+    </>
   );
 }
 

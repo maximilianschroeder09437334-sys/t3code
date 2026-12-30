@@ -99,6 +99,7 @@ export function GitHubRow({
         {row.name}
       </Text>
       {row.kind === "branch" || row.kind === "submodule" ? <Sha value={row.sha} /> : null}
+      <RowTime date={row.date} />
     </OpenRow>
   );
 }

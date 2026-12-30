@@ -150,6 +150,22 @@ export function browseResult(
       return { more: false, rows: [], text: body };
   }
 }
+const BranchDates = Schema.Record(
+  string,
+  Schema.NullOr(Schema.Struct({ committedDate: Schema.optional(string) })),
+);
+const decodeBranchDates = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ data: Schema.Struct({ repository: BranchDates }) })),
+);
+/** Asks for the date of each commit in one request. Only hashes get into the query text. */
+export function commitDatesQuery(shas: ReadonlyArray<string>) {
+  const fields = shas
+    .filter((value) => hash.test(value))
+    .map((value) => `c${value}:object(oid:"${value}"){...on Commit{committedDate}}`);
+  return fields.length > 0
+    ? `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${fields.join(" ")}}}`
+    : null;
+}
 const error = (detail: string) =>
   new SourceControlRepositoryError({ provider: definition.kind, operation: "browse", detail });
 export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withRepositoryAccount">) {
@@ -181,7 +197,36 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
               Effect.orElseSucceed(() => undefined),
             )
         : Effect.undefined;
-    const read = Effect.all([request, defaultBranch], { concurrency: "unbounded" });
+    // Nor does it say when a branch last changed. Without that answer it opens without dates.
+    const branchDates = Effect.fn("GitHub.branchDates")(
+      function* (body: string) {
+        const { rows } = yield* Effect.try({
+          try: () => browseResult("branches", body, false),
+          catch: () => error("Unexpected GitHub response."),
+        });
+        const query = commitDatesQuery(rows.map((row) => row.sha));
+        if (!query) return {};
+        const [owner, name] = input.repository.split("/");
+        const answer = yield* api.rest({
+          host,
+          path: "graphql",
+          resource: "graphql",
+          method: "POST",
+          body: { query, variables: { owner, name } },
+          operation: "browse",
+          allowReserve: false,
+          timeout: "5 seconds",
+        });
+        return (yield* decodeBranchDates(answer.body)).data.repository;
+      },
+      Effect.orElseSucceed((): typeof BranchDates.Type => ({})),
+    );
+    const list = Effect.gen(function* () {
+      const result = yield* request;
+      const dates = input.view === "branches" ? yield* branchDates(result.body) : {};
+      return { result, dates };
+    });
+    const read = Effect.all([list, defaultBranch], { concurrency: "unbounded" });
     const answer = yield* (
       input.view === "repositories"
         ? read
@@ -193,7 +238,7 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
       ),
     );
     if (!answer) return { rows: [], more: false, notice: "Not found on GitHub, or no access." };
-    const [result, branch] = answer;
+    const [{ result, dates }, branch] = answer;
     if (
       result.truncated ||
       result.invalidUtf8 ||
@@ -209,14 +254,21 @@ export function browseWith(api: Pick<GitHubRest["Service"], "rest" | "withReposi
       };
     }
     return yield* Effect.try({
-      try: () => ({
-        ...browseResult(
+      try: () => {
+        const listed = browseResult(
           input.view,
           result.body,
           result.headers.link?.includes('rel="next"') ?? false,
-        ),
-        ...(branch === undefined ? {} : { defaultBranch: branch }),
-      }),
+        );
+        return {
+          ...listed,
+          rows: listed.rows.map((row) => {
+            const date = dates[`c${row.sha}`]?.committedDate;
+            return date === undefined ? row : { ...row, date };
+          }),
+          ...(branch === undefined ? {} : { defaultBranch: branch }),
+        };
+      },
       catch: () => error("Unexpected GitHub response."),
     });
   });

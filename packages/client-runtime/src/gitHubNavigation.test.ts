@@ -1,9 +1,11 @@
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
+  gitHubChangesStep,
   gitHubDefaultBranch,
   gitHubFileChange,
   gitHubNextStep,
+  gitHubPatchOf,
   gitHubProjects,
   gitHubStepTitle,
   type GitHubStep,
@@ -92,6 +94,25 @@ it("reads a changed file's status and line counts", () => {
     deletions: 0,
   });
   expect(change("something else")).toBeNull();
+});
+
+it("finds what a commit changed in the file that was opened from it", () => {
+  const step = (view: GitHubStep["input"]["view"], title: string, revision: string) => ({
+    title,
+    input: { view, repository: "me/repo", revision, page: 1 },
+  });
+  const changes = step("changes", "abcdef12", "abcdef12");
+  const file = step("blob", "src/list.ts", "f1");
+  expect(gitHubChangesStep([changes, file])).toBe(changes);
+  expect(gitHubChangesStep([step("tree", "src", "t1"), file])).toBeNull();
+  expect(gitHubChangesStep([changes])).toBeNull();
+  const row = (name: string, sha: string, patch?: string) => ({ kind: "blob", name, sha, patch });
+  const list = (...rows: ReturnType<typeof row>[]) => ({ more: false, rows });
+  // A copied file has the same content under another name.
+  const copied = list(row("src/copy.ts", "f1", "+copy"), row("src/list.ts", "f1", "+list"));
+  expect(gitHubPatchOf(copied, file)).toBe("+list");
+  expect(gitHubPatchOf(list(row("src/list.ts", "f1")), file)).toBeUndefined();
+  expect(gitHubPatchOf(null, file)).toBeUndefined();
 });
 
 it("offers the repository's own default branch, never one that is not there", () => {

@@ -107,6 +107,18 @@ export function gitHubFileChange(row: GitHubRow) {
     : null;
 }
 
+/** The list of changed files a file was opened from; null when it was opened from a folder. */
+export function gitHubChangesStep(steps: readonly GitHubStep[]) {
+  const parent = steps.at(-2);
+  return steps.at(-1)?.input.view === "blob" && parent?.input.view === "changes" ? parent : null;
+}
+
+/** What the commit changed in one of its files. GitHub leaves it out for very large changes. */
+export function gitHubPatchOf(changes: GitHubBrowseResult | null, file: GitHubStep) {
+  return changes?.rows.find((row) => row.name === file.title && row.sha === file.input.revision)
+    ?.patch;
+}
+
 /** GitHub sends bare hunks, so the file header the diff parsers need is added here. */
 export function gitHubFilePatch(path: string, hunks: string) {
   const [before, after] = [quoteGitPatchPath(`a/${path}`), quoteGitPatchPath(`b/${path}`)];

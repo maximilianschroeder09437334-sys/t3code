@@ -7,7 +7,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { gitHubPathParts, type GitHubSteps } from "./gitHubPage";
 
-/** The way back up: an arrow, a menu for the older levels and the last three in words. */
+/** The way back up: a menu for the older levels and the last three in words. */
 export function GitHubPath({
   steps,
   onOpen,
@@ -19,18 +19,9 @@ export function GitHubPath({
   const gt = useGT();
   const titleOf = (step: GitHubStep) =>
     gitHubStepTitle(step, { repositories: gt`Repositories`, files: gt`Files` });
-  const parent = titleOf(steps.at(-2)!);
   const { older, shown } = gitHubPathParts(steps);
   return (
     <View className="flex-row items-center">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt`Back to ${{ parent }}`}
-        className="-ml-3 size-11 items-center justify-center active:opacity-70"
-        onPress={() => onOpen(steps.length - 2)}
-      >
-        <SymbolView name="chevron.left" size={16} tintColorClassName="accent-icon-muted" />
-      </Pressable>
       {older.length > 0 ? (
         <>
           <Menu

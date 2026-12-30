@@ -2,9 +2,11 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   filterGitHubRows,
+  gitHubChangesStep,
   gitHubDefaultBranch,
   gitHubFileChange,
   gitHubNextStep,
+  gitHubPatchOf,
   gitHubProjects,
   gitHubRepositoryName,
   gitHubRepositoryOwner,
@@ -16,7 +18,6 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
-  ArrowLeftIcon,
   ArrowUpRightIcon,
   BookMarkedIcon,
   ChevronDownIcon,
@@ -47,6 +48,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -191,6 +193,7 @@ function RepositoryBrowser({
   const tree = view === "changes" ? data?.rows.find((row) => row.kind === "tree") : undefined;
   const listed = data ? data.rows.filter((row) => row !== tree) : [];
   const rows = filterGitHubRows(listed, filter);
+  const changes = gitHubChangesStep(steps);
   const onBranches = view === "branches";
   const typedBranch = filter.trim();
   const branch = typedBranch || (onBranches ? gitHubDefaultBranch(data) : undefined);
@@ -295,7 +298,17 @@ function RepositoryBrowser({
       <GitHubGhostRows />
     ) : view === "blob" && data.text !== undefined ? (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border/60">
-        <ReadOnlySourcePreview name={current.title} text={data.text} />
+        {changes ? (
+          <ChangedFile
+            key={place}
+            environmentId={environmentId}
+            changes={changes}
+            file={current}
+            text={data.text}
+          />
+        ) : (
+          <ReadOnlySourcePreview name={current.title} text={data.text} />
+        )}
       </div>
     ) : (
       <>
@@ -368,82 +381,124 @@ function GitHubPath({
   const gt = useGT();
   const titleOf = (step: GitHubStep) =>
     gitHubStepTitle(step, { repositories: gt`Repositories`, files: gt`Files` });
-  const parents = steps.slice(0, -1);
-  const parent = titleOf(parents.at(-1)!);
   // A narrow page keeps the last three levels on one line; the menu leads to the older ones.
   const older = steps.slice(0, -3);
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <Button
-        size="icon-sm"
-        variant="ghost-muted"
-        aria-label={gt`Back to ${{ parent }}`}
-        render={
-          <Link to="/pull-requests" activeOptions={EXACT_PLACE} search={placeSearch(parents)} />
-        }
-      >
-        <ArrowLeftIcon aria-hidden />
-      </Button>
-      <WorkspaceBreadcrumb
-        ariaLabel={gt`Repository path`}
-        // The menu button brings its own room, which would double the gap after the arrow.
-        className={cn("flex-1 overflow-hidden", older.length > 0 && "-ml-2.5 @2xl/github:ml-0")}
-      >
-        {older.length > 0 ? (
-          <WorkspaceBreadcrumbItem className="@2xl/github:hidden">
-            <Menu>
-              <MenuTrigger
-                aria-label={gt`Show full path`}
-                render={<Button size="icon-sm" variant="ghost-muted" />}
-              >
-                <EllipsisIcon aria-hidden />
-              </MenuTrigger>
-              <MenuPopup align="start" finalFocus={(closeType) => closeType === "keyboard"}>
-                {older.map((step, index) => (
-                  <MenuItem
-                    key={JSON.stringify(step.input)}
-                    render={
-                      <Link
-                        to="/pull-requests"
-                        activeOptions={EXACT_PLACE}
-                        search={placeSearch(steps.slice(0, index + 1))}
-                      />
-                    }
-                  >
-                    <MenuItemLabel>{titleOf(step)}</MenuItemLabel>
-                  </MenuItem>
-                ))}
-              </MenuPopup>
-            </Menu>
-          </WorkspaceBreadcrumbItem>
-        ) : null}
-        {steps.map((step, index) => {
-          const last = index === steps.length - 1;
-          const far = index < older.length ? "hidden @2xl/github:flex" : undefined;
-          return (
-            <Fragment key={JSON.stringify(step.input)}>
-              <WorkspaceBreadcrumbItem
-                current={last}
-                className={cn(last ? "shrink" : "max-w-1/3 @2xl/github:shrink", far)}
-              >
-                {last ? (
-                  <MiddleTruncate value={titleOf(step)} title={step.title || titleOf(step)} />
-                ) : (
-                  <Link
-                    to="/pull-requests"
-                    activeOptions={EXACT_PLACE}
-                    search={placeSearch(steps.slice(0, index + 1))}
-                    className="flex min-w-0 hover:text-foreground"
-                  >
-                    <MiddleTruncate value={titleOf(step)} />
-                  </Link>
-                )}
-              </WorkspaceBreadcrumbItem>
-              {last ? null : <WorkspaceBreadcrumbSeparator {...(far ? { className: far } : {})} />}
-            </Fragment>
-          );
-        })}
-      </WorkspaceBreadcrumb>
+    <WorkspaceBreadcrumb ariaLabel={gt`Repository path`} className="overflow-hidden px-3">
+      {older.length > 0 ? (
+        <WorkspaceBreadcrumbItem className="@2xl/github:hidden">
+          <Menu>
+            <MenuTrigger
+              aria-label={gt`Show full path`}
+              render={<Button size="icon-sm" variant="ghost-muted" />}
+            >
+              <EllipsisIcon aria-hidden />
+            </MenuTrigger>
+            <MenuPopup align="start" finalFocus={(closeType) => closeType === "keyboard"}>
+              {older.map((step, index) => (
+                <MenuItem
+                  key={JSON.stringify(step.input)}
+                  render={
+                    <Link
+                      to="/pull-requests"
+                      activeOptions={EXACT_PLACE}
+                      search={placeSearch(steps.slice(0, index + 1))}
+                    />
+                  }
+                >
+                  <MenuItemLabel>{titleOf(step)}</MenuItemLabel>
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        </WorkspaceBreadcrumbItem>
+      ) : null}
+      {steps.map((step, index) => {
+        const last = index === steps.length - 1;
+        const far = index < older.length ? "hidden @2xl/github:flex" : undefined;
+        return (
+          <Fragment key={JSON.stringify(step.input)}>
+            <WorkspaceBreadcrumbItem
+              current={last}
+              className={cn(last ? "shrink" : "max-w-1/3 @2xl/github:shrink", far)}
+            >
+              {last ? (
+                <MiddleTruncate value={titleOf(step)} title={step.title || titleOf(step)} />
+              ) : (
+                <Link
+                  to="/pull-requests"
+                  activeOptions={EXACT_PLACE}
+                  search={placeSearch(steps.slice(0, index + 1))}
+                  className="flex min-w-0 hover:text-foreground"
+                >
+                  <MiddleTruncate value={titleOf(step)} />
+                </Link>
+              )}
+            </WorkspaceBreadcrumbItem>
+            {last ? null : <WorkspaceBreadcrumbSeparator {...(far ? { className: far } : {})} />}
+          </Fragment>
+        );
+      })}
+    </WorkspaceBreadcrumb>
+  );
+}
+
+/** A file opened from a commit: only what the commit changed in it, or all of it. */
+function ChangedFile({
+  environmentId,
+  changes,
+  file,
+  text,
+}: {
+  environmentId: EnvironmentId;
+  changes: GitHubStep;
+  file: GitHubStep;
+  text: string;
+}) {
+  const gt = useGT();
+  const [mode, setMode] = useState("changes");
+  const result = useAtomValue(
+    sourceControlEnvironment.gitHubBrowse({ environmentId, input: changes.input }),
+  );
+  const patch = gitHubPatchOf(result._tag === "Success" ? result.value : null, file);
+  const whole = <ReadOnlySourcePreview name={file.title} text={text} />;
+  if (!patch) return result._tag === "Initial" ? <DiffGhost /> : whole;
+  return (
+    <>
+      <div className="flex border-b border-border/60 p-1.5">
+        <ToggleGroup
+          aria-label={gt`View`}
+          value={[mode]}
+          onValueChange={([next]) => {
+            if (next) setMode(next);
+          }}
+        >
+          <Toggle value="changes">
+            <T>Changes</T>
+          </Toggle>
+          <Toggle value="file">
+            <T>Whole file</T>
+          </Toggle>
+        </ToggleGroup>
+      </div>
+      {mode === "changes" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <Suspense fallback={<DiffGhost />}>
+            <GitHubDiff path={file.title} patch={patch} />
+          </Suspense>
+        </div>
+      ) : (
+        whole
+      )}
+    </>
+  );
+}
+
+function DiffGhost() {
+  return (
+    <div className="flex flex-col gap-2 p-3">
+      <GhostBar className="w-2/5" />
+      <GhostBar className="w-3/5" />
     </div>
   );
 }
@@ -492,6 +547,7 @@ function GitHubRows({
                       className="hidden flex-1 @2xl/github:inline-flex"
                     />
                     <Sha value={row.sha} />
+                    <RowTime date={row.date} />
                   </>
                 ) : row.kind === "commit" ? (
                   <CommitCells row={row} showAuthor={showAuthor} />
@@ -687,14 +743,7 @@ function ChangedFileRow({
       </div>
       <CollapsiblePanel>
         <div className="mt-1 mb-3 overflow-hidden rounded-lg border border-border/60">
-          <Suspense
-            fallback={
-              <div className="flex flex-col gap-2 p-3">
-                <GhostBar className="w-2/5" />
-                <GhostBar className="w-3/5" />
-              </div>
-            }
-          >
+          <Suspense fallback={<DiffGhost />}>
             <GitHubDiff path={row.name} patch={row.patch} />
           </Suspense>
         </div>

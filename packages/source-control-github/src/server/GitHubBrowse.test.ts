@@ -98,8 +98,59 @@ describe("GitHub repository browser", () => {
       const unnamed = yield* branches("{}");
       assert.isUndefined(unnamed.defaultBranch);
       assert.equal(unnamed.rows[0]?.name, "topic");
+      assert.isUndefined(unnamed.rows[0]?.date);
     });
   });
+  it.effect("dates each branch by its last commit, in one request that only holds hashes", () =>
+    Effect.gen(function* () {
+      const asked: unknown[] = [];
+      const other = "b".repeat(40);
+      const result = yield* browseWith({
+        withRepositoryAccount: (_, effect) => effect,
+        rest: ({ path, body, method, resource }) => {
+          if (path === "graphql") asked.push({ body, method, resource });
+          return Effect.succeed({
+            status: 200,
+            body: path.includes("/branches?")
+              ? JSON.stringify([
+                  { name: "topic", commit: { sha } },
+                  { name: "gone", commit: { sha: other } },
+                  { name: "odd", commit: { sha: 'x"){evil}' } },
+                ])
+              : path === "graphql"
+                ? JSON.stringify({
+                    data: {
+                      repository: {
+                        [`c${sha}`]: { committedDate: "2026-12-27T00:00:00Z" },
+                        [`c${other}`]: null,
+                      },
+                    },
+                  })
+                : "{}",
+            headers: {},
+            truncated: false,
+            invalidUtf8: false,
+          });
+        },
+      })({ ...request, revision: "", view: "branches" });
+      assert.deepStrictEqual(
+        result.rows.map((row) => row.date),
+        ["2026-12-27T00:00:00Z", undefined, undefined],
+      );
+      const field = (value: string) =>
+        `c${value}:object(oid:"${value}"){...on Commit{committedDate}}`;
+      assert.deepStrictEqual(asked, [
+        {
+          method: "POST",
+          resource: "graphql",
+          body: {
+            query: `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${field(sha)} ${field(other)}}}`,
+            variables: { owner: "example", name: "app" },
+          },
+        },
+      ]);
+    }),
+  );
   it.effect("says when GitHub does not have the repository, and fails for everything else", () => {
     const refused = (failure: GitHubRequestPolicy.GitHubApiError) =>
       browseWith({

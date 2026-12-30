@@ -35,6 +35,8 @@ export interface GitHubRestInput {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** Relative to the API root, including query string. */
   readonly path: string;
+  /** The quota this request spends; `core` for everything but the `graphql` path. */
+  readonly resource?: "core" | "graphql";
   readonly body?: unknown;
   /** Defaults to `application/vnd.github+json`. */
   readonly accept?: string;
@@ -124,6 +126,7 @@ export const make = Effect.gen(function* () {
   const send = Effect.fn("GitHubRest.send")(function* (input: {
     readonly host: string;
     readonly operation: string;
+    readonly resource: "core" | "graphql";
     readonly request: HttpClientRequest.HttpClientRequest;
     readonly maxResponseBytes: number;
     readonly timeout?: Duration.Input | undefined;
@@ -142,8 +145,7 @@ export const make = Effect.gen(function* () {
       {
         host,
         operation: input.operation,
-        // All current paths spend `core`; search would need a different resource.
-        resource: "core",
+        resource: input.resource,
         allowReserve: input.allowReserve,
         timeout: input.timeout,
       },
@@ -210,6 +212,8 @@ export const make = Effect.gen(function* () {
         send({
           host: input.host,
           operation: input.operation,
+          // Search would need its own resource.
+          resource: input.resource ?? "core",
           request,
           maxResponseBytes: input.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
           timeout: input.timeout,
