@@ -1215,41 +1215,43 @@ it.effect("keeps mute settings and exact human-run origin in shell and relay pro
     const projection = yield* store.getThreadProjection(threadId);
     const run = projection.runs.at(-1)!;
     const now = yield* DateTime.now;
-    yield* store.apply({
-      id: EventId.make("notification-origin:failed"),
-      type: "run.updated",
-      threadId,
-      occurredAt: now,
-      runId: run.id,
-      payload: { ...run, status: "failed", completedAt: now },
-    });
-    for (const createdBy of ["user", "agent"] as const) {
+    for (const status of ["running", "failed"] as const) {
       yield* store.apply({
-        id: EventId.make(`notification-origin:${createdBy}`),
-        type: "message.updated",
+        id: EventId.make(`notification-origin:${status}`),
+        type: "run.updated",
         threadId,
         occurredAt: now,
-        payload: {
-          id: run.userMessageId,
-          threadId,
-          runId: run.id,
-          nodeId: null,
-          createdBy,
-          creationSource: createdBy === "user" ? "web" : "mcp",
-          role: "user",
-          text: "Do the work",
-          attachments: [],
-          streaming: false,
-          createdAt: now,
-          updatedAt: now,
-        },
+        runId: run.id,
+        payload: { ...run, status, completedAt: status === "running" ? null : now },
       });
-      const shell = yield* store.getThreadShell(threadId);
-      expect(shell?.latestRunHumanAuthored).toBe(createdBy === "user");
-      expect(shell?.notificationsMuted).toBe(true);
-      const relay = (yield* store.getAgentAwarenessSnapshot(threadId)).threads[0]!;
-      expect(relay.latestRunHumanAuthored).toBe(createdBy === "user");
-      expect(relay.notificationsMuted).toBe(true);
+      for (const createdBy of ["user", "agent"] as const) {
+        yield* store.apply({
+          id: EventId.make(`notification-origin:${status}:${createdBy}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: run.userMessageId,
+            threadId,
+            runId: run.id,
+            nodeId: null,
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "mcp",
+            role: "user",
+            text: "Do the work",
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        const shell = yield* store.getThreadShell(threadId);
+        expect(shell?.latestRunHumanAuthored).toBe(createdBy === "user");
+        expect(shell?.notificationsMuted).toBe(true);
+        const relay = (yield* store.getAgentAwarenessSnapshot(threadId)).threads[0]!;
+        expect(relay.latestRunHumanAuthored).toBe(createdBy === "user");
+        expect(relay.notificationsMuted).toBe(true);
+      }
     }
     yield* store.apply({
       id: EventId.make("notification-origin:unmute"),
