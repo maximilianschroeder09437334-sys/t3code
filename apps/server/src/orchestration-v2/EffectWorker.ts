@@ -329,6 +329,9 @@ export const layerExecutor: Layer.Layer<
               providerSessionId: effect.request.providerSessionId,
               threadId: effect.threadId,
               ...(effect.request.detail === undefined ? {} : { detail: effect.request.detail }),
+              ...(effect.request.interruptedTurns === undefined
+                ? {}
+                : { interruptedTurns: effect.request.interruptedTurns }),
               ...(effect.request.revokeMcpCredential === undefined
                 ? {}
                 : { revokeMcpCredential: effect.request.revokeMcpCredential }),

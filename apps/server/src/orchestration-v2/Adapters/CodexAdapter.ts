@@ -6859,7 +6859,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             const goalHold = goalHolds.get(payload.threadId);
             if (goalHold !== undefined) {
-              goalHolds.delete(payload.threadId);
               yield* emitProviderEvent({
                 type: "provider_turn.updated",
                 driver: CODEX_PROVIDER,
@@ -6885,6 +6884,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               goalRun.push(next);
               continuedRuns.set(goalHold.context.providerTurnId, goalRun);
               continuedRuns.set(next.providerTurnId, goalRun);
+              goalHolds.delete(payload.threadId);
               yield* Deferred.succeed(goalHold.next, next);
               return;
             }
@@ -9506,6 +9506,26 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             : undefined;
         };
 
+        // A completed reply can still own commands, but no longer owns the thread's current goal.
+        const savedStopTarget = ({
+          providerThread,
+          providerTurnId,
+        }: ProviderAdapter.ProviderAdapterInterruptInput) => {
+          const nativeId = providerThread.nativeThreadRef?.nativeId;
+          const requested = latestRunTurnId(providerTurnId);
+          const matches = (turn: ActiveCodexTurnContext | undefined) =>
+            turn?.providerThread.id === providerThread.id && turn.providerTurnId === requested;
+          if (
+            (nativeId != null &&
+              (matches(turnContinuations.get(nativeId)?.context) ||
+                matches(goalHolds.get(nativeId)?.context))) ||
+            Array.from(Ref.getUnsafe(activeTurns).values()).some(matches)
+          )
+            return "running";
+          if (Array.from(Ref.getUnsafe(settledTurns).values()).some(matches)) return "retained";
+          return undefined;
+        };
+
         /** Resolve Stop after pausing; Codex can settle or continue to a newer turn while pause is in flight. */
         const resolveGoalStopTarget = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterInterruptInput,
@@ -9526,6 +9546,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ),
               ...(heldBefore?.providerTurnId === requestedTurnId ? [heldBefore] : []),
             ];
+            if (turnInput.onlyIfActive && savedStopTarget(turnInput) !== "running") {
+              return { turnInput, goalTurns: [] as ReadonlyArray<ActiveCodexTurnContext> };
+            }
             const activation = goalActivations.get(goalThreadId);
             if (activation !== undefined) activation.stopped = true;
             if (goalsByNativeThread.get(goalThreadId)?.status === "active") {
@@ -10988,8 +11011,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
               ),
           ),
+          isTurnActive: (input) => savedStopTarget(input) !== undefined,
           interruptTurn: Effect.fn("CodexAdapter.interruptTurn")(
             function* (requestedInput) {
+              const ownership = requestedInput.onlyIfActive
+                ? savedStopTarget(requestedInput)
+                : "running";
+              if (ownership === undefined) return;
               const nativeThreadId = requestedInput.providerThread.nativeThreadRef?.nativeId;
               const continuation =
                 nativeThreadId == null ? undefined : turnContinuations.get(nativeThreadId);
@@ -11002,7 +11030,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               if (startingRetry !== undefined) {
                 yield* Deferred.fail(startingRetry.stop, retryStopped);
               }
-              const { turnInput, goalTurns } = yield* resolveGoalStopTarget(requestedInput);
+              const { turnInput, goalTurns } =
+                ownership === "retained"
+                  ? { turnInput: requestedInput, goalTurns: [] }
+                  : yield* resolveGoalStopTarget(requestedInput);
               const [activeTurnContexts, settledTurnContexts] =
                 yield* turnTerminalizationPermit.withPermits(1)(
                   Effect.gen(function* () {
@@ -11016,14 +11047,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 activeTurnContexts.find(
                   (candidate) => candidate.providerTurnId === turnInput.providerTurnId,
                 ) ??
-                (turnInput.requestRuntimeRestart === true
+                (turnInput.onlyIfActive
                   ? settledTurnContexts.find(
-                      (candidate) => candidate.providerThread.id === turnInput.providerThread.id,
+                      (candidate) =>
+                        candidate.providerThread.id === turnInput.providerThread.id &&
+                        candidate.providerTurnId === turnInput.providerTurnId,
                     )
-                  : undefined);
+                  : turnInput.requestRuntimeRestart === true
+                    ? settledTurnContexts.find(
+                        (candidate) => candidate.providerThread.id === turnInput.providerThread.id,
+                      )
+                    : undefined);
               // Finished root turns that still have subagents running, or commands those left behind.
               const outlivedRoots = new Set(
-                requestedInput.requestRuntimeRestart === true
+                !requestedInput.onlyIfActive && requestedInput.requestRuntimeRestart === true
                   ? [...activeTurnContexts, ...settledTurnContexts]
                       .filter((context) =>
                         isSubagentOfProviderThread(context, requestedInput.providerThread.id),
@@ -11059,7 +11096,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ...settledTurnContexts.filter(
                   (candidate) =>
                     candidate !== activeTurn &&
-                    ((turnInput.requestRuntimeRestart === true &&
+                    ((!turnInput.onlyIfActive &&
+                      turnInput.requestRuntimeRestart === true &&
                       candidate.providerThread.id === turnInput.providerThread.id) ||
                       inLineage(candidate)),
                 ),
@@ -11476,6 +11514,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             (effect, requestedInput) =>
               Effect.acquireUseRelease(
                 Effect.sync(() => {
+                  if (requestedInput.onlyIfActive && savedStopTarget(requestedInput) !== "running")
+                    return undefined;
                   const nativeThreadId = requestedInput.providerThread.nativeThreadRef?.nativeId;
                   if (nativeThreadId != null)
                     goalStops.set(nativeThreadId, (goalStops.get(nativeThreadId) ?? 0) + 1);

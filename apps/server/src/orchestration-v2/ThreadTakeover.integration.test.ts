@@ -7631,6 +7631,96 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
       }),
   );
 
+  it.effect("deletion reaches an acknowledged grandchild through an idle worker", () =>
+    Effect.gen(function* () {
+      const name = "del-ack";
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const { predecessor, successor, child } = yield* setup(name);
+      const grandchild = yield* delegateGrandchild(child, name);
+      const snapshot = (yield* orchestrator.getThreadProjection(child)).runs[0]!;
+      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      yield* finishChild(grandchild);
+      const grandchildTask = (yield* orchestrator.getThreadProjection(child)).subagents.find(
+        (task) => task.childThreadId === grandchild,
+      )!;
+      yield* orchestrator.dispatch({
+        type: "delegated_task.completion-delivery.acknowledge",
+        commandId: CommandId.make(`${name}-ack-grandchild`),
+        parentThreadId: child,
+        taskId: grandchildTask.id,
+        observedByRunId: snapshot.id,
+      });
+      yield* endRun(child);
+      const before = yield* orchestrator.getThreadProjection(child);
+      const run = (yield* orchestrator.getThreadProjection(grandchild)).runs[0]!;
+      const now = yield* DateTime.now;
+      const target = { threadId: grandchild, runId: run.id, nodeId: run.rootNodeId! };
+      const providerThreadId = run.providerThreadId!;
+      const providerTurnId = ProviderTurnId.make("del-ack-turn");
+      yield* sink.write({
+        events: [
+          {
+            ...target,
+            id: EventId.make("del-ack-turn"),
+            occurredAt: now,
+            type: "provider-turn.updated",
+            payload: {
+              id: providerTurnId,
+              providerThreadId,
+              nodeId: target.nodeId,
+              runAttemptId: run.activeAttemptId,
+              nativeTurnRef: null,
+              ordinal: 1,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+            },
+          },
+          {
+            ...target,
+            id: EventId.make("del-ack-command"),
+            occurredAt: now,
+            type: "turn-item.updated",
+            payload: {
+              ...target,
+              providerThreadId,
+              providerTurnId,
+              id: TurnItemId.make("del-ack-command"),
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 900,
+              status: "running",
+              title: null,
+              startedAt: now,
+              completedAt: null,
+              updatedAt: now,
+              type: "command_execution",
+              input: "check",
+            },
+          },
+        ],
+      });
+      yield* deleteThread(successor);
+      const retained = yield* orchestrator.getThreadProjection(child);
+      assert.deepEqual(retained.runs, before.runs);
+      assert.equal(before.runs.at(-1)?.status, "completed");
+      assert.isTrue(
+        retained.turnItems.some(
+          (item) =>
+            item.runId === snapshot.id &&
+            item.type === "run_interrupt_request" &&
+            item.status === "completed",
+        ),
+      );
+      const after = yield* orchestrator.getThreadProjection(grandchild);
+      assert.equal(
+        after.turnItems.find((item) => item.type === "command_execution")?.status,
+        "interrupted",
+      );
+    }),
+  );
+
   it.effect("deleting the owner between runs stops a moved worker and its pending child", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -7651,123 +7741,260 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
     }),
   );
 
-  it.effect.each(["watch", "limit", "command"] as const)(
-    "deleting the owner between runs stops a moved worker's %s",
-    (kind) =>
-      Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const sink = yield* EventSink.EventSinkV2;
-        const { predecessor, successor, child } = yield* setup(`del-between-${kind}`);
-        assert.isTrue((yield* takeover(predecessor, successor)).ok);
-        yield* endRun(child);
-        const projection = yield* orchestrator.getThreadProjection(child);
-        const run = projection.runs[0]!;
-        const now = yield* DateTime.now;
-        if (kind === "watch") {
-          yield* orchestrator.dispatch({
-            type: "thread.pull-request.watch",
-            commandId: CommandId.make("del-between-watch"),
-            threadId: predecessor,
-            host: "github.com",
-            repository: "example/project",
-            number: 1,
-            watching: true,
-            link: { url: "https://github.com/example/project/pull/1", source: "agent" },
-          });
-          // A subagent cannot create a new watch today. Exercise an already stored watch.
-          const pullRequests = (yield* thread(predecessor)).pullRequests;
-          yield* sink.write({
-            events: [
-              {
-                id: EventId.make("del-between-stored-watch"),
+  it.effect.each([
+    "watch",
+    "limit",
+    "command",
+    "active-command",
+    "active-watch",
+    "queued-command",
+  ] as const)("deleting the owner stops a moved worker's %s", (scenario) =>
+    Effect.gen(function* () {
+      const kind = scenario.replace(/^(active|queued)-/u, "");
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const { predecessor, successor, child } = yield* setup(`del-between-${scenario}`);
+      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      if (!scenario.startsWith("active-") && scenario !== "queued-command") yield* endRun(child);
+      if (scenario === "queued-command")
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("queue-before-delete"),
+          messageId: MessageId.make("queue-before-delete"),
+          threadId: child,
+          text: "Later",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "queue_after_active" },
+        });
+      const projection = yield* orchestrator.getThreadProjection(child);
+      const run = projection.runs[0]!;
+      const now = yield* DateTime.now;
+      if (scenario === "active-command") {
+        // A provider can report a task without a matching turn item.
+        const taskId = NodeId.make("retained-native-task");
+        const provider = projection.providerThreads.find((row) => row.id === run.providerThreadId)!;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("retained-roster"),
+              type: "provider-thread.updated",
+              threadId: child,
+              runId: run.id,
+              occurredAt: now,
+              payload: {
+                ...provider,
+                updatedAt: now,
+                pendingBackgroundTasks: [
+                  { kind: "command", taskId: "retained-job", runId: run.id },
+                ],
+              },
+            },
+            {
+              id: EventId.make("retained-stream-item"),
+              type: "turn-item.updated",
+              threadId: child,
+              runId: run.id,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make("retained-stream-item"),
                 threadId: child,
-                occurredAt: now,
-                type: "thread.pull-request-synced",
-                providerInstanceId: projection.thread.providerInstanceId,
-                payload: { ...projection.thread, pullRequests },
+                runId: run.id,
+                nodeId: run.rootNodeId,
+                providerThreadId: provider.id,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 899,
+                status: "running",
+                title: null,
+                startedAt: now,
+                completedAt: null,
+                updatedAt: now,
+                type: "assistant_message",
+                messageId: MessageId.make("retained-stream"),
+                text: "Working",
+                streaming: true,
               },
-            ],
-          });
-          assert.isDefined((yield* thread(child)).pullRequests?.[0]?.watch);
-        } else if (kind === "limit") {
-          yield* sink.write({
-            events: [
-              {
-                id: EventId.make("del-between-limit"),
+            },
+            {
+              id: EventId.make("retained-native-task"),
+              type: "subagent.updated",
+              threadId: child,
+              runId: run.id,
+              nodeId: taskId,
+              occurredAt: now,
+              payload: {
+                id: taskId,
                 threadId: child,
-                occurredAt: now,
-                type: "thread.metadata-updated",
-                payload: {
-                  ...projection.thread,
-                  limitRecovery: {
-                    runId: run.id,
-                    resetAt: DateTime.formatIso(now),
-                    autoResume: true,
-                  },
+                runId: run.id,
+                parentNodeId: run.rootNodeId!,
+                origin: "provider_native",
+                createdBy: "agent",
+                driver,
+                providerInstanceId: modelSelection.instanceId,
+                providerThreadId: null,
+                childThreadId: null,
+                nativeTaskRef: null,
+                prompt: "Native review",
+                title: null,
+                model: null,
+                result: null,
+                status: "running",
+                startedAt: now,
+                completedAt: null,
+                updatedAt: now,
+              },
+            },
+            {
+              id: EventId.make("retained-stream"),
+              type: "message.updated",
+              threadId: child,
+              runId: run.id,
+              occurredAt: now,
+              payload: {
+                id: MessageId.make("retained-stream"),
+                threadId: child,
+                runId: run.id,
+                nodeId: null,
+                role: "assistant",
+                text: "Working",
+                attachments: [],
+                streaming: true,
+                createdBy: "agent",
+                creationSource: "server",
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+      }
+      if (kind === "watch") {
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request.watch",
+          commandId: CommandId.make(`del-between-${scenario}-watch`),
+          threadId: predecessor,
+          host: "github.com",
+          repository: "example/project",
+          number: 1,
+          watching: true,
+          link: { url: "https://github.com/example/project/pull/1", source: "agent" },
+        });
+        // A subagent cannot create a new watch today. Exercise an already stored watch.
+        const pullRequests = (yield* thread(predecessor)).pullRequests;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make(`del-between-${scenario}-stored-watch`),
+              threadId: child,
+              occurredAt: now,
+              type: "thread.pull-request-synced",
+              providerInstanceId: projection.thread.providerInstanceId,
+              payload: { ...projection.thread, pullRequests },
+            },
+          ],
+        });
+        assert.isDefined((yield* thread(child)).pullRequests?.[0]?.watch);
+      } else if (kind === "limit") {
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("del-between-limit"),
+              threadId: child,
+              occurredAt: now,
+              type: "thread.metadata-updated",
+              payload: {
+                ...projection.thread,
+                limitRecovery: {
+                  runId: run.id,
+                  resetAt: DateTime.formatIso(now),
+                  autoResume: true,
                 },
               },
-            ],
-          });
-        } else {
-          const target = { threadId: child, runId: run.id, nodeId: run.rootNodeId! };
-          const providerThreadId = run.providerThreadId!;
-          const providerTurnId = ProviderTurnId.make("del-between-turn");
-          yield* sink.write({
-            events: [
-              {
+            },
+          ],
+        });
+      } else {
+        const target = { threadId: child, runId: run.id, nodeId: run.rootNodeId! };
+        const providerThreadId = run.providerThreadId!;
+        const providerTurnId = ProviderTurnId.make(`del-between-${scenario}-turn`);
+        yield* sink.write({
+          events: [
+            {
+              ...target,
+              id: EventId.make(`del-between-${scenario}-turn`),
+              occurredAt: now,
+              type: "provider-turn.updated",
+              payload: {
+                id: providerTurnId,
+                providerThreadId,
+                nodeId: target.nodeId,
+                runAttemptId: run.activeAttemptId,
+                nativeTurnRef: null,
+                ordinal: 1,
+                status: "completed",
+                startedAt: now,
+                completedAt: now,
+              },
+            },
+            {
+              ...target,
+              id: EventId.make(`del-between-${scenario}-command`),
+              occurredAt: now,
+              type: "turn-item.updated",
+              payload: {
                 ...target,
-                id: EventId.make("del-between-turn"),
-                occurredAt: now,
-                type: "provider-turn.updated",
-                payload: {
-                  id: providerTurnId,
-                  providerThreadId,
-                  nodeId: target.nodeId,
-                  runAttemptId: run.activeAttemptId,
-                  nativeTurnRef: null,
-                  ordinal: 1,
-                  status: "completed",
-                  startedAt: now,
-                  completedAt: now,
-                },
+                providerThreadId,
+                providerTurnId,
+                id: TurnItemId.make(`del-between-${scenario}-command`),
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 900,
+                status: "running",
+                title: null,
+                startedAt: now,
+                completedAt: null,
+                updatedAt: now,
+                type: "command_execution",
+                input: "check",
               },
-              {
-                ...target,
-                id: EventId.make("del-between-command"),
-                occurredAt: now,
-                type: "turn-item.updated",
-                payload: {
-                  ...target,
-                  providerThreadId,
-                  providerTurnId,
-                  id: TurnItemId.make("del-between-command"),
-                  nativeItemRef: null,
-                  parentItemId: null,
-                  ordinal: 900,
-                  status: "running",
-                  title: null,
-                  startedAt: now,
-                  completedAt: null,
-                  updatedAt: now,
-                  type: "command_execution",
-                  input: "check",
-                },
-              },
-            ],
-          });
-        }
-        yield* deleteThread(successor);
-        const after = yield* orchestrator.getThreadProjection(child);
-        assert.isNull(after.thread.deletedAt);
-        if (kind === "watch")
-          assert.isDefined(after.thread.pullRequests?.[0]?.endedWatch?.stoppedAt);
-        if (kind === "limit") assert.isFalse(after.thread.limitRecovery?.autoResume);
-        if (kind === "command")
-          assert.equal(
-            after.turnItems.find((item) => item.type === "command_execution")?.status,
-            "interrupted",
-          );
-      }),
+            },
+          ],
+        });
+      }
+      yield* deleteThread(successor);
+      const after = yield* orchestrator.getThreadProjection(child);
+      assert.isFalse(after.runs.some((run) => run.status === "queued"));
+      if (scenario.startsWith("active-") || scenario === "queued-command") {
+        assert.isTrue(
+          after.turnItems.some(
+            (item) =>
+              item.runId === run.id &&
+              item.type === "run_interrupt_request" &&
+              item.status === "completed",
+          ),
+        );
+      }
+      if (scenario === "active-command") {
+        assert.equal(
+          after.subagents.find((task) => task.id === NodeId.make("retained-native-task"))?.status,
+          "interrupted",
+        );
+      }
+      assert.isFalse(after.turnItems.some((item) => "streaming" in item && item.streaming));
+      assert.isFalse(after.messages.some((message) => message.streaming));
+      assert.isFalse(after.providerThreads.some((row) => row.pendingBackgroundTasks?.length));
+      assert.isNull(after.thread.deletedAt);
+      if (kind === "watch") assert.isDefined(after.thread.pullRequests?.[0]?.endedWatch?.stoppedAt);
+      if (kind === "limit") assert.isFalse(after.thread.limitRecovery?.autoResume);
+      if (kind === "command")
+        assert.equal(
+          after.turnItems.find((item) => item.type === "command_execution")?.status,
+          "interrupted",
+        );
+    }),
   );
 
   it.effect("deleting the former owner after take-back leaves the waiting worker alone", () =>
@@ -7788,16 +8015,36 @@ it.layer(layerTest)("deleting a thread whose subagents moved", (it) => {
     }),
   );
 
-  it.effect("deleting the owner leaves an idle moved subagent alone", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const s = yield* setup("del-idle");
-      assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
-      yield* finishChild(s.child);
-      const before = yield* orchestrator.getThreadProjection(s.child);
-      yield* deleteThread(s.successor);
-      assert.deepEqual(yield* orchestrator.getThreadProjection(s.child), before);
-    }),
+  it.effect(
+    "deleting the owner fences late waits without changing the history of an idle worker",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const s = yield* setup("del-idle");
+        assert.isTrue((yield* takeover(s.predecessor, s.successor)).ok);
+        yield* finishChild(s.child);
+        const before = yield* orchestrator.getThreadProjection(s.child);
+        yield* deleteThread(s.successor);
+        const after = yield* orchestrator.getThreadProjection(s.child);
+        const marker = after.turnItems.at(-1)!;
+        assert.equal(marker.type, "run_interrupt_request");
+        assert.equal(marker.runId, before.runs.at(-1)!.id);
+        assert.equal(marker.status, "completed");
+        assert.deepEqual(after, {
+          ...before,
+          turnItems: [...before.turnItems, marker],
+          visibleTurnItems: [
+            ...before.visibleTurnItems,
+            {
+              item: marker,
+              position: before.visibleTurnItems.length,
+              sourceThreadId: s.child,
+              sourceItemId: marker.id,
+              visibility: "local",
+            },
+          ],
+        });
+      }),
   );
 
   it.effect("deleting an owner leaves moved subagents of other threads alone", () =>
@@ -7949,7 +8196,45 @@ it.layer(layerForwardTest)("stopping a thread whose subagents moved", (it) => {
     Effect.gen(function* () {
       const { predecessor, successor, child } = yield* setup("stop2");
       const grandchild = yield* delegateGrandchild(child, "stop2");
-      assert.isTrue((yield* takeover(predecessor, successor)).ok);
+      const { StopOwnerPath, ThreadTakeoverProbe } = yield* Effect.promise(
+        () => import("./ThreadTakeover.ts"),
+      );
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const defaults = yield* ThreadTakeoverProbe;
+      let moved = false;
+      yield* stopSubagentsOf(predecessor).pipe(
+        Effect.provideService(ThreadTakeoverProbe, {
+          ...defaults,
+          stopTasksRead: (id) =>
+            id !== predecessor
+              ? Effect.void
+              : takeover(predecessor, successor).pipe(
+                  Effect.provideService(Orchestrator.OrchestratorV2, orchestrator),
+                  Effect.orDie,
+                  Effect.map((result) => {
+                    moved = result.ok;
+                  }),
+                ),
+        }),
+      );
+      assert.isTrue(moved);
+      assert.isFalse(yield* isStopped(child));
+      assert.isFalse(yield* isStopped(grandchild));
+      // Exercise stale paths directly too, even if a future walk prunes this subtree.
+      for (const [threadId, path] of [
+        [child, [predecessor]],
+        [grandchild, [predecessor, child]],
+      ] as const) {
+        yield* orchestrator
+          .dispatch({
+            type: "thread.stop",
+            threadId,
+            commandId: CommandId.make(`stale:${threadId}`),
+            stopDelegatedTasks: false,
+          })
+          .pipe(Effect.provideService(StopOwnerPath, path));
+        assert.isFalse(yield* isStopped(threadId));
+      }
       yield* stopSubagentsOf(successor);
       assert.isTrue(yield* isStopped(child));
       assert.isTrue(yield* isStopped(grandchild));

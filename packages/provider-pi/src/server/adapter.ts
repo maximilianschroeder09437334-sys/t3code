@@ -4635,6 +4635,13 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               ),
             ),
         ),
+        isTurnActive: ({ providerThread, providerTurnId }) => {
+          const turn = threadState?.activeTurn;
+          return (
+            turn?.turnInput.providerThread.id === providerThread.id &&
+            turn.providerTurn.id === providerTurnId
+          );
+        },
         interruptTurn: Effect.fn("PiAdapter.interruptTurn")(
           function* (interruptInput) {
             const turn = threadState?.activeTurn ?? null;

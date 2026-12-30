@@ -91,7 +91,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import { providerTurnCapabilities } from "./CommandPolicy.ts";
 import { projectedRowEncodedBytes } from "./threadHistoryPaging.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
-import { ThreadTakeoverProbe } from "./ThreadTakeover.ts";
+import { StopOwnerPath, ThreadTakeoverProbe } from "./ThreadTakeover.ts";
 import { DispatchModeLimit, exceededDispatchModeLimit } from "./DispatchModeLimit.ts";
 import { isToolOutputExpired, projectTurnItemForDetail } from "./WireProjection.ts";
 import {
@@ -3083,7 +3083,12 @@ const make = Effect.gen(function* () {
     "ThreadManagementService.stopRunningDelegatedTasks",
   )(function* (input, walk) {
     const { failures } = walk;
+    const owners = yield* StopOwnerPath;
+    if (owners.includes(input.threadId)) return;
+    const path = [...owners, input.threadId];
     const { subagents } = yield* orchestrator.getThreadRecords(input.threadId, ["subagents"]);
+    const probe = yield* ThreadTakeoverProbe;
+    if (probe.stopTasksRead) yield* probe.stopTasksRead(input.threadId);
     const activeChildThreadIds = new Set(
       subagents.flatMap((task) =>
         task.origin === "app_owned" &&
@@ -3139,6 +3144,7 @@ const make = Effect.gen(function* () {
         continue;
       }
       const threadId = task.childThreadId;
+      if (path.includes(threadId)) continue;
       // Follow-up tasks reuse a child thread; walk its subtree only once.
       if (stoppedChildThreadIds.has(threadId)) continue;
       stoppedChildThreadIds.add(threadId);
@@ -3192,6 +3198,7 @@ const make = Effect.gen(function* () {
           );
         }
       }).pipe(
+        Effect.provideService(StopOwnerPath, path),
         Effect.catch((error) =>
           Effect.logWarning("Unable to stop a delegated task", {
             parentThreadId: input.threadId,

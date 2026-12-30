@@ -170,12 +170,21 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       providerTurn.runAttemptId === null
         ? undefined
         : activeRunByAttemptId.get(providerTurn.runAttemptId);
-    if (
-      run === undefined ||
-      (providerTurn.status !== "pending" && providerTurn.status !== "running")
-    ) {
+    if (run === undefined) {
+      // The detach also ends live provider work outside an active attempt.
+      if (providerTurn.status === "running") {
+        yield* emitEvent({
+          type: "provider-turn.updated",
+          threadId: command.threadId,
+          nodeId: providerTurn.nodeId,
+          occurredAt: now,
+          cleanup: true,
+          payload: { ...providerTurn, status: "cancelled", completedAt: now },
+        });
+      }
       continue;
     }
+    if (providerTurn.status !== "pending" && providerTurn.status !== "running") continue;
     yield* emitEvent({
       type: "provider-turn.updated",
       threadId: command.threadId,
@@ -279,6 +288,14 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     }
   }
 
+  // Projection status is already cancelled by the time the outbox drains.
+  const interruptedTurns = projection.providerTurns.flatMap((turn) =>
+    // Detach also interrupted running turns with no attempt. Preserve them even
+    // when an attempt-backed turn is cancelled in the same plan.
+    turn.status === "running"
+      ? [{ providerThreadId: turn.providerThreadId, providerTurnId: turn.id }]
+      : [],
+  );
   for (const session of projection.providerSessions) {
     // An errored session can still own a reusable live runtime.
     if (session.status === "stopped") continue;
@@ -303,6 +320,8 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
         providerSessionId: session.id,
         detail: reason,
         revokeMcpCredential: true,
+        // Even an empty snapshot forbids falling back to a later run on retry.
+        interruptedTurns,
       },
     });
   }

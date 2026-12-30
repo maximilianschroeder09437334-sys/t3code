@@ -1854,7 +1854,82 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
-  it.effect.each(["running", "finished"] as const)(
+  it.effect("keeps a delayed successful report when a reused child fails its next run", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openResumed([
+        ...launchedAndRunning,
+        execOk(CHILD),
+        ...callAgain(),
+        execStart(CHILD),
+        execFail({ type: "provider.quota", message: "Rate limit." }, CHILD),
+        subagentReport("msg_previous", "FIRST_OK"),
+        execOk(),
+      ]);
+      const turn = yield* thread.startTurn("hi");
+      yield* turn.awaitTerminal();
+      assert.deepInclude(
+        harness.subagents().find((task) => task.title === "Again"),
+        {
+          status: "failed",
+        },
+      );
+      assert.deepInclude(
+        harness.subagents().find((task) => task.title === "Sleep"),
+        {
+          status: "completed",
+          result: "FIRST_OK",
+        },
+      );
+    }),
+  );
+
+  it.effect("keeps a question routable after a joined call fails during execution", () =>
+    Effect.gen(function* () {
+      const form = { ...colorForm, sessionID: CHILD };
+      const { harness, thread } = yield* openResumed([
+        ...launchedAndRunning,
+        ...callAgain().slice(0, -1),
+        ev(
+          "session.tool.failed",
+          {
+            ...toolOf(SESSION, "call-again"),
+            error: { type: "unknown", message: "Failed to join" },
+            executed: false,
+          },
+          undefined,
+          2,
+        ),
+        ev("form.created", { form }),
+        execOk(),
+        ...req("session.form.cancel", { sessionID: CHILD, formID: form.id, message: "<string>" }),
+        execOk(CHILD),
+        subagentReport("msg_report", "CHILD_OK"),
+      ]);
+      const turn = yield* thread.startTurn("hi");
+      const request = yield* harness.awaitRequest();
+      assert.deepEqual((yield* turn.awaitTerminal()).retainedRuntimeRequestIds, [request.id]);
+      yield* turn.respond({ requestId: request.id, decision: "cancel" });
+      yield* harness.awaitEventOf(
+        "subagent.updated",
+        (e) => e.subagent.title === "Sleep" && e.subagent.status === "completed",
+      );
+      const updates = harness
+        .events()
+        .flatMap((e) =>
+          e.type === "provider_thread.updated" &&
+          e.providerThread.nativeThreadRef?.nativeId === CHILD
+            ? [e.providerThread.status]
+            : [],
+        );
+      assert.equal(updates.at(-1), "idle");
+      assert.lengthOf(
+        updates.filter((status) => status === "idle"),
+        1,
+      );
+    }),
+  );
+
+  it.effect.each(["running", "finished", "delayed"] as const)(
     "settles a second subagent call to a %s child with the right report",
     (state) =>
       Effect.gen(function* () {
@@ -1871,8 +1946,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
                 ...launchedAndRunning,
                 execOk(CHILD),
                 ...callAgain(),
-                subagentReport("msg_report_1", "FIRST_OK"),
+                ...(state === "finished" ? [subagentReport("msg_report_1", "FIRST_OK")] : []),
                 execStart(CHILD),
+                ...(state === "delayed" ? [subagentReport("msg_report_1", "FIRST_OK")] : []),
                 execOk(CHILD),
                 execOk(),
                 subagentReport("msg_report_2", "SECOND_OK"),
@@ -1906,8 +1982,27 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             e.providerTurn.nativeTurnRef?.nativeId === `${CHILD}:turn:2`,
         );
         assert.isAtLeast(secondIdx, 0);
+        const firstReport = all.findIndex(
+          (e) =>
+            e.type === "subagent.updated" &&
+            e.subagent.title === "Sleep" &&
+            e.subagent.status === "completed",
+        );
+        assert.isAtLeast(firstReport, 0);
+        const boundary = Math.max(secondIdx, firstReport + 1);
+        const childUpdate = all
+          .slice(0, boundary)
+          .findLast(
+            (event) =>
+              event.type === "provider_thread.updated" &&
+              event.providerThread.nativeThreadRef?.nativeId === CHILD,
+          );
+        assert.equal(
+          childUpdate?.type === "provider_thread.updated" && childUpdate.providerThread.status,
+          "active",
+        );
         const before = new Map<string, { status: string; result: string | null }>();
-        for (const e of all.slice(0, secondIdx))
+        for (const e of all.slice(0, boundary))
           if (e.type === "subagent.updated" && e.subagent.title !== null)
             before.set(e.subagent.title, { status: e.subagent.status, result: e.subagent.result });
         assert.deepEqual(Object.fromEntries(before), {
@@ -1937,6 +2032,41 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       ]);
       assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
     }),
+  );
+
+  it.effect.each(["before", "after"] as const)(
+    "routes a background grandchild form through the root turn %s parent completion",
+    (when) =>
+      Effect.gen(function* () {
+        const form = { ...colorForm, sessionID: DEEP };
+        const { harness, thread } = yield* openResumed([
+          ...promptSeq(),
+          execStart(),
+          ...subagentStart(SESSION, "call-middle", MIDDLE, "Middle", false),
+          execStart(MIDDLE),
+          ...subagentStart(MIDDLE, "call-deep", DEEP, "Deep", true),
+          returnedRunning("call-deep", DEEP, MIDDLE),
+          execStart(DEEP),
+          ...(when === "before" ? [ev("form.created", { form })] : []),
+          execOk(MIDDLE),
+          ev("session.tool.success", {
+            ...toolOf(SESSION, "call-middle"),
+            content: [{ type: "text", text: `<subagent sessionID="${MIDDLE}" state="completed">` }],
+            metadata: { sessionID: MIDDLE, status: "completed", truncated: false },
+            executed: false,
+          }),
+          execOk(),
+          ...(when === "after" ? [ev("form.created", { form })] : []),
+          ...req("session.form.cancel", { sessionID: DEEP, formID: form.id, message: "<string>" }),
+        ]);
+        const turn = yield* thread.startTurn("hi");
+        const request = yield* harness.awaitRequest();
+        assert.equal(request.providerTurnId, (yield* turn.awaitStarted()).id);
+        assert.equal(request.nativeRequestRef?.nativeId, form.id);
+        const terminal = yield* turn.awaitTerminal();
+        if (when === "before") assert.deepEqual(terminal.retainedRuntimeRequestIds, [request.id]);
+        yield* turn.respond({ requestId: request.id, decision: "cancel" });
+      }),
   );
 
   it.effect("stops a foreground subagent's background subagent after the turn ended", () =>
@@ -2050,6 +2180,44 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         harness.subagents().map((each) => each.status),
         ["interrupted", ...row.again],
       );
+    }),
+  );
+
+  it.effect("a saved session interrupt cannot overlap the next prompt", () =>
+    Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["interrupt-reply"]);
+      const { thread, session, harness } = yield* openResumed(
+        [
+          ...promptSeq(),
+          execStart(),
+          out("session.interrupt", { sessionID: SESSION }),
+          execInt(),
+          ev("session.usage.updated", { sessionID: SESSION }, "interrupt-reply"),
+          reply("session.interrupt", { interrupted: true }),
+          ...promptSeq(),
+          execStart(),
+          execOk(),
+        ],
+        { replayGate: gate },
+      );
+      const first = yield* thread.startTurn("old");
+      const saved = {
+        providerThread: thread.currentProviderThread(),
+        providerTurnId: (yield* first.awaitStarted()).id,
+        onlyIfActive: true,
+      };
+      const stopping = yield* session.interruptTurn(saved).pipe(Effect.forkScoped);
+      assert.isTrue(yield* Effect.promise(() => gate.waitForReached("interrupt-reply")));
+      assert.equal((yield* first.awaitTerminal()).status, "interrupted");
+      const next = yield* thread.turn("new").pipe(Effect.forkScoped);
+      yield* TestClock.adjust(0);
+      const count = harness
+        .eventsOf("provider_turn.updated")
+        .filter((e) => e.providerTurn.status === "running").length;
+      gate.release("interrupt-reply");
+      yield* Fiber.join(stopping);
+      assert.equal(count, 1);
+      assert.equal((yield* Fiber.join(next)).terminal.status, "completed");
     }),
   );
 
@@ -2321,6 +2489,33 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         "OpenCode is waiting on a request T3 Code couldn't answer.",
       );
       assert.equal(response._tag, s.outcome);
+    }),
+  );
+
+  it.effect("a failed answer before attachment interrupts only the asking child", () =>
+    Effect.gen(function* () {
+      const fail = { status: 500, body: { _tag: "UnknownError", message: "reply failed" } };
+      const body = { sessionID: CHILD, requestID: shellAsk.id, decision: "once" };
+      const { thread } = yield* openResumed(
+        [
+          ...promptSeq(),
+          ev(
+            "session.created",
+            childCreated(CHILD, { title: "Echo", permissions: supervisedRules }),
+          ),
+          ...instructionsPut(CHILD),
+          ev("permission.asked", { ...shellAsk, sessionID: CHILD }),
+          ...req("permission.reply", body, fail),
+          ...req("permission.reply", body, fail),
+          ...interruptSeq(CHILD),
+          execOk(),
+        ],
+        { supervised: true },
+      );
+      const turn = yield* thread.startTurn("hi", { runtimePolicy: policy("approval-required") });
+      const request = yield* turn.awaitRequest();
+      yield* turn.respond({ requestId: request.id, decision: "accept" });
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
     }),
   );
 
@@ -3204,8 +3399,20 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       const turn = yield* thread.startTurn("hi");
       const result = yield* turn.steer("follow up").pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(result));
+      const target = {
+        providerThread: thread.currentProviderThread(),
+        providerTurnId: (yield* turn.awaitStarted()).id,
+      };
+      assert.isTrue(harness.session.isTurnActive!(target));
+      assert.isFalse(
+        harness.session.isTurnActive!({
+          ...target,
+          providerTurnId: ProviderTurnId.make("provider-turn:stale"),
+        }),
+      );
       yield* turn.interrupt();
       assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      assert.isFalse(harness.session.isTurnActive!(target));
       assert.deepEqual(
         harness.eventsOf("steer.updated").map((e) => e.status),
         ["pending"],

@@ -776,6 +776,8 @@ export interface ProjectionRecordFilter {
   };
   readonly providerTurnThreadIds?: ReadonlyArray<ProviderThreadId>;
   readonly runningProviderTurnsOnly?: true;
+  /** A deletion also detaches active native turns with no matching recent run. */
+  readonly includeRunningProviderTurns?: true;
   /** Keeps the highest-ordinal turn of the selected provider thread. */
   readonly latestProviderTurnOnly?: true;
   /** Only the provider turn whose token usage was updated last. */
@@ -1896,6 +1898,7 @@ export function applyToProjection(
       return {
         ...base,
         thread:
+          event.cleanup !== true &&
           event.payload.appThreadId === base.thread.id &&
           !isQueuedProviderThreadPlaceholder(event.payload)
             ? {
@@ -2037,6 +2040,8 @@ type ShellThreadRow = {
   readonly last_error: string | null;
   readonly terminal_failure_payload_json: string | null;
   readonly blocking_run_id: string | null;
+  readonly blocking_run_human_authored: number;
+  readonly blocking_run_sender_thread_id: string | null;
   readonly blocking_run_requested_at: string | null;
   readonly blocking_run_started_at: string | null;
   readonly blocking_run_completed_at: string | null;
@@ -4574,6 +4579,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 payload_json = excluded.payload_json
             `);
               if (
+                event.cleanup !== true &&
                 event.payload.appThreadId !== null &&
                 !isQueuedProviderThreadPlaceholder(event.payload)
               ) {
@@ -4592,7 +4598,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   const updatedThread = {
                     ...thread,
                     activeProviderThreadId: event.payload.id,
-                    updatedAt: event.cleanup === true ? thread.updatedAt : event.payload.updatedAt,
+                    updatedAt: event.payload.updatedAt,
                   };
                   const updatedThreadPayloadJson = yield* encodeThreadPayload(updatedThread);
                   writes.push(sql`
@@ -7347,9 +7353,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${
                 recentRunIds === null
                   ? sql``
-                  : sql`AND run_attempt_id IN (
+                  : sql`AND (run_attempt_id IN (
                       SELECT attempt_id FROM orchestration_v2_projection_run_attempts
-                      WHERE +thread_id = ${threadId} ${inRecentRuns("run_id")})`
+                      WHERE +thread_id = ${threadId} ${inRecentRuns("run_id")})
+                      ${filter?.includeRunningProviderTurns ? sql`OR status = 'running'` : sql``})`
               }
               ${
                 delivery === undefined
@@ -14100,6 +14107,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
      * continuations back to the run a message started, then that message's sender, one
      * primary-key lookup per hop. `t` is the thread row.
      */
+    const humanOrigin = (run: Statement.Fragment) => sql`EXISTS(
+                WITH RECURSIVE notification_origin(payload_json, depth) AS (
+                  SELECT ${run}, 0
+                  UNION ALL
+                  SELECT parent.payload_json, origin.depth + 1
+                  FROM notification_origin origin JOIN orchestration_v2_projection_runs parent
+                    ON parent.thread_id = t.thread_id
+                      AND parent.run_id = json_extract(origin.payload_json, '$.hookContinuationOfRunId')
+                  WHERE origin.depth < 8
+                )
+                SELECT 1 FROM notification_origin origin JOIN orchestration_v2_projection_messages origin_message
+                  ON origin_message.thread_id = t.thread_id
+                    AND origin_message.message_id = json_extract(origin.payload_json, '$.userMessageId')
+                WHERE json_extract(origin_message.payload_json, '$.createdBy') = 'user'
+              )`;
+
     const runSenderThreadId = (run: Statement.Fragment) => sql`(
       WITH RECURSIVE sender_origin(payload_json, depth) AS (
         SELECT ${run}, 0
@@ -14353,21 +14376,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               presented.run_id AS latest_run_id,
               presented.status AS latest_run_status,
               presented.requested_at AS latest_run_requested_at,
-              EXISTS(
-                WITH RECURSIVE notification_origin(payload_json, depth) AS (
-                  SELECT presented.payload_json, 0
-                  UNION ALL
-                  SELECT parent.payload_json, origin.depth + 1
-                  FROM notification_origin origin JOIN orchestration_v2_projection_runs parent
-                    ON parent.thread_id = t.thread_id
-                      AND parent.run_id = json_extract(origin.payload_json, '$.hookContinuationOfRunId')
-                  WHERE origin.depth < 8
-                )
-                SELECT 1 FROM notification_origin origin JOIN orchestration_v2_projection_messages origin_message
-                  ON origin_message.thread_id = t.thread_id
-                    AND origin_message.message_id = json_extract(origin.payload_json, '$.userMessageId')
-                WHERE json_extract(origin_message.payload_json, '$.createdBy') = 'user'
-              ) AS latest_run_human_authored,
+              ${humanOrigin(sql`presented.payload_json`)} AS latest_run_human_authored,
               ${runSenderThreadId(sql`presented.payload_json`)} AS latest_run_sender_thread_id,
               json_extract(presented.payload_json, '$.startedAt') AS latest_run_started_at,
               presented.completed_at AS latest_run_completed_at,
@@ -14432,6 +14441,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 LIMIT 1
               ) AS terminal_failure_payload_json,
               blocked.run_id AS blocking_run_id,
+              CASE WHEN blocked.run_id IS NOT NULL THEN ${humanOrigin(sql`blocked.payload_json`)}
+                ELSE 0 END AS blocking_run_human_authored,
+              ${runSenderThreadId(sql`blocked.payload_json`)} AS blocking_run_sender_thread_id,
               blocked.requested_at AS blocking_run_requested_at,
               json_extract(blocked.payload_json, '$.startedAt') AS blocking_run_started_at,
               blocked.completed_at AS blocking_run_completed_at,
@@ -14776,9 +14788,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         threadIds.length === 0
           ? []
           : yield* sql<ShellWaitSessionRow>`
-              SELECT thread_id, provider_instance_id, status, updated_at
-              FROM orchestration_v2_projection_provider_sessions
-              WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
+              SELECT binding.thread_id, session.provider_instance_id, session.status, session.updated_at
+              FROM orchestration_v2_projection_provider_session_bindings binding
+              JOIN orchestration_v2_projection_provider_sessions session
+                ON session.provider_session_id = binding.provider_session_id
+              WHERE binding.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
             `;
       // Home's step bar and context label only read threads with a running run.
       // Same run the in-memory shell reads: the thread's activity run, not its latest run.
@@ -15034,7 +15048,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND task.completed_at IS NOT NULL
                 )
               )
-              OR task.completion_delivery_state IN ('pending', 'claimed')
+              OR (task.origin = 'app_owned' AND COALESCE(task.completion_delivery_state, '')
+                NOT IN ('acknowledged', 'delivered', 'disposed'))
             )
         ),
         0
@@ -15138,6 +15153,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND ${indexedField("$.pinnedAt")} IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
               AND (${includeOpenParentSubagents ? sql`1` : sql`0`} OR NOT (${subagentParentOpen}))
+              AND NOT (
+                json_extract(t.payload_json, '$.creationSource') IS 'provider'
+                AND ${indexedField("$.lineage.relationshipToParent")} IS 'subagent'
+                AND EXISTS (${runlessWorkThreadIds} AND n.thread_id = t.thread_id)
+              )
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runs active
                 WHERE active.thread_id = t.thread_id
@@ -15457,6 +15477,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           row.latest_run_completed_at === null
             ? null
             : DateTime.makeUnsafe(row.latest_run_completed_at);
+        let human = row.latest_run_human_authored;
+        let sender = row.latest_run_sender_thread_id;
         let latestRunStopRequested = row.latest_run_stop_requested === 1;
         let latestRunBackgroundWake = row.latest_run_background_wake === 1;
         let latestRunQuiet = yield* quietRunFromToolsJson(row.latest_run_quiet_tools_json);
@@ -15473,6 +15495,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           if (blocksQueue && blockingFailure !== null) {
             terminalFailureItem = blockingFailure;
             latestRunId = RunId.make(row.blocking_run_id);
+            human = row.blocking_run_human_authored;
+            sender = row.blocking_run_sender_thread_id;
             latestRunStopRequested = row.blocking_run_stop_requested === 1;
             latestRunBackgroundWake = row.blocking_run_background_wake === 1;
             latestRunQuiet = false;
@@ -15570,12 +15594,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunId,
           latestRunStatus,
           latestRunRequestedAt,
-          latestRunHumanAuthored:
-            row.blocking_run_id !== null ? false : row.latest_run_human_authored === 1,
-          latestRunSenderThreadId:
-            row.blocking_run_id !== null || row.latest_run_sender_thread_id === null
-              ? null
-              : ThreadId.make(row.latest_run_sender_thread_id),
+          latestRunHumanAuthored: human === 1,
+          latestRunSenderThreadId: sender === null ? null : ThreadId.make(sender),
           latestRunStartedAt,
           latestRunCompletedAt,
           latestRunStopRequested,
@@ -15945,6 +15965,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       )
                       AND (${mayBeLiveSql})
                     )
+                    OR (${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
+                      AND CASE WHEN json_valid(t.payload_json) THEN
+                        json_extract(t.payload_json, '$.agentPing.at') >
+                          COALESCE(ROUND(unixepoch(json_extract(t.payload_json, '$.lastVisitedAt'), 'subsec') * 1000), 0)
+                      ELSE 0 END)
                     OR (
                       ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
                       AND EXISTS (

@@ -295,6 +295,12 @@ export interface SendOwnerFenceValue {
   readonly ownerThreadId: ThreadId;
 }
 
+/** Owner path captured before each recursive Stop. Empty for direct user actions. */
+export const StopOwnerPath = Context.Reference<ReadonlyArray<ThreadId>>(
+  "t3/orchestration-v2/StopOwnerPath",
+  { defaultValue: () => [] },
+);
+
 export const SendOwnerFence = Context.Reference<SendOwnerFenceValue | undefined>(
   "t3/orchestration-v2/SendOwnerFence",
   { defaultValue: () => undefined },
@@ -384,6 +390,8 @@ export interface ThreadTakeoverProbeValue {
   }) => Effect.Effect<void, string>;
   /** After each live reconciler pass. */
   readonly reconcilerPassed: () => Effect.Effect<void>;
+  /** After recursive Stop reads the tasks, before any child dispatch. */
+  readonly stopTasksRead?: (threadId: ThreadId) => Effect.Effect<void>;
   /** After task_cancel read the task's child binding, before it stops anything. */
   readonly taskBindingRead: (taskId: string, childThreadId: ThreadId) => Effect.Effect<void>;
   /** A task-following wait saw its child settle, before it checks that the task closed on it. */

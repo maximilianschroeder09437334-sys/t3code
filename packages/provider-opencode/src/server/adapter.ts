@@ -5862,6 +5862,13 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 ),
               ),
           ),
+          isTurnActive: ({ providerThread, providerTurnId }) => {
+            const id = providerThread.nativeThreadRef?.nativeId;
+            const turn = id == null ? undefined : threads.get(id)?.activeTurn;
+            return (
+              turn?.providerThreadId === providerThread.id && turn.providerTurnId === providerTurnId
+            );
+          },
           interruptTurn: Effect.fn("OpencodeAdapter.interruptTurn")(
             function* (interruptInput) {
               const sessionId = nativeThreadId(interruptInput.providerThread);
@@ -5879,6 +5886,12 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               return yield* state.lifecyclePermit.withPermit(
                 Effect.gen(function* () {
                   const turn = state.activeTurn;
+                  if (
+                    interruptInput.onlyIfActive &&
+                    (turn?.providerThreadId !== interruptInput.providerThread.id ||
+                      turn.providerTurnId !== interruptInput.providerTurnId)
+                  )
+                    return;
                   if (
                     (turn === undefined || turn === null) &&
                     interruptInput.requestRuntimeRestart === true

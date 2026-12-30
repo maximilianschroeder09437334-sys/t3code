@@ -3825,6 +3825,13 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               const shell = backgroundShells.get(taskId);
               if (shell?.providerThreadId === providerThread.id) shell.stop();
             }),
+          isTurnActive: ({ providerThread, providerTurnId }) => {
+            const turn = Ref.getUnsafe(activeTurn);
+            return (
+              turn?.input.providerThread.id === providerThread.id &&
+              turn.providerTurnId === providerTurnId
+            );
+          },
           interruptTurn: Effect.fn("CursorAdapter.interruptTurn")(
             function* (turnInput: ProviderAdapter.ProviderAdapterInterruptInput) {
               const context = yield* Ref.get(activeTurn);

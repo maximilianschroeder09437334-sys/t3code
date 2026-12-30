@@ -2318,12 +2318,24 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         turnId: "cancelled-start-turn",
       });
       const providerTurnId = yield* deriveCodexTurnId("cancelled-start-turn");
+      const target = {
+        providerThread: thread.currentProviderThread(),
+        providerTurnId: providerTurnId,
+      };
+      assert.isTrue(harness.session.isTurnActive!(target));
+      assert.isFalse(
+        harness.session.isTurnActive!({
+          ...target,
+          providerTurnId: ProviderTurnId.make("provider-turn:stale"),
+        }),
+      );
       const stopped = yield* harness.session
         .interruptTurn({ providerThread: thread.currentProviderThread(), providerTurnId })
         .pipe(Effect.exit);
       assert.isTrue(Exit.isSuccess(stopped), "Stop must reach the turn Codex accepted");
       const terminal = yield* harness.awaitEventOf("turn.terminal");
       assert.equal(terminal.status, "interrupted");
+      assert.isFalse(harness.session.isTurnActive!(target));
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
@@ -4539,54 +4551,76 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect.each(["during-backoff", "during-retried-turn"] as const)(
-    "stops a capacity retry cleanly (%s)",
-    (phase) =>
-      Effect.gen(function* () {
-        let attempts = 0;
-        const retriedStarted = yield* Deferred.make<void>();
-        const { harness, thread } = yield* openCodexHarness({
-          scenario: `capacity-stop-${phase}`,
-          client: {
-            onTurnStart: ({ threadId, turnId, controller }) =>
-              Effect.gen(function* () {
-                if (attempts++ === 0) {
-                  yield* controller.emitError({
-                    threadId,
-                    turnId,
-                    willRetry: false,
-                    ...capacityError,
-                  });
-                  yield* controller.completeTurn({
-                    threadId,
-                    turnId,
-                    status: "failed",
-                    error: capacityError,
-                  });
-                } else {
-                  yield* Deferred.succeed(retriedStarted, undefined);
-                }
-              }),
-            onTurnInterrupt: ({ threadId, turnId, controller }) =>
-              controller.completeTurn({ threadId, turnId, status: "interrupted" }),
-          },
-        });
-        const turn = yield* thread.startTurn("Continue.");
-        const retryEvent = yield* harness.awaitEventOf(
-          "turn_item.updated",
-          (event) => event.turnItem.type === "error" && event.turnItem.status === "running",
-        );
-        const providerTurnId = retryEvent.turnItem.providerTurnId!;
-        if (phase === "during-backoff") {
-          yield* turn.interrupt({ providerTurnId });
-          yield* TestClock.adjust("2 seconds");
-        } else {
-          yield* TestClock.adjust("2 seconds");
-          yield* Deferred.await(retriedStarted);
-          yield* turn.interrupt({ providerTurnId });
-        }
-        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
-      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  it.effect.each([
+    { phase: "during-backoff", delayed: false },
+    { phase: "during-retried-turn", delayed: false },
+    { phase: "during-backoff", delayed: true },
+    { phase: "during-start", delayed: true },
+    { phase: "during-retried-turn", delayed: true },
+  ] as const)("stops a capacity retry cleanly ($phase, delayed: $delayed)", ({ phase, delayed }) =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const retriedStarted = yield* Deferred.make<void>();
+      const starting = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { harness, thread } = yield* openCodexHarness({
+        scenario: `capacity-stop-${phase}`,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "turn/start" && attempts === 1 && phase === "during-start"
+              ? Deferred.succeed(starting, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(fallback),
+                )
+              : fallback(),
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              if (attempts++ === 0) {
+                yield* controller.emitError({
+                  threadId,
+                  turnId,
+                  willRetry: false,
+                  ...capacityError,
+                });
+                yield* controller.completeTurn({
+                  threadId,
+                  turnId,
+                  status: "failed",
+                  error: capacityError,
+                });
+              } else {
+                yield* Deferred.succeed(retriedStarted, undefined);
+              }
+            }),
+          onTurnInterrupt: ({ threadId, turnId, controller }) =>
+            controller.completeTurn({ threadId, turnId, status: "interrupted" }),
+        },
+      });
+      const turn = yield* thread.startTurn("Continue.");
+      const retryEvent = yield* harness.awaitEventOf(
+        "turn_item.updated",
+        (event) => event.turnItem.type === "error" && event.turnItem.status === "running",
+      );
+      const providerTurnId = retryEvent.turnItem.providerTurnId!;
+      const saved = { providerThread: thread.currentProviderThread(), providerTurnId };
+      if (phase !== "during-backoff") {
+        yield* TestClock.adjust("2 seconds");
+        yield* Deferred.await(phase === "during-start" ? starting : retriedStarted);
+      }
+      assert.isTrue(harness.session.isTurnActive!(saved));
+      if (delayed) {
+        const stopping = yield* harness.session
+          .interruptTurn({ ...saved, onlyIfActive: true })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(stopping);
+      } else {
+        yield* turn.interrupt({ providerTurnId });
+      }
+      if (phase === "during-backoff") yield* TestClock.adjust("2 seconds");
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      assert.isFalse(harness.session.isTurnActive!(saved));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("delivers a steer sent during capacity-retry backoff onto the retried turn", () =>
@@ -6032,7 +6066,7 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect.each([true, "still_running", "thread_unloaded"] as const)(
+  it.effect.each([true, "still_running", "thread_unloaded", "saved_stop"] as const)(
     "stops a command after root completion when termination returns %s",
     (mode) =>
       Effect.gen(function* () {
@@ -6090,11 +6124,18 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
           assert.equal(failed._tag, "Failure");
           assert.isTrue(yield* hasPendingBackgroundWork);
         }
-        yield* harness.session.interruptTurn({
+        const target = {
           providerThread: thread.currentProviderThread(),
           providerTurnId: terminal.providerTurnId,
-          requestRuntimeRestart: true,
-        });
+        };
+        if (mode === "saved_stop") {
+          assert.isTrue(harness.session.isTurnActive!(target));
+          yield* harness.session.interruptTurn({ ...target, onlyIfActive: true });
+          assert.isFalse(harness.session.isTurnActive!(target));
+          assert.isAbove(terminateCalls, 0);
+        } else {
+          yield* harness.session.interruptTurn({ ...target, requestRuntimeRestart: true });
+        }
         yield* harness.awaitEventOf(
           "turn_item.updated",
           (e) => e.turnItem.type === "command_execution" && e.turnItem.status === "interrupted",
@@ -7824,6 +7865,57 @@ describe("CodexAdapter native goals", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("a late saved Stop cannot pause the next turn's goal", () =>
+    Effect.gen(function* () {
+      const { harness, thread, controller, nativeThreadId } = yield* openCodexHarness({
+        scenario: "saved-stop-replaced",
+        client: {
+          onRequest: (method, params, _ctrl, fallback) =>
+            method === "thread/goal/set"
+              ? Effect.succeed({
+                  goal: codexGoal((params as { threadId: string }).threadId, "paused", 12),
+                })
+              : fallback(),
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            turnId === "fake-codex-turn-1"
+              ? Effect.void
+              : controller.emitGoalUpdated({ threadId, turnId, status: "active", tokensUsed: 11 }),
+          onTurnInterrupt: ({ threadId, turnId, controller }) =>
+            controller.completeTurn({ threadId, turnId, status: "interrupted" }),
+        },
+      });
+      const first = yield* thread.startTurn("First");
+      const saved = {
+        providerThread: thread.currentProviderThread(),
+        providerTurnId: yield* deriveCodexTurnId("fake-codex-turn-1"),
+        onlyIfActive: true,
+      };
+      assert.isTrue(harness.session.isTurnActive!(saved));
+      const late = harness.session.interruptTurn(saved);
+      yield* controller.completeTurn({
+        threadId: nativeThreadId(),
+        turnId: "fake-codex-turn-1",
+        status: "completed",
+      });
+      yield* first.awaitTerminal();
+      const next = yield* thread.startTurn("Next goal");
+      yield* harness.awaitEventOf(
+        "provider_thread.updated",
+        (e) => e.providerThread.goal?.tokensUsed === 11,
+      );
+      assert.isFalse(harness.session.isTurnActive!(saved));
+      const result = yield* Effect.result(late);
+      assert.isEmpty(
+        controller
+          .requests()
+          .filter((r) => r.method === "thread/goal/set" || r.method === "turn/interrupt"),
+      );
+      assert.equal(result._tag, "Success");
+      yield* next.interrupt({ providerTurnId: yield* deriveCodexTurnId("fake-codex-turn-2") });
+      assert.equal((yield* next.awaitTerminal()).status, "interrupted");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("pauses an active goal before Stop and routes Stop to the continued goal turn", () =>
     Effect.gen(function* () {
       const { harness, thread, controller } = yield* openCodexHarness({
@@ -7877,40 +7969,53 @@ describe("CodexAdapter native goals", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("pauses a goal Codex does not continue before its run settles", () =>
-    Effect.gen(function* () {
-      const { harness, thread } = yield* openCodexHarness({
-        scenario: "goal-continuation-expired",
-        client: {
-          onRequest: (method, params, _ctrl, fallback) =>
-            method === "thread/goal/set"
-              ? Effect.succeed({
-                  goal: codexGoal((params as { readonly threadId: string }).threadId, "paused", 11),
-                })
-              : fallback(),
-          onTurnStart: ({ threadId, turnId, controller }) =>
-            Effect.gen(function* () {
-              yield* controller.emitGoalUpdated({
-                threadId,
-                turnId,
-                status: "active",
-                tokensUsed: 10,
-              });
-              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
-              yield* controller.emitGoalUpdated({ threadId, status: "active", tokensUsed: 11 });
-            }),
-        },
-      });
-      const turn = yield* thread.startTurn("Keep going");
-      yield* harness.awaitEventOf(
-        "provider_thread.updated",
-        (e) => e.providerThread.goal?.tokensUsed === 11,
-      );
-      assert.isEmpty(harness.terminals());
-      yield* TestClock.adjust("5 seconds");
-      assert.equal((yield* turn.awaitTerminal()).status, "completed");
-      assert.deepEqual(providerGoals(harness), ["active", "active", "paused"]);
-    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  it.effect.each([false, true])(
+    "pauses a goal Codex does not continue before its run settles (saved Stop: %s)",
+    (stop) =>
+      Effect.gen(function* () {
+        const { harness, thread } = yield* openCodexHarness({
+          scenario: "goal-continuation-expired",
+          client: {
+            onRequest: (method, params, _ctrl, fallback) =>
+              method === "thread/goal/set"
+                ? Effect.succeed({
+                    goal: codexGoal(
+                      (params as { readonly threadId: string }).threadId,
+                      "paused",
+                      11,
+                    ),
+                  })
+                : fallback(),
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                yield* controller.emitGoalUpdated({
+                  threadId,
+                  turnId,
+                  status: "active",
+                  tokensUsed: 10,
+                });
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+                yield* controller.emitGoalUpdated({ threadId, status: "active", tokensUsed: 11 });
+              }),
+          },
+        });
+        const turn = yield* thread.startTurn("Keep going");
+        yield* harness.awaitEventOf(
+          "provider_thread.updated",
+          (e) => e.providerThread.goal?.tokensUsed === 11,
+        );
+        assert.isEmpty(harness.terminals());
+        const held = {
+          providerThread: thread.currentProviderThread(),
+          providerTurnId: yield* deriveCodexTurnId("fake-codex-turn-1"),
+        };
+        assert.isTrue(harness.session.isTurnActive!(held));
+        if (stop) yield* harness.session.interruptTurn({ ...held, onlyIfActive: true });
+        else yield* TestClock.adjust("5 seconds");
+        assert.equal((yield* turn.awaitTerminal()).status, stop ? "interrupted" : "completed");
+        assert.isFalse(harness.session.isTurnActive!(held));
+        if (!stop) assert.deepEqual(providerGoals(harness), ["active", "active", "paused"]);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect(
