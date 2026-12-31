@@ -27,8 +27,8 @@ $taskName = 'T3 Code Keepalive'
 $stateDir = Join-Path $T3Home 'runtime\safe-update'
 
 function Get-T3Exe {
-  Get-ChildItem -LiteralPath $InstallDir -File -Filter 'T3 Code*.exe' |
-    Where-Object { $_.Name -match '^T3 Code.*\.exe$' } | Select-Object -First 1
+  Get-ChildItem -LiteralPath $InstallDir -Filter 'T3 Code*.exe' |
+    Where-Object { $_.Name -notlike 'Uninstall*' } | Select-Object -First 1
 }
 
 function Test-T3Running([string] $exePath) {
@@ -80,38 +80,6 @@ function Test-Held {
   } catch { return $true }
 }
 
-function Restore-SavePointExe {
-  # A killed watchdog can leave the original exe fenced. Rollback uses the same suffix
-  # while replacing the database, so require positive evidence of the pre-setup save.
-  try {
-    $lock = Get-UpdateLock
-    if (-not $lock) { return }
-    $dir = Get-UpdateDirectory $lock
-    if (-not (Test-WatchdogReleased $dir)) { return }
-    $id = Split-Path -Leaf $dir
-    $progress = [IO.File]::ReadAllText((Join-Path $dir 'status.json')) | ConvertFrom-Json
-    $plan = [IO.File]::ReadAllText((Join-Path $dir 'plan.json')) | ConvertFrom-Json
-    if ($id -cne $progress.id -or $id -cne $plan.id -or
-        'waiting_for_exit' -cne $progress.phase -or 'pending' -cne $progress.outcome -or
-        $InstallDir -ne $plan.installDir) { return }
-    $fences = @(Get-ChildItem -LiteralPath $InstallDir -File -Force |
-      Where-Object { $_.Name -match '^T3 Code.*\.exe\.t3fence$' })
-    if ($fences.Count -ne 1 -or ($fences[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
-    if ((Test-Path -LiteralPath (Join-Path $stateDir 'keepalive.paused')) -or
-        (Test-Path -LiteralPath (Join-Path $stateDir 'rollback-failed.json')) -or
-        (Test-Path -LiteralPath (Join-Path $dir 'rollback.claim')) -or (Get-T3Exe)) { return }
-    # Do not let a different update replace the lock between the final check and rename.
-    $guard = [IO.File]::Open($lock.FullName, 'Open', 'Read', 'Read')
-    try {
-      if ((Get-UpdateDirectory $lock) -cne $dir) { return }
-      [IO.File]::Move($fences[0].FullName, (Join-Path $InstallDir $fences[0].BaseName))
-    } finally { $guard.Dispose() }
-  } catch {
-    # Missing or unreadable evidence, or a rename race: leave the install alone.
-    return
-  }
-}
-
 switch ($PSCmdlet.ParameterSetName) {
   'Install' {
     $self = $PSCommandPath
@@ -151,10 +119,6 @@ switch ($PSCmdlet.ParameterSetName) {
     try {
       while ($true) {
         $exe = Get-T3Exe
-        if (-not $exe) {
-          Restore-SavePointExe
-          $exe = Get-T3Exe
-        }
         if ($exe -and -not (Test-Held) -and -not (Test-T3Running $exe.FullName)) {
           Start-Process -FilePath $exe.FullName -WorkingDirectory $InstallDir
         }
