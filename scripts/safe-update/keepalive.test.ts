@@ -44,6 +44,31 @@ const probe = (markers: ReadonlyArray<string>, setup = "", inspect = "$result.He
 describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
   "keepalive (Windows only: it is a PowerShell task)",
   () => {
+    const finished = { id: "u1", phase: "done", outcome: "installed" };
+    it.each([
+      { status: finished, expected: "False" },
+      { status: { ...finished, outcome: "rolled_back" }, expected: "False" },
+      { status: { ...finished, outcome: "failed" }, expected: "False" },
+      { status: { ...finished, id: "U1" }, expected: "True" },
+      { status: { ...finished, phase: "installing" }, expected: "True" },
+      { status: { ...finished, outcome: "pending" }, expected: "True" },
+      { status: { phase: "done" }, expected: "True" },
+      { status: finished, recovery: true, expected: "True" },
+      { status: finished, live: true, expected: "True" },
+    ])("checks identity, result and recovery before releasing an old lock %j", (example) => {
+      const setup = `
+        $lock = Join-Path $state 'updating.lock'
+        [IO.File]::WriteAllText($lock, '{"id":"u1"}')
+        [IO.File]::SetLastWriteTimeUtc($lock, [DateTime]::UtcNow.AddHours(-2))
+        $dir = [IO.Directory]::CreateDirectory((Join-Path $state 'u1'))
+        [IO.File]::WriteAllText((Join-Path $dir.FullName 'status.json'), '${JSON.stringify(example.status)}')
+        ${"live" in example ? "$handle = [IO.File]::Open((Join-Path $dir.FullName 'watchdog.live'), 'CreateNew', 'Write', 'Read')" : ""}
+      `;
+      expect(probe("recovery" in example ? ["rollback-failed.json"] : [], setup)).toBe(
+        example.expected,
+      );
+    });
+
     it("still holds after sleep until Windows releases this update's watchdog handle", () => {
       const stale = `
         $lock = Join-Path $state 'updating.lock'

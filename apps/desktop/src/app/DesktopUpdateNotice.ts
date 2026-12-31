@@ -16,26 +16,19 @@ export const UPDATE_RELAUNCH_ENV = "T3_UPDATE_WATCHDOG_RELAUNCH";
  */
 export const LOCK_MAX_AGE_MS = 60 * 60_000;
 
-/**
- * Status phases after which the update is over. The watchdog ends every update with `done` (the
- * outcome says how); the rest are the server's own end states, accepted so an older or newer
- * watchdog never keeps T3 shut.
- */
-const FINISHED_PHASES: ReadonlySet<string> = new Set([
-  "done",
-  "rolled_back",
-  "failed",
-  "cancelled",
-]);
-
 // The watchdog writes `updating.lock` right before it closes T3; the server wrote `go.json`.
 const Lock = Schema.Struct({ id: Schema.String, at: Schema.String });
 const Go = Schema.Struct({ backAt: Schema.optional(Schema.String) });
-const Status = Schema.Struct({ phase: Schema.String });
+// Only the watchdog's final result can retire a legacy lock without a live marker.
+const FinishedStatus = Schema.Struct({
+  id: Schema.String,
+  phase: Schema.Literal("done"),
+  outcome: Schema.Literals(["installed", "rolled_back", "failed"]),
+});
 
 const decodeLock = Schema.decodeUnknownOption(Schema.fromJsonString(Lock));
 const decodeGo = Schema.decodeUnknownOption(Schema.fromJsonString(Go));
-const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(Status));
+const decodeFinished = Schema.decodeUnknownOption(Schema.fromJsonString(FinishedStatus));
 
 const SAFE_ID = /^[a-zA-Z0-9_-]+$/;
 
@@ -46,8 +39,7 @@ export interface UpdateNotice {
 
 /**
  * The update that is closing or installing T3 right now, if any. Nothing for the watchdog's own
- * relaunch, for a finished update, for a released stale lock, or when a failed rollback left T3 closed on
- * purpose (opening it is then the only way forward).
+ * relaunch, for a finished update, or for a released stale lock without a recovery hold.
  */
 export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* (input: {
   /** `<T3 home>/runtime/safe-update`, where the server and the watchdog keep their files. */
@@ -65,30 +57,33 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
     .readFileString(path.join(input.runtimeDir, "updating.lock"))
     .pipe(Effect.catch((error) => Effect.succeed(error.reason._tag === "NotFound" ? null : "")));
   if (raw === null) return Option.none<UpdateNotice>();
-  if (
-    yield* fs
-      .exists(path.join(input.runtimeDir, "rollback-failed.json"))
-      .pipe(Effect.orElseSucceed(() => false))
-  )
-    return Option.none<UpdateNotice>();
-
   const lock = decodeLock(raw);
   if (Option.isNone(lock) || !SAFE_ID.test(lock.value.id))
     return Option.some<UpdateNotice>({ backAtMs: null });
   const dir = path.join(input.runtimeDir, lock.value.id);
-  const status = (yield* read(path.join(dir, "status.json"))).pipe(Option.flatMap(decodeStatus));
-  if (Option.isSome(status) && FINISHED_PHASES.has(status.value.phase))
-    return Option.none<UpdateNotice>();
-
-  // The watchdog denies writes before publishing the lock. Only a successful non-creating
-  // open proves it exited. Older scripts lack the marker, so keep the manual override.
-  if (
-    input.nowMs - Date.parse(lock.value.at) > LOCK_MAX_AGE_MS &&
-    (yield* Effect.scoped(fs.open(path.join(dir, "watchdog.live"), { flag: "r+" })).pipe(
-      Effect.isSuccess,
-    ))
-  )
-    return Option.none<UpdateNotice>();
+  // The watchdog denies writes before publishing the lock. A sharing error can mean
+  // rollback is still restoring the database, even with rollback-failed.json present.
+  const owner = yield* Effect.scoped(fs.open(path.join(dir, "watchdog.live"), { flag: "r+" })).pipe(
+    Effect.match({
+      onSuccess: () => "released" as const,
+      onFailure: (error) =>
+        error.reason._tag === "NotFound" ? ("missing" as const) : ("unknown" as const),
+    }),
+  );
+  if (owner !== "unknown") {
+    const finished = (yield* read(path.join(dir, "status.json"))).pipe(
+      Option.flatMap(decodeFinished),
+    );
+    const recovery = yield* fs
+      .exists(path.join(input.runtimeDir, "rollback-failed.json"))
+      .pipe(Effect.orElseSucceed(() => true));
+    if (
+      !recovery &&
+      ((Option.isSome(finished) && finished.value.id === lock.value.id) ||
+        (owner === "released" && input.nowMs - Date.parse(lock.value.at) > LOCK_MAX_AGE_MS))
+    )
+      return Option.none<UpdateNotice>();
+  }
 
   const go = (yield* read(path.join(dir, "go.json"))).pipe(Option.flatMap(decodeGo));
   const backAt = go.pipe(
@@ -102,6 +97,10 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
 /** Dialog buttons: "OK" leaves; "Open anyway" starts T3 when the notice is wrong (a stuck lock). */
 export const UPDATE_NOTICE_BUTTONS = ["OK", "Open anyway"] as const;
 export const OPEN_ANYWAY_RESPONSE = UPDATE_NOTICE_BUTTONS.indexOf("Open anyway");
+
+export function updateNoticeDetail(lockPath: string): string {
+  return `If T3 stays closed, confirm the updater, installer and rollback have all stopped before renaming "${lockPath}" and choosing Open anyway.`;
+}
 
 /** The wording of the small dialog, with the same clock as the in-app banner and toast. */
 export function updateNoticeMessage(notice: UpdateNotice): string {

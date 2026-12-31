@@ -462,8 +462,10 @@ const startup = Effect.gen(function* () {
   yield* logStartupInfo("app ready");
   // A second T3 while the safe update closes, installs and relaunches the first would fight it
   // for the database and the install. Say so and leave; the update reopens T3 by itself.
+  const updatePath = yield* Path.Path;
+  const updateDir = updatePath.join(environment.baseDir, "runtime", "safe-update");
   const updateNotice = yield* DesktopUpdateNotice.readUpdateNotice({
-    runtimeDir: (yield* Path.Path).join(environment.baseDir, "runtime", "safe-update"),
+    runtimeDir: updateDir,
     nowMs: DateTime.toEpochMillis(yield* DateTime.now),
     relaunchedByWatchdog: Option.isSome(yield* UpdateRelaunchConfig),
   });
@@ -474,7 +476,9 @@ const startup = Effect.gen(function* () {
           type: "info",
           title: "T3 is updating",
           message: DesktopUpdateNotice.updateNoticeMessage(updateNotice.value),
-          detail: "Still closed long after that? Choose Open anyway.",
+          detail: DesktopUpdateNotice.updateNoticeDetail(
+            updatePath.join(updateDir, "updating.lock"),
+          ),
           buttons: [...DesktopUpdateNotice.UPDATE_NOTICE_BUTTONS],
           defaultId: 0,
           cancelId: 0,

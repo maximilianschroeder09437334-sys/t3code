@@ -1,6 +1,9 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Windows file sharing needs a second process.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { safeUpdateClockLabel } from "@t3tools/client-runtime/state/safe-update";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -80,45 +83,100 @@ describe("DesktopUpdateNotice", () => {
     }),
   );
 
-  it.effect("ignores a stale lock, a finished update and a deliberately closed T3", () =>
+  it.effect("retires a legacy lock only for its own final result without a recovery hold", () =>
     Effect.gen(function* () {
-      assert.isTrue(
-        Option.isNone(
-          yield* withRuntime({
-            "updating.lock": lock("2026-12-06T10:00:00.000Z"),
-            "u1/watchdog.live": "",
-          }),
-        ),
-      );
-      assert.isTrue(
-        Option.isNone(
-          yield* withRuntime({
-            "updating.lock": lock(),
-            "u1/status.json": JSON.stringify({ phase: "done" }),
-          }),
-        ),
-      );
-      assert.isTrue(
-        Option.isNone(
-          yield* withRuntime({ "updating.lock": lock(), "rollback-failed.json": "{}" }),
-        ),
-      );
+      const stale = { "updating.lock": lock("2026-12-06T10:00:00.000Z") };
+      const done = { id: "u1", phase: "done", outcome: "installed" };
+      for (const outcome of ["installed", "rolled_back", "failed"]) {
+        const files = { ...stale, "u1/status.json": JSON.stringify({ ...done, outcome }) };
+        assert.isTrue(Option.isNone(yield* withRuntime(files)), outcome);
+        assert.isTrue(
+          Option.isSome(yield* withRuntime({ ...files, "rollback-failed.json": "{}" })),
+        );
+        assert.isTrue(
+          Option.isSome(yield* withRuntime({ ...files, "u1/watchdog.live/child": "" })),
+        );
+      }
+      for (const status of [
+        { phase: "done" },
+        { ...done, id: "U1" },
+        { ...done, phase: "installing" },
+        { ...done, outcome: "pending" },
+        { ...done, outcome: "unknown" },
+      ]) {
+        assert.isTrue(
+          Option.isSome(yield* withRuntime({ ...stale, "u1/status.json": JSON.stringify(status) })),
+        );
+      }
     }),
   );
 
-  it.effect(
-    "never keeps T3 shut after an update ended any way (rolled back, failed, cancelled)",
+  it.effect.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+    "keeps the notice during a live rollback after sleep and until the watchdog releases its handle",
     () =>
       Effect.gen(function* () {
-        for (const phase of ["done", "rolled_back", "failed", "cancelled"]) {
-          const notice = yield* withRuntime({
-            "updating.lock": lock(),
-            "u1/go.json": JSON.stringify({ backAt: BACK_AT }),
-            "u1/status.json": JSON.stringify({ phase, outcome: "rolled_back" }),
-          });
-          assert.isTrue(Option.isNone(notice), phase);
-        }
-      }),
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const runtimeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-live-rollback-" });
+        const dir = path.join(runtimeDir, "u1");
+        yield* fs.makeDirectory(dir);
+        yield* fs.writeFileString(
+          path.join(runtimeDir, "updating.lock"),
+          lock("2026-12-06T10:00:00.000Z"),
+        );
+        const recovery = path.join(runtimeDir, "rollback-failed.json");
+        yield* fs.writeFileString(recovery, "{}");
+        const read = DesktopUpdateNotice.readUpdateNotice({
+          runtimeDir,
+          nowMs: NOW,
+          relaunchedByWatchdog: false,
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const child = yield* Effect.acquireRelease(
+              Effect.sync(() =>
+                NodeChildProcess.spawn(
+                  "powershell.exe",
+                  [
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    `$ErrorActionPreference = 'Stop'
+             $file = [IO.File]::Open((Join-Path $PWD 'watchdog.live'), 'CreateNew', 'Write', 'Read')
+             [Console]::Out.WriteLine('held')
+             [void][Console]::In.ReadLine()
+             $file.Dispose()`,
+                  ],
+                  { cwd: dir, windowsHide: true, stdio: ["pipe", "pipe", "inherit"] },
+                ),
+              ),
+              (process) =>
+                Effect.callback<void>((resume) => {
+                  if (process.exitCode !== null || process.signalCode !== null)
+                    return resume(Effect.void);
+                  process.once("close", () => resume(Effect.void));
+                  process.stdin.end("\n");
+                }),
+            );
+            const held = yield* Effect.callback<boolean>((resume) => {
+              child.once("error", () => resume(Effect.succeed(false)));
+              child.once("exit", () => resume(Effect.succeed(false)));
+              child.stdout.once("data", (answer) =>
+                resume(Effect.succeed(String(answer).startsWith("held"))),
+              );
+            });
+            assert.isTrue(held);
+            assert.isTrue(Option.isSome(yield* read));
+            yield* fs.remove(recovery);
+            yield* fs.writeFileString(
+              path.join(dir, "status.json"),
+              JSON.stringify({ id: "u1", phase: "done", outcome: "rolled_back" }),
+            );
+            assert.isTrue(Option.isSome(yield* read));
+          }),
+        );
+        assert.isTrue(Option.isNone(yield* read));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("requires both an old lock and a released watchdog before assuming a crash", () =>
@@ -148,6 +206,9 @@ describe("DesktopUpdateNotice", () => {
   it("offers Open anyway as the second dialog button", () => {
     assert.deepStrictEqual([...DesktopUpdateNotice.UPDATE_NOTICE_BUTTONS], ["OK", "Open anyway"]);
     assert.strictEqual(DesktopUpdateNotice.OPEN_ANYWAY_RESPONSE, 1);
+    const detail = DesktopUpdateNotice.updateNoticeDetail("home/runtime/safe-update/updating.lock");
+    assert.include(detail, "updater, installer and rollback have all stopped");
+    assert.include(detail, 'renaming "home/runtime/safe-update/updating.lock"');
   });
 
   it.effect("shows the notice for an unreadable or unsafe lock without following its path", () =>

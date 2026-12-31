@@ -42,7 +42,9 @@ function Get-UpdateLock {
 }
 
 function Get-UpdateDirectory($lock) {
-  $id = ([IO.File]::ReadAllText($lock.FullName) | ConvertFrom-Json).id
+  $raw = [IO.File]::ReadAllText($lock.FullName)
+  if ($raw -notmatch '^\s*\{') { throw 'Invalid update lock' }
+  $id = ($raw | ConvertFrom-Json).id
   if ($id -isnot [string] -or $id -cnotmatch '\A[a-zA-Z0-9_-]+\z') { throw 'Invalid update ID' }
   Join-Path $stateDir $id
 }
@@ -55,14 +57,26 @@ function Test-WatchdogReleased([string] $dir) {
 }
 
 function Test-Held {
-  if (Test-Path -LiteralPath (Join-Path $stateDir 'keepalive.paused')) { return $true }
-  # A failed update rollback leaves T3 half-installed; only a person clears this marker.
-  if (Test-Path -LiteralPath (Join-Path $stateDir 'rollback-failed.json')) { return $true }
   try {
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'keepalive.paused')) { return $true }
+    # This marker is written before restoring the database and stays after a failed rollback.
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'rollback-failed.json')) { return $true }
     $lock = Get-UpdateLock
     if (-not $lock) { return $false }
-    if ($lock.LastWriteTimeUtc -gt [DateTime]::UtcNow.AddHours(-1)) { return $true }
-    return -not (Test-WatchdogReleased (Get-UpdateDirectory $lock))
+    $dir = Get-UpdateDirectory $lock
+    try {
+      if ((Test-WatchdogReleased $dir) -and $lock.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-1)) {
+        return $false
+      }
+    } catch [IO.FileNotFoundException] {
+      # Legacy watchdogs left no marker. Sharing violations still go to the outer catch.
+    }
+    $raw = [IO.File]::ReadAllText((Join-Path $dir 'status.json'))
+    if ($raw -notmatch '^\s*\{') { return $true }
+    $status = $raw | ConvertFrom-Json
+    return -not ($status.id -is [string] -and $status.id -ceq (Split-Path -Leaf $dir) -and
+      $status.phase -is [string] -and $status.phase -ceq 'done' -and
+      $status.outcome -is [string] -and $status.outcome -cin @('installed', 'rolled_back', 'failed'))
   } catch { return $true }
 }
 
