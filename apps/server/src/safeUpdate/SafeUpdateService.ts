@@ -185,7 +185,7 @@ const millisOf = (text: string) =>
 const ROLLBACK_AFTER_ACK_TIMEOUT_SECONDS = 240;
 /** The watchdog's `-AckLimitSeconds`: assumed until its status says how long it really waits. */
 const LONGEST_ACK_TIMEOUT_SECONDS = 1200;
-/** A lock older than this was left by a watchdog that died; keepalive.ps1 uses the same hour. */
+/** Age only bounds the legacy wait. A sleeping live watchdog can hold a much older lock. */
 const STALE_LOCK_MINUTES = 60;
 /** Without a current lock these only bridge a short failure. */
 const CLAIM_TRIES_WITHOUT_CURRENT_LOCK = 30;
@@ -234,8 +234,15 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const failedClaims = yield* Ref.make(0);
   /** The update this server refuses commands for, if anything named it. */
   const refusingFor = yield* Ref.make<string | undefined>(undefined);
-  // Set only after server readiness, when the old server has already stopped driving the handoff.
-  const recoveryAck = yield* Ref.make(false);
+  // Only after readiness. The journal may name a later update than the one being judged.
+  const recoveryAck = yield* Ref.make<
+    | {
+        readonly record: Intent.SafeUpdateIntent | undefined;
+        readonly retryFor?: string;
+      }
+    | "done"
+    | undefined
+  >(undefined);
   const journalLock = yield* Semaphore.make(1);
   const driving = yield* Ref.make(false);
   const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
@@ -291,14 +298,13 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const persist = (intent: Intent.SafeUpdateIntent, now: number) =>
     provide(Intent.withWriter((lease) => Intent.save({ ...intent, updatedAt: iso(now) }, lease)));
 
-  /** Written before T3 is closed and removed when the watchdog ends; an old one is a leftover. */
+  /** Only a definite NotFound means no lock. A sharing error can hide its identity across sleep. */
   const readLock = Effect.fn("SafeUpdateService.readLock")(function* (now: number) {
     const { lock } = yield* files();
-    const locked = yield* fs.exists(lock).pipe(Effect.orElseSucceed(() => true));
-    const lockedAt = yield* fs.stat(lock).pipe(
-      Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
-      Effect.orElseSucceed(() => undefined),
-    );
+    const info = yield* fs.stat(lock).pipe(Effect.result);
+    const locked = info._tag === "Success" || info.failure.reason._tag !== "NotFound";
+    const lockedAt =
+      info._tag === "Success" ? Option.getOrUndefined(info.success.mtime)?.getTime() : undefined;
     const fresh =
       locked && (lockedAt === undefined || now < lockedAt + STALE_LOCK_MINUTES * MINUTE);
     return { locked, fresh };
@@ -330,7 +336,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         if (intent === undefined && status.value.targetVersion !== runningVersion) return null;
         // Written right before the new version is started, so it is the earlier, exact start.
         if (status.value.phase === "health_check") {
-          checkingHealth = true;
+          checkingHealth = status.value.targetVersion === runningVersion;
           windowFrom = Math.min(windowFrom, millisOf(status.value.updatedAt) ?? windowFrom);
           // Without a usable wait the longest one stays assumed.
           const ackWithin = status.value.ackWithinSeconds ?? 0;
@@ -369,19 +375,33 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     // The old server may have timed out during sleep and even archived the journal. In that
     // case watch() never runs. The named, pending health check above still needs our ack.
     // This only starts the watchdog's proof. It must not release commands or claim the decision.
-    if (
-      checkingHealth &&
-      watchdogsTurn &&
-      claim._tag === "Success" &&
-      claim.success === "free" &&
-      (yield* Ref.getAndSet(recoveryAck, false))
-    ) {
-      yield* provide(Intent.withWriter((lease) => Intent.writeAck(id, runningVersion, lease))).pipe(
-        Effect.retry({ times: 1 }),
-        Effect.catch((cause) =>
-          Effect.logWarning("safe update: could not acknowledge the late install", { id, cause }),
-        ),
-      );
+    if (checkingHealth && watchdogsTurn && claim._tag === "Success" && claim.success === "free") {
+      const ack = yield* Ref.get(recoveryAck);
+      if (
+        ack !== undefined &&
+        ack !== "done" &&
+        (ack.retryFor === undefined || ack.retryFor === id) &&
+        (ack.record?.id !== id ||
+          (ack.record.targetVersion === runningVersion &&
+            (ack.record.phase === "resuming" || ack.record.phase === "failed"))) &&
+        Option.getOrUndefined(yield* provide(Intent.readLockedId())) === id
+      ) {
+        // A retry must wait for the next poll to check identity, health and claim again.
+        yield* Ref.set(recoveryAck, "done");
+        yield* provide(
+          Intent.withWriter((lease) => Intent.writeAck(id, runningVersion, lease)),
+        ).pipe(
+          Effect.catch((cause) =>
+            Effect.gen(function* () {
+              if (ack.retryFor === undefined) yield* Ref.set(recoveryAck, { ...ack, retryFor: id });
+              yield* Effect.logWarning("safe update: could not acknowledge the late install", {
+                id,
+                cause,
+              });
+            }),
+          ),
+        );
+      }
     }
     if (watchdogsTurn || state === "live") return "watchdog's turn";
     // Neither made nor held: a full disk, no permission. Then the watchdog can hardly create the
@@ -1364,10 +1384,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         // refused, and this record, which a rollback keeps, would still say that they were sent.
         if (!(yield* accepting)) {
           const judged = yield* Ref.get(refusingFor);
-          if (
-            intent.phase !== "handed_to_watchdog" ||
-            (judged !== undefined && judged !== intent.id)
-          ) {
+          if (intent.phase !== "handed_to_watchdog" || judged !== intent.id) {
             yield* publishStatus(intent, now);
             return Option.some(intent.phase);
           }
@@ -1638,14 +1655,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     Effect.flatMap((pending) =>
       Effect.gen(function* () {
         const record = Option.getOrUndefined(pending);
-        if (
-          !(yield* accepting) &&
-          (record === undefined ||
-            (record.id === (yield* Ref.get(refusingFor)) &&
-              record.targetVersion === runningVersion &&
-              (record.phase === "resuming" || record.phase === "failed")))
-        )
-          yield* Ref.set(recoveryAck, true);
+        if (!(yield* accepting)) yield* Ref.update(recoveryAck, (current) => current ?? { record });
         if (record !== undefined && !Intent.isTerminal(record.phase)) yield* ensureDriving;
       }),
     ),
@@ -1662,15 +1672,25 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     intent: Intent.SafeUpdateIntent | undefined,
     namedId: string | undefined,
     recordMissing: boolean,
+    journalId: string | undefined,
   ) {
     let id = namedId;
+    // Neither elapsed wall time nor another journal entry identifies an unreadable lock.
+    // Give identity recovery its own active polling budget, independent of the named verdict.
+    for (let attempt = 0; id === undefined && attempt < longestWindow; attempt++) {
+      yield* Effect.sleep(Duration.seconds(1));
+      id = Option.getOrUndefined(yield* provide(Intent.readLockedId()));
+    }
+    // At the bound still respect a known journal's rollback claim, even with no readable lock.
+    if (id === undefined && journalId !== undefined) id = journalId;
+    if (id === undefined) {
+      yield* Effect.logWarning(
+        "safe update: lock remained unidentified; admitting after the recovery limit",
+      );
+      return yield* hold.accept;
+    }
+    yield* Ref.set(refusingFor, id);
     for (let look = 1; ; look++) {
-      // The lock could not be read at the start. Only with its name can T3 see the watchdog's result
-      // or claim the decision.
-      if (id === undefined) {
-        id = Option.getOrUndefined(yield* provide(Intent.readLockedId()));
-        if (id !== undefined) yield* Ref.set(refusingFor, id);
-      }
       const reason = yield* whyRefusing(intent, id, recordMissing);
       if (reason === null) return yield* hold.accept;
       // About once a minute, so that the log shows what a T3 that stays closed is waiting for.
@@ -1698,7 +1718,10 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     const pending = yield* provide(Intent.readPending()).pipe(Effect.option);
     const record = Option.getOrUndefined(Option.flatten(pending));
     const lockedId = Option.getOrUndefined(yield* provide(Intent.readLockedId()));
-    const namedId = lockedId ?? record?.id;
+    const unidentified =
+      lockedId === undefined &&
+      (yield* readLock(DateTime.toEpochMillis(yield* DateTime.now))).locked;
+    const namedId = unidentified ? undefined : (lockedId ?? record?.id);
     const judges = namedId === undefined ? undefined : yield* judgesThisVersion(namedId);
     // A live watchdog whose update cannot be seen may be judging this version, unless its record
     // names another one. Opening without a claim would let its rollback erase what T3 accepts now.
@@ -1707,12 +1730,14 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       !(record !== undefined && record.id === namedId && record.targetVersion !== runningVersion) &&
       ((yield* readLock(DateTime.toEpochMillis(yield* DateTime.now))).fresh ||
         (namedId !== undefined && (yield* provide(Intent.watchdogState(namedId))) === "live"));
-    const judged = judges === true || unseen;
+    const judged = unidentified || judges === true || unseen;
     const recordMissing = Option.isSome(pending) && Option.isNone(pending.value);
     if (!judged && recordMissing) return false;
     const intent = judged ? undefined : record;
     const id = intent?.id ?? namedId;
-    const reason = yield* whyRefusing(intent, id, recordMissing);
+    const reason = unidentified
+      ? "unreadable update lock"
+      : yield* whyRefusing(intent, id, recordMissing);
     if (reason === null) return false;
     yield* Ref.set(refusingFor, id);
     yield* Effect.logInfo("safe update: refusing commands until the watchdog confirms the update", {
@@ -1720,7 +1745,7 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
       reason,
     });
     yield* hold.refuse;
-    yield* Effect.forkIn(acceptAfterVerdict(intent, id, recordMissing), scope);
+    yield* Effect.forkIn(acceptAfterVerdict(intent, id, recordMissing, record?.id), scope);
     return true;
   });
 

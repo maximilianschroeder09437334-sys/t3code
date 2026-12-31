@@ -2031,7 +2031,7 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
-    it.effect("stays closed for the judged update when another one's watchdog ends", () =>
+    it.effect("acknowledges the judged update without advancing another update's journal", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER)]);
         const { intentId, launched, second } = yield* restartUnconfirmed(h);
@@ -2042,11 +2042,105 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         yield* h.copyFolder(intentId, "update-next");
         yield* h.writeStatus("update-next", { phase: "done", outcome: "failed" });
         yield* h.writeStatus(intentId, launched);
-        expect(yield* second.service.holdForVerdict).toBe(true);
+        const before = yield* h.pending;
+        const { reasons, layer } = yield* loggedReasons;
+        expect(yield* second.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+        yield* second.service.consumePending;
         yield* second.service.step;
+        expect(yield* whileClockRuns(Queue.take(reasons))).toBe("watchdog's turn");
+        expect(JSON.parse(yield* h.read("ack", intentId))).toEqual({
+          id: intentId,
+          serverVersion: TARGET,
+        });
+        expect(yield* h.exists("ack", "update-next")).toBe(false);
+        expect(yield* h.pending).toEqual(before);
         yield* Effect.flip(second.service.admitCommand);
         expect(h.sent.filter((m) => kindOf(m) === "continue")).toEqual([]);
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
+        yield* whileClockRuns(second.service.awaitVerdict);
+        yield* second.service.admitCommand;
       }),
+    );
+
+    it.effect.skipIf(!WINDOWS)(
+      "recovers the ID of an unreadable old lock before accepting commands",
+      () =>
+        Effect.gen(function* () {
+          const h = yield* harness([running(ISSUER)]);
+          const { intentId, second } = yield* restartUnconfirmed(h);
+          const files = yield* h.inServer(Intent.paths(intentId));
+          const watchdog = yield* pausedWatchdog;
+          expect(yield* watchdog.claim(files.watchdogLive)).toBe(true);
+          yield* h.dropIntent;
+          yield* h.breakLock;
+          yield* h.ageLock;
+          yield* TestClock.adjust(Duration.hours(2));
+          const { reasons, layer } = yield* loggedReasons;
+          expect(yield* second.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+          yield* second.service.consumePending;
+          yield* Effect.flip(second.service.admitCommand);
+          expect(yield* h.exists("ack", intentId)).toBe(false);
+          yield* h.lock(intentId);
+          yield* h.ageLock;
+          expect(yield* whileClockRuns(Queue.take(reasons))).toBe("watchdog's turn");
+          expect(yield* h.exists("ack", intentId)).toBe(true);
+          expect(yield* h.lookAtClaim(intentId)).toBe("free");
+          yield* Effect.flip(second.service.admitCommand);
+          yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
+          yield* whileClockRuns(second.service.awaitVerdict);
+          yield* second.service.admitCommand;
+        }),
+    );
+
+    it.effect.each(["temporary", "persistent", "different lock", "installing", "claimed"])(
+      "rechecks late acknowledgement after a write conflict: %s",
+      (conflict) =>
+        Effect.gen(function* () {
+          const h = yield* harness([running(ISSUER)]);
+          const { intentId } = yield* restartUnconfirmed(h);
+          yield* h.dropIntent;
+          const fs = yield* FileSystem.FileSystem;
+          const files = yield* h.inServer(Intent.paths(intentId));
+          const writes: number[] = [];
+          const { service } = yield* h.boot(TARGET).pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              writeFileString: (file, data, options) =>
+                Effect.gen(function* () {
+                  if (file === files.ack) {
+                    writes.push(yield* Clock.currentTimeMillis);
+                    if (writes.length === 1 || conflict === "persistent") {
+                      if (conflict === "different lock")
+                        yield* fs.writeFileString(files.lock, '{"id":"other"}');
+                      if (conflict === "installing") {
+                        const status = JSON.parse(yield* fs.readFileString(files.status));
+                        yield* fs.writeFileString(
+                          files.status,
+                          JSON.stringify({ ...status, phase: "installing" }),
+                        );
+                      }
+                      if (conflict === "claimed")
+                        yield* fs.writeFileString(files.rollbackClaim, "{}");
+                      // A directory cannot be opened for writing as a file.
+                      return yield* fs.writeFileString(files.dir, data, options);
+                    }
+                  }
+                  return yield* fs.writeFileString(file, data, options);
+                }),
+            }),
+          );
+          const { reasons, layer } = yield* loggedReasons;
+          expect(yield* service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+          yield* service.consumePending;
+          const result = yield* whileClockRuns(
+            Effect.raceFirst(Queue.take(reasons), Effect.as(service.awaitVerdict, "accepted")),
+          );
+          expect(result).toBe(conflict === "claimed" ? "accepted" : "watchdog's turn");
+          const retry = conflict === "temporary" || conflict === "persistent";
+          expect(writes).toHaveLength(retry ? 2 : 1);
+          if (retry) expect(writes[1]! - writes[0]!).toBeGreaterThanOrEqual(1000);
+          expect(yield* h.exists("ack", intentId)).toBe(conflict === "temporary");
+        }),
     );
 
     it.effect("claims the decision before it accepts, and a second restart keeps it", () =>
@@ -2345,15 +2439,31 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
     it.effect("accepts commands again at the bound when nothing about the update is readable", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER)]);
-        const { intentId, second } = yield* restartUnconfirmed(h);
+        const { intentId } = yield* restartUnconfirmed(h);
         yield* h.breakStatus(intentId);
         yield* h.breakIntent;
         yield* h.breakLock;
-        expect(yield* second.service.holdForVerdict).toBe(true);
+        yield* h.ageLock;
+        yield* TestClock.adjust(Duration.hours(2));
+        const fs = yield* FileSystem.FileSystem;
+        const { lock } = yield* h.inServer(Intent.paths());
+        let reads = 0;
+        const { service } = yield* h.boot(TARGET).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            readFileString: (file, options) => {
+              if (file !== lock) return fs.readFileString(file, options);
+              reads++;
+              return Effect.succeed("unreadable");
+            },
+          }),
+        );
+        expect(yield* service.holdForVerdict).toBe(true);
         yield* TestClock.adjust(Duration.seconds(UNKNOWN_WINDOW_SECONDS - 1));
-        yield* Effect.flip(second.service.admitCommand);
-        yield* whileClockRuns(second.service.awaitVerdict);
-        yield* second.service.admitCommand;
+        yield* Effect.flip(service.admitCommand);
+        yield* whileClockRuns(service.awaitVerdict);
+        yield* service.admitCommand;
+        expect(reads).toBe(1 + UNKNOWN_WINDOW_SECONDS);
       }),
     );
 
