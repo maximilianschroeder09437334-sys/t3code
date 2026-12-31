@@ -11042,6 +11042,35 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each(["while a turn runs", "between turns"] as const)(
+    "stops showing a command that ended %s once the agent has read its notice",
+    (ended) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        yield* h.startTurn("Run sleep in background.");
+        yield* h.claude.emitAndWait(wakeTaskStarted);
+        if (ended === "between turns") {
+          yield* h.claude.emitAndWait(turnOneResult);
+          yield* h.awaitTerminal(1);
+        }
+        yield* h.claude.emitAndWait(wakeNotification);
+        if (ended === "between turns") {
+          yield* h.claude.emitAndWait(wakeTurnInit);
+          yield* h.awaitContinuation(1);
+          yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 2 });
+        }
+        yield* h.claude.emitAndWait(
+          F.assistantToolUse({ id: "toolu_after_notice", name: "Read", input: {} }),
+        );
+        yield* h.claude.emitAndWait(
+          F.toolResult({ toolUseId: "toolu_after_notice", content: "one" }),
+        );
+        // The turn goes on, maybe for hours (a survey waiting for its answer).
+        assert.deepStrictEqual(h.publishedRoster(), []);
+        assert.isFalse(yield* h.hasPendingBackgroundWork);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("keeps a replayed wake running when only the earlier wake's result is buffered", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness();

@@ -15325,10 +15325,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               });
             }
             if (wasBackgroundTask) {
+              const replayed = yield* hasOpaqueBackgroundTaskReplayTombstoneOnNativeThread(
+                liveQuery.nativeThreadId,
+                message.task_id,
+              );
               yield* clearOpaqueBackgroundTaskReplayTombstone(
                 liveQuery.nativeThreadId,
                 message.task_id,
               );
+              // This run carries the notice; without a new roster the ended task would show as
+              // waiting until the run settles.
+              if (replayed) yield* emitRosterUpdate(liveQuery.nativeThreadId, context);
             }
           }
 
