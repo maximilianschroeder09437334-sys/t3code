@@ -49,34 +49,44 @@ function Get-UpdateDirectory($lock) {
   Join-Path $stateDir $id
 }
 
-function Test-WatchdogReleased([string] $dir) {
+function Get-WatchdogState([string] $dir) {
   # Never create the marker. Only a successful open proves the watchdog released it.
-  $file = [IO.File]::Open((Join-Path $dir 'watchdog.live'), 'Open', 'ReadWrite', 'ReadWrite')
-  $file.Dispose()
-  return $true
+  try {
+    $file = [IO.File]::Open((Join-Path $dir 'watchdog.live'), 'Open', 'ReadWrite', 'ReadWrite')
+    $file.Dispose()
+    return 'released'
+  } catch [IO.FileNotFoundException] { return 'missing' }
+  catch { return 'unknown' }
+}
+
+function Test-RecoveryHold {
+  # Only a missing file ends the hold. Access errors go to Test-Held's outer catch.
+  try {
+    [void][IO.File]::GetAttributes((Join-Path $stateDir 'rollback-failed.json'))
+    return $true
+  } catch [IO.FileNotFoundException] { return $false }
+  catch [IO.DirectoryNotFoundException] { return $false }
 }
 
 function Test-Held {
   try {
     if (Test-Path -LiteralPath (Join-Path $stateDir 'keepalive.paused')) { return $true }
-    # This marker is written before restoring the database and stays after a failed rollback.
-    if (Test-Path -LiteralPath (Join-Path $stateDir 'rollback-failed.json')) { return $true }
     $lock = Get-UpdateLock
-    if (-not $lock) { return $false }
+    if (-not $lock) { return (Test-RecoveryHold) }
     $dir = Get-UpdateDirectory $lock
-    try {
-      if ((Test-WatchdogReleased $dir) -and $lock.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-1)) {
-        return $false
-      }
-    } catch [IO.FileNotFoundException] {
-      # Legacy watchdogs left no marker. Sharing violations still go to the outer catch.
+    $owner = Get-WatchdogState $dir
+    if ($owner -eq 'released' -and $lock.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddHours(-1)) {
+      return (Test-RecoveryHold)
     }
     $raw = [IO.File]::ReadAllText((Join-Path $dir 'status.json'))
     if ($raw -notmatch '^\s*\{') { return $true }
     $status = $raw | ConvertFrom-Json
-    return -not ($status.id -is [string] -and $status.id -ceq (Split-Path -Leaf $dir) -and
+    # A successful result is published before cleanup releases the live handle.
+    $finished = $status.id -is [string] -and $status.id -ceq (Split-Path -Leaf $dir) -and
       $status.phase -is [string] -and $status.phase -ceq 'done' -and
-      $status.outcome -is [string] -and $status.outcome -cin @('installed', 'rolled_back', 'failed'))
+      $status.outcome -is [string] -and ($status.outcome -cin @('installed', 'rolled_back') -or
+        ($owner -ne 'unknown' -and $status.outcome -ceq 'failed'))
+    return (-not $finished -or (Test-RecoveryHold))
   } catch { return $true }
 }
 

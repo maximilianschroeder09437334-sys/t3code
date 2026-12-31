@@ -33,8 +33,8 @@ const decodeFinished = Schema.decodeUnknownOption(Schema.fromJsonString(Finished
 const SAFE_ID = /^[a-zA-Z0-9_-]+$/;
 
 export interface UpdateNotice {
-  /** When T3 is expected back (epoch ms); null when the server gave no time. */
-  readonly backAtMs: number | null;
+  readonly message: string;
+  readonly detail?: string;
 }
 
 /**
@@ -53,13 +53,30 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
   const read = (file: string) =>
     fs.readFileString(file).pipe(Effect.asSome, Effect.orElseSucceed(Option.none<string>));
 
+  const lockPath = path.join(input.runtimeDir, "updating.lock");
+  const recoveryPath = path.join(input.runtimeDir, "rollback-failed.json");
+  const recovery = fs.stat(recoveryPath).pipe(
+    Effect.match({
+      onSuccess: () => true,
+      onFailure: (error) => error.reason._tag !== "NotFound",
+    }),
+  );
+  const recoveryNotice = Option.some<UpdateNotice>({
+    message: `Keep T3 closed until the updater has stopped and you have followed the recovery instructions in "${recoveryPath}".`,
+  });
+  const notice = (backAtMs: number | null) =>
+    Option.some<UpdateNotice>({
+      message: updateNoticeMessage({ backAtMs }),
+      detail: `If T3 stays closed, confirm the updater, installer and rollback have all stopped before renaming "${lockPath}" and reopening T3.`,
+    });
   const raw = yield* fs
-    .readFileString(path.join(input.runtimeDir, "updating.lock"))
+    .readFileString(lockPath)
     .pipe(Effect.catch((error) => Effect.succeed(error.reason._tag === "NotFound" ? null : "")));
-  if (raw === null) return Option.none<UpdateNotice>();
-  const lock = decodeLock(raw);
-  if (Option.isNone(lock) || !SAFE_ID.test(lock.value.id))
-    return Option.some<UpdateNotice>({ backAtMs: null });
+  const lock = decodeLock(raw ?? "");
+  if (Option.isNone(lock) || !SAFE_ID.test(lock.value.id)) {
+    if (yield* recovery) return recoveryNotice;
+    return raw === null ? Option.none<UpdateNotice>() : notice(null);
+  }
   const dir = path.join(input.runtimeDir, lock.value.id);
   // The watchdog denies writes before publishing the lock. A sharing error can mean
   // rollback is still restoring the database, even with rollback-failed.json present.
@@ -70,20 +87,18 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
         error.reason._tag === "NotFound" ? ("missing" as const) : ("unknown" as const),
     }),
   );
-  if (owner !== "unknown") {
-    const finished = (yield* read(path.join(dir, "status.json"))).pipe(
-      Option.flatMap(decodeFinished),
-    );
-    const recovery = yield* fs
-      .exists(path.join(input.runtimeDir, "rollback-failed.json"))
-      .pipe(Effect.orElseSucceed(() => true));
-    if (
-      !recovery &&
-      ((Option.isSome(finished) && finished.value.id === lock.value.id) ||
-        (owner === "released" && input.nowMs - Date.parse(lock.value.at) > LOCK_MAX_AGE_MS))
-    )
-      return Option.none<UpdateNotice>();
-  }
+  const finished = (yield* read(path.join(dir, "status.json"))).pipe(
+    Option.flatMap(decodeFinished),
+  );
+  if (yield* recovery) return recoveryNotice;
+  // A successful result is published before cleanup releases the live handle.
+  if (
+    (Option.isSome(finished) &&
+      finished.value.id === lock.value.id &&
+      (finished.value.outcome !== "failed" || owner !== "unknown")) ||
+    (owner === "released" && input.nowMs - Date.parse(lock.value.at) > LOCK_MAX_AGE_MS)
+  )
+    return Option.none<UpdateNotice>();
 
   const go = (yield* read(path.join(dir, "go.json"))).pipe(Option.flatMap(decodeGo));
   const backAt = go.pipe(
@@ -91,19 +106,15 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
     Option.map(Date.parse),
     Option.filter((value) => Number.isFinite(value) && value > input.nowMs),
   );
-  return Option.some<UpdateNotice>({ backAtMs: Option.getOrNull(backAt) });
+  return notice(Option.getOrNull(backAt));
 });
 
 /** Dialog buttons: "OK" leaves; "Open anyway" starts T3 when the notice is wrong (a stuck lock). */
 export const UPDATE_NOTICE_BUTTONS = ["OK", "Open anyway"] as const;
 export const OPEN_ANYWAY_RESPONSE = UPDATE_NOTICE_BUTTONS.indexOf("Open anyway");
 
-export function updateNoticeDetail(lockPath: string): string {
-  return `If T3 stays closed, confirm the updater, installer and rollback have all stopped before renaming "${lockPath}" and choosing Open anyway.`;
-}
-
 /** The wording of the small dialog, with the same clock as the in-app banner and toast. */
-export function updateNoticeMessage(notice: UpdateNotice): string {
+export function updateNoticeMessage(notice: { readonly backAtMs: number | null }): string {
   if (notice.backAtMs === null) return "T3 is updating. It reopens by itself.";
   return `T3 is updating, back ~${safeUpdateClockLabel(notice.backAtMs)}. It reopens by itself.`;
 }

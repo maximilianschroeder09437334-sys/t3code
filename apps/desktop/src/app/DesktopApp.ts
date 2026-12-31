@@ -475,10 +475,7 @@ const startup = Effect.gen(function* () {
         .showMessageBox({
           type: "info",
           title: "T3 is updating",
-          message: DesktopUpdateNotice.updateNoticeMessage(updateNotice.value),
-          detail: DesktopUpdateNotice.updateNoticeDetail(
-            updatePath.join(updateDir, "updating.lock"),
-          ),
+          ...updateNotice.value,
           buttons: [...DesktopUpdateNotice.UPDATE_NOTICE_BUTTONS],
           defaultId: 0,
           cancelId: 0,

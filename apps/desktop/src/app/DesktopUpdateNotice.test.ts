@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 
 import * as DesktopUpdateNotice from "./DesktopUpdateNotice.ts";
 
@@ -45,7 +46,10 @@ describe("DesktopUpdateNotice", () => {
         "u1/go.json": JSON.stringify({ id: "u1", at: "2026-12-06T17:25:00.000Z", backAt: BACK_AT }),
         "u1/status.json": JSON.stringify({ phase: "installing" }),
       });
-      assert.deepStrictEqual(notice, Option.some({ backAtMs: Date.parse(BACK_AT) }));
+      const current = Option.getOrThrow(notice);
+      assert.include(current.message, safeUpdateClockLabel(Date.parse(BACK_AT)));
+      assert.include(current.detail ?? "", "updater, installer and rollback have all stopped");
+      assert.include(current.detail ?? "", 'updating.lock"');
     }),
   );
 
@@ -55,21 +59,25 @@ describe("DesktopUpdateNotice", () => {
         "updating.lock": lock(),
         "u1/go.json": JSON.stringify({ id: "u1", at: "2026-12-06T17:25:00.000Z" }),
       });
-      assert.deepStrictEqual(old, Option.some({ backAtMs: null }));
+      const noTime = DesktopUpdateNotice.updateNoticeMessage({ backAtMs: null });
+      assert.strictEqual(Option.getOrThrow(old).message, noTime);
       const late = yield* withRuntime(
         { "updating.lock": lock(), "u1/go.json": JSON.stringify({ backAt: BACK_AT }) },
         { nowMs: Date.parse(BACK_AT) + 60_000 },
       );
-      assert.deepStrictEqual(late, Option.some({ backAtMs: null }));
+      assert.strictEqual(Option.getOrThrow(late).message, noTime);
     }),
   );
 
-  it.effect("shows nothing without a lock", () =>
+  it.effect("shows nothing without a lock unless recovery is still pending", () =>
     Effect.gen(function* () {
       assert.isTrue(Option.isNone(yield* withRuntime({})));
       assert.isTrue(
         Option.isNone(yield* withRuntime({ "u1/go.json": JSON.stringify({ backAt: BACK_AT }) })),
       );
+      const notice = Option.getOrThrow(yield* withRuntime({ "rollback-failed.json": "{}" }));
+      assert.include(notice.message, "rollback-failed.json");
+      assert.isUndefined(notice.detail);
     }),
   );
 
@@ -90,11 +98,15 @@ describe("DesktopUpdateNotice", () => {
       for (const outcome of ["installed", "rolled_back", "failed"]) {
         const files = { ...stale, "u1/status.json": JSON.stringify({ ...done, outcome }) };
         assert.isTrue(Option.isNone(yield* withRuntime(files)), outcome);
-        assert.isTrue(
-          Option.isSome(yield* withRuntime({ ...files, "rollback-failed.json": "{}" })),
+        const recovery = Option.getOrThrow(
+          yield* withRuntime({ ...files, "rollback-failed.json": "{}" }),
         );
-        assert.isTrue(
+        assert.include(recovery.message, "rollback-failed.json");
+        assert.notInclude(recovery.message, "renam");
+        assert.isUndefined(recovery.detail);
+        assert.strictEqual(
           Option.isSome(yield* withRuntime({ ...files, "u1/watchdog.live/child": "" })),
+          outcome === "failed",
         );
       }
       for (const status of [
@@ -112,7 +124,7 @@ describe("DesktopUpdateNotice", () => {
   );
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
-    "keeps the notice during a live rollback after sleep and until the watchdog releases its handle",
+    "keeps the notice during rollback after sleep until the result is published",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -166,13 +178,19 @@ describe("DesktopUpdateNotice", () => {
               );
             });
             assert.isTrue(held);
-            assert.isTrue(Option.isSome(yield* read));
-            yield* fs.remove(recovery);
+            const status = path.join(dir, "status.json");
             yield* fs.writeFileString(
-              path.join(dir, "status.json"),
+              status,
+              JSON.stringify({ id: "u1", phase: "installing", outcome: "pending" }),
+            );
+            assert.include(Option.getOrThrow(yield* read).message, "rollback-failed.json");
+            yield* fs.remove(recovery);
+            assert.isTrue(Option.isSome(yield* read));
+            yield* fs.writeFileString(
+              status,
               JSON.stringify({ id: "u1", phase: "done", outcome: "rolled_back" }),
             );
-            assert.isTrue(Option.isSome(yield* read));
+            assert.isTrue(Option.isNone(yield* read));
           }),
         );
         assert.isTrue(Option.isNone(yield* read));
@@ -206,10 +224,38 @@ describe("DesktopUpdateNotice", () => {
   it("offers Open anyway as the second dialog button", () => {
     assert.deepStrictEqual([...DesktopUpdateNotice.UPDATE_NOTICE_BUTTONS], ["OK", "Open anyway"]);
     assert.strictEqual(DesktopUpdateNotice.OPEN_ANYWAY_RESPONSE, 1);
-    const detail = DesktopUpdateNotice.updateNoticeDetail("home/runtime/safe-update/updating.lock");
-    assert.include(detail, "updater, installer and rollback have all stopped");
-    assert.include(detail, 'renaming "home/runtime/safe-update/updating.lock"');
   });
+
+  it.effect("gives only recovery advice when the recovery file cannot be checked", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const runtimeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-recovery-" });
+      yield* fs.writeFileString(path.join(runtimeDir, "updating.lock"), "unreadable");
+      const notice = yield* DesktopUpdateNotice.readUpdateNotice({
+        runtimeDir,
+        nowMs: NOW,
+        relaunchedByWatchdog: false,
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          stat: () =>
+            Effect.fail(
+              PlatformError.systemError({
+                _tag: "PermissionDenied",
+                module: "FileSystem",
+                method: "stat",
+                cause: new Error("Cannot check recovery"),
+              }),
+            ),
+        }),
+      );
+      const { message, detail } = Option.getOrThrow(notice);
+      assert.include(message, "rollback-failed.json");
+      assert.notInclude(message, "renam");
+      assert.isUndefined(detail);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 
   it.effect("shows the notice for an unreadable or unsafe lock without following its path", () =>
     Effect.gen(function* () {

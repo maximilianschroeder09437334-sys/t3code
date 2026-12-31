@@ -53,7 +53,16 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
       { status: { ...finished, outcome: "pending" }, expected: "True" },
       { status: { phase: "done" }, expected: "True" },
       { status: finished, recovery: true, expected: "True" },
-      { status: finished, live: true, expected: "True" },
+      { status: finished, live: true, expected: "False" },
+      { status: { ...finished, outcome: "rolled_back" }, live: true, expected: "False" },
+      { status: finished, live: true, recovery: true, expected: "True" },
+      { status: { ...finished, outcome: "failed" }, live: true, expected: "True" },
+      { status: { ...finished, id: "U1" }, live: true, expected: "True" },
+      {
+        status: { ...finished, phase: "installing", outcome: "pending" },
+        live: true,
+        expected: "True",
+      },
     ])("checks identity, result and recovery before releasing an old lock %j", (example) => {
       const setup = `
         $lock = Join-Path $state 'updating.lock'
