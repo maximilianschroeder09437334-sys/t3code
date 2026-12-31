@@ -12,8 +12,7 @@ import * as Schema from "effect/Schema";
 export const UPDATE_RELAUNCH_ENV = "T3_UPDATE_WATCHDOG_RELAUNCH";
 
 /**
- * A lock older than this is left over from a crashed watchdog, not an update in progress. Matches
- * the keepalive's limit (scripts/safe-update/keepalive.ps1); a real update takes minutes.
+ * After an hour check whether the watchdog died. Sleep can age the lock while setup is running.
  */
 export const LOCK_MAX_AGE_MS = 60 * 60_000;
 
@@ -47,7 +46,7 @@ export interface UpdateNotice {
 
 /**
  * The update that is closing or installing T3 right now, if any. Nothing for the watchdog's own
- * relaunch, for a finished update, for a stale lock, or when a failed rollback left T3 closed on
+ * relaunch, for a finished update, for a released stale lock, or when a failed rollback left T3 closed on
  * purpose (opening it is then the only way forward).
  */
 export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* (input: {
@@ -62,13 +61,10 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
   const read = (file: string) =>
     fs.readFileString(file).pipe(Effect.asSome, Effect.orElseSucceed(Option.none<string>));
 
-  const lock = (yield* read(path.join(input.runtimeDir, "updating.lock"))).pipe(
-    Option.flatMap(decodeLock),
-  );
-  if (Option.isNone(lock) || !SAFE_ID.test(lock.value.id)) return Option.none<UpdateNotice>();
-  const lockedAt = Date.parse(lock.value.at);
-  if (!Number.isFinite(lockedAt) || input.nowMs - lockedAt > LOCK_MAX_AGE_MS)
-    return Option.none<UpdateNotice>();
+  const raw = yield* fs
+    .readFileString(path.join(input.runtimeDir, "updating.lock"))
+    .pipe(Effect.catch((error) => Effect.succeed(error.reason._tag === "NotFound" ? null : "")));
+  if (raw === null) return Option.none<UpdateNotice>();
   if (
     yield* fs
       .exists(path.join(input.runtimeDir, "rollback-failed.json"))
@@ -76,9 +72,22 @@ export const readUpdateNotice = Effect.fn("DesktopUpdateNotice.read")(function* 
   )
     return Option.none<UpdateNotice>();
 
+  const lock = decodeLock(raw);
+  if (Option.isNone(lock) || !SAFE_ID.test(lock.value.id))
+    return Option.some<UpdateNotice>({ backAtMs: null });
   const dir = path.join(input.runtimeDir, lock.value.id);
   const status = (yield* read(path.join(dir, "status.json"))).pipe(Option.flatMap(decodeStatus));
   if (Option.isSome(status) && FINISHED_PHASES.has(status.value.phase))
+    return Option.none<UpdateNotice>();
+
+  // The watchdog denies writes before publishing the lock. Only a successful non-creating
+  // open proves it exited. Older scripts lack the marker, so keep the manual override.
+  if (
+    input.nowMs - Date.parse(lock.value.at) > LOCK_MAX_AGE_MS &&
+    (yield* Effect.scoped(fs.open(path.join(dir, "watchdog.live"), { flag: "r+" })).pipe(
+      Effect.isSuccess,
+    ))
+  )
     return Option.none<UpdateNotice>();
 
   const go = (yield* read(path.join(dir, "go.json"))).pipe(Option.flatMap(decodeGo));

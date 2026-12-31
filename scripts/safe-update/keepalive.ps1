@@ -9,7 +9,7 @@
   ./keepalive.ps1 -Status
 
   To leave T3 closed on purpose, create <T3 home>\runtime\safe-update\keepalive.paused.
-  While t3_safe_update is installing (updating.lock exists, < 1 h old) it never relaunches,
+  While t3_safe_update is installing (even across sleep) it never relaunches,
   nor while rollback-failed.json exists (a failed update rollback; remove it after recovering).
 #>
 [CmdletBinding(DefaultParameterSetName = 'Status')]
@@ -36,12 +36,34 @@ function Test-T3Running([string] $exePath) {
       Where-Object { $_.ExecutablePath -eq $exePath })
 }
 
+function Get-UpdateLock {
+  try { Get-Item -LiteralPath (Join-Path $stateDir 'updating.lock') -ErrorAction Stop }
+  catch [System.Management.Automation.ItemNotFoundException] { return $null }
+}
+
+function Get-UpdateDirectory($lock) {
+  $id = ([IO.File]::ReadAllText($lock.FullName) | ConvertFrom-Json).id
+  if ($id -isnot [string] -or $id -cnotmatch '\A[a-zA-Z0-9_-]+\z') { throw 'Invalid update ID' }
+  Join-Path $stateDir $id
+}
+
+function Test-WatchdogReleased([string] $dir) {
+  # Never create the marker. Only a successful open proves the watchdog released it.
+  $file = [IO.File]::Open((Join-Path $dir 'watchdog.live'), 'Open', 'ReadWrite', 'ReadWrite')
+  $file.Dispose()
+  return $true
+}
+
 function Test-Held {
   if (Test-Path -LiteralPath (Join-Path $stateDir 'keepalive.paused')) { return $true }
   # A failed update rollback leaves T3 half-installed; only a person clears this marker.
   if (Test-Path -LiteralPath (Join-Path $stateDir 'rollback-failed.json')) { return $true }
-  $lock = Get-Item -LiteralPath (Join-Path $stateDir 'updating.lock') -ErrorAction SilentlyContinue
-  return $lock -and $lock.LastWriteTime -gt (Get-Date).AddHours(-1)
+  try {
+    $lock = Get-UpdateLock
+    if (-not $lock) { return $false }
+    if ($lock.LastWriteTimeUtc -gt [DateTime]::UtcNow.AddHours(-1)) { return $true }
+    return -not (Test-WatchdogReleased (Get-UpdateDirectory $lock))
+  } catch { return $true }
 }
 
 switch ($PSCmdlet.ParameterSetName) {

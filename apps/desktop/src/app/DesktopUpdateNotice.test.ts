@@ -83,7 +83,12 @@ describe("DesktopUpdateNotice", () => {
   it.effect("ignores a stale lock, a finished update and a deliberately closed T3", () =>
     Effect.gen(function* () {
       assert.isTrue(
-        Option.isNone(yield* withRuntime({ "updating.lock": lock("2026-12-06T10:00:00.000Z") })),
+        Option.isNone(
+          yield* withRuntime({
+            "updating.lock": lock("2026-12-06T10:00:00.000Z"),
+            "u1/watchdog.live": "",
+          }),
+        ),
       );
       assert.isTrue(
         Option.isNone(
@@ -116,19 +121,26 @@ describe("DesktopUpdateNotice", () => {
       }),
   );
 
-  it.effect("treats a lock older than one hour as left over from a crash", () =>
+  it.effect("requires both an old lock and a released watchdog before assuming a crash", () =>
     Effect.gen(function* () {
       const lockedAt = Date.parse("2026-12-06T17:25:00.000Z");
       const fresh = yield* withRuntime(
-        { "updating.lock": lock() },
+        { "updating.lock": lock(), "u1/watchdog.live": "" },
         { nowMs: lockedAt + DesktopUpdateNotice.LOCK_MAX_AGE_MS - 60_000 },
       );
       assert.isTrue(Option.isSome(fresh));
       const stale = yield* withRuntime(
-        { "updating.lock": lock() },
+        { "updating.lock": lock(), "u1/watchdog.live": "" },
         { nowMs: lockedAt + DesktopUpdateNotice.LOCK_MAX_AGE_MS + 60_000 },
       );
       assert.isTrue(Option.isNone(stale));
+      for (const files of [{}, { "u1/watchdog.live/child": "" }] as const) {
+        const unknown = yield* withRuntime(
+          { "updating.lock": lock(), ...files },
+          { nowMs: lockedAt + 2 * DesktopUpdateNotice.LOCK_MAX_AGE_MS },
+        );
+        assert.isTrue(Option.isSome(unknown));
+      }
       assert.strictEqual(DesktopUpdateNotice.LOCK_MAX_AGE_MS, 60 * 60_000);
     }),
   );
@@ -138,11 +150,11 @@ describe("DesktopUpdateNotice", () => {
     assert.strictEqual(DesktopUpdateNotice.OPEN_ANYWAY_RESPONSE, 1);
   });
 
-  it.effect("ignores an unreadable or unsafe lock", () =>
+  it.effect("shows the notice for an unreadable or unsafe lock without following its path", () =>
     Effect.gen(function* () {
-      assert.isTrue(Option.isNone(yield* withRuntime({ "updating.lock": "not json" })));
+      assert.isTrue(Option.isSome(yield* withRuntime({ "updating.lock": "not json" })));
       assert.isTrue(
-        Option.isNone(
+        Option.isSome(
           yield* withRuntime({
             "updating.lock": JSON.stringify({ id: "..\\x", at: "2026-12-06T17:25:00.000Z" }),
           }),
