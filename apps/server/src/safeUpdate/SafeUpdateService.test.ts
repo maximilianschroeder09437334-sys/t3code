@@ -441,7 +441,7 @@ const harness = Effect.fn("test.safeUpdateHarness")(function* (
     );
   const exists = (file: "go" | "ack", id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.exists(files[file])));
-  const read = (file: "closeClaim" | "go", id: string) =>
+  const read = (file: "closeClaim" | "go" | "ack", id: string) =>
     inServer(Intent.paths(id)).pipe(Effect.flatMap((files) => fs.readFileString(files[file])));
   const write = (file: "closeClaim" | "go", id: string, text: string) =>
     inServer(Intent.paths(id)).pipe(
@@ -1886,12 +1886,44 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
       }),
     );
 
+    it.effect("acknowledges a late install after the old server archived the update", () =>
+      Effect.gen(function* () {
+        const h = yield* harness([running(ISSUER)]);
+        const { intentId, launched, second } = yield* restartUnconfirmed(h);
+        yield* h.dropIntent;
+        yield* h.writeStatus(intentId, { phase: "installing" });
+        const { reasons, layer } = yield* loggedReasons;
+        expect(yield* second.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+        yield* second.service.consumePending;
+        expect(yield* whileClockRuns(Queue.take(reasons))).toBe("watchdog's turn");
+        expect(yield* h.exists("ack", intentId)).toBe(false);
+        yield* h.writeStatus(intentId, launched);
+        expect(yield* whileClockRuns(Queue.take(reasons))).toBe("watchdog's turn");
+        expect(JSON.parse(yield* h.read("ack", intentId))).toEqual({
+          id: intentId,
+          serverVersion: TARGET,
+        });
+        yield* Effect.flip(second.service.admitCommand);
+        expect(yield* h.lookAtClaim(intentId)).toBe("free");
+        yield* h.writeStatus(intentId, { phase: "done", outcome: "installed" });
+        yield* whileClockRuns(second.service.awaitVerdict);
+        yield* second.service.admitCommand;
+        expect(yield* second.service.step).toEqual(Option.none());
+      }),
+    );
+
     it.effect("continues the threads of an update it gave up on once, after the verdict", () =>
       Effect.gen(function* () {
         const h = yield* harness([running(ISSUER), running(A)]);
         const { intentId, second } = yield* restartUnconfirmed(h);
         yield* h.editIntent(gaveUp);
-        expect(yield* second.service.holdForVerdict).toBe(true);
+        const { reasons, layer } = yield* loggedReasons;
+        expect(yield* second.service.holdForVerdict.pipe(Effect.provide(layer))).toBe(true);
+        expect(yield* h.exists("ack", intentId)).toBe(false);
+        yield* second.service.consumePending;
+        expect(yield* whileClockRuns(Queue.take(reasons))).toBe("watchdog's turn");
+        expect(yield* h.exists("ack", intentId)).toBe(true);
+        yield* Effect.flip(second.service.admitCommand);
         for (let round = 0; round < 3; round++) {
           expect(yield* second.service.step).toEqual(Option.some("resuming"));
           yield* TestClock.adjust(Duration.minutes(limits.pickupMinutes));
@@ -1906,7 +1938,8 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* second.service.step).toEqual(Option.some("resuming"));
         h.pickUp(ISSUER);
         h.pickUp(A);
-        expect(yield* second.service.step).toEqual(Option.some("failed"));
+        expect(yield* second.service.step).toEqual(Option.some("done"));
+        expect((yield* h.archived(intentId)).outcome?.result).toBe("installed");
         expect(
           h.sent.filter((m) => kindOf(m) === "continue").map((message) => message.threadId),
         ).toEqual([ISSUER, A]);

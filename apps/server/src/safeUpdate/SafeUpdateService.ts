@@ -234,6 +234,8 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
   const failedClaims = yield* Ref.make(0);
   /** The update this server refuses commands for, if anything named it. */
   const refusingFor = yield* Ref.make<string | undefined>(undefined);
+  // Set only after server readiness, when the old server has already stopped driving the handoff.
+  const recoveryAck = yield* Ref.make(false);
   const journalLock = yield* Semaphore.make(1);
   const driving = yield* Ref.make(false);
   const statusRef = yield* SubscriptionRef.make<SafeUpdateStatus | null>(null);
@@ -364,6 +366,23 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     // Unlike a held one, a claim that may never be opened must not keep T3 closed for good.
     if (claim._tag === "Success" && claim.success === "denied" && watchdogCanLive)
       return "claim held";
+    // The old server may have timed out during sleep and even archived the journal. In that
+    // case watch() never runs. The named, pending health check above still needs our ack.
+    // This only starts the watchdog's proof. It must not release commands or claim the decision.
+    if (
+      checkingHealth &&
+      watchdogsTurn &&
+      claim._tag === "Success" &&
+      claim.success === "free" &&
+      (yield* Ref.getAndSet(recoveryAck, false))
+    ) {
+      yield* provide(Intent.withWriter((lease) => Intent.writeAck(id, runningVersion, lease))).pipe(
+        Effect.retry({ times: 1 }),
+        Effect.catch((cause) =>
+          Effect.logWarning("safe update: could not acknowledge the late install", { id, cause }),
+        ),
+      );
+    }
     if (watchdogsTurn || state === "live") return "watchdog's turn";
     // Neither made nor held: a full disk, no permission. Then the watchdog can hardly create the
     // same file either, which it must before a rollback. T3 still opens after the planned window once
@@ -912,6 +931,20 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
         { ...intent, ownerBoot: boot, watchdog: { ...intent.watchdog, verdictWaitFrom: iso(now) } },
         now,
       );
+    if (
+      intent.phase === "resuming" &&
+      intent.outcome?.result === "failed" &&
+      intent.watchdog?.goAt
+    ) {
+      // Keep any pickup progress, but report the watchdog's actual result after a late install.
+      const status = yield* provide(Intent.readStatus(intent.id));
+      const outcome = Intent.resolveOutcome(intent, status, runningVersion);
+      if (outcome.result === "installed" || outcome.result === "rolled_back")
+        return yield* persist(
+          { ...intent, ownerBoot: boot, outcome: { ...intent.outcome, ...outcome } },
+          now,
+        );
+    }
     return yield* persist({ ...intent, ownerBoot: boot }, now);
   });
 
@@ -1581,9 +1614,18 @@ export const make = Effect.fn("SafeUpdateService.make")(function* (options?: {
     Intent.readPending(),
   ).pipe(
     Effect.flatMap((pending) =>
-      Option.isSome(pending) && !Intent.isTerminal(pending.value.phase)
-        ? ensureDriving
-        : Effect.void,
+      Effect.gen(function* () {
+        const record = Option.getOrUndefined(pending);
+        if (
+          !(yield* accepting) &&
+          (record === undefined ||
+            (record.id === (yield* Ref.get(refusingFor)) &&
+              record.targetVersion === runningVersion &&
+              (record.phase === "resuming" || record.phase === "failed")))
+        )
+          yield* Ref.set(recoveryAck, true);
+        if (record !== undefined && !Intent.isTerminal(record.phase)) yield* ensureDriving;
+      }),
     ),
     Effect.catchCause((cause) =>
       Effect.logWarning("safe update: cannot read the pending update", { cause }),
