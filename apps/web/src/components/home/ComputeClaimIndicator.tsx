@@ -49,16 +49,11 @@ function ClaimDetails(props: {
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : gt`Failed`))
       .finally(() => setPending(false));
   };
-  // A job without a thread, or an older server, can leave a listed job without the message.
+  // The reply cannot prove which listed job was told, so only a failed Stop is reported here.
   const stop = (mode: ComputeClaimStopMode) =>
     run(async () => {
       const result = await stopComputeClaim(props.environmentId, mode);
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      const names = runningClaims(props.snapshot)
-        .filter((job) => !job.threadId || !result.value.notifiedThreadIds.includes(job.threadId))
-        .map((job) => job.what || job.owner)
-        .join(", ");
-      if (names) setError(gt`No Stop message confirmed for: ${{ names }}`);
     });
   return (
     <div role="group" aria-label={machine} className="flex flex-col gap-3 p-3 text-sm">
@@ -107,8 +102,8 @@ function ClaimDetails(props: {
           </Button>
           <p className="text-xs text-muted-foreground">
             <T>
-              T3 messages the claiming and queued threads and names any job it could not confirm.
-              New claims wait at least 30 minutes.
+              T3 messages the claiming and queued threads where it can. A job that is still listed
+              here has not reported its end. New claims wait at least 30 minutes.
             </T>
           </p>
         </div>
@@ -161,7 +156,9 @@ function ClaimDetails(props: {
           ))}
         </div>
       </div>
-      {error === null ? null : <p className="text-xs text-destructive-foreground">{error}</p>}
+      {error === null ? null : (
+        <p className="text-xs text-destructive-foreground wrap-anywhere">{error}</p>
+      )}
     </div>
   );
 }

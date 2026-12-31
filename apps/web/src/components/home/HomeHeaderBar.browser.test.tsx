@@ -1,5 +1,6 @@
 import type { ComputeClaimEnvironmentSnapshot } from "@t3tools/client-runtime/state/compute-claim";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Cause from "effect/Cause";
 import { createElement, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -125,7 +126,12 @@ it("keeps controls on connected machines and ignores expired jobs for Stop", asy
   await expect.element(page.getByRole("switch", { name: /PC/ })).toBeVisible();
   await page.getByRole("button", { name: "Stop now · LAPTOP" }).click();
   expect(compute.stop).toHaveBeenCalledWith(b, "now");
-  await expect.element(page.getByText("No Stop message confirmed for: Unlinked job")).toBeVisible();
+  compute.stop.mockResolvedValueOnce({
+    _tag: "Failure",
+    cause: Cause.fail(new Error("Hold not written")),
+  } as never);
+  await page.getByRole("button", { name: "Stop now · LAPTOP" }).click();
+  await expect.element(page.getByText("Hold not written")).toBeVisible();
   compute.connected = [a];
   compute.snapshots[1] = {
     environmentId: a,
