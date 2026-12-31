@@ -441,6 +441,16 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
   const publishedRoster = (): ReadonlyArray<OrchestrationV2PendingBackgroundTask> =>
     harness.eventsOf("provider_thread.updated").at(-1)?.providerThread.pendingBackgroundTasks ?? [];
 
+  // Published events arrive after the frame that caused them was processed.
+  const awaitRoster = (...taskIds: ReadonlyArray<string>) =>
+    harness.awaitMatchingEvent(
+      () =>
+        publishedRoster()
+          .map((task) => task.taskId)
+          .join() === taskIds.join(),
+      `roster [${taskIds.join()}]`,
+    );
+
   const finishTurn = (resultText = "Done.") =>
     Effect.gen(function* () {
       const target = harness.terminals().length + 1;
@@ -469,6 +479,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     lastProviderThread,
     lastProviderTurn,
     publishedRoster,
+    awaitRoster,
   };
 });
 
@@ -10784,6 +10795,16 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
             yield* h.claude.emitAndWait(wakeAssistant);
             yield* h.awaitContinuation(1);
             yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 2 });
+            yield* h.claude.emitAndWait(
+              F.assistantToolUse({ id: "toolu_in_wake", name: "Read", input: {} }),
+            );
+            // The wake turn goes on, maybe for hours; its result has not named the notice yet.
+            yield* h.awaitRoster();
+            assert.equal(yield* h.hasPendingBackgroundWork, isCommand);
+            yield* h.claude.emitAndWait(
+              F.toolResult({ toolUseId: "toolu_in_wake", content: "one" }),
+            );
+            assert.deepStrictEqual(h.publishedRoster(), []);
             yield* h.claude.emitAndWait(wakeResult);
             yield* h.awaitTerminal(2);
             assert.isFalse(yield* h.hasPendingBackgroundWork);
@@ -11069,6 +11090,50 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         assert.deepStrictEqual(h.publishedRoster(), []);
         assert.isFalse(yield* h.hasPendingBackgroundWork);
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("stops showing a command whose empty level came before its notice", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Run sleep in background.");
+      yield* h.claude.emitAndWait(wakeTaskStarted);
+      yield* h.awaitRoster(WAKE_TASK_ID);
+      yield* h.claude.emitAndWait(F.bgTasksChanged([]));
+      yield* h.claude.emitAndWait(wakeNotification);
+      yield* h.awaitRoster();
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("stops showing two commands that ended together between turns", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const second = { taskId: "second-between-turns", toolUseId: "toolu_second_between_turns" };
+      yield* h.startTurn("Run both in background.");
+      yield* h.claude.emitAll([
+        wakeTaskStarted,
+        F.taskStarted({
+          ...second,
+          description: WAKE_TASK_DESCRIPTION,
+          isBackgrounded: true,
+          taskType: "local_bash",
+        }),
+        turnOneResult,
+      ]);
+      yield* h.awaitTerminal(1);
+      yield* h.claude.emitAll([
+        wakeNotification,
+        F.taskNotification({ ...second, summary: WAKE_SUMMARY }),
+        wakeTurnInit,
+      ]);
+      yield* h.awaitContinuation(1);
+      yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 2 });
+      yield* h.claude.emitAndWait(wakeAssistant);
+      yield* h.awaitRoster();
+      yield* h.claude.emitAndWait(wakeResult);
+      yield* h.awaitTerminal(2);
+      assert.deepStrictEqual(h.publishedRoster(), []);
+      assert.isFalse(yield* h.hasPendingBackgroundWork);
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("keeps a replayed wake running when only the earlier wake's result is buffered", () =>
