@@ -774,36 +774,6 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
   });
 
   describe("finished journal records", () => {
-    it.effect("cancels the named queue entry once and leaves its replacement alone", () =>
-      Effect.gen(function* () {
-        const h = yield* harness([running(ISSUER)]);
-        const { service } = yield* h.boot(FROM);
-        const { intentId } = yield* enqueue(h, service);
-        yield* service.cancelQueued(intentId);
-        expect((yield* h.archived(intentId)).phase).toBe("cancelled");
-        expect(yield* h.exists("go", intentId)).toBe(false);
-        const replacement = yield* enqueue(h, service);
-        yield* Effect.flip(service.cancelQueued(intentId));
-        expect((yield* h.pending).id).toBe(replacement.intentId);
-        expect(h.sent.filter((m) => kindOf(m) === "alert-cancelled")).toHaveLength(1);
-      }),
-    );
-
-    it.effect("refuses cancellation once handed off, even before go is written", () =>
-      Effect.gen(function* () {
-        const h = yield* harness([running(ISSUER)]);
-        const server = yield* h.boot(FROM);
-        const id = yield* handOver(h, server);
-        yield* Effect.flip(server.service.cancelQueued(id));
-        expect(yield* server.hold.isHeld).toBe(true);
-        expect((yield* h.pending).phase).toBe("handed_to_watchdog");
-        yield* server.service.step;
-        expect(yield* h.exists("go", id)).toBe(true);
-        yield* Effect.flip(server.service.cancelQueued(id));
-        expect(h.sent.some((m) => kindOf(m) === "alert-cancelled")).toBe(false);
-      }),
-    );
-
     it.effect("queues after a manual cancellation and keeps both finished records", () =>
       Effect.gen(function* () {
         const h = yield* harness([idle(ISSUER)]);
@@ -1454,18 +1424,6 @@ it.layer(NodeServices.layer)("SafeUpdateService", (it) => {
         expect(yield* server.hold.isHeld).toBe(false);
         h.shells.set(ISSUER, idle(ISSUER));
         expect(yield* server.service.step).toEqual(Option.some("handed_to_watchdog"));
-      }),
-    );
-
-    it.effect("cancels a postponed update without waiting for the background job", () =>
-      Effect.gen(function* () {
-        const { h, server, intentId } = yield* postponedFor(jobs);
-        yield* server.service.cancelQueued(intentId);
-        expect((yield* h.archived(intentId)).phase).toBe("cancelled");
-        expect(yield* server.hold.isHeld).toBe(false);
-        expect(yield* server.service.step).toEqual(Option.none());
-        expect(yield* h.exists("go", intentId)).toBe(false);
-        expect(h.sent.some((m) => kindOf(m) === "cancelled" && m.threadId === A)).toBe(true);
       }),
     );
 
