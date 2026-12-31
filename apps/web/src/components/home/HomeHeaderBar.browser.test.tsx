@@ -1,3 +1,5 @@
+import type { ComputeClaimEnvironmentSnapshot } from "@t3tools/client-runtime/state/compute-claim";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createElement, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -7,10 +9,26 @@ import "../../index.css";
 import { SidebarChromeHeader } from "../sidebar/SidebarChrome";
 import { SidebarProvider } from "../ui/sidebar";
 import { HomeHeaderBar } from "./HomeHeaderBar";
+import { ComputeClaimIndicator } from "./ComputeClaimIndicator";
 
 // Set VITE_T3_PROOF_DIR (a folder Vite may write to) to also save PNGs.
 const PROOF_DIR: string | undefined = import.meta.env.VITE_T3_PROOF_DIR;
 
+const compute = vi.hoisted(() => ({
+  snapshots: [] as ComputeClaimEnvironmentSnapshot[],
+  connected: [] as EnvironmentId[],
+  stop: vi.fn(async () => ({
+    _tag: "Success",
+    value: { notifiedThreadIds: ["t"], holdUntil: 0 },
+  })),
+  gaming: vi.fn(async () => {}),
+}));
+vi.mock("../../state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/environments")>()),
+  useConnectedEnvironmentIds: () => compute.connected,
+  useEnvironment: (id: string) => ({ label: id.toUpperCase() }),
+}));
+vi.mock("../../hooks/useNowMinute", () => ({ useNowMinute: () => "2026-11-05T12:00" }));
 vi.mock("../../env", () => ({ isElectron: true }));
 vi.mock("../../state/checklist", () => ({
   useChecklistSnapshots: () => [],
@@ -18,7 +36,10 @@ vi.mock("../../state/checklist", () => ({
 }));
 vi.mock("../../state/computeClaim", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/computeClaim")>()),
-  useComputeClaimSnapshots: () => [],
+  useComputeClaimSnapshots: (ids: EnvironmentId[]) =>
+    compute.snapshots.filter((entry) => ids.includes(entry.environmentId)),
+  stopComputeClaim: compute.stop,
+  setComputeGaming: compute.gaming,
 }));
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
@@ -71,6 +92,49 @@ const page$ = (node: ReactNode) => (
 
 const backdropOf = (container: HTMLElement) =>
   container.querySelector<HTMLElement>(".sidebar-stage-backdrop");
+
+it("keeps controls on connected machines and ignores expired jobs for Stop", async () => {
+  const a = EnvironmentId.make("pc");
+  const b = EnvironmentId.make("laptop");
+  const gaming = { enabled: true, until: null };
+  const idle = { state: "ok", claim: null, queue: [], gaming, stopRequest: null } as const;
+  const etaAt = Date.parse("2026-11-05T12:15Z");
+  const job = { owner: "one", what: "First job", threadId: "t", startedAt: 0, etaAt };
+  const other = { ...job, owner: "two", what: "Unlinked job", threadId: null };
+  const late = { ...other, etaAt: Date.parse("2026-11-05T11:45Z") };
+  const laptop = { ...idle, gaming: { enabled: false, until: null } };
+  const header = () => <ComputeClaimIndicator environmentIds={[b, a]} />;
+  compute.connected = [a, b];
+  compute.snapshots = [
+    { environmentId: b, snapshot: { ...laptop, overdue: [late] } },
+    { environmentId: a, snapshot: idle },
+  ];
+  await using screen = await render(header());
+  await screen.getByRole("button", { name: "Compute blocked for gaming" }).click();
+  await expect.element(page.getByText(/Over time, may have ended/)).toBeVisible();
+  expect(page.getByRole("button", { name: /Stop now/ }).elements()).toHaveLength(0);
+  await page.getByRole("switch", { name: "No compute (gaming) · PC" }).click();
+  expect(compute.gaming).toHaveBeenCalledWith(a, false);
+  compute.snapshots[0] = {
+    environmentId: b,
+    snapshot: { ...laptop, claim: job, claims: [job, other] },
+  };
+  await screen.rerender(header());
+  await expect.element(page.getByText("First job")).toBeVisible();
+  await expect.element(page.getByText("Unlinked job")).toBeVisible();
+  await expect.element(page.getByRole("switch", { name: /PC/ })).toBeVisible();
+  await page.getByRole("button", { name: "Stop now · LAPTOP" }).click();
+  expect(compute.stop).toHaveBeenCalledWith(b, "now");
+  await expect.element(page.getByText("No Stop message confirmed for: Unlinked job")).toBeVisible();
+  compute.connected = [a];
+  compute.snapshots[1] = {
+    environmentId: a,
+    snapshot: { ...laptop, stopRequest: { mode: "now", requestedAt: 0, holdUntil: job.etaAt } },
+  };
+  await screen.rerender(header());
+  await expect.element(screen.getByRole("button", { name: "New compute on hold" })).toBeVisible();
+  expect(page.getByText("First job").elements()).toHaveLength(0);
+});
 
 it.each([
   ["desktop", 1440, 900, "light"],

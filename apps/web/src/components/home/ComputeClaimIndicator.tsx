@@ -1,14 +1,20 @@
 import { ClaimSummary } from "./ThreadComputeClaim";
 import {
+  claimJobKey,
+  claimOverdueBy,
   formatClaimClock,
   formatClaimTimeLeft,
   pickComputeClaimIndicator,
+  displayClaims,
+  runningClaims,
 } from "@t3tools/client-runtime/state/compute-claim-view";
-import type { ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { ComputeClaimSnapshot, ComputeClaimStopMode } from "@t3tools/contracts/computeClaim";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { CpuIcon } from "lucide-react";
 import { useState } from "react";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { useConnectedEnvironmentIds, useEnvironment } from "../../state/environments";
 import {
   setComputeGaming,
   stopComputeClaim,
@@ -24,11 +30,16 @@ const GAMING_PRESETS_HOURS = [1, 2, 4] as const;
 
 function ClaimDetails(props: {
   readonly environmentId: EnvironmentId;
+  readonly selected: boolean;
   readonly snapshot: ComputeClaimSnapshot;
   readonly nowMs: number;
 }) {
   const gt = useGT();
-  const { claim, queue, gaming, stopRequest } = props.snapshot;
+  const { queue, gaming, stopRequest } = props.snapshot;
+  const machine = useEnvironment(props.environmentId)?.label ?? props.environmentId;
+  const jobs = displayClaims(props.snapshot);
+  const busy = runningClaims(props.snapshot).length > 0;
+  const held = gaming.enabled || stopRequest !== null;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = (action: () => Promise<unknown>) => {
@@ -38,60 +49,82 @@ function ClaimDetails(props: {
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : gt`Failed`))
       .finally(() => setPending(false));
   };
+  // A job without a thread, or an older server, can leave a listed job without the message.
+  const stop = (mode: ComputeClaimStopMode) =>
+    run(async () => {
+      const result = await stopComputeClaim(props.environmentId, mode);
+      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      const names = runningClaims(props.snapshot)
+        .filter((job) => !job.threadId || !result.value.notifiedThreadIds.includes(job.threadId))
+        .map((job) => job.what || job.owner)
+        .join(", ");
+      if (names) setError(gt`No Stop message confirmed for: ${{ names }}`);
+    });
   return (
-    <div className="flex flex-col gap-3 p-3 text-sm">
-      {claim === null ? (
+    <div role="group" aria-label={machine} className="flex flex-col gap-3 p-3 text-sm">
+      <div className="font-medium wrap-anywhere">{machine}</div>
+      {jobs.length > 0 && (
+        <div className="divide-y">
+          {jobs.map((job) => (
+            <div key={claimJobKey(job)} className="py-2 first:pt-0">
+              {job.what && job.what !== job.owner && (
+                <span className="text-muted-foreground wrap-anywhere">{job.owner}</span>
+              )}
+              <ClaimSummary job={job} />
+            </div>
+          ))}
+        </div>
+      )}
+      {!busy && !held && props.selected && (
         <p className="text-muted-foreground">
           <T>Compute is free right now.</T>
         </p>
-      ) : (
-        <div className="flex flex-col gap-1">
-          {claim.what && claim.what !== claim.owner && (
-            <span className="font-medium wrap-anywhere">{claim.owner}</span>
-          )}
-          <ClaimSummary job={claim} />
+      )}
+      {busy && (
+        <div className="flex flex-col gap-1.5">
           <span className="text-muted-foreground">
             {queue.length === 0
               ? gt`Nothing queued after it`
               : gt`${{ count: queue.length }} queued after it: ${{ names: queue.map((waiter) => waiter.owner).join(", ") }}`}
           </span>
-        </div>
-      )}
-      {claim !== null ? (
-        <div className="flex flex-col gap-1.5">
           <Button
             size="sm"
+            aria-label={gt`Stop now · ${{ machine }}`}
             variant="destructive-outline"
             disabled={pending}
-            onClick={() => run(() => stopComputeClaim(props.environmentId, "now"))}
+            onClick={() => stop("now")}
           >
             <T>Stop now</T>
           </Button>
           <Button
             size="sm"
+            aria-label={gt`Stop after next save point · ${{ machine }}`}
             variant="outline"
             disabled={pending}
-            onClick={() => run(() => stopComputeClaim(props.environmentId, "after-save-point"))}
+            onClick={() => stop("after-save-point")}
           >
             <T>Stop after next save point</T>
           </Button>
           <p className="text-xs text-muted-foreground">
             <T>
-              The claiming thread and every queued thread get a message. New claims wait at least 30
-              minutes.
+              T3 messages the claiming and queued threads and names any job it could not confirm.
+              New claims wait at least 30 minutes.
             </T>
           </p>
         </div>
-      ) : null}
+      )}
       {stopRequest !== null ? (
         <p className="text-xs text-muted-foreground">
           <T>
-            Stop sent. New claims start no earlier than{" "}
-            <Var>{formatClaimClock(stopRequest.holdUntil)}</Var>.
+            New claims start no earlier than <Var>{formatClaimClock(stopRequest.holdUntil)}</Var>.
           </T>
         </p>
       ) : null}
-      <div className="flex flex-col gap-1.5 border-t pt-3">
+      <div
+        className={
+          props.selected || busy || held ? "flex flex-col gap-1.5 border-t pt-3" : "hidden"
+        }
+      >
         <label className="flex items-center justify-between gap-3">
           <span className="font-medium">
             <T>No compute (gaming)</T>
@@ -100,7 +133,7 @@ function ClaimDetails(props: {
             checked={gaming.enabled}
             disabled={pending}
             onCheckedChange={(checked) => run(() => setComputeGaming(props.environmentId, checked))}
-            aria-label={gt`No compute (gaming)`}
+            aria-label={gt`No compute (gaming) · ${{ machine }}`}
           />
         </label>
         <p className="text-xs text-muted-foreground">
@@ -142,24 +175,50 @@ export function ComputeClaimIndicator(props: {
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
 }) {
   const gt = useGT();
-  const snapshots = useComputeClaimSnapshots(props.environmentIds);
+  const connected = useConnectedEnvironmentIds();
+  const ids = props.environmentIds.filter((id) => connected.includes(id));
+  const snapshots = useComputeClaimSnapshots(ids);
   const minute = useNowMinute();
   const nowMs = Date.parse(`${minute}:00Z`);
-  const indicator = pickComputeClaimIndicator(snapshots);
-  const fallback = snapshots.find(({ snapshot }) => snapshot?.state === "ok");
-  const shown =
-    indicator ??
-    (fallback?.snapshot
-      ? { environmentId: fallback.environmentId, snapshot: fallback.snapshot }
-      : null);
-  if (shown === null) return null;
-  const { claim, queue, gaming } = shown.snapshot;
+  const ready = snapshots.flatMap(({ environmentId, snapshot }) =>
+    snapshot?.state === "ok" ? [{ environmentId, snapshot }] : [],
+  );
+  const shown = pickComputeClaimIndicator(ready) ?? ready[0];
+  if (!shown) return null;
+  const others = ready.filter(
+    ({ environmentId, snapshot }) =>
+      environmentId !== shown.environmentId &&
+      (runningClaims(snapshot).length ||
+        snapshot.overdue?.length ||
+        snapshot.gaming.enabled ||
+        snapshot.stopRequest),
+  );
+  const groups = [shown, ...others];
+  const jobs = groups.flatMap(({ snapshot }) => runningClaims(snapshot));
+  const claim = jobs.toSorted((a, b) => a.etaAt - b.etaAt)[0] ?? null;
+  const { gaming, stopRequest } = shown.snapshot;
+  const count = groups.reduce(
+    (sum, { snapshot }) => sum + (runningClaims(snapshot).length ? snapshot.queue.length : 0),
+    0,
+  );
+  const overdue = claim && claimOverdueBy(claim.etaAt, nowMs);
+  // The time belongs to the earliest job, so only that one is named.
+  const owner = claim && jobs.length > 1 ? `${claim.owner} (+${jobs.length - 1})` : claim?.owner;
+  const time = overdue
+    ? gt`${{ overdue }} overdue`
+    : claim
+      ? formatClaimTimeLeft(claim.etaAt, nowMs)
+      : "";
   const label =
     claim === null
       ? gaming.enabled
         ? gt`Compute blocked for gaming`
-        : gt`Compute is free`
-      : gt`Compute claim: ${{ owner: claim.owner }}, ${{ left: formatClaimTimeLeft(claim.etaAt, nowMs) }} left, ${{ count: queue.length }} queued`;
+        : stopRequest
+          ? gt`New compute on hold`
+          : gt`Compute is free`
+      : overdue
+        ? gt`Compute claim: ${{ owner }}, ${{ overdue }} overdue, ${{ count }} queued`
+        : gt`Compute claim: ${{ owner }}, ${{ left: time }} left, ${{ count }} queued`;
   return (
     <Popover>
       <PopoverTrigger
@@ -169,25 +228,39 @@ export function ComputeClaimIndicator(props: {
       >
         <CpuIcon
           className={
-            claim === null && !gaming.enabled ? "size-3.5 text-muted-foreground" : "size-3.5"
+            claim === null && !gaming.enabled && !stopRequest
+              ? "size-3.5 text-muted-foreground"
+              : "size-3.5"
           }
           aria-hidden="true"
         />
         {claim !== null ? (
           <span className="tabular-nums max-sm:sr-only">
-            {formatClaimTimeLeft(claim.etaAt, nowMs)}
-            {queue.length > 0 ? (
-              <span className="text-muted-foreground"> +{queue.length}</span>
-            ) : null}
+            {time}
+            {count > 0 ? <span className="text-muted-foreground"> +{count}</span> : null}
           </span>
         ) : gaming.enabled ? (
           <span className="max-sm:sr-only">
             <T>Gaming</T>
           </span>
+        ) : stopRequest ? (
+          <span className="max-sm:sr-only">
+            <T>On hold</T>
+          </span>
         ) : null}
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-[min(22rem,calc(100vw-2rem))]">
-        <ClaimDetails environmentId={shown.environmentId} snapshot={shown.snapshot} nowMs={nowMs} />
+        <div className="divide-y">
+          {groups.map(({ environmentId, snapshot }) => (
+            <ClaimDetails
+              key={environmentId}
+              environmentId={environmentId}
+              selected={environmentId === shown.environmentId}
+              snapshot={snapshot}
+              nowMs={nowMs}
+            />
+          ))}
+        </div>
       </PopoverPopup>
     </Popover>
   );

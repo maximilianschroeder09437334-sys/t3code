@@ -2,11 +2,14 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ComputeClaimSnapshot } from "@t3tools/contracts/computeClaim";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  claimOverdueBy,
   claimsForThread,
   formatClaimElapsed,
   formatClaimResources,
   formatClaimTimeLeft,
   pickComputeClaimIndicator,
+  displayClaims,
+  runningClaims,
 } from "./computeClaimView.ts";
 
 const idle: ComputeClaimSnapshot = {
@@ -32,7 +35,20 @@ describe("formatClaimTimeLeft", () => {
     expect(formatClaimTimeLeft(120 * 60_000, 0)).toBe("2 h");
     expect(formatClaimTimeLeft(30_000, 0)).toBe("less than 1 min");
     expect(formatClaimTimeLeft(0, 60_000)).toBe("overdue");
+    expect(claimOverdueBy(60_000, 0)).toBeNull();
+    expect(claimOverdueBy(0, 30_000)).toBe("less than 1 min");
+    expect(claimOverdueBy(60_000, 67 * 60_000)).toBe("1 h 6 min");
   });
+});
+
+it("keeps uncertain records out of machine selection and accepts old snapshots", () => {
+  const late = { ...idle, overdue: [{ ...running.claim!, threadId: null }] };
+  const gaming = { ...idle, gaming: { enabled: true, until: null } };
+  expect(displayClaims(running)).toEqual([running.claim]);
+  expect(displayClaims(late)).toMatchObject([{ unconfirmed: true }]);
+  expect(runningClaims(late)).toEqual([]);
+  expect(claimsForThread(late, "t1")).toEqual([]);
+  expect(pickComputeClaimIndicator([env("b", late), env("a", gaming)])?.environmentId).toBe("a");
 });
 
 describe("pickComputeClaimIndicator", () => {
@@ -49,7 +65,7 @@ describe("pickComputeClaimIndicator", () => {
   });
 });
 
-it("matches only live holders, including concurrent jobs and legacy snapshots", () => {
+it("matches concurrent jobs and legacy snapshots on the right row", () => {
   const second = { ...running.claim!, threadId: "t2" };
   const shared = { ...running, claims: [running.claim!, second] };
   expect(claimsForThread(shared, "t2")).toEqual([second]);

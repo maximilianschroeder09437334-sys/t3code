@@ -13,6 +13,7 @@ import { makeThreadFixture } from "../../test-fixtures";
 import type { SidebarThreadSummary } from "../../types";
 import { Sidebar, SidebarContent, SidebarGroup, SidebarProvider } from "../ui/sidebar";
 import { SidebarChromeFooter } from "./SidebarChrome";
+import { ThreadComputeClaim } from "../home/ThreadComputeClaim";
 import {
   APP_SIDEBAR_PROVIDER_CLASS,
   THREAD_SIDEBAR_CONTENT_CLASS,
@@ -87,7 +88,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 
 // Feed the real sidebar rows a known running job without a live machine.
 vi.mock("../../state/computeClaim", () => ({
-  useComputeClaimRows: () => ({}),
+  useComputeClaimRows: () => ({ child: "parent" }),
   useComputeClaimSnapshots: () => [
     {
       snapshot: {
@@ -103,7 +104,10 @@ vi.mock("../../state/computeClaim", () => ({
             etaAt: Date.parse("2026-11-05T12:14Z"),
             progress: 37,
           },
+          { threadId: "parent", owner: "first", what: "Parent job", startedAt: 0, etaAt: 1 },
+          { threadId: "child", owner: "second", what: "Child job", startedAt: 0, etaAt: 1 },
         ],
+        overdue: [{ threadId: "child", owner: "third", what: "Old job", startedAt: 0, etaAt: 1 }],
       },
     },
   ],
@@ -258,6 +262,19 @@ function ProductionShapedSidebar() {
     </SidebarProvider>
   );
 }
+
+it("fits three jobs on one row behind one counted button", async () => {
+  await page.viewport(390, 844);
+  await using screen = await render(<ThreadComputeClaim environmentId={env} threadId="parent" />);
+  const trigger = screen.getByRole("button");
+  expect(trigger.elements()).toHaveLength(1);
+  expect(trigger.element().getBoundingClientRect().width).toBeLessThanOrEqual(24);
+  await expect.element(trigger).toHaveTextContent("3");
+  await trigger.click();
+  for (const name of ["Parent job", "Child job", "Old job"]) {
+    await expect.element(page.getByText(name)).toBeVisible();
+  }
+});
 
 it.for([
   { name: "desktop", width: 1440, height: 900 },

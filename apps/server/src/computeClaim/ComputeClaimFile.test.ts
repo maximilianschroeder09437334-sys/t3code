@@ -10,7 +10,12 @@ import {
   updateHoldFile,
   type ComputeClaimPaths,
 } from "./ComputeClaimFile.ts";
-import { claimerStopMessage, formatClaimClock, waiterStopMessage } from "./ComputeClaimService.ts";
+import {
+  claimerStopMessage,
+  computeStopTargets,
+  formatClaimClock,
+  waiterStopMessage,
+} from "./ComputeClaimService.ts";
 
 let dir: string;
 let paths: ComputeClaimPaths;
@@ -130,6 +135,25 @@ describe("readComputeClaimSnapshot", () => {
     expect(readComputeClaimSnapshot(paths, NOW_MS).claim?.owner).toBe("x");
     writeStatus({ claims: [{ owner: "x", what: "w", eta: NOW_S - 900, start: NOW_S - 1500 }] });
     expect(readComputeClaimSnapshot(paths, NOW_MS).claim).toBeNull();
+    expect(readComputeClaimSnapshot(paths, NOW_MS)).toMatchObject({
+      claims: [],
+      overdue: [{ owner: "x", threadId: null }],
+    });
+  });
+
+  it("uses whole seconds for grace, then only displays unreleased records up to 30 minutes", () => {
+    const job = { owner: "x", thread: "child", eta: NOW_S - 600, progress_at: NOW_S };
+    writeStatus({ claims: [job] });
+    expect(readComputeClaimSnapshot(paths, NOW_MS + 999).claim?.owner).toBe("x");
+    const late = readComputeClaimSnapshot(paths, NOW_MS + 1000);
+    expect(late).toMatchObject({ claim: null, claims: [], overdue: [{ threadId: "child" }] });
+    expect(computeStopTargets(late, "now", NOW_MS).size).toBe(0);
+    expect(readComputeClaimSnapshot(paths, NOW_MS + 1_200_000).overdue).toHaveLength(1);
+    expect(readComputeClaimSnapshot(paths, NOW_MS + 1_201_000).overdue).toBeUndefined();
+    writeStatus({ claims: [{ ...job, thread: "new", eta: NOW_S + 60 }] });
+    expect(readComputeClaimSnapshot(paths, NOW_MS).overdue).toBeUndefined();
+    writeStatus({ claims: [] });
+    expect(readComputeClaimSnapshot(paths, NOW_MS).claims).toEqual([]);
   });
 });
 
@@ -172,6 +196,28 @@ describe("hold file", () => {
 });
 
 describe("stop messages", () => {
+  it("targets distinct confirmed holders before waiters in both modes", () => {
+    const job = { owner: "one", thread: "a", eta: NOW_S };
+    writeStatus({
+      claims: [
+        { ...job, thread: "expired", eta: NOW_S - 660 },
+        { ...job, thread: null },
+        job,
+        { ...job, owner: "two", thread: "b" },
+        { ...job, owner: "three" },
+      ],
+      queue: ["b", "q", "q"].map((thread) => ({ thread, seen: NOW_S })),
+    });
+    const snapshot = readComputeClaimSnapshot(paths, NOW_MS);
+    for (const mode of ["now", "after-save-point"] as const) {
+      const targets = computeStopTargets(snapshot, mode, NOW_MS);
+      expect([...targets.keys()]).toEqual(["a", "b", "q"]);
+      expect(targets.get("a")).toContain('"one, three"');
+      expect(targets.get("b")).toBe(claimerStopMessage({ mode, what: "two", holdUntil: NOW_MS }));
+      expect(targets.get("q")).toContain("queued");
+    }
+  });
+
   it("tell the claimer what to do and every thread when it may start again, in AM/PM", () => {
     const holdUntil = NOW_MS;
     expect(formatClaimClock(holdUntil)).toMatch(/^\d{1,2}:\d{2} (AM|PM)$/);
